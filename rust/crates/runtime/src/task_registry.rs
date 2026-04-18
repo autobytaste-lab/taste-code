@@ -156,12 +156,21 @@ impl TaskRegistry {
         Ok(task.clone())
     }
 
+    /// Maximum number of messages retained per task. Older messages are evicted first.
+    const MAX_TASK_MESSAGES: usize = 512;
+
     pub fn update(&self, task_id: &str, message: &str) -> Result<Task, String> {
         let mut inner = self.inner.lock().expect("registry lock poisoned");
         let task = inner
             .tasks
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
+
+        // Evict oldest messages when the cap is exceeded — keep most recent half.
+        if task.messages.len() >= Self::MAX_TASK_MESSAGES {
+            let keep = Self::MAX_TASK_MESSAGES / 2;
+            task.messages.drain(..keep);
+        }
 
         task.messages.push(TaskMessage {
             role: String::from("user"),
@@ -181,6 +190,9 @@ impl TaskRegistry {
         Ok(task.output.clone())
     }
 
+    /// Maximum output bytes retained per task before oldest content is evicted.
+    const MAX_TASK_OUTPUT_BYTES: usize = 1_048_576; // 1 MiB
+
     pub fn append_output(&self, task_id: &str, output: &str) -> Result<(), String> {
         let mut inner = self.inner.lock().expect("registry lock poisoned");
         let task = inner
@@ -188,6 +200,13 @@ impl TaskRegistry {
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
         task.output.push_str(output);
+
+        // Evict oldest output when the cap is exceeded — keep most recent half.
+        if task.output.len() > Self::MAX_TASK_OUTPUT_BYTES {
+            let excess = task.output.len() - Self::MAX_TASK_OUTPUT_BYTES;
+            task.output.drain(..excess);
+        }
+
         task.updated_at = now_secs();
         Ok(())
     }
