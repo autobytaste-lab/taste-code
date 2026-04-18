@@ -121,6 +121,29 @@ fn renderer_for_active_theme() -> TerminalRenderer {
     TerminalRenderer::for_theme(active_theme_name())
 }
 
+static STREAMING_FOOTER_BAR: std::sync::Mutex<Option<tui::status_bar::StatusBar>> =
+    std::sync::Mutex::new(None);
+
+fn update_streaming_footer_bar(bar: tui::status_bar::StatusBar) {
+    if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+        *guard = Some(bar);
+    }
+}
+
+fn render_streaming_footer(out: &mut impl Write, extra_output_tokens: u32) -> io::Result<()> {
+    if !io::stdout().is_terminal() {
+        return Ok(());
+    }
+    if let Ok(guard) = STREAMING_FOOTER_BAR.lock() {
+        if let Some(bar) = &*guard {
+            let mut bar = bar.clone();
+            bar.output_tokens = bar.output_tokens.saturating_add(extra_output_tokens);
+            bar.render(out)?;
+        }
+    }
+    Ok(())
+}
+
 type AllowedToolSet = BTreeSet<String>;
 type RuntimePluginStateBuildOutput = (
     Option<Arc<Mutex<RuntimeMcpState>>>,
@@ -3173,6 +3196,7 @@ fn run_repl(
         input::LineEditor::new("> ", cli.repl_completion_candidates().unwrap_or_default());
     println!("{}", cli.startup_banner());
     println!("{}", format_connected_line(&cli.model));
+    update_streaming_footer_bar(cli.build_status_bar());
     cli.try_refresh_status_bar();
 
     loop {
@@ -3849,6 +3873,7 @@ impl LiveCli {
     }
 
     fn run_turn(&mut self, input: &str) -> Result<(), Box<dyn std::error::Error>> {
+        update_streaming_footer_bar(self.build_status_bar());
         let (mut runtime, hook_abort_monitor) = self.prepare_turn_runtime(true)?;
         let mut spinner = Spinner::new();
         let mut stdout = io::stdout();
@@ -7083,30 +7108,47 @@ impl AnthropicRuntimeClient {
         let out = &mut out_slot;
         let renderer = renderer_for_active_theme();
         let interactive = self.emit_output && io::stdout().is_terminal();
-        let mut markdown_stream = tui::streaming::IncrementalMarkdownStream::default();
+        let mut text_buffer = String::new();
+        let mut has_tool_use = false;
         let mut stream_thinking = tui::thinking_line::StreamingThinking::new(self.emit_output);
         let mut events = Vec::new();
         let mut pending_tool: Option<(String, String, String)> = None;
         let mut block_has_thinking_summary = false;
         let mut saw_stop = false;
         let mut received_any_event = false;
+        let mut stream_output_tokens: u32 = 0;
+
+        // Stall-timeout future: pinned so it is not recreated on each loop iteration.
+        let stall_sleep = tokio::time::sleep(POST_TOOL_STALL_TIMEOUT);
+        tokio::pin!(stall_sleep);
+
+        // 1-second ticker for live thinking animation and footer refresh.
+        let mut tick_interval = tokio::time::interval(Duration::from_secs(1));
+        tick_interval
+            .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        tick_interval.tick().await; // consume the immediate first tick
 
         loop {
-            let next = if apply_stall_timeout && !received_any_event {
-                match tokio::time::timeout(POST_TOOL_STALL_TIMEOUT, stream.next_event()).await {
-                    Ok(inner) => inner.map_err(|error| {
+            let next = tokio::select! {
+                biased;
+                result = stream.next_event() => {
+                    result.map_err(|error| {
                         RuntimeError::new(format_user_visible_api_error(&self.session_id, &error))
-                    })?,
-                    Err(_elapsed) => {
-                        return Err(RuntimeError::new(
-                            "post-tool stall: model did not respond within timeout",
-                        ));
-                    }
+                    })?
                 }
-            } else {
-                stream.next_event().await.map_err(|error| {
-                    RuntimeError::new(format_user_visible_api_error(&self.session_id, &error))
-                })?
+                _ = tick_interval.tick() => {
+                    if interactive {
+                        stream_thinking.tick(out).map_err(map_stream_io)?;
+                        render_streaming_footer(out, stream_output_tokens)
+                            .map_err(map_stream_io)?;
+                    }
+                    continue;
+                }
+                () = &mut stall_sleep, if apply_stall_timeout && !received_any_event => {
+                    return Err(RuntimeError::new(
+                        "post-tool stall: model did not respond within timeout",
+                    ));
+                }
             };
 
             let Some(event) = next else {
@@ -7148,9 +7190,7 @@ impl AnthropicRuntimeClient {
                             stream_thinking
                                 .finalize_if_active(out)
                                 .map_err(map_stream_io)?;
-                            markdown_stream
-                                .push_text(&renderer, &text, out, interactive)
-                                .map_err(map_stream_io)?;
+                            text_buffer.push_str(&text);
                             events.push(AssistantEvent::TextDelta(text));
                         }
                     }
@@ -7179,14 +7219,12 @@ impl AnthropicRuntimeClient {
                         .finalize_if_active(out)
                         .map_err(map_stream_io)?;
                     block_has_thinking_summary = false;
-                    markdown_stream
-                        .flush(&renderer, out, interactive)
-                        .map_err(map_stream_io)?;
                     if let Some((id, name, input)) = pending_tool.take() {
+                        has_tool_use = true;
+                        text_buffer.clear();
                         if let Some(progress_reporter) = &self.progress_reporter {
                             progress_reporter.mark_tool_phase(&name, &input);
                         }
-                        // Display tool call now that input is fully accumulated
                         writeln!(out, "\n{}", format_tool_call_start(&name, &input))
                             .and_then(|()| out.flush())
                             .map_err(|error| RuntimeError::new(error.to_string()))?;
@@ -7194,6 +7232,9 @@ impl AnthropicRuntimeClient {
                     }
                 }
                 ApiStreamEvent::MessageDelta(delta) => {
+                    stream_output_tokens = stream_output_tokens
+                        .saturating_add(delta.usage.output_tokens);
+                    stream_thinking.set_tokens(stream_output_tokens);
                     events.push(AssistantEvent::Usage(delta.usage.token_usage()));
                 }
                 ApiStreamEvent::MessageStop(_) => {
@@ -7201,9 +7242,12 @@ impl AnthropicRuntimeClient {
                     stream_thinking
                         .finalize_if_active(out)
                         .map_err(map_stream_io)?;
-                    markdown_stream
-                        .flush(&renderer, out, interactive)
-                        .map_err(map_stream_io)?;
+                    if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
+                        let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());
+                        writeln!(out, "{ansi}").map_err(map_stream_io)?;
+                        out.flush().map_err(map_stream_io)?;
+                        text_buffer.clear();
+                    }
                     events.push(AssistantEvent::MessageStop);
                 }
             }
@@ -7622,11 +7666,22 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
     let parsed: serde_json::Value =
         serde_json::from_str(input).unwrap_or(serde_json::Value::String(input.to_string()));
 
+    let short = match name {
+        "bash" | "Bash" | "run_shell_command" => "bash",
+        "read_file" | "Read" => "read",
+        "write_file" | "Write" => "write",
+        "edit_file" | "Edit" => "edit",
+        "glob_search" | "Glob" => "glob",
+        "grep_search" | "Grep" => "grep",
+        "web_search" | "WebSearch" => "search",
+        "web_fetch" | "fetch_url" => "fetch",
+        other => other,
+    };
+
     let detail = match name {
-        "bash" | "Bash" => format_bash_call(&parsed),
+        "bash" | "Bash" | "run_shell_command" => format_bash_call(&parsed),
         "read_file" | "Read" => {
-            let path = extract_tool_path(&parsed);
-            format!("\x1b[2m📄 Reading {path}…\x1b[0m")
+            format!("\x1b[2m{}\x1b[0m", extract_tool_path(&parsed))
         }
         "write_file" | "Write" => {
             let path = extract_tool_path(&parsed);
@@ -7634,7 +7689,11 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
                 .get("content")
                 .and_then(|value| value.as_str())
                 .map_or(0, |content| content.lines().count());
-            format!("\x1b[1;32m✏️ Writing {path}\x1b[0m \x1b[2m({lines} lines)\x1b[0m")
+            if lines > 0 {
+                format!("\x1b[2m{path}  {lines} lines\x1b[0m")
+            } else {
+                format!("\x1b[2m{path}\x1b[0m")
+            }
         }
         "edit_file" | "Edit" => {
             let path = extract_tool_path(&parsed);
@@ -7648,27 +7707,40 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
                 .or_else(|| parsed.get("newString"))
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            format!(
-                "\x1b[1;33m📝 Editing {path}\x1b[0m{}",
-                format_patch_preview(old_value, new_value)
-                    .map(|preview| format!("\n{preview}"))
-                    .unwrap_or_default()
-            )
+            let mut s = format!("\x1b[2m{path}\x1b[0m");
+            if !old_value.is_empty() || !new_value.is_empty() {
+                use std::fmt::Write as _;
+                let old_line = truncate_for_summary(first_visible_line(old_value), 72);
+                let new_line = truncate_for_summary(first_visible_line(new_value), 72);
+                let _ = write!(
+                    s,
+                    "\n\x1b[38;5;203m- {old_line}\x1b[0m\n\x1b[38;5;70m+ {new_line}\x1b[0m"
+                );
+            }
+            s
         }
-        "glob_search" | "Glob" => format_search_start("🔎 Glob", &parsed),
-        "grep_search" | "Grep" => format_search_start("🔎 Grep", &parsed),
-        "web_search" | "WebSearch" => parsed
-            .get("query")
-            .and_then(|value| value.as_str())
-            .unwrap_or("?")
-            .to_string(),
+        "glob_search" | "Glob" => {
+            let pattern = parsed.get("pattern").and_then(|v| v.as_str()).unwrap_or("?");
+            let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+            format!("\x1b[2m{pattern}  {scope}\x1b[0m")
+        }
+        "grep_search" | "Grep" => {
+            let pattern = parsed.get("pattern").and_then(|v| v.as_str()).unwrap_or("?");
+            let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+            format!("\x1b[2m{pattern}  {scope}\x1b[0m")
+        }
+        "web_search" | "WebSearch" => {
+            let query = parsed.get("query").and_then(|v| v.as_str()).unwrap_or("?");
+            format!("\x1b[2m{query}\x1b[0m")
+        }
         _ => summarize_tool_payload(input),
     };
 
-    let border = "─".repeat(name.len() + 8);
-    format!(
-        "\x1b[38;5;245m╭─ \x1b[1;36m{name}\x1b[0;38;5;245m ─╮\x1b[0m\n\x1b[38;5;245m│\x1b[0m {detail}\n\x1b[38;5;245m╰{border}╯\x1b[0m"
-    )
+    if detail.is_empty() {
+        format!("\x1b[38;5;245m  {short}\x1b[0m")
+    } else {
+        format!("\x1b[38;5;245m  {short}\x1b[0m  {detail}")
+    }
 }
 
 fn format_tool_result(
@@ -7677,31 +7749,26 @@ fn format_tool_result(
     is_error: bool,
     renderer: Option<&TerminalRenderer>,
 ) -> String {
-    let icon = if is_error {
-        "\x1b[1;31m✗\x1b[0m"
-    } else {
-        "\x1b[1;32m✓\x1b[0m"
-    };
     if is_error {
         let body = output.trim();
         if body.is_empty() {
-            return format!("{icon} \x1b[38;5;245m{name}\x1b[0m");
+            return format!("\x1b[38;5;245m  error  {name}\x1b[0m");
         }
         let clipped = truncate_output_for_display(body, 400, 16_384);
         let lines = clipped.lines().count();
-        return tui::tool_block::render_tool_frame(name, icon, None, &clipped, lines, true);
+        return tui::tool_block::render_tool_frame(name, "error", None, &clipped, lines, true);
     }
 
     let parsed: serde_json::Value =
         serde_json::from_str(output).unwrap_or(serde_json::Value::String(output.to_string()));
     match name {
-        "bash" | "Bash" => format_bash_result(icon, &parsed),
-        "read_file" | "Read" => format_read_result(icon, &parsed, renderer),
-        "write_file" | "Write" => format_write_result(icon, &parsed),
-        "edit_file" | "Edit" => format_edit_result(icon, &parsed),
-        "glob_search" | "Glob" => format_glob_result(icon, &parsed),
-        "grep_search" | "Grep" => format_grep_result(icon, &parsed),
-        _ => format_generic_tool_result(icon, name, &parsed),
+        "bash" | "Bash" => format_bash_result(&parsed),
+        "read_file" | "Read" => format_read_result(&parsed, renderer),
+        "write_file" | "Write" => format_write_result(&parsed),
+        "edit_file" | "Edit" => format_edit_result(&parsed),
+        "glob_search" | "Glob" => format_glob_result(&parsed),
+        "grep_search" | "Grep" => format_grep_result(&parsed),
+        _ => format_generic_tool_result(name, &parsed),
     }
 }
 
@@ -7739,7 +7806,7 @@ fn format_patch_preview(old_value: &str, new_value: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "\x1b[38;5;203m- {}\x1b[0m\n\x1b[38;5;70m+ {}\x1b[0m",
+        "  \x1b[38;5;203m- {}\x1b[0m\n  \x1b[38;5;70m+ {}\x1b[0m",
         truncate_for_summary(first_visible_line(old_value), 72),
         truncate_for_summary(first_visible_line(new_value), 72)
     ))
@@ -7753,10 +7820,7 @@ fn format_bash_call(parsed: &serde_json::Value) -> String {
     if command.is_empty() {
         String::new()
     } else {
-        format!(
-            "\x1b[48;5;236;38;5;255m $ {} \x1b[0m",
-            truncate_for_summary(command, 160)
-        )
+        format!("$ {}", truncate_for_summary(command, 160))
     }
 }
 
@@ -7802,30 +7866,21 @@ fn bash_command_exit_ok(parsed: &serde_json::Value) -> bool {
     }
 }
 
-fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_bash_result(parsed: &serde_json::Value) -> String {
     use std::fmt::Write as _;
 
-    let mut header_note = String::new();
+    let mut status_right = bash_duration_label(parsed);
     if let Some(task_id) = parsed
         .get("backgroundTaskId")
         .and_then(|value| value.as_str())
     {
-        write!(&mut header_note, " backgrounded ({task_id})").expect("write to string");
+        let _ = write!(status_right, "  backgrounded ({task_id})");
     } else if let Some(status) = parsed
         .get("returnCodeInterpretation")
         .and_then(|value| value.as_str())
-        .filter(|status| !status.is_empty())
+        .filter(|s| !s.is_empty())
     {
-        write!(&mut header_note, " {status}").expect("write to string");
-    }
-
-    let mut status_right = format!("{icon}{}", bash_duration_label(parsed));
-    if !header_note.is_empty() {
-        let _ = write!(
-            &mut status_right,
-            " \x1b[38;5;245m{}\x1b[0m",
-            header_note.trim_start()
-        );
+        let _ = write!(status_right, "  {status}");
     }
 
     let meta = format_bash_call(parsed);
@@ -7851,7 +7906,14 @@ fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
     }
 
     if body.trim().is_empty() {
-        return format!("{icon} \x1b[38;5;245mbash{header_note}\x1b[0m");
+        return format!(
+            "\x1b[38;5;245m  bash\x1b[0m{}",
+            if status_right.trim().is_empty() {
+                String::new()
+            } else {
+                format!("  \x1b[2m{}\x1b[0m", status_right.trim())
+            }
+        );
     }
 
     let exit_ok = bash_command_exit_ok(parsed);
@@ -7868,7 +7930,7 @@ fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
     let total_lines = display_body.lines().count();
     tui::tool_block::render_tool_frame(
         "bash",
-        &status_right,
+        status_right.trim(),
         meta.as_deref(),
         &display_body,
         total_lines,
@@ -7877,7 +7939,6 @@ fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
 }
 
 fn format_read_result(
-    icon: &str,
     parsed: &serde_json::Value,
     renderer: Option<&TerminalRenderer>,
 ) -> String {
@@ -7902,7 +7963,7 @@ fn format_read_result(
     let end_line = start_line.saturating_add(num_lines.saturating_sub(1));
 
     let meta = format!(
-        "\x1b[2m📄 {} (lines {}-{} of {})\x1b[0m",
+        "{} lines {}-{} of {}",
         path,
         start_line,
         end_line.max(start_line),
@@ -7927,7 +7988,7 @@ fn format_read_result(
     };
     tui::tool_block::render_tool_frame(
         "read",
-        icon,
+        "",
         Some(&meta),
         &display_body,
         frame_line_count,
@@ -7935,7 +7996,7 @@ fn format_read_result(
     )
 }
 
-fn format_write_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_write_result(parsed: &serde_json::Value) -> String {
     let path = extract_tool_path(parsed);
     let kind = parsed
         .get("type")
@@ -7945,21 +8006,18 @@ fn format_write_result(icon: &str, parsed: &serde_json::Value) -> String {
         .get("content")
         .and_then(|value| value.as_str())
         .map_or(0, |content| content.lines().count());
-    format!(
-        "{icon} \x1b[1;32m✏️ {} {path}\x1b[0m \x1b[2m({line_count} lines)\x1b[0m",
-        if kind == "create" { "Wrote" } else { "Updated" },
-    )
+    format!("\x1b[38;5;245m  write\x1b[0m  \x1b[2m{path}  {line_count} lines\x1b[0m")
 }
 
 fn format_structured_patch_preview(parsed: &serde_json::Value) -> Option<String> {
     let hunks = parsed.get("structuredPatch")?.as_array()?;
     let mut preview = Vec::new();
-    for hunk in hunks.iter().take(2) {
+    for hunk in hunks.iter().take(3) {
         let lines = hunk.get("lines")?.as_array()?;
-        for line in lines.iter().filter_map(|value| value.as_str()).take(6) {
+        for line in lines.iter().filter_map(|value| value.as_str()).take(8) {
             match line.chars().next() {
-                Some('+') => preview.push(format!("\x1b[38;5;70m{line}\x1b[0m")),
-                Some('-') => preview.push(format!("\x1b[38;5;203m{line}\x1b[0m")),
+                Some('+') => preview.push(format!("  \x1b[38;5;70m{line}\x1b[0m")),
+                Some('-') => preview.push(format!("  \x1b[38;5;203m{line}\x1b[0m")),
                 _ => preview.push(line.to_string()),
             }
         }
@@ -7971,14 +8029,14 @@ fn format_structured_patch_preview(parsed: &serde_json::Value) -> Option<String>
     }
 }
 
-fn format_edit_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_edit_result(parsed: &serde_json::Value) -> String {
     let path = extract_tool_path(parsed);
     let suffix = if parsed
         .get("replaceAll")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
     {
-        " (replace all)"
+        "  replace all"
     } else {
         ""
     };
@@ -7995,36 +8053,22 @@ fn format_edit_result(icon: &str, parsed: &serde_json::Value) -> String {
     });
 
     match preview {
-        Some(preview) => format!("{icon} \x1b[1;33m📝 Edited {path}{suffix}\x1b[0m\n{preview}"),
-        None => format!("{icon} \x1b[1;33m📝 Edited {path}{suffix}\x1b[0m"),
+        Some(preview) => format!(
+            "\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m\n{preview}"
+        ),
+        None => format!("\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m"),
     }
 }
 
-fn format_glob_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_glob_result(parsed: &serde_json::Value) -> String {
     let num_files = parsed
         .get("numFiles")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
-    let filenames = parsed
-        .get("filenames")
-        .and_then(|value| value.as_array())
-        .map(|files| {
-            files
-                .iter()
-                .filter_map(|value| value.as_str())
-                .take(8)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default();
-    if filenames.is_empty() {
-        format!("{icon} \x1b[38;5;245mglob_search\x1b[0m matched {num_files} files")
-    } else {
-        format!("{icon} \x1b[38;5;245mglob_search\x1b[0m matched {num_files} files\n{filenames}")
-    }
+    format!("\x1b[38;5;245m  glob\x1b[0m  \x1b[2m{num_files} files\x1b[0m")
 }
 
-fn format_grep_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_grep_result(parsed: &serde_json::Value) -> String {
     let num_matches = parsed
         .get("numMatches")
         .and_then(serde_json::Value::as_u64)
@@ -8033,51 +8077,12 @@ fn format_grep_result(icon: &str, parsed: &serde_json::Value) -> String {
         .get("numFiles")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
-    let content = parsed
-        .get("content")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default();
-    let filenames = parsed
-        .get("filenames")
-        .and_then(|value| value.as_array())
-        .map(|files| {
-            files
-                .iter()
-                .filter_map(|value| value.as_str())
-                .take(8)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default();
-    let meta = format!("\x1b[38;5;245m{num_matches} matches across {num_files} files\x1b[0m");
-    if !content.trim().is_empty() {
-        let expand = tui::tool_block::tools_show_full_body(false, true);
-        let display_body = if expand {
-            truncate_output_for_display(
-                content,
-                TOOL_OUTPUT_DISPLAY_MAX_LINES,
-                TOOL_OUTPUT_DISPLAY_MAX_CHARS,
-            )
-        } else {
-            content.to_string()
-        };
-        let total_lines = display_body.lines().count();
-        tui::tool_block::render_tool_frame(
-            "grep",
-            icon,
-            Some(&meta),
-            &display_body,
-            total_lines,
-            expand,
-        )
-    } else if !filenames.is_empty() {
-        format!("{icon} \x1b[38;5;245mgrep_search\x1b[0m {meta}\n{filenames}")
-    } else {
-        format!("{icon} \x1b[38;5;245mgrep_search\x1b[0m {meta}")
-    }
+    format!(
+        "\x1b[38;5;245m  grep\x1b[0m  \x1b[2m{num_matches} matches in {num_files} files\x1b[0m"
+    )
 }
 
-fn format_generic_tool_result(icon: &str, name: &str, parsed: &serde_json::Value) -> String {
+fn format_generic_tool_result(name: &str, parsed: &serde_json::Value) -> String {
     let rendered_output = match parsed {
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Null => String::new(),
@@ -8087,7 +8092,7 @@ fn format_generic_tool_result(icon: &str, name: &str, parsed: &serde_json::Value
         _ => parsed.to_string(),
     };
     if rendered_output.trim().is_empty() {
-        return format!("{icon} \x1b[38;5;245m{name}\x1b[0m");
+        return format!("\x1b[38;5;245m  {name}\x1b[0m");
     }
 
     let expand = tui::tool_block::tools_show_full_body(false, true);
@@ -8101,14 +8106,7 @@ fn format_generic_tool_result(icon: &str, name: &str, parsed: &serde_json::Value
         rendered_output.clone()
     };
     let total_lines = display_body.lines().count();
-    if total_lines <= 1 && !expand {
-        format!(
-            "{icon} \x1b[38;5;245m{name}:\x1b[0m {}",
-            display_body.trim()
-        )
-    } else {
-        tui::tool_block::render_tool_frame(name, icon, None, &display_body, total_lines, expand)
-    }
+    tui::tool_block::render_tool_frame(name, "", None, &display_body, total_lines, expand)
 }
 
 fn summarize_tool_payload(payload: &str) -> String {
@@ -8179,11 +8177,11 @@ fn render_thinking_block_summary(
     redacted: bool,
 ) -> Result<(), RuntimeError> {
     let summary = if redacted {
-        "\n▶ Thinking block hidden by provider\n".to_string()
+        "\n  thinking  redacted\n".to_string()
     } else if let Some(char_count) = char_count {
-        format!("\n▶ Thinking ({char_count} chars hidden)\n")
+        format!("\n  thinking  {char_count} chars\n")
     } else {
-        "\n▶ Thinking hidden\n".to_string()
+        "\n  thinking  hidden\n".to_string()
     };
     write!(out, "{summary}")
         .and_then(|()| out.flush())
@@ -11384,7 +11382,7 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_helpers_compact_output() {
         let start = format_tool_call_start("read_file", r#"{"path":"src/main.rs"}"#);
-        assert!(start.contains("read_file"));
+        assert!(start.contains("read"));
         assert!(start.contains("src/main.rs"));
 
         let renderer = TerminalRenderer::new();
@@ -11394,7 +11392,7 @@ UU conflicted.rs",
             false,
             Some(&renderer),
         );
-        assert!(done.contains("📄 src/main.rs"));
+        assert!(done.contains("src/main.rs"));
         assert!(render::strip_ansi_escapes(&done).contains("hello"));
     }
 
@@ -11727,7 +11725,7 @@ UU conflicted.rs",
             AssistantEvent::TextDelta(text) if text == "Final answer"
         ));
         let rendered = String::from_utf8(out).expect("utf8");
-        assert!(rendered.contains("▶ Thinking (6 chars hidden)"));
+        assert!(rendered.contains("  thinking  6 chars"));
         assert!(!rendered.contains("step 1"));
     }
 
