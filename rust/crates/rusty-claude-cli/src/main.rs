@@ -3859,7 +3859,7 @@ impl LiveCli {
         let mut spinner = Spinner::new();
         let mut stdout = io::stdout();
         spinner.tick(
-            "🦀 Thinking...",
+            "working  ^C to abort",
             renderer_for_active_theme().color_theme(),
             &mut stdout,
         )?;
@@ -3870,10 +3870,14 @@ impl LiveCli {
             Ok(summary) => {
                 self.replace_runtime(runtime)?;
                 spinner.finish(
-                    "✨ Done",
+                    "Done",
                     renderer_for_active_theme().color_theme(),
                     &mut stdout,
                 )?;
+                // Compute cost for this turn to show in summary.
+                let turn_cost = pricing_for_model(&self.model)
+                    .map(|p| summary.usage.estimate_cost_usd_with_pricing(p).total_cost_usd());
+                let _ = tui::turn_summary::render_turn_summary(&summary, turn_cost, &mut stdout);
                 println!();
                 if let Some(event) = summary.auto_compaction {
                     println!(
@@ -3888,7 +3892,7 @@ impl LiveCli {
             Err(error) => {
                 runtime.shutdown_plugins()?;
                 spinner.fail(
-                    "❌ Request failed",
+                    "Request failed",
                     renderer_for_active_theme().color_theme(),
                     &mut stdout,
                 )?;

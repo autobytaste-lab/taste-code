@@ -88,7 +88,7 @@ impl StreamingThinking {
         queue!(
             out,
             SetForegroundColor(Color::DarkGrey),
-            Print(format!("◆ Thinking… {secs}s")),
+            Print(format!("◆ Thinking… {secs}s  ^C to abort")),
             ResetColor,
         )?;
         out.flush()?;

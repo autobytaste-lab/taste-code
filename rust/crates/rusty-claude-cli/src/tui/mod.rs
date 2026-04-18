@@ -4,6 +4,7 @@
 //! Phase 3: `tool_block`, `diff_viewer`
 //! Phase 4: `pager`, `session_picker`, `search`
 //! Phase 5: `theme`
+//! Phase 6: `turn_summary`
 
 pub mod diff_viewer;
 pub mod pager;
@@ -14,3 +15,4 @@ pub mod streaming;
 pub mod theme;
 pub mod thinking_line;
 pub mod tool_block;
+pub mod turn_summary;

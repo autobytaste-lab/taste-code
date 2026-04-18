@@ -158,7 +158,7 @@ pub fn render_tool_frame(
     if !show_all && total_lines > PREVIEW_LINE_COUNT {
         let hidden = total_lines.saturating_sub(PREVIEW_LINE_COUNT);
         let footer = format!(
-            "{BORDER}│{RESET}\x1b[2m ({hidden} lines hidden — /expand on or {CLAW_TOOL_EXPAND_ENV}=1; full text stays in the session.) \x1b[0m{BORDER}│{RESET}\n",
+            "{BORDER}│{RESET}\x1b[2m  ↕ {hidden} lines hidden  ·  /expand to show all  ·  {CLAW_TOOL_EXPAND_ENV}=1 always-on \x1b[0m{BORDER}│{RESET}\n",
         );
         out.push_str(&footer);
     }
