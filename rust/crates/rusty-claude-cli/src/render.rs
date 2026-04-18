@@ -11,38 +11,20 @@ use syntect::highlighting::{Theme, ThemeSet};
 use syntect::parsing::SyntaxSet;
 use syntect::util::{as_24_bit_terminal_escaped, LinesWithEndings};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ColorTheme {
-    heading: Color,
-    emphasis: Color,
-    strong: Color,
-    inline_code: Color,
-    link: Color,
-    quote: Color,
-    table_border: Color,
-    code_block_border: Color,
-    spinner_active: Color,
-    spinner_done: Color,
-    spinner_failed: Color,
-}
+/// Named theme presets shipped with the CLI.
+pub const BUILT_IN_THEMES: &[&str] = &[
+    "dark",
+    "light",
+    "solarized",
+    "catppuccin-mocha",
+    "nord",
+    "dracula",
+    "monokai",
+    "deuteranopia",
+];
 
-impl Default for ColorTheme {
-    fn default() -> Self {
-        Self {
-            heading: Color::Cyan,
-            emphasis: Color::Magenta,
-            strong: Color::Yellow,
-            inline_code: Color::Green,
-            link: Color::Blue,
-            quote: Color::DarkGrey,
-            table_border: Color::DarkCyan,
-            code_block_border: Color::DarkGrey,
-            spinner_active: Color::Blue,
-            spinner_done: Color::Green,
-            spinner_failed: Color::Red,
-        }
-    }
-}
+/// Default theme name when config has no `theme` key.
+pub const DEFAULT_THEME: &str = "dark";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Spinner {
@@ -60,7 +42,7 @@ impl Spinner {
     pub fn tick(
         &mut self,
         label: &str,
-        theme: &ColorTheme,
+        theme: &crate::tui::theme::ColorTheme,
         out: &mut impl Write,
     ) -> io::Result<()> {
         let frame = Self::FRAMES[self.frame_index % Self::FRAMES.len()];
@@ -70,7 +52,7 @@ impl Spinner {
             SavePosition,
             MoveToColumn(0),
             Clear(ClearType::CurrentLine),
-            SetForegroundColor(theme.spinner_active),
+            SetForegroundColor(tui_theme_to_crossterm(theme.spinner_active)),
             Print(format!("{frame} {label}")),
             ResetColor,
             RestorePosition
@@ -81,7 +63,7 @@ impl Spinner {
     pub fn finish(
         &mut self,
         label: &str,
-        theme: &ColorTheme,
+        theme: &crate::tui::theme::ColorTheme,
         out: &mut impl Write,
     ) -> io::Result<()> {
         self.frame_index = 0;
@@ -89,7 +71,7 @@ impl Spinner {
             out,
             MoveToColumn(0),
             Clear(ClearType::CurrentLine),
-            SetForegroundColor(theme.spinner_done),
+            SetForegroundColor(tui_theme_to_crossterm(theme.spinner_done)),
             Print(format!("✔ {label}\n")),
             ResetColor
         )?;
@@ -99,7 +81,7 @@ impl Spinner {
     pub fn fail(
         &mut self,
         label: &str,
-        theme: &ColorTheme,
+        theme: &crate::tui::theme::ColorTheme,
         out: &mut impl Write,
     ) -> io::Result<()> {
         self.frame_index = 0;
@@ -107,7 +89,7 @@ impl Spinner {
             out,
             MoveToColumn(0),
             Clear(ClearType::CurrentLine),
-            SetForegroundColor(theme.spinner_failed),
+            SetForegroundColor(tui_theme_to_crossterm(theme.spinner_failed)),
             Print(format!("✘ {label}\n")),
             ResetColor
         )?;
@@ -168,7 +150,7 @@ struct LinkState {
 }
 
 impl RenderState {
-    fn style_text(&self, text: &str, theme: &ColorTheme) -> String {
+    fn style_text(&self, text: &str, theme: &crate::tui::theme::ColorTheme) -> String {
         let mut style = text.stylize();
 
         if matches!(self.heading_level, Some(1 | 2)) || self.strong > 0 {
@@ -180,19 +162,19 @@ impl RenderState {
 
         if let Some(level) = self.heading_level {
             style = match level {
-                1 => style.with(theme.heading),
+                1 => style.with(tui_theme_to_crossterm(theme.heading)),
                 2 => style.white(),
                 3 => style.with(Color::Blue),
                 _ => style.with(Color::Grey),
             };
         } else if self.strong > 0 {
-            style = style.with(theme.strong);
+            style = style.with(tui_theme_to_crossterm(theme.strong));
         } else if self.emphasis > 0 {
-            style = style.with(theme.emphasis);
+            style = style.with(tui_theme_to_crossterm(theme.emphasis));
         }
 
         if self.quote > 0 {
-            style = style.with(theme.quote);
+            style = style.with(tui_theme_to_crossterm(theme.quote));
         }
 
         format!("{style}")
@@ -208,7 +190,12 @@ impl RenderState {
         }
     }
 
-    fn append_styled(&mut self, output: &mut String, text: &str, theme: &ColorTheme) {
+    fn append_styled(
+        &mut self,
+        output: &mut String,
+        text: &str,
+        theme: &crate::tui::theme::ColorTheme,
+    ) {
         let styled = self.style_text(text, theme);
         self.append_raw(output, &styled);
     }
@@ -218,7 +205,7 @@ impl RenderState {
 pub struct TerminalRenderer {
     syntax_set: SyntaxSet,
     syntax_theme: Theme,
-    color_theme: ColorTheme,
+    color_theme: crate::tui::theme::ColorTheme,
 }
 
 impl Default for TerminalRenderer {
@@ -231,19 +218,47 @@ impl Default for TerminalRenderer {
         Self {
             syntax_set,
             syntax_theme,
-            color_theme: ColorTheme::default(),
+            color_theme: crate::tui::theme::ColorTheme::default(),
         }
     }
 }
 
 impl TerminalRenderer {
+    /// Create a renderer with the default (dark) theme.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Create a renderer using a named built-in theme from the registry.
     #[must_use]
-    pub fn color_theme(&self) -> &ColorTheme {
+    pub fn for_theme(name: &str) -> Self {
+        let color_theme = crate::tui::theme::ColorTheme::for_theme(name);
+        Self {
+            syntax_set: SyntaxSet::load_defaults_newlines(),
+            syntax_theme: ThemeSet::load_defaults()
+                .themes
+                .remove("base16-ocean.dark")
+                .unwrap_or_default(),
+            color_theme,
+        }
+    }
+
+    /// Create a renderer from an already-constructed `crate::tui::theme::ColorTheme`.
+    #[must_use]
+    pub fn with_color_theme(theme: crate::tui::theme::ColorTheme) -> Self {
+        Self {
+            syntax_set: SyntaxSet::load_defaults_newlines(),
+            syntax_theme: ThemeSet::load_defaults()
+                .themes
+                .remove("base16-ocean.dark")
+                .unwrap_or_default(),
+            color_theme: theme,
+        }
+    }
+
+    #[must_use]
+    pub fn color_theme(&self) -> &crate::tui::theme::ColorTheme {
         &self.color_theme
     }
 
@@ -334,8 +349,10 @@ impl TerminalRenderer {
             Event::Start(Tag::Strong) => state.strong += 1,
             Event::End(TagEnd::Strong) => state.strong = state.strong.saturating_sub(1),
             Event::Code(code) => {
-                let rendered =
-                    format!("{}", format!("`{code}`").with(self.color_theme.inline_code));
+                let rendered = format!(
+                    "{}",
+                    format!("`{code}`").with(tui_theme_to_crossterm(self.color_theme.inline_code))
+                );
                 state.append_raw(output, &rendered);
             }
             Event::Rule => output.push_str("---\n"),
@@ -371,7 +388,7 @@ impl TerminalRenderer {
                         "{}",
                         format!("[{label}]({})", link.destination)
                             .underlined()
-                            .with(self.color_theme.link)
+                            .with(tui_theme_to_crossterm(self.color_theme.link))
                     );
                     state.append_raw(output, &rendered);
                 }
@@ -379,7 +396,8 @@ impl TerminalRenderer {
             Event::Start(Tag::Image { dest_url, .. }) => {
                 let rendered = format!(
                     "{}",
-                    format!("[image:{dest_url}]").with(self.color_theme.link)
+                    format!("[image:{dest_url}]")
+                        .with(tui_theme_to_crossterm(self.color_theme.link))
                 );
                 state.append_raw(output, &rendered);
             }
@@ -436,7 +454,11 @@ impl TerminalRenderer {
 
     fn start_quote(&self, state: &mut RenderState, output: &mut String) {
         state.quote += 1;
-        let _ = write!(output, "{}", "│ ".with(self.color_theme.quote));
+        let _ = write!(
+            output,
+            "{}",
+            "│ ".with(tui_theme_to_crossterm(self.color_theme.quote))
+        );
     }
 
     fn start_item(state: &mut RenderState, output: &mut String) {
@@ -465,7 +487,7 @@ impl TerminalRenderer {
             "{}",
             format!("╭─ {label}")
                 .bold()
-                .with(self.color_theme.code_block_border)
+                .with(tui_theme_to_crossterm(self.color_theme.code_block_border))
         );
     }
 
@@ -474,7 +496,9 @@ impl TerminalRenderer {
         let _ = write!(
             output,
             "{}",
-            "╰─".bold().with(self.color_theme.code_block_border)
+            "╰─"
+                .bold()
+                .with(tui_theme_to_crossterm(self.color_theme.code_block_border))
         );
         output.push_str("\n\n");
     }
@@ -516,12 +540,18 @@ impl TerminalRenderer {
             })
             .collect::<Vec<_>>();
 
-        let border = format!("{}", "│".with(self.color_theme.table_border));
+        let border = format!(
+            "{}",
+            "│".with(tui_theme_to_crossterm(self.color_theme.table_border))
+        );
         let separator = widths
             .iter()
             .map(|width| "─".repeat(*width + 2))
             .collect::<Vec<_>>()
-            .join(&format!("{}", "┼".with(self.color_theme.table_border)));
+            .join(&format!(
+                "{}",
+                "┼".with(tui_theme_to_crossterm(self.color_theme.table_border))
+            ));
         let separator = format!("{border}{separator}{border}");
 
         let mut output = String::new();
@@ -545,7 +575,10 @@ impl TerminalRenderer {
     }
 
     fn render_table_row(&self, row: &[String], widths: &[usize], is_header: bool) -> String {
-        let border = format!("{}", "│".with(self.color_theme.table_border));
+        let border = format!(
+            "{}",
+            "│".with(tui_theme_to_crossterm(self.color_theme.table_border))
+        );
         let mut line = String::new();
         line.push_str(&border);
 
@@ -553,7 +586,12 @@ impl TerminalRenderer {
             let cell = row.get(index).map_or("", String::as_str);
             line.push(' ');
             if is_header {
-                let _ = write!(line, "{}", cell.bold().with(self.color_theme.heading));
+                let _ = write!(
+                    line,
+                    "{}",
+                    cell.bold()
+                        .with(tui_theme_to_crossterm(self.color_theme.heading))
+                );
             } else {
                 line.push_str(cell);
             }
@@ -918,9 +956,41 @@ pub fn strip_ansi_escapes(input: &str) -> String {
     output
 }
 
+/// Convert a `crate::tui::theme::RgbColor` to a crossterm `Color`.
+fn tui_theme_to_crossterm(c: crate::tui::theme::RgbColor) -> Color {
+    // Map common RGB values to crossterm named colors when possible,
+    // otherwise use the closest match.
+    if c == crate::tui::theme::RgbColor(0, 150, 200) {
+        return Color::Blue;
+    }
+    if c == crate::tui::theme::RgbColor(255, 140, 0)
+        || c == crate::tui::theme::RgbColor(255, 171, 64)
+    {
+        return Color::Yellow; // closest available for orange/gold
+    }
+    if c.0 > 200 && c.1 < 100 && c.2 < 100 {
+        return Color::Red;
+    }
+    if c.0 < 100 && c.1 < 100 && c.2 < 100 {
+        return Color::DarkGrey;
+    }
+    // For true-color values, use the closest named color approximation.
+    // This is a best-effort mapping since crossterm's Color enum doesn't
+    // support arbitrary RGB values directly in all contexts.
+    match (c.0.max(c.1).max(c.2), c.0.min(c.1).min(c.2)) {
+        (_, 200..) => Color::White,
+        (200.., _) => Color::Grey,
+        (r, g) if r > g && r > c.2 => Color::Red,
+        (g, r) if g > r && g > c.2 => Color::Green,
+        (_, b) if c.2 > c.0.max(c.1) => Color::Blue,
+        _ => Color::White, // fallback
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{strip_ansi_escapes, MarkdownStreamState, Spinner, TerminalRenderer};
+    use crossterm::style::Color;
+    use super::{strip_ansi_escapes, MarkdownStreamState, Spinner, TerminalRenderer, BUILT_IN_THEMES};
 
     #[test]
     fn renders_markdown_with_styling_and_lists() {
@@ -1074,5 +1144,114 @@ mod tests {
 
         let output = String::from_utf8_lossy(&out);
         assert!(output.contains("Working"));
+    }
+
+    // ── Phase 5 theme integration tests ────────────────────────────────
+
+    #[test]
+    fn for_theme_creates_renderer_with_named_theme() {
+        let renderer = TerminalRenderer::for_theme("dracula");
+        let theme_name = renderer.color_theme().name();
+        assert_eq!(theme_name, "dracula", "renderer should use dracula theme");
+    }
+
+    #[test]
+    fn for_theme_falls_back_to_dark_for_unknown() {
+        let renderer = TerminalRenderer::for_theme("nonexistent-theme");
+        let theme_name = renderer.color_theme().name();
+        assert_eq!(theme_name, "dark", "unknown theme should fall back to dark");
+    }
+
+    #[test]
+    fn with_color_theme_preserves_custom_palette() {
+        let custom = crate::tui::theme::ColorTheme::for_theme("nord");
+        let renderer = TerminalRenderer::with_color_theme(custom);
+        assert_eq!(renderer.color_theme().name(), "nord");
+    }
+
+    #[test]
+    fn default_renderer_is_dark() {
+        let renderer = TerminalRenderer::new();
+        assert_eq!(renderer.color_theme().name(), "dark");
+    }
+
+    #[test]
+    fn all_built_in_themes_load_via_renderer() {
+        for &name in BUILT_IN_THEMES {
+            let _ = TerminalRenderer::for_theme(name);
+            // No panics means the theme loaded successfully.
+        }
+    }
+
+    #[test]
+    fn tui_theme_to_crossterm_maps_common_colors() {
+        use super::tui_theme_to_crossterm;
+        use crate::tui::theme::RgbColor;
+
+        // Blue should map to Color::Blue
+        assert_eq!(tui_theme_to_crossterm(RgbColor(0, 150, 200)), Color::Blue);
+        // Red-ish values should map to Color::Red
+        assert_eq!(tui_theme_to_crossterm(RgbColor(239, 83, 80)), Color::Red);
+    }
+
+    #[test]
+    fn theme_preview_contains_name() {
+        let preview = crate::tui::theme::ThemeRegistry::preview("catppuccin-mocha");
+        assert!(preview.contains("catppuccin-mocha"));
+    }
+
+    #[test]
+    fn deuteranopia_uses_no_green_for_success_or_error() {
+        let theme = crate::tui::theme::ColorTheme::for_theme("deuteranopia");
+        // Success should be blue (0,150,200), not green
+        assert_eq!(theme.success, crate::tui::theme::RgbColor(0, 150, 200));
+        // Error should be orange (255,140,0), not red
+        assert_eq!(theme.error, crate::tui::theme::RgbColor(255, 140, 0));
+    }
+
+    #[test]
+    fn catppuccin_mocha_uses_correct_palette() {
+        let theme = crate::tui::theme::ColorTheme::for_theme("catppuccin-mocha");
+        // Catppuccin Mocha blue: #89b4fa = (137, 180, 250)
+        assert_eq!(theme.heading, crate::tui::theme::RgbColor(137, 180, 250));
+    }
+
+    #[test]
+    fn solarized_uses_solarized_palette() {
+        let theme = crate::tui::theme::ColorTheme::for_theme("solarized");
+        // Solarized blue: #268ed2 = (38, 139, 210)
+        assert_eq!(theme.heading, crate::tui::theme::RgbColor(38, 139, 210));
+    }
+
+    #[test]
+    fn theme_registry_lists_all_themes() {
+        let names = crate::tui::theme::ThemeRegistry::theme_names();
+        assert!(names.contains(&"dark"));
+        assert!(names.contains(&"light"));
+        assert!(names.contains(&"solarized"));
+        assert!(names.contains(&"catppuccin-mocha"));
+        assert!(names.contains(&"deuteranopia"));
+    }
+
+    #[test]
+    fn theme_registry_is_builtin() {
+        assert!(crate::tui::theme::ThemeRegistry::is_builtin("dark"));
+        assert!(!crate::tui::theme::ThemeRegistry::is_builtin(
+            "custom_theme"
+        ));
+    }
+
+    #[test]
+    fn fg_produces_ansi_escape() {
+        let s = crate::tui::theme::fg(crate::tui::theme::RgbColor(255, 0, 0));
+        assert!(s.starts_with("\x1b[38;2;"));
+        assert!(s.contains("255"));
+    }
+
+    #[test]
+    fn default_theme_is_dark() {
+        let default = crate::tui::theme::ColorTheme::default();
+        let dark = crate::tui::theme::ColorTheme::for_theme("dark");
+        assert_eq!(default, dark);
     }
 }

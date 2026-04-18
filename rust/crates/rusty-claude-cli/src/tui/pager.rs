@@ -44,7 +44,9 @@ pub fn paginate(text: &str) -> io::Result<()> {
     loop {
         let ev = event::read()?;
         match ev {
-            Event::Key(KeyEvent { code, modifiers, .. }) => {
+            Event::Key(KeyEvent {
+                code, modifiers, ..
+            }) => {
                 let ctrl = modifiers.contains(event::KeyModifiers::CONTROL);
                 match code {
                     KeyCode::Up | KeyCode::Char('k') => {
@@ -56,7 +58,7 @@ pub fn paginate(text: &str) -> io::Result<()> {
                     KeyCode::Char('b') | KeyCode::PageUp => {
                         scroll = scroll.saturating_sub(usable_rows);
                     }
-                    KeyCode::Char(' ') | KeyCode::Char('f') | KeyCode::PageDown => {
+                    KeyCode::Char(' ' | 'f') | KeyCode::PageDown => {
                         scroll = (scroll + usable_rows).min(max_scroll);
                     }
                     KeyCode::Char('g') | KeyCode::Home => {
@@ -90,12 +92,13 @@ pub fn paginate(text: &str) -> io::Result<()> {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn draw_page(
     stdout: &mut io::Stdout,
     lines: &[&str],
     scroll: usize,
     visible_rows: usize,
-    _cols: u16,
+    cols: u16,
 ) -> io::Result<()> {
     // Move cursor to start of pager region and draw visible lines
     queue!(stdout, cursor::MoveTo(0, 0))?;
@@ -103,7 +106,7 @@ fn draw_page(
     let end = (scroll + visible_rows).min(lines.len());
     for (i, line) in lines[scroll..end].iter().enumerate() {
         // Truncate line to terminal width to avoid wrapping
-        let display_line = truncate_to_visible(line, usize::from(_cols).saturating_sub(1));
+        let display_line = truncate_to_visible(line, usize::from(cols).saturating_sub(1));
         queue!(
             stdout,
             terminal::Clear(ClearType::CurrentLine),
@@ -144,6 +147,7 @@ fn draw_page(
     Ok(())
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn clear_page(stdout: &mut io::Stdout, rows: usize) -> io::Result<()> {
     for i in 0..=rows as u16 {
         queue!(
@@ -163,7 +167,7 @@ fn truncate_to_visible(s: &str, max_cells: usize) -> String {
     let mut in_escape = false;
     let mut result = String::with_capacity(s.len().min(max_cells * 4));
 
-    while let Some(ch) = chars.next() {
+    for ch in chars.by_ref() {
         if ch == '\x1b' {
             in_escape = true;
             result.push(ch);

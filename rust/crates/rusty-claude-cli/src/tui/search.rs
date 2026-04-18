@@ -76,6 +76,7 @@ pub fn search_messages(
 /// Render search results as ANSI-colored output.
 #[must_use]
 pub fn render_search_results(matches: &[SearchMatch], query: &str) -> String {
+    use std::fmt::Write as _;
     if matches.is_empty() {
         return format!("\x1b[2mNo matches found for \"{query}\".\x1b[0m");
     }
@@ -88,24 +89,26 @@ pub fn render_search_results(matches: &[SearchMatch], query: &str) -> String {
     let bold = "\x1b[1m";
     let reset = "\x1b[0m";
 
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "{cyan}Found {} match(es) for \"{bold}{query}{reset}{cyan}\":{reset}\n\n",
         matches.len()
-    ));
+    );
 
     for m in matches {
-        out.push_str(&format!(
-            "{yellow}  Turn {turn}{reset} {dim}({role}){reset}\n",
+        let _ = writeln!(
+            out,
+            "{yellow}  Turn {turn}{reset} {dim}({role}){reset}",
             turn = m.turn,
             role = m.role,
-        ));
+        );
 
         for cl in &m.context_lines {
             if cl.is_match {
                 let highlighted = highlight_query_in_line(&cl.text, query);
-                out.push_str(&format!("{green}  → {highlighted}{reset}\n"));
+                let _ = writeln!(out, "{green}  → {highlighted}{reset}");
             } else {
-                out.push_str(&format!("{dim}    {}{reset}\n", cl.text));
+                let _ = writeln!(out, "{dim}    {}{reset}", cl.text);
             }
         }
         out.push('\n');
@@ -167,9 +170,8 @@ mod tests {
 
     #[test]
     fn search_max_results() {
-        let messages: Vec<(usize, &str, &str)> = (1..=10)
-            .map(|i| (i, "user", "rust is great"))
-            .collect();
+        let messages: Vec<(usize, &str, &str)> =
+            (1..=10).map(|i| (i, "user", "rust is great")).collect();
         let results = search_messages(&messages, "rust", 3);
         assert_eq!(results.len(), 3);
     }

@@ -54,7 +54,9 @@ pub fn run_session_picker(sessions: &[SessionEntry]) -> io::Result<PickerResult>
 
         let ev = event::read()?;
         match ev {
-            Event::Key(KeyEvent { code, modifiers, .. }) => {
+            Event::Key(KeyEvent {
+                code, modifiers, ..
+            }) => {
                 let ctrl = modifiers.contains(KeyModifiers::CONTROL);
                 match code {
                     KeyCode::Up => {
@@ -119,6 +121,7 @@ fn filter_sessions<'a>(sessions: &'a [SessionEntry], filter: &str) -> Vec<&'a Se
         .collect()
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn draw_picker(
     stdout: &mut io::Stdout,
     sessions: &[&SessionEntry],
@@ -169,18 +172,10 @@ fn draw_picker(
                 Print("  > "),
             )?;
         } else {
-            queue!(
-                stdout,
-                SetForegroundColor(Color::DarkGrey),
-                Print("    "),
-            )?;
+            queue!(stdout, SetForegroundColor(Color::DarkGrey), Print("    "),)?;
         }
 
-        let id_short = if s.id.len() > 8 {
-            &s.id[..8]
-        } else {
-            &s.id
-        };
+        let id_short = if s.id.len() > 8 { &s.id[..8] } else { &s.id };
         let title_trunc = truncate_str(&s.title, usize::from(cols).saturating_sub(35));
 
         let row = format!(
@@ -267,28 +262,24 @@ mod tests {
 
     #[test]
     fn filter_by_id() {
-        let sessions = vec![
-            SessionEntry {
-                id: "abc123".into(),
-                title: "Fix auth bug".into(),
-                last_updated: "2h ago".into(),
-                message_count: 10,
-            },
-        ];
+        let sessions = vec![SessionEntry {
+            id: "abc123".into(),
+            title: "Fix auth bug".into(),
+            last_updated: "2h ago".into(),
+            message_count: 10,
+        }];
         let filtered = filter_sessions(&sessions, "ABC");
         assert_eq!(filtered.len(), 1);
     }
 
     #[test]
     fn filter_empty_returns_all() {
-        let sessions = vec![
-            SessionEntry {
-                id: "abc".into(),
-                title: "test".into(),
-                last_updated: "now".into(),
-                message_count: 1,
-            },
-        ];
+        let sessions = vec![SessionEntry {
+            id: "abc".into(),
+            title: "test".into(),
+            last_updated: "now".into(),
+            message_count: 1,
+        }];
         let filtered = filter_sessions(&sessions, "");
         assert_eq!(filtered.len(), 1);
     }

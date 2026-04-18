@@ -1,27 +1,22 @@
 [
   {
-    "content": "Phase 1: Status Bar — persistent one-line status bar with model/tokens/cost/session/branch",
-    "activeForm": "Building Phase 1: Status Bar",
+    "content": "Update render.rs to use tui::theme::ColorTheme instead of hardcoded crossterm colors",
+    "activeForm": "Updating render.rs for theme integration",
     "status": "completed"
   },
   {
-    "content": "Phase 2: Streaming Enhancements — remove delay, thinking indicator, incremental markdown rendering",
-    "activeForm": "Building Phase 2: Streaming Enhancements",
+    "content": "Add --theme CLI flag, parse it in arg parsing, wire theme from config/env to TerminalRenderer in main.rs",
+    "activeForm": "Adding --theme CLI flag and wiring in main.rs",
     "status": "completed"
   },
   {
-    "content": "Phase 3: Tool Call Visualization — collapsible tool output, diff rendering, syntax highlighting",
-    "activeForm": "Building Phase 3: Tool Call Visualization",
+    "content": "Update startup banner to show current theme name",
+    "activeForm": "Updating startup banner with theme info",
     "status": "completed"
   },
   {
-    "content": "Phase 4: Slash Command Improvements — pager, session fuzzy picker, /search command",
-    "activeForm": "Building Phase 4: Slash Command Improvements",
+    "content": "Run cargo fmt, clippy, and tests to verify Phase 5",
+    "activeForm": "Running verification (fmt, clippy, tests)",
     "status": "completed"
-  },
-  {
-    "content": "Phase 5: Color Theme System — named theme system with dark/light/solarized/catppuccin-mocha",
-    "activeForm": "Building Phase 5: Color Theme System",
-    "status": "pending"
   }
 ]

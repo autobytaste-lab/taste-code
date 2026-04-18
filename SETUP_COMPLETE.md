@@ -1,7 +1,7 @@
-# Claw Code - Setup Complete ✅
+# TasteCode - Setup Complete ✅
 
 **Cloned & Built:** April 6, 2026  
-**Location:** `/Users/dev/.openclaw/workspace/claw-code`
+**Location:** `/Users/dev/.openclaw/workspace/tastecode`
 
 ## Quick Start
 
@@ -19,16 +19,16 @@ source ~/.zshrc
 
 **Option B: Interactive OAuth Login**
 ```bash
-cd /Users/dev/.openclaw/workspace/claw-code/rust
-./target/debug/claw login
+cd /Users/dev/.openclaw/workspace/tastecode/rust
+./target/debug/tastecode login
 # Follow the browser-based OAuth flow
 ```
 
 ### 2. Run the REPL (Interactive Mode)
 
 ```bash
-cd /Users/dev/.openclaw/workspace/claw-code/rust
-./target/debug/claw
+cd /Users/dev/.openclaw/workspace/tastecode/rust
+./target/debug/tastecode
 ```
 
 **First command inside REPL:** `/doctor`  
@@ -38,18 +38,18 @@ cd /Users/dev/.openclaw/workspace/claw-code/rust
 
 ```bash
 # Summarize repository:
-./target/debug/claw "summarize this repository"
+./target/debug/tastecode "summarize this repository"
 
 # Explain a specific file:
-./target/debug/claw "explain rust/crates/runtime/src/lib.rs"
+./target/debug/tastecode "explain rust/crates/runtime/src/lib.rs"
 
 # JSON output for scripting:
-./target/debug/claw --output-format json prompt "status"
+./target/debug/tastecode --output-format json prompt "status"
 ```
 
 ## Common Commands
 
-### Interactive REPL (after running `./target/debug/claw`)
+### Interactive REPL (after running `./target/debug/tastecode`)
 
 - `/doctor` - Health check & diagnostic
 - `/status` - Show current workspace status
@@ -63,9 +63,9 @@ cd /Users/dev/.openclaw/workspace/claw-code/rust
 ### Permission Modes
 
 ```bash
-./target/debug/claw --permission-mode read-only "read file.txt"
-./target/debug/claw --permission-mode workspace-write "update README.md"
-./target/debug/claw --permission-mode danger-full-access "run destructive command"
+./target/debug/tastecode --permission-mode read-only "read file.txt"
+./target/debug/tastecode --permission-mode workspace-write "update README.md"
+./target/debug/tastecode --permission-mode danger-full-access "run destructive command"
 ```
 
 Available modes: `read-only`, `workspace-write`, `danger-full-access`
@@ -78,19 +78,19 @@ Supported model aliases:
 - `haiku` → claude-haiku-4-5-20251213
 
 ```bash
-./target/debug/claw --model sonnet "review this code"
+./target/debug/tastecode --model sonnet "review this code"
 ```
 
 ## Session Management
 
-Sessions are persisted in `.claw/sessions/` within the workspace.
+Sessions are persisted in `.tastecode/sessions/` within the workspace.
 
 ```bash
 # Resume latest session:
-./target/debug/claw --resume latest
+./target/debug/tastecode --resume latest
 
 # Inspect a specific session:
-./target/debug/claw --resume latest /status /diff
+./target/debug/tastecode --resume latest /status /diff
 ```
 
 ## Verification Tests
@@ -111,15 +111,15 @@ cd rust
 
 ## Workspace Info
 
-- **Binary location:** `rust/target/debug/claw` (37MB)
+- **Binary location:** `rust/target/debug/tastecode` (37MB)
 - **Git branch:** main (clean state)
 - **OS:** macOS aarch64
 - **Sandbox:** Not active on macOS (requires Linux with unshare)
 
 ## Next Steps
 
-1. Set your API key or run `./target/debug/claw login`
-2. Start the REPL: `./target/debug/claw`
+1. Set your API key or run `./target/debug/tastecode login`
+2. Start the REPL: `./target/debug/tastecode`
 3. Run `/doctor` to verify setup
 4. Explore features and start using! 🦀
 

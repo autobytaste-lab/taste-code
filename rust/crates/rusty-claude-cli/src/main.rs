@@ -85,9 +85,9 @@ const INTERNAL_PROGRESS_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(3);
 const POST_TOOL_STALL_TIMEOUT: Duration = Duration::from_secs(10);
 const PRIMARY_SESSION_EXTENSION: &str = "jsonl";
 const LEGACY_SESSION_EXTENSION: &str = "json";
-const OFFICIAL_REPO_URL: &str = "https://github.com/ultraworkers/claw-code";
-const OFFICIAL_REPO_SLUG: &str = "ultraworkers/claw-code";
-const DEPRECATED_INSTALL_COMMAND: &str = "cargo install claw-code";
+const OFFICIAL_REPO_URL: &str = "https://github.com/ultraworkers/tastecode";
+const OFFICIAL_REPO_SLUG: &str = "ultraworkers/tastecode";
+const DEPRECATED_INSTALL_COMMAND: &str = "cargo install tastecode";
 const LATEST_SESSION_REFERENCE: &str = "latest";
 const SESSION_REFERENCE_ALIASES: &[&str] = &[LATEST_SESSION_REFERENCE, "last", "recent"];
 const CLI_OPTION_SUGGESTIONS: &[&str] = &[
@@ -107,8 +107,19 @@ const CLI_OPTION_SUGGESTIONS: &[&str] = &[
     "--print",
     "--compact",
     "--base-commit",
+    "--theme",
     "-p",
 ];
+
+static ACTIVE_THEME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn active_theme_name() -> &'static str {
+    ACTIVE_THEME.get().map_or("dark", String::as_str)
+}
+
+fn renderer_for_active_theme() -> TerminalRenderer {
+    TerminalRenderer::for_theme(active_theme_name())
+}
 
 type AllowedToolSet = BTreeSet<String>;
 type RuntimePluginStateBuildOutput = (
@@ -272,6 +283,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             base_commit,
             reasoning_effort,
             allow_broad_cwd,
+            theme,
         } => run_repl(
             model,
             allowed_tools,
@@ -279,6 +291,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             base_commit,
             reasoning_effort,
             allow_broad_cwd,
+            theme,
         )?,
         CliAction::HelpTopic(topic) => print_help_topic(topic),
         CliAction::Help { output_format } => print_help(output_format)?,
@@ -368,6 +381,7 @@ enum CliAction {
         base_commit: Option<String>,
         reasoning_effort: Option<String>,
         allow_broad_cwd: bool,
+        theme: Option<String>,
     },
     HelpTopic(LocalHelpTopic),
     // prompt-mode formatting is only supported for non-interactive runs
@@ -414,6 +428,7 @@ fn parse_args(args: &[String]) -> Result<CliAction, String> {
     let mut base_commit: Option<String> = None;
     let mut reasoning_effort: Option<String> = None;
     let mut allow_broad_cwd = false;
+    let mut theme_name: Option<String> = None;
     let mut rest: Vec<String> = Vec::new();
     let mut index = 0;
 
@@ -528,8 +543,19 @@ fn parse_args(args: &[String]) -> Result<CliAction, String> {
                 allow_broad_cwd = true;
                 index += 1;
             }
+            "--theme" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "missing value for --theme".to_string())?;
+                theme_name = Some(value.clone());
+                index += 2;
+            }
+            flag if flag.starts_with("--theme=") => {
+                theme_name = Some(flag[8..].to_string());
+                index += 1;
+            }
             "-p" => {
-                // Claw Code compat: -p "prompt" = one-shot prompt
+                // TasteCode compat: -p "prompt" = one-shot prompt
                 let prompt = args[index + 1..].join(" ");
                 if prompt.trim().is_empty() {
                     return Err("-p requires a prompt string".to_string());
@@ -548,7 +574,7 @@ fn parse_args(args: &[String]) -> Result<CliAction, String> {
                 });
             }
             "--print" => {
-                // Claw Code compat: --print makes output non-interactive
+                // TasteCode compat: --print makes output non-interactive
                 output_format = CliOutputFormat::Text;
                 index += 1;
             }
@@ -631,6 +657,7 @@ fn parse_args(args: &[String]) -> Result<CliAction, String> {
             base_commit,
             reasoning_effort: reasoning_effort.clone(),
             allow_broad_cwd,
+            theme: theme_name,
         });
     }
     if rest.first().map(String::as_str) == Some("--resume") {
@@ -789,11 +816,11 @@ fn bare_slash_command_guidance(command_name: &str) -> Option<String> {
         .find(|spec| spec.name == command_name)?;
     let guidance = if slash_command.resume_supported {
         format!(
-            "`claw {command_name}` is a slash command. Use `claw --resume SESSION.jsonl /{command_name}` or start `claw` and run `/{command_name}`."
+            "`claw {command_name}` is a slash command. Use `claw --resume SESSION.jsonl /{command_name}` or start `tastecode` and run `/{command_name}`."
         )
     } else {
         format!(
-            "`claw {command_name}` is a slash command. Start `claw` and run `/{command_name}` inside the REPL."
+            "`claw {command_name}` is a slash command. Start `tastecode` and run `/{command_name}` inside the REPL."
         )
     };
     Some(guidance)
@@ -888,7 +915,7 @@ fn parse_direct_slash_cli_action(
         Ok(Some(command)) => Err({
             let _ = command;
             format!(
-                "slash command {command_name} is interactive-only. Start `claw` and run it there, or use `claw --resume SESSION.jsonl {command_name}` / `claw --resume {latest} {command_name}` when the command is marked [resume] in /help.",
+                "slash command {command_name} is interactive-only. Start `tastecode` and run it there, or use `claw --resume SESSION.jsonl {command_name}` / `claw --resume {latest} {command_name}` when the command is marked [resume] in /help.",
                 command_name = rest[0],
                 latest = LATEST_SESSION_REFERENCE,
             )
@@ -920,7 +947,7 @@ fn format_unknown_direct_slash_command(name: &str) -> String {
         message.push('\n');
         message.push_str(note);
     }
-    message.push_str("\nRun `claw --help` for CLI usage, or start `claw` and use /help.");
+    message.push_str("\nRun `claw --help` for CLI usage, or start `tastecode` and use /help.");
     message
 }
 
@@ -942,7 +969,7 @@ fn format_unknown_slash_command(name: &str) -> String {
 fn omc_compatibility_note_for_unknown_slash_command(name: &str) -> Option<&'static str> {
     name.starts_with("oh-my-claudecode:")
         .then_some(
-            "Compatibility note: `/oh-my-claudecode:*` is a Claude Code/OMC plugin command. `claw` does not yet load plugin slash commands, Claude statusline stdin, or OMC session hooks.",
+            "Compatibility note: `/oh-my-claudecode:*` is a Claude Code/OMC plugin command. `tastecode` does not yet load plugin slash commands, Claude statusline stdin, or OMC session hooks.",
         )
 }
 
@@ -1538,13 +1565,13 @@ fn run_doctor(output_format: CliOutputFormat) -> Result<(), Box<dyn std::error::
 ///
 /// Tool descriptors come from [`tools::mvp_tool_specs`] and calls are
 /// dispatched through [`tools::execute_tool`], so this server exposes exactly
-/// Read `.claw/worker-state.json` from the current working directory and print it.
+/// Read `.tastecode/worker-state.json` from the current working directory and print it.
 /// This is the file-based worker observability surface: `push_event()` in `worker_boot.rs`
 /// atomically writes state transitions here so external observers (clawhip, orchestrators)
 /// can poll current `WorkerStatus` without needing an HTTP route on the opencode binary.
 fn run_worker_state(output_format: CliOutputFormat) -> Result<(), Box<dyn std::error::Error>> {
     let cwd = env::current_dir()?;
-    let state_path = cwd.join(".claw").join("worker-state.json");
+    let state_path = cwd.join(".tastecode").join("worker-state.json");
     if !state_path.exists() {
         // Emit a structured error, then return Err so the process exits 1.
         // Callers (scripts, CI) need a non-zero exit to detect "no state" without
@@ -1583,7 +1610,7 @@ fn run_mcp_serve() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
 
     let spec = McpServerSpec {
-        server_name: "claw".to_string(),
+        server_name: "tastecode".to_string(),
         server_version: VERSION.to_string(),
         tools,
         tool_handler: Box::new(execute_tool),
@@ -1811,7 +1838,7 @@ fn check_install_source_health() -> DiagnosticCheck {
         "Recommended path  build from this repo or use the upstream binary documented in README.md"
             .to_string(),
         format!(
-            "Deprecated crate  `{DEPRECATED_INSTALL_COMMAND}` installs a deprecated stub and does not provide the `claw` binary"
+            "Deprecated crate  `{DEPRECATED_INSTALL_COMMAND}` installs a deprecated stub and does not provide the `tastecode` binary"
         )
             .to_string(),
     ])
@@ -2505,7 +2532,7 @@ fn render_resume_usage() -> String {
     format!(
         "Resume
   Usage            /resume <session-path|session-id|{LATEST_SESSION_REFERENCE}>
-  Auto-save        .claw/sessions/<session-id>.{PRIMARY_SESSION_EXTENSION}
+  Auto-save        .tastecode/sessions/<session-id>.{PRIMARY_SESSION_EXTENSION}
   Tip              use /session list to inspect saved sessions"
     )
 }
@@ -2858,7 +2885,7 @@ fn run_resume_command(
         SlashCommand::Skills { args } => {
             if let SkillSlashDispatch::Invoke(_) = classify_skills_slash_command(args.as_deref()) {
                 return Err(
-                    "resumed /skills invocations are interactive-only; start `claw` and run `/skills <skill>` in the REPL".into(),
+                    "resumed /skills invocations are interactive-only; start `tastecode` and run `/skills <skill>` in the REPL".into(),
                 );
             }
             let cwd = env::current_dir()?;
@@ -2905,7 +2932,7 @@ fn run_resume_command(
             Ok(ResumeCommandOutcome {
                 session: session.clone(),
                 message: Some(format!(
-                    "Full tool output preview: {} (also CLAW_TOOL_EXPAND=1)",
+                    "Full tool output preview: {} (also TASTECODE_TOOL_EXPAND=1)",
                     if on { "on" } else { "off" }
                 )),
                 json: Some(serde_json::json!({
@@ -3112,6 +3139,20 @@ fn run_stale_base_preflight(flag_value: Option<&str>) {
 }
 
 #[allow(clippy::needless_pass_by_value)]
+fn resolve_repl_theme(cli_theme: Option<&str>) -> String {
+    if let Some(name) = cli_theme {
+        return name.to_string();
+    }
+    if let Ok(env_theme) = env::var("RUSTY_CLAUDE_THEME") {
+        let trimmed = env_theme.trim().to_string();
+        if !trimmed.is_empty() {
+            return trimmed;
+        }
+    }
+    crate::tui::theme::DEFAULT_THEME.to_string()
+}
+
+#[allow(clippy::needless_pass_by_value)]
 fn run_repl(
     model: String,
     allowed_tools: Option<AllowedToolSet>,
@@ -3119,9 +3160,12 @@ fn run_repl(
     base_commit: Option<String>,
     reasoning_effort: Option<String>,
     allow_broad_cwd: bool,
+    theme: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     enforce_broad_cwd_policy(allow_broad_cwd, CliOutputFormat::Text)?;
     run_stale_base_preflight(base_commit.as_deref());
+    let resolved_theme = resolve_repl_theme(theme.as_deref());
+    ACTIVE_THEME.set(resolved_theme).ok();
     let resolved_model = resolve_repl_model(model);
     let mut cli = LiveCli::new(resolved_model, true, allowed_tools, permission_mode)?;
     cli.set_reasoning_effort(reasoning_effort);
@@ -3757,7 +3801,8 @@ impl LiveCli {
   \x1b[2mWorkspace\x1b[0m        {}\n\
   \x1b[2mDirectory\x1b[0m        {}\n\
   \x1b[2mSession\x1b[0m          {}\n\
-  \x1b[2mAuto-save\x1b[0m        {}\n\n\
+  \x1b[2mAuto-save\x1b[0m        {}\n\
+  \x1b[2mTheme\x1b[0m            {}\n\n\
   Type \x1b[1m/help\x1b[0m for commands · \x1b[1m/status\x1b[0m for live context · \x1b[2m/resume latest\x1b[0m jumps back to the newest session · \x1b[1m/diff\x1b[0m then \x1b[1m/commit\x1b[0m to ship · \x1b[2mTab\x1b[0m for workflow completions · \x1b[2mShift+Enter\x1b[0m for newline",
             self.model,
             self.permission_mode.as_str(),
@@ -3766,6 +3811,7 @@ impl LiveCli {
             cwd,
             self.session.id,
             session_path,
+            active_theme_name(),
         )
     }
 
@@ -3814,7 +3860,7 @@ impl LiveCli {
         let mut stdout = io::stdout();
         spinner.tick(
             "🦀 Thinking...",
-            TerminalRenderer::new().color_theme(),
+            renderer_for_active_theme().color_theme(),
             &mut stdout,
         )?;
         let mut permission_prompter = CliPermissionPrompter::new(self.permission_mode);
@@ -3825,7 +3871,7 @@ impl LiveCli {
                 self.replace_runtime(runtime)?;
                 spinner.finish(
                     "✨ Done",
-                    TerminalRenderer::new().color_theme(),
+                    renderer_for_active_theme().color_theme(),
                     &mut stdout,
                 )?;
                 println!();
@@ -3843,7 +3889,7 @@ impl LiveCli {
                 runtime.shutdown_plugins()?;
                 spinner.fail(
                     "❌ Request failed",
-                    TerminalRenderer::new().color_theme(),
+                    renderer_for_active_theme().color_theme(),
                     &mut stdout,
                 )?;
                 self.try_refresh_status_bar();
@@ -4052,7 +4098,7 @@ impl LiveCli {
                     }
                 };
                 println!(
-                    "Full tool output (bash/read/grep/…): {} — `/expand on` or CLAW_TOOL_EXPAND=1 shows long stdout/stderr instead of a 5-line preview.",
+                    "Full tool output (bash/read/grep/…): {} — `/expand on` or TASTECODE_TOOL_EXPAND=1 shows long stdout/stderr instead of a 5-line preview.",
                     if on { "on" } else { "off" }
                 );
                 false
@@ -4989,12 +5035,12 @@ fn render_repl_help() -> String {
         "  Tab                  Complete commands, modes, and recent sessions".to_string(),
         "  Ctrl-C               Clear input (or exit on empty prompt)".to_string(),
         "  Shift+Enter/Ctrl+J   Insert a newline".to_string(),
-        "  Auto-save            .claw/sessions/<session-id>.jsonl".to_string(),
+        "  Auto-save            .tastecode/sessions/<session-id>.jsonl".to_string(),
         "  Resume latest        /resume latest".to_string(),
         "  Browse sessions      /session list".to_string(),
         "  Show prompt history  /history [count]".to_string(),
         "  Extended thinking text /thinking (toggle; applies to next streamed replies)".to_string(),
-        "  Long tool output      /expand [on|off] or CLAW_TOOL_EXPAND=1 (5-line preview when off)"
+        "  Long tool output      /expand [on|off] or TASTECODE_TOOL_EXPAND=1 (5-line preview when off)"
             .to_string(),
         String::new(),
         render_slash_command_help_filtered(STUB_COMMANDS),
@@ -5067,7 +5113,7 @@ fn status_json_value(
             "session": context.session_path.as_ref().map_or_else(|| "live-repl".to_string(), |path| path.display().to_string()),
             "session_id": context.session_path.as_ref().and_then(|path| {
                 // Session files are named <session-id>.jsonl directly under
-                // .claw/sessions/. Extract the stem (drop the .jsonl extension).
+                // .tastecode/sessions/. Extract the stem (drop the .jsonl extension).
                 path.file_stem().map(|n| n.to_string_lossy().into_owned())
             }),
             "loaded_config_files": context.loaded_config_files,
@@ -5325,7 +5371,7 @@ fn print_help_topic(topic: LocalHelpTopic) {
 }
 
 fn print_acp_status(output_format: CliOutputFormat) -> Result<(), Box<dyn std::error::Error>> {
-    let message = "ACP/Zed editor integration is not implemented in claw-code yet. `claw acp serve` is only a discoverability alias today; it does not launch a daemon or Zed-specific protocol endpoint. Use the normal terminal surfaces for now and track ROADMAP #76 for real ACP support.";
+    let message = "ACP/Zed editor integration is not implemented in tastecode yet. `claw acp serve` is only a discoverability alias today; it does not launch a daemon or Zed-specific protocol endpoint. Use the normal terminal surfaces for now and track ROADMAP #76 for real ACP support.";
     match output_format {
         CliOutputFormat::Text => {
             println!(
@@ -6032,7 +6078,7 @@ fn render_version_report() -> String {
     let git_sha = GIT_SHA.unwrap_or("unknown");
     let target = BUILD_TARGET.unwrap_or("unknown");
     format!(
-        "Claw Code\n  Version          {VERSION}\n  Git SHA          {git_sha}\n  Target           {target}\n  Build date       {DEFAULT_DATE}"
+        "TasteCode\n  Version          {VERSION}\n  Git SHA          {git_sha}\n  Target           {target}\n  Build date       {DEFAULT_DATE}"
     )
 }
 
@@ -7037,7 +7083,7 @@ impl AnthropicRuntimeClient {
             ConsumeStreamOut::Sink(&mut sink)
         };
         let out = &mut out_slot;
-        let renderer = TerminalRenderer::new();
+        let renderer = renderer_for_active_theme();
         let interactive = self.emit_output && io::stdout().is_terminal();
         let mut markdown_stream = tui::streaming::IncrementalMarkdownStream::default();
         let mut stream_thinking = tui::thinking_line::StreamingThinking::new(self.emit_output);
@@ -7645,14 +7691,7 @@ fn format_tool_result(
         }
         let clipped = truncate_output_for_display(body, 400, 16_384);
         let lines = clipped.lines().count();
-        return tui::tool_block::render_tool_frame(
-            name,
-            icon,
-            None,
-            &clipped,
-            lines,
-            true,
-        );
+        return tui::tool_block::render_tool_frame(name, icon, None, &clipped, lines, true);
     }
 
     let parsed: serde_json::Value =
@@ -7792,11 +7831,7 @@ fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
     }
 
     let meta = format_bash_call(parsed);
-    let meta = if meta.is_empty() {
-        None
-    } else {
-        Some(meta)
-    };
+    let meta = if meta.is_empty() { None } else { Some(meta) };
 
     let mut body = String::new();
     if let Some(stdout) = parsed.get("stdout").and_then(|value| value.as_str()) {
@@ -7879,11 +7914,8 @@ fn format_read_result(
     let expand = tui::tool_block::tools_show_full_body(false, true);
     let source_line_count = content.lines().count();
     let display_body = if expand {
-        let truncated = truncate_output_for_display(
-            content,
-            READ_DISPLAY_MAX_LINES,
-            READ_DISPLAY_MAX_CHARS,
-        );
+        let truncated =
+            truncate_output_for_display(content, READ_DISPLAY_MAX_LINES, READ_DISPLAY_MAX_CHARS);
         renderer
             .map(|r| r.highlight_code(&truncated, token))
             .unwrap_or(truncated)
@@ -8019,9 +8051,7 @@ fn format_grep_result(icon: &str, parsed: &serde_json::Value) -> String {
                 .join("\n")
         })
         .unwrap_or_default();
-    let meta = format!(
-        "\x1b[38;5;245m{num_matches} matches across {num_files} files\x1b[0m"
-    );
+    let meta = format!("\x1b[38;5;245m{num_matches} matches across {num_files} files\x1b[0m");
     if !content.trim().is_empty() {
         let expand = tui::tool_block::tools_show_full_body(false, true);
         let display_body = if expand {
@@ -8074,16 +8104,12 @@ fn format_generic_tool_result(icon: &str, name: &str, parsed: &serde_json::Value
     };
     let total_lines = display_body.lines().count();
     if total_lines <= 1 && !expand {
-        format!("{icon} \x1b[38;5;245m{name}:\x1b[0m {}", display_body.trim())
-    } else {
-        tui::tool_block::render_tool_frame(
-            name,
-            icon,
-            None,
-            &display_body,
-            total_lines,
-            expand,
+        format!(
+            "{icon} \x1b[38;5;245m{name}:\x1b[0m {}",
+            display_body.trim()
         )
+    } else {
+        tui::tool_block::render_tool_frame(name, icon, None, &display_body, total_lines, expand)
     }
 }
 
@@ -8418,7 +8444,8 @@ impl ToolExecutor for CliToolExecutor {
         match result {
             Ok(output) => {
                 if self.emit_output {
-                    let markdown = format_tool_result(tool_name, &output, false, Some(&self.renderer));
+                    let markdown =
+                        format_tool_result(tool_name, &output, false, Some(&self.renderer));
                     self.renderer
                         .stream_markdown(&markdown, &mut io::stdout())
                         .map_err(|error| ToolError::new(error.to_string()))?;
@@ -8427,8 +8454,12 @@ impl ToolExecutor for CliToolExecutor {
             }
             Err(error) => {
                 if self.emit_output {
-                    let markdown =
-                        format_tool_result(tool_name, &error.to_string(), true, Some(&self.renderer));
+                    let markdown = format_tool_result(
+                        tool_name,
+                        &error.to_string(),
+                        true,
+                        Some(&self.renderer),
+                    );
                     self.renderer
                         .stream_markdown(&markdown, &mut io::stdout())
                         .map_err(|stream_error| ToolError::new(stream_error.to_string()))?;
@@ -8606,7 +8637,7 @@ fn print_help_to(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "Session shortcuts:")?;
     writeln!(
         out,
-        "  REPL turns auto-save to .claw/sessions/<session-id>.{PRIMARY_SESSION_EXTENSION}"
+        "  REPL turns auto-save to .tastecode/sessions/<session-id>.{PRIMARY_SESSION_EXTENSION}"
     )?;
     writeln!(
         out,
@@ -8679,19 +8710,18 @@ mod tests {
         format_unknown_slash_command_message, format_user_visible_api_error,
         merge_prompt_with_stdin, normalize_permission_mode, parse_args, parse_export_args,
         parse_git_status_branch, parse_git_status_metadata_for, parse_git_workspace_summary,
-        parse_history_count, permission_policy, print_help_to, push_output_block,
-        render,
+        parse_history_count, permission_policy, print_help_to, push_output_block, render,
         render_config_report, render_diff_report, render_diff_report_for, render_memory_report,
         render_prompt_history_report, render_repl_help, render_resume_usage,
         render_session_markdown, resolve_model_alias, resolve_model_alias_with_config,
-        resolve_repl_model, resolve_session_reference, response_to_events, TerminalRenderer,
+        resolve_repl_model, resolve_session_reference, response_to_events,
         resume_supported_slash_commands, run_resume_command, short_tool_id,
         slash_command_completion_candidates_with_sessions, status_context,
         summarize_tool_payload_for_markdown, try_resolve_bare_skill_prompt, validate_no_args,
         write_mcp_server_fixture, CliAction, CliOutputFormat, CliToolExecutor, GitWorkspaceSummary,
         InternalPromptProgressEvent, InternalPromptProgressState, LiveCli, LocalHelpTopic,
-        PromptHistoryEntry, SlashCommand, StatusUsage, DEFAULT_MODEL, LATEST_SESSION_REFERENCE,
-        STUB_COMMANDS,
+        PromptHistoryEntry, SlashCommand, StatusUsage, TerminalRenderer, DEFAULT_MODEL,
+        LATEST_SESSION_REFERENCE, STUB_COMMANDS,
     };
     use api::{ApiError, MessageResponse, OutputContentBlock, Usage};
     use plugins::{
@@ -9001,6 +9031,7 @@ mod tests {
                 base_commit: None,
                 reasoning_effort: None,
                 allow_broad_cwd: false,
+                theme: None,
             }
         );
     }
@@ -9011,24 +9042,24 @@ mod tests {
         let root = temp_dir();
         let cwd = root.join("project");
         let config_home = root.join("config-home");
-        std::fs::create_dir_all(cwd.join(".claw")).expect("project config dir should exist");
+        std::fs::create_dir_all(cwd.join(".tastecode")).expect("project config dir should exist");
         std::fs::create_dir_all(&config_home).expect("config home should exist");
         std::fs::write(
-            cwd.join(".claw").join("settings.json"),
+            cwd.join(".tastecode").join("settings.json"),
             r#"{"permissionMode":"acceptEdits"}"#,
         )
         .expect("project config should write");
 
-        let original_config_home = std::env::var("CLAW_CONFIG_HOME").ok();
+        let original_config_home = std::env::var("TASTECODE_CONFIG_HOME").ok();
         let original_permission_mode = std::env::var("RUSTY_CLAUDE_PERMISSION_MODE").ok();
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
         std::env::remove_var("RUSTY_CLAUDE_PERMISSION_MODE");
 
         let resolved = with_current_dir(&cwd, super::default_permission_mode);
 
         match original_config_home {
-            Some(value) => std::env::set_var("CLAW_CONFIG_HOME", value),
-            None => std::env::remove_var("CLAW_CONFIG_HOME"),
+            Some(value) => std::env::set_var("TASTECODE_CONFIG_HOME", value),
+            None => std::env::remove_var("TASTECODE_CONFIG_HOME"),
         }
         match original_permission_mode {
             Some(value) => std::env::set_var("RUSTY_CLAUDE_PERMISSION_MODE", value),
@@ -9045,24 +9076,24 @@ mod tests {
         let root = temp_dir();
         let cwd = root.join("project");
         let config_home = root.join("config-home");
-        std::fs::create_dir_all(cwd.join(".claw")).expect("project config dir should exist");
+        std::fs::create_dir_all(cwd.join(".tastecode")).expect("project config dir should exist");
         std::fs::create_dir_all(&config_home).expect("config home should exist");
         std::fs::write(
-            cwd.join(".claw").join("settings.json"),
+            cwd.join(".tastecode").join("settings.json"),
             r#"{"permissionMode":"acceptEdits"}"#,
         )
         .expect("project config should write");
 
-        let original_config_home = std::env::var("CLAW_CONFIG_HOME").ok();
+        let original_config_home = std::env::var("TASTECODE_CONFIG_HOME").ok();
         let original_permission_mode = std::env::var("RUSTY_CLAUDE_PERMISSION_MODE").ok();
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
         std::env::set_var("RUSTY_CLAUDE_PERMISSION_MODE", "read-only");
 
         let resolved = with_current_dir(&cwd, super::default_permission_mode);
 
         match original_config_home {
-            Some(value) => std::env::set_var("CLAW_CONFIG_HOME", value),
-            None => std::env::remove_var("CLAW_CONFIG_HOME"),
+            Some(value) => std::env::set_var("TASTECODE_CONFIG_HOME", value),
+            None => std::env::remove_var("TASTECODE_CONFIG_HOME"),
         }
         match original_permission_mode {
             Some(value) => std::env::set_var("RUSTY_CLAUDE_PERMISSION_MODE", value),
@@ -9079,10 +9110,10 @@ mod tests {
         let config_home = temp_dir();
         std::fs::create_dir_all(&config_home).expect("config home should exist");
 
-        let original_config_home = std::env::var("CLAW_CONFIG_HOME").ok();
+        let original_config_home = std::env::var("TASTECODE_CONFIG_HOME").ok();
         let original_api_key = std::env::var("ANTHROPIC_API_KEY").ok();
         let original_auth_token = std::env::var("ANTHROPIC_AUTH_TOKEN").ok();
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
         std::env::remove_var("ANTHROPIC_API_KEY");
         std::env::remove_var("ANTHROPIC_AUTH_TOKEN");
 
@@ -9098,8 +9129,8 @@ mod tests {
             .expect_err("saved oauth should be ignored without env auth");
 
         match original_config_home {
-            Some(value) => std::env::set_var("CLAW_CONFIG_HOME", value),
-            None => std::env::remove_var("CLAW_CONFIG_HOME"),
+            Some(value) => std::env::set_var("TASTECODE_CONFIG_HOME", value),
+            None => std::env::remove_var("TASTECODE_CONFIG_HOME"),
         }
         match original_api_key {
             Some(value) => std::env::set_var("ANTHROPIC_API_KEY", value),
@@ -9319,16 +9350,16 @@ mod tests {
         let root = temp_dir();
         let cwd = root.join("project");
         let config_home = root.join("config-home");
-        std::fs::create_dir_all(cwd.join(".claw")).expect("project config dir should exist");
+        std::fs::create_dir_all(cwd.join(".tastecode")).expect("project config dir should exist");
         std::fs::create_dir_all(&config_home).expect("config home should exist");
         std::fs::write(
-            cwd.join(".claw").join("settings.json"),
+            cwd.join(".tastecode").join("settings.json"),
             r#"{"aliases":{"fast":"claude-haiku-4-5-20251213","smart":"opus","cheap":"grok-3-mini"}}"#,
         )
         .expect("project config should write");
 
-        let original_config_home = std::env::var("CLAW_CONFIG_HOME").ok();
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        let original_config_home = std::env::var("TASTECODE_CONFIG_HOME").ok();
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
 
         // when
         let direct = with_current_dir(&cwd, || resolve_model_alias_with_config("fast"));
@@ -9338,8 +9369,8 @@ mod tests {
         let builtin = with_current_dir(&cwd, || resolve_model_alias_with_config("haiku"));
 
         match original_config_home {
-            Some(value) => std::env::set_var("CLAW_CONFIG_HOME", value),
-            None => std::env::remove_var("CLAW_CONFIG_HOME"),
+            Some(value) => std::env::set_var("TASTECODE_CONFIG_HOME", value),
+            None => std::env::remove_var("TASTECODE_CONFIG_HOME"),
         }
         std::fs::remove_dir_all(root).expect("temp config root should clean up");
 
@@ -9379,6 +9410,7 @@ mod tests {
                 base_commit: None,
                 reasoning_effort: None,
                 allow_broad_cwd: false,
+                theme: None,
             }
         );
     }
@@ -9400,6 +9432,7 @@ mod tests {
                 base_commit: None,
                 reasoning_effort: None,
                 allow_broad_cwd: false,
+                theme: None,
             }
         );
     }
@@ -9457,6 +9490,7 @@ mod tests {
                 base_commit: None,
                 reasoning_effort: None,
                 allow_broad_cwd: false,
+                theme: None,
             }
         );
     }
@@ -10360,7 +10394,7 @@ mod tests {
         assert!(help.contains("/agents"));
         assert!(help.contains("/skills"));
         assert!(help.contains("/exit"));
-        assert!(help.contains("Auto-save            .claw/sessions/<session-id>.jsonl"));
+        assert!(help.contains("Auto-save            .tastecode/sessions/<session-id>.jsonl"));
         assert!(help.contains("Resume latest        /resume latest"));
         assert!(help.contains("/thinking"));
         assert!(help.contains("/expand"));
@@ -10443,7 +10477,7 @@ mod tests {
         fs::create_dir_all(&root).expect("root dir");
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).expect("config home dir");
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
         std::env::remove_var("ANTHROPIC_MODEL");
         std::env::set_var("ANTHROPIC_MODEL", "sonnet");
 
@@ -10452,7 +10486,7 @@ mod tests {
         assert_eq!(resolved, "claude-sonnet-4-6");
 
         std::env::remove_var("ANTHROPIC_MODEL");
-        std::env::remove_var("CLAW_CONFIG_HOME");
+        std::env::remove_var("TASTECODE_CONFIG_HOME");
         fs::remove_dir_all(root).expect("cleanup temp dir");
     }
 
@@ -10463,14 +10497,14 @@ mod tests {
         fs::create_dir_all(&root).expect("root dir");
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).expect("config home dir");
-        std::env::set_var("CLAW_CONFIG_HOME", &config_home);
+        std::env::set_var("TASTECODE_CONFIG_HOME", &config_home);
         std::env::remove_var("ANTHROPIC_MODEL");
 
         let resolved = with_current_dir(&root, || resolve_repl_model(DEFAULT_MODEL.to_string()));
 
         assert_eq!(resolved, DEFAULT_MODEL);
 
-        std::env::remove_var("CLAW_CONFIG_HOME");
+        std::env::remove_var("TASTECODE_CONFIG_HOME");
         fs::remove_dir_all(root).expect("cleanup temp dir");
     }
 
@@ -10565,8 +10599,8 @@ mod tests {
         assert!(help.contains("claw mcp"));
         assert!(help.contains("claw skills"));
         assert!(help.contains("claw /skills"));
-        assert!(help.contains("ultraworkers/claw-code"));
-        assert!(help.contains("cargo install claw-code"));
+        assert!(help.contains("ultraworkers/tastecode"));
+        assert!(help.contains("cargo install tastecode"));
         assert!(!help.contains("claw login"));
         assert!(!help.contains("claw logout"));
     }
@@ -10979,7 +11013,7 @@ UU conflicted.rs",
         let handle = create_managed_session_handle("session-alpha").expect("jsonl handle");
         assert!(handle.path.ends_with("session-alpha.jsonl"));
 
-        let legacy_path = workspace.join(".claw/sessions/legacy.json");
+        let legacy_path = workspace.join(".tastecode/sessions/legacy.json");
         std::fs::create_dir_all(
             legacy_path
                 .parent()
@@ -11050,7 +11084,7 @@ UU conflicted.rs",
         let previous = std::env::current_dir().expect("cwd");
         std::env::set_current_dir(&workspace_b).expect("switch cwd");
 
-        let session_path = workspace_a.join(".claw/sessions/legacy-cross.jsonl");
+        let session_path = workspace_a.join(".tastecode/sessions/legacy-cross.jsonl");
         std::fs::create_dir_all(
             session_path
                 .parent()
@@ -11107,7 +11141,7 @@ UU conflicted.rs",
     fn resume_usage_mentions_latest_shortcut() {
         let usage = render_resume_usage();
         assert!(usage.contains("/resume <session-path|session-id|latest>"));
-        assert!(usage.contains(".claw/sessions/<session-id>.jsonl"));
+        assert!(usage.contains(".tastecode/sessions/<session-id>.jsonl"));
         assert!(usage.contains("/session list"));
     }
 
@@ -11369,7 +11403,7 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_truncates_large_read_output_for_display_only() {
         let _guard = env_lock();
-        std::env::remove_var("CLAW_TOOL_EXPAND");
+        std::env::remove_var("TASTECODE_TOOL_EXPAND");
         crate::tui::tool_block::set_session_expand_tools(false);
         let content = (0..200)
             .map(|index| format!("line {index:03}"))
@@ -11400,7 +11434,7 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_truncates_large_bash_output_for_display_only() {
         let _guard = env_lock();
-        std::env::remove_var("CLAW_TOOL_EXPAND");
+        std::env::remove_var("TASTECODE_TOOL_EXPAND");
         crate::tui::tool_block::set_session_expand_tools(false);
         let stdout = (0..120)
             .map(|index| format!("stdout {index:03}"))
@@ -11427,7 +11461,7 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_truncates_generic_long_output_for_display_only() {
         let _guard = env_lock();
-        std::env::remove_var("CLAW_TOOL_EXPAND");
+        std::env::remove_var("TASTECODE_TOOL_EXPAND");
         crate::tui::tool_block::set_session_expand_tools(false);
         let items = (0..120)
             .map(|index| format!("payload {index:03}"))
@@ -11453,7 +11487,7 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_truncates_raw_generic_output_for_display_only() {
         let _guard = env_lock();
-        std::env::remove_var("CLAW_TOOL_EXPAND");
+        std::env::remove_var("TASTECODE_TOOL_EXPAND");
         crate::tui::tool_block::set_session_expand_tools(false);
         let output = (0..120)
             .map(|index| format!("raw {index:03}"))

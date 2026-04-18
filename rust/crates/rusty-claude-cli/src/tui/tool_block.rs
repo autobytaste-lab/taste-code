@@ -186,14 +186,7 @@ mod tests {
             .map(|i| format!("line{i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let frame = render_tool_frame(
-            "bash",
-            "✓",
-            Some("$ echo"),
-            &body,
-            12,
-            false,
-        );
+        let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 12, false);
         assert!(frame.contains("line0"));
         assert!(frame.contains("line4"));
         assert!(!frame.contains("line11"));

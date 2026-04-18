@@ -1,8 +1,9 @@
 //! Full-screen TUI building blocks (incremental).
 //!
-//! Phase 1: status_bar, streaming, thinking_line
-//! Phase 3: tool_block, diff_viewer
-//! Phase 4: pager, session_picker, search
+//! Phase 1: `status_bar`, `streaming`, `thinking_line`
+//! Phase 3: `tool_block`, `diff_viewer`
+//! Phase 4: `pager`, `session_picker`, `search`
+//! Phase 5: `theme`
 
 pub mod diff_viewer;
 pub mod pager;
@@ -10,5 +11,6 @@ pub mod search;
 pub mod session_picker;
 pub mod status_bar;
 pub mod streaming;
+pub mod theme;
 pub mod thinking_line;
 pub mod tool_block;

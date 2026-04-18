@@ -1,24 +1,24 @@
 #!/bin/bash
-# Setup script to configure Claw Code with LM Studio local API server
+# Setup script to configure TasteCode with LM Studio local API server
 # No API key required - uses LM Studio's built-in authentication
 
 set -e
 
 LM_STUDIO_HOST="${LM_STUDIO_HOST:-localhost}"
 LM_STUDIO_PORT="${LM_STUDIO_PORT:-1234}"
-CLAW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TASTECODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "🦀 Configuring Claw Code for LM Studio Local Server"
+echo "🦀 Configuring TasteCode for LM Studio Local Server"
 echo "=================================================="
 echo ""
 echo "Endpoint: http://${LM_STUDIO_HOST}:${LM_STUDIO_PORT}/v1"
 echo ""
 
 # Create config directory if needed
-mkdir -p "$CLAW_DIR/rust/.claw"
+mkdir -p "$TASTECODE_DIR/rust/.tastecode"
 
 # Write the local configuration with increased timeouts
-cat > "$CLAW_DIR/rust/.claw/settings.local.json" <<EOF
+cat > "$TASTECODE_DIR/rust/.tastecode/settings.local.json" <<EOF
 {
   "anthropic": {
     "base_url": "http://${LM_STUDIO_HOST}:${LM_STUDIO_PORT}/v1",
@@ -51,7 +51,7 @@ cat > "$CLAW_DIR/rust/.claw/settings.local.json" <<EOF
 }
 EOF
 
-echo "✅ Configuration saved to: $CLAW_DIR/rust/.claw/settings.local.json"
+echo "✅ Configuration saved to: $TASTECODE_DIR/rust/.tastecode/settings.local.json"
 echo ""
 echo "Environment variables set for this session:"
 export ANTHROPIC_BASE_URL="http://${LM_STUDIO_HOST}:${LM_STUDIO_PORT}/v1"
@@ -79,11 +79,11 @@ echo "=================================================="
 echo "🚀 Ready to use!"
 echo ""
 echo "Quick start:"
-echo "  cd $CLAW_DIR/rust"
-echo "  ./target/debug/claw"
+echo "  cd $TASTECODE_DIR/rust"
+echo "  ./target/debug/tastecode"
 echo ""
 echo "Or run a one-shot command:"
-echo "  cd $CLAW_DIR/rust"
+echo "  cd $TASTECODE_DIR/rust"
 echo "  ANTHROPIC_BASE_URL=\"http://${LM_STUDIO_HOST}:${LM_STUDIO_PORT}/v1\" \\"
-echo "  ./target/debug/claw 'summarize this repository'"
+echo "  ./target/debug/tastecode 'summarize this repository'"
 echo ""
