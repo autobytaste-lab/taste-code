@@ -1,0 +1,27 @@
+[
+  {
+    "content": "Review current changes on fix/memoryleak branch",
+    "activeForm": "Reviewing current changes",
+    "status": "completed"
+  },
+  {
+    "content": "Identify remaining memory leak sources in the codebase",
+    "activeForm": "Identifying remaining memory leaks",
+    "status": "completed"
+  },
+  {
+    "content": "Implement shared static HTTP client (Priority 2)",
+    "activeForm": "Implementing shared HTTP client pool",
+    "status": "in_progress"
+  },
+  {
+    "content": "Implement shared Tokio runtime for bash (Priority 2)",
+    "activeForm": "Implementing Tokio runtime pool for bash",
+    "status": "pending"
+  },
+  {
+    "content": "Run verification (fmt, clippy, test)",
+    "activeForm": "Running verification",
+    "status": "pending"
+  }
+]
