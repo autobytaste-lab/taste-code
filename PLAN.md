@@ -27,9 +27,9 @@ cargo test --workspace
 
 ### Remaining tasks
 
-#### 1a — Emit WorkerStatus to `.claw/worker-state.json`
+#### 1a — Emit WorkerStatus to `.tastecode/worker-state.json`
 
-`WorkerRegistry::transition()` in `worker_boot.rs` must atomically write `.claw/worker-state.json` on every state change. This is the blessed observability surface for clawhip (HTTP endpoint is out-of-scope — claw-code is a plugin, cannot add routes to `opencode serve`).
+`WorkerRegistry::transition()` in `worker_boot.rs` must atomically write `.tastecode/worker-state.json` on every state change. This is the blessed observability surface for clawhip (HTTP endpoint is out-of-scope — tastecode is a plugin, cannot add routes to `opencode serve`).
 
 **Fields to emit:**
 ```json
@@ -45,9 +45,9 @@ cargo test --workspace
 
 **Files to change:**
 - `runtime/src/worker_boot.rs` — add `emit_state_file()` called from `WorkerRegistry::transition()`
-- `rusty-claude-cli/src/main.rs` — add `claw state` subcommand that reads and prints `.claw/worker-state.json`
+- `rusty-claude-cli/src/main.rs` — add `tastecode state` subcommand that reads and prints `.tastecode/worker-state.json`
 
-**Test:** `claw state --output-format json` emits valid JSON with expected fields after a worker transition.
+**Test:** `tastecode state --output-format json` emits valid JSON with expected fields after a worker transition.
 
 #### 1b — `trusted_roots` default in config
 
@@ -224,7 +224,7 @@ While a lane is `working`, emit a lightweight heartbeat so clawhip can distingui
 **Files to change / create:**
 - `runtime/src/worker_boot.rs` — add `HeartbeatEmitter` that fires every N seconds (configurable, default 15s) while `WorkerStatus == Running`
 - Appends a `LaneEvent::Heartbeat` variant to `lane_events.rs`
-- Writes updated heartbeat fields into `.claw/worker-state.json`
+- Writes updated heartbeat fields into `.tastecode/worker-state.json`
 
 **Test:** lane in `Running` for 20s with no other events → at least one `Heartbeat` event emitted.
 
@@ -288,10 +288,10 @@ These were filed in ROADMAP.md and are not yet marked done.
 
 **Remaining:** Wire the deeper provider routing fix (#29 — `DynamicApiClient`) so prefix routing (`openai/model`) wins over `ANTHROPIC_API_KEY` presence. **Status: done at `8dc6580`** — verify on current HEAD.
 
-### B2 — `.clawignore` / token-risk preflight (ROADMAP §4.41–4.43)
+### B2 — `.tastecodeIgnore` / token-risk preflight (ROADMAP §4.41–4.43)
 
 New users burn tokens on junk. Needed:
-1. Document whether `.clawignore` / `.claudeignore` / `.gitignore` are honored in `rust/README.md`
+1. Document whether `.tastecodeIgnore` / `.claudeignore` / `.gitignore` are honored in `rust/README.md`
 2. First-run workspace weight preview — scan for high-risk token sinks before deep indexing
 3. Quick-apply action to narrow scope or generate ignore stub
 
@@ -330,7 +330,7 @@ These are **not yet prioritized for implementation**. When picked up, address in
 
 - Full-screen ratatui TUI (`--tui` flag) — tracked separately in the original TUI plan; not required for clawability
 - Voice capture, mascot animation, kitty image protocol
-- HTTP `/state` endpoint in `opencode serve` — requires upstream PR to sst/opencode; file-based `.claw/worker-state.json` is the canonical surface
+- HTTP `/state` endpoint in `opencode serve` — requires upstream PR to sst/opencode; file-based `.tastecode/worker-state.json` is the canonical surface
 - Session branching UI — backend supports branching; CLI flag sufficient
 - `acpx`/`use-droid`/`run-acpx` executor quirks — external tooling, not in-repo scope
 
