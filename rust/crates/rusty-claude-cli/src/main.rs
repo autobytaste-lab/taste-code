@@ -9,6 +9,7 @@
 mod init;
 mod input;
 mod render;
+mod tui;
 
 use std::collections::BTreeSet;
 use std::env;
@@ -40,7 +41,7 @@ use commands::{
 use compat_harness::{extract_manifest, UpstreamPaths};
 use init::initialize_repo;
 use plugins::{PluginHooks, PluginManager, PluginManagerConfig, PluginRegistry};
-use render::{MarkdownStreamState, Spinner, TerminalRenderer};
+use render::{Spinner, TerminalRenderer};
 use runtime::{
     check_base_commit, format_stale_base_warning, format_usd, load_oauth_credentials,
     load_system_prompt, pricing_for_model, resolve_expected_base, resolve_sandbox_status,
@@ -57,6 +58,12 @@ use tools::{
 };
 
 const DEFAULT_MODEL: &str = "claude-opus-4-6";
+
+/// Context-window hint for the status bar (`tokens:used/200k`). Provider limits vary; 200k matches common Claude models.
+fn token_context_budget_for_model(_model: &str) -> Option<u32> {
+    Some(200_000)
+}
+
 fn max_tokens_for_model(model: &str) -> u32 {
     if model.contains("opus") {
         32_000
@@ -2869,6 +2876,44 @@ fn run_resume_command(
                 json: Some(report.json_value()),
             })
         }
+        SlashCommand::Thinking => {
+            let on = tui::thinking_line::toggle_thinking_trace_expanded();
+            Ok(ResumeCommandOutcome {
+                session: session.clone(),
+                message: Some(format!(
+                    "Extended thinking trace: {}",
+                    if on { "on" } else { "off" }
+                )),
+                json: Some(serde_json::json!({
+                    "kind": "thinking_trace",
+                    "expanded": on,
+                })),
+            })
+        }
+        SlashCommand::Expand { enable } => {
+            let on = match enable {
+                None => tui::tool_block::toggle_session_expand_tools(),
+                Some(true) => {
+                    tui::tool_block::set_session_expand_tools(true);
+                    true
+                }
+                Some(false) => {
+                    tui::tool_block::set_session_expand_tools(false);
+                    false
+                }
+            };
+            Ok(ResumeCommandOutcome {
+                session: session.clone(),
+                message: Some(format!(
+                    "Full tool output preview: {} (also CLAW_TOOL_EXPAND=1)",
+                    if on { "on" } else { "off" }
+                )),
+                json: Some(serde_json::json!({
+                    "kind": "tool_expand",
+                    "expanded": on,
+                })),
+            })
+        }
         SlashCommand::Stats => {
             let usage = UsageTracker::from_session(session).cumulative_usage();
             Ok(ResumeCommandOutcome {
@@ -3084,6 +3129,7 @@ fn run_repl(
         input::LineEditor::new("> ", cli.repl_completion_candidates().unwrap_or_default());
     println!("{}", cli.startup_banner());
     println!("{}", format_connected_line(&cli.model));
+    cli.try_refresh_status_bar();
 
     loop {
         editor.set_completions(cli.repl_completion_candidates().unwrap_or_default());
@@ -3790,6 +3836,7 @@ impl LiveCli {
                     );
                 }
                 self.persist_session()?;
+                self.try_refresh_status_bar();
                 Ok(())
             }
             Err(error) => {
@@ -3799,6 +3846,7 @@ impl LiveCli {
                     TerminalRenderer::new().color_theme(),
                     &mut stdout,
                 )?;
+                self.try_refresh_status_bar();
                 Err(Box::new(error))
             }
         }
@@ -3873,7 +3921,7 @@ impl LiveCli {
         &mut self,
         command: SlashCommand,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        Ok(match command {
+        let should_exit = match command {
             SlashCommand::Help => {
                 println!("{}", render_repl_help());
                 false
@@ -3983,6 +4031,32 @@ impl LiveCli {
                 println!("{}", render_doctor_report()?.render());
                 false
             }
+            SlashCommand::Thinking => {
+                let on = tui::thinking_line::toggle_thinking_trace_expanded();
+                println!(
+                    "Extended thinking trace: {} — full reasoning text prints after each ◆ Thought line when enabled.",
+                    if on { "on" } else { "off" }
+                );
+                false
+            }
+            SlashCommand::Expand { enable } => {
+                let on = match enable {
+                    None => tui::tool_block::toggle_session_expand_tools(),
+                    Some(true) => {
+                        tui::tool_block::set_session_expand_tools(true);
+                        true
+                    }
+                    Some(false) => {
+                        tui::tool_block::set_session_expand_tools(false);
+                        false
+                    }
+                };
+                println!(
+                    "Full tool output (bash/read/grep/…): {} — `/expand on` or CLAW_TOOL_EXPAND=1 shows long stdout/stderr instead of a 5-line preview.",
+                    if on { "on" } else { "off" }
+                );
+                false
+            }
             SlashCommand::History { count } => {
                 self.print_prompt_history(count.as_deref());
                 false
@@ -4038,12 +4112,47 @@ impl LiveCli {
                 eprintln!("{}", format_unknown_slash_command(&name));
                 false
             }
-        })
+        };
+        self.try_refresh_status_bar();
+        Ok(should_exit)
     }
 
     fn persist_session(&self) -> Result<(), Box<dyn std::error::Error>> {
         self.runtime.session().save_to_path(&self.session.path)?;
         Ok(())
+    }
+
+    fn build_status_bar(&self) -> tui::status_bar::StatusBar {
+        let cumulative = self.runtime.usage().cumulative_usage();
+        let pricing = pricing_for_model(&self.model)
+            .unwrap_or_else(runtime::ModelPricing::default_sonnet_tier);
+        let cost_usd = cumulative
+            .estimate_cost_usd_with_pricing(pricing)
+            .total_cost_usd();
+        let git_branch = status_context(Some(&self.session.path))
+            .ok()
+            .and_then(|ctx| ctx.git_branch);
+        tui::status_bar::StatusBar {
+            model: self.model.clone(),
+            input_tokens: cumulative
+                .input_tokens
+                .saturating_add(cumulative.cache_creation_input_tokens)
+                .saturating_add(cumulative.cache_read_input_tokens),
+            output_tokens: cumulative.output_tokens,
+            token_budget: token_context_budget_for_model(&self.model),
+            cost_usd,
+            session_id: self.session.id.clone(),
+            git_branch,
+        }
+    }
+
+    fn try_refresh_status_bar(&self) {
+        if !io::stdout().is_terminal() {
+            return;
+        }
+        let bar = self.build_status_bar();
+        let mut out = io::stdout();
+        let _ = bar.render(&mut out);
     }
 
     fn print_status(&self) {
@@ -4884,6 +4993,9 @@ fn render_repl_help() -> String {
         "  Resume latest        /resume latest".to_string(),
         "  Browse sessions      /session list".to_string(),
         "  Show prompt history  /history [count]".to_string(),
+        "  Extended thinking text /thinking (toggle; applies to next streamed replies)".to_string(),
+        "  Long tool output      /expand [on|off] or CLAW_TOOL_EXPAND=1 (5-line preview when off)"
+            .to_string(),
         String::new(),
         render_slash_command_help_filtered(STUB_COMMANDS),
     ]
@@ -5492,10 +5604,16 @@ fn render_diff_report_for(cwd: &Path) -> Result<String, Box<dyn std::error::Erro
 
     let mut sections = Vec::new();
     if !staged.trim().is_empty() {
-        sections.push(format!("Staged changes:\n{}", staged.trim_end()));
+        sections.push(format!(
+            "Staged changes:\n{}",
+            tui::diff_viewer::colorize_git_diff(staged.trim_end())
+        ));
     }
     if !unstaged.trim().is_empty() {
-        sections.push(format!("Unstaged changes:\n{}", unstaged.trim_end()));
+        sections.push(format!(
+            "Unstaged changes:\n{}",
+            tui::diff_viewer::colorize_git_diff(unstaged.trim_end())
+        ));
     }
 
     Ok(format!("Diff\n\n{}", sections.join("\n\n")))
@@ -6840,6 +6958,7 @@ fn resolve_cli_auth_source() -> Result<AuthSource, Box<dyn std::error::Error>> {
     Ok(resolve_cli_auth_source_for_cwd()?)
 }
 
+#[allow(clippy::result_large_err)]
 fn resolve_cli_auth_source_for_cwd() -> Result<AuthSource, api::ApiError> {
     resolve_startup_auth_source(|| Ok(None))
 }
@@ -6912,13 +7031,16 @@ impl AnthropicRuntimeClient {
             })?;
         let mut stdout = io::stdout();
         let mut sink = io::sink();
-        let out: &mut dyn Write = if self.emit_output {
-            &mut stdout
+        let mut out_slot = if self.emit_output {
+            ConsumeStreamOut::Stdout(&mut stdout)
         } else {
-            &mut sink
+            ConsumeStreamOut::Sink(&mut sink)
         };
+        let out = &mut out_slot;
         let renderer = TerminalRenderer::new();
-        let mut markdown_stream = MarkdownStreamState::default();
+        let interactive = self.emit_output && io::stdout().is_terminal();
+        let mut markdown_stream = tui::streaming::IncrementalMarkdownStream::default();
+        let mut stream_thinking = tui::thinking_line::StreamingThinking::new(self.emit_output);
         let mut events = Vec::new();
         let mut pending_tool: Option<(String, String, String)> = None;
         let mut block_has_thinking_summary = false;
@@ -6958,6 +7080,7 @@ impl AnthropicRuntimeClient {
                             &mut pending_tool,
                             true,
                             &mut block_has_thinking_summary,
+                            Some(&mut stream_thinking),
                         )?;
                     }
                 }
@@ -6969,6 +7092,7 @@ impl AnthropicRuntimeClient {
                         &mut pending_tool,
                         true,
                         &mut block_has_thinking_summary,
+                        Some(&mut stream_thinking),
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
@@ -6977,11 +7101,12 @@ impl AnthropicRuntimeClient {
                             if let Some(progress_reporter) = &self.progress_reporter {
                                 progress_reporter.mark_text_phase(&text);
                             }
-                            if let Some(rendered) = markdown_stream.push(&renderer, &text) {
-                                write!(out, "{rendered}")
-                                    .and_then(|()| out.flush())
-                                    .map_err(|error| RuntimeError::new(error.to_string()))?;
-                            }
+                            stream_thinking
+                                .finalize_if_active(out)
+                                .map_err(map_stream_io)?;
+                            markdown_stream
+                                .push_text(&renderer, &text, out, interactive)
+                                .map_err(map_stream_io)?;
                             events.push(AssistantEvent::TextDelta(text));
                         }
                     }
@@ -6990,8 +7115,15 @@ impl AnthropicRuntimeClient {
                             input.push_str(&partial_json);
                         }
                     }
-                    ContentBlockDelta::ThinkingDelta { .. } => {
-                        if !block_has_thinking_summary {
+                    ContentBlockDelta::ThinkingDelta { thinking } => {
+                        if self.emit_output {
+                            if !stream_thinking.is_active() {
+                                stream_thinking.begin(out, "").map_err(map_stream_io)?;
+                            }
+                            stream_thinking
+                                .append_delta(out, &thinking)
+                                .map_err(map_stream_io)?;
+                        } else if !block_has_thinking_summary {
                             render_thinking_block_summary(out, None, false)?;
                             block_has_thinking_summary = true;
                         }
@@ -6999,12 +7131,13 @@ impl AnthropicRuntimeClient {
                     ContentBlockDelta::SignatureDelta { .. } => {}
                 },
                 ApiStreamEvent::ContentBlockStop(_) => {
+                    stream_thinking
+                        .finalize_if_active(out)
+                        .map_err(map_stream_io)?;
                     block_has_thinking_summary = false;
-                    if let Some(rendered) = markdown_stream.flush(&renderer) {
-                        write!(out, "{rendered}")
-                            .and_then(|()| out.flush())
-                            .map_err(|error| RuntimeError::new(error.to_string()))?;
-                    }
+                    markdown_stream
+                        .flush(&renderer, out, interactive)
+                        .map_err(map_stream_io)?;
                     if let Some((id, name, input)) = pending_tool.take() {
                         if let Some(progress_reporter) = &self.progress_reporter {
                             progress_reporter.mark_tool_phase(&name, &input);
@@ -7021,15 +7154,20 @@ impl AnthropicRuntimeClient {
                 }
                 ApiStreamEvent::MessageStop(_) => {
                     saw_stop = true;
-                    if let Some(rendered) = markdown_stream.flush(&renderer) {
-                        write!(out, "{rendered}")
-                            .and_then(|()| out.flush())
-                            .map_err(|error| RuntimeError::new(error.to_string()))?;
-                    }
+                    stream_thinking
+                        .finalize_if_active(out)
+                        .map_err(map_stream_io)?;
+                    markdown_stream
+                        .flush(&renderer, out, interactive)
+                        .map_err(map_stream_io)?;
                     events.push(AssistantEvent::MessageStop);
                 }
             }
         }
+
+        stream_thinking
+            .finalize_if_active(out)
+            .map_err(map_stream_io)?;
 
         push_prompt_cache_record(&self.client, &mut events);
 
@@ -7489,26 +7627,39 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
     )
 }
 
-fn format_tool_result(name: &str, output: &str, is_error: bool) -> String {
+fn format_tool_result(
+    name: &str,
+    output: &str,
+    is_error: bool,
+    renderer: Option<&TerminalRenderer>,
+) -> String {
     let icon = if is_error {
         "\x1b[1;31m✗\x1b[0m"
     } else {
         "\x1b[1;32m✓\x1b[0m"
     };
     if is_error {
-        let summary = truncate_for_summary(output.trim(), 160);
-        return if summary.is_empty() {
-            format!("{icon} \x1b[38;5;245m{name}\x1b[0m")
-        } else {
-            format!("{icon} \x1b[38;5;245m{name}\x1b[0m\n\x1b[38;5;203m{summary}\x1b[0m")
-        };
+        let body = output.trim();
+        if body.is_empty() {
+            return format!("{icon} \x1b[38;5;245m{name}\x1b[0m");
+        }
+        let clipped = truncate_output_for_display(body, 400, 16_384);
+        let lines = clipped.lines().count();
+        return tui::tool_block::render_tool_frame(
+            name,
+            icon,
+            None,
+            &clipped,
+            lines,
+            true,
+        );
     }
 
     let parsed: serde_json::Value =
         serde_json::from_str(output).unwrap_or(serde_json::Value::String(output.to_string()));
     match name {
         "bash" | "Bash" => format_bash_result(icon, &parsed),
-        "read_file" | "Read" => format_read_result(icon, &parsed),
+        "read_file" | "Read" => format_read_result(icon, &parsed, renderer),
         "write_file" | "Write" => format_write_result(icon, &parsed),
         "edit_file" | "Edit" => format_edit_result(icon, &parsed),
         "glob_search" | "Glob" => format_glob_result(icon, &parsed),
@@ -7578,49 +7729,125 @@ fn first_visible_line(text: &str) -> &str {
         .unwrap_or(text)
 }
 
+fn bash_duration_label(parsed: &serde_json::Value) -> String {
+    parsed
+        .get("durationMs")
+        .and_then(serde_json::Value::as_u64)
+        .map(|ms| {
+            let sec = ms / 1000;
+            let frac = ms % 1000;
+            format!(" {sec}.{frac:03}s")
+        })
+        .unwrap_or_default()
+}
+
+fn bash_command_exit_ok(parsed: &serde_json::Value) -> bool {
+    match parsed.get("exitCode") {
+        Some(value) => {
+            if let Some(code) = value.as_i64() {
+                code == 0
+            } else if let Some(code) = value.as_u64() {
+                code == 0
+            } else {
+                true
+            }
+        }
+        None => parsed
+            .get("returnCodeInterpretation")
+            .and_then(|value| value.as_str())
+            .is_none_or(|status| {
+                let lower = status.to_ascii_lowercase();
+                !(lower.contains("failed")
+                    || lower.contains("error")
+                    || lower.contains("non-zero")
+                    || lower.contains("timeout"))
+            }),
+    }
+}
+
 fn format_bash_result(icon: &str, parsed: &serde_json::Value) -> String {
     use std::fmt::Write as _;
 
-    let mut lines = vec![format!("{icon} \x1b[38;5;245mbash\x1b[0m")];
+    let mut header_note = String::new();
     if let Some(task_id) = parsed
         .get("backgroundTaskId")
         .and_then(|value| value.as_str())
     {
-        write!(&mut lines[0], " backgrounded ({task_id})").expect("write to string");
+        write!(&mut header_note, " backgrounded ({task_id})").expect("write to string");
     } else if let Some(status) = parsed
         .get("returnCodeInterpretation")
         .and_then(|value| value.as_str())
         .filter(|status| !status.is_empty())
     {
-        write!(&mut lines[0], " {status}").expect("write to string");
+        write!(&mut header_note, " {status}").expect("write to string");
     }
 
+    let mut status_right = format!("{icon}{}", bash_duration_label(parsed));
+    if !header_note.is_empty() {
+        let _ = write!(
+            &mut status_right,
+            " \x1b[38;5;245m{}\x1b[0m",
+            header_note.trim_start()
+        );
+    }
+
+    let meta = format_bash_call(parsed);
+    let meta = if meta.is_empty() {
+        None
+    } else {
+        Some(meta)
+    };
+
+    let mut body = String::new();
     if let Some(stdout) = parsed.get("stdout").and_then(|value| value.as_str()) {
         if !stdout.trim().is_empty() {
-            lines.push(truncate_output_for_display(
-                stdout,
-                TOOL_OUTPUT_DISPLAY_MAX_LINES,
-                TOOL_OUTPUT_DISPLAY_MAX_CHARS,
-            ));
+            body.push_str(stdout);
         }
     }
     if let Some(stderr) = parsed.get("stderr").and_then(|value| value.as_str()) {
         if !stderr.trim().is_empty() {
-            lines.push(format!(
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            let _ = write!(
+                body,
                 "\x1b[38;5;203m{}\x1b[0m",
-                truncate_output_for_display(
-                    stderr,
-                    TOOL_OUTPUT_DISPLAY_MAX_LINES,
-                    TOOL_OUTPUT_DISPLAY_MAX_CHARS,
-                )
-            ));
+                stderr.trim_end_matches('\n')
+            );
         }
     }
 
-    lines.join("\n\n")
+    if body.trim().is_empty() {
+        return format!("{icon} \x1b[38;5;245mbash{header_note}\x1b[0m");
+    }
+
+    let exit_ok = bash_command_exit_ok(parsed);
+    let expand = tui::tool_block::tools_show_full_body(false, exit_ok);
+    let display_body = if expand {
+        truncate_output_for_display(
+            body.trim_end_matches('\n'),
+            TOOL_OUTPUT_DISPLAY_MAX_LINES,
+            TOOL_OUTPUT_DISPLAY_MAX_CHARS,
+        )
+    } else {
+        body.trim_end_matches('\n').to_string()
+    };
+    let total_lines = display_body.lines().count();
+    tui::tool_block::render_tool_frame(
+        "bash",
+        &status_right,
+        meta.as_deref(),
+        &display_body,
+        total_lines,
+        expand,
+    )
 }
 
-fn format_read_result(icon: &str, parsed: &serde_json::Value) -> String {
+fn format_read_result(
+    icon: &str,
+    parsed: &serde_json::Value,
+    renderer: Option<&TerminalRenderer>,
+) -> String {
     let file = parsed.get("file").unwrap_or(parsed);
     let path = extract_tool_path(file);
     let start_line = file
@@ -7631,7 +7858,7 @@ fn format_read_result(icon: &str, parsed: &serde_json::Value) -> String {
         .get("numLines")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
-    let total_lines = file
+    let file_total_lines = file
         .get("totalLines")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(num_lines);
@@ -7641,12 +7868,40 @@ fn format_read_result(icon: &str, parsed: &serde_json::Value) -> String {
         .unwrap_or_default();
     let end_line = start_line.saturating_add(num_lines.saturating_sub(1));
 
-    format!(
-        "{icon} \x1b[2m📄 Read {path} (lines {}-{} of {})\x1b[0m\n{}",
+    let meta = format!(
+        "\x1b[2m📄 {} (lines {}-{} of {})\x1b[0m",
+        path,
         start_line,
         end_line.max(start_line),
-        total_lines,
-        truncate_output_for_display(content, READ_DISPLAY_MAX_LINES, READ_DISPLAY_MAX_CHARS)
+        file_total_lines
+    );
+    let token = tui::tool_block::syntax_token_for_path(&path);
+    let expand = tui::tool_block::tools_show_full_body(false, true);
+    let source_line_count = content.lines().count();
+    let display_body = if expand {
+        let truncated = truncate_output_for_display(
+            content,
+            READ_DISPLAY_MAX_LINES,
+            READ_DISPLAY_MAX_CHARS,
+        );
+        renderer
+            .map(|r| r.highlight_code(&truncated, token))
+            .unwrap_or(truncated)
+    } else {
+        renderer.map_or_else(|| content.to_string(), |r| r.highlight_code(content, token))
+    };
+    let frame_line_count = if expand {
+        display_body.lines().count()
+    } else {
+        source_line_count
+    };
+    tui::tool_block::render_tool_frame(
+        "read",
+        icon,
+        Some(&meta),
+        &display_body,
+        frame_line_count,
+        expand,
     )
 }
 
@@ -7764,22 +8019,33 @@ fn format_grep_result(icon: &str, parsed: &serde_json::Value) -> String {
                 .join("\n")
         })
         .unwrap_or_default();
-    let summary = format!(
-        "{icon} \x1b[38;5;245mgrep_search\x1b[0m {num_matches} matches across {num_files} files"
+    let meta = format!(
+        "\x1b[38;5;245m{num_matches} matches across {num_files} files\x1b[0m"
     );
     if !content.trim().is_empty() {
-        format!(
-            "{summary}\n{}",
+        let expand = tui::tool_block::tools_show_full_body(false, true);
+        let display_body = if expand {
             truncate_output_for_display(
                 content,
                 TOOL_OUTPUT_DISPLAY_MAX_LINES,
                 TOOL_OUTPUT_DISPLAY_MAX_CHARS,
             )
+        } else {
+            content.to_string()
+        };
+        let total_lines = display_body.lines().count();
+        tui::tool_block::render_tool_frame(
+            "grep",
+            icon,
+            Some(&meta),
+            &display_body,
+            total_lines,
+            expand,
         )
     } else if !filenames.is_empty() {
-        format!("{summary}\n{filenames}")
+        format!("{icon} \x1b[38;5;245mgrep_search\x1b[0m {meta}\n{filenames}")
     } else {
-        summary
+        format!("{icon} \x1b[38;5;245mgrep_search\x1b[0m {meta}")
     }
 }
 
@@ -7792,18 +8058,32 @@ fn format_generic_tool_result(icon: &str, name: &str, parsed: &serde_json::Value
         }
         _ => parsed.to_string(),
     };
-    let preview = truncate_output_for_display(
-        &rendered_output,
-        TOOL_OUTPUT_DISPLAY_MAX_LINES,
-        TOOL_OUTPUT_DISPLAY_MAX_CHARS,
-    );
+    if rendered_output.trim().is_empty() {
+        return format!("{icon} \x1b[38;5;245m{name}\x1b[0m");
+    }
 
-    if preview.is_empty() {
-        format!("{icon} \x1b[38;5;245m{name}\x1b[0m")
-    } else if preview.contains('\n') {
-        format!("{icon} \x1b[38;5;245m{name}\x1b[0m\n{preview}")
+    let expand = tui::tool_block::tools_show_full_body(false, true);
+    let display_body = if expand {
+        truncate_output_for_display(
+            &rendered_output,
+            TOOL_OUTPUT_DISPLAY_MAX_LINES,
+            TOOL_OUTPUT_DISPLAY_MAX_CHARS,
+        )
     } else {
-        format!("{icon} \x1b[38;5;245m{name}:\x1b[0m {preview}")
+        rendered_output.clone()
+    };
+    let total_lines = display_body.lines().count();
+    if total_lines <= 1 && !expand {
+        format!("{icon} \x1b[38;5;245m{name}:\x1b[0m {}", display_body.trim())
+    } else {
+        tui::tool_block::render_tool_frame(
+            name,
+            icon,
+            None,
+            &display_body,
+            total_lines,
+            expand,
+        )
     }
 }
 
@@ -7886,16 +8166,47 @@ fn render_thinking_block_summary(
         .map_err(|error| RuntimeError::new(error.to_string()))
 }
 
+#[allow(clippy::needless_pass_by_value)]
+fn map_stream_io(error: io::Error) -> RuntimeError {
+    RuntimeError::new(error.to_string())
+}
+
+/// [`Write`] target for streaming (`Stdout` vs `Sink`) without a trait object (crossterm `queue!` needs `Sized`).
+enum ConsumeStreamOut<'a> {
+    Stdout(&'a mut io::Stdout),
+    Sink(&'a mut io::Sink),
+}
+
+impl Write for ConsumeStreamOut<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            ConsumeStreamOut::Stdout(w) => w.write(buf),
+            ConsumeStreamOut::Sink(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            ConsumeStreamOut::Stdout(w) => w.flush(),
+            ConsumeStreamOut::Sink(s) => s.flush(),
+        }
+    }
+}
+
 fn push_output_block(
     block: OutputContentBlock,
-    out: &mut (impl Write + ?Sized),
+    out: &mut impl Write,
     events: &mut Vec<AssistantEvent>,
     pending_tool: &mut Option<(String, String, String)>,
     streaming_tool_input: bool,
     block_has_thinking_summary: &mut bool,
+    stream_thinking: Option<&mut tui::thinking_line::StreamingThinking>,
 ) -> Result<(), RuntimeError> {
     match block {
         OutputContentBlock::Text { text } => {
+            if let Some(st) = stream_thinking {
+                st.finalize_if_active(out).map_err(map_stream_io)?;
+            }
             if !text.is_empty() {
                 let rendered = TerminalRenderer::new().markdown_to_ansi(&text);
                 write!(out, "{rendered}")
@@ -7905,6 +8216,9 @@ fn push_output_block(
             }
         }
         OutputContentBlock::ToolUse { id, name, input } => {
+            if let Some(st) = stream_thinking {
+                st.finalize_if_active(out).map_err(map_stream_io)?;
+            }
             // During streaming, the initial content_block_start has an empty input ({}).
             // The real input arrives via input_json_delta events. In
             // non-streaming responses, preserve a legitimate empty object.
@@ -7919,12 +8233,22 @@ fn push_output_block(
             *pending_tool = Some((id, name, initial_input));
         }
         OutputContentBlock::Thinking { thinking, .. } => {
-            render_thinking_block_summary(out, Some(thinking.chars().count()), false)?;
-            *block_has_thinking_summary = true;
+            if let Some(st) = stream_thinking {
+                st.begin(out, thinking.as_str()).map_err(map_stream_io)?;
+                *block_has_thinking_summary = true;
+            } else {
+                render_thinking_block_summary(out, Some(thinking.chars().count()), false)?;
+                *block_has_thinking_summary = true;
+            }
         }
         OutputContentBlock::RedactedThinking { .. } => {
-            render_thinking_block_summary(out, None, true)?;
-            *block_has_thinking_summary = true;
+            if let Some(st) = stream_thinking {
+                st.redacted_one_shot(out).map_err(map_stream_io)?;
+                *block_has_thinking_summary = true;
+            } else {
+                render_thinking_block_summary(out, None, true)?;
+                *block_has_thinking_summary = true;
+            }
         }
     }
     Ok(())
@@ -7932,7 +8256,7 @@ fn push_output_block(
 
 fn response_to_events(
     response: MessageResponse,
-    out: &mut (impl Write + ?Sized),
+    out: &mut impl Write,
 ) -> Result<Vec<AssistantEvent>, RuntimeError> {
     let mut events = Vec::new();
     let mut pending_tool = None;
@@ -7946,6 +8270,7 @@ fn response_to_events(
             &mut pending_tool,
             false,
             &mut block_has_thinking_summary,
+            None,
         )?;
         if let Some((id, name, input)) = pending_tool.take() {
             events.push(AssistantEvent::ToolUse { id, name, input });
@@ -8093,7 +8418,7 @@ impl ToolExecutor for CliToolExecutor {
         match result {
             Ok(output) => {
                 if self.emit_output {
-                    let markdown = format_tool_result(tool_name, &output, false);
+                    let markdown = format_tool_result(tool_name, &output, false, Some(&self.renderer));
                     self.renderer
                         .stream_markdown(&markdown, &mut io::stdout())
                         .map_err(|error| ToolError::new(error.to_string()))?;
@@ -8102,7 +8427,8 @@ impl ToolExecutor for CliToolExecutor {
             }
             Err(error) => {
                 if self.emit_output {
-                    let markdown = format_tool_result(tool_name, &error.to_string(), true);
+                    let markdown =
+                        format_tool_result(tool_name, &error.to_string(), true, Some(&self.renderer));
                     self.renderer
                         .stream_markdown(&markdown, &mut io::stdout())
                         .map_err(|stream_error| ToolError::new(stream_error.to_string()))?;
@@ -8354,10 +8680,11 @@ mod tests {
         merge_prompt_with_stdin, normalize_permission_mode, parse_args, parse_export_args,
         parse_git_status_branch, parse_git_status_metadata_for, parse_git_workspace_summary,
         parse_history_count, permission_policy, print_help_to, push_output_block,
+        render,
         render_config_report, render_diff_report, render_diff_report_for, render_memory_report,
         render_prompt_history_report, render_repl_help, render_resume_usage,
         render_session_markdown, resolve_model_alias, resolve_model_alias_with_config,
-        resolve_repl_model, resolve_session_reference, response_to_events,
+        resolve_repl_model, resolve_session_reference, response_to_events, TerminalRenderer,
         resume_supported_slash_commands, run_resume_command, short_tool_id,
         slash_command_completion_candidates_with_sessions, status_context,
         summarize_tool_payload_for_markdown, try_resolve_bare_skill_prompt, validate_no_args,
@@ -8421,6 +8748,7 @@ mod tests {
             request_id: Some("req_jobdori_789".to_string()),
             body: String::new(),
             retryable: true,
+            suggested_action: None,
         };
 
         let rendered = format_user_visible_api_error("session-issue-22", &error);
@@ -8443,6 +8771,7 @@ mod tests {
                 request_id: Some("req_jobdori_790".to_string()),
                 body: String::new(),
                 retryable: true,
+                suggested_action: None,
             }),
         };
 
@@ -8506,6 +8835,7 @@ mod tests {
             request_id: Some("req_ctx_456".to_string()),
             body: String::new(),
             retryable: false,
+            suggested_action: None,
         };
 
         let rendered = format_user_visible_api_error("session-issue-32", &error);
@@ -8537,6 +8867,7 @@ mod tests {
                 request_id: Some("req_ctx_retry_789".to_string()),
                 body: String::new(),
                 retryable: false,
+                suggested_action: None,
             }),
         };
 
@@ -10031,6 +10362,8 @@ mod tests {
         assert!(help.contains("/exit"));
         assert!(help.contains("Auto-save            .claw/sessions/<session-id>.jsonl"));
         assert!(help.contains("Resume latest        /resume latest"));
+        assert!(help.contains("/thinking"));
+        assert!(help.contains("/expand"));
     }
 
     #[test]
@@ -10157,6 +10490,8 @@ mod tests {
         assert!(names.contains(&"help"));
         assert!(names.contains(&"status"));
         assert!(names.contains(&"compact"));
+        assert!(names.contains(&"thinking"));
+        assert!(names.contains(&"expand"));
     }
 
     #[test]
@@ -11020,17 +11355,22 @@ UU conflicted.rs",
         assert!(start.contains("read_file"));
         assert!(start.contains("src/main.rs"));
 
+        let renderer = TerminalRenderer::new();
         let done = format_tool_result(
             "read_file",
             r#"{"file":{"filePath":"src/main.rs","content":"hello","numLines":1,"startLine":1,"totalLines":1}}"#,
             false,
+            Some(&renderer),
         );
-        assert!(done.contains("📄 Read src/main.rs"));
-        assert!(done.contains("hello"));
+        assert!(done.contains("📄 src/main.rs"));
+        assert!(render::strip_ansi_escapes(&done).contains("hello"));
     }
 
     #[test]
     fn tool_rendering_truncates_large_read_output_for_display_only() {
+        let _guard = env_lock();
+        std::env::remove_var("CLAW_TOOL_EXPAND");
+        crate::tui::tool_block::set_session_expand_tools(false);
         let content = (0..200)
             .map(|index| format!("line {index:03}"))
             .collect::<Vec<_>>()
@@ -11046,17 +11386,22 @@ UU conflicted.rs",
         })
         .to_string();
 
-        let rendered = format_tool_result("read_file", &output, false);
+        let terminal_renderer = TerminalRenderer::new();
+        let read_frame = format_tool_result("read_file", &output, false, Some(&terminal_renderer));
+        let plain = render::strip_ansi_escapes(&read_frame);
 
-        assert!(rendered.contains("line 000"));
-        assert!(rendered.contains("line 079"));
-        assert!(!rendered.contains("line 199"));
-        assert!(rendered.contains("full result preserved in session"));
+        assert!(plain.contains("line 000"));
+        assert!(plain.contains("line 004"));
+        assert!(!plain.contains("line 199"));
+        assert!(plain.contains("lines hidden"));
         assert!(output.contains("line 199"));
     }
 
     #[test]
     fn tool_rendering_truncates_large_bash_output_for_display_only() {
+        let _guard = env_lock();
+        std::env::remove_var("CLAW_TOOL_EXPAND");
+        crate::tui::tool_block::set_session_expand_tools(false);
         let stdout = (0..120)
             .map(|index| format!("stdout {index:03}"))
             .collect::<Vec<_>>()
@@ -11064,21 +11409,26 @@ UU conflicted.rs",
         let output = json!({
             "stdout": stdout,
             "stderr": "",
+            "exitCode": 0,
             "returnCodeInterpretation": "completed successfully"
         })
         .to_string();
 
-        let rendered = format_tool_result("bash", &output, false);
+        let rendered = format_tool_result("bash", &output, false, None);
+        let plain = render::strip_ansi_escapes(&rendered);
 
-        assert!(rendered.contains("stdout 000"));
-        assert!(rendered.contains("stdout 059"));
-        assert!(!rendered.contains("stdout 119"));
-        assert!(rendered.contains("full result preserved in session"));
+        assert!(plain.contains("stdout 000"));
+        assert!(plain.contains("stdout 004"));
+        assert!(!plain.contains("stdout 119"));
+        assert!(plain.contains("lines hidden"));
         assert!(output.contains("stdout 119"));
     }
 
     #[test]
     fn tool_rendering_truncates_generic_long_output_for_display_only() {
+        let _guard = env_lock();
+        std::env::remove_var("CLAW_TOOL_EXPAND");
+        crate::tui::tool_block::set_session_expand_tools(false);
         let items = (0..120)
             .map(|index| format!("payload {index:03}"))
             .collect::<Vec<_>>();
@@ -11088,31 +11438,36 @@ UU conflicted.rs",
         })
         .to_string();
 
-        let rendered = format_tool_result("plugin_echo", &output, false);
+        let rendered = format_tool_result("plugin_echo", &output, false, None);
+        let plain = render::strip_ansi_escapes(&rendered);
 
-        assert!(rendered.contains("plugin_echo"));
-        assert!(rendered.contains("payload 000"));
-        assert!(rendered.contains("payload 040"));
-        assert!(!rendered.contains("payload 080"));
-        assert!(!rendered.contains("payload 119"));
-        assert!(rendered.contains("full result preserved in session"));
+        assert!(plain.contains("plugin_echo"));
+        assert!(plain.contains("payload 000"));
+        assert!(plain.contains("payload 002"));
+        assert!(!plain.contains("payload 080"));
+        assert!(!plain.contains("payload 119"));
+        assert!(plain.contains("lines hidden"));
         assert!(output.contains("payload 119"));
     }
 
     #[test]
     fn tool_rendering_truncates_raw_generic_output_for_display_only() {
+        let _guard = env_lock();
+        std::env::remove_var("CLAW_TOOL_EXPAND");
+        crate::tui::tool_block::set_session_expand_tools(false);
         let output = (0..120)
             .map(|index| format!("raw {index:03}"))
             .collect::<Vec<_>>()
             .join("\n");
 
-        let rendered = format_tool_result("plugin_echo", &output, false);
+        let rendered = format_tool_result("plugin_echo", &output, false, None);
+        let plain = render::strip_ansi_escapes(&rendered);
 
-        assert!(rendered.contains("plugin_echo"));
-        assert!(rendered.contains("raw 000"));
-        assert!(rendered.contains("raw 059"));
-        assert!(!rendered.contains("raw 119"));
-        assert!(rendered.contains("full result preserved in session"));
+        assert!(plain.contains("plugin_echo"));
+        assert!(plain.contains("raw 000"));
+        assert!(plain.contains("raw 004"));
+        assert!(!plain.contains("raw 119"));
+        assert!(plain.contains("lines hidden"));
         assert!(output.contains("raw 119"));
     }
 
@@ -11195,6 +11550,7 @@ UU conflicted.rs",
             &mut pending_tool,
             false,
             &mut block_has_thinking_summary,
+            None,
         )
         .expect("text block should render");
 
@@ -11221,6 +11577,7 @@ UU conflicted.rs",
             &mut pending_tool,
             true,
             &mut block_has_thinking_summary,
+            None,
         )
         .expect("tool block should accumulate");
 

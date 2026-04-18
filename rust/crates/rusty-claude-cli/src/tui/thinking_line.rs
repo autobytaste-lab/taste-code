@@ -1,0 +1,151 @@
+//! Live "reasoning" / extended-thinking line during SSE streaming (Phase 2b).
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use crossterm::cursor::{MoveDown, MoveUp, RestorePosition, SavePosition};
+use crossterm::queue;
+use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
+use crossterm::terminal::{Clear, ClearType};
+
+static THINKING_TRACE_EXPANDED: AtomicBool = AtomicBool::new(false);
+
+#[must_use]
+pub fn thinking_trace_expanded() -> bool {
+    THINKING_TRACE_EXPANDED.load(Ordering::Relaxed)
+}
+
+/// Toggle full thinking dump after the collapsed summary. Returns new state.
+pub fn toggle_thinking_trace_expanded() -> bool {
+    let next = !THINKING_TRACE_EXPANDED.load(Ordering::Relaxed);
+    THINKING_TRACE_EXPANDED.store(next, Ordering::Relaxed);
+    next
+}
+
+/// Tracks one extended-thinking block while streaming to stdout.
+#[derive(Debug)]
+pub struct StreamingThinking {
+    active: bool,
+    buffer: String,
+    started: Option<Instant>,
+    line_saved: bool,
+    emit: bool,
+}
+
+impl StreamingThinking {
+    #[must_use]
+    pub fn new(emit: bool) -> Self {
+        Self {
+            active: false,
+            buffer: String::new(),
+            started: None,
+            line_saved: false,
+            emit,
+        }
+    }
+
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// Start streaming a thinking block (`ContentBlockStart` thinking).
+    pub fn begin<W: Write>(&mut self, out: &mut W, initial: &str) -> io::Result<()> {
+        self.active = true;
+        self.buffer.clear();
+        self.buffer.push_str(initial);
+        self.started = Some(Instant::now());
+        self.line_saved = false;
+        if self.emit && !initial.is_empty() {
+            self.redraw_line(out)?;
+        }
+        Ok(())
+    }
+
+    pub fn append_delta<W: Write>(&mut self, out: &mut W, chunk: &str) -> io::Result<()> {
+        if !self.active {
+            return Ok(());
+        }
+        self.buffer.push_str(chunk);
+        if self.emit {
+            self.redraw_line(out)?;
+        }
+        Ok(())
+    }
+
+    fn redraw_line<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
+        let Some(started) = self.started else {
+            return Ok(());
+        };
+        let secs = started.elapsed().as_secs();
+        if self.line_saved {
+            queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
+        } else {
+            writeln!(out)?;
+            queue!(out, SavePosition)?;
+            self.line_saved = true;
+        }
+        queue!(
+            out,
+            SetForegroundColor(Color::DarkGrey),
+            Print(format!("◆ Thinking… {secs}s")),
+            ResetColor,
+        )?;
+        out.flush()?;
+        Ok(())
+    }
+
+    /// Provider returned a redacted thinking block (no stream of deltas).
+    pub fn redacted_one_shot<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
+        self.reset();
+        if self.emit {
+            writeln!(out)?;
+            queue!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print("◆ Thinking (provider redacted)"),
+                ResetColor,
+            )?;
+            writeln!(out)?;
+            out.flush()?;
+        }
+        Ok(())
+    }
+
+    /// Collapse live thinking into `◆ Thought for Xs` and optionally print the buffer.
+    pub fn finalize_if_active<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
+        if !self.active {
+            return Ok(());
+        }
+        let secs = self
+            .started
+            .map_or(0, |started| started.elapsed().as_secs());
+        if self.emit {
+            if self.line_saved {
+                queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
+            } else {
+                writeln!(out)?;
+            }
+            queue!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print(format!("◆ Thought for {secs}s")),
+                ResetColor,
+            )?;
+            writeln!(out)?;
+            if thinking_trace_expanded() && !self.buffer.is_empty() {
+                writeln!(out, "{}", self.buffer.trim_end())?;
+            }
+            out.flush()?;
+        }
+        self.reset();
+        Ok(())
+    }
+
+    fn reset(&mut self) {
+        self.active = false;
+        self.buffer.clear();
+        self.started = None;
+        self.line_saved = false;
+    }
+}

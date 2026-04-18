@@ -510,7 +510,7 @@ impl TerminalRenderer {
             .map(|column| {
                 rows.iter()
                     .filter_map(|row| row.get(column))
-                    .map(|cell| visible_width(cell))
+                    .map(|cell| visible_width_cells(cell))
                     .max()
                     .unwrap_or(0)
             })
@@ -557,7 +557,7 @@ impl TerminalRenderer {
             } else {
                 line.push_str(cell);
             }
-            let padding = width.saturating_sub(visible_width(cell));
+            let padding = width.saturating_sub(visible_width_cells(cell));
             line.push_str(&" ".repeat(padding + 1));
             line.push_str(&border);
         }
@@ -603,6 +603,12 @@ pub struct MarkdownStreamState {
 }
 
 impl MarkdownStreamState {
+    /// Raw markdown not yet emitted (tail after the last stream-safe boundary).
+    #[must_use]
+    pub fn pending_source(&self) -> &str {
+        &self.pending
+    }
+
     #[must_use]
     pub fn push(&mut self, renderer: &TerminalRenderer, delta: &str) -> Option<String> {
         self.pending.push_str(delta);
@@ -884,11 +890,13 @@ fn line_closes_fence(line: &str, opener: FenceMarker) -> bool {
     rest[length..].chars().all(|c| c == ' ' || c == '\t')
 }
 
-fn visible_width(input: &str) -> usize {
-    strip_ansi(input).chars().count()
+#[must_use]
+pub fn visible_width_cells(input: &str) -> usize {
+    strip_ansi_escapes(input).chars().count()
 }
 
-fn strip_ansi(input: &str) -> String {
+#[must_use]
+pub fn strip_ansi_escapes(input: &str) -> String {
     let mut output = String::new();
     let mut chars = input.chars().peekable();
 
@@ -912,7 +920,7 @@ fn strip_ansi(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{strip_ansi, MarkdownStreamState, Spinner, TerminalRenderer};
+    use super::{strip_ansi_escapes, MarkdownStreamState, Spinner, TerminalRenderer};
 
     #[test]
     fn renders_markdown_with_styling_and_lists() {
@@ -931,7 +939,7 @@ mod tests {
         let terminal_renderer = TerminalRenderer::new();
         let markdown_output =
             terminal_renderer.render_markdown("See [Claw](https://example.com/docs) now.");
-        let plain_text = strip_ansi(&markdown_output);
+        let plain_text = strip_ansi_escapes(&markdown_output);
 
         assert!(plain_text.contains("[Claw](https://example.com/docs)"));
         assert!(markdown_output.contains('\u{1b}'));
@@ -942,7 +950,7 @@ mod tests {
         let terminal_renderer = TerminalRenderer::new();
         let markdown_output =
             terminal_renderer.markdown_to_ansi("```rust\nfn hi() { println!(\"hi\"); }\n```");
-        let plain_text = strip_ansi(&markdown_output);
+        let plain_text = strip_ansi_escapes(&markdown_output);
 
         assert!(plain_text.contains("╭─ rust"));
         assert!(plain_text.contains("fn hi"));
@@ -955,7 +963,7 @@ mod tests {
         let terminal_renderer = TerminalRenderer::new();
         let markdown_output =
             terminal_renderer.render_markdown("1. first\n2. second\n   - nested\n   - child");
-        let plain_text = strip_ansi(&markdown_output);
+        let plain_text = strip_ansi_escapes(&markdown_output);
 
         assert!(plain_text.contains("1. first"));
         assert!(plain_text.contains("2. second"));
@@ -968,7 +976,7 @@ mod tests {
         let terminal_renderer = TerminalRenderer::new();
         let markdown_output = terminal_renderer
             .render_markdown("| Name | Value |\n| ---- | ----- |\n| alpha | 1 |\n| beta | 22 |");
-        let plain_text = strip_ansi(&markdown_output);
+        let plain_text = strip_ansi_escapes(&markdown_output);
         let lines = plain_text.lines().collect::<Vec<_>>();
 
         assert_eq!(lines[0], "│ Name  │ Value │");
@@ -987,7 +995,7 @@ mod tests {
         let flushed = state
             .push(&renderer, "\n\nParagraph\n\n")
             .expect("completed block");
-        let plain_text = strip_ansi(&flushed);
+        let plain_text = strip_ansi_escapes(&flushed);
         assert!(plain_text.contains("Heading"));
         assert!(plain_text.contains("Paragraph"));
 
@@ -995,7 +1003,7 @@ mod tests {
         let code = state
             .push(&renderer, "```\n")
             .expect("closed code fence flushes");
-        assert!(strip_ansi(&code).contains("fn main()"));
+        assert!(strip_ansi_escapes(&code).contains("fn main()"));
     }
 
     #[test]
@@ -1016,7 +1024,7 @@ mod tests {
         let flushed = state
             .push(&renderer, "````\n")
             .expect("closing the outer four-backtick fence flushes the buffered block");
-        let plain_text = strip_ansi(&flushed);
+        let plain_text = strip_ansi_escapes(&flushed);
         assert!(plain_text.contains("fn inner()"));
         assert!(plain_text.contains("```rust"));
     }
@@ -1036,7 +1044,7 @@ mod tests {
         let flushed = state
             .push(&renderer, "~~~\n")
             .expect("matching tilde marker closes the fence");
-        let plain_text = strip_ansi(&flushed);
+        let plain_text = strip_ansi_escapes(&flushed);
         assert!(plain_text.contains("still inside tilde fence"));
     }
 
@@ -1045,7 +1053,7 @@ mod tests {
         let terminal_renderer = TerminalRenderer::new();
         let markdown_output =
             terminal_renderer.markdown_to_ansi("````markdown\n```rust\nfn nested() {}\n```\n````");
-        let plain_text = strip_ansi(&markdown_output);
+        let plain_text = strip_ansi_escapes(&markdown_output);
 
         assert!(plain_text.contains("╭─ markdown"));
         assert!(plain_text.contains("```rust"));

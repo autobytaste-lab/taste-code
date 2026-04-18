@@ -1,0 +1,27 @@
+[
+  {
+    "content": "Phase 1: Status Bar — persistent one-line status bar with model/tokens/cost/session/branch",
+    "activeForm": "Building Phase 1: Status Bar",
+    "status": "completed"
+  },
+  {
+    "content": "Phase 2: Streaming Enhancements — remove delay, thinking indicator, incremental markdown rendering",
+    "activeForm": "Building Phase 2: Streaming Enhancements",
+    "status": "completed"
+  },
+  {
+    "content": "Phase 3: Tool Call Visualization — collapsible tool output, diff rendering, syntax highlighting",
+    "activeForm": "Building Phase 3: Tool Call Visualization",
+    "status": "completed"
+  },
+  {
+    "content": "Phase 4: Slash Command Improvements — pager, session fuzzy picker, /search command",
+    "activeForm": "Building Phase 4: Slash Command Improvements",
+    "status": "completed"
+  },
+  {
+    "content": "Phase 5: Color Theme System — named theme system with dark/light/solarized/catppuccin-mocha",
+    "activeForm": "Building Phase 5: Color Theme System",
+    "status": "pending"
+  }
+]

@@ -258,6 +258,20 @@ const SLASH_COMMAND_SPECS: &[SlashCommandSpec] = &[
         resume_supported: true,
     },
     SlashCommandSpec {
+        name: "thinking",
+        aliases: &[],
+        summary: "Toggle showing full extended-thinking text after each thought block",
+        argument_hint: None,
+        resume_supported: true,
+    },
+    SlashCommandSpec {
+        name: "expand",
+        aliases: &[],
+        summary: "Toggle or set full-width tool output (bash/read/grep) instead of a 5-line preview",
+        argument_hint: Some("[on|off]"),
+        resume_supported: true,
+    },
+    SlashCommandSpec {
         name: "plan",
         aliases: &[],
         summary: "Toggle or inspect planning mode",
@@ -1101,6 +1115,9 @@ pub enum SlashCommand {
         args: Option<String>,
     },
     Doctor,
+    Thinking,
+    /// When `enable` is `None`, toggle expanded tool bodies; `Some(true/false)` forces on/off.
+    Expand { enable: Option<bool> },
     Login,
     Logout,
     Vim,
@@ -1219,6 +1236,8 @@ impl SlashCommand {
             Self::Compact { .. } => "/compact",
             Self::Cost => "/cost",
             Self::Doctor => "/doctor",
+            Self::Thinking => "/thinking",
+            Self::Expand { .. } => "/expand",
             Self::Config { .. } => "/config",
             Self::Memory { .. } => "/memory",
             Self::History { .. } => "/history",
@@ -1386,6 +1405,26 @@ pub fn validate_slash_command_input(
         "doctor" | "providers" => {
             validate_no_args(command, &args)?;
             SlashCommand::Doctor
+        }
+        "thinking" => {
+            validate_no_args(command, &args)?;
+            SlashCommand::Thinking
+        }
+        "expand" => {
+            let mode = remainder.as_deref().map(str::trim).filter(|s| !s.is_empty());
+            let enable = match mode {
+                None => None,
+                Some("on" | "1" | "true" | "yes") => Some(true),
+                Some("off" | "0" | "false" | "no") => Some(false),
+                Some(other) => {
+                    return Err(command_error(
+                        "unknown /expand mode; try /expand, /expand on, or /expand off",
+                        command,
+                        other,
+                    ));
+                }
+            };
+            SlashCommand::Expand { enable }
         }
         "login" | "logout" => {
             return Err(command_error(
@@ -4070,6 +4109,8 @@ pub fn handle_slash_command(
         | SlashCommand::Agents { .. }
         | SlashCommand::Skills { .. }
         | SlashCommand::Doctor
+        | SlashCommand::Thinking
+        | SlashCommand::Expand { .. }
         | SlashCommand::Login
         | SlashCommand::Logout
         | SlashCommand::Vim
@@ -4647,7 +4688,7 @@ mod tests {
         assert!(help.contains("aliases: /skill"));
         assert!(!help.contains("/login"));
         assert!(!help.contains("/logout"));
-        assert_eq!(slash_command_specs().len(), 139);
+        assert_eq!(slash_command_specs().len(), 141);
         assert!(resume_supported_slash_commands().len() >= 39);
     }
 
