@@ -8230,15 +8230,19 @@ fn push_output_block(
 ) -> Result<(), RuntimeError> {
     match block {
         OutputContentBlock::Text { text } => {
-            if let Some(st) = stream_thinking {
-                st.finalize_if_active(out).map_err(map_stream_io)?;
-            }
-            if !text.is_empty() {
+            // In streaming mode the initial text from message_start /
+            // content_block_start is already emitted via
+            // ContentBlockDelta events through markdown_stream.push_text().
+            // Rendering it here would duplicate the output.  Only render in
+            // non-streaming (fallback) paths.
+            if !streaming_tool_input && !text.is_empty() {
                 let rendered = TerminalRenderer::new().markdown_to_ansi(&text);
                 write!(out, "{rendered}")
                     .and_then(|()| out.flush())
                     .map_err(|error| RuntimeError::new(error.to_string()))?;
                 events.push(AssistantEvent::TextDelta(text));
+            } else if let Some(st) = stream_thinking {
+                st.finalize_if_active(out).map_err(map_stream_io)?;
             }
         }
         OutputContentBlock::ToolUse { id, name, input } => {
