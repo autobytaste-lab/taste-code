@@ -1,24 +1,24 @@
 # OpenClaw Integration Guide 🦀
 
-**Claw Code is now ready to be controlled by OpenClaw!**
+**TasteCode is now ready to be controlled by OpenClaw!**
 
-## How to Use Claw Code from OpenClaw
+## How to Use TasteCode from OpenClaw
 
 ### Method 1: Direct Command Execution
 
-You can run Claw Code commands directly through OpenClaw's exec tool:
+You can run TasteCode commands directly through OpenClaw's exec tool:
 
 ```bash
 # Start the interactive REPL
-cd /Users/dev/.openclaw/workspace/claw-code/rust && ./target/debug/claw
+cd /Users/dev/.openclaw/workspace/tastecode/rust && ./target/debug/tastecode
 
 # One-shot prompt (no REPL)
-cd /Users/dev/.openclaw/workspace/claw-code/rust && ./target/debug/claw "summarize this repository"
+cd /Users/dev/.openclaw/workspace/tastecode/rust && ./target/debug/tastecode "summarize this repository"
 
 # With specific model and permissions
-cd /Users/dev/.openclaw/workspace/claw-code/rust && \
+cd /Users/dev/.openclaw/workspace/tastecode/rust && \
   ANTHROPIC_API_KEY="sk-ant-..." \
-  ./target/debug/claw --model sonnet --permission-mode workspace-write "refactor the API module"
+  ./target/debug/tastecode --model sonnet --permission-mode workspace-write "refactor the API module"
 ```
 
 ### Method 2: Session-Based Workflows
@@ -27,11 +27,11 @@ For longer tasks that need context persistence:
 
 ```bash
 # Start a session (preserves state across commands)
-cd /Users/dev/.openclaw/workspace/claw-code/rust && \
-  ./target/debug/claw --resume latest "continue the previous task"
+cd /Users/dev/.openclaw/workspace/tastecode/rust && \
+  ./target/debug/tastecode --resume latest "continue the previous task"
 
 # Inspect existing sessions
-./target/debug/claw --resume latest /status
+./target/debug/tastecode --resume latest /status
 ```
 
 ### Method 3: Automated Scripting with JSON Output
@@ -39,33 +39,33 @@ cd /Users/dev/.openclaw/workspace/claw-code/rust && \
 For programmatic access and automation pipelines:
 
 ```bash
-cd /Users/dev/.openclaw/workspace/claw-code/rust && \
-  ./target/debug/claw --output-format json prompt "status" | jq .
+cd /Users/dev/.openclaw/workspace/tastecode/rust && \
+  ./target/debug/tastecode --output-format json prompt "status" | jq .
 ```
 
 ## Recommended Workflow Patterns
 
 ### Pattern A: Quick Code Review
 ```bash
-./target/debug/claw --model sonnet "review this diff and suggest improvements"
+./target/debug/tastecode --model sonnet "review this diff and suggest improvements"
 ```
 
 ### Pattern B: Multi-Step Refactoring
-1. Start REPL: `./target/debug/claw`
+1. Start REPL: `./target/debug/tastecode`
 2. Run `/doctor` (first time)
 3. Use interactive commands for iterative work
-4. Sessions auto-save to `.claw/sessions/`
+4. Sessions auto-save to `.tastecode/sessions/`
 
 ### Pattern C: Batch Processing
 ```bash
 for file in src/**/*.rs; do
-  ./target/debug/claw "explain $file" >> explanations.md
+  ./target/debug/tastecode "explain $file" >> explanations.md
 done
 ```
 
 ## Environment Setup Checklist
 
-- ✅ **Repository cloned:** `/Users/dev/.openclaw/workspace/claw-code`
+- ✅ **Repository cloned:** `/Users/dev/.openclaw/workspace/tastecode`
 - ✅ **Built successfully:** Binary at `rust/target/debug/claw` (37MB)
 - ⚠️ **Authentication required:** Set API key or run OAuth login
 
@@ -81,8 +81,8 @@ source ~/.zshrc
 
 **Option B: OAuth Login (Interactive)**
 ```bash
-cd /Users/dev/.openclaw/workspace/claw-code/rust
-./target/debug/claw login
+cd /Users/dev/.openclaw/workspace/tastecode/rust
+./target/debug/tastecode login
 # Browser-based authentication flow
 ```
 
@@ -92,28 +92,28 @@ cd /Users/dev/.openclaw/workspace/claw-code/rust
 
 ```bash
 #!/bin/bash
-# Analyze a repository with Claw Code
+# Analyze a repository with TasteCode
 
-cd /Users/dev/.openclaw/workspace/claw-code/rust
+cd /Users/dev/.openclaw/workspace/tastecode/rust
 
 export ANTHROPIC_API_KEY="sk-ant-..."
 
 echo "=== Repository Overview ==="
-./target/debug/claw prompt "summarize this repository structure"
+./target/debug/tastecode prompt "summarize this repository structure"
 
 echo -e "\n=== Key Files Analysis ==="
-./target/debug/claw prompt "identify the 5 most critical files and explain their purpose"
+./target/debug/tastecode prompt "identify the 5 most critical files and explain their purpose"
 
 echo -e "\n=== Technical Debt Review ==="
-./target/debug/claw prompt --model sonnet "analyze code quality and identify potential technical debt"
+./target/debug/tastecode prompt --model sonnet "analyze code quality and identify potential technical debt"
 ```
 
 ### Example 2: Interactive Refactoring Session
 
 ```bash
 # Start an interactive session that persists state
-cd /Users/dev/.openclaw/workspace/claw-code/rust
-./target/debug/claw
+cd /Users/dev/.openclaw/workspace/tastecode/rust
+./target/debug/tastecode
 
 # Inside REPL (type these commands):
 /doctor              # Health check first time
@@ -126,10 +126,10 @@ cd /Users/dev/.openclaw/workspace/claw-code/rust
 
 ```bash
 # Run tests against mock Anthropic service (no API key needed)
-cd /Users/dev/.openclaw/workspace/claw-code/rust
+cd /Users/dev/.openclaw/workspace/tastecode/rust
 
 cargo run -p mock-anthropic-service -- --bind 127.0.0.1:8443 &
-./target/debug/claw --model haiku "test with mock service"
+./target/debug/tastecode --model haiku "test with mock service"
 
 # Or run the full parity harness
 ./scripts/run_mock_parity_harness.sh
@@ -147,10 +147,10 @@ Always use the principle of least privilege:
 
 ```bash
 # Safer approach: use read-only by default
-./target/debug/claw --permission-mode read-only "read this file"
+./target/debug/tastecode --permission-mode read-only "read this file"
 
 # Escalate only when needed
-./target/debug/claw --permission-mode workspace-write "update the config"
+./target/debug/tastecode --permission-mode workspace-write "update the config"
 ```
 
 ### Sandbox Limitations
@@ -164,7 +164,7 @@ For better security on Linux systems, consider using Docker containers.
 ## Troubleshooting
 
 ### Issue: "No API key or saved OAuth credentials found"
-**Solution:** Set `ANTHROPIC_API_KEY` environment variable or run `./target/debug/claw login`
+**Solution:** Set `ANTHROPIC_API_KEY` environment variable or run `./target/debug/tastecode login`
 
 ### Issue: "Sandbox was requested but is not currently active"
 **Status:** Expected on macOS. This is a warning, not an error. The system will use workspace-only mode safely.
@@ -173,9 +173,9 @@ For better security on Linux systems, consider using Docker containers.
 **Solution:** Check if you're in the correct directory (`rust/`) and that authentication is set up properly.
 
 ### Issue: Session not resuming
-**Check:** Sessions are stored in `.claw/sessions/` within the workspace root. List them with:
+**Check:** Sessions are stored in `.tastecode/sessions/` within the workspace root. List them with:
 ```bash
-ls -la /Users/dev/.openclaw/workspace/claw-code/.claw/sessions/
+ls -la /Users/dev/.openclaw/workspace/tastecode/.tastecode/sessions/
 ```
 
 ## Best Practices

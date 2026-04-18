@@ -1,11 +1,10 @@
 //! Bordered, collapsible tool output (Phase 3a).
 
+use std::fmt::Write as FmtWrite;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::terminal;
-
-use crate::render::visible_width_cells;
 
 const PREVIEW_LINE_COUNT: usize = 5;
 const CLAW_TOOL_EXPAND_ENV: &str = "CLAW_TOOL_EXPAND";
@@ -53,9 +52,9 @@ pub fn terminal_frame_width() -> usize {
         .saturating_sub(2)
 }
 
-const BORDER: &str = "\x1b[38;5;245m";
+const DIM: &str = "\x1b[2m";
 const RESET: &str = "\x1b[0m";
-const TITLE: &str = "\x1b[1;36m";
+const GREY: &str = "\x1b[38;5;245m";
 
 /// Map a file path extension to a `syntect` language token.
 #[must_use]
@@ -98,7 +97,7 @@ pub fn syntax_token_for_path(path: &str) -> &'static str {
     }
 }
 
-/// Render a boxed tool section: title row, optional meta line, body (optionally collapsed).
+/// Render a compact tool section: header line, optional meta line, body (optionally collapsed).
 #[must_use]
 pub fn render_tool_frame(
     tool_name: &str,
@@ -108,32 +107,20 @@ pub fn render_tool_frame(
     total_lines: usize,
     expand_body: bool,
 ) -> String {
-    let width = terminal_frame_width();
     let mut out = String::new();
 
-    let left = format!("{BORDER}╭─ {TITLE}{tool_name}{RESET}{BORDER} ─{RESET}");
-    let right = format!("{BORDER}─ {status_right} ─╮{RESET}");
-    let left_w = visible_width_cells(&left);
-    let right_w = visible_width_cells(&right);
-    let fill = width.saturating_sub(left_w + right_w);
-    let fill_s: String = "─".repeat(fill.max(1));
-
-    out.push_str(&left);
-    out.push_str(&fill_s);
-    out.push_str(&right);
+    // Header: "  toolname  status"
+    out.push_str(GREY);
+    out.push_str("  ");
+    out.push_str(tool_name);
+    out.push_str(RESET);
+    if !status_right.is_empty() {
+        let _ = write!(out, "  {DIM}{status_right}{RESET}");
+    }
     out.push('\n');
 
-    if let Some(meta) = meta_line {
-        if !meta.is_empty() {
-            out.push_str(BORDER);
-            out.push('│');
-            out.push(' ');
-            out.push_str(meta);
-            out.push(' ');
-            out.push('│');
-            out.push_str(RESET);
-            out.push('\n');
-        }
+    if let Some(meta) = meta_line.filter(|m| !m.is_empty()) {
+        let _ = writeln!(out, "  {DIM}{meta}{RESET}");
     }
 
     let show_all = expand_body || total_lines <= PREVIEW_LINE_COUNT;
@@ -145,32 +132,15 @@ pub fn render_tool_frame(
     };
 
     for line in visible {
-        out.push_str(BORDER);
-        out.push('│');
-        out.push(' ');
+        out.push_str("  ");
         out.push_str(line);
-        out.push(' ');
-        out.push('│');
-        out.push_str(RESET);
         out.push('\n');
     }
 
     if !show_all && total_lines > PREVIEW_LINE_COUNT {
         let hidden = total_lines.saturating_sub(PREVIEW_LINE_COUNT);
-        let footer = format!(
-            "{BORDER}│{RESET}\x1b[2m ({hidden} lines hidden — /expand on or {CLAW_TOOL_EXPAND_ENV}=1; full text stays in the session.) \x1b[0m{BORDER}│{RESET}\n",
-        );
-        out.push_str(&footer);
+        let _ = writeln!(out, "{DIM}  ... {hidden} lines hidden{RESET}");
     }
-
-    let top_row = format!("{left}{fill_s}{right}");
-    let top_cells = visible_width_cells(&top_row);
-    let bottom_fill = "─".repeat(top_cells.saturating_sub(2).max(8));
-    out.push_str(BORDER);
-    out.push('╰');
-    out.push_str(&bottom_fill);
-    out.push('╯');
-    out.push_str(RESET);
 
     out
 }

@@ -3,12 +3,14 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use crossterm::cursor::{MoveDown, MoveUp, RestorePosition, SavePosition};
+use crossterm::cursor::{RestorePosition, SavePosition};
 use crossterm::queue;
 use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
 use crossterm::terminal::{Clear, ClearType};
 
 static THINKING_TRACE_EXPANDED: AtomicBool = AtomicBool::new(false);
+
+const SPINNER_FRAMES: &[&str] = &[".", "..", "..."];
 
 #[must_use]
 pub fn thinking_trace_expanded() -> bool {
@@ -30,6 +32,8 @@ pub struct StreamingThinking {
     started: Option<Instant>,
     line_saved: bool,
     emit: bool,
+    output_tokens: u32,
+    spin_idx: usize,
 }
 
 impl StreamingThinking {
@@ -41,6 +45,8 @@ impl StreamingThinking {
             started: None,
             line_saved: false,
             emit,
+            output_tokens: 0,
+            spin_idx: 0,
         }
     }
 
@@ -73,26 +79,18 @@ impl StreamingThinking {
         Ok(())
     }
 
-    fn redraw_line<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
-        let Some(started) = self.started else {
+    /// Advance the spinner animation (called every ~1 second by the streaming ticker).
+    pub fn tick<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
+        if !self.active || !self.emit {
             return Ok(());
-        };
-        let secs = started.elapsed().as_secs();
-        if self.line_saved {
-            queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
-        } else {
-            writeln!(out)?;
-            queue!(out, SavePosition)?;
-            self.line_saved = true;
         }
-        queue!(
-            out,
-            SetForegroundColor(Color::DarkGrey),
-            Print(format!("◆ Thinking… {secs}s")),
-            ResetColor,
-        )?;
-        out.flush()?;
-        Ok(())
+        self.spin_idx = (self.spin_idx + 1) % SPINNER_FRAMES.len();
+        self.redraw_line(out)
+    }
+
+    /// Update the output-token counter (from `MessageDelta` usage events).
+    pub fn set_tokens(&mut self, n: u32) {
+        self.output_tokens = n;
     }
 
     /// Provider returned a redacted thinking block (no stream of deltas).
@@ -103,7 +101,7 @@ impl StreamingThinking {
             queue!(
                 out,
                 SetForegroundColor(Color::DarkGrey),
-                Print("◆ Thinking (provider redacted)"),
+                Print("  thinking  redacted"),
                 ResetColor,
             )?;
             writeln!(out)?;
@@ -112,7 +110,7 @@ impl StreamingThinking {
         Ok(())
     }
 
-    /// Collapse live thinking into `◆ Thought for Xs` and optionally print the buffer.
+    /// Collapse live thinking into a compact summary line.
     pub fn finalize_if_active<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if !self.active {
             return Ok(());
@@ -120,6 +118,11 @@ impl StreamingThinking {
         let secs = self
             .started
             .map_or(0, |started| started.elapsed().as_secs());
+        let tokens_part = if self.output_tokens > 0 {
+            format!(" ({} tokens)", format_number(self.output_tokens))
+        } else {
+            String::new()
+        };
         if self.emit {
             if self.line_saved {
                 queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
@@ -129,7 +132,7 @@ impl StreamingThinking {
             queue!(
                 out,
                 SetForegroundColor(Color::DarkGrey),
-                Print(format!("◆ Thought for {secs}s")),
+                Print(format!("  thinking  {secs}s{tokens_part}")),
                 ResetColor,
             )?;
             writeln!(out)?;
@@ -142,10 +145,50 @@ impl StreamingThinking {
         Ok(())
     }
 
+    fn redraw_line<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
+        let Some(started) = self.started else {
+            return Ok(());
+        };
+        let secs = started.elapsed().as_secs();
+        let spinner = SPINNER_FRAMES[self.spin_idx % SPINNER_FRAMES.len()];
+        let tokens_part = if self.output_tokens > 0 {
+            format!("  {} tokens", format_number(self.output_tokens))
+        } else {
+            String::new()
+        };
+        if self.line_saved {
+            queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
+        } else {
+            writeln!(out)?;
+            queue!(out, SavePosition)?;
+            self.line_saved = true;
+        }
+        queue!(
+            out,
+            SetForegroundColor(Color::DarkGrey),
+            Print(format!("  thinking  {secs}s{tokens_part}")),
+            ResetColor,
+        )?;
+        out.flush()?;
+        Ok(())
+    }
+
     fn reset(&mut self) {
         self.active = false;
         self.buffer.clear();
         self.started = None;
         self.line_saved = false;
     }
+}
+
+fn format_number(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out.chars().rev().collect()
 }

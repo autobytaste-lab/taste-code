@@ -740,6 +740,9 @@ struct PromptDeliveryObservation {
     observed_prompt_preview: Option<String>,
 }
 
+/// Maximum number of events retained per worker. Older events are evicted first.
+const MAX_WORKER_EVENTS: usize = 256;
+
 fn push_event(
     worker: &mut Worker,
     kind: WorkerEventKind,
@@ -751,6 +754,13 @@ fn push_event(
     let seq = worker.events.len() as u64 + 1;
     worker.updated_at = timestamp;
     worker.status = status;
+
+    // Evict oldest events when the cap is exceeded — keep most recent half.
+    if worker.events.len() >= MAX_WORKER_EVENTS {
+        let keep = MAX_WORKER_EVENTS / 2;
+        worker.events.drain(..keep);
+    }
+
     worker.events.push(WorkerEvent {
         seq,
         kind,
