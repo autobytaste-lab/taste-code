@@ -15,8 +15,8 @@ pub struct CompactionConfig {
 impl Default for CompactionConfig {
     fn default() -> Self {
         Self {
-            preserve_recent_messages: 4,
-            max_estimated_tokens: 10_000,
+            preserve_recent_messages: 8,
+            max_estimated_tokens: 6_000,
         }
     }
 }
@@ -259,6 +259,12 @@ fn summarize_messages(messages: &[ConversationMessage]) -> String {
         lines.push(format!("- Current work: {current_work}"));
     }
 
+    let conclusions = extract_assistant_conclusions(messages);
+    if !conclusions.is_empty() {
+        lines.push("- Key assistant conclusions:".to_string());
+        lines.extend(conclusions.into_iter().map(|c| format!("  - {c}")));
+    }
+
     lines.push("- Key timeline:".to_string());
     for message in messages {
         let role = match message.role {
@@ -438,6 +444,31 @@ fn truncate_summary(content: &str, max_chars: usize) -> String {
     let mut truncated = content.chars().take(max_chars).collect::<String>();
     truncated.push('…');
     truncated
+}
+
+fn extract_assistant_conclusions(messages: &[ConversationMessage]) -> Vec<String> {
+    let mut conclusions: Vec<String> = messages
+        .iter()
+        .rev()
+        .filter(|m| m.role == MessageRole::Assistant)
+        .flat_map(|m| m.blocks.iter())
+        .filter_map(|block| match block {
+            ContentBlock::Text { text } if text.trim().len() > 60 => Some(text.as_str()),
+            _ => None,
+        })
+        .take(5)
+        .map(|text| {
+            if text.chars().count() > 300 {
+                let mut truncated: String = text.chars().take(300).collect();
+                truncated.push('…');
+                truncated
+            } else {
+                text.to_string()
+            }
+        })
+        .collect();
+    conclusions.reverse();
+    conclusions
 }
 
 fn estimate_message_tokens(message: &ConversationMessage) -> usize {
@@ -809,6 +840,57 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn default_compaction_config_uses_tuned_thresholds() {
+        let cfg = CompactionConfig::default();
+        assert_eq!(cfg.preserve_recent_messages, 8);
+        assert_eq!(cfg.max_estimated_tokens, 6_000);
+    }
+
+    #[test]
+    fn extract_assistant_conclusions_collects_long_blocks() {
+        use super::extract_assistant_conclusions;
+        let messages = vec![
+            ConversationMessage::assistant(vec![ContentBlock::Text {
+                text: "short".to_string(),
+            }]),
+            ConversationMessage::assistant(vec![ContentBlock::Text {
+                text:
+                    "This is a longer assistant conclusion that exceeds sixty characters in length."
+                        .to_string(),
+            }]),
+        ];
+        let conclusions = extract_assistant_conclusions(&messages);
+        assert_eq!(conclusions.len(), 1);
+        assert!(conclusions[0].contains("longer assistant conclusion"));
+    }
+
+    #[test]
+    fn extract_assistant_conclusions_truncates_at_300_chars() {
+        use super::extract_assistant_conclusions;
+        let long_text = "A ".repeat(200); // 400 chars
+        let messages = vec![ConversationMessage::assistant(vec![ContentBlock::Text {
+            text: long_text,
+        }])];
+        let conclusions = extract_assistant_conclusions(&messages);
+        assert_eq!(conclusions.len(), 1);
+        assert!(conclusions[0].ends_with('…'));
+        assert!(conclusions[0].chars().count() <= 301);
+    }
+
+    #[test]
+    fn summarize_messages_includes_assistant_conclusions() {
+        let messages = vec![
+            ConversationMessage::user_text("Implement the feature"),
+            ConversationMessage::assistant(vec![ContentBlock::Text {
+                text: "I have implemented the feature by adding the new module and updating all call sites to use the new API.".to_string(),
+            }]),
+        ];
+        let summary = super::summarize_messages(&messages);
+        assert!(summary.contains("Key assistant conclusions"));
+        assert!(summary.contains("implemented the feature"));
     }
 
     #[test]

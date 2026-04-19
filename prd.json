@@ -344,13 +344,262 @@
       ],
       "passes": true,
       "priority": "P1"
+    },
+    {
+      "id": "US-025",
+      "title": "Performance: richer compaction summaries with semantic context",
+      "description": "The current summarize_messages() in runtime/src/compact.rs produces structural metadata (message counts, tool names, file paths) but no semantic content. After compaction the model loses all task context — it can only see turn counts. Extract assistant conclusions and pending work items as prose before dropping messages so the model can continue without re-deriving prior decisions.",
+      "acceptanceCriteria": [
+        "extract_assistant_conclusions() collects last 5 assistant text blocks > 60 chars, truncated to 300 chars each",
+        "summarize_messages() appends 'Key assistant conclusions' section when conclusions are non-empty",
+        "No extra API call required — extraction is purely local over existing messages",
+        "Compaction summary tests verify semantic content is preserved in summary output",
+        "cargo test --workspace passes, cargo clippy passes, cargo fmt passes"
+      ],
+      "passes": true,
+      "priority": "P1"
+    },
+    {
+      "id": "US-026",
+      "title": "Performance: tune compaction thresholds for agent sessions",
+      "description": "CompactionConfig::default() preserves only 4 recent messages and triggers at 10,000 estimated tokens. For agent sessions with large tool outputs (e.g. bash returning file trees), this fires too late and removes too many messages at once. Compact earlier and more often to keep each summary smaller and more accurate.",
+      "acceptanceCriteria": [
+        "CompactionConfig::default() sets preserve_recent_messages to 8 (was 4)",
+        "CompactionConfig::default() sets max_estimated_tokens to 6,000 (was 10,000)",
+        "Unit tests verify new defaults match expected values",
+        "No functional changes to compaction logic beyond threshold values",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": true,
+      "priority": "P1"
+    },
+    {
+      "id": "US-027",
+      "title": "Performance: extend completion cache TTL to 5 minutes",
+      "description": "DEFAULT_COMPLETION_TTL_SECS = 30 in api/src/prompt_cache.rs means cached completions expire in 30 seconds. For sessions issuing the same tastecode doctor or tastecode status calls repeatedly, every invocation after 30s pays full inference cost. Extend TTL to match the provider-side prompt cache window.",
+      "acceptanceCriteria": [
+        "DEFAULT_COMPLETION_TTL_SECS changed from 30 to 300 (5 minutes) in api/src/prompt_cache.rs",
+        "Unit tests verify the new TTL constant value",
+        "Existing cache expiry tests updated to reflect new TTL",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": true,
+      "priority": "P2"
+    },
+    {
+      "id": "US-028",
+      "title": "Performance: shared Tokio runtime for bash execution",
+      "description": "Each synchronous bash call in runtime/src/bash.rs creates a full tokio::runtime. Over 500 bash calls this is 500 scheduler allocations causing memory fragmentation under load. Replace with a single process-lifetime OnceLock<Runtime> to eliminate repeated alloc/dealloc cycles.",
+      "acceptanceCriteria": [
+        "bash_runtime() function using OnceLock<Runtime> added to runtime/src/bash.rs",
+        "execute_bash() uses bash_runtime().block_on() instead of inline Builder::new_current_thread().build()",
+        "No change to bash execution behavior or output",
+        "All existing bash tests pass",
+        "cargo clippy passes with no new warnings"
+      ],
+      "passes": true,
+      "priority": "P2"
+    },
+    {
+      "id": "US-029",
+      "title": "Performance: shared HTTP client for WebFetch",
+      "description": "Each WebFetch call in tools/src/lib.rs calls build_http_client() which creates a new reqwest client, tearing down and recreating the connection pool on each fetch. Replace with a process-lifetime OnceLock<reqwest::blocking::Client> to reuse connections across fetches.",
+      "acceptanceCriteria": [
+        "http_client() function using OnceLock<reqwest::blocking::Client> added to tools/src/lib.rs",
+        "execute_web_fetch() uses http_client() instead of build_http_client()",
+        "Client configured with 20s timeout, 10-redirect limit, and tastecode user-agent",
+        "No change to WebFetch behavior or output",
+        "All existing WebFetch tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-030",
+      "title": "Performance: cap worker events and task output to prevent unbounded memory growth",
+      "description": "Worker.events in runtime/src/worker_boot.rs and task messages/output in runtime/src/task_registry.rs accumulate unboundedly during long sessions. Long sessions accumulate hundreds of events per worker and tasks with 1000+ updates keep all content in memory. Apply ring-buffer semantics with hard caps.",
+      "acceptanceCriteria": [
+        "MAX_WORKER_EVENTS = 256 constant added to runtime/src/worker_boot.rs",
+        "MAX_TASK_OUTPUT_BYTES = 1,048,576 (1 MiB) constant added to runtime/src/task_registry.rs",
+        "MAX_TASK_MESSAGES = 500 constant added to runtime/src/task_registry.rs",
+        "Ring-buffer semantics: drain front half when limit hit, keep recent tail",
+        "Tests verify caps are enforced and recent data is preserved",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-031",
+      "title": "Performance: hard-delete completed tasks from registries",
+      "description": "TaskRegistry, TeamRegistry, and CronRegistry use soft deletes that leave entries in memory. For long sessions with many worker cycles this causes registry overhead to grow over multi-hour sessions. Add remove_completed() to hard-delete finished/failed tasks and expose it on the session cleanup path.",
+      "acceptanceCriteria": [
+        "remove_completed() method added to TaskRegistry in runtime/src/task_registry.rs",
+        "Retains only tasks with status != Completed and != Failed",
+        "Called from session cleanup path or exposed as a TaskGC tool for phase boundaries",
+        "Unit tests verify completed tasks are removed and running tasks are preserved",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": true,
+      "priority": "P2"
+    },
+    {
+      "id": "US-032",
+      "title": "Context window progress bar in the TUI status bar with real-time updates and /compact recommendations",
+      "description": "Users have no visibility into how full their context window is during a session. As context grows, model responses become slower and more expensive. Add a context window utilization display to the fixed bottom status bar showing current tokens, max tokens, and a visual progress bar. When utilization exceeds 80%, display a warning and recommend /compact or /clear to the user.",
+      "acceptanceCriteria": [
+        "StatusBar struct gains context_window_used: u32 and context_window_max: Option<u32> fields",
+        "format_plain() and compose_plain() include a ctx: N/Mk segment when context_window_max is set",
+        "queue_colored_spans() renders ctx: segment with color coding: green <50%, yellow 50-80%, red >80%",
+        "When context_window_used / context_window_max > 0.80, status bar appends '  ⚠ /compact or /clear' warning in red",
+        "queue_llm_status_line() also shows ctx utilization % during active streaming",
+        "StatusBar is updated after each API response turn with actual token counts from usage metadata",
+        "context_window_max is populated from model_token_limit() context_window_tokens for the active model",
+        "Unit tests verify color thresholds, warning trigger at >80%, and format_plain() output with and without context_window_max",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": true,
+      "priority": "P1"
+    },
+    {
+      "id": "US-033",
+      "title": "Memory leak: hard-delete teams and crons on delete call",
+      "description": "TeamRegistry::delete() and CronRegistry::disable() only mark entries as Deleted/Disabled but leave them in the internal HashMap. The remove() method exists on both registries but is never called by any tool handler. Over long sessions with many team and cron creations this causes indefinite growth. Change tool handlers to call remove() instead of delete()/disable() so entries are freed from memory immediately.",
+      "acceptanceCriteria": [
+        "run_team_delete tool handler calls TeamRegistry::remove() instead of TeamRegistry::delete()",
+        "run_cron_delete tool handler calls CronRegistry::remove() instead of CronRegistry::disable()",
+        "Removed entries are no longer returned by TeamRegistry::list() or CronRegistry::list()",
+        "Unit tests verify removed entries are absent from registry after delete tool call",
+        "Existing delete behavior tests updated to match hard-delete semantics",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P1"
+    },
+    {
+      "id": "US-034",
+      "title": "Memory leak: add eviction policy to global OnceLock registries",
+      "description": "Six global OnceLock registries (LspRegistry, McpToolRegistry, TeamRegistry, CronRegistry, TaskRegistry, WorkerRegistry) in tools/src/lib.rs are created once and never cleared for the lifetime of the process. LspRegistry accumulates LSP symbol caches and diagnostics with every LSP call. McpToolRegistry retains full tool schemas for every connected MCP server indefinitely. WorkerRegistry accumulates worker state trees for every spawned worker. Add size-threshold warnings and eviction paths to prevent unbounded growth.",
+      "acceptanceCriteria": [
+        "warn_if_large() helper logs a warning when any global registry exceeds 1000 entries",
+        "WorkerRegistry evicts entries for workers in terminal states (finished/failed) when count exceeds threshold",
+        "LspRegistry exposes a clear_stale() method that removes entries older than a configurable TTL (default 30 min)",
+        "McpToolRegistry removes server state when a server is disconnected or reset",
+        "Registry size is observable via tastecode doctor output (entry counts per registry)",
+        "Unit tests verify eviction triggers at threshold and that active entries are preserved",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P1"
+    },
+    {
+      "id": "US-035",
+      "title": "Memory leak: reap orphaned background bash child processes",
+      "description": "When run_in_background is true in runtime/src/bash.rs, the Child handle is dropped immediately after extracting the PID. The parent never calls wait() so background processes become zombies until the OS reaps them. For sessions running many background bash commands this accumulates zombie processes. Track spawned background children in a static registry and periodically reap them.",
+      "acceptanceCriteria": [
+        "BackgroundTask struct with id and Child fields added to runtime/src/bash.rs",
+        "BACKGROUND_TASKS static OnceLock<Mutex<Vec<BackgroundTask>>> tracks all spawned background children",
+        "reap_background_tasks() non-blocking pass calls try_wait() on all tracked children and removes completed ones",
+        "reap_background_tasks() called at the start of each new bash execute_bash call to amortize cleanup cost",
+        "No change to background execution behavior — fire-and-forget semantics preserved",
+        "Unit tests verify completed children are removed from registry after reap pass",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-036",
+      "title": "Memory leak: clean up orphaned agent output files in .clawd-agents/",
+      "description": "Each agent job creates {agent_id}.md and {agent_id}.json files in .clawd-agents/ that are never cleaned up. A session with 50 agents leaves 100 files on disk permanently. Implement a cleanup pass that removes agent output files for completed agents older than a configurable retention period.",
+      "acceptanceCriteria": [
+        "cleanup_old_agent_files(retention: Duration) function added to tools/src/lib.rs",
+        "Reads .clawd-agents/ directory and removes .md/.json pairs where the .json manifest shows status completed/failed and mtime > retention (default 24 hours)",
+        "Cleanup triggered on agent spawn when .clawd-agents/ entry count exceeds a threshold (default 100 files)",
+        "cleanup_old_agent_files exposed as a tool (AgentCleanup) so workflows can trigger it explicitly",
+        "Unit tests verify old completed agent files are removed and in-progress files are preserved",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-037",
+      "title": "Memory leak: explicit Drop contract for McpStdioProcess to close all file descriptors",
+      "description": "The McpStdioProcess in runtime/src/mcp_stdio.rs does not implement Drop, so there is no guaranteed path that closes stdin/stdout/stderr handles when a process is reset or shut down. If shutdown() errors are swallowed (as they currently are), file descriptors may remain open. Add an explicit Drop impl that ensures all handles are closed and logs a warning if shutdown was not called cleanly first.",
+      "acceptanceCriteria": [
+        "Drop impl added to McpStdioProcess in runtime/src/mcp_stdio.rs",
+        "Drop impl attempts kill + wait if the child is still running, logging a warning if forced",
+        "stdin/stdout/stderr handles verified as dropped before Drop returns",
+        "reset_server() errors no longer silently swallowed — logged at warn level with server name and error detail",
+        "Unit tests verify Drop closes handles and that reset errors are surfaced in logs",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-038",
+      "title": "Memory leak: fix REPL busy-poll loop to prevent thread exhaustion",
+      "description": "The REPL tool in tools/src/lib.rs uses a busy-polling loop with try_wait() + thread::sleep(10ms) to wait for child process completion. Each concurrent REPL call holds its own blocking thread for the duration. Many parallel agent invocations can exhaust the thread pool. Replace with a proper blocking wait or async-friendly select to eliminate the per-call polling thread.",
+      "acceptanceCriteria": [
+        "execute_repl() busy-poll loop replaced with child.wait_with_output() with timeout enforcement via a separate timer thread or async select",
+        "Thread is no longer held in a sleep loop for the full REPL execution duration",
+        "Timeout behavior preserved — REPL still killed and error returned if timeout_ms exceeded",
+        "No regression in REPL output capture behavior",
+        "Unit tests verify timeout still fires correctly with the new implementation",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-039",
+      "title": "Memory leak: fix MCP server process reset race condition causing duplicate processes",
+      "description": "In runtime/src/mcp_stdio.rs, ensure_server_ready() checks server_process_exited() and then separately checks if a process needs spawning. Between these two checks a process can exit, leading to a new process being spawned alongside a dead one that still has open file descriptors. Fix by making the check-and-spawn atomic under the same lock and verifying no duplicate processes are spawned.",
+      "acceptanceCriteria": [
+        "ensure_server_ready() check-and-spawn sequence is atomic — no window between exit check and spawn",
+        "If a process exits between check and spawn, the dead process is reaped before the new one starts",
+        "Unit tests simulate the race: process exits between is_some() check and spawn, verify only one process results",
+        "Duplicate process scenario verified absent via process count assertion in tests",
+        "All tests pass and clippy is clean"
+      ],
+      "passes": false,
+      "priority": "P2"
+    },
+    {
+      "id": "US-040",
+      "title": "Replace fixed bash timeout with adaptive idle-detection async waiting",
+      "description": "The current execute_bash_async() in runtime/src/bash.rs applies a hard wall-clock timeout when input.timeout is Some(ms). Callers passing small fixed values (e.g. 120ms) cause legitimate long-running commands (cargo build, npm install, test suites) to be killed prematurely with 'Command exceeded timeout of 120 ms'. The fix is an idle-detection algorithm: instead of measuring total elapsed time, measure time since last stdout/stderr activity. A process that is actively producing output is never killed regardless of how long it runs. A process that goes completely silent for idle_timeout seconds is treated as hung and killed. The existing timeout field is preserved for backward compatibility as an optional hard ceiling.",
+      "acceptanceCriteria": [
+        "BashCommandInput gains idle_timeout_ms: Option<u64> field (default 30,000 — 30 seconds of silence)",
+        "execute_bash_async() spawns the child with stdout and stderr piped separately",
+        "A tokio::select! loop reads chunks from stdout and stderr concurrently",
+        "last_activity_at: Instant is reset on every non-empty chunk received from either stream",
+        "Idle detection: process killed after idle_timeout ms of silence",
+        "Interrupted output returns accumulated stdout/stderr plus stderr suffix with kill reason",
+        "When input.timeout is Some(ms) it acts as a hard ceiling independent of idle detection",
+        "When both timeout and idle_timeout_ms are None, command runs to natural completion",
+        "return_code_interpretation is 'idle_timeout' or 'timeout' respectively",
+        "All existing bash tests pass; new tests cover all four scenarios",
+        "cargo test --workspace passes, cargo clippy passes, cargo fmt passes"
+      ],
+      "passes": true,
+      "priority": "P0"
     }
   ],
   "metadata": {
-    "lastUpdated": "2026-04-17",
-    "completedStories": ["US-001", "US-002", "US-003", "US-004", "US-005", "US-006", "US-007", "US-008", "US-009", "US-010", "US-011", "US-012", "US-013", "US-014", "US-015", "US-016", "US-017", "US-018", "US-019", "US-020", "US-021", "US-022", "US-023", "US-024"],
+    "lastUpdated": "2026-04-19",
+    "completedStories": [
+      "US-001", "US-002", "US-003", "US-004", "US-005", "US-006", "US-007",
+      "US-008", "US-009", "US-010", "US-011", "US-012", "US-013", "US-014",
+      "US-015", "US-016", "US-017", "US-018", "US-019", "US-020", "US-021",
+      "US-022", "US-023", "US-024", "US-025", "US-026", "US-027", "US-028",
+      "US-031", "US-032", "US-040"
+    ],
     "inProgressStories": [],
-    "totalStories": 24,
-    "status": "completed"
+    "pendingStories": ["US-029", "US-030", "US-033", "US-034", "US-035", "US-036", "US-037", "US-038", "US-039"],
+    "totalStories": 40,
+    "status": "in_progress"
   }
 }

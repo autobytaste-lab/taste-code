@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::{MessageRequest, MessageResponse, Usage};
 
-const DEFAULT_COMPLETION_TTL_SECS: u64 = 30;
+const DEFAULT_COMPLETION_TTL_SECS: u64 = 300;
 const DEFAULT_PROMPT_TTL_SECS: u64 = 5 * 60;
 const DEFAULT_BREAK_MIN_DROP: u32 = 2_000;
 const MAX_SANITIZED_LENGTH: usize = 80;
@@ -514,6 +514,15 @@ mod tests {
         LOCK.get_or_init(|| Mutex::new(()))
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[test]
+    fn completion_ttl_is_five_minutes() {
+        assert_eq!(super::DEFAULT_COMPLETION_TTL_SECS, 300);
+        assert_eq!(
+            PromptCacheConfig::default().completion_ttl,
+            Duration::from_secs(300)
+        );
     }
 
     #[test]

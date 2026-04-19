@@ -168,11 +168,7 @@ pub fn render_tool_frame(
 ///       4 +added line
 /// ```
 #[must_use]
-pub fn render_diff_frame(
-    summary: &str,
-    hunks: &[DiffHunk],
-    expand_body: bool,
-) -> String {
+pub fn render_diff_frame(summary: &str, hunks: &[DiffHunk], expand_body: bool) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "  {DIM}{RESULT_CORNER}  {summary}{RESET}");
 
@@ -183,16 +179,28 @@ pub fn render_diff_frame(
         for raw in &hunk.lines {
             match raw.chars().next() {
                 Some('-') => {
-                    all_lines.push(DiffLine { kind: '-', num: old_n, content: raw[1..].to_owned() });
+                    all_lines.push(DiffLine {
+                        kind: '-',
+                        num: old_n,
+                        content: raw[1..].to_owned(),
+                    });
                     old_n += 1;
                 }
                 Some('+') => {
-                    all_lines.push(DiffLine { kind: '+', num: new_n, content: raw[1..].to_owned() });
+                    all_lines.push(DiffLine {
+                        kind: '+',
+                        num: new_n,
+                        content: raw[1..].to_owned(),
+                    });
                     new_n += 1;
                 }
                 _ => {
                     let text = raw.strip_prefix(' ').unwrap_or(raw.as_str());
-                    all_lines.push(DiffLine { kind: ' ', num: old_n, content: text.to_owned() });
+                    all_lines.push(DiffLine {
+                        kind: ' ',
+                        num: old_n,
+                        content: text.to_owned(),
+                    });
                     old_n += 1;
                     new_n += 1;
                 }
@@ -202,7 +210,11 @@ pub fn render_diff_frame(
 
     let total = all_lines.len();
     let show_all = expand_body || total <= PREVIEW_LINE_COUNT * 3;
-    let visible = if show_all { &all_lines[..] } else { &all_lines[..PREVIEW_LINE_COUNT * 2] };
+    let visible = if show_all {
+        &all_lines[..]
+    } else {
+        &all_lines[..PREVIEW_LINE_COUNT * 2]
+    };
 
     for dl in visible {
         render_diff_line(&mut out, dl);
