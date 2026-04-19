@@ -3752,7 +3752,8 @@ fn render_agents_usage(unexpected: Option<&str>) -> String {
         "Agents".to_string(),
         "  Usage            /agents [list|help]".to_string(),
         "  Direct CLI       claw agents".to_string(),
-        "  Sources          .tastecode/agents, ~/.tastecode/agents, $TASTECODE_CONFIG_HOME/agents".to_string(),
+        "  Sources          .tastecode/agents, ~/.tastecode/agents, $TASTECODE_CONFIG_HOME/agents"
+            .to_string(),
     ];
     if let Some(args) = unexpected {
         lines.push(format!("  Unexpected       {args}"));
@@ -3928,9 +3929,9 @@ fn definition_source_id(source: DefinitionSource) -> &'static str {
         DefinitionSource::UserTastecodeConfigHome | DefinitionSource::UserCodexHome => {
             "user_tastecode_config_home"
         }
-        DefinitionSource::UserTastecode | DefinitionSource::UserCodex | DefinitionSource::UserClaude => {
-            "user_claw"
-        }
+        DefinitionSource::UserTastecode
+        | DefinitionSource::UserCodex
+        | DefinitionSource::UserClaude => "user_claw",
     }
 }
 
@@ -5238,7 +5239,8 @@ mod tests {
             .contains("Usage            /skills [list|install <path>|help|<skill> [args]]"));
         assert!(skills_help.contains("Alias            /skill"));
         assert!(skills_help.contains("Invoke           /skills help overview -> $help overview"));
-        assert!(skills_help.contains("Install root     $TASTECODE_CONFIG_HOME/skills or ~/.tastecode/skills"));
+        assert!(skills_help
+            .contains("Install root     $TASTECODE_CONFIG_HOME/skills or ~/.tastecode/skills"));
         assert!(skills_help.contains(".omc/skills"));
         assert!(skills_help.contains(".agents/skills"));
         assert!(skills_help.contains("~/.claude/skills/omc-learned"));

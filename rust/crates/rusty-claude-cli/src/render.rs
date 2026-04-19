@@ -989,8 +989,10 @@ fn tui_theme_to_crossterm(c: crate::tui::theme::RgbColor) -> Color {
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        strip_ansi_escapes, MarkdownStreamState, Spinner, TerminalRenderer, BUILT_IN_THEMES,
+    };
     use crossterm::style::Color;
-    use super::{strip_ansi_escapes, MarkdownStreamState, Spinner, TerminalRenderer, BUILT_IN_THEMES};
 
     #[test]
     fn renders_markdown_with_styling_and_lists() {

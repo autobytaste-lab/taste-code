@@ -9,7 +9,11 @@ const STARTER_TASTECODE_JSON: &str = concat!(
     "}\n",
 );
 const GITIGNORE_COMMENT: &str = "# TasteCode local artifacts";
-const GITIGNORE_ENTRIES: [&str; 3] = [".tastecode/settings.local.json", ".tastecode/sessions/", ".tastecodewhip/"];
+const GITIGNORE_ENTRIES: [&str; 3] = [
+    ".tastecode/settings.local.json",
+    ".tastecode/sessions/",
+    ".tastecodewhip/",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InitStatus {
@@ -388,7 +392,8 @@ mod tests {
         let root = temp_dir();
         fs::create_dir_all(&root).expect("create root");
         fs::write(root.join("CLAUDE.md"), "custom guidance\n").expect("write existing claude md");
-        fs::write(root.join(".gitignore"), ".tastecode/settings.local.json\n").expect("write gitignore");
+        fs::write(root.join(".gitignore"), ".tastecode/settings.local.json\n")
+            .expect("write gitignore");
 
         let first = initialize_repo(&root).expect("first init should succeed");
         assert!(first
@@ -406,7 +411,10 @@ mod tests {
             "custom guidance\n"
         );
         let gitignore = fs::read_to_string(root.join(".gitignore")).expect("read gitignore");
-        assert_eq!(gitignore.matches(".tastecode/settings.local.json").count(), 1);
+        assert_eq!(
+            gitignore.matches(".tastecode/settings.local.json").count(),
+            1
+        );
         assert_eq!(gitignore.matches(".tastecode/sessions/").count(), 1);
         assert_eq!(gitignore.matches(".tastecodewhip/").count(), 1);
 

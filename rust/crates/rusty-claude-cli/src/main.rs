@@ -3188,14 +3188,49 @@ fn run_repl(
     enforce_broad_cwd_policy(allow_broad_cwd, CliOutputFormat::Text)?;
     run_stale_base_preflight(base_commit.as_deref());
     let resolved_theme = resolve_repl_theme(theme.as_deref());
-    ACTIVE_THEME.set(resolved_theme).ok();
+    ACTIVE_THEME.set(resolved_theme.clone()).ok();
     let resolved_model = resolve_repl_model(model);
     let mut cli = LiveCli::new(resolved_model, true, allowed_tools, permission_mode)?;
     cli.set_reasoning_effort(reasoning_effort);
+
+    // ── Layout state ───────────────────────────────────────────────────
+    let _body = tui::layout::BodyState::default();
+    let cwd = env::current_dir().ok();
+    let status_ctx = status_context(None).ok();
+    let git_branch = status_ctx.as_ref().and_then(|c| c.git_branch.clone());
+    let workspace = status_ctx
+        .as_ref()
+        .map_or_else(|| "unknown".to_string(), |c| c.git_summary.headline());
+    let directory = cwd
+        .as_ref()
+        .map_or_else(|| ".".to_string(), |p| p.display().to_string());
+    let session_path = cli
+        .session
+        .path
+        .strip_prefix(cwd.as_ref().unwrap_or(&PathBuf::new()))
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| cli.session.path.display().to_string());
+
+    let header = tui::layout::HeaderInfo {
+        model: cli.model.clone(),
+        permission_mode: cli.permission_mode.as_str().to_string(),
+        branch: git_branch,
+        workspace,
+        directory,
+        session_id: cli.session.id.clone(),
+        auto_save_path: session_path,
+        theme: resolved_theme.clone(),
+    };
+
+    // ── Line editor for REPL input ─────────────────────────────────────
     let mut editor =
         input::LineEditor::new("> ", cli.repl_completion_candidates().unwrap_or_default());
-    println!("{}", cli.startup_banner());
-    println!("{}", format_connected_line(&cli.model));
+
+    // ── Render header once at startup ──────────────────────────────────
+    let mut stdout = io::stdout();
+    let _ = header.render(&mut stdout);
+    let _ = writeln!(stdout);
+
     update_streaming_footer_bar(cli.build_status_bar());
     cli.try_refresh_status_bar();
 
@@ -3894,8 +3929,12 @@ impl LiveCli {
                     &mut stdout,
                 )?;
                 // Compute cost for this turn to show in summary.
-                let turn_cost = pricing_for_model(&self.model)
-                    .map(|p| summary.usage.estimate_cost_usd_with_pricing(p).total_cost_usd());
+                let turn_cost = pricing_for_model(&self.model).map(|p| {
+                    summary
+                        .usage
+                        .estimate_cost_usd_with_pricing(p)
+                        .total_cost_usd()
+                });
                 let _ = tui::turn_summary::render_turn_summary(&summary, turn_cost, &mut stdout);
                 println!();
                 if let Some(event) = summary.auto_compaction {
@@ -7124,8 +7163,7 @@ impl AnthropicRuntimeClient {
 
         // 1-second ticker for live thinking animation and footer refresh.
         let mut tick_interval = tokio::time::interval(Duration::from_secs(1));
-        tick_interval
-            .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tick_interval.tick().await; // consume the immediate first tick
 
         loop {
@@ -7232,8 +7270,8 @@ impl AnthropicRuntimeClient {
                     }
                 }
                 ApiStreamEvent::MessageDelta(delta) => {
-                    stream_output_tokens = stream_output_tokens
-                        .saturating_add(delta.usage.output_tokens);
+                    stream_output_tokens =
+                        stream_output_tokens.saturating_add(delta.usage.output_tokens);
                     stream_thinking.set_tokens(stream_output_tokens);
                     events.push(AssistantEvent::Usage(delta.usage.token_usage()));
                 }
@@ -7720,12 +7758,18 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
             s
         }
         "glob_search" | "Glob" => {
-            let pattern = parsed.get("pattern").and_then(|v| v.as_str()).unwrap_or("?");
+            let pattern = parsed
+                .get("pattern")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?");
             let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
             format!("\x1b[2m{pattern}  {scope}\x1b[0m")
         }
         "grep_search" | "Grep" => {
-            let pattern = parsed.get("pattern").and_then(|v| v.as_str()).unwrap_or("?");
+            let pattern = parsed
+                .get("pattern")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?");
             let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
             format!("\x1b[2m{pattern}  {scope}\x1b[0m")
         }
@@ -7938,10 +7982,7 @@ fn format_bash_result(parsed: &serde_json::Value) -> String {
     )
 }
 
-fn format_read_result(
-    parsed: &serde_json::Value,
-    renderer: Option<&TerminalRenderer>,
-) -> String {
+fn format_read_result(parsed: &serde_json::Value, renderer: Option<&TerminalRenderer>) -> String {
     let file = parsed.get("file").unwrap_or(parsed);
     let path = extract_tool_path(file);
     let start_line = file
@@ -8053,9 +8094,9 @@ fn format_edit_result(parsed: &serde_json::Value) -> String {
     });
 
     match preview {
-        Some(preview) => format!(
-            "\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m\n{preview}"
-        ),
+        Some(preview) => {
+            format!("\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m\n{preview}")
+        }
         None => format!("\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m"),
     }
 }
@@ -8077,9 +8118,7 @@ fn format_grep_result(parsed: &serde_json::Value) -> String {
         .get("numFiles")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
-    format!(
-        "\x1b[38;5;245m  grep\x1b[0m  \x1b[2m{num_matches} matches in {num_files} files\x1b[0m"
-    )
+    format!("\x1b[38;5;245m  grep\x1b[0m  \x1b[2m{num_matches} matches in {num_files} files\x1b[0m")
 }
 
 fn format_generic_tool_result(name: &str, parsed: &serde_json::Value) -> String {

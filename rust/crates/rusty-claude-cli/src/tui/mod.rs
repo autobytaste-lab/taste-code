@@ -5,8 +5,10 @@
 //! Phase 4: `pager`, `session_picker`, `search`
 //! Phase 5: `theme`
 //! Phase 6: `turn_summary`
+//! Phase 7: `layout` — header/body/footer professional layout
 
 pub mod diff_viewer;
+pub mod layout;
 pub mod pager;
 pub mod search;
 pub mod session_picker;

@@ -104,7 +104,11 @@ pub fn render_turn_summary(
             Print(n.to_string()),
             ResetColor,
             SetForegroundColor(Color::DarkGrey),
-            Print(if n == 1 { " file changed" } else { " files changed" }),
+            Print(if n == 1 {
+                " file changed"
+            } else {
+                " files changed"
+            }),
             ResetColor,
         )?;
 
@@ -113,7 +117,8 @@ pub fn render_turn_summary(
             .iter()
             .take(3)
             .map(|p| {
-                p.rfind('/').or_else(|| p.rfind('\\'))
+                p.rfind('/')
+                    .or_else(|| p.rfind('\\'))
                     .map_or(p.as_str(), |i| &p[i + 1..])
             })
             .collect();
