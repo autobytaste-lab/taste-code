@@ -62,6 +62,7 @@ impl Default for HeaderInfo {
 
 impl HeaderInfo {
     /// Render the header as a multi-line banner with borders.
+    #[allow(clippy::too_many_lines)]
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, _) = size().unwrap_or((80, 24));
         let width = cols.saturating_sub(2) as usize; // leave 1 char margin on each side
@@ -103,21 +104,21 @@ impl HeaderInfo {
         let branch_display = self
             .branch
             .as_ref()
-            .map_or_else(|| "unknown".to_string(), |b| b.clone());
-        let left_items = vec![
+            .map_or_else(|| "unknown".to_string(), Clone::clone);
+        let left_items: &[(&str, &str)] = &[
             ("Model", &self.model),
             ("Permission", &self.permission_mode),
             ("Branch", &branch_display),
             ("Workspace", &self.workspace),
         ];
-        let right_items = vec![
+        let right_items: &[(&str, &str)] = &[
             ("Directory", &self.directory),
             ("Session", &self.session_id),
             ("Auto-save", &self.auto_save_path),
             ("Theme", &self.theme),
         ];
 
-        // Calculate column widths
+        // Calculate column widths — label + pad + value for each row
         let max_left_label = left_items
             .iter()
             .map(|(l, _)| l.chars().count())
@@ -129,37 +130,43 @@ impl HeaderInfo {
             .max()
             .unwrap_or(0);
 
-        // Determine how much space each column needs
-        let label_pad = 2;
-        let gutter = 4;
-        let left_widths: Vec<usize> = left_items
+        // Each column: label + 2-space pad + value
+        let left_col_widths: Vec<usize> = left_items
             .iter()
-            .map(|(_, v)| max_left_label + label_pad + v.chars().count())
+            .map(|(_, v)| max_left_label + 2 + v.chars().count())
             .collect();
-        let right_widths: Vec<usize> = right_items
+        let right_col_widths: Vec<usize> = right_items
             .iter()
-            .map(|(_, v)| max_right_label + label_pad + v.chars().count())
+            .map(|(_, v)| max_right_label + 2 + v.chars().count())
             .collect();
 
-        let total_needed_left: usize = left_widths.iter().sum::<usize>() / left_widths.len()
-            + (max_left_label + label_pad) * 2;
+        // Average left column width for layout decision
+        let avg_left_width = if left_col_widths.is_empty() {
+            0
+        } else {
+            left_col_widths.iter().sum::<usize>() / left_col_widths.len()
+        };
+        let gutter = 4;
         let half_cols = width.saturating_sub(4) / 2; // minus margins and gutter
 
-        if total_needed_left > half_cols && !right_items.is_empty() {
+        if avg_left_width > half_cols && !right_items.is_empty() {
             // Single column layout — show all items stacked
-            for (i, ((label, value), w)) in left_items.iter().zip(left_widths.iter()).enumerate() {
+            for (i, ((label, value), w)) in
+                left_items.iter().zip(left_col_widths.iter()).enumerate()
+            {
                 self.render_header_row(out, label, value, *w, width)?;
                 if i < left_items.len() - 1 {
                     writeln!(out)?;
                 }
             }
-            for (i, ((label, value), w)) in right_items.iter().zip(right_widths.iter()).enumerate()
+            for (i, ((label, value), w)) in
+                right_items.iter().zip(right_col_widths.iter()).enumerate()
             {
                 writeln!(out)?;
                 self.render_header_row(out, label, value, *w, width)?;
             }
         } else {
-            // Two-column layout — interleave rows
+            // Two-column layout — interleave rows with proper alignment
             let max_rows = left_items.len().max(right_items.len());
             for i in 0..max_rows {
                 execute!(
@@ -171,18 +178,21 @@ impl HeaderInfo {
 
                 if i < left_items.len() {
                     let (label, value) = left_items[i];
-                    self.render_header_col(out, label, value, left_widths[i], true)?;
+                    self.render_header_col(out, label, value, left_col_widths[i], true)?;
                 } else {
-                    // Pad to align with right column
-                    execute!(out, Print(" ".repeat(left_widths[0])), ResetColor)?;
+                    // Pad to match the full left column width for this row
+                    execute!(out, Print(" ".repeat(left_col_widths[0])), ResetColor)?;
                 }
+
+                // Gutter between columns
+                execute!(out, Print("  "), ResetColor)?;
 
                 if i < right_items.len() {
                     let (label, value) = right_items[i];
-                    self.render_header_col(out, label, value, right_widths[i], false)?;
+                    self.render_header_col(out, label, value, right_col_widths[i], false)?;
                 } else {
-                    // Pad to align with left column
-                    execute!(out, Print(" ".repeat(right_widths[0])), ResetColor)?;
+                    // Pad to match the full right column width for this row
+                    execute!(out, Print(" ".repeat(right_col_widths[0])), ResetColor)?;
                 }
 
                 execute!(
@@ -216,11 +226,11 @@ impl HeaderInfo {
         _width: usize,
         max_width: usize,
     ) -> io::Result<()> {
-        let line = format!("  {}  {}", label, value);
+        let line = format!("  {label}  {value}");
         let display = if line.chars().count() > max_width.saturating_sub(4) {
             let take = max_width.saturating_sub(7);
             let truncated: String = line.chars().take(take).collect();
-            format!("{}…", truncated)
+            format!("{truncated}…")
         } else {
             line
         };
@@ -487,8 +497,8 @@ impl FooterInfo {
             ResetColor
         )?;
 
-        // Context window progress bar
-        self.render_progress_bar(out, width)?;
+        // Context window progress bar (no inner borders — part of the same box)
+        self.render_progress_bar_inline(out, width)?;
 
         // Info line: tokens | cost | session | branch
         let info_line = self.compose_info_line(width);
@@ -536,7 +546,12 @@ impl FooterInfo {
         Ok(())
     }
 
-    fn render_progress_bar(&self, out: &mut impl Write, width: usize) -> io::Result<()> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    fn render_progress_bar_inline(&self, out: &mut impl Write, width: usize) -> io::Result<()> {
         let bar_width = (width.saturating_sub(20)).min(40); // reserve space for label + percentage
         if bar_width == 0 || self.token_budget.is_none() {
             return Ok(());
@@ -544,7 +559,8 @@ impl FooterInfo {
 
         let budget = self.token_budget.unwrap();
         let total = self.total_tokens();
-        let ratio = (total as f64 / budget as f64).min(1.0);
+        let ratio = (f64::from(total) / f64::from(budget)).min(1.0);
+        #[allow(clippy::cast_precision_loss)]
         let filled = (ratio * bar_width as f64) as usize;
         let empty = bar_width.saturating_sub(filled);
 
@@ -588,27 +604,28 @@ impl FooterInfo {
     fn compose_info_line(&self, max_width: usize) -> String {
         let total = self.total_tokens();
         let cost_str = format_usd_short(self.cost_usd);
-        let session_display = if self.session_id.is_empty() {
+        // Fix: properly handle empty session_id — show "—" when truly empty or whitespace-only
+        let session_display = if self.session_id.trim().is_empty() {
             "—".to_string()
         } else if self.session_id.chars().count() > 12 {
             let prefix: String = self.session_id.chars().take(8).collect();
-            format!("{}…", prefix)
+            format!("{prefix}…")
         } else {
             self.session_id.clone()
         };
 
         let mut parts = vec![
-            format!("tokens:{}", format_number(total)),
-            format!("cost:{}", cost_str),
-            format!("session:{}", session_display),
+            format!("tokens:{total}"),
+            format!("cost:{cost_str}"),
+            format!("session:{session_display}"),
         ];
         if let Some(ref branch) = self.git_branch {
-            parts.push(format!("branch:{}", branch));
+            parts.push(format!("branch:{branch}"));
         }
 
-        // Truncate from the right if needed
+        // Truncate from the right if needed, but always keep at least tokens and cost
         let mut line = parts.join("  ");
-        while line.chars().count() > max_width.saturating_sub(4) && !parts.is_empty() {
+        while line.chars().count() > max_width.saturating_sub(4) && parts.len() > 2 {
             parts.pop();
             line = parts.join("  ");
         }
@@ -644,7 +661,7 @@ fn format_usd_short(cost: f64) -> String {
     if cost < 0.0005 {
         "$0.00".to_string()
     } else {
-        format!("${:.3}", cost)
+        format!("${cost:.3}")
     }
 }
 
@@ -706,7 +723,7 @@ mod tests {
             warning: None,
         };
         let line = info.compose_info_line(40);
-        assert!(line.chars().count() <= 40.saturating_sub(4));
+        assert!(line.chars().count() <= 40usize.saturating_sub(4));
     }
 
     #[test]

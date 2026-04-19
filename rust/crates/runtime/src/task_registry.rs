@@ -1,6 +1,9 @@
 #![allow(clippy::must_use_candidate, clippy::unnecessary_map_or)]
 //! In-memory task registry for sub-agent task lifecycle management.
 
+const MAX_OUTPUT_BYTES: usize = 1024 * 1024; // 1 MiB per task
+const MAX_MESSAGES: usize = 500;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -163,6 +166,10 @@ impl TaskRegistry {
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
 
+        // Evict the oldest message when the ring is full to bound memory.
+        if task.messages.len() >= MAX_MESSAGES {
+            task.messages.remove(0);
+        }
         task.messages.push(TaskMessage {
             role: String::from("user"),
             content: message.to_owned(),
@@ -187,7 +194,24 @@ impl TaskRegistry {
             .tasks
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
-        task.output.push_str(output);
+
+        let remaining = MAX_OUTPUT_BYTES.saturating_sub(task.output.len());
+        if remaining == 0 {
+            // Already at cap; discard new data silently.
+            task.updated_at = now_secs();
+            return Ok(());
+        }
+        if output.len() <= remaining {
+            task.output.push_str(output);
+        } else {
+            // Find a valid UTF-8 boundary to avoid splitting a multibyte character.
+            let mut cut = remaining;
+            while cut > 0 && !output.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            task.output.push_str(&output[..cut]);
+            task.output.push_str("\n[output truncated]");
+        }
         task.updated_at = now_secs();
         Ok(())
     }

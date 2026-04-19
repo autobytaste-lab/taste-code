@@ -1,12 +1,25 @@
 use std::env;
 use std::io;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command as TokioCommand;
 use tokio::runtime::Builder;
 use tokio::time::timeout;
+
+static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
+fn shared_runtime() -> &'static tokio::runtime::Runtime {
+    RUNTIME.get_or_init(|| {
+        Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("failed to create async runtime")
+    })
+}
 
 use crate::sandbox::{
     build_linux_sandbox_command, resolve_sandbox_status_for_request, FilesystemIsolationMode,
@@ -73,19 +86,36 @@ pub fn execute_bash(input: BashCommandInput) -> io::Result<BashCommandOutput> {
 
     if input.run_in_background.unwrap_or(false) {
         let mut child = prepare_command(&input.command, &cwd, &sandbox_status, false);
-        let child = child
+
+        // Redirect output to temp files so the caller can inspect them later.
+        let out_path = std::env::temp_dir().join(format!("bg_task_{}.stdout", std::process::id()));
+        let err_path = std::env::temp_dir().join(format!("bg_task_{}.stderr", std::process::id()));
+        let out_file = std::fs::File::create(&out_path)
+            .unwrap_or_else(|_| std::fs::File::open("/dev/null").unwrap());
+        let err_file = std::fs::File::create(&err_path)
+            .unwrap_or_else(|_| std::fs::File::open("/dev/null").unwrap());
+
+        let mut child = child
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(out_file)
+            .stderr(err_file)
             .spawn()?;
+
+        let pid = child.id();
+        let out_path_str = out_path.to_string_lossy().into_owned();
+
+        // Reap the child in a background thread to prevent zombie processes.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
 
         return Ok(BashCommandOutput {
             stdout: String::new(),
             stderr: String::new(),
-            raw_output_path: None,
+            raw_output_path: Some(out_path_str),
             interrupted: false,
             is_image: None,
-            background_task_id: Some(child.id().to_string()),
+            background_task_id: Some(pid.to_string()),
             backgrounded_by_user: Some(false),
             assistant_auto_backgrounded: Some(false),
             dangerously_disable_sandbox: input.dangerously_disable_sandbox,
@@ -98,8 +128,7 @@ pub fn execute_bash(input: BashCommandInput) -> io::Result<BashCommandOutput> {
         });
     }
 
-    let runtime = Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(execute_bash_async(input, sandbox_status, cwd))
+    shared_runtime().block_on(execute_bash_async(input, sandbox_status, cwd))
 }
 
 async fn execute_bash_async(
@@ -201,7 +230,13 @@ fn prepare_command(
     }
 
     let mut prepared = Command::new("sh");
-    prepared.arg("-lc").arg(command).current_dir(cwd);
+    // Use -c (not -lc) to avoid sourcing login profile files, which can block
+    // or be slow when nvm/asdf/pyenv are initialised in ~/.zprofile etc.
+    // Inherit PATH from the parent process so tool binaries remain reachable.
+    prepared.arg("-c").arg(command).current_dir(cwd);
+    if let Ok(path) = std::env::var("PATH") {
+        prepared.env("PATH", path);
+    }
     if sandbox_status.filesystem_active {
         prepared.env("HOME", cwd.join(".sandbox-home"));
         prepared.env("TMPDIR", cwd.join(".sandbox-tmp"));
@@ -228,7 +263,10 @@ fn prepare_tokio_command(
     }
 
     let mut prepared = TokioCommand::new("sh");
-    prepared.arg("-lc").arg(command).current_dir(cwd);
+    prepared.arg("-c").arg(command).current_dir(cwd);
+    if let Ok(path) = std::env::var("PATH") {
+        prepared.env("PATH", path);
+    }
     if sandbox_status.filesystem_active {
         prepared.env("HOME", cwd.join(".sandbox-home"));
         prepared.env("TMPDIR", cwd.join(".sandbox-tmp"));

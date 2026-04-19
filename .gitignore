@@ -1,4 +1,6 @@
 .tastecode/
+.sandbox-home/
+.sandbox-tmp/
 __pycache__/
 archive/
 .omx/

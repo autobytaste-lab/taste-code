@@ -3208,8 +3208,10 @@ fn run_repl(
         .session
         .path
         .strip_prefix(cwd.as_ref().unwrap_or(&PathBuf::new()))
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| cli.session.path.display().to_string());
+        .map_or_else(
+            |_| cli.session.path.display().to_string(),
+            |p| p.display().to_string(),
+        );
 
     let header = tui::layout::HeaderInfo {
         model: cli.model.clone(),
@@ -7812,6 +7814,7 @@ fn format_tool_result(
         "edit_file" | "Edit" => format_edit_result(&parsed),
         "glob_search" | "Glob" => format_glob_result(&parsed),
         "grep_search" | "Grep" => format_grep_result(&parsed),
+        "TodoWrite" => format_todo_write_result(&parsed),
         _ => format_generic_tool_result(name, &parsed),
     }
 }
@@ -8119,6 +8122,71 @@ fn format_grep_result(parsed: &serde_json::Value) -> String {
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
     format!("\x1b[38;5;245m  grep\x1b[0m  \x1b[2m{num_matches} matches in {num_files} files\x1b[0m")
+}
+
+fn format_todo_item_line(item: &serde_json::Value) -> String {
+    let content = item
+        .get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("?");
+    let status = item
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("pending");
+    let (icon, color) = match status {
+        "completed" => ("✓", "\x1b[38;5;70m"),
+        "in_progress" => ("→", "\x1b[38;5;214m"),
+        _ => ("○", "\x1b[38;5;245m"),
+    };
+    format!("  {color}{icon}\x1b[0m {content}")
+}
+
+fn format_todo_write_result(parsed: &serde_json::Value) -> String {
+    let empty: Vec<serde_json::Value> = Vec::new();
+    let new_todos = parsed
+        .get("newTodos")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty);
+    let old_todos = parsed
+        .get("oldTodos")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty);
+
+    let total = new_todos.len();
+    let done = new_todos
+        .iter()
+        .filter(|t| t.get("status").and_then(|v| v.as_str()) == Some("completed"))
+        .count();
+    let in_progress = new_todos
+        .iter()
+        .filter(|t| t.get("status").and_then(|v| v.as_str()) == Some("in_progress"))
+        .count();
+    let pending = total - done - in_progress;
+
+    let mut body = String::new();
+
+    if !old_todos.is_empty() {
+        use std::fmt::Write as _;
+        let _ = writeln!(body, "\x1b[2m  previous ({} items):\x1b[0m", old_todos.len());
+        for item in old_todos {
+            body.push_str(&format_todo_item_line(item));
+            body.push('\n');
+        }
+        body.push_str("\x1b[2m  ─────────────────────\x1b[0m\n");
+    }
+
+    if new_todos.is_empty() {
+        body.push_str("  \x1b[2m(no todos)\x1b[0m");
+    } else {
+        for item in new_todos {
+            body.push_str(&format_todo_item_line(item));
+            body.push('\n');
+        }
+    }
+
+    let summary = format!("{total} tasks  ○{pending} →{in_progress} ✓{done}");
+    let line_count = body.lines().count();
+    tui::tool_block::render_tool_frame("todos", &summary, None, body.trim_end(), line_count, true)
 }
 
 fn format_generic_tool_result(name: &str, parsed: &serde_json::Value) -> String {
