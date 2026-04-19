@@ -4267,6 +4267,8 @@ impl LiveCli {
             cost_usd,
             session_id: self.session.id.clone(),
             git_branch,
+            llm_status: tui::status_bar::LlmStatus::Idle,
+            request_started_at: None,
         }
     }
 
@@ -7166,6 +7168,7 @@ impl AnthropicRuntimeClient {
         let mut text_buffer = String::new();
         let mut has_tool_use = false;
         let mut stream_thinking = tui::thinking_line::StreamingThinking::new(self.emit_output);
+        let mut stream_tool_header = tui::gradient_header::StreamingToolHeader::new();
         let mut events = Vec::new();
         let mut pending_tool: Option<(String, String, String)> = None;
         let mut block_has_thinking_summary = false;
@@ -7193,6 +7196,7 @@ impl AnthropicRuntimeClient {
                 _ = tick_interval.tick() => {
                     if interactive {
                         stream_thinking.tick(out).map_err(map_stream_io)?;
+                        stream_tool_header.tick(out).map_err(map_stream_io)?;
                         render_streaming_footer(out, stream_output_tokens)
                             .map_err(map_stream_io)?;
                     }
@@ -7212,6 +7216,22 @@ impl AnthropicRuntimeClient {
 
             match event {
                 ApiStreamEvent::MessageStart(start) => {
+                    // Initialize the animated status bar for this request.
+                    if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        *guard = Some(tui::status_bar::StatusBar {
+                            model: self.model.clone(),
+                            input_tokens: 0,
+                            output_tokens: 0,
+                            token_budget: token_context_budget_for_model(&self.model),
+                            cost_usd: 0.0,
+                            session_id: self.session_id.clone(),
+                            git_branch: status_context(None)
+                                .ok()
+                                .and_then(|ctx| ctx.git_branch),
+                            llm_status: tui::status_bar::LlmStatus::Waiting,
+                            request_started_at: Some(std::time::Instant::now()),
+                        });
+                    }
                     for block in start.message.content {
                         push_output_block(
                             block,
@@ -7221,6 +7241,7 @@ impl AnthropicRuntimeClient {
                             true,
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
+                            Some(&mut stream_tool_header),
                         )?;
                     }
                 }
@@ -7233,11 +7254,18 @@ impl AnthropicRuntimeClient {
                         true,
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
+                        Some(&mut stream_tool_header),
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
                     ContentBlockDelta::TextDelta { text } => {
                         if !text.is_empty() {
+                            // Transition to Streaming status.
+                            if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                                if let Some(ref mut bar) = *guard {
+                                    bar.llm_status = tui::status_bar::LlmStatus::Streaming;
+                                }
+                            }
                             if let Some(progress_reporter) = &self.progress_reporter {
                                 progress_reporter.mark_text_phase(&text);
                             }
@@ -7249,11 +7277,24 @@ impl AnthropicRuntimeClient {
                         }
                     }
                     ContentBlockDelta::InputJsonDelta { partial_json } => {
+                        if !partial_json.is_empty() {
+                            if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                                if let Some(ref mut bar) = *guard {
+                                    bar.llm_status = tui::status_bar::LlmStatus::Streaming;
+                                }
+                            }
+                        }
                         if let Some((_, _, input)) = &mut pending_tool {
                             input.push_str(&partial_json);
                         }
                     }
                     ContentBlockDelta::ThinkingDelta { thinking } => {
+                        // Transition to Thinking status.
+                        if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                            if let Some(ref mut bar) = *guard {
+                                bar.llm_status = tui::status_bar::LlmStatus::Thinking;
+                            }
+                        }
                         if self.emit_output {
                             if !stream_thinking.is_active() {
                                 stream_thinking.begin(out, "").map_err(map_stream_io)?;
@@ -7279,9 +7320,21 @@ impl AnthropicRuntimeClient {
                         if let Some(progress_reporter) = &self.progress_reporter {
                             progress_reporter.mark_tool_phase(&name, &input);
                         }
-                        writeln!(out, "\n{}", format_tool_call_start(&name, &input))
+                        let display = tool_display_name(&name);
+                        let args = tool_display_args(&name, &input);
+                        if stream_tool_header.is_active() {
+                            stream_tool_header
+                                .finalize(out, display, &args)
+                                .map_err(map_stream_io)?;
+                        } else {
+                            writeln!(
+                                out,
+                                "\n{}",
+                                tui::gradient_header::gradient_tool_header_static(display, &args)
+                            )
                             .and_then(|()| out.flush())
                             .map_err(|error| RuntimeError::new(error.to_string()))?;
+                        }
                         events.push(AssistantEvent::ToolUse { id, name, input });
                     }
                 }
@@ -7296,6 +7349,13 @@ impl AnthropicRuntimeClient {
                     stream_thinking
                         .finalize_if_active(out)
                         .map_err(map_stream_io)?;
+                    // Reset status bar to idle.
+                    if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        if let Some(ref mut bar) = *guard {
+                            bar.llm_status = tui::status_bar::LlmStatus::Idle;
+                            bar.request_started_at = None;
+                        }
+                    }
                     if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
                         let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());
                         writeln!(out, "{ansi}").map_err(map_stream_io)?;
@@ -7730,13 +7790,10 @@ fn tool_display_name(name: &str) -> &str {
     }
 }
 
-fn format_tool_call_start(name: &str, input: &str) -> String {
+fn tool_display_args(name: &str, input: &str) -> String {
     let parsed: serde_json::Value =
         serde_json::from_str(input).unwrap_or(serde_json::Value::String(input.to_string()));
-
-    let display = tool_display_name(name);
-
-    let args = match name {
+    match name {
         "bash" | "Bash" | "run_shell_command" => {
             let command = parsed
                 .get("command")
@@ -7774,9 +7831,13 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
             .unwrap_or("?")
             .to_string(),
         _ => truncate_for_summary(&summarize_tool_payload(input), 120),
-    };
+    }
+}
 
-    tui::tool_block::format_tool_header(display, &args)
+fn format_tool_call_start(name: &str, input: &str) -> String {
+    let display = tool_display_name(name);
+    let args = tool_display_args(name, input);
+    tui::gradient_header::gradient_tool_header_static(display, &args)
 }
 
 fn format_tool_result(
@@ -8331,6 +8392,7 @@ impl Write for ConsumeStreamOut<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_output_block(
     block: OutputContentBlock,
     out: &mut impl Write,
@@ -8339,6 +8401,7 @@ fn push_output_block(
     streaming_tool_input: bool,
     block_has_thinking_summary: &mut bool,
     stream_thinking: Option<&mut tui::thinking_line::StreamingThinking>,
+    stream_tool_header: Option<&mut tui::gradient_header::StreamingToolHeader>,
 ) -> Result<(), RuntimeError> {
     match block {
         OutputContentBlock::Text { text } => {
@@ -8372,6 +8435,11 @@ fn push_output_block(
             } else {
                 input.to_string()
             };
+            // Begin gradient animation while tool input streams in.
+            if let Some(sth) = stream_tool_header {
+                sth.begin(out, tool_display_name(&name))
+                    .map_err(map_stream_io)?;
+            }
             *pending_tool = Some((id, name, initial_input));
         }
         OutputContentBlock::Thinking { thinking, .. } => {
@@ -8412,6 +8480,7 @@ fn response_to_events(
             &mut pending_tool,
             false,
             &mut block_has_thinking_summary,
+            None,
             None,
         )?;
         if let Some((id, name, input)) = pending_tool.take() {
@@ -11502,9 +11571,20 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_helpers_compact_output() {
         let start = format_tool_call_start("read_file", r#"{"path":"src/main.rs"}"#);
-        assert!(start.contains("⏺"));
-        assert!(start.contains("Read"));
-        assert!(start.contains("src/main.rs"));
+        // Strip ANSI escape sequences before checking visible text content.
+        let plain_start: String = {
+            let mut out = String::new();
+            let mut in_esc = false;
+            for ch in start.chars() {
+                if ch == '\x1b' { in_esc = true; continue; }
+                if in_esc { if ch == 'm' { in_esc = false; } continue; }
+                out.push(ch);
+            }
+            out
+        };
+        assert!(plain_start.contains("⏺"));
+        assert!(plain_start.contains("Read"));
+        assert!(plain_start.contains("src/main.rs"));
 
         let renderer = TerminalRenderer::new();
         let done = format_tool_result(
@@ -11702,6 +11782,7 @@ UU conflicted.rs",
             false,
             &mut block_has_thinking_summary,
             None,
+            None,
         )
         .expect("text block should render");
 
@@ -11728,6 +11809,7 @@ UU conflicted.rs",
             &mut pending_tool,
             true,
             &mut block_has_thinking_summary,
+            None,
             None,
         )
         .expect("tool block should accumulate");
