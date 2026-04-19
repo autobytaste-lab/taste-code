@@ -7179,6 +7179,11 @@ impl AnthropicRuntimeClient {
         let mut has_tool_use = false;
         let mut stream_thinking = tui::thinking_line::StreamingThinking::new(self.emit_output);
         let mut stream_tool_header = tui::gradient_header::StreamingToolHeader::new();
+        let mut short_stream = tui::short_assistant_stream::ShortAssistantStream::new();
+        let mut short_msg = tui::short_assistant_stream::ShortAssistantMessage {
+            text: String::new(),
+            tools: Vec::new(),
+        };
         let mut events = Vec::new();
         let mut pending_tool: Option<(String, String, String)> = None;
         let mut block_has_thinking_summary = false;
@@ -7262,7 +7267,8 @@ impl AnthropicRuntimeClient {
                             true,
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
-                            Some(&mut stream_tool_header),
+                            // In interactive mode short_stream handles tool display.
+                            if interactive { None } else { Some(&mut stream_tool_header) },
                         )?;
                     }
                 }
@@ -7275,7 +7281,8 @@ impl AnthropicRuntimeClient {
                         true,
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
-                        Some(&mut stream_tool_header),
+                        // In interactive mode short_stream handles tool display.
+                        if interactive { None } else { Some(&mut stream_tool_header) },
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
@@ -7295,6 +7302,18 @@ impl AnthropicRuntimeClient {
                                 .map_err(map_stream_io)?;
                             text_buffer.push_str(&text);
                             events.push(AssistantEvent::TextDelta(text));
+                            if interactive {
+                                let first_line = text_buffer
+                                    .lines()
+                                    .find(|l| !l.trim().is_empty())
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+                                short_msg.text = first_line;
+                                short_stream
+                                    .render_block(&short_msg, out)
+                                    .map_err(map_stream_io)?;
+                            }
                         }
                     }
                     ContentBlockDelta::InputJsonDelta { partial_json } => {
@@ -7341,20 +7360,34 @@ impl AnthropicRuntimeClient {
                         if let Some(progress_reporter) = &self.progress_reporter {
                             progress_reporter.mark_tool_phase(&name, &input);
                         }
-                        let display = tool_display_name(&name);
-                        let args = tool_display_args(&name, &input);
-                        if stream_tool_header.is_active() {
-                            stream_tool_header
-                                .finalize(out, display, &args)
+                        if interactive {
+                            // Short stream mode: add tool summary and update bullet display.
+                            let tool_summary =
+                                tui::short_assistant_stream::build_short_tool_summary(
+                                    &name, &input,
+                                );
+                            short_msg.tools.push(tool_summary);
+                            short_stream
+                                .render_block(&short_msg, out)
                                 .map_err(map_stream_io)?;
                         } else {
-                            writeln!(
-                                out,
-                                "\n{}",
-                                tui::gradient_header::gradient_tool_header_static(display, &args)
-                            )
-                            .and_then(|()| out.flush())
-                            .map_err(|error| RuntimeError::new(error.to_string()))?;
+                            let display = tool_display_name(&name);
+                            let args = tool_display_args(&name, &input);
+                            if stream_tool_header.is_active() {
+                                stream_tool_header
+                                    .finalize(out, display, &args)
+                                    .map_err(map_stream_io)?;
+                            } else {
+                                writeln!(
+                                    out,
+                                    "\n{}",
+                                    tui::gradient_header::gradient_tool_header_static(
+                                        display, &args,
+                                    )
+                                )
+                                .and_then(|()| out.flush())
+                                .map_err(|error| RuntimeError::new(error.to_string()))?;
+                            }
                         }
                         events.push(AssistantEvent::ToolUse { id, name, input });
                     }
@@ -7377,7 +7410,18 @@ impl AnthropicRuntimeClient {
                             bar.request_started_at = None;
                         }
                     }
-                    if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
+                    if has_tool_use && interactive {
+                        // Commit the short stream bullet + tool summaries.
+                        short_stream
+                            .finalize(&short_msg, out)
+                            .map_err(map_stream_io)?;
+                        short_msg.text.clear();
+                        short_msg.tools.clear();
+                    } else if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
+                        // Pure text response: clear any partial bullet and render full markdown.
+                        if interactive {
+                            short_stream.clear(out).map_err(map_stream_io)?;
+                        }
                         let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());
                         writeln!(out, "{ansi}").map_err(map_stream_io)?;
                         out.flush().map_err(map_stream_io)?;
@@ -8168,8 +8212,7 @@ fn format_write_result(parsed: &serde_json::Value) -> String {
         .and_then(|value| value.as_str())
         .map_or(0, |content| content.lines().count());
     let summary = format!(
-        "{path}  {} {}",
-        line_count,
+        "{path}  Added {line_count} {}",
         if line_count == 1 { "line" } else { "lines" }
     );
     format!("  \x1b[2m⎿  {summary}\x1b[0m\n")

@@ -234,21 +234,25 @@ impl StatusBar {
         let last_row = rows.saturating_sub(1);
         let separator_row = rows.saturating_sub(2);
 
-        // Draw a blank separator line above the status bar.
-        queue!(
-            out,
-            Print("\x1b7"),
-            MoveTo(0, separator_row),
-            Clear(ClearType::CurrentLine),
-            MoveTo(0, last_row),
-            Clear(ClearType::CurrentLine)
-        )?;
+        queue!(out, Print("\x1b7"))?;
 
         if self.llm_status == LlmStatus::Idle {
+            queue!(
+                out,
+                MoveTo(0, separator_row),
+                Clear(ClearType::CurrentLine),
+                MoveTo(0, last_row),
+                Clear(ClearType::CurrentLine)
+            )?;
             let plain = self.format_plain(cols as usize);
             self.queue_colored_spans(out, &plain)?;
         } else {
+            // Streaming: animated status on separator_row, static info line below it.
+            queue!(out, MoveTo(0, separator_row), Clear(ClearType::CurrentLine))?;
             self.queue_llm_status_line(out, cols as usize)?;
+            queue!(out, MoveTo(0, last_row), Clear(ClearType::CurrentLine))?;
+            let plain = self.format_plain(cols as usize);
+            self.queue_colored_spans(out, &plain)?;
         }
 
         queue!(out, Print("\x1b8"))?;
