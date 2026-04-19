@@ -65,14 +65,12 @@ pub fn render_short_message(msg: &ShortAssistantMessage) -> String {
 /// Renders a tool summary line (indented below the assistant message).
 pub fn render_short_tool(tool: &ShortToolSummary) -> String {
     let indent = "        "; // 8 spaces to align under the bullet text
-    format!(
-        "{indent}{DIM}{}{RESET}",
-        if tool.summary.is_empty() {
-            tool.display_name.clone()
-        } else {
-            format!("{} {}", tool.display_name, tool.summary)
-        }
-    )
+    let body = if tool.summary.is_empty() {
+        tool.display_name.clone()
+    } else {
+        format!("{} {}", tool.display_name, tool.summary)
+    };
+    format!("{indent}{DIM}{body} (ctrl+o to expand){RESET}")
 }
 
 /// Renders a full short assistant block (message + tools).
@@ -116,15 +114,16 @@ impl ShortAssistantStream {
         // Clear any previously rendered lines in this position.
         if self.saved && self.rendered_lines > 0 {
             queue!(out, RestorePosition)?;
-            for _ in 0..self.rendered_lines {
+            for i in 0..self.rendered_lines {
                 queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
+                if i + 1 < self.rendered_lines {
+                    queue!(out, MoveDown(1))?;
+                }
             }
-            // Move back to the start of the block.
             if self.rendered_lines > 1 {
                 queue!(out, MoveUp(self.rendered_lines - 1))?;
-            } else {
-                let _ = queue!(out, MoveToColumn(0));
             }
+            queue!(out, MoveToColumn(0))?;
         }
 
         let line_count = block.lines().count() as u16;
@@ -141,29 +140,15 @@ impl ShortAssistantStream {
         Ok(())
     }
 
-    /// Finalize: render the block and clear the saved position.
+    /// Finalize: commit the rendered block and leave cursor on the next line.
     pub fn finalize<W: Write>(
         &mut self,
         msg: &ShortAssistantMessage,
         out: &mut W,
     ) -> io::Result<()> {
         self.render_block(msg, out)?;
-        // Move past the rendered lines so future output doesn't overlap.
-        if self.saved && self.rendered_lines > 0 {
-            queue!(out, RestorePosition)?;
-            for _ in 0..self.rendered_lines {
-                queue!(out, MoveDown(1))?;
-            }
-            // Clear the lines one more time to ensure clean state.
-            for i in 0..self.rendered_lines {
-                if i > 0 {
-                    let _ = queue!(out, MoveUp(1));
-                }
-                queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
-            }
-            // Restore position and move down to the first line.
-            queue!(out, RestorePosition)?;
-        }
+        // Cursor is at end of last rendered line; advance to next line.
+        writeln!(out)?;
         self.saved = false;
         self.rendered_lines = 0;
         out.flush()
@@ -173,14 +158,16 @@ impl ShortAssistantStream {
     pub fn clear<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if self.saved && self.rendered_lines > 0 {
             queue!(out, RestorePosition)?;
-            for _ in 0..self.rendered_lines {
+            for i in 0..self.rendered_lines {
                 queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
+                if i + 1 < self.rendered_lines {
+                    queue!(out, MoveDown(1))?;
+                }
             }
             if self.rendered_lines > 1 {
-                let _ = queue!(out, MoveUp(self.rendered_lines - 1));
-            } else {
-                let _ = queue!(out, MoveToColumn(0));
+                queue!(out, MoveUp(self.rendered_lines - 1))?;
             }
+            queue!(out, MoveToColumn(0))?;
         }
         self.saved = false;
         self.rendered_lines = 0;
@@ -340,6 +327,7 @@ mod tests {
         };
         let rendered = render_short_tool(&tool);
         assert!(rendered.contains("Read src/main.rs"));
+        assert!(rendered.contains("(ctrl+o to expand)"));
     }
 
     #[test]
