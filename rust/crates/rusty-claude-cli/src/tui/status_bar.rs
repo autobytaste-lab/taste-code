@@ -15,12 +15,13 @@ use crossterm::terminal::{size, Clear, ClearType};
 /// to the top of the screen and overwriting existing terminal content.
 pub fn setup_scroll_region(out: &mut impl Write) -> io::Result<()> {
     let (_, rows) = size().unwrap_or((80, 24));
-    if rows < 2 {
+    if rows < 3 {
         return Ok(());
     }
+    // Reserve the last 2 rows: one blank separator + one status bar.
     // Save cursor, set scroll region (ANSI CSI Ps;Ps r), restore cursor.
     execute!(out, SavePosition)?;
-    write!(out, "\x1b[1;{}r", rows - 1)?;
+    write!(out, "\x1b[1;{}r", rows - 2)?;
     execute!(out, RestorePosition)?;
     out.flush()
 }
@@ -220,21 +221,25 @@ impl StatusBar {
         line
     }
 
-    /// Save cursor → move to last row → draw → restore cursor.
+    /// Save cursor → move to last two rows → draw separator + status → restore cursor.
     ///
     /// Uses DEC save/restore (`\x1b7`/`\x1b8`) instead of the ANSI
     /// `SavePosition`/`RestorePosition` (`\x1b[s`/`\x1b[u`) so that this does
     /// not overwrite the cursor slot used by `StreamingToolHeader`.
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, rows) = size().unwrap_or((80, 24));
-        if rows == 0 || cols == 0 {
+        if rows < 3 || cols == 0 {
             return Ok(());
         }
         let last_row = rows.saturating_sub(1);
+        let separator_row = rows.saturating_sub(2);
 
+        // Draw a blank separator line above the status bar.
         queue!(
             out,
             Print("\x1b7"),
+            MoveTo(0, separator_row),
+            Clear(ClearType::CurrentLine),
             MoveTo(0, last_row),
             Clear(ClearType::CurrentLine)
         )?;

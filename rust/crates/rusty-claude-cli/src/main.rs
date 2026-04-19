@@ -3250,6 +3250,7 @@ fn run_repl(
     cli.try_refresh_status_bar();
 
     loop {
+        cli.try_refresh_status_bar();
         editor.set_completions(cli.repl_completion_candidates().unwrap_or_default());
         match editor.read_line()? {
             input::ReadOutcome::Submit(input) => {
@@ -7226,17 +7227,28 @@ impl AnthropicRuntimeClient {
             match event {
                 ApiStreamEvent::MessageStart(start) => {
                     // Initialize the animated status bar for this request.
+                    // Preserve context_window values from the bar set before streaming started
+                    // (populated by build_status_bar in run_turn). Use actual input tokens from
+                    // the API response as the live context_window_used value.
                     if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        let (ctx_used, ctx_max) = guard
+                            .as_ref()
+                            .map(|b| (b.context_window_used, b.context_window_max))
+                            .unwrap_or((0, None));
+                        let actual_input = start.message.usage.input_tokens
+                            + start.message.usage.cache_creation_input_tokens
+                            + start.message.usage.cache_read_input_tokens;
                         *guard = Some(tui::status_bar::StatusBar {
                             model: self.model.clone(),
-                            input_tokens: 0,
+                            input_tokens: actual_input,
                             output_tokens: 0,
                             token_budget: token_context_budget_for_model(&self.model),
                             cost_usd: 0.0,
                             session_id: self.session_id.clone(),
                             git_branch: status_context(None).ok().and_then(|ctx| ctx.git_branch),
-                            context_window_used: 0,
-                            context_window_max: None,
+                            context_window_used: actual_input.max(ctx_used),
+                            context_window_max: ctx_max
+                                .or_else(|| token_context_budget_for_model(&self.model)),
                             llm_status: tui::status_bar::LlmStatus::Waiting,
                             request_started_at: Some(std::time::Instant::now()),
                         });
