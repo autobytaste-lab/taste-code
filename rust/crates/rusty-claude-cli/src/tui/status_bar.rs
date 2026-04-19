@@ -1,8 +1,9 @@
 use std::io::{self, Write};
+use std::time::{Duration, Instant};
 
 use crossterm::cursor::{MoveTo, RestorePosition, SavePosition};
 use crossterm::queue;
-use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
+use crossterm::style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor};
 use crossterm::terminal::{size, Clear, ClearType};
 
 /// Reserve the bottom row for the status bar by setting the terminal scroll region
@@ -23,10 +24,46 @@ pub fn teardown_scroll_region(out: &mut impl Write) -> io::Result<()> {
     out.flush()
 }
 
+/// What the LLM is currently doing — drives the animated footer display.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum LlmStatus {
+    #[default]
+    Idle,
+    /// Request sent, waiting for first byte from the provider.
+    Waiting,
+    /// Extended-thinking block is actively streaming.
+    Thinking,
+    /// Text / tool content is streaming.
+    Streaming,
+}
+
+impl LlmStatus {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Waiting => "waiting…",
+            Self::Thinking => "thinking…",
+            Self::Streaming => "streaming…",
+        }
+    }
+
+    fn spinner_color(&self) -> Color {
+        match self {
+            Self::Idle => Color::DarkGrey,
+            Self::Waiting => Color::Yellow,
+            Self::Thinking => Color::Cyan,
+            Self::Streaming => Color::Green,
+        }
+    }
+}
+
 /// Persistent one-line status bar rendered on the terminal's bottom row (repl).
 ///
 /// Layout: `model:…  tokens:…[/budget]  cost:…  session:…  branch:…` — truncated
 /// right-to-left when the terminal is narrow.
+///
+/// When `llm_status != Idle` the bar switches to an animated waiting display
+/// showing a braille spinner, status label, elapsed timer, and live token counts.
 #[derive(Debug, Clone)]
 pub struct StatusBar {
     pub model: String,
@@ -36,6 +73,10 @@ pub struct StatusBar {
     pub cost_usd: f64,
     pub session_id: String,
     pub git_branch: Option<String>,
+    /// Current LLM activity status.
+    pub llm_status: LlmStatus,
+    /// When the current LLM request started (for elapsed timer).
+    pub request_started_at: Option<Instant>,
 }
 
 impl Default for StatusBar {
@@ -48,6 +89,8 @@ impl Default for StatusBar {
             cost_usd: 0.0,
             session_id: String::new(),
             git_branch: None,
+            llm_status: LlmStatus::Idle,
+            request_started_at: None,
         }
     }
 }
@@ -137,22 +180,71 @@ impl StatusBar {
         if rows == 0 || cols == 0 {
             return Ok(());
         }
-        let max_width = cols as usize;
         let last_row = rows.saturating_sub(1);
-        let plain = self.format_plain(max_width);
 
-        queue!(
-            out,
-            SavePosition,
-            MoveTo(0, last_row),
-            Clear(ClearType::CurrentLine),
-        )?;
+        queue!(out, SavePosition, MoveTo(0, last_row), Clear(ClearType::CurrentLine))?;
 
-        // Colored spans following the same plain layout (single pass: dim base + value highlights).
-        self.queue_colored_spans(out, &plain)?;
+        if self.llm_status != LlmStatus::Idle {
+            self.queue_llm_status_line(out, cols as usize)?;
+        } else {
+            let plain = self.format_plain(cols as usize);
+            self.queue_colored_spans(out, &plain)?;
+        }
 
         queue!(out, RestorePosition)?;
         out.flush()
+    }
+
+    /// Animated footer line shown while waiting for / receiving LLM response.
+    ///
+    /// Layout: `  ⠙  thinking…   12.3s   ↑ 45,231   ↓ 1,234  [model]`
+    fn queue_llm_status_line(&self, out: &mut impl Write, cols: usize) -> io::Result<()> {
+        const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+        let elapsed = self
+            .request_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or_default();
+        let frame = (elapsed.as_millis() / 120) as usize % FRAMES.len();
+        let spinner = FRAMES[frame];
+        let timer = format_elapsed(elapsed);
+        let status = self.llm_status.label();
+        let spin_color = self.llm_status.spinner_color();
+
+        // Build the content string so we can measure and pad it.
+        let in_tok = format_number(self.input_tokens);
+        let out_tok = format_number(self.output_tokens);
+        let model_abbrev: String = self.model.chars().take(24).collect();
+        let content = format!(
+            "  {spinner}  {status}   {timer}   ↑ {in_tok}   ↓ {out_tok}   {model_abbrev}"
+        );
+        let content_len = content.chars().count();
+        let pad = cols.saturating_sub(content_len);
+
+        queue!(
+            out,
+            SetBackgroundColor(Color::Rgb { r: 15, g: 20, b: 40 }),
+            SetForegroundColor(spin_color),
+            Print(format!("  {spinner}  ")),
+            SetForegroundColor(Color::White),
+            Print(status),
+            SetForegroundColor(Color::DarkGrey),
+            Print("   "),
+            SetForegroundColor(Color::Yellow),
+            Print(&timer),
+            SetForegroundColor(Color::DarkGrey),
+            Print("   ↑ "),
+            SetForegroundColor(Color::Rgb { r: 150, g: 200, b: 255 }),
+            Print(&in_tok),
+            SetForegroundColor(Color::DarkGrey),
+            Print("   ↓ "),
+            SetForegroundColor(Color::Green),
+            Print(&out_tok),
+            SetForegroundColor(Color::Rgb { r: 80, g: 80, b: 100 }),
+            Print(format!("   {model_abbrev}")),
+            SetForegroundColor(Color::DarkGrey),
+            Print(" ".repeat(pad)),
+            ResetColor,
+        )
     }
 
     fn queue_colored_spans(&self, out: &mut impl Write, plain: &str) -> io::Result<()> {
@@ -263,6 +355,19 @@ fn truncate_chars(s: &str, max_width: usize) -> String {
     out
 }
 
+/// Format a [`Duration`] as `MmSs` or `S.s`s depending on length.
+pub fn format_elapsed(elapsed: Duration) -> String {
+    let total_secs = elapsed.as_secs();
+    if total_secs >= 60 {
+        let m = total_secs / 60;
+        let s = total_secs % 60;
+        format!("{m}m{s:02}s")
+    } else {
+        let frac = elapsed.as_millis() as f32 / 1_000.0;
+        format!("{total_secs}.{frac:.1}s")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,6 +390,8 @@ mod tests {
             cost_usd: 0.042,
             session_id: "abc123def456".to_string(),
             git_branch: Some("main".to_string()),
+            llm_status: LlmStatus::Idle,
+            request_started_at: None,
         };
         let line = bar.format_plain(200);
         assert!(line.contains("model:claude-sonnet-4"));
@@ -304,6 +411,8 @@ mod tests {
             cost_usd: 0.0,
             session_id: "sid".to_string(),
             git_branch: Some("very-long-branch-name".to_string()),
+            llm_status: LlmStatus::Idle,
+            request_started_at: None,
         };
         let wide = bar.format_plain(120);
         assert!(wide.contains("branch:"));

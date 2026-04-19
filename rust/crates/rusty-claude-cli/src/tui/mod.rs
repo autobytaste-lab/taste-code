@@ -8,6 +8,7 @@
 //! Phase 7: `layout` — header/body/footer professional layout
 
 pub mod diff_viewer;
+pub mod gradient_header;
 pub mod layout;
 pub mod pager;
 pub mod search;
