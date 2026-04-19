@@ -93,13 +93,10 @@ impl TeamRegistry {
 
     pub fn delete(&self, team_id: &str) -> Result<Team, String> {
         let mut inner = self.inner.lock().expect("team registry lock poisoned");
-        let team = inner
+        inner
             .teams
-            .get_mut(team_id)
-            .ok_or_else(|| format!("team not found: {team_id}"))?;
-        team.status = TeamStatus::Deleted;
-        team.updated_at = now_secs();
-        Ok(team.clone())
+            .remove(team_id)
+            .ok_or_else(|| format!("team not found: {team_id}"))
     }
 
     pub fn remove(&self, team_id: &str) -> Option<Team> {
@@ -248,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_and_deletes_teams() {
+    fn lists_and_hard_deletes_teams() {
         let registry = TeamRegistry::new();
         let t1 = registry.create("Team A", vec![]);
         let t2 = registry.create("Team B", vec![]);
@@ -257,15 +254,15 @@ mod tests {
         assert_eq!(all.len(), 2);
 
         let deleted = registry.delete(&t1.team_id).expect("delete should succeed");
-        assert_eq!(deleted.status, TeamStatus::Deleted);
+        assert_eq!(deleted.name, "Team A");
 
-        // Team is still listable (soft delete)
-        let still_there = registry.get(&t1.team_id).unwrap();
-        assert_eq!(still_there.status, TeamStatus::Deleted);
-
-        // Hard remove
-        registry.remove(&t2.team_id);
+        // Team is now fully removed (hard delete)
+        assert!(registry.get(&t1.team_id).is_none());
         assert_eq!(registry.len(), 1);
+
+        // Hard remove still works as a no-op alternative
+        registry.remove(&t2.team_id);
+        assert!(registry.is_empty());
     }
 
     #[test]

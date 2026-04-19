@@ -5,6 +5,24 @@ use crossterm::queue;
 use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
 use crossterm::terminal::{size, Clear, ClearType};
 
+/// Reserve the bottom row for the status bar by setting the terminal scroll region
+/// to all rows except the last. Call once at startup when stdout is a terminal.
+pub fn setup_scroll_region(out: &mut impl Write) -> io::Result<()> {
+    let (_, rows) = size().unwrap_or((80, 24));
+    if rows < 2 {
+        return Ok(());
+    }
+    // ANSI CSI Ps ; Ps r — Set Scrolling Region (1-indexed: top=1, bottom=rows-1)
+    write!(out, "\x1b[1;{}r", rows - 1)?;
+    out.flush()
+}
+
+/// Restore the terminal scroll region to the full screen. Call on exit.
+pub fn teardown_scroll_region(out: &mut impl Write) -> io::Result<()> {
+    write!(out, "\x1b[r")?;
+    out.flush()
+}
+
 /// Persistent one-line status bar rendered on the terminal's bottom row (repl).
 ///
 /// Layout: `model:…  tokens:…[/budget]  cost:…  session:…  branch:…` — truncated

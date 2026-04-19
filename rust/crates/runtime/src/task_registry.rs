@@ -1,9 +1,6 @@
 #![allow(clippy::must_use_candidate, clippy::unnecessary_map_or)]
 //! In-memory task registry for sub-agent task lifecycle management.
 
-const MAX_OUTPUT_BYTES: usize = 1024 * 1024; // 1 MiB per task
-const MAX_MESSAGES: usize = 500;
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -159,6 +156,9 @@ impl TaskRegistry {
         Ok(task.clone())
     }
 
+    /// Maximum number of messages retained per task. Older messages are evicted first.
+    const MAX_TASK_MESSAGES: usize = 512;
+
     pub fn update(&self, task_id: &str, message: &str) -> Result<Task, String> {
         let mut inner = self.inner.lock().expect("registry lock poisoned");
         let task = inner
@@ -166,9 +166,10 @@ impl TaskRegistry {
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
 
-        // Evict the oldest message when the ring is full to bound memory.
-        if task.messages.len() >= MAX_MESSAGES {
-            task.messages.remove(0);
+        // Evict oldest messages when the cap is exceeded — keep most recent half.
+        if task.messages.len() >= Self::MAX_TASK_MESSAGES {
+            let keep = Self::MAX_TASK_MESSAGES / 2;
+            task.messages.drain(..keep);
         }
         task.messages.push(TaskMessage {
             role: String::from("user"),
@@ -188,29 +189,21 @@ impl TaskRegistry {
         Ok(task.output.clone())
     }
 
+    /// Maximum output bytes retained per task before oldest content is evicted.
+    const MAX_TASK_OUTPUT_BYTES: usize = 1_048_576; // 1 MiB
+
     pub fn append_output(&self, task_id: &str, output: &str) -> Result<(), String> {
         let mut inner = self.inner.lock().expect("registry lock poisoned");
         let task = inner
             .tasks
             .get_mut(task_id)
             .ok_or_else(|| format!("task not found: {task_id}"))?;
+        task.output.push_str(output);
 
-        let remaining = MAX_OUTPUT_BYTES.saturating_sub(task.output.len());
-        if remaining == 0 {
-            // Already at cap; discard new data silently.
-            task.updated_at = now_secs();
-            return Ok(());
-        }
-        if output.len() <= remaining {
-            task.output.push_str(output);
-        } else {
-            // Find a valid UTF-8 boundary to avoid splitting a multibyte character.
-            let mut cut = remaining;
-            while cut > 0 && !output.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            task.output.push_str(&output[..cut]);
-            task.output.push_str("\n[output truncated]");
+        // Evict oldest output when the cap is exceeded — keep most recent half.
+        if task.output.len() > Self::MAX_TASK_OUTPUT_BYTES {
+            let excess = task.output.len() - Self::MAX_TASK_OUTPUT_BYTES;
+            task.output.drain(..excess);
         }
         task.updated_at = now_secs();
         Ok(())
