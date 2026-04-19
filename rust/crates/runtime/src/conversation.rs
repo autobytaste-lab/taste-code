@@ -563,7 +563,7 @@ where
             &self.session,
             CompactionConfig {
                 max_estimated_tokens: 0,
-                ..CompactionConfig::default()
+                preserve_recent_messages: 4,
             },
         );
 

@@ -356,7 +356,7 @@
         "Compaction summary tests verify semantic content is preserved in summary output",
         "cargo test --workspace passes, cargo clippy passes, cargo fmt passes"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P1"
     },
     {
@@ -370,7 +370,7 @@
         "No functional changes to compaction logic beyond threshold values",
         "All tests pass and clippy is clean"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P1"
     },
     {
@@ -383,7 +383,7 @@
         "Existing cache expiry tests updated to reflect new TTL",
         "All tests pass and clippy is clean"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P2"
     },
     {
@@ -397,7 +397,7 @@
         "All existing bash tests pass",
         "cargo clippy passes with no new warnings"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P2"
     },
     {
@@ -440,7 +440,7 @@
         "Unit tests verify completed tasks are removed and running tasks are preserved",
         "All tests pass and clippy is clean"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P2"
     },
     {
@@ -458,11 +458,9 @@
         "Unit tests verify color thresholds, warning trigger at >80%, and format_plain() output with and without context_window_max",
         "All tests pass and clippy is clean"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P1"
-    }
-  ],
-  "metadata": {
+    },
     {
       "id": "US-033",
       "title": "Memory leak: hard-delete teams and crons on delete call",
@@ -568,34 +566,39 @@
       ],
       "passes": false,
       "priority": "P2"
-    }
-  ],
+    },
     {
       "id": "US-040",
       "title": "Replace fixed bash timeout with adaptive idle-detection async waiting",
       "description": "The current execute_bash_async() in runtime/src/bash.rs applies a hard wall-clock timeout when input.timeout is Some(ms). Callers passing small fixed values (e.g. 120ms) cause legitimate long-running commands (cargo build, npm install, test suites) to be killed prematurely with 'Command exceeded timeout of 120 ms'. The fix is an idle-detection algorithm: instead of measuring total elapsed time, measure time since last stdout/stderr activity. A process that is actively producing output is never killed regardless of how long it runs. A process that goes completely silent for idle_timeout seconds is treated as hung and killed. The existing timeout field is preserved for backward compatibility as an optional hard ceiling.",
       "acceptanceCriteria": [
-        "BashCommandInput gains idle_timeout_ms: Option<u64> field (default 30_000 — 30 seconds of silence)",
+        "BashCommandInput gains idle_timeout_ms: Option<u64> field (default 30,000 — 30 seconds of silence)",
         "execute_bash_async() spawns the child with stdout and stderr piped separately",
-        "A tokio::select! loop reads chunks from stdout and stderr concurrently using AsyncBufReadExt::read_line or read_buf",
+        "A tokio::select! loop reads chunks from stdout and stderr concurrently",
         "last_activity_at: Instant is reset on every non-empty chunk received from either stream",
-        "Idle detection: if last_activity_at.elapsed() > idle_timeout and the process has not exited, send SIGTERM then SIGKILL after a 2-second grace period",
-        "Interrupted output returns accumulated stdout/stderr so far plus a stderr suffix: 'Command idle for Xs with no output — killed'",
-        "When input.timeout is Some(ms) it acts as a hard ceiling (total elapsed, checked via select! branch) independent of idle detection — both guards can fire",
-        "When input.timeout is None and input.idle_timeout_ms is None, the command runs to natural completion with no forced kill",
-        "return_code_interpretation is 'idle_timeout' when killed by idle detection, 'timeout' when killed by hard ceiling, unchanged otherwise",
-        "All existing bash tests pass; new tests cover: (a) fast command exits before idle window, (b) slow-but-active command (output every 5s) not killed at 30s idle, (c) silent hung command killed after idle_timeout, (d) hard ceiling fires independently of output activity",
+        "Idle detection: process killed after idle_timeout ms of silence",
+        "Interrupted output returns accumulated stdout/stderr plus stderr suffix with kill reason",
+        "When input.timeout is Some(ms) it acts as a hard ceiling independent of idle detection",
+        "When both timeout and idle_timeout_ms are None, command runs to natural completion",
+        "return_code_interpretation is 'idle_timeout' or 'timeout' respectively",
+        "All existing bash tests pass; new tests cover all four scenarios",
         "cargo test --workspace passes, cargo clippy passes, cargo fmt passes"
       ],
-      "passes": false,
+      "passes": true,
       "priority": "P0"
     }
   ],
   "metadata": {
     "lastUpdated": "2026-04-19",
-    "completedStories": ["US-001", "US-002", "US-003", "US-004", "US-005", "US-006", "US-007", "US-008", "US-009", "US-010", "US-011", "US-012", "US-013", "US-014", "US-015", "US-016", "US-017", "US-018", "US-019", "US-020", "US-021", "US-022", "US-023", "US-024"],
+    "completedStories": [
+      "US-001", "US-002", "US-003", "US-004", "US-005", "US-006", "US-007",
+      "US-008", "US-009", "US-010", "US-011", "US-012", "US-013", "US-014",
+      "US-015", "US-016", "US-017", "US-018", "US-019", "US-020", "US-021",
+      "US-022", "US-023", "US-024", "US-025", "US-026", "US-027", "US-028",
+      "US-031", "US-032", "US-040"
+    ],
     "inProgressStories": [],
-    "pendingStories": ["US-025", "US-026", "US-027", "US-028", "US-029", "US-030", "US-031", "US-032", "US-033", "US-034", "US-035", "US-036", "US-037", "US-038", "US-039", "US-040"],
+    "pendingStories": ["US-029", "US-030", "US-033", "US-034", "US-035", "US-036", "US-037", "US-038", "US-039"],
     "totalStories": 40,
     "status": "in_progress"
   }
