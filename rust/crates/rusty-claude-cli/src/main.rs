@@ -138,6 +138,13 @@ fn render_streaming_footer(out: &mut impl Write, extra_output_tokens: u32) -> io
         if let Some(bar) = &*guard {
             let mut bar = bar.clone();
             bar.output_tokens = bar.output_tokens.saturating_add(extra_output_tokens);
+            // Update cost in real-time from the extra streaming output tokens.
+            if extra_output_tokens > 0 {
+                if let Some(pricing) = pricing_for_model(&bar.model) {
+                    bar.cost_usd += (f64::from(extra_output_tokens) / 1_000_000.0)
+                        * pricing.output_cost_per_million;
+                }
+            }
             bar.render(out)?;
         }
     }
@@ -3230,6 +3237,9 @@ fn run_repl(
 
     // ── Render header once at startup ──────────────────────────────────
     let mut stdout = io::stdout();
+    if io::stdout().is_terminal() {
+        let _ = tui::status_bar::setup_scroll_region(&mut stdout);
+    }
     let _ = header.render(&mut stdout);
     let _ = writeln!(stdout);
 
@@ -3281,6 +3291,10 @@ fn run_repl(
                 break;
             }
         }
+    }
+
+    if io::stdout().is_terminal() {
+        let _ = tui::status_bar::teardown_scroll_region(&mut stdout);
     }
 
     Ok(())
@@ -8333,15 +8347,19 @@ fn push_output_block(
 ) -> Result<(), RuntimeError> {
     match block {
         OutputContentBlock::Text { text } => {
-            if let Some(st) = stream_thinking {
-                st.finalize_if_active(out).map_err(map_stream_io)?;
-            }
-            if !text.is_empty() {
+            // In streaming mode the initial text from message_start /
+            // content_block_start is already emitted via
+            // ContentBlockDelta events through markdown_stream.push_text().
+            // Rendering it here would duplicate the output.  Only render in
+            // non-streaming (fallback) paths.
+            if !streaming_tool_input && !text.is_empty() {
                 let rendered = TerminalRenderer::new().markdown_to_ansi(&text);
                 write!(out, "{rendered}")
                     .and_then(|()| out.flush())
                     .map_err(|error| RuntimeError::new(error.to_string()))?;
                 events.push(AssistantEvent::TextDelta(text));
+            } else if let Some(st) = stream_thinking {
+                st.finalize_if_active(out).map_err(map_stream_io)?;
             }
         }
         OutputContentBlock::ToolUse { id, name, input } => {
