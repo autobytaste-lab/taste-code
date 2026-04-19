@@ -555,4 +555,81 @@ mod tests {
         let error = result.expect_err("missing task should be rejected");
         assert_eq!(error, "task not found: missing");
     }
+
+    #[test]
+    fn task_messages_are_capped_at_max_and_keep_recent_half() {
+        let registry = TaskRegistry::new();
+        let task = registry.create("Cap test", None);
+
+        // Push enough messages to exceed MAX_TASK_MESSAGES (512)
+        for i in 0..600 {
+            let _ = registry
+                .update(&task.task_id, &format!("Message number {i}"))
+                .expect("update should succeed");
+        }
+
+        let fetched = registry.get(&task.task_id).expect("task should exist");
+        assert!(
+            fetched.messages.len() <= TaskRegistry::MAX_TASK_MESSAGES,
+            "messages len {} should be <= cap {}",
+            fetched.messages.len(),
+            TaskRegistry::MAX_TASK_MESSAGES
+        );
+        // Ring-buffer keeps most recent half — after 600 pushes with cap 512,
+        // the first eviction drops to 256, then grows back up.
+        assert!(
+            fetched.messages.len() >= TaskRegistry::MAX_TASK_MESSAGES / 2,
+            "messages len {} should be >= half-cap {}",
+            fetched.messages.len(),
+            TaskRegistry::MAX_TASK_MESSAGES / 2
+        );
+
+        // Oldest messages (early ticks) should have been evicted; recent ones preserved.
+        let first_msg = fetched.messages.first().expect("should have messages");
+        assert!(
+            first_msg.content != "Message number 0",
+            "oldest message should be evicted after cap"
+        );
+
+        // The last message should be our most recent one.
+        let last_msg = fetched.messages.last().expect("should have messages");
+        assert_eq!(last_msg.content, "Message number 599");
+    }
+
+    #[test]
+    fn task_output_is_capped_at_max_bytes_and_keeps_recent_half() {
+        let registry = TaskRegistry::new();
+        let task = registry.create("Output cap test", None);
+
+        // Push output chunks that exceed MAX_TASK_OUTPUT_BYTES (1 MiB)
+        let chunk = "x".repeat(10_000); // 10 KB per push
+        for _ in 0..200 {
+            registry
+                .append_output(&task.task_id, &chunk)
+                .expect("append should succeed");
+        }
+
+        let fetched = registry.get(&task.task_id).expect("task should exist");
+        assert!(
+            fetched.output.len() <= TaskRegistry::MAX_TASK_OUTPUT_BYTES,
+            "output len {} should be <= cap {}",
+            fetched.output.len(),
+            TaskRegistry::MAX_TASK_OUTPUT_BYTES
+        );
+
+        // Ring-buffer keeps most recent half — after 200 pushes of 10KB (2MB total),
+        // the first eviction drops to ~512KB, then grows back up.
+        assert!(
+            fetched.output.len() >= TaskRegistry::MAX_TASK_OUTPUT_BYTES / 2,
+            "output len {} should be >= half-cap {}",
+            fetched.output.len(),
+            TaskRegistry::MAX_TASK_OUTPUT_BYTES / 2
+        );
+
+        // The output should end with the last chunk (recent data preserved).
+        assert!(
+            fetched.output.ends_with(&chunk),
+            "output should end with most recent chunk"
+        );
+    }
 }
