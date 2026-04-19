@@ -2,19 +2,26 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use crossterm::cursor::{MoveTo, RestorePosition, SavePosition};
+use crossterm::execute;
 use crossterm::queue;
 use crossterm::style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor};
 use crossterm::terminal::{size, Clear, ClearType};
 
 /// Reserve the bottom row for the status bar by setting the terminal scroll region
 /// to all rows except the last. Call once at startup when stdout is a terminal.
+///
+/// DECSTBM (`\x1b[Pt;Pbr`) resets the cursor to (0,0) in most terminals, so we
+/// save and restore the cursor position around the escape sequence to avoid jumping
+/// to the top of the screen and overwriting existing terminal content.
 pub fn setup_scroll_region(out: &mut impl Write) -> io::Result<()> {
     let (_, rows) = size().unwrap_or((80, 24));
     if rows < 2 {
         return Ok(());
     }
-    // ANSI CSI Ps ; Ps r — Set Scrolling Region (1-indexed: top=1, bottom=rows-1)
+    // Save cursor, set scroll region (ANSI CSI Ps;Ps r), restore cursor.
+    execute!(out, SavePosition)?;
     write!(out, "\x1b[1;{}r", rows - 1)?;
+    execute!(out, RestorePosition)?;
     out.flush()
 }
 
