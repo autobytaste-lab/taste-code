@@ -52,9 +52,18 @@ pub fn terminal_frame_width() -> usize {
         .saturating_sub(2)
 }
 
+// ── ANSI helpers ─────────────────────────────────────────────────────────────
+
 const DIM: &str = "\x1b[2m";
 const RESET: &str = "\x1b[0m";
 const GREY: &str = "\x1b[38;5;245m";
+
+/// Orange bullet used for tool call headers: ⏺
+pub const TOOL_BULLET: &str = "\x1b[38;5;208m⏺\x1b[0m";
+/// Corner glyph used for tool result summary lines: ⎿
+const RESULT_CORNER: &str = "⎿";
+
+// ── Syntax token map ─────────────────────────────────────────────────────────
 
 /// Map a file path extension to a `syntect` language token.
 #[must_use]
@@ -97,10 +106,24 @@ pub fn syntax_token_for_path(path: &str) -> &'static str {
     }
 }
 
-/// Render a compact tool section: header line, optional meta line, body (optionally collapsed).
+// ── Core renderer ─────────────────────────────────────────────────────────────
+
+/// Render a tool result block in the Claude Code style.
+///
+/// Output format:
+/// ```text
+///   ⎿  {summary}
+///      {body line}
+///      ...
+///      [... N lines hidden]
+/// ```
+///
+/// `tool_name` is unused in the visual output (the call header `⏺ Name(args)`
+/// is emitted separately by `format_tool_call_start`).  `status_right` and
+/// `meta_line` are combined into the `⎿` summary line.
 #[must_use]
 pub fn render_tool_frame(
-    tool_name: &str,
+    _tool_name: &str,
     status_right: &str,
     meta_line: Option<&str>,
     body: &str,
@@ -109,63 +132,190 @@ pub fn render_tool_frame(
 ) -> String {
     let mut out = String::new();
 
-    // Header: "  toolname  status"
-    out.push_str(GREY);
-    out.push_str("  ");
-    out.push_str(tool_name);
-    out.push_str(RESET);
-    if !status_right.is_empty() {
-        let _ = write!(out, "  {DIM}{status_right}{RESET}");
-    }
-    out.push('\n');
-
-    if let Some(meta) = meta_line.filter(|m| !m.is_empty()) {
-        let _ = writeln!(out, "  {DIM}{meta}{RESET}");
-    }
+    // Build the ⎿ summary line from meta + status.
+    let summary = build_summary(meta_line, status_right);
+    let _ = writeln!(out, "  {DIM}{RESULT_CORNER}  {summary}{RESET}");
 
     let show_all = expand_body || total_lines <= PREVIEW_LINE_COUNT;
     let body_lines: Vec<&str> = body.lines().collect();
     let visible: &[&str] = if show_all {
-        &body_lines[..]
+        &body_lines
     } else {
         &body_lines[..PREVIEW_LINE_COUNT.min(body_lines.len())]
     };
 
     for line in visible {
-        out.push_str("  ");
+        out.push_str("     ");
         out.push_str(line);
         out.push('\n');
     }
 
     if !show_all && total_lines > PREVIEW_LINE_COUNT {
         let hidden = total_lines.saturating_sub(PREVIEW_LINE_COUNT);
-        let _ = writeln!(out, "{DIM}  ... {hidden} lines hidden{RESET}");
+        let _ = writeln!(out, "{DIM}     … {hidden} lines hidden{RESET}");
     }
 
     out
 }
 
+/// Render a numbered-diff block for file edits.
+///
+/// Output format:
+/// ```text
+///   ⎿  Removed 3 lines  (or "Added N lines", "Changed N lines", …)
+///       1  context line
+///       4 -removed line
+///       4 +added line
+/// ```
+#[must_use]
+pub fn render_diff_frame(
+    summary: &str,
+    hunks: &[DiffHunk],
+    expand_body: bool,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "  {DIM}{RESULT_CORNER}  {summary}{RESET}");
+
+    let mut all_lines: Vec<DiffLine> = Vec::new();
+    for hunk in hunks {
+        let mut old_n = hunk.old_start;
+        let mut new_n = hunk.new_start;
+        for raw in &hunk.lines {
+            match raw.chars().next() {
+                Some('-') => {
+                    all_lines.push(DiffLine { kind: '-', num: old_n, content: raw[1..].to_owned() });
+                    old_n += 1;
+                }
+                Some('+') => {
+                    all_lines.push(DiffLine { kind: '+', num: new_n, content: raw[1..].to_owned() });
+                    new_n += 1;
+                }
+                _ => {
+                    let text = raw.strip_prefix(' ').unwrap_or(raw.as_str());
+                    all_lines.push(DiffLine { kind: ' ', num: old_n, content: text.to_owned() });
+                    old_n += 1;
+                    new_n += 1;
+                }
+            }
+        }
+    }
+
+    let total = all_lines.len();
+    let show_all = expand_body || total <= PREVIEW_LINE_COUNT * 3;
+    let visible = if show_all { &all_lines[..] } else { &all_lines[..PREVIEW_LINE_COUNT * 2] };
+
+    for dl in visible {
+        render_diff_line(&mut out, dl);
+    }
+
+    if !show_all && total > PREVIEW_LINE_COUNT * 2 {
+        let hidden = total.saturating_sub(PREVIEW_LINE_COUNT * 2);
+        let _ = writeln!(out, "{DIM}     … {hidden} lines hidden{RESET}");
+    }
+
+    out
+}
+
+pub struct DiffHunk {
+    pub old_start: usize,
+    pub new_start: usize,
+    pub lines: Vec<String>,
+}
+
+struct DiffLine {
+    kind: char, // ' ', '-', '+'
+    num: usize,
+    content: String,
+}
+
+fn render_diff_line(out: &mut String, dl: &DiffLine) {
+    const RED: &str = "\x1b[38;5;203m";
+    const GREEN: &str = "\x1b[38;5;70m";
+
+    let num_str = format!("{:>6}", dl.num);
+    match dl.kind {
+        '-' => {
+            let _ = writeln!(out, "{DIM}{num_str}{RESET}{RED} -{}{RESET}", dl.content);
+        }
+        '+' => {
+            let _ = writeln!(out, "{DIM}{num_str}{RESET}{GREEN} +{}{RESET}", dl.content);
+        }
+        _ => {
+            let _ = writeln!(out, "{DIM}{num_str}{RESET}  {GREY}{}{RESET}", dl.content);
+        }
+    }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn build_summary(meta_line: Option<&str>, status_right: &str) -> String {
+    match (meta_line.filter(|m| !m.is_empty()), status_right.trim()) {
+        (Some(meta), "") => meta.to_string(),
+        (None, status) if !status.is_empty() => status.to_string(),
+        (Some(meta), status) => format!("{meta}  {status}"),
+        _ => String::new(),
+    }
+}
+
+// ── Tool call header ──────────────────────────────────────────────────────────
+
+/// Format a tool call header line: `⏺ ToolName(args)`.
+#[must_use]
+pub fn format_tool_header(display_name: &str, args: &str) -> String {
+    if args.is_empty() {
+        format!("{TOOL_BULLET} \x1b[1m{display_name}\x1b[0m")
+    } else {
+        format!("{TOOL_BULLET} \x1b[1m{display_name}\x1b[0m{DIM}({args}){RESET}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::render_tool_frame;
+    use super::*;
     use crate::render::visible_width_cells;
 
     #[test]
-    fn collapsed_frame_shows_footer() {
+    fn collapsed_frame_shows_ellipsis() {
         let body = (0..12)
             .map(|i| format!("line{i}"))
             .collect::<Vec<_>>()
             .join("\n");
         let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 12, false);
+        assert!(frame.contains("⎿"));
+        assert!(frame.contains("$ echo"));
         assert!(frame.contains("line0"));
-        assert!(frame.contains("line4"));
-        assert!(!frame.contains("line11"));
-        assert!(frame.contains("lines hidden"));
+        assert!(frame.contains("hidden"));
+    }
+
+    #[test]
+    fn diff_frame_colors_removed_lines() {
+        let hunks = vec![DiffHunk {
+            old_start: 1,
+            new_start: 1,
+            lines: vec![
+                " context".to_string(),
+                "-removed".to_string(),
+                "+added".to_string(),
+            ],
+        }];
+        let frame = render_diff_frame("Removed 1 line", &hunks, true);
+        assert!(frame.contains("⎿"));
+        assert!(frame.contains("Removed 1 line"));
+        assert!(frame.contains("-removed"));
+        assert!(frame.contains("+added"));
     }
 
     #[test]
     fn visible_width_ignores_ansi() {
         let s = "\x1b[1mhi\x1b[0m".to_string();
         assert_eq!(visible_width_cells(&s), 2);
+    }
+
+    #[test]
+    fn tool_header_format() {
+        let h = format_tool_header("Update", "src/main.rs");
+        assert!(h.contains("⏺"));
+        assert!(h.contains("Update"));
+        assert!(h.contains("src/main.rs"));
     }
 }

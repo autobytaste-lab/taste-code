@@ -7716,62 +7716,36 @@ fn slash_command_completion_candidates_with_sessions(
     completions.into_iter().collect()
 }
 
+fn tool_display_name(name: &str) -> &str {
+    match name {
+        "bash" | "Bash" | "run_shell_command" => "Bash",
+        "read_file" | "Read" => "Read",
+        "write_file" | "Write" => "Write",
+        "edit_file" | "Edit" => "Update",
+        "glob_search" | "Glob" => "Glob",
+        "grep_search" | "Grep" => "Grep",
+        "web_search" | "WebSearch" => "WebSearch",
+        "web_fetch" | "fetch_url" | "WebFetch" => "WebFetch",
+        other => other,
+    }
+}
+
 fn format_tool_call_start(name: &str, input: &str) -> String {
     let parsed: serde_json::Value =
         serde_json::from_str(input).unwrap_or(serde_json::Value::String(input.to_string()));
 
-    let short = match name {
-        "bash" | "Bash" | "run_shell_command" => "bash",
-        "read_file" | "Read" => "read",
-        "write_file" | "Write" => "write",
-        "edit_file" | "Edit" => "edit",
-        "glob_search" | "Glob" => "glob",
-        "grep_search" | "Grep" => "grep",
-        "web_search" | "WebSearch" => "search",
-        "web_fetch" | "fetch_url" => "fetch",
-        other => other,
-    };
+    let display = tool_display_name(name);
 
-    let detail = match name {
-        "bash" | "Bash" | "run_shell_command" => format_bash_call(&parsed),
-        "read_file" | "Read" => {
-            format!("\x1b[2m{}\x1b[0m", extract_tool_path(&parsed))
-        }
-        "write_file" | "Write" => {
-            let path = extract_tool_path(&parsed);
-            let lines = parsed
-                .get("content")
-                .and_then(|value| value.as_str())
-                .map_or(0, |content| content.lines().count());
-            if lines > 0 {
-                format!("\x1b[2m{path}  {lines} lines\x1b[0m")
-            } else {
-                format!("\x1b[2m{path}\x1b[0m")
-            }
-        }
-        "edit_file" | "Edit" => {
-            let path = extract_tool_path(&parsed);
-            let old_value = parsed
-                .get("old_string")
-                .or_else(|| parsed.get("oldString"))
-                .and_then(|value| value.as_str())
+    let args = match name {
+        "bash" | "Bash" | "run_shell_command" => {
+            let command = parsed
+                .get("command")
+                .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let new_value = parsed
-                .get("new_string")
-                .or_else(|| parsed.get("newString"))
-                .and_then(|value| value.as_str())
-                .unwrap_or_default();
-            let mut s = format!("\x1b[2m{path}\x1b[0m");
-            if !old_value.is_empty() || !new_value.is_empty() {
-                use std::fmt::Write as _;
-                let old_line = truncate_for_summary(first_visible_line(old_value), 72);
-                let new_line = truncate_for_summary(first_visible_line(new_value), 72);
-                let _ = write!(
-                    s,
-                    "\n\x1b[38;5;203m- {old_line}\x1b[0m\n\x1b[38;5;70m+ {new_line}\x1b[0m"
-                );
-            }
-            s
+            truncate_for_summary(command, 120)
+        }
+        "read_file" | "Read" | "write_file" | "Write" | "edit_file" | "Edit" => {
+            extract_tool_path(&parsed)
         }
         "glob_search" | "Glob" => {
             let pattern = parsed
@@ -7779,7 +7753,7 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
                 .and_then(|v| v.as_str())
                 .unwrap_or("?");
             let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            format!("\x1b[2m{pattern}  {scope}\x1b[0m")
+            format!("{pattern}  {scope}")
         }
         "grep_search" | "Grep" => {
             let pattern = parsed
@@ -7787,20 +7761,22 @@ fn format_tool_call_start(name: &str, input: &str) -> String {
                 .and_then(|v| v.as_str())
                 .unwrap_or("?");
             let scope = parsed.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            format!("\x1b[2m{pattern}  {scope}\x1b[0m")
+            format!("{pattern}  {scope}")
         }
-        "web_search" | "WebSearch" => {
-            let query = parsed.get("query").and_then(|v| v.as_str()).unwrap_or("?");
-            format!("\x1b[2m{query}\x1b[0m")
-        }
-        _ => summarize_tool_payload(input),
+        "web_search" | "WebSearch" => parsed
+            .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string(),
+        "web_fetch" | "fetch_url" | "WebFetch" => parsed
+            .get("url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string(),
+        _ => truncate_for_summary(&summarize_tool_payload(input), 120),
     };
 
-    if detail.is_empty() {
-        format!("\x1b[38;5;245m  {short}\x1b[0m")
-    } else {
-        format!("\x1b[38;5;245m  {short}\x1b[0m  {detail}")
-    }
+    tui::tool_block::format_tool_header(display, &args)
 }
 
 fn format_tool_result(
@@ -7848,29 +7824,6 @@ fn extract_tool_path(parsed: &serde_json::Value) -> String {
         .and_then(|value| value.as_str())
         .unwrap_or("?")
         .to_string()
-}
-
-fn format_search_start(label: &str, parsed: &serde_json::Value) -> String {
-    let pattern = parsed
-        .get("pattern")
-        .and_then(|value| value.as_str())
-        .unwrap_or("?");
-    let scope = parsed
-        .get("path")
-        .and_then(|value| value.as_str())
-        .unwrap_or(".");
-    format!("{label} {pattern}\n\x1b[2min {scope}\x1b[0m")
-}
-
-fn format_patch_preview(old_value: &str, new_value: &str) -> Option<String> {
-    if old_value.is_empty() && new_value.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "  \x1b[38;5;203m- {}\x1b[0m\n  \x1b[38;5;70m+ {}\x1b[0m",
-        truncate_for_summary(first_visible_line(old_value), 72),
-        truncate_for_summary(first_visible_line(new_value), 72)
-    ))
 }
 
 fn format_bash_call(parsed: &serde_json::Value) -> String {
@@ -8056,66 +8009,108 @@ fn format_read_result(parsed: &serde_json::Value, renderer: Option<&TerminalRend
 
 fn format_write_result(parsed: &serde_json::Value) -> String {
     let path = extract_tool_path(parsed);
-    let kind = parsed
-        .get("type")
-        .and_then(|value| value.as_str())
-        .unwrap_or("write");
     let line_count = parsed
         .get("content")
         .and_then(|value| value.as_str())
         .map_or(0, |content| content.lines().count());
-    format!("\x1b[38;5;245m  write\x1b[0m  \x1b[2m{path}  {line_count} lines\x1b[0m")
-}
-
-fn format_structured_patch_preview(parsed: &serde_json::Value) -> Option<String> {
-    let hunks = parsed.get("structuredPatch")?.as_array()?;
-    let mut preview = Vec::new();
-    for hunk in hunks.iter().take(3) {
-        let lines = hunk.get("lines")?.as_array()?;
-        for line in lines.iter().filter_map(|value| value.as_str()).take(8) {
-            match line.chars().next() {
-                Some('+') => preview.push(format!("  \x1b[38;5;70m{line}\x1b[0m")),
-                Some('-') => preview.push(format!("  \x1b[38;5;203m{line}\x1b[0m")),
-                _ => preview.push(line.to_string()),
-            }
-        }
-    }
-    if preview.is_empty() {
-        None
-    } else {
-        Some(preview.join("\n"))
-    }
+    let summary = format!(
+        "{path}  {} {}",
+        line_count,
+        if line_count == 1 { "line" } else { "lines" }
+    );
+    format!("  \x1b[2m⎿  {summary}\x1b[0m\n")
 }
 
 fn format_edit_result(parsed: &serde_json::Value) -> String {
-    let path = extract_tool_path(parsed);
-    let suffix = if parsed
-        .get("replaceAll")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-    {
-        "  replace all"
-    } else {
-        ""
-    };
-    let preview = format_structured_patch_preview(parsed).or_else(|| {
-        let old_value = parsed
-            .get("oldString")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        let new_value = parsed
-            .get("newString")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        format_patch_preview(old_value, new_value)
-    });
+    let expand = tui::tool_block::tools_show_full_body(false, true);
 
-    match preview {
-        Some(preview) => {
-            format!("\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m\n{preview}")
-        }
-        None => format!("\x1b[38;5;245m  edit\x1b[0m  \x1b[2m{path}{suffix}\x1b[0m"),
+    if let Some(raw_hunks) = parsed.get("structuredPatch").and_then(|v| v.as_array()) {
+        let hunks: Vec<tui::tool_block::DiffHunk> = raw_hunks
+            .iter()
+            .filter_map(|h| {
+                let old_start = h
+                    .get("oldStart")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1)
+                    .try_into()
+                    .unwrap_or(1usize);
+                let new_start = h
+                    .get("newStart")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1)
+                    .try_into()
+                    .unwrap_or(1usize);
+                let lines = h
+                    .get("lines")
+                    .and_then(|v| v.as_array())?
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                Some(tui::tool_block::DiffHunk { old_start, new_start, lines })
+            })
+            .collect();
+
+        let removed: usize = hunks
+            .iter()
+            .flat_map(|h| h.lines.iter())
+            .filter(|l| l.starts_with('-'))
+            .count();
+        let added: usize = hunks
+            .iter()
+            .flat_map(|h| h.lines.iter())
+            .filter(|l| l.starts_with('+'))
+            .count();
+
+        let summary = match (removed, added) {
+            (0, 0) => "No changes".to_string(),
+            (r, 0) => format!("Removed {r} {}", if r == 1 { "line" } else { "lines" }),
+            (0, a) => format!("Added {a} {}", if a == 1 { "line" } else { "lines" }),
+            (r, a) => format!(
+                "Removed {r} {}, added {a} {}",
+                if r == 1 { "line" } else { "lines" },
+                if a == 1 { "line" } else { "lines" }
+            ),
+        };
+
+        return tui::tool_block::render_diff_frame(&summary, &hunks, expand);
     }
+
+    // Fallback: show old/new strings without line numbers.
+    let old_value = parsed
+        .get("oldString")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let new_value = parsed
+        .get("newString")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+
+    if old_value.is_empty() && new_value.is_empty() {
+        return "\x1b[2m  ⎿  (no changes)\x1b[0m\n".to_string();
+    }
+
+    let removed = old_value.lines().count();
+    let added = new_value.lines().count();
+    let summary = match (removed, added) {
+        (r, 0) => format!("Removed {r} {}", if r == 1 { "line" } else { "lines" }),
+        (0, a) => format!("Added {a} {}", if a == 1 { "line" } else { "lines" }),
+        (r, a) => format!(
+            "Removed {r} {}, added {a} {}",
+            if r == 1 { "line" } else { "lines" },
+            if a == 1 { "line" } else { "lines" }
+        ),
+    };
+    let mut body = String::new();
+    for line in old_value.lines() {
+        use std::fmt::Write as _;
+        let _ = writeln!(body, "\x1b[38;5;203m- {line}\x1b[0m");
+    }
+    for line in new_value.lines() {
+        use std::fmt::Write as _;
+        let _ = writeln!(body, "\x1b[38;5;70m+ {line}\x1b[0m");
+    }
+    let line_count = body.lines().count();
+    tui::tool_block::render_tool_frame("edit", &summary, None, body.trim_end(), line_count, expand)
 }
 
 fn format_glob_result(parsed: &serde_json::Value) -> String {
@@ -11507,7 +11502,8 @@ UU conflicted.rs",
     #[test]
     fn tool_rendering_helpers_compact_output() {
         let start = format_tool_call_start("read_file", r#"{"path":"src/main.rs"}"#);
-        assert!(start.contains("read"));
+        assert!(start.contains("⏺"));
+        assert!(start.contains("Read"));
         assert!(start.contains("src/main.rs"));
 
         let renderer = TerminalRenderer::new();
@@ -11596,7 +11592,7 @@ UU conflicted.rs",
         let rendered = format_tool_result("plugin_echo", &output, false, None);
         let plain = render::strip_ansi_escapes(&rendered);
 
-        assert!(plain.contains("plugin_echo"));
+        assert!(plain.contains("⎿"));
         assert!(plain.contains("payload 000"));
         assert!(plain.contains("payload 002"));
         assert!(!plain.contains("payload 080"));
@@ -11618,7 +11614,7 @@ UU conflicted.rs",
         let rendered = format_tool_result("plugin_echo", &output, false, None);
         let plain = render::strip_ansi_escapes(&rendered);
 
-        assert!(plain.contains("plugin_echo"));
+        assert!(plain.contains("⎿"));
         assert!(plain.contains("raw 000"));
         assert!(plain.contains("raw 004"));
         assert!(!plain.contains("raw 119"));
