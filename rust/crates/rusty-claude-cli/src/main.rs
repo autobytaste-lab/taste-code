@@ -7189,8 +7189,8 @@ impl AnthropicRuntimeClient {
         let stall_sleep = tokio::time::sleep(POST_TOOL_STALL_TIMEOUT);
         tokio::pin!(stall_sleep);
 
-        // 1-second ticker for live thinking animation and footer refresh.
-        let mut tick_interval = tokio::time::interval(Duration::from_secs(1));
+        // 120ms ticker matches the spinner frame period for smooth animation.
+        let mut tick_interval = tokio::time::interval(Duration::from_millis(120));
         tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tick_interval.tick().await; // consume the immediate first tick
 
@@ -8133,9 +8133,9 @@ fn format_write_result(parsed: &serde_json::Value) -> String {
                         if a == 1 { "line" } else { "lines" }
                     ),
                     (r, a) => format!(
-                        "{path}  Removed {r} {}, added {a} {}",
-                        if r == 1 { "line" } else { "lines" },
-                        if a == 1 { "line" } else { "lines" }
+                        "{path}  Added {a} {}, removed {r} {}",
+                        if a == 1 { "line" } else { "lines" },
+                        if r == 1 { "line" } else { "lines" }
                     ),
                 };
 
@@ -8205,9 +8205,9 @@ fn format_edit_result(parsed: &serde_json::Value) -> String {
             (r, 0) => format!("Removed {r} {}", if r == 1 { "line" } else { "lines" }),
             (0, a) => format!("Added {a} {}", if a == 1 { "line" } else { "lines" }),
             (r, a) => format!(
-                "Removed {r} {}, added {a} {}",
-                if r == 1 { "line" } else { "lines" },
-                if a == 1 { "line" } else { "lines" }
+                "Added {a} {}, removed {r} {}",
+                if a == 1 { "line" } else { "lines" },
+                if r == 1 { "line" } else { "lines" }
             ),
         };
 
@@ -8234,9 +8234,9 @@ fn format_edit_result(parsed: &serde_json::Value) -> String {
         (r, 0) => format!("Removed {r} {}", if r == 1 { "line" } else { "lines" }),
         (0, a) => format!("Added {a} {}", if a == 1 { "line" } else { "lines" }),
         (r, a) => format!(
-            "Removed {r} {}, added {a} {}",
-            if r == 1 { "line" } else { "lines" },
-            if a == 1 { "line" } else { "lines" }
+            "Added {a} {}, removed {r} {}",
+            if a == 1 { "line" } else { "lines" },
+            if r == 1 { "line" } else { "lines" }
         ),
     };
     let mut body = String::new();
