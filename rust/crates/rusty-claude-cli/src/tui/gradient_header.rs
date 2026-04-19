@@ -7,7 +7,7 @@
 use std::fmt::Write as FmtWrite;
 use std::io::{self, Write};
 
-use crossterm::cursor::{RestorePosition, SavePosition};
+use crossterm::cursor::{MoveToColumn, RestorePosition, SavePosition};
 use crossterm::queue;
 use crossterm::style::Print;
 use crossterm::terminal::{Clear, ClearType};
@@ -113,7 +113,7 @@ impl StreamingToolHeader {
         args: &str,
     ) -> io::Result<()> {
         if self.line_saved {
-            queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
+            queue!(out, RestorePosition, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
         }
         self.active = false;
         self.line_saved = false;
@@ -126,7 +126,9 @@ impl StreamingToolHeader {
 
     fn redraw<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if self.line_saved {
-            queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
+            // RestorePosition gets us back to the correct row (the status bar may have
+            // overwritten the column, so force column 0 explicitly).
+            queue!(out, RestorePosition, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
         } else {
             // First draw: blank separator line, then save position for future redraws.
             writeln!(out)?;

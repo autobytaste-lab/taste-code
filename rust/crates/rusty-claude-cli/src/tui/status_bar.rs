@@ -182,6 +182,10 @@ impl StatusBar {
     }
 
     /// Save cursor → move to last row → draw → restore cursor.
+    ///
+    /// Uses DEC save/restore (`\x1b7`/`\x1b8`) instead of the ANSI
+    /// `SavePosition`/`RestorePosition` (`\x1b[s`/`\x1b[u`) so that this does
+    /// not overwrite the cursor slot used by `StreamingToolHeader`.
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, rows) = size().unwrap_or((80, 24));
         if rows == 0 || cols == 0 {
@@ -189,16 +193,16 @@ impl StatusBar {
         }
         let last_row = rows.saturating_sub(1);
 
-        queue!(out, SavePosition, MoveTo(0, last_row), Clear(ClearType::CurrentLine))?;
+        queue!(out, Print("\x1b7"), MoveTo(0, last_row), Clear(ClearType::CurrentLine))?;
 
-        if self.llm_status != LlmStatus::Idle {
-            self.queue_llm_status_line(out, cols as usize)?;
-        } else {
+        if self.llm_status == LlmStatus::Idle {
             let plain = self.format_plain(cols as usize);
             self.queue_colored_spans(out, &plain)?;
+        } else {
+            self.queue_llm_status_line(out, cols as usize)?;
         }
 
-        queue!(out, RestorePosition)?;
+        queue!(out, Print("\x1b8"))?;
         out.flush()
     }
 
@@ -370,8 +374,8 @@ pub fn format_elapsed(elapsed: Duration) -> String {
         let s = total_secs % 60;
         format!("{m}m{s:02}s")
     } else {
-        let frac = elapsed.as_millis() as f32 / 1_000.0;
-        format!("{total_secs}.{frac:.1}s")
+        let tenths = elapsed.subsec_millis() / 100;
+        format!("{total_secs}.{tenths}s")
     }
 }
 
