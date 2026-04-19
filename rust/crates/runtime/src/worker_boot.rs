@@ -200,6 +200,8 @@ pub struct Worker {
     pub last_error: Option<WorkerFailure>,
     pub created_at: u64,
     pub updated_at: u64,
+    /// Monotonically increasing event sequence number (independent of buffer length).
+    pub next_event_seq: u64,
     pub events: Vec<WorkerEvent>,
 }
 
@@ -250,6 +252,7 @@ impl WorkerRegistry {
             created_at: ts,
             updated_at: ts,
             events: Vec::new(),
+            next_event_seq: 1,
         };
         push_event(
             &mut worker,
@@ -442,6 +445,24 @@ impl WorkerRegistry {
                 cwd: worker.cwd.clone(),
                 resolution: Some(WorkerTrustResolution::ManualApproval),
             }),
+        );
+        Ok(worker.clone())
+    }
+
+    /// Unconditionally log an event for this worker, applying the `MAX_WORKER_EVENTS` cap.
+    pub fn observe_event(&self, worker_id: &str, detail: &str) -> Result<Worker, String> {
+        let mut inner = self.inner.lock().expect("worker registry lock poisoned");
+        let worker = inner
+            .workers
+            .get_mut(worker_id)
+            .ok_or_else(|| format!("worker not found: {worker_id}"))?;
+
+        push_event(
+            worker,
+            WorkerEventKind::Running,
+            worker.status,
+            Some(detail.to_string()),
+            None,
         );
         Ok(worker.clone())
     }
@@ -751,7 +772,8 @@ fn push_event(
     payload: Option<WorkerEventPayload>,
 ) {
     let timestamp = now_secs();
-    let seq = worker.events.len() as u64 + 1;
+    let seq = worker.next_event_seq;
+    worker.next_event_seq += 1;
     worker.updated_at = timestamp;
     worker.status = status;
 
@@ -1714,5 +1736,105 @@ mod tests {
 
         let classification = classify_startup_failure(&evidence);
         assert_eq!(classification, StartupFailureClassification::WorkerCrashed);
+    }
+
+    #[test]
+    fn worker_events_are_capped_at_max_and_keep_recent_half() {
+        let registry = WorkerRegistry::new();
+        let worker = registry.create("/tmp/repo-events", &[], true);
+        registry
+            .observe(&worker.worker_id, "Ready for input\n>")
+            .expect("ready observe should succeed");
+
+        // Push enough events to exceed MAX_WORKER_EVENTS (256)
+        for i in 0..300 {
+            let _ = registry.observe_event(
+                &worker.worker_id,
+                &format!("Event tick {i} — working on something"),
+            );
+        }
+
+        let final_worker = registry
+            .get(&worker.worker_id)
+            .expect("worker should exist");
+        assert!(
+            final_worker.events.len() <= MAX_WORKER_EVENTS,
+            "events len {} should be <= cap {}",
+            final_worker.events.len(),
+            MAX_WORKER_EVENTS
+        );
+        // Ring-buffer keeps most recent half — after 300 pushes with cap 256,
+        // the first eviction drops to 128, then grows back up.
+        assert!(
+            final_worker.events.len() >= MAX_WORKER_EVENTS / 2,
+            "events len {} should be >= half-cap {}",
+            final_worker.events.len(),
+            MAX_WORKER_EVENTS / 2
+        );
+
+        // Oldest events (early ticks) should have been evicted; recent ones preserved.
+        let first_seq = final_worker.events.first().expect("should have events").seq;
+        assert!(
+            first_seq > 1,
+            "oldest event seq {first_seq} should be > 1 after eviction",
+        );
+    }
+
+    #[test]
+    fn worker_events_evict_oldest_when_cap_exceeded() {
+        let registry = WorkerRegistry::new();
+        let worker = registry.create("/tmp/repo-evict", &[], true);
+        registry
+            .observe(&worker.worker_id, "Ready for input\n>")
+            .expect("ready observe should succeed");
+
+        // There are already 2 events from create() + observe().
+        // Push enough to reach exactly MAX_WORKER_EVENTS without triggering eviction.
+        let initial_events = 2;
+        let remaining = MAX_WORKER_EVENTS - initial_events;
+        for i in 0..remaining {
+            let _ = registry.observe_event(&worker.worker_id, &format!("Event {i}"));
+        }
+        // After the loop we have exactly MAX_WORKER_EVENTS events. No eviction yet since
+        // the check is >= and happens before push; len == 256 means next push triggers it.
+        let at_cap = registry
+            .get(&worker.worker_id)
+            .expect("worker should exist");
+        assert_eq!(at_cap.events.len(), MAX_WORKER_EVENTS);
+
+        // Push one more — should trigger eviction of oldest half, leaving 128 + 1 = 129.
+        let _ = registry.observe_event(&worker.worker_id, "Event past cap");
+        let evicted = registry
+            .get(&worker.worker_id)
+            .expect("worker should exist");
+        // After one eviction cycle: drain first 128, push 1 → 129 events.
+        assert_eq!(evicted.events.len(), MAX_WORKER_EVENTS / 2 + 1);
+
+        // The first event seq should have advanced (oldest half drained).
+        let first_seq = evicted.events.first().expect("should have events").seq;
+        assert!(
+            first_seq > 1,
+            "first seq {first_seq} should be > 1 after eviction",
+        );
+
+        // The last event should be our new one.
+        let last_event = evicted.events.last().expect("should have events");
+        assert_eq!(last_event.detail.as_deref(), Some("Event past cap"));
+
+        // Push enough more to fill back up to the cap.
+        for i in 0..(MAX_WORKER_EVENTS / 2 - 1) {
+            let _ = registry.observe_event(&worker.worker_id, &format!("Fill event {i}"));
+        }
+        let full_again = registry
+            .get(&worker.worker_id)
+            .expect("worker should exist");
+        assert_eq!(full_again.events.len(), MAX_WORKER_EVENTS);
+
+        // Oldest events from the original batch should have been evicted.
+        let first_seq_after_fill = full_again.events.first().expect("should have events").seq;
+        assert!(
+            first_seq_after_fill > 1,
+            "first seq {first_seq_after_fill} should be > 1 after filling back up",
+        );
     }
 }
