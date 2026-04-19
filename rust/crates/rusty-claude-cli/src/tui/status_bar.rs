@@ -66,7 +66,7 @@ impl LlmStatus {
 
 /// Persistent one-line status bar rendered on the terminal's bottom row (repl).
 ///
-/// Layout: `model:…  tokens:…[/budget]  cost:…  session:…  branch:…` — truncated
+/// Layout: `model:…  tokens:…[/budget]  ctx:…/…  cost:…  session:…  branch:…` — truncated
 /// right-to-left when the terminal is narrow.
 ///
 /// When `llm_status != Idle` the bar switches to an animated waiting display
@@ -80,6 +80,10 @@ pub struct StatusBar {
     pub cost_usd: f64,
     pub session_id: String,
     pub git_branch: Option<String>,
+    /// Tokens consumed in the current context window.
+    pub context_window_used: u32,
+    /// Maximum context window tokens for the active model.
+    pub context_window_max: Option<u32>,
     /// Current LLM activity status.
     pub llm_status: LlmStatus,
     /// When the current LLM request started (for elapsed timer).
@@ -96,6 +100,8 @@ impl Default for StatusBar {
             cost_usd: 0.0,
             session_id: String::new(),
             git_branch: None,
+            context_window_used: 0,
+            context_window_max: None,
             llm_status: LlmStatus::Idle,
             request_started_at: None,
         }
@@ -112,16 +118,21 @@ impl StatusBar {
     #[must_use]
     pub fn format_plain(&self, max_width: usize) -> String {
         let mut show_branch = self.git_branch.is_some();
+        let mut show_ctx = self.context_window_max.is_some();
         let mut short_session = false;
         let mut show_budget = self.token_budget.is_some();
         loop {
             let session = self.session_display(short_session);
-            let line = self.compose_plain(show_branch, &session, show_budget);
+            let line = self.compose_plain(show_branch, show_ctx, &session, show_budget);
             if line.chars().count() <= max_width {
                 return line;
             }
             if show_branch {
                 show_branch = false;
+                continue;
+            }
+            if show_ctx {
+                show_ctx = false;
                 continue;
             }
             if !short_session && self.session_id.chars().count() > 8 {
@@ -156,7 +167,13 @@ impl StatusBar {
         }
     }
 
-    fn compose_plain(&self, include_branch: bool, session: &str, include_budget: bool) -> String {
+    fn compose_plain(
+        &self,
+        include_branch: bool,
+        include_ctx: bool,
+        session: &str,
+        include_budget: bool,
+    ) -> String {
         let total = self.total_tokens();
         let tokens_body = if include_budget {
             match self.token_budget {
@@ -170,15 +187,37 @@ impl StatusBar {
         let mut parts = vec![
             format!("model:{}", self.model),
             format!("tokens:{tokens_body}"),
-            format!("cost:{}", format_usd_short(self.cost_usd)),
-            format!("session:{session}"),
         ];
+
+        if include_ctx {
+            if let Some(max) = self.context_window_max {
+                parts.push(format!(
+                    "ctx:{}/{}",
+                    format_number(self.context_window_used),
+                    format_budget(max)
+                ));
+            }
+        }
+
+        parts.push(format!("cost:{}", format_usd_short(self.cost_usd)));
+        parts.push(format!("session:{session}"));
+
         if include_branch {
             if let Some(ref b) = self.git_branch {
                 parts.push(format!("branch:{b}"));
             }
         }
-        parts.join("  ")
+
+        let mut line = parts.join("  ");
+
+        // Append high-utilization warning when context exceeds 80%.
+        if let Some(max) = self.context_window_max {
+            if max > 0 && self.context_window_used > (max / 5) * 4 {
+                line.push_str("  ⚠ /compact or /clear");
+            }
+        }
+
+        line
     }
 
     /// Save cursor → move to last row → draw → restore cursor.
@@ -193,7 +232,12 @@ impl StatusBar {
         }
         let last_row = rows.saturating_sub(1);
 
-        queue!(out, Print("\x1b7"), MoveTo(0, last_row), Clear(ClearType::CurrentLine))?;
+        queue!(
+            out,
+            Print("\x1b7"),
+            MoveTo(0, last_row),
+            Clear(ClearType::CurrentLine)
+        )?;
 
         if self.llm_status == LlmStatus::Idle {
             let plain = self.format_plain(cols as usize);
@@ -225,15 +269,42 @@ impl StatusBar {
         let in_tok = format_number(self.input_tokens);
         let out_tok = format_number(self.output_tokens);
         let model_abbrev: String = self.model.chars().take(24).collect();
+        let ctx_segment = self.context_window_max.map(|max| {
+            if max > 0 {
+                let pct = self.context_window_used.saturating_mul(100) / max;
+                format!("  ctx:{pct}%")
+            } else {
+                String::new()
+            }
+        });
+        let ctx_str = ctx_segment.as_deref().unwrap_or("");
         let content = format!(
-            "  {spinner}  {status}   {timer}   ↑ {in_tok}   ↓ {out_tok}   {model_abbrev}"
+            "  {spinner}  {status}   {timer}   ↑ {in_tok}   ↓ {out_tok}{ctx_str}   {model_abbrev}"
         );
         let content_len = content.chars().count();
         let pad = cols.saturating_sub(content_len);
 
+        let ctx_color = self.context_window_max.map(|max| {
+            if max == 0 {
+                return Color::DarkGrey;
+            }
+            let pct = self.context_window_used.saturating_mul(100) / max;
+            if pct > 80 {
+                Color::Red
+            } else if pct >= 50 {
+                Color::Yellow
+            } else {
+                Color::Green
+            }
+        });
+
         queue!(
             out,
-            SetBackgroundColor(Color::Rgb { r: 15, g: 20, b: 40 }),
+            SetBackgroundColor(Color::Rgb {
+                r: 15,
+                g: 20,
+                b: 40
+            }),
             SetForegroundColor(spin_color),
             Print(format!("  {spinner}  ")),
             SetForegroundColor(Color::White),
@@ -244,13 +315,37 @@ impl StatusBar {
             Print(&timer),
             SetForegroundColor(Color::DarkGrey),
             Print("   ↑ "),
-            SetForegroundColor(Color::Rgb { r: 150, g: 200, b: 255 }),
+            SetForegroundColor(Color::Rgb {
+                r: 150,
+                g: 200,
+                b: 255
+            }),
             Print(&in_tok),
             SetForegroundColor(Color::DarkGrey),
             Print("   ↓ "),
             SetForegroundColor(Color::Green),
             Print(&out_tok),
-            SetForegroundColor(Color::Rgb { r: 80, g: 80, b: 100 }),
+        )?;
+
+        if let (Some(ctx_str), Some(color)) =
+            (ctx_segment.as_deref().filter(|s| !s.is_empty()), ctx_color)
+        {
+            queue!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print("  ctx:"),
+                SetForegroundColor(color),
+                Print(ctx_str.trim_start_matches("  ctx:")),
+            )?;
+        }
+
+        queue!(
+            out,
+            SetForegroundColor(Color::Rgb {
+                r: 80,
+                g: 80,
+                b: 100
+            }),
             Print(format!("   {model_abbrev}")),
             SetForegroundColor(Color::DarkGrey),
             Print(" ".repeat(pad)),
@@ -315,6 +410,31 @@ impl StatusBar {
                     Print(rest),
                     ResetColor,
                 )?;
+            } else if let Some(rest) = seg.strip_prefix("ctx:") {
+                let ctx_color = self.context_window_max.map_or(Color::DarkGrey, |max| {
+                    if max == 0 {
+                        return Color::DarkGrey;
+                    }
+                    let pct = self.context_window_used.saturating_mul(100) / max;
+                    if pct > 80 {
+                        Color::Red
+                    } else if pct >= 50 {
+                        Color::Yellow
+                    } else {
+                        Color::Green
+                    }
+                });
+                queue!(
+                    out,
+                    SetForegroundColor(Color::DarkGrey),
+                    Print("ctx:"),
+                    ResetColor,
+                    SetForegroundColor(ctx_color),
+                    Print(rest),
+                    ResetColor,
+                )?;
+            } else if seg.starts_with('⚠') {
+                queue!(out, SetForegroundColor(Color::Red), Print(seg), ResetColor)?;
             } else {
                 queue!(out, SetForegroundColor(Color::Grey), Print(seg), ResetColor)?;
             }
@@ -401,6 +521,8 @@ mod tests {
             cost_usd: 0.042,
             session_id: "abc123def456".to_string(),
             git_branch: Some("main".to_string()),
+            context_window_used: 0,
+            context_window_max: None,
             llm_status: LlmStatus::Idle,
             request_started_at: None,
         };
@@ -413,6 +535,62 @@ mod tests {
     }
 
     #[test]
+    fn ctx_segment_shown_when_max_set() {
+        let bar = StatusBar {
+            context_window_used: 50_000,
+            context_window_max: Some(200_000),
+            ..StatusBar::default()
+        };
+        let line = bar.format_plain(200);
+        assert!(line.contains("ctx:"));
+        assert!(line.contains("200k"));
+    }
+
+    #[test]
+    fn ctx_segment_absent_when_max_not_set() {
+        let bar = StatusBar::default();
+        let line = bar.format_plain(200);
+        assert!(!line.contains("ctx:"));
+    }
+
+    #[test]
+    fn warning_appended_above_80_percent() {
+        let bar = StatusBar {
+            context_window_used: 170_000,
+            context_window_max: Some(200_000),
+            ..StatusBar::default()
+        };
+        let line = bar.format_plain(300);
+        assert!(line.contains("⚠ /compact or /clear"));
+    }
+
+    #[test]
+    fn no_warning_below_80_percent() {
+        let bar = StatusBar {
+            context_window_used: 100_000,
+            context_window_max: Some(200_000),
+            ..StatusBar::default()
+        };
+        let line = bar.format_plain(200);
+        assert!(!line.contains('⚠'));
+    }
+
+    #[test]
+    fn format_plain_without_ctx_max() {
+        let bar = StatusBar {
+            model: "gpt-4".to_string(),
+            input_tokens: 1_000,
+            output_tokens: 200,
+            context_window_used: 5_000,
+            context_window_max: None,
+            ..StatusBar::default()
+        };
+        let line = bar.format_plain(200);
+        assert!(!line.contains("ctx:"));
+        assert!(line.contains("tokens:1,200"));
+    }
+
+    #[test]
     fn drops_branch_when_narrow() {
         let bar = StatusBar {
             model: "m".to_string(),
@@ -422,6 +600,8 @@ mod tests {
             cost_usd: 0.0,
             session_id: "sid".to_string(),
             git_branch: Some("very-long-branch-name".to_string()),
+            context_window_used: 0,
+            context_window_max: None,
             llm_status: LlmStatus::Idle,
             request_started_at: None,
         };

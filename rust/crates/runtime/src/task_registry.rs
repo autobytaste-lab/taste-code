@@ -236,6 +236,16 @@ impl TaskRegistry {
         inner.tasks.remove(task_id)
     }
 
+    /// Hard-delete all completed and failed tasks, retaining only active ones.
+    pub fn remove_completed(&self) -> usize {
+        let mut inner = self.inner.lock().expect("registry lock poisoned");
+        let before = inner.tasks.len();
+        inner
+            .tasks
+            .retain(|_, t| !matches!(t.status, TaskStatus::Completed | TaskStatus::Failed));
+        before - inner.tasks.len()
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         let inner = self.inner.lock().expect("registry lock poisoned");
@@ -495,6 +505,30 @@ mod tests {
         assert!(task.messages.is_empty());
         assert!(task.output.is_empty());
         assert_eq!(task.team_id, None);
+    }
+
+    #[test]
+    fn remove_completed_hard_deletes_terminal_tasks() {
+        let registry = TaskRegistry::new();
+        let running = registry.create("running", None);
+        let done = registry.create("done", None);
+        let failed = registry.create("failed", None);
+        registry
+            .set_status(&running.task_id, TaskStatus::Running)
+            .unwrap();
+        registry
+            .set_status(&done.task_id, TaskStatus::Completed)
+            .unwrap();
+        registry
+            .set_status(&failed.task_id, TaskStatus::Failed)
+            .unwrap();
+
+        let removed = registry.remove_completed();
+        assert_eq!(removed, 2);
+        assert!(registry.get(&done.task_id).is_none());
+        assert!(registry.get(&failed.task_id).is_none());
+        assert!(registry.get(&running.task_id).is_some());
+        assert_eq!(registry.len(), 1);
     }
 
     #[test]

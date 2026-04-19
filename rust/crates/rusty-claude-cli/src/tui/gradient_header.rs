@@ -113,7 +113,12 @@ impl StreamingToolHeader {
         args: &str,
     ) -> io::Result<()> {
         if self.line_saved {
-            queue!(out, RestorePosition, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
+            queue!(
+                out,
+                RestorePosition,
+                MoveToColumn(0),
+                Clear(ClearType::CurrentLine)
+            )?;
         }
         self.active = false;
         self.line_saved = false;
@@ -128,7 +133,12 @@ impl StreamingToolHeader {
         if self.line_saved {
             // RestorePosition gets us back to the correct row (the status bar may have
             // overwritten the column, so force column 0 explicitly).
-            queue!(out, RestorePosition, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
+            queue!(
+                out,
+                RestorePosition,
+                MoveToColumn(0),
+                Clear(ClearType::CurrentLine)
+            )?;
         } else {
             // First draw: blank separator line, then save position for future redraws.
             writeln!(out)?;
@@ -148,5 +158,7 @@ fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
     let result = f32::from(a) + (f32::from(b) - f32::from(a)) * t.clamp(0.0, 1.0);
     // Safety: clamped to [0, 255] before cast; result is always representable as u8.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    { result.clamp(0.0, 255.0) as u8 }
+    {
+        result.clamp(0.0, 255.0) as u8
+    }
 }
