@@ -3132,10 +3132,10 @@ fn execute_todo_write(input: TodoWriteInput) -> Result<TodoWriteOutput, String> 
     validate_todos(&input.todos)?;
     let store_path = todo_store_path()?;
     let old_todos = if store_path.exists() {
-        serde_json::from_str::<Vec<TodoItem>>(
-            &std::fs::read_to_string(&store_path).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?
+        std::fs::read_to_string(&store_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<TodoItem>>(&s).ok())
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
