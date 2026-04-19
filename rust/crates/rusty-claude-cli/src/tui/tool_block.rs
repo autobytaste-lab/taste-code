@@ -241,16 +241,27 @@ struct DiffLine {
 }
 
 fn render_diff_line(out: &mut String, dl: &DiffLine) {
-    const RED: &str = "\x1b[38;5;203m";
-    const GREEN: &str = "\x1b[38;5;70m";
+    const RED_BG: &str = "\x1b[48;2;60;0;0m";
+    const GREEN_BG: &str = "\x1b[48;2;0;50;0m";
+    const RED_FG: &str = "\x1b[38;2;255;130;130m";
+    const GREEN_FG: &str = "\x1b[38;2;130;255;130m";
+    const ERASE_EOL: &str = "\x1b[K";
 
     let num_str = format!("{:>6}", dl.num);
     match dl.kind {
         '-' => {
-            let _ = writeln!(out, "{DIM}{num_str}{RESET}{RED} -{}{RESET}", dl.content);
+            let _ = writeln!(
+                out,
+                "{RED_BG}\x1b[2m{num_str}\x1b[0m{RED_BG}{RED_FG} -{}{ERASE_EOL}{RESET}",
+                dl.content
+            );
         }
         '+' => {
-            let _ = writeln!(out, "{DIM}{num_str}{RESET}{GREEN} +{}{RESET}", dl.content);
+            let _ = writeln!(
+                out,
+                "{GREEN_BG}\x1b[2m{num_str}\x1b[0m{GREEN_BG}{GREEN_FG} +{}{ERASE_EOL}{RESET}",
+                dl.content
+            );
         }
         _ => {
             let _ = writeln!(out, "{DIM}{num_str}{RESET}  {GREY}{}{RESET}", dl.content);
