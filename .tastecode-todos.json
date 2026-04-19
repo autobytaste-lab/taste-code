@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "content": "Explore project structure and locate TUI update step code",
+    "activeForm": "Exploring project structure",
+    "status": "completed"
+  },
+  {
+    "content": "Identify how added/removed lines are calculated and displayed",
+    "activeForm": "Identifying line count logic",
+    "status": "completed"
+  },
+  {
+    "content": "Fix the display issue for added/removed lines in write_file create operation",
+    "activeForm": "Fixing the display issue",
+    "status": "in_progress"
+  },
+  {
+    "content": "Verify the fix works correctly",
+    "activeForm": "Verifying the fix",
+    "status": "pending"
+  }
+]

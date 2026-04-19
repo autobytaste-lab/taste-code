@@ -8149,8 +8149,7 @@ fn format_write_result(parsed: &serde_json::Value) -> String {
         .and_then(|value| value.as_str())
         .map_or(0, |content| content.lines().count());
     let summary = format!(
-        "{path}  {} {}",
-        line_count,
+        "{path}  Added {line_count} {}",
         if line_count == 1 { "line" } else { "lines" }
     );
     format!("  \x1b[2m⎿  {summary}\x1b[0m\n")
