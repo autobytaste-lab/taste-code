@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command as TokioCommand;
 use tokio::runtime::Builder;
-use tokio::time::timeout;
 
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
@@ -31,7 +31,13 @@ use crate::ConfigLoader;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BashCommandInput {
     pub command: String,
+    /// Hard wall-clock timeout in milliseconds. Acts as a ceiling regardless of output activity.
     pub timeout: Option<u64>,
+    /// Kill the process after this many milliseconds of silence (no stdout/stderr output).
+    /// Defaults to 30,000 ms (30 seconds) when the streaming path is active.
+    /// When both `timeout` and `idle_timeout_ms` are None the command runs to natural completion.
+    #[serde(rename = "idleTimeoutMs")]
+    pub idle_timeout_ms: Option<u64>,
     pub description: Option<String>,
     #[serde(rename = "run_in_background")]
     pub run_in_background: Option<bool>,
@@ -131,51 +137,171 @@ pub fn execute_bash(input: BashCommandInput) -> io::Result<BashCommandOutput> {
     shared_runtime().block_on(execute_bash_async(input, sandbox_status, cwd))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn execute_bash_async(
     input: BashCommandInput,
     sandbox_status: SandboxStatus,
     cwd: std::path::PathBuf,
 ) -> io::Result<BashCommandOutput> {
-    let mut command = prepare_tokio_command(&input.command, &cwd, &sandbox_status, true);
+    // When no timeouts are set, run to natural completion (simple path, no streaming overhead).
+    if input.timeout.is_none() && input.idle_timeout_ms.is_none() {
+        let mut command = prepare_tokio_command(&input.command, &cwd, &sandbox_status, true);
+        let output = command.output().await?;
+        let stdout = truncate_output(&String::from_utf8_lossy(&output.stdout));
+        let stderr = truncate_output(&String::from_utf8_lossy(&output.stderr));
+        let no_output_expected = Some(stdout.trim().is_empty() && stderr.trim().is_empty());
+        let return_code_interpretation = output.status.code().and_then(|code| {
+            if code == 0 {
+                None
+            } else {
+                Some(format!("exit_code:{code}"))
+            }
+        });
+        return Ok(BashCommandOutput {
+            stdout,
+            stderr,
+            raw_output_path: None,
+            interrupted: false,
+            is_image: None,
+            background_task_id: None,
+            backgrounded_by_user: None,
+            assistant_auto_backgrounded: None,
+            dangerously_disable_sandbox: input.dangerously_disable_sandbox,
+            return_code_interpretation,
+            no_output_expected,
+            structured_content: None,
+            persisted_output_path: None,
+            persisted_output_size: None,
+            sandbox_status: Some(sandbox_status),
+        });
+    }
 
-    let output_result = if let Some(timeout_ms) = input.timeout {
-        match timeout(Duration::from_millis(timeout_ms), command.output()).await {
-            Ok(result) => (result?, false),
-            Err(_) => {
-                return Ok(BashCommandOutput {
-                    stdout: String::new(),
-                    stderr: format!("Command exceeded timeout of {timeout_ms} ms"),
-                    raw_output_path: None,
-                    interrupted: true,
-                    is_image: None,
-                    background_task_id: None,
-                    backgrounded_by_user: None,
-                    assistant_auto_backgrounded: None,
-                    dangerously_disable_sandbox: input.dangerously_disable_sandbox,
-                    return_code_interpretation: Some(String::from("timeout")),
-                    no_output_expected: Some(true),
-                    structured_content: None,
-                    persisted_output_path: None,
-                    persisted_output_size: None,
-                    sandbox_status: Some(sandbox_status),
-                });
+    // Streaming path: read stdout/stderr in chunks and apply idle/hard-ceiling detection.
+    // Chunk-based reading (not line-based) preserves exact output bytes including
+    // whether the last line has a trailing newline or not.
+    let mut command = prepare_tokio_command(&input.command, &cwd, &sandbox_status, true);
+    command.stdout(std::process::Stdio::piped());
+    command.stderr(std::process::Stdio::piped());
+
+    let mut child = command.spawn()?;
+    let mut stdout_pipe = child.stdout.take().expect("stdout piped");
+    let mut stderr_pipe = child.stderr.take().expect("stderr piped");
+
+    let hard_timeout_ms = input.timeout;
+    let idle_timeout_ms = input.idle_timeout_ms.unwrap_or(30_000);
+
+    let start = tokio::time::Instant::now();
+    let mut last_activity = tokio::time::Instant::now();
+
+    let mut stdout_raw = Vec::new();
+    let mut stderr_raw = Vec::new();
+    let mut return_code_interp: Option<String> = None;
+    let mut interrupted = false;
+    let mut stdout_done = false;
+    let mut stderr_done = false;
+    let mut out_chunk = vec![0u8; 4096];
+    let mut err_chunk = vec![0u8; 4096];
+
+    loop {
+        if stdout_done && stderr_done {
+            break;
+        }
+
+        let now = tokio::time::Instant::now();
+        let idle_elapsed = now.duration_since(last_activity);
+        let idle_remaining = Duration::from_millis(idle_timeout_ms).saturating_sub(idle_elapsed);
+
+        let hard_remaining = hard_timeout_ms
+            .map(|ms| Duration::from_millis(ms).saturating_sub(now.duration_since(start)));
+
+        // Choose the soonest deadline.
+        let sleep_dur = match hard_remaining {
+            Some(h) if h < idle_remaining => h,
+            _ => idle_remaining,
+        };
+
+        // If a deadline already expired, handle it immediately without sleeping.
+        if sleep_dur.is_zero() {
+            interrupted = true;
+            let idle_secs = now.duration_since(last_activity).as_secs();
+            if let Some(ms) = hard_timeout_ms {
+                if now.duration_since(start) >= Duration::from_millis(ms) {
+                    return_code_interp = Some("timeout".to_string());
+                    stderr_raw.extend_from_slice(
+                        format!("\nCommand exceeded timeout of {ms} ms").as_bytes(),
+                    );
+                    child.kill().await?;
+                    let _ = child.wait().await;
+                    break;
+                }
+            }
+            return_code_interp = Some("idle_timeout".to_string());
+            stderr_raw.extend_from_slice(
+                format!("\nCommand idle for {idle_secs}s with no output — killed").as_bytes(),
+            );
+            child.kill().await?;
+            let _ = child.wait().await;
+            break;
+        }
+
+        tokio::select! {
+            result = stdout_pipe.read(&mut out_chunk), if !stdout_done => {
+                let n = result?;
+                if n == 0 {
+                    stdout_done = true;
+                } else {
+                    last_activity = tokio::time::Instant::now();
+                    stdout_raw.extend_from_slice(&out_chunk[..n]);
+                }
+            }
+            result = stderr_pipe.read(&mut err_chunk), if !stderr_done => {
+                let n = result?;
+                if n == 0 {
+                    stderr_done = true;
+                } else {
+                    last_activity = tokio::time::Instant::now();
+                    stderr_raw.extend_from_slice(&err_chunk[..n]);
+                }
+            }
+            () = tokio::time::sleep(sleep_dur) => {
+                let now = tokio::time::Instant::now();
+                let idle_secs = now.duration_since(last_activity).as_secs();
+                interrupted = true;
+
+                if let Some(ms) = hard_timeout_ms {
+                    if now.duration_since(start) >= Duration::from_millis(ms) {
+                        return_code_interp = Some("timeout".to_string());
+                        stderr_raw.extend_from_slice(
+                            format!("\nCommand exceeded timeout of {ms} ms").as_bytes(),
+                        );
+                        child.kill().await?;
+                        let _ = child.wait().await;
+                        break;
+                    }
+                }
+
+                // Idle timeout fired.
+                return_code_interp = Some("idle_timeout".to_string());
+                stderr_raw.extend_from_slice(
+                    format!("\nCommand idle for {idle_secs}s with no output — killed").as_bytes(),
+                );
+                child.kill().await?;
+                let _ = child.wait().await;
+                break;
             }
         }
-    } else {
-        (command.output().await?, false)
-    };
+    }
 
-    let (output, interrupted) = output_result;
-    let stdout = truncate_output(&String::from_utf8_lossy(&output.stdout));
-    let stderr = truncate_output(&String::from_utf8_lossy(&output.stderr));
+    let stdout_acc = String::from_utf8_lossy(&stdout_raw).into_owned();
+    let stderr_acc = String::from_utf8_lossy(&stderr_raw).into_owned();
+
+    if !interrupted {
+        let _ = child.wait().await;
+    }
+
+    let stdout = truncate_output(&stdout_acc);
+    let stderr = truncate_output(&stderr_acc);
     let no_output_expected = Some(stdout.trim().is_empty() && stderr.trim().is_empty());
-    let return_code_interpretation = output.status.code().and_then(|code| {
-        if code == 0 {
-            None
-        } else {
-            Some(format!("exit_code:{code}"))
-        }
-    });
 
     Ok(BashCommandOutput {
         stdout,
@@ -187,7 +313,7 @@ async fn execute_bash_async(
         backgrounded_by_user: None,
         assistant_auto_backgrounded: None,
         dangerously_disable_sandbox: input.dangerously_disable_sandbox,
-        return_code_interpretation,
+        return_code_interpretation: return_code_interp,
         no_output_expected,
         structured_content: None,
         persisted_output_path: None,
@@ -284,11 +410,27 @@ mod tests {
     use super::{execute_bash, BashCommandInput};
     use crate::sandbox::FilesystemIsolationMode;
 
+    fn simple_input(command: &str) -> BashCommandInput {
+        BashCommandInput {
+            command: command.to_string(),
+            timeout: None,
+            idle_timeout_ms: None,
+            description: None,
+            run_in_background: Some(false),
+            dangerously_disable_sandbox: Some(true),
+            namespace_restrictions: None,
+            isolate_network: None,
+            filesystem_mode: None,
+            allowed_mounts: None,
+        }
+    }
+
     #[test]
     fn executes_simple_command() {
         let output = execute_bash(BashCommandInput {
             command: String::from("printf 'hello'"),
             timeout: Some(1_000),
+            idle_timeout_ms: None,
             description: None,
             run_in_background: Some(false),
             dangerously_disable_sandbox: Some(false),
@@ -309,6 +451,7 @@ mod tests {
         let output = execute_bash(BashCommandInput {
             command: String::from("printf 'hello'"),
             timeout: Some(1_000),
+            idle_timeout_ms: None,
             description: None,
             run_in_background: Some(false),
             dangerously_disable_sandbox: Some(true),
@@ -320,6 +463,81 @@ mod tests {
         .expect("bash command should execute");
 
         assert!(!output.sandbox_status.expect("sandbox status").enabled);
+    }
+
+    #[test]
+    fn fast_command_exits_before_idle_window() {
+        // (a) fast command completes naturally well before the idle timeout fires
+        let output = execute_bash(BashCommandInput {
+            command: String::from("echo hello"),
+            idle_timeout_ms: Some(5_000),
+            ..simple_input("")
+        })
+        .expect("command should succeed");
+
+        assert!(!output.interrupted);
+        assert!(output.stdout.trim() == "hello");
+        assert_eq!(output.return_code_interpretation, None);
+    }
+
+    #[test]
+    fn hard_ceiling_kills_silent_process() {
+        // (d) hard ceiling fires even when idle timeout is not set
+        let output = execute_bash(BashCommandInput {
+            command: String::from("sleep 60"),
+            timeout: Some(200),
+            idle_timeout_ms: None,
+            ..simple_input("")
+        })
+        .expect("command should return");
+
+        assert!(output.interrupted);
+        assert_eq!(
+            output.return_code_interpretation.as_deref(),
+            Some("timeout")
+        );
+        assert!(output.stderr.contains("timeout"));
+    }
+
+    #[test]
+    fn idle_timeout_kills_silent_process() {
+        // (c) silent hung command killed after idle_timeout
+        let output = execute_bash(BashCommandInput {
+            command: String::from("sleep 60"),
+            timeout: None,
+            idle_timeout_ms: Some(200),
+            ..simple_input("")
+        })
+        .expect("command should return");
+
+        assert!(output.interrupted);
+        assert_eq!(
+            output.return_code_interpretation.as_deref(),
+            Some("idle_timeout")
+        );
+        assert!(output.stderr.contains("idle") || output.stderr.contains("killed"));
+    }
+
+    #[test]
+    fn active_command_not_killed_by_idle_timeout() {
+        // (b) command that keeps producing output is not killed by idle timeout
+        // Print 5 lines with 50ms gaps — idle timeout is 300ms so it should survive
+        let output = execute_bash(BashCommandInput {
+            command: String::from("for i in 1 2 3 4 5; do echo line$i; sleep 0.05; done"),
+            timeout: None,
+            idle_timeout_ms: Some(300),
+            ..simple_input("")
+        })
+        .expect("command should succeed");
+
+        assert!(
+            !output.interrupted,
+            "active command should not be interrupted"
+        );
+        assert!(
+            output.stdout.contains("line5"),
+            "all lines should be captured"
+        );
     }
 }
 

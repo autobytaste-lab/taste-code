@@ -921,6 +921,281 @@ Acceptance:
 - parity harness and runtime tests cover healthy and degraded startup cases
 - broken servers are surfaced as structured failures, not opaque warnings
 
+## Phase 6 — Long-Session Performance
+
+Addresses the pattern where context window growth makes model responses progressively
+slower and more expensive during extended sessions. Root causes documented in
+`docs/PERFORMANCE.md`.
+
+Priority order mirrors the impact/effort table in `docs/PERFORMANCE.md`.
+
+### 15. Richer compaction summaries with semantic context (US-025)
+
+The current `summarize_messages()` in `runtime/src/compact.rs` produces structural
+metadata only. After compaction the model loses all task context — it can only see
+turn counts. Extract assistant conclusions as prose before dropping messages so the
+model can continue without re-deriving prior decisions.
+
+Acceptance:
+- `extract_assistant_conclusions()` collects last 5 assistant text blocks > 60 chars
+- compaction summary includes `Key assistant conclusions` prose section
+- no extra API call — purely local extraction over existing messages
+- tests verify semantic content is present in summary output
+
+### 16. Tune compaction thresholds for agent sessions (US-026)
+
+`CompactionConfig::default()` fires too late (10k tokens) and removes too many
+messages at once. Compacting earlier and more often keeps each summary smaller and
+more accurate.
+
+Acceptance:
+- `preserve_recent_messages` raised from 4 → 8
+- `max_estimated_tokens` lowered from 10,000 → 6,000
+- unit tests verify new defaults
+
+### 17. Extend completion cache TTL to 5 minutes (US-027)
+
+`DEFAULT_COMPLETION_TTL_SECS = 30` causes nearly every repeated prompt (e.g.
+`tastecode status`) to miss cache after 30 seconds. Align TTL with the provider-side
+prompt cache window to eliminate redundant API calls in planning loops.
+
+Acceptance:
+- `DEFAULT_COMPLETION_TTL_SECS` changed from 30 → 300 in `api/src/prompt_cache.rs`
+- existing cache tests updated to reflect new TTL
+
+### 18. Shared Tokio runtime for bash execution (US-028)
+
+Each synchronous bash call creates a full `tokio::runtime`. Over 500 calls this is
+500 scheduler allocations and memory fragmentation under load. Replace with a single
+`OnceLock<Runtime>` process lifetime.
+
+Acceptance:
+- `bash_runtime()` singleton via `OnceLock` replaces per-call `Builder::new_current_thread().build()`
+- no change to bash execution behavior or output
+
+### 19. Shared HTTP client for WebFetch (US-029)
+
+Each WebFetch tears down and recreates the connection pool. Replace with a single
+`OnceLock<reqwest::blocking::Client>` to reuse connections across fetches.
+
+Acceptance:
+- `http_client()` singleton replaces `build_http_client()` call in `execute_web_fetch`
+- 20s timeout, 10-redirect limit, tastecode user-agent preserved
+
+### 20. Cap worker events and task output with ring-buffer semantics (US-030)
+
+`Worker.events` and task messages/output accumulate unboundedly. Long sessions can
+accumulate MB-scale memory growth over many worker cycles.
+
+Acceptance:
+- `MAX_WORKER_EVENTS = 256` in `runtime/src/worker_boot.rs`
+- `MAX_TASK_OUTPUT_BYTES = 1 MiB`, `MAX_TASK_MESSAGES = 500` in `runtime/src/task_registry.rs`
+- ring-buffer: drain front half when limit hit, keep recent tail
+- tests verify caps are enforced and recent data is preserved
+
+### 21. Hard-delete completed tasks from registries (US-031)
+
+`TaskRegistry`, `TeamRegistry`, and `CronRegistry` use soft deletes leaving entries
+in memory. For long sessions with many worker cycles registry overhead grows across
+the process lifetime.
+
+Acceptance:
+- `remove_completed()` on `TaskRegistry` hard-deletes `Completed` and `Failed` tasks
+- called from session cleanup path or exposed as a `TaskGC` tool for phase boundaries
+- tests verify completed tasks removed, running tasks preserved
+
+### 22. Context window progress bar in TUI status bar (US-032)
+
+Users have no visibility into how full their context window is. As context grows,
+responses become slower and more expensive. Add a real-time utilization display to
+the fixed bottom status bar and prompt the user to act before hitting limits.
+
+Required behavior:
+- display `ctx: N/Mk` segment in the idle status bar, color-coded by utilization
+  - green: < 50%
+  - yellow: 50–80%
+  - red: > 80%
+- display utilization % in the animated streaming line
+- when utilization exceeds 80%, append `  ⚠ /compact or /clear` warning in red
+- populate `context_window_max` from `model_token_limit()` for the active model
+- update `context_window_used` after each API response turn from usage metadata
+
+Acceptance:
+- `StatusBar` gains `context_window_used: u32` and `context_window_max: Option<u32>` fields
+- `format_plain()` and `queue_colored_spans()` include and color the ctx segment
+- `queue_llm_status_line()` shows ctx % during streaming
+- warning triggers at > 80% utilization
+- unit tests cover color thresholds, warning trigger, and format_plain() with/without max
+
+### 23. Hard-delete teams and crons on delete call (US-033)
+
+`TeamRegistry::delete()` and `CronRegistry::disable()` mark entries as
+`Deleted`/`Disabled` but leave them in the internal `HashMap`. The `remove()` method
+exists on both registries but is never invoked by any tool handler. Over long
+sessions with many team and cron creations this causes indefinite registry growth.
+
+Root cause: `run_team_delete` and `run_cron_delete` call `delete()`/`disable()` instead
+of `remove()`. Source: `tools/src/lib.rs`, `runtime/src/team_cron_registry.rs`.
+
+Acceptance:
+- `run_team_delete` calls `TeamRegistry::remove()` instead of `TeamRegistry::delete()`
+- `run_cron_delete` calls `CronRegistry::remove()` instead of `CronRegistry::disable()`
+- removed entries absent from `list()` results
+- tests verify hard-delete semantics for both handlers
+
+### 24. Eviction policy for global OnceLock registries (US-034)
+
+Six `OnceLock` registries in `tools/src/lib.rs` are created once and never cleared:
+`LspRegistry`, `McpToolRegistry`, `TeamRegistry`, `CronRegistry`, `TaskRegistry`,
+`WorkerRegistry`. LSP symbol caches and MCP tool schemas accumulate for the entire
+process lifetime. A 2-hour session with 500+ bash/LSP calls can accumulate several
+megabytes of metadata.
+
+Acceptance:
+- `warn_if_large()` logs a warning when any registry exceeds 1000 entries
+- `WorkerRegistry` evicts terminal-state (finished/failed) workers at threshold
+- `LspRegistry::clear_stale()` removes entries older than configurable TTL (default 30 min)
+- `McpToolRegistry` removes server state on server disconnect or reset
+- registry entry counts surfaced in `tastecode doctor` output
+- unit tests verify eviction triggers and active entries are preserved
+
+### 25. Reap orphaned background bash child processes (US-035)
+
+When `run_in_background` is true in `runtime/src/bash.rs`, the `Child` handle is
+dropped immediately after extracting the PID. The parent never calls `wait()`, so
+background processes become zombies until the OS reaps them. Sessions running many
+background bash commands accumulate zombie processes.
+
+Acceptance:
+- `BackgroundTask { id, child }` struct tracked in `BACKGROUND_TASKS: OnceLock<Mutex<Vec<BackgroundTask>>>`
+- `reap_background_tasks()` calls `try_wait()` non-blocking on all entries, removes completed ones
+- `reap_background_tasks()` called at the start of each `execute_bash` to amortize cleanup
+- fire-and-forget semantics preserved — no behavioral change to callers
+- tests verify completed children removed from registry after reap pass
+
+### 26. Clean up orphaned agent output files in .clawd-agents/ (US-036)
+
+Each agent job writes `{agent_id}.md` and `{agent_id}.json` to `.clawd-agents/` and
+never cleans them up. A session with 50 agents leaves 100 files on disk permanently,
+causing filesystem pressure and directory listing overhead.
+
+Acceptance:
+- `cleanup_old_agent_files(retention: Duration)` removes `.md`/`.json` pairs where
+  manifest status is completed/failed and mtime > retention (default 24 hours)
+- cleanup triggered on agent spawn when `.clawd-agents/` entry count exceeds 100
+- `AgentCleanup` tool exposed so workflows can trigger cleanup at phase boundaries
+- tests verify old completed files removed, in-progress files preserved
+
+### 27. Explicit Drop contract for McpStdioProcess to close all file descriptors (US-037)
+
+`McpStdioProcess` in `runtime/src/mcp_stdio.rs` has no `Drop` impl.
+`shutdown()` errors are currently swallowed with `let _ = ...`, potentially leaving
+stdin/stdout/stderr handles open after a server reset.
+
+Acceptance:
+- `Drop` impl on `McpStdioProcess` kills and waits the child if still running, logging a warning if forced
+- `reset_server()` error results logged at `warn` level with server name and error detail rather than silently dropped
+- tests verify `Drop` closes handles and reset errors surface in logs
+
+### 28. Fix REPL busy-poll loop to prevent thread exhaustion (US-038)
+
+`execute_repl()` in `tools/src/lib.rs` uses a `try_wait()` + `thread::sleep(10ms)`
+busy-poll. Each concurrent REPL call blocks its own OS thread for the full execution
+duration. Many parallel agent invocations can exhaust the thread pool.
+
+Acceptance:
+- busy-poll replaced with a blocking `wait_with_output()` + timeout enforced via a
+  separate timer thread or async `select`
+- no sleep loop holding a thread for the full REPL duration
+- timeout behavior preserved — REPL still killed and error returned if `timeout_ms` exceeded
+- tests verify timeout fires correctly with the new implementation
+
+### 29. Fix MCP server process reset race causing duplicate processes (US-039)
+
+`ensure_server_ready()` in `runtime/src/mcp_stdio.rs` checks
+`server_process_exited()` and then separately checks if a spawn is needed. A process
+can exit between these two checks, causing a new process to start alongside a dead
+one that still has open file descriptors.
+
+Acceptance:
+- check-and-spawn is atomic — no window between exit check and spawn
+- dead process reaped before new one starts if it exits mid-check
+- tests simulate the race: process exits between `is_some()` and spawn, verify exactly one process results
+
+## Phase 7 — Bash Execution Algorithm
+
+### 30. Replace fixed bash timeout with adaptive idle-detection async waiting (US-040)
+
+**Problem**
+
+`execute_bash_async()` in `runtime/src/bash.rs` applies a hard wall-clock timeout
+when `input.timeout` is `Some(ms)`. Callers passing a fixed small value (e.g. 120 ms)
+kill legitimate long-running commands — `cargo build`, `npm install`, test suites —
+before they finish, producing the misleading error:
+
+```
+Command exceeded timeout of 120 ms
+```
+
+A fixed wall-clock timeout is the wrong signal. A `cargo build` that emits a
+compiler line every few seconds is *alive and making progress*; a process that has
+produced no output for 30 seconds is *hung*. These two cases demand opposite
+responses.
+
+**Algorithm: idle-detection async waiting**
+
+```
+spawn child with stdout + stderr piped
+last_activity_at = Instant::now()
+
+loop via tokio::select!:
+  chunk from stdout  → accumulate, last_activity_at = now()
+  chunk from stderr  → accumulate, last_activity_at = now()
+  process exits      → return accumulated output, interrupted=false
+  idle check tick    → if last_activity_at.elapsed() > idle_timeout:
+                           SIGTERM → 2s grace → SIGKILL
+                           return output so far, interrupted=true,
+                           stderr suffix: "Command idle for Xs with no output — killed"
+  hard ceiling tick  → if total elapsed > input.timeout (ms):
+                           SIGKILL immediately
+                           return_code_interpretation = "timeout"
+```
+
+Key properties:
+- **Active commands are never killed**, regardless of total elapsed time.
+- **Silent/hung processes are killed** after `idle_timeout` seconds of no output.
+- **`input.timeout` becomes an optional hard ceiling** (total wall time), not the
+  primary termination mechanism — preserved for backward compatibility.
+- **`idle_timeout_ms` defaults to 30 000 ms** (30 s). Callers can lower it for
+  interactive queries or raise it for known-slow silent phases.
+- When both are `None`, the command runs to natural completion with no forced kill.
+
+**New field on `BashCommandInput`**
+
+```rust
+pub idle_timeout_ms: Option<u64>,  // default: 30_000
+```
+
+`return_code_interpretation` values:
+| Cause | Value |
+|---|---|
+| Normal exit (code 0) | `None` |
+| Non-zero exit | `"exit_code:N"` |
+| Killed by idle detection | `"idle_timeout"` |
+| Killed by hard ceiling | `"timeout"` (unchanged) |
+
+Acceptance:
+- `BashCommandInput` gains `idle_timeout_ms: Option<u64>` (serde name `idleTimeoutMs`)
+- `execute_bash_async()` uses a `tokio::select!` loop reading stdout/stderr concurrently
+- `last_activity_at` resets on every non-empty chunk from either stream
+- idle kill path: SIGTERM → 2s grace → SIGKILL; output accumulated so far is returned
+- `input.timeout` hard ceiling fires independently via a second select branch
+- `return_code_interpretation` is `"idle_timeout"` for idle kill, `"timeout"` for hard ceiling
+- When both fields are `None` the command runs to natural completion
+- Tests cover: fast exit, slow-but-active (output every 5 s not killed at 30 s), silent hung (killed after idle window), hard ceiling fires with active output
+- All existing bash tests pass unchanged
+- `cargo test --workspace`, `cargo clippy`, `cargo fmt` all clean
+
 ## Immediate Backlog (from current real pain)
 
 Priority order: P0 = blocks CI/green state, P1 = blocks integration wiring, P2 = clawability hardening, P3 = swarm-efficiency improvements.

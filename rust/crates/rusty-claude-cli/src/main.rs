@@ -4274,6 +4274,8 @@ impl LiveCli {
             cost_usd,
             session_id: self.session.id.clone(),
             git_branch,
+            context_window_used: 0,
+            context_window_max: None,
             llm_status: tui::status_bar::LlmStatus::Idle,
             request_started_at: None,
         }
@@ -7232,9 +7234,9 @@ impl AnthropicRuntimeClient {
                             token_budget: token_context_budget_for_model(&self.model),
                             cost_usd: 0.0,
                             session_id: self.session_id.clone(),
-                            git_branch: status_context(None)
-                                .ok()
-                                .and_then(|ctx| ctx.git_branch),
+                            git_branch: status_context(None).ok().and_then(|ctx| ctx.git_branch),
+                            context_window_used: 0,
+                            context_window_max: None,
                             llm_status: tui::status_bar::LlmStatus::Waiting,
                             request_started_at: Some(std::time::Instant::now()),
                         });
@@ -8114,7 +8116,11 @@ fn format_edit_result(parsed: &serde_json::Value) -> String {
                     .iter()
                     .filter_map(|v| v.as_str().map(str::to_owned))
                     .collect();
-                Some(tui::tool_block::DiffHunk { old_start, new_start, lines })
+                Some(tui::tool_block::DiffHunk {
+                    old_start,
+                    new_start,
+                    lines,
+                })
             })
             .collect();
 
@@ -8202,10 +8208,7 @@ fn format_grep_result(parsed: &serde_json::Value) -> String {
 }
 
 fn format_todo_item_line(item: &serde_json::Value) -> String {
-    let content = item
-        .get("content")
-        .and_then(|v| v.as_str())
-        .unwrap_or("?");
+    let content = item.get("content").and_then(|v| v.as_str()).unwrap_or("?");
     let status = item
         .get("status")
         .and_then(|v| v.as_str())
@@ -8244,7 +8247,11 @@ fn format_todo_write_result(parsed: &serde_json::Value) -> String {
 
     if !old_todos.is_empty() {
         use std::fmt::Write as _;
-        let _ = writeln!(body, "\x1b[2m  previous ({} items):\x1b[0m", old_todos.len());
+        let _ = writeln!(
+            body,
+            "\x1b[2m  previous ({} items):\x1b[0m",
+            old_todos.len()
+        );
         for item in old_todos {
             body.push_str(&format_todo_item_line(item));
             body.push('\n');
@@ -11583,8 +11590,16 @@ UU conflicted.rs",
             let mut out = String::new();
             let mut in_esc = false;
             for ch in start.chars() {
-                if ch == '\x1b' { in_esc = true; continue; }
-                if in_esc { if ch == 'm' { in_esc = false; } continue; }
+                if ch == '\x1b' {
+                    in_esc = true;
+                    continue;
+                }
+                if in_esc {
+                    if ch == 'm' {
+                        in_esc = false;
+                    }
+                    continue;
+                }
                 out.push(ch);
             }
             out
