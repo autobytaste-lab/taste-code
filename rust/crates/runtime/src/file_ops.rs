@@ -125,6 +125,8 @@ pub struct GlobSearchOutput {
     pub num_files: usize,
     pub filenames: Vec<String>,
     pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Parameters accepted by the grep-style search tool.
@@ -339,11 +341,18 @@ pub fn glob_search(pattern: &str, path: Option<&str>) -> io::Result<GlobSearchOu
         .map(|path| path.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
 
+    let num_files = filenames.len();
+    let note = if num_files == 0 {
+        Some("No files matched. Try a broader pattern, a different base path, or use grep_search to search file contents.".to_string())
+    } else {
+        None
+    };
     Ok(GlobSearchOutput {
         duration_ms: started.elapsed().as_millis(),
-        num_files: filenames.len(),
+        num_files,
         filenames,
         truncated,
+        note,
     })
 }
 
