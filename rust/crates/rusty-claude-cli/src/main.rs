@@ -8077,6 +8077,71 @@ fn format_read_result(parsed: &serde_json::Value, renderer: Option<&TerminalRend
 
 fn format_write_result(parsed: &serde_json::Value) -> String {
     let path = extract_tool_path(parsed);
+    let op_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("create");
+
+    // For updates with a structured patch, show before/after diff like edit_file
+    if op_type == "update" {
+        if let Some(raw_hunks) = parsed.get("structuredPatch").and_then(|v| v.as_array()) {
+            if !raw_hunks.is_empty() {
+                let expand = tui::tool_block::tools_show_full_body(false, true);
+                let hunks: Vec<tui::tool_block::DiffHunk> = raw_hunks
+                    .iter()
+                    .filter_map(|h| {
+                        let old_start = h
+                            .get("oldStart")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(1)
+                            .try_into()
+                            .unwrap_or(1usize);
+                        let new_start = h
+                            .get("newStart")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(1)
+                            .try_into()
+                            .unwrap_or(1usize);
+                        let lines = h
+                            .get("lines")
+                            .and_then(|v| v.as_array())?
+                            .iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect();
+                        Some(tui::tool_block::DiffHunk { old_start, new_start, lines })
+                    })
+                    .collect();
+
+                let removed: usize = hunks
+                    .iter()
+                    .flat_map(|h| h.lines.iter())
+                    .filter(|l| l.starts_with('-'))
+                    .count();
+                let added: usize = hunks
+                    .iter()
+                    .flat_map(|h| h.lines.iter())
+                    .filter(|l| l.starts_with('+'))
+                    .count();
+
+                let summary = match (removed, added) {
+                    (0, 0) => format!("{path}  No changes"),
+                    (r, 0) => format!(
+                        "{path}  Removed {r} {}",
+                        if r == 1 { "line" } else { "lines" }
+                    ),
+                    (0, a) => format!(
+                        "{path}  Added {a} {}",
+                        if a == 1 { "line" } else { "lines" }
+                    ),
+                    (r, a) => format!(
+                        "{path}  Removed {r} {}, added {a} {}",
+                        if r == 1 { "line" } else { "lines" },
+                        if a == 1 { "line" } else { "lines" }
+                    ),
+                };
+
+                return tui::tool_block::render_diff_frame(&summary, &hunks, expand);
+            }
+        }
+    }
+
     let line_count = parsed
         .get("content")
         .and_then(|value| value.as_str())
