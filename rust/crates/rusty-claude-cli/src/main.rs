@@ -8079,7 +8079,10 @@ fn format_read_result(parsed: &serde_json::Value, renderer: Option<&TerminalRend
 
 fn format_write_result(parsed: &serde_json::Value) -> String {
     let path = extract_tool_path(parsed);
-    let op_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("create");
+    let op_type = parsed
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("create");
 
     // For updates with a structured patch, show before/after diff like edit_file
     if op_type == "update" {
@@ -8107,7 +8110,11 @@ fn format_write_result(parsed: &serde_json::Value) -> String {
                             .iter()
                             .filter_map(|v| v.as_str().map(str::to_owned))
                             .collect();
-                        Some(tui::tool_block::DiffHunk { old_start, new_start, lines })
+                        Some(tui::tool_block::DiffHunk {
+                            old_start,
+                            new_start,
+                            lines,
+                        })
                     })
                     .collect();
 
