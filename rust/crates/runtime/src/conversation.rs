@@ -17,6 +17,9 @@ use crate::usage::{TokenUsage, UsageTracker};
 
 const DEFAULT_AUTO_COMPACTION_INPUT_TOKENS_THRESHOLD: u32 = 100_000;
 const AUTO_COMPACTION_THRESHOLD_ENV_VAR: &str = "CLAUDE_CODE_AUTO_COMPACT_INPUT_TOKENS";
+const EMPTY_STREAM_ERR: &str = "assistant stream produced no content";
+const MAX_EMPTY_STREAM_RETRIES: u32 = 3;
+const EMPTY_STREAM_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Fully assembled request payload sent to the upstream model client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,21 +356,42 @@ where
                 system_prompt: self.system_prompt.clone(),
                 messages: self.session.messages.clone(),
             };
-            let events = match self.api_client.stream(request) {
-                Ok(events) => events,
-                Err(error) => {
+            let (assistant_message, usage, turn_prompt_cache_events) = {
+                let mut last_empty_error = None;
+                let mut built = None;
+                for attempt in 0..=MAX_EMPTY_STREAM_RETRIES {
+                    if attempt > 0 {
+                        std::thread::sleep(EMPTY_STREAM_RETRY_DELAY);
+                    }
+                    let events = match self.api_client.stream(request.clone()) {
+                        Ok(events) => events,
+                        Err(error) => {
+                            self.record_turn_failed(iterations, &error);
+                            return Err(error);
+                        }
+                    };
+                    match build_assistant_message(events) {
+                        Ok(result) => {
+                            built = Some(result);
+                            break;
+                        }
+                        Err(error) if error.to_string().contains(EMPTY_STREAM_ERR) => {
+                            last_empty_error = Some(error);
+                        }
+                        Err(error) => {
+                            self.record_turn_failed(iterations, &error);
+                            return Err(error);
+                        }
+                    }
+                }
+                if let Some(r) = built {
+                    r
+                } else {
+                    let error = last_empty_error.unwrap();
                     self.record_turn_failed(iterations, &error);
                     return Err(error);
                 }
             };
-            let (assistant_message, usage, turn_prompt_cache_events) =
-                match build_assistant_message(events) {
-                    Ok(result) => result,
-                    Err(error) => {
-                        self.record_turn_failed(iterations, &error);
-                        return Err(error);
-                    }
-                };
             if let Some(usage) = usage {
                 self.usage_tracker.record(usage);
             }
