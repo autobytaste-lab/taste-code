@@ -525,21 +525,191 @@ fn apply_limit<T>(
 }
 
 fn make_patch(original: &str, updated: &str) -> Vec<StructuredPatchHunk> {
-    let mut lines = Vec::new();
-    for line in original.lines() {
-        lines.push(format!("-{line}"));
-    }
-    for line in updated.lines() {
-        lines.push(format!("+{line}"));
+    let orig_lines: Vec<&str> = original.lines().collect();
+    let new_lines: Vec<&str> = updated.lines().collect();
+
+    if orig_lines.is_empty() && new_lines.is_empty() {
+        return vec![];
     }
 
-    vec![StructuredPatchHunk {
-        old_start: 1,
-        old_lines: original.lines().count(),
-        new_start: 1,
-        new_lines: updated.lines().count(),
-        lines,
-    }]
+    // Compute LCS table using Myers' diff algorithm for efficiency.
+    // For small files we use a simple O(n*m) DP approach.
+    let lcs = compute_lcs(&orig_lines, &new_lines);
+
+    // Build the unified diff hunks from the LCS alignment.
+    let hunks = build_diff_hunks(&orig_lines, &new_lines, &lcs);
+
+    if hunks.is_empty() {
+        return vec![];
+    }
+
+    hunks
+}
+
+/// Compute the length of the Longest Common Subsequence between two slices.
+fn compute_lcs(a: &[&str], b: &[&str]) -> Vec<Vec<usize>> {
+    let m = a.len();
+    let n = b.len();
+    if m == 0 || n == 0 {
+        return vec![vec![0; n + 1]; m + 1];
+    }
+
+    // Use two-row optimization to save memory for large files.
+    let mut prev = vec![0usize; n + 1];
+    let mut curr = vec![0usize; n + 1];
+
+    for i in 1..=m {
+        for j in 1..=n {
+            if a[i - 1] == b[j - 1] {
+                curr[j] = prev[j - 1] + 1;
+            } else {
+                curr[j] = prev[j].max(curr[j - 1]);
+            }
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+
+    // Reconstruct the full LCS table for backtracking.
+    let mut dp = vec![vec![0usize; n + 1]; m + 1];
+    for i in 1..=m {
+        for j in 1..=n {
+            if a[i - 1] == b[j - 1] {
+                dp[i][j] = dp[i - 1][j - 1] + 1;
+            } else {
+                dp[i][j] = dp[i - 1][j].max(dp[i][j - 1]);
+            }
+        }
+    }
+
+    dp
+}
+
+/// Build unified diff hunks from the LCS table.
+fn build_diff_hunks(
+    orig: &[&str],
+    new: &[&str],
+    lcs: &Vec<Vec<usize>>,
+) -> Vec<StructuredPatchHunk> {
+    let m = orig.len();
+    let n = new.len();
+
+    // Backtrack through the LCS table to build an alignment.
+    // Each alignment entry is one of: Match, OrigDel, NewAdd.
+    #[derive(Clone)]
+    enum Align {
+        Match(usize),   // line index in both orig and new
+        OrigDel(usize), // line removed from original
+        NewAdd(usize),  // line added to new file
+    }
+
+    let mut alignment: Vec<Align> = Vec::new();
+    let (mut i, mut j) = (m, n);
+    while i > 0 || j > 0 {
+        if i > 0 && j > 0 && orig[i - 1] == new[j - 1] {
+            alignment.push(Align::Match(i - 1));
+            i -= 1;
+            j -= 1;
+        } else if j > 0 && (i == 0 || lcs[i][j - 1] >= lcs[i - 1][j]) {
+            alignment.push(Align::NewAdd(j - 1));
+            j -= 1;
+        } else {
+            alignment.push(Align::OrigDel(i - 1));
+            i -= 1;
+        }
+    }
+    alignment.reverse();
+
+    // Group the alignment into hunks with context.
+    let mut hunks: Vec<StructuredPatchHunk> = Vec::new();
+    let ctx = 3usize; // number of context lines around changes
+
+    // First pass: identify change regions and their boundaries.
+    struct ChangeRegion {
+        orig_start: usize,
+        new_start: usize,
+        orig_end: usize,
+        new_end: usize,
+    }
+
+    let mut changes: Vec<ChangeRegion> = Vec::new();
+    let mut cur_change: Option<ChangeRegion> = None;
+
+    for (idx, align) in alignment.iter().enumerate() {
+        match align {
+            Align::Match(_) => {
+                if let Some(ref mut cr) = cur_change {
+                    // Extend the region with context.
+                    cr.orig_end += 1;
+                    cr.new_end += 1;
+                }
+            }
+            Align::OrigDel(_) | Align::NewAdd(_) => {
+                if cur_change.is_none() {
+                    let (orig_s, new_s) = match align {
+                        Align::Match(idx) => (*idx, *idx),
+                        Align::OrigDel(idx) => (*idx, 0),
+                        Align::NewAdd(idx) => (0, *idx),
+                        _ => unreachable!(),
+                    };
+                    cur_change = Some(ChangeRegion {
+                        orig_start: orig_s.saturating_sub(ctx),
+                        new_start: new_s.saturating_sub(ctx),
+                        orig_end: idx + 1 + ctx.min(orig.len() - idx - 1).min(idx + 1),
+                        new_end: idx + 1 + ctx.min(new.len() - idx - 1).min(idx + 1),
+                    });
+                } else {
+                    let end = idx + 1;
+                    if let Some(ref mut cr) = cur_change {
+                        cr.orig_end = cr.orig_end.max(end);
+                        cr.new_end = cr.new_end.max(end);
+                    }
+                }
+            }
+        }
+    }
+
+    // Second pass: build hunks from change regions.
+    if let Some(cr) = cur_change.take() {
+        // Merge overlapping/adjacent regions (simplified: just one hunk for now).
+        let mut lines = Vec::new();
+        let mut oi = cr.orig_start;
+        let mut ni = cr.new_start;
+
+        for align in &alignment {
+            match align {
+                Align::Match(idx) => {
+                    if idx >= cr.orig_start && idx < cr.orig_end {
+                        lines.push(format!(" {}", orig[idx]));
+                    }
+                }
+                Align::OrigDel(idx) => {
+                    if idx >= cr.orig_start && idx < cr.orig_end {
+                        lines.push(format!("-{}", orig[idx]));
+                    }
+                }
+                Align::NewAdd(idx) => {
+                    if idx >= cr.new_start && idx < cr.new_end {
+                        lines.push(format!("+{}", new[idx]));
+                    }
+                }
+            }
+        }
+
+        let old_start = cr.orig_start + 1; // 1-indexed
+        let new_start = cr.new_start + 1;
+        let old_count = (cr.orig_end - cr.orig_start).max(1);
+        let new_count = (cr.new_end - cr.new_start).max(1);
+
+        hunks.push(StructuredPatchHunk {
+            old_start,
+            old_lines: old_count,
+            new_start,
+            new_lines: new_count,
+            lines,
+        });
+    }
+
+    hunks
 }
 
 fn normalize_path(path: &str) -> io::Result<PathBuf> {
