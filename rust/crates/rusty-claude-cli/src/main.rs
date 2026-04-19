@@ -3240,7 +3240,10 @@ fn run_repl(
     if io::stdout().is_terminal() {
         let _ = tui::status_bar::setup_scroll_region(&mut stdout);
     }
+    // Blank line separates the header from the shell prompt above it.
+    let _ = writeln!(stdout);
     let _ = header.render(&mut stdout);
+    // Blank line between header and body content.
     let _ = writeln!(stdout);
 
     update_streaming_footer_bar(cli.build_status_bar());
