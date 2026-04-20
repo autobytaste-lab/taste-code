@@ -337,9 +337,21 @@ where
         }
 
         self.record_turn_started(&user_input);
-        self.session
-            .push_user_text(user_input)
-            .map_err(|error| RuntimeError::new(error.to_string()))?;
+        // Skip pushing a new user message when the session already ends with a
+        // non-assistant message (e.g. a preserved user message or tool results from
+        // a prior turn that failed mid-stream). In that case the session still has
+        // all the context and we just need to retry the assistant call.
+        let session_has_pending_work = self
+            .session
+            .messages
+            .last()
+            .map(|m| m.role != crate::session::MessageRole::Assistant)
+            .unwrap_or(false);
+        if !session_has_pending_work {
+            self.session
+                .push_user_text(user_input)
+                .map_err(|error| RuntimeError::new(error.to_string()))?;
+        }
 
         let mut assistant_messages = Vec::new();
         let mut tool_results = Vec::new();
