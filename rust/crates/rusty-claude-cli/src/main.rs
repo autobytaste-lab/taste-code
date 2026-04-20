@@ -4288,6 +4288,7 @@ impl LiveCli {
             return;
         }
         let bar = self.build_status_bar();
+        update_streaming_footer_bar(bar.clone());
         let mut out = io::stdout();
         let _ = bar.render(&mut out);
     }
