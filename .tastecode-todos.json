@@ -1,0 +1,12 @@
+[
+  {
+    "content": "Update build_status_bar to populate context_window_used and context_window_max",
+    "activeForm": "Updating build_status_bar",
+    "status": "in_progress"
+  },
+  {
+    "content": "Run cargo fmt, clippy, test to verify",
+    "activeForm": "Running verification",
+    "status": "pending"
+  }
+]

@@ -27,8 +27,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use api::{
     detect_provider_kind, resolve_startup_auth_source, AnthropicClient, AuthSource,
     ContentBlockDelta, InputContentBlock, InputMessage, MessageRequest, MessageResponse,
-    OutputContentBlock, PromptCache, ProviderClient as ApiProviderClient, ProviderKind,
-    StreamEvent as ApiStreamEvent, ToolChoice, ToolDefinition, ToolResultContentBlock,
+    OutputContentBlock, PromptCache, PromptProcessingPhase, ProviderClient as ApiProviderClient,
+    ProviderKind, StreamEvent as ApiStreamEvent, ToolChoice, ToolDefinition,
+    ToolResultContentBlock,
 };
 
 use commands::{
@@ -3250,6 +3251,7 @@ fn run_repl(
     cli.try_refresh_status_bar();
 
     loop {
+        cli.try_refresh_status_bar();
         editor.set_completions(cli.repl_completion_candidates().unwrap_or_default());
         match editor.read_line()? {
             input::ReadOutcome::Submit(input) => {
@@ -4274,8 +4276,12 @@ impl LiveCli {
             cost_usd,
             session_id: self.session.id.clone(),
             git_branch,
-            context_window_used: 0,
-            context_window_max: None,
+            context_window_used: self
+                .runtime
+                .estimated_tokens()
+                .try_into()
+                .unwrap_or(u32::MAX),
+            context_window_max: token_context_budget_for_model(&self.model),
             llm_status: tui::status_bar::LlmStatus::Idle,
             request_started_at: None,
         }
@@ -7231,17 +7237,28 @@ impl AnthropicRuntimeClient {
             match event {
                 ApiStreamEvent::MessageStart(start) => {
                     // Initialize the animated status bar for this request.
+                    // Preserve context_window values from the bar set before streaming started
+                    // (populated by build_status_bar in run_turn). Use actual input tokens from
+                    // the API response as the live context_window_used value.
                     if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        let (ctx_used, ctx_max) = guard
+                            .as_ref()
+                            .map(|b| (b.context_window_used, b.context_window_max))
+                            .unwrap_or((0, None));
+                        let actual_input = start.message.usage.input_tokens
+                            + start.message.usage.cache_creation_input_tokens
+                            + start.message.usage.cache_read_input_tokens;
                         *guard = Some(tui::status_bar::StatusBar {
                             model: self.model.clone(),
-                            input_tokens: 0,
+                            input_tokens: actual_input,
                             output_tokens: 0,
                             token_budget: token_context_budget_for_model(&self.model),
                             cost_usd: 0.0,
                             session_id: self.session_id.clone(),
                             git_branch: status_context(None).ok().and_then(|ctx| ctx.git_branch),
-                            context_window_used: 0,
-                            context_window_max: None,
+                            context_window_used: actual_input.max(ctx_used),
+                            context_window_max: ctx_max
+                                .or_else(|| token_context_budget_for_model(&self.model)),
                             llm_status: tui::status_bar::LlmStatus::Waiting,
                             request_started_at: Some(std::time::Instant::now()),
                         });
@@ -7256,7 +7273,11 @@ impl AnthropicRuntimeClient {
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
                             // In interactive mode short_stream handles tool display.
-                            if interactive { None } else { Some(&mut stream_tool_header) },
+                            if interactive {
+                                None
+                            } else {
+                                Some(&mut stream_tool_header)
+                            },
                         )?;
                     }
                 }
@@ -7270,7 +7291,11 @@ impl AnthropicRuntimeClient {
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
                         // In interactive mode short_stream handles tool display.
-                        if interactive { None } else { Some(&mut stream_tool_header) },
+                        if interactive {
+                            None
+                        } else {
+                            Some(&mut stream_tool_header)
+                        },
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
@@ -7386,6 +7411,29 @@ impl AnthropicRuntimeClient {
                     stream_thinking.set_tokens(stream_output_tokens);
                     events.push(AssistantEvent::Usage(delta.usage.token_usage()));
                 }
+                ApiStreamEvent::PromptProcessing(pp_event) => {
+                    if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        if let Some(ref mut bar) = *guard {
+                            bar.llm_status = match pp_event.phase {
+                                PromptProcessingPhase::Start => {
+                                    tui::status_bar::LlmStatus::PromptProcessing { progress: None }
+                                }
+                                PromptProcessingPhase::Progress => {
+                                    tui::status_bar::LlmStatus::PromptProcessing {
+                                        progress: pp_event.progress,
+                                    }
+                                }
+                                PromptProcessingPhase::End => {
+                                    // Prompt processed; waiting for content tokens to begin.
+                                    tui::status_bar::LlmStatus::Waiting
+                                }
+                            };
+                        }
+                    }
+                    if pp_event.phase == PromptProcessingPhase::End {
+                        events.push(AssistantEvent::PromptProcessingComplete);
+                    }
+                }
                 ApiStreamEvent::MessageStop(_) => {
                     saw_stop = true;
                     stream_thinking
@@ -7406,9 +7454,13 @@ impl AnthropicRuntimeClient {
                         short_msg.text.clear();
                         short_msg.tools.clear();
                     } else if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
-                        // Pure text response: clear any partial bullet and render full markdown.
+                        // Pure text response: commit the streaming bullet (so the user sees
+                        // what the assistant said during streaming), then render full markdown.
                         if interactive {
-                            short_stream.clear(out).map_err(map_stream_io)?;
+                            short_stream
+                                .finalize(&short_msg, out)
+                                .map_err(map_stream_io)?;
+                            short_msg.text.clear();
                         }
                         let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());
                         writeln!(out, "{ansi}").map_err(map_stream_io)?;
