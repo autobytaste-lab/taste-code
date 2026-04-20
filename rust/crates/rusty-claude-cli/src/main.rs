@@ -27,8 +27,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use api::{
     detect_provider_kind, resolve_startup_auth_source, AnthropicClient, AuthSource,
     ContentBlockDelta, InputContentBlock, InputMessage, MessageRequest, MessageResponse,
-    OutputContentBlock, PromptCache, ProviderClient as ApiProviderClient, ProviderKind,
-    StreamEvent as ApiStreamEvent, ToolChoice, ToolDefinition, ToolResultContentBlock,
+    OutputContentBlock, PromptCache, PromptProcessingPhase, ProviderClient as ApiProviderClient,
+    ProviderKind, StreamEvent as ApiStreamEvent, ToolChoice, ToolDefinition,
+    ToolResultContentBlock,
 };
 
 use commands::{
@@ -4275,7 +4276,11 @@ impl LiveCli {
             cost_usd,
             session_id: self.session.id.clone(),
             git_branch,
-            context_window_used: self.runtime.estimated_tokens().try_into().unwrap_or(u32::MAX),
+            context_window_used: self
+                .runtime
+                .estimated_tokens()
+                .try_into()
+                .unwrap_or(u32::MAX),
             context_window_max: token_context_budget_for_model(&self.model),
             llm_status: tui::status_bar::LlmStatus::Idle,
             request_started_at: None,
@@ -7268,7 +7273,11 @@ impl AnthropicRuntimeClient {
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
                             // In interactive mode short_stream handles tool display.
-                            if interactive { None } else { Some(&mut stream_tool_header) },
+                            if interactive {
+                                None
+                            } else {
+                                Some(&mut stream_tool_header)
+                            },
                         )?;
                     }
                 }
@@ -7282,7 +7291,11 @@ impl AnthropicRuntimeClient {
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
                         // In interactive mode short_stream handles tool display.
-                        if interactive { None } else { Some(&mut stream_tool_header) },
+                        if interactive {
+                            None
+                        } else {
+                            Some(&mut stream_tool_header)
+                        },
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
@@ -7397,6 +7410,29 @@ impl AnthropicRuntimeClient {
                         stream_output_tokens.saturating_add(delta.usage.output_tokens);
                     stream_thinking.set_tokens(stream_output_tokens);
                     events.push(AssistantEvent::Usage(delta.usage.token_usage()));
+                }
+                ApiStreamEvent::PromptProcessing(pp_event) => {
+                    if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
+                        if let Some(ref mut bar) = *guard {
+                            bar.llm_status = match pp_event.phase {
+                                PromptProcessingPhase::Start => {
+                                    tui::status_bar::LlmStatus::PromptProcessing { progress: None }
+                                }
+                                PromptProcessingPhase::Progress => {
+                                    tui::status_bar::LlmStatus::PromptProcessing {
+                                        progress: pp_event.progress,
+                                    }
+                                }
+                                PromptProcessingPhase::End => {
+                                    // Prompt processed; waiting for content tokens to begin.
+                                    tui::status_bar::LlmStatus::Waiting
+                                }
+                            };
+                        }
+                    }
+                    if pp_event.phase == PromptProcessingPhase::End {
+                        events.push(AssistantEvent::PromptProcessingComplete);
+                    }
                 }
                 ApiStreamEvent::MessageStop(_) => {
                     saw_stop = true;
