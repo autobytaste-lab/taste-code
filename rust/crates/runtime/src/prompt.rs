@@ -42,6 +42,8 @@ pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str = "__SYSTEM_PROMPT_DYNAMIC_BOUNDA
 pub const FRONTIER_MODEL_NAME: &str = "Claude Opus 4.6";
 const MAX_INSTRUCTION_FILE_CHARS: usize = 4_000;
 const MAX_TOTAL_INSTRUCTION_CHARS: usize = 12_000;
+const MAX_GIT_DIFF_CHARS: usize = 8_000;
+const SANDBOX_EXCLUDE_PATHS: &[&str] = &[":!.sandbox-home", ":!.sandbox-tmp"];
 
 /// Contents of an instruction file included in prompt construction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,7 +239,8 @@ fn push_context_file(files: &mut Vec<ContextFile>, path: PathBuf) -> std::io::Re
 
 fn read_git_status(cwd: &Path) -> Option<String> {
     let output = Command::new("git")
-        .args(["--no-optional-locks", "status", "--short", "--branch"])
+        .args(["--no-optional-locks", "status", "--short", "--branch", "--"])
+        .args(SANDBOX_EXCLUDE_PATHS)
         .current_dir(cwd)
         .output()
         .ok()?;
@@ -256,12 +259,16 @@ fn read_git_status(cwd: &Path) -> Option<String> {
 fn read_git_diff(cwd: &Path) -> Option<String> {
     let mut sections = Vec::new();
 
-    let staged = read_git_output(cwd, &["diff", "--cached"])?;
+    let mut staged_args = vec!["diff", "--cached", "--"];
+    staged_args.extend_from_slice(SANDBOX_EXCLUDE_PATHS);
+    let staged = read_git_output(cwd, &staged_args)?;
     if !staged.trim().is_empty() {
         sections.push(format!("Staged changes:\n{}", staged.trim_end()));
     }
 
-    let unstaged = read_git_output(cwd, &["diff"])?;
+    let mut unstaged_args = vec!["diff", "--"];
+    unstaged_args.extend_from_slice(SANDBOX_EXCLUDE_PATHS);
+    let unstaged = read_git_output(cwd, &unstaged_args)?;
     if !unstaged.trim().is_empty() {
         sections.push(format!("Unstaged changes:\n{}", unstaged.trim_end()));
     }
@@ -315,7 +322,12 @@ fn render_project_context(project_context: &ProjectContext) -> String {
     if let Some(diff) = &project_context.git_diff {
         lines.push(String::new());
         lines.push("Git diff snapshot:".to_string());
-        lines.push(diff.clone());
+        if diff.chars().count() > MAX_GIT_DIFF_CHARS {
+            let truncated: String = diff.chars().take(MAX_GIT_DIFF_CHARS).collect();
+            lines.push(format!("{truncated}\n[diff truncated]"));
+        } else {
+            lines.push(diff.clone());
+        }
     }
     if let Some(git_context) = &project_context.git_context {
         let rendered = git_context.render();

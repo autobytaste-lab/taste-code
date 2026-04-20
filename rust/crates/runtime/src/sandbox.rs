@@ -4,6 +4,25 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Returns the per-project sandbox directory under the user config home.
+/// Sandbox dirs (sandbox-home, sandbox-tmp) live here instead of inside the project
+/// working tree, keeping them isolated from git and out of the system prompt context.
+#[must_use]
+pub fn project_sandbox_dir(cwd: &Path) -> PathBuf {
+    let config_home = env::var_os("TASTECODE_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".tastecode")))
+        .unwrap_or_else(|| PathBuf::from(".tastecode"));
+    let raw = cwd.display().to_string();
+    let name: String = raw
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '-' })
+        .collect();
+    let name = name.trim_matches('-');
+    let name = if name.is_empty() { "default" } else { name };
+    config_home.join("projects").join(name)
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum FilesystemIsolationMode {
@@ -236,8 +255,9 @@ pub fn build_linux_sandbox_command(
     args.push("-lc".to_string());
     args.push(command.to_string());
 
-    let sandbox_home = cwd.join(".sandbox-home");
-    let sandbox_tmp = cwd.join(".sandbox-tmp");
+    let sandbox = project_sandbox_dir(cwd);
+    let sandbox_home = sandbox.join("sandbox-home");
+    let sandbox_tmp = sandbox.join("sandbox-tmp");
     let mut env = vec![
         ("HOME".to_string(), sandbox_home.display().to_string()),
         ("TMPDIR".to_string(), sandbox_tmp.display().to_string()),
@@ -306,10 +326,38 @@ fn unshare_user_namespace_works() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_linux_sandbox_command, detect_container_environment_from, FilesystemIsolationMode,
-        SandboxConfig, SandboxDetectionInputs,
+        build_linux_sandbox_command, detect_container_environment_from, project_sandbox_dir,
+        FilesystemIsolationMode, SandboxConfig, SandboxDetectionInputs,
     };
     use std::path::Path;
+
+    #[test]
+    fn project_sandbox_dir_is_outside_project_cwd() {
+        let cwd = Path::new("/Users/dev/myproject");
+        let sandbox = project_sandbox_dir(cwd);
+        // Must not be inside the project working tree
+        assert!(!sandbox.starts_with(cwd), "sandbox dir must not be under cwd: {sandbox:?}");
+        // Must be under a projects/ subdirectory of the config home
+        assert!(
+            sandbox.components().any(|c| c.as_os_str() == "projects"),
+            "sandbox dir should be under projects/: {sandbox:?}"
+        );
+    }
+
+    #[test]
+    fn project_sandbox_dir_derives_stable_name_from_cwd() {
+        let cwd = Path::new("/Users/dev/myproject");
+        let a = project_sandbox_dir(cwd);
+        let b = project_sandbox_dir(cwd);
+        assert_eq!(a, b, "same cwd must produce the same sandbox dir");
+    }
+
+    #[test]
+    fn project_sandbox_dir_differs_across_projects() {
+        let a = project_sandbox_dir(Path::new("/Users/dev/project-a"));
+        let b = project_sandbox_dir(Path::new("/Users/dev/project-b"));
+        assert_ne!(a, b, "different cwds must produce different sandbox dirs");
+    }
 
     #[test]
     fn detects_container_markers_from_multiple_sources() {
