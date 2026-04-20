@@ -7457,9 +7457,7 @@ impl AnthropicRuntimeClient {
                         // Pure text response: erase the in-place streaming bullet then render
                         // full markdown so the content appears only once.
                         if interactive {
-                            short_stream
-                                .clear(out)
-                                .map_err(map_stream_io)?;
+                            short_stream.clear(out).map_err(map_stream_io)?;
                             short_msg.text.clear();
                         }
                         let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());

@@ -5,7 +5,8 @@ use serde_json::{Map, Value};
 use telemetry::SessionTracer;
 
 use crate::compact::{
-    compact_session, estimate_session_tokens, CompactionConfig, CompactionResult,
+    check_for_oversized_first_input, compact_session, estimate_session_tokens,
+    handle_oversized_first_input, AggressiveCompactionConfig, CompactionConfig, CompactionResult,
 };
 use crate::config::RuntimeFeatureConfig;
 use crate::hooks::{HookAbortSignal, HookProgressReporter, HookRunResult, HookRunner};
@@ -353,6 +354,33 @@ where
                 );
                 self.record_turn_failed(iterations, &error);
                 return Err(error);
+            }
+
+            // Pre-flight checks:
+            // 1. Handle oversized single user input (e.g., pasting entire files)
+            // 2. Compact if session exceeds token threshold
+
+            // Check for oversized first user input that could exceed model limits
+            if let Some(oversized_tokens) = check_for_oversized_first_input(
+                &self.session,
+                self.auto_compaction_input_tokens_threshold as usize / 4, // Lower threshold for single messages
+            ) {
+                eprintln!(
+                    "⚠️  Detected oversized user input (~{} tokens). Truncating to fit context window...",
+                    oversized_tokens
+                );
+
+                if let Some(truncated_session) = handle_oversized_first_input(
+                    &self.session,
+                    AggressiveCompactionConfig {
+                        max_tokens_to_preserve: self.auto_compaction_input_tokens_threshold
+                            as usize
+                            / 4,
+                        ..Default::default()
+                    },
+                ) {
+                    self.session = truncated_session;
+                }
             }
 
             // Pre-flight: compact if the estimated session token count already
