@@ -2747,7 +2747,7 @@ struct SearchHit {
 
 fn execute_web_fetch(input: &WebFetchInput) -> Result<WebFetchOutput, String> {
     let started = Instant::now();
-    let client = build_http_client()?;
+    let client = http_client();
     let request_url = normalize_fetch_url(&input.url)?;
     let response = client
         .get(request_url.clone())
@@ -2839,7 +2839,20 @@ fn build_http_client() -> Result<Client, String> {
         .redirect(reqwest::redirect::Policy::limited(10))
         .user_agent("tastecode-rust-tools/0.1")
         .build()
-        .map_err(|error| error.to_string())
+        .map_err(|e| e.to_string())
+}
+
+fn http_client() -> &'static Client {
+    use std::sync::OnceLock;
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        Client::builder()
+            .timeout(Duration::from_secs(20))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .user_agent("tastecode-rust-tools/0.1")
+            .build()
+            .expect("failed to build HTTP client")
+    })
 }
 
 fn normalize_fetch_url(url: &str) -> Result<String, String> {
