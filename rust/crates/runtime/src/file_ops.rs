@@ -681,8 +681,16 @@ fn build_diff_hunks(
                     cur_change = Some(ChangeRegion {
                         orig_start: orig_s.saturating_sub(ctx),
                         new_start: new_s.saturating_sub(ctx),
-                        orig_end: idx + 1 + ctx.min(orig.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
-                        new_end: idx + 1 + ctx.min(new.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
+                        orig_end: idx
+                            + 1
+                            + ctx
+                                .min(orig.len().saturating_sub(idx).saturating_sub(1))
+                                .min(idx + 1),
+                        new_end: idx
+                            + 1
+                            + ctx
+                                .min(new.len().saturating_sub(idx).saturating_sub(1))
+                                .min(idx + 1),
                     });
                 } else {
                     let end = idx + 1;

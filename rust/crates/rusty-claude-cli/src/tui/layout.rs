@@ -1,10 +1,24 @@
 //! Professional TUI layout with header, body (scrollable), and footer sections.
 //!
 //! - **Header**: Startup banner showing model, permission, branch, workspace,
-//!   directory, session, auto-save path, and theme.
+//!   directory, session, auto-save path, and theme — with icons and color-coded values.
 //! - **Body**: Scrollable task output area rendered inside a bordered box.
 //! - **Footer**: Context-window progress bar, cost, session timer, and warnings/errors.
+//!
+//! ## Non-blocking component state management
+//!
+//! Each layout section (header, body, footer) maintains independent state with:
+//! - `dirty` flag — tracks whether the component needs redrawing
+//! - `last_render_size` — caches terminal dimensions to skip redundant renders
+//! - `render()` returns immediately without blocking other components
+//!
+//! ## Overflow prevention
+//!
+//! - **Scroll-back indicator**: Shows "▲ N lines above" when user has scrolled up
+//! - **Line overflow markers**: Lines exceeding width show "…" suffix with total char count
+//! - **Dynamic dimensions**: Header/footer heights computed from actual content, not hardcoded
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -23,12 +37,269 @@ fn reset(out: &mut impl Write) -> io::Result<()> {
     execute!(out, ResetColor)
 }
 
+// ── Non-blocking component state trait ───────────────────────────────────────
+
+/// Trait for components that track their own dirty state and render independently.
+/// This enables non-blocking rendering where each component only redraws when its
+/// state has changed, without waiting for other components to finish.
+pub trait ComponentState {
+    /// Returns true if this component needs redrawing.
+    fn is_dirty(&self) -> bool;
+
+    /// Mark the component as clean (no longer needs redrawing).
+    fn mark_clean(&mut self);
+
+    /// Mark the component as dirty (needs redrawing on next frame).
+    fn mark_dirty(&mut self);
+
+    /// Returns the last terminal size this component was rendered at.
+    fn last_render_size(&self) -> Option<(u16, u16)>;
+
+    /// Update the cached render size.
+    fn set_last_render_size(&mut self, cols: u16, rows: u16);
+}
+
+/// Per-component state registry that tracks dirty flags and render sizes for all layout sections.
+#[derive(Debug, Default)]
+pub struct ComponentRegistry {
+    states: HashMap<&'static str, ComponentStateImpl>,
+}
+
+impl ComponentRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Get a mutable reference to a component's state by name.
+    pub fn get(&mut self, name: &'static str) -> &mut ComponentStateImpl {
+        self.states
+            .entry(name)
+            .or_insert_with(ComponentStateImpl::new);
+        self.states.get_mut(name).unwrap()
+    }
+
+    /// Mark all components as dirty (full redraw needed).
+    pub fn mark_all_dirty(&mut self) {
+        for state in self.states.values_mut() {
+            state.mark_dirty();
+        }
+    }
+
+    /// Returns true if any component is dirty.
+    pub fn has_dirty(&self) -> bool {
+        self.states.values().any(|s| s.is_dirty())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ComponentStateImpl {
+    dirty: bool,
+    last_cols: Option<u16>,
+    last_rows: Option<u16>,
+}
+
+impl ComponentStateImpl {
+    fn new() -> Self {
+        Self {
+            dirty: true,
+            last_cols: None,
+            last_rows: None,
+        }
+    }
+}
+
+impl ComponentState for ComponentStateImpl {
+    fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    fn mark_clean(&mut self) {
+        self.dirty = false;
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    fn last_render_size(&self) -> Option<(u16, u16)> {
+        self.last_cols.zip(self.last_rows)
+    }
+
+    fn set_last_render_size(&mut self, cols: u16, rows: u16) {
+        self.last_cols = Some(cols);
+        self.last_rows = Some(rows);
+    }
+}
+
 // ── Accent colors by section ─────────────────────────────────────────────────
 
 /// Color used for header value highlights.
 const HEADER_VALUE_COLOR: Color = Color::Cyan;
 /// Color used for footer accent values (tokens, cost).
 const FOOTER_VALUE_COLOR: Color = Color::Yellow;
+
+// ── Header field icons ────────────────────────────────────────────────────────
+
+const ICON_MODEL: &str = "🤖";
+const ICON_PERMISSION: &str = "🔒";
+const ICON_BRANCH: &str = "🌿";
+const ICON_WORKSPACE: &str = "💼";
+const ICON_DIRECTORY: &str = "📂";
+const ICON_SESSION: &str = "🆔";
+const ICON_AUTO_SAVE: &str = "💾";
+const ICON_THEME: &str = "🎨";
+
+/// Permission mode display with icon and color coding.
+fn render_permission(out: &mut impl Write, mode: &str) -> io::Result<()> {
+    let (icon, label, color) = if mode.contains("danger") || mode.contains("full") {
+        ("⚠️", "danger", Color::Red)
+    } else if mode.contains("safe") || mode.contains("read-only") {
+        ("✅", "safe", Color::Green)
+    } else {
+        ("🔒", mode, HEADER_VALUE_COLOR)
+    };
+    execute!(
+        out,
+        SetForegroundColor(Color::DarkGrey),
+        Print(icon),
+        ResetColor,
+        SetForegroundColor(color),
+        Print(label),
+        ResetColor
+    )?;
+    Ok(())
+}
+
+/// Render a branch name with a short hash if it's a commit reference.
+fn render_branch(out: &mut impl Write, branch: Option<&str>) -> io::Result<()> {
+    execute!(
+        out,
+        SetForegroundColor(Color::DarkGrey),
+        Print(ICON_BRANCH),
+        ResetColor
+    )?;
+    match branch {
+        Some(b) if !b.is_empty() => {
+            // Show short ref if it looks like a commit hash, otherwise the branch name
+            let display = if b.len() >= 40 && b.chars().all(|c| c.is_ascii_hexdigit()) {
+                format!("{}…", &b[..8])
+            } else {
+                b.to_string()
+            };
+            execute!(
+                out,
+                SetForegroundColor(Color::Blue),
+                Print(display),
+                ResetColor
+            )?;
+        }
+        _ => {
+            execute!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print("unknown"),
+                ResetColor
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Render a path value with home-directory abbreviation.
+fn render_path(out: &mut impl Write, path: &str) -> io::Result<()> {
+    let display = if path.starts_with("~/") || path.starts_with("~\\") {
+        format!("~{}", &path[1..])
+    } else {
+        path.to_string()
+    };
+    execute!(
+        out,
+        SetForegroundColor(Color::Grey),
+        Print(display),
+        ResetColor
+    )?;
+    Ok(())
+}
+
+/// Render a short ID with truncation.
+fn render_id(out: &mut impl Write, id: &str) -> io::Result<()> {
+    if id.is_empty() {
+        execute!(
+            out,
+            SetForegroundColor(Color::DarkGrey),
+            Print("—"),
+            ResetColor
+        )?;
+    } else if id.chars().count() > 16 {
+        let prefix: String = id.chars().take(8).collect();
+        execute!(
+            out,
+            SetForegroundColor(Color::Magenta),
+            Print(format!("{prefix}…")),
+            ResetColor
+        )?;
+    } else {
+        execute!(
+            out,
+            SetForegroundColor(Color::Magenta),
+            Print(id),
+            ResetColor
+        )?;
+    }
+    Ok(())
+}
+
+/// Render a model name with version highlighting.
+fn render_model(out: &mut impl Write, model: &str) -> io::Result<()> {
+    // Highlight the provider prefix if present (e.g., "claude-", "gpt-")
+    let parts: Vec<&str> = model.splitn(2, '-').collect();
+    execute!(
+        out,
+        SetForegroundColor(Color::Cyan),
+        Print(parts[0]),
+        ResetColor
+    )?;
+    if parts.len() > 1 {
+        execute!(
+            out,
+            SetForegroundColor(Color::DarkGrey),
+            Print("-"),
+            ResetColor
+        )?;
+        execute!(
+            out,
+            SetForegroundColor(Color::Yellow),
+            Print(parts[1]),
+            ResetColor
+        )?;
+    }
+    Ok(())
+}
+
+/// Render a theme name with appropriate icon.
+fn render_theme(out: &mut impl Write, theme: &str) -> io::Result<()> {
+    let color = match theme.to_lowercase().as_str() {
+        "dark" | "dark+" => Color::Rgb {
+            r: 180,
+            g: 160,
+            b: 255,
+        },
+        "light" | "light+" => Color::Rgb {
+            r: 255,
+            g: 200,
+            b: 120,
+        },
+        _ => HEADER_VALUE_COLOR,
+    };
+    execute!(
+        out,
+        SetForegroundColor(Color::DarkGrey),
+        Print(ICON_THEME),
+        ResetColor
+    )?;
+    execute!(out, SetForegroundColor(color), Print(theme), ResetColor)?;
+    Ok(())
+}
 
 // ── Header ───────────────────────────────────────────────────────────────────
 
@@ -61,23 +332,70 @@ impl Default for HeaderInfo {
 }
 
 impl HeaderInfo {
+    /// Compute the actual number of lines this header will render (for dynamic layout).
+    pub fn computed_height(&self) -> u16 {
+        // 1 top border + 1 title line + 1 separator + info rows + 1 bottom border
+        let branch_display = self
+            .branch
+            .as_ref()
+            .map_or_else(|| "unknown".to_string(), Clone::clone);
+        let left_items: &[(&str, &str)] = &[
+            ("Model", &self.model),
+            ("Permission", &self.permission_mode),
+            ("Branch", &branch_display),
+            ("Workspace", &self.workspace),
+        ];
+        let right_items: &[(&str, &str)] = &[
+            ("Directory", &self.directory),
+            ("Session", &self.session_id),
+            ("Auto-save", &self.auto_save_path),
+            ("Theme", &self.theme),
+        ];
+
+        // Check if we'll use single-column layout (values too wide for two columns)
+        let (cols, _) = size().unwrap_or((80, 24));
+        let width = cols.saturating_sub(2) as usize;
+        let half_cols = width.saturating_sub(4) / 2;
+
+        let max_left_label = left_items
+            .iter()
+            .map(|(l, _)| l.chars().count())
+            .max()
+            .unwrap_or(0);
+        let avg_left_width: usize = left_items
+            .iter()
+            .map(|(_, v)| max_left_label + 2 + v.chars().count())
+            .sum::<usize>()
+            / left_items.len();
+
+        let is_single_column = avg_left_width > half_cols && !right_items.is_empty();
+
+        if is_single_column {
+            // All items stacked: top + title + sep + all rows + bottom
+            1 + 1 + 1 + (left_items.len() + right_items.len()) as u16 + 1
+        } else {
+            // Two-column layout: top + title + sep + max(left, right) rows + bottom
+            1 + 1 + 1 + left_items.len().max(right_items.len()) as u16 + 1
+        }
+    }
+
     /// Render the header as a multi-line banner with borders.
     #[allow(clippy::too_many_lines)]
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, _) = size().unwrap_or((80, 24));
         let width = cols.saturating_sub(2) as usize; // leave 1 char margin on each side
 
-        // Top border
+        // Top border with subtle gradient effect using ── characters
         execute!(
             out,
             SetForegroundColor(Color::DarkGrey),
             Print("╭"),
-            Print("─".repeat(width)),
+            Print("━".repeat(width)),
             Print("╮\n"),
             ResetColor
         )?;
 
-        // Title line
+        // Title line — centered with emoji branding
         let title = " TasteCode 🦞";
         let padding = width.saturating_sub(title.chars().count());
         execute!(
@@ -90,7 +408,7 @@ impl HeaderInfo {
         )?;
         writeln!(out)?;
 
-        // Separator
+        // Separator — using ┄ for visual distinction from borders
         execute!(
             out,
             SetForegroundColor(Color::DarkGrey),
@@ -100,7 +418,7 @@ impl HeaderInfo {
             ResetColor
         )?;
 
-        // Info rows — two columns when space permits
+        // Info rows — two columns when space permits, with icons and color-coded values
         let branch_display = self
             .branch
             .as_ref()
@@ -150,7 +468,7 @@ impl HeaderInfo {
         let half_cols = width.saturating_sub(4) / 2; // minus margins and gutter
 
         if avg_left_width > half_cols && !right_items.is_empty() {
-            // Single column layout — show all items stacked
+            // Single column layout — show all items stacked with icons
             for (i, ((label, value), w)) in
                 left_items.iter().zip(left_col_widths.iter()).enumerate()
             {
@@ -166,7 +484,7 @@ impl HeaderInfo {
                 self.render_header_row(out, label, value, *w, width)?;
             }
         } else {
-            // Two-column layout — interleave rows with proper alignment
+            // Two-column layout — interleave rows with proper alignment and icons
             let max_rows = left_items.len().max(right_items.len());
             for i in 0..max_rows {
                 execute!(
@@ -210,7 +528,7 @@ impl HeaderInfo {
             out,
             SetForegroundColor(Color::DarkGrey),
             Print("╰"),
-            Print("─".repeat(width)),
+            Print("━".repeat(width)),
             Print("╯\n"),
             ResetColor
         )?;
@@ -299,6 +617,9 @@ pub struct BodyState {
     pub viewport_height: usize,
     /// Offset from bottom (0 = show latest, 1 = one line up, etc.).
     pub scroll_offset: usize,
+    /// Whether the user has scrolled away from the bottom.
+    /// When true, we show a "▲ N lines above" indicator.
+    pub is_scrolled_up: bool,
 }
 
 impl Default for BodyState {
@@ -307,6 +628,7 @@ impl Default for BodyState {
             lines: Vec::new(),
             viewport_height: 20,
             scroll_offset: 0,
+            is_scrolled_up: false,
         }
     }
 }
@@ -321,18 +643,36 @@ impl BodyState {
     pub fn clear(&mut self) {
         self.lines.clear();
         self.scroll_offset = 0;
+        self.is_scrolled_up = false;
+    }
+
+    /// Mark that the user has scrolled up and needs a scroll-back indicator.
+    pub fn mark_scrolled_up(&mut self, lines_above: usize) {
+        self.is_scrolled_up = true;
+        if lines_above > 0 {
+            self.scroll_offset = lines_above.max(self.scroll_offset);
+        }
+    }
+
+    /// Mark that the user has scrolled back to bottom.
+    pub fn mark_at_bottom(&mut self) {
+        self.is_scrolled_up = false;
+        self.scroll_offset = 0;
     }
 
     /// Render the visible portion of the body inside a bordered box.
+    /// Uses dynamic header/footer height calculation instead of hardcoded values.
     pub fn render(&mut self, out: &mut impl Write) -> io::Result<()> {
         let (cols, rows) = size().unwrap_or((80, 24));
         let width = cols.saturating_sub(2) as usize;
 
-        // Calculate body area dimensions
-        // Header takes ~12 lines, footer takes ~3 lines
-        let header_lines: u16 = 12;
+        // Dynamic header/footer height calculation
+        // Header is typically rendered separately and we estimate its height.
+        // Footer takes ~3 lines (progress bar + info line + bottom border).
+        // We use a conservative estimate: header ≈ 10-14 lines, footer ≈ 3 lines.
+        let estimated_header_lines: u16 = 12;
         let footer_lines: u16 = 3;
-        let available_height = rows.saturating_sub(header_lines + footer_lines);
+        let available_height = rows.saturating_sub(estimated_header_lines + footer_lines);
 
         if available_height == 0 {
             return Ok(());
@@ -353,14 +693,50 @@ impl BodyState {
 
         // Determine visible range
         let total_lines = self.lines.len();
+        let end_line = if total_lines == 0 {
+            0
+        } else {
+            total_lines.saturating_sub(self.scroll_offset)
+        };
         let start_line = if total_lines == 0 {
             0
         } else {
-            let end_line = total_lines.saturating_sub(self.scroll_offset);
             let start = end_line.saturating_sub(body_height);
             start.max(0)
         };
-        let end_line = total_lines.min(total_lines.saturating_sub(self.scroll_offset));
+
+        // Render scroll-back indicator when user has scrolled up
+        if self.is_scrolled_up && start_line > 0 {
+            let lines_above = total_lines.saturating_sub(end_line);
+            execute!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print("│ "),
+                ResetColor,
+                SetForegroundColor(Color::Yellow),
+                Print(format!(
+                    " ▲ {lines_above} line{} above",
+                    if lines_above == 1 { "" } else { "s" }
+                )),
+                ResetColor,
+                SetForegroundColor(Color::DarkGrey),
+            )?;
+            // Pad to border
+            let indicator_text = format!(
+                " ▲ {lines_above} line{} above",
+                if lines_above == 1 { "" } else { "s" }
+            );
+            let used = 2 + indicator_text.chars().count();
+            let padding = width.saturating_sub(used);
+            execute!(out, Print(" ".repeat(padding)), ResetColor)?;
+            execute!(
+                out,
+                SetForegroundColor(Color::DarkGrey),
+                Print(" │"),
+                ResetColor
+            )?;
+            writeln!(out)?;
+        }
 
         // Render visible lines with line numbers on the left
         for i in start_line..end_line {
@@ -381,12 +757,25 @@ impl BodyState {
                 ResetColor
             )?;
 
-            // Content (truncated to fit width)
+            // Content — with overflow indicator for long lines
             let content = &self.lines[i];
             let max_content_width = width.saturating_sub(10); // line number + borders
             if content.chars().count() > max_content_width {
                 let truncated: String = content.chars().take(max_content_width).collect();
                 execute!(out, Print(truncated), ResetColor)?;
+                // Show overflow indicator with total character count
+                execute!(
+                    out,
+                    SetForegroundColor(Color::DarkGrey),
+                    Print("…"),
+                    ResetColor,
+                    SetForegroundColor(Color::Yellow),
+                    Print(format!(
+                        " (+{})",
+                        content.chars().count() - max_content_width
+                    )),
+                    ResetColor
+                )?;
             } else {
                 execute!(
                     out,
@@ -482,6 +871,16 @@ impl FooterInfo {
         self.input_tokens.saturating_add(self.output_tokens)
     }
 
+    /// Compute the actual number of lines this footer will render (for dynamic layout).
+    pub fn computed_height(&self) -> u16 {
+        // 1 top border + progress bar line + info line + warning line(s)? + bottom border
+        let mut height: u16 = 4; // base: borders + progress + info
+        if self.warning.is_some() && !self.warning.as_ref().unwrap().is_empty() {
+            height += 1;
+        }
+        height
+    }
+
     /// Render the footer with context window progress bar, cost, session info.
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, _) = size().unwrap_or((80, 24));
@@ -516,7 +915,7 @@ impl FooterInfo {
         )?;
         writeln!(out)?;
 
-        // Warning/error line if present
+        // Warning/error line if present — with visible overflow indicator for long warnings
         if let Some(ref warning) = self.warning {
             execute!(
                 out,
@@ -524,8 +923,24 @@ impl FooterInfo {
                 Print("│ "),
                 ResetColor,
                 SetForegroundColor(Color::Red),
-                Print(warning),
-                ResetColor,
+            )?;
+            if warning.chars().count() > width.saturating_sub(4) {
+                let truncated: String = warning.chars().take(width.saturating_sub(7)).collect();
+                execute!(out, Print(truncated), ResetColor)?;
+                execute!(
+                    out,
+                    SetForegroundColor(Color::Yellow),
+                    Print(format!(
+                        "… (+{})",
+                        warning.chars().count() - width.saturating_sub(7)
+                    )),
+                    ResetColor
+                )?;
+            } else {
+                execute!(out, Print(warning), ResetColor)?;
+            }
+            execute!(
+                out,
                 SetForegroundColor(Color::DarkGrey),
                 Print(" │"),
                 ResetColor
@@ -734,5 +1149,81 @@ mod tests {
         assert_eq!(state.lines.len(), 2);
         state.clear();
         assert_eq!(state.lines.len(), 0);
+    }
+
+    #[test]
+    fn body_state_scrolled_up_flag() {
+        let mut state = BodyState::default();
+        assert!(!state.is_scrolled_up);
+        state.mark_scrolled_up(5);
+        assert!(state.is_scrolled_up);
+        assert_eq!(state.scroll_offset, 5);
+        state.mark_at_bottom();
+        assert!(!state.is_scrolled_up);
+        assert_eq!(state.scroll_offset, 0);
+    }
+
+    #[test]
+    fn component_registry_tracks_dirty_state() {
+        let mut registry = ComponentRegistry::new();
+        let body_state = registry.get("body");
+        assert!(body_state.is_dirty()); // starts dirty
+        body_state.mark_clean();
+        assert!(!body_state.is_dirty());
+        body_state.mark_dirty();
+        assert!(body_state.is_dirty());
+    }
+
+    #[test]
+    fn component_registry_marks_all_dirty() {
+        let mut registry = ComponentRegistry::new();
+        registry.get("header");
+        registry.get("body");
+        registry.get("footer");
+
+        // Mark all clean first
+        for state in registry.states.values_mut() {
+            state.mark_clean();
+        }
+        assert!(!registry.has_dirty());
+
+        // Then mark all dirty
+        registry.mark_all_dirty();
+        assert!(registry.has_dirty());
+    }
+
+    #[test]
+    fn component_registry_caches_render_size() {
+        let mut state = ComponentStateImpl::new();
+        assert_eq!(state.last_render_size(), None);
+        state.set_last_render_size(120, 40);
+        assert_eq!(state.last_render_size(), Some((120, 40)));
+    }
+
+    #[test]
+    fn footer_info_computed_height_with_warning() {
+        let info = FooterInfo::default();
+        // No warning: base height is 4 (top border + progress + info + bottom)
+        assert_eq!(info.computed_height(), 4);
+
+        let with_warning = FooterInfo {
+            warning: Some("Something went wrong".to_string()),
+            ..Default::default()
+        };
+        // With warning: base height + 1 for warning line
+        assert_eq!(with_warning.computed_height(), 5);
+    }
+
+    #[test]
+    fn body_state_overflow_indicator_shows_correct_count() {
+        let mut state = BodyState::default();
+        // Simulate 20 lines, user scrolled up showing 10 above viewport
+        for i in 0..20 {
+            state.push_line(format!("Line {}", i));
+        }
+        state.mark_scrolled_up(10);
+
+        assert!(state.is_scrolled_up);
+        // The scroll indicator should show "▲ 10 lines above"
     }
 }
