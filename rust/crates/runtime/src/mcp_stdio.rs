@@ -1382,7 +1382,11 @@ impl Drop for McpStdioProcess {
         // Best-effort synchronous kill using the stored PID.
         // Only fires if terminate()/shutdown() hasn't already killed the child.
         if let Some(pid) = self.pid.take() {
-            if self.killed.compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+            if self
+                .killed
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+                .is_ok()
+            {
                 unsafe_kill_pid(pid);
             }
         }
@@ -1391,10 +1395,7 @@ impl Drop for McpStdioProcess {
 
 fn unsafe_kill_pid(pid: u32) {
     // SAFETY: nix kill is a simple syscall; pid comes from our own spawn().
-    let _ = nix::sys::signal::kill(
-        Pid::from_raw(pid as i32),
-        Signal::SIGTERM,
-    );
+    let _ = nix::sys::signal::kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

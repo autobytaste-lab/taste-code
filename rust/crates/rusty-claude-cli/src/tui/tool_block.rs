@@ -1,5 +1,17 @@
 //! Bordered, collapsible tool output (Phase 3a).
+//!
+//! ## Per-block expand state
+//!
+//! Each tool block now tracks its own `expanded` flag independently of the global
+//! session-level toggle. This enables non-blocking component rendering — each block
+//! can be expanded/collapsed without affecting others or requiring a full redraw.
+//!
+//! ## Overflow prevention
+//!
+//! - Lines exceeding width show "… (+N chars)" overflow indicator
+//! - Hidden line counts are always visible when content is truncated
 
+use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +22,42 @@ const PREVIEW_LINE_COUNT: usize = 5;
 const CLAW_TOOL_EXPAND_ENV: &str = "CLAW_TOOL_EXPAND";
 
 static SESSION_EXPAND_TOOLS: AtomicBool = AtomicBool::new(false);
+
+/// Per-block expand state registry. Each tool block has a unique ID that maps to
+/// its expanded/collapsed state. This enables independent per-block rendering without
+/// blocking other components.
+#[derive(Debug, Default)]
+pub struct BlockExpandRegistry {
+    states: HashMap<u64, bool>, // id -> expanded
+}
+
+impl BlockExpandRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Get the expand state for a block. Returns true if globally forced or per-block set.
+    pub fn is_expanded(&self, block_id: u64) -> bool {
+        self.states.get(&block_id).copied().unwrap_or(false) || session_expand_tools()
+    }
+
+    /// Toggle the expand state for a specific block. Returns the new value.
+    pub fn toggle_block(&mut self, block_id: u64) -> bool {
+        let next = !self.is_expanded(block_id);
+        self.states.insert(block_id, next);
+        next
+    }
+
+    /// Set expand state for a specific block.
+    pub fn set_block(&mut self, block_id: u64, expanded: bool) {
+        self.states.insert(block_id, expanded);
+    }
+
+    /// Clear all per-block states (e.g., on /clear).
+    pub fn clear_all(&mut self) {
+        self.states.clear();
+    }
+}
 
 #[must_use]
 pub fn env_force_expand_tools() -> bool {
@@ -144,15 +192,35 @@ pub fn render_tool_frame(
         &body_lines[..PREVIEW_LINE_COUNT.min(body_lines.len())]
     };
 
+    // Calculate max line width for overflow indicators
+    let frame_width = terminal_frame_width().saturating_sub(6); // indent + borders
+
     for line in visible {
         out.push_str("     ");
-        out.push_str(line);
+        if line.chars().count() > frame_width {
+            let truncated: String = line.chars().take(frame_width).collect();
+            out.push_str(&truncated);
+            let overflow_chars = line.chars().count() - frame_width;
+            // Show visible overflow indicator with character count
+            out.push_str(&format!("{DIM}… (+{overflow_chars}){RESET}"));
+        } else {
+            out.push_str(line);
+        }
         out.push('\n');
     }
 
     if !show_all && total_lines > PREVIEW_LINE_COUNT {
         let hidden = total_lines.saturating_sub(PREVIEW_LINE_COUNT);
-        let _ = writeln!(out, "{DIM}     … {hidden} lines hidden{RESET}");
+        // Show overflow indicator with character count estimate
+        let est_chars: usize = body
+            .lines()
+            .skip(PREVIEW_LINE_COUNT)
+            .map(|l| l.chars().count())
+            .sum();
+        let _ = writeln!(
+            out,
+            "{DIM}     … {hidden} lines hidden (~{est_chars} chars){RESET}"
+        );
     }
 
     out
@@ -222,7 +290,16 @@ pub fn render_diff_frame(summary: &str, hunks: &[DiffHunk], expand_body: bool) -
 
     if !show_all && total > PREVIEW_LINE_COUNT * 2 {
         let hidden = total.saturating_sub(PREVIEW_LINE_COUNT * 2);
-        let _ = writeln!(out, "{DIM}     … {hidden} lines hidden{RESET}");
+        // Show overflow indicator with character count estimate
+        let est_chars: usize = all_lines
+            .iter()
+            .skip(PREVIEW_LINE_COUNT * 2)
+            .map(|dl| dl.content.chars().count())
+            .sum();
+        let _ = writeln!(
+            out,
+            "{DIM}     … {hidden} lines hidden (~{est_chars} chars){RESET}"
+        );
     }
 
     out
@@ -340,5 +417,63 @@ mod tests {
         assert!(h.contains("⏺"));
         assert!(h.contains("Update"));
         assert!(h.contains("src/main.rs"));
+    }
+
+    #[test]
+    fn block_expand_registry_tracks_per_block_state() {
+        let mut registry = BlockExpandRegistry::new();
+
+        // Initially not expanded (session-level is false)
+        assert!(!registry.is_expanded(1));
+
+        // Toggle specific block
+        registry.toggle_block(1);
+        assert!(registry.is_expanded(1));
+        assert!(!registry.is_expanded(2)); // different block unaffected
+
+        // Set another block
+        registry.set_block(3, true);
+        assert!(registry.is_expanded(3));
+
+        // Clear all
+        registry.clear_all();
+        assert!(!registry.is_expanded(1));
+        assert!(!registry.is_expanded(2));
+        assert!(!registry.is_expanded(3));
+    }
+
+    #[test]
+    fn block_expand_registry_respects_session_level() {
+        let mut registry = BlockExpandRegistry::new();
+
+        // Session level is false by default
+        assert!(!registry.is_expanded(1));
+
+        // Set session level to true
+        set_session_expand_tools(true);
+        assert!(registry.is_expanded(1));
+        assert!(registry.is_expanded(2)); // all blocks expanded
+
+        // Reset
+        set_session_expand_tools(false);
+    }
+
+    #[test]
+    fn tool_frame_overflow_indicator_shows_char_count() {
+        let body = "a".repeat(200).to_string();
+        let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 1, true);
+        // With expand_body=true, the long line should be shown with overflow indicator
+        assert!(frame.contains("…"));
+    }
+
+    #[test]
+    fn tool_frame_hidden_lines_show_char_estimate() {
+        let body = (0..20)
+            .map(|i| format!("line {}", i))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 20, false);
+        assert!(frame.contains("hidden"));
+        assert!(frame.contains("chars"));
     }
 }

@@ -42,7 +42,10 @@ mod bg_reaper {
     impl Reaper {
         pub(crate) fn new() -> Self {
             let reaper = Self {
-                inner: Arc::new(Mutex::new(Inner { children: Vec::new(), orphaned_files: Vec::new() })),
+                inner: Arc::new(Mutex::new(Inner {
+                    children: Vec::new(),
+                    orphaned_files: Vec::new(),
+                })),
             };
             // Spawn a single background thread that periodically reaps finished children and cleans up orphaned files.
             thread::spawn({
@@ -55,9 +58,9 @@ mod bg_reaper {
                     let mut alive = Vec::new();
                     for mut child in guard.children.drain(..) {
                         match child.try_wait() {
-                            Ok(Some(_)) => {} // reaped successfully, drop it
+                            Ok(Some(_)) => {}              // reaped successfully, drop it
                             Ok(None) => alive.push(child), // still running, keep tracking
-                            Err(_) => {} // error, drop it
+                            Err(_) => {}                   // error, drop it
                         }
                     }
                     guard.children = alive;
@@ -66,7 +69,10 @@ mod bg_reaper {
                     guard.orphaned_files.retain(|path| {
                         if let Ok(metadata) = std::fs::metadata(path) {
                             if let Ok(modified) = metadata.modified() {
-                                if modified.elapsed().map_or(false, |d| d > std::time::Duration::from_secs(3600)) {
+                                if modified
+                                    .elapsed()
+                                    .map_or(false, |d| d > std::time::Duration::from_secs(3600))
+                                {
                                     let _ = std::fs::remove_file(path);
                                     return false; // file removed
                                 }
@@ -84,10 +90,11 @@ mod bg_reaper {
             // Reap any already-finished children immediately.
             match child.try_wait() {
                 Ok(Some(_)) => {} // exited before tracking, drop it
-                Ok(None) => {     // still running, track for later reaping
+                Ok(None) => {
+                    // still running, track for later reaping
                     guard.children.push(child);
                 }
-                Err(_) => {}      // error, can't track
+                Err(_) => {} // error, can't track
             }
         }
 

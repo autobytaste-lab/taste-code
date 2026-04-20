@@ -7298,7 +7298,11 @@ impl AnthropicRuntimeClient {
                             Some(&mut stream_thinking),
                             // In interactive mode short_stream owns the display; gradient header
                             // must not write output or it breaks short_stream's cursor tracking.
-                            if interactive { None } else { Some(&mut stream_tool_header) },
+                            if interactive {
+                                None
+                            } else {
+                                Some(&mut stream_tool_header)
+                            },
                         )?;
                     }
                 }
@@ -7313,7 +7317,11 @@ impl AnthropicRuntimeClient {
                         Some(&mut stream_thinking),
                         // In interactive mode short_stream owns the display; gradient header
                         // must not write output or it breaks short_stream's cursor tracking.
-                        if interactive { None } else { Some(&mut stream_tool_header) },
+                        if interactive {
+                            None
+                        } else {
+                            Some(&mut stream_tool_header)
+                        },
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
