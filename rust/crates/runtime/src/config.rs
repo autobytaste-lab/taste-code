@@ -564,6 +564,7 @@ pub fn default_config_home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".tastecode"))
 }
 
+
 impl RuntimeHookConfig {
     #[must_use]
     pub fn new(
