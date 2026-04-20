@@ -355,6 +355,25 @@ where
                 return Err(error);
             }
 
+            // Pre-flight: compact if the estimated session token count already
+            // exceeds the autocompact threshold, before the request is built.
+            // This prevents oversized contexts from being sent when the session
+            // grows during tool-use iterations within a single turn.
+            if estimate_session_tokens(&self.session)
+                >= self.auto_compaction_input_tokens_threshold as usize
+            {
+                let result = compact_session(
+                    &self.session,
+                    CompactionConfig {
+                        max_estimated_tokens: 0,
+                        preserve_recent_messages: 4,
+                    },
+                );
+                if result.removed_message_count > 0 {
+                    self.session = result.compacted_session;
+                }
+            }
+
             let request = ApiRequest {
                 system_prompt: self.system_prompt.clone(),
                 messages: self.session.messages.clone(),
