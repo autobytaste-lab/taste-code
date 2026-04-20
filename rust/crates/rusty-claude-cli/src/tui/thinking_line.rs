@@ -164,13 +164,9 @@ impl StreamingThinking {
 
         // Cyan for thinking label, yellow for elapsed time.
         let display = if self.line_saved {
-            format!(
-                "  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}"
-            )
+            format!("  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}")
         } else {
-            format!(
-                "\n  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}"
-            )
+            format!("\n  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}")
         };
 
         if self.line_saved {
@@ -180,7 +176,12 @@ impl StreamingThinking {
             queue!(out, SavePosition)?;
             self.line_saved = true;
         }
-        queue!(out, SetForegroundColor(Color::DarkGrey), Print(display), ResetColor)?;
+        queue!(
+            out,
+            SetForegroundColor(Color::DarkGrey),
+            Print(display),
+            ResetColor
+        )?;
         out.flush()?;
         Ok(())
     }

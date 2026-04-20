@@ -3938,13 +3938,10 @@ impl LiveCli {
         let mut stdout = io::stdout();
 
         // Animated multi-phase status display for the turn.
-        let spinner = Spinner::new();
-        let phase_colors = renderer_for_active_theme().color_theme();
-        spinner.tick(
-            "planning  ^C to abort",
-            phase_colors,
-            &mut stdout,
-        )?;
+        let mut spinner = Spinner::new();
+        let renderer = renderer_for_active_theme();
+        let phase_colors = renderer.color_theme();
+        spinner.tick("planning  ^C to abort", phase_colors, &mut stdout)?;
 
         let mut permission_prompter = CliPermissionPrompter::new(self.permission_mode);
         let result = runtime.run_turn(input, Some(&mut permission_prompter));
@@ -3952,11 +3949,7 @@ impl LiveCli {
         match result {
             Ok(summary) => {
                 self.replace_runtime(runtime)?;
-                spinner.finish(
-                    "Done",
-                    phase_colors,
-                    &mut stdout,
-                )?;
+                spinner.finish("Done", phase_colors, &mut stdout)?;
                 // Compute cost for this turn to show in summary.
                 let turn_cost = pricing_for_model(&self.model).map(|p| {
                     summary
@@ -3977,12 +3970,11 @@ impl LiveCli {
                 Ok(())
             }
             Err(error) => {
-                runtime.shutdown_plugins()?;
-                spinner.fail(
-                    "Request failed",
-                    phase_colors,
-                    &mut stdout,
-                )?;
+                // Preserve the partial session (including any tool calls/results that
+                // completed before the failure) so the user can type "continue" and
+                // resume from where the error occurred rather than losing all context.
+                let _ = self.replace_runtime(runtime);
+                spinner.fail("Request failed", phase_colors, &mut stdout)?;
                 self.try_refresh_status_bar();
                 Err(Box::new(error))
             }
@@ -7458,12 +7450,10 @@ impl AnthropicRuntimeClient {
                         short_msg.text.clear();
                         short_msg.tools.clear();
                     } else if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
-                        // Pure text response: commit the streaming bullet (so the user sees
-                        // what the assistant said during streaming), then render full markdown.
+                        // Pure text response: erase the in-place streaming bullet then render
+                        // full markdown so the content appears only once.
                         if interactive {
-                            short_stream
-                                .finalize(&short_msg, out)
-                                .map_err(map_stream_io)?;
+                            short_stream.clear(out).map_err(map_stream_io)?;
                             short_msg.text.clear();
                         }
                         let ansi = renderer.markdown_to_ansi(text_buffer.trim_end());

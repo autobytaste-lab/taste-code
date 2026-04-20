@@ -22,8 +22,8 @@ fn shared_runtime() -> &'static tokio::runtime::Runtime {
 }
 
 use crate::sandbox::{
-    build_linux_sandbox_command, resolve_sandbox_status_for_request, FilesystemIsolationMode,
-    SandboxConfig, SandboxStatus,
+    build_linux_sandbox_command, project_sandbox_dir, resolve_sandbox_status_for_request,
+    FilesystemIsolationMode, SandboxConfig, SandboxStatus,
 };
 use crate::ConfigLoader;
 
@@ -364,8 +364,9 @@ fn prepare_command(
         prepared.env("PATH", path);
     }
     if sandbox_status.filesystem_active {
-        prepared.env("HOME", cwd.join(".sandbox-home"));
-        prepared.env("TMPDIR", cwd.join(".sandbox-tmp"));
+        let sandbox = project_sandbox_dir(cwd);
+        prepared.env("HOME", sandbox.join("sandbox-home"));
+        prepared.env("TMPDIR", sandbox.join("sandbox-tmp"));
     }
     prepared
 }
@@ -394,15 +395,17 @@ fn prepare_tokio_command(
         prepared.env("PATH", path);
     }
     if sandbox_status.filesystem_active {
-        prepared.env("HOME", cwd.join(".sandbox-home"));
-        prepared.env("TMPDIR", cwd.join(".sandbox-tmp"));
+        let sandbox = project_sandbox_dir(cwd);
+        prepared.env("HOME", sandbox.join("sandbox-home"));
+        prepared.env("TMPDIR", sandbox.join("sandbox-tmp"));
     }
     prepared
 }
 
 fn prepare_sandbox_dirs(cwd: &std::path::Path) {
-    let _ = std::fs::create_dir_all(cwd.join(".sandbox-home"));
-    let _ = std::fs::create_dir_all(cwd.join(".sandbox-tmp"));
+    let sandbox = project_sandbox_dir(cwd);
+    let _ = std::fs::create_dir_all(sandbox.join("sandbox-home"));
+    let _ = std::fs::create_dir_all(sandbox.join("sandbox-tmp"));
 }
 
 #[cfg(test)]
