@@ -164,21 +164,17 @@ impl StatusBar {
     #[must_use]
     pub fn format_plain(&self, max_width: usize) -> String {
         let mut show_branch = self.git_branch.is_some();
-        let mut show_ctx = self.context_window_max.is_some();
+        let mut show_in = true;
         let mut short_session = false;
         let mut show_budget = self.token_budget.is_some();
         loop {
             let session = self.session_display(short_session);
-            let line = self.compose_plain(show_branch, show_ctx, &session, show_budget);
+            let line = self.compose_plain(show_branch, show_in, &session, show_budget);
             if line.chars().count() <= max_width {
                 return line;
             }
             if show_branch {
                 show_branch = false;
-                continue;
-            }
-            if show_ctx {
-                show_ctx = false;
                 continue;
             }
             if !short_session && self.session_id.chars().count() > 8 {
@@ -187,6 +183,10 @@ impl StatusBar {
             }
             if show_budget {
                 show_budget = false;
+                continue;
+            }
+            if show_in {
+                show_in = false;
                 continue;
             }
             return truncate_chars(&line, max_width);
@@ -216,7 +216,7 @@ impl StatusBar {
     fn compose_plain(
         &self,
         include_branch: bool,
-        include_ctx: bool,
+        include_in: bool,
         session: &str,
         include_budget: bool,
     ) -> String {
@@ -235,14 +235,16 @@ impl StatusBar {
             format!("tokens:{tokens_body}"),
         ];
 
-        if include_ctx {
-            if let Some(max) = self.context_window_max {
-                parts.push(format!(
-                    "ctx:{}/{}",
+        if include_in {
+            let in_body = match self.context_window_max {
+                Some(max) if max > 0 => format!(
+                    "{}/{}",
                     format_number(self.context_window_used),
                     format_budget(max)
-                ));
-            }
+                ),
+                _ => format_number(self.context_window_used),
+            };
+            parts.push(format!("in:{in_body}"));
         }
 
         parts.push(format!("cost:{}", format_usd_short(self.cost_usd)));
@@ -502,10 +504,10 @@ impl StatusBar {
                     Print(rest),
                     ResetColor,
                 )?;
-            } else if let Some(rest) = seg.strip_prefix("ctx:") {
-                let ctx_color = self.context_window_max.map_or(Color::DarkGrey, |max| {
+            } else if let Some(rest) = seg.strip_prefix("in:") {
+                let in_color = self.context_window_max.map_or(Color::Cyan, |max| {
                     if max == 0 {
-                        return Color::DarkGrey;
+                        return Color::Cyan;
                     }
                     let pct = self.context_window_used.saturating_mul(100) / max;
                     if pct > 80 {
@@ -513,15 +515,15 @@ impl StatusBar {
                     } else if pct >= 50 {
                         Color::Yellow
                     } else {
-                        Color::Green
+                        Color::Cyan
                     }
                 });
                 queue!(
                     out,
                     SetForegroundColor(Color::DarkGrey),
-                    Print("ctx:"),
+                    Print("in:"),
                     ResetColor,
-                    SetForegroundColor(ctx_color),
+                    SetForegroundColor(in_color),
                     Print(rest),
                     ResetColor,
                 )?;
@@ -636,22 +638,27 @@ mod tests {
     }
 
     #[test]
-    fn ctx_segment_shown_when_max_set() {
+    fn in_segment_shown_with_max() {
         let bar = StatusBar {
             context_window_used: 50_000,
             context_window_max: Some(200_000),
             ..StatusBar::default()
         };
         let line = bar.format_plain(200);
-        assert!(line.contains("ctx:"));
+        assert!(line.contains("in:"));
+        assert!(line.contains("50,000"));
         assert!(line.contains("200k"));
     }
 
     #[test]
-    fn ctx_segment_absent_when_max_not_set() {
-        let bar = StatusBar::default();
+    fn in_segment_shown_without_max() {
+        let bar = StatusBar {
+            context_window_used: 12_345,
+            context_window_max: None,
+            ..StatusBar::default()
+        };
         let line = bar.format_plain(200);
-        assert!(!line.contains("ctx:"));
+        assert!(line.contains("in:12,345"));
     }
 
     #[test]
@@ -687,7 +694,7 @@ mod tests {
             ..StatusBar::default()
         };
         let line = bar.format_plain(200);
-        assert!(!line.contains("ctx:"));
+        assert!(line.contains("in:5,000"));
         assert!(line.contains("tokens:1,200"));
     }
 
