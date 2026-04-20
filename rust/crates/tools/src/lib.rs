@@ -4667,6 +4667,7 @@ async fn stream_with_provider(
                 saw_stop = true;
                 events.push(AssistantEvent::MessageStop);
             }
+            ApiStreamEvent::PromptProcessing(_) => {}
         }
     }
 

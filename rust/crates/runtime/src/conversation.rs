@@ -40,6 +40,9 @@ pub enum AssistantEvent {
     Usage(TokenUsage),
     PromptCache(PromptCacheEvent),
     MessageStop,
+    /// LM Studio: prompt was fully processed by the server before content streaming.
+    /// Used to skip the retry delay when the model completed processing but emitted no content.
+    PromptProcessingComplete,
 }
 
 /// Prompt-cache telemetry captured from the provider response stream.
@@ -359,8 +362,12 @@ where
             let (assistant_message, usage, turn_prompt_cache_events) = {
                 let mut last_empty_error = None;
                 let mut built = None;
+                let mut delay_next_retry = false;
                 for attempt in 0..=MAX_EMPTY_STREAM_RETRIES {
-                    if attempt > 0 {
+                    // Skip delay when the previous attempt confirmed that the LLM server
+                    // completed prompt processing — the empty response is likely transient
+                    // and an immediate retry is more appropriate.
+                    if attempt > 0 && delay_next_retry {
                         std::thread::sleep(EMPTY_STREAM_RETRY_DELAY);
                     }
                     let events = match self.api_client.stream(request.clone()) {
@@ -370,6 +377,9 @@ where
                             return Err(error);
                         }
                     };
+                    let saw_processing_complete = events
+                        .iter()
+                        .any(|e| matches!(e, AssistantEvent::PromptProcessingComplete));
                     match build_assistant_message(events) {
                         Ok(result) => {
                             built = Some(result);
@@ -377,6 +387,9 @@ where
                         }
                         Err(error) if error.to_string().contains(EMPTY_STREAM_ERR) => {
                             last_empty_error = Some(error);
+                            // Use delay only when we have no evidence the server completed
+                            // processing (saw_processing_complete means retry immediately).
+                            delay_next_retry = !saw_processing_complete;
                         }
                         Err(error) => {
                             self.record_turn_failed(iterations, &error);
@@ -755,6 +768,7 @@ fn build_assistant_message(
             AssistantEvent::MessageStop => {
                 finished = true;
             }
+            AssistantEvent::PromptProcessingComplete => {}
         }
     }
 
