@@ -2,7 +2,11 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use nix::sys::signal::{self, kill as nix_kill, Signal};
+use nix::unistd::Pid;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1144,6 +1148,8 @@ pub struct McpStdioProcess {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+    pid: Option<u32>,
+    killed: AtomicBool,
 }
 
 impl McpStdioProcess {
@@ -1157,6 +1163,7 @@ impl McpStdioProcess {
         apply_env(&mut command, &transport.env);
 
         let mut child = command.spawn()?;
+        let pid = child.id();
         let stdin = child
             .stdin
             .take()
@@ -1170,6 +1177,8 @@ impl McpStdioProcess {
             child,
             stdin,
             stdout: BufReader::new(stdout),
+            pid,
+            killed: AtomicBool::new(false),
         })
     }
 
@@ -1366,6 +1375,31 @@ impl McpStdioProcess {
         let _ = self.child.wait().await?;
         Ok(())
     }
+}
+
+impl Drop for McpStdioProcess {
+    fn drop(&mut self) {
+        // Best-effort synchronous kill using the stored PID.
+        // Only fires if terminate()/shutdown() hasn't already killed the child.
+        if let Some(pid) = self.pid.take() {
+            if self.killed.compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+                unsafe_kill_pid(pid);
+            }
+        }
+    }
+}
+
+fn unsafe_kill_pid(pid: u32) {
+    // SAFETY: nix kill is a simple syscall; pid comes from our own spawn().
+    let _ = nix::sys::signal::kill(
+        Pid::from_raw(pid as i32),
+        Signal::SIGTERM,
+    );
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn unsafe_kill_pid(_pid: u32) {
+    // No synchronous kill available on this platform.
 }
 
 pub fn spawn_mcp_stdio_process(bootstrap: &McpClientBootstrap) -> io::Result<McpStdioProcess> {
