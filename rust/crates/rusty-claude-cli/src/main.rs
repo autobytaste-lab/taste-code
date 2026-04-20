@@ -4288,6 +4288,7 @@ impl LiveCli {
             return;
         }
         let bar = self.build_status_bar();
+        update_streaming_footer_bar(bar.clone());
         let mut out = io::stdout();
         let _ = bar.render(&mut out);
     }
@@ -7192,11 +7193,40 @@ impl AnthropicRuntimeClient {
         let mut received_any_event = false;
         let mut stream_output_tokens: u32 = 0;
 
+        // Independent status-bar render task — fires every 120ms regardless of
+        // how many stream events are arriving, so the footer updates in real time
+        // even during high-throughput streaming (where the biased select would
+        // starve the tick branch).
+        let status_bar_tokens = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        struct AbortOnDrop(tokio::task::JoinHandle<()>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let _status_bar_task = if interactive {
+            let tokens_ref = status_bar_tokens.clone();
+            Some(AbortOnDrop(tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_millis(120));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                interval.tick().await; // consume the immediate first tick
+                loop {
+                    interval.tick().await;
+                    let extra = tokens_ref.load(std::sync::atomic::Ordering::Relaxed);
+                    let mut stdout = io::stdout();
+                    let _ = render_streaming_footer(&mut stdout, extra);
+                }
+            })))
+        } else {
+            None
+        };
+
         // Stall-timeout future: pinned so it is not recreated on each loop iteration.
         let stall_sleep = tokio::time::sleep(POST_TOOL_STALL_TIMEOUT);
         tokio::pin!(stall_sleep);
 
-        // 120ms ticker matches the spinner frame period for smooth animation.
+        // 120ms ticker for thinking-line and tool-header animation only.
+        // Status bar rendering is handled by the independent task above.
         let mut tick_interval = tokio::time::interval(Duration::from_millis(120));
         tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tick_interval.tick().await; // consume the immediate first tick
@@ -7213,8 +7243,6 @@ impl AnthropicRuntimeClient {
                     if interactive {
                         stream_thinking.tick(out).map_err(map_stream_io)?;
                         stream_tool_header.tick(out).map_err(map_stream_io)?;
-                        render_streaming_footer(out, stream_output_tokens)
-                            .map_err(map_stream_io)?;
                     }
                     continue;
                 }
@@ -7268,12 +7296,9 @@ impl AnthropicRuntimeClient {
                             true,
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
-                            // In interactive mode short_stream handles tool display.
-                            if interactive {
-                                None
-                            } else {
-                                Some(&mut stream_tool_header)
-                            },
+                            // In interactive mode short_stream owns the display; gradient header
+                            // must not write output or it breaks short_stream's cursor tracking.
+                            if interactive { None } else { Some(&mut stream_tool_header) },
                         )?;
                     }
                 }
@@ -7286,12 +7311,9 @@ impl AnthropicRuntimeClient {
                         true,
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
-                        // In interactive mode short_stream handles tool display.
-                        if interactive {
-                            None
-                        } else {
-                            Some(&mut stream_tool_header)
-                        },
+                        // In interactive mode short_stream owns the display; gradient header
+                        // must not write output or it breaks short_stream's cursor tracking.
+                        if interactive { None } else { Some(&mut stream_tool_header) },
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
@@ -7404,6 +7426,8 @@ impl AnthropicRuntimeClient {
                 ApiStreamEvent::MessageDelta(delta) => {
                     stream_output_tokens =
                         stream_output_tokens.saturating_add(delta.usage.output_tokens);
+                    status_bar_tokens
+                        .store(stream_output_tokens, std::sync::atomic::Ordering::Relaxed);
                     stream_thinking.set_tokens(stream_output_tokens);
                     events.push(AssistantEvent::Usage(delta.usage.token_usage()));
                 }
