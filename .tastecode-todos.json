@@ -1,12 +1,47 @@
 [
   {
-    "content": "Update build_status_bar to populate context_window_used and context_window_max",
-    "activeForm": "Updating build_status_bar",
+    "content": "US-033: Hard-delete teams and crons on delete call (P1)",
+    "activeForm": "Building US-033",
     "status": "in_progress"
   },
   {
-    "content": "Run cargo fmt, clippy, test to verify",
-    "activeForm": "Running verification",
+    "content": "US-034: Add eviction policy to global OnceLock registries (P1)",
+    "activeForm": "Building US-034",
+    "status": "pending"
+  },
+  {
+    "content": "US-029: Shared HTTP client for WebFetch (OnceLock<Client>) (P2)",
+    "activeForm": "Building US-029",
+    "status": "pending"
+  },
+  {
+    "content": "US-030: Cap worker events and task output to prevent unbounded memory growth (P2)",
+    "activeForm": "Building US-030",
+    "status": "pending"
+  },
+  {
+    "content": "US-035: Reap orphaned background bash child processes (P2)",
+    "activeForm": "Building US-035",
+    "status": "pending"
+  },
+  {
+    "content": "US-036: Clean up orphaned agent output files in .clawd-agents/ (P2)",
+    "activeForm": "Building US-036",
+    "status": "pending"
+  },
+  {
+    "content": "US-037: Explicit Drop contract for McpStdioProcess to close all file descriptors (P2)",
+    "activeForm": "Building US-037",
+    "status": "pending"
+  },
+  {
+    "content": "US-038: Fix REPL busy-poll loop to prevent thread exhaustion (P2)",
+    "activeForm": "Building US-038",
+    "status": "pending"
+  },
+  {
+    "content": "US-039: Fix MCP server process reset race condition causing duplicate processes (P2)",
+    "activeForm": "Building US-039",
     "status": "pending"
   }
 ]
