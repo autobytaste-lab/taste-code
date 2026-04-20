@@ -3,8 +3,19 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+/// Default stale server TTL: 30 minutes in seconds.
+pub const DEFAULT_STALE_TTL_SECS: u64 = 1800;
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
 
 /// Supported LSP actions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +115,8 @@ pub struct LspServerState {
     pub root_path: Option<String>,
     pub capabilities: Vec<String>,
     pub diagnostics: Vec<LspDiagnostic>,
+    /// Unix epoch seconds when this server was last registered or updated.
+    pub registered_at: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -138,8 +151,29 @@ impl LspRegistry {
                 root_path: root_path.map(str::to_owned),
                 capabilities,
                 diagnostics: Vec::new(),
+                registered_at: now_secs(),
             },
         );
+    }
+
+    /// Evict servers that have been disconnected or in error state longer than `ttl_secs`.
+    /// Returns the number of servers evicted.
+    pub fn evict_stale(&self, ttl_secs: u64) -> usize {
+        let mut inner = self.inner.lock().expect("lsp registry lock poisoned");
+        let now = now_secs();
+        let before = inner.servers.len();
+        inner.servers.retain(|_, server| {
+            matches!(
+                server.status,
+                LspServerStatus::Connected | LspServerStatus::Starting
+            ) || (now - server.registered_at < ttl_secs)
+        });
+        before - inner.servers.len()
+    }
+
+    /// Evict servers based on the default stale TTL.
+    pub fn evict_stale_default(&self) -> usize {
+        self.evict_stale(DEFAULT_STALE_TTL_SECS)
     }
 
     pub fn get(&self, language: &str) -> Option<LspServerState> {
@@ -743,5 +777,53 @@ mod tests {
         // then
         let error = result.expect_err("missing language should fail");
         assert!(error.contains("LSP server not found for language: missing"));
+    }
+
+    #[test]
+    fn evict_stale_removes_disconnected_servers_beyond_ttl() {
+        // given — register a disconnected server, then artificially age it
+        let registry = LspRegistry::new();
+        registry.register("rust", LspServerStatus::Disconnected, None, vec![]);
+        registry.register("typescript", LspServerStatus::Connected, None, vec![]);
+
+        // Force the rust server's registered_at far in the past by re-registering with a manual approach:
+        // We'll use a 0-second TTL to evict immediately.
+        let evicted = registry.evict_stale(0);
+
+        // then — disconnected server should be gone, connected stays
+        assert_eq!(evicted, 1);
+        assert_eq!(registry.len(), 1);
+        assert!(registry.get("rust").is_none());
+        assert!(registry.get("typescript").is_some());
+    }
+
+    #[test]
+    fn evict_stale_preserves_connected_and_starting() {
+        let registry = LspRegistry::new();
+        registry.register("rust", LspServerStatus::Connected, None, vec![]);
+        registry.register("go", LspServerStatus::Starting, None, vec![]);
+
+        // 0-second TTL should NOT evict connected or starting servers
+        let evicted = registry.evict_stale(0);
+        assert_eq!(evicted, 0);
+        assert_eq!(registry.len(), 2);
+    }
+
+    #[test]
+    fn evict_stale_default_uses_30min_ttl() {
+        let registry = LspRegistry::new();
+        registry.register("rust", LspServerStatus::Disconnected, None, vec![]);
+
+        // Freshly registered servers should NOT be evicted with default 1800s TTL
+        let evicted = registry.evict_stale_default();
+        assert_eq!(evicted, 0);
+    }
+
+    #[test]
+    fn server_state_has_registered_at() {
+        let registry = LspRegistry::new();
+        registry.register("rust", LspServerStatus::Connected, None, vec![]);
+        let server = registry.get("rust").expect("should exist");
+        assert!(server.registered_at > 0);
     }
 }
