@@ -7268,12 +7268,8 @@ impl AnthropicRuntimeClient {
                             true,
                             &mut block_has_thinking_summary,
                             Some(&mut stream_thinking),
-                            // In interactive mode short_stream handles tool display.
-                            if interactive {
-                                None
-                            } else {
-                                Some(&mut stream_tool_header)
-                            },
+                            // In interactive mode short_stream handles tool display below the animated header.
+                            Some(&mut stream_tool_header),
                         )?;
                     }
                 }
@@ -7286,12 +7282,8 @@ impl AnthropicRuntimeClient {
                         true,
                         &mut block_has_thinking_summary,
                         Some(&mut stream_thinking),
-                        // In interactive mode short_stream handles tool display.
-                        if interactive {
-                            None
-                        } else {
-                            Some(&mut stream_tool_header)
-                        },
+                        // In interactive mode short_stream handles tool display below the animated header.
+                        Some(&mut stream_tool_header),
                     )?;
                 }
                 ApiStreamEvent::ContentBlockDelta(delta) => match delta.delta {
