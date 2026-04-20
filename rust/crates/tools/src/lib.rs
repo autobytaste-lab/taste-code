@@ -1746,7 +1746,7 @@ fn run_mcp_auth(input: McpAuthInput) -> Result<String, String> {
 #[allow(clippy::needless_pass_by_value)]
 fn run_remote_trigger(input: RemoteTriggerInput) -> Result<String, String> {
     let method = input.method.unwrap_or_else(|| "GET".to_string());
-    let client = Client::new();
+    let client = shared_http_client();
 
     let mut request = match method.to_uppercase().as_str() {
         "GET" => client.get(&input.url),
@@ -2747,7 +2747,7 @@ struct SearchHit {
 
 fn execute_web_fetch(input: &WebFetchInput) -> Result<WebFetchOutput, String> {
     let started = Instant::now();
-    let client = http_client();
+    let client = shared_http_client();
     let request_url = normalize_fetch_url(&input.url)?;
     let response = client
         .get(request_url.clone())
@@ -2781,7 +2781,7 @@ fn execute_web_fetch(input: &WebFetchInput) -> Result<WebFetchOutput, String> {
 
 fn execute_web_search(input: &WebSearchInput) -> Result<WebSearchOutput, String> {
     let started = Instant::now();
-    let client = build_http_client()?;
+    let client = shared_http_client();
     let search_url = build_search_url(&input.query)?;
     let response = client
         .get(search_url)
@@ -2833,16 +2833,8 @@ fn execute_web_search(input: &WebSearchInput) -> Result<WebSearchOutput, String>
     })
 }
 
-fn build_http_client() -> Result<Client, String> {
-    Client::builder()
-        .timeout(Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .user_agent("tastecode-rust-tools/0.1")
-        .build()
-        .map_err(|e| e.to_string())
-}
-
-fn http_client() -> &'static Client {
+/// Shared static HTTP client used by WebFetch, WebSearch, and RemoteTrigger.
+fn shared_http_client() -> &'static Client {
     use std::sync::OnceLock;
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(|| {

@@ -172,10 +172,97 @@ pub use worker_boot::{
     WorkerPromptTarget, WorkerReadySnapshot, WorkerRegistry, WorkerStatus, WorkerTrustResolution,
 };
 
+/// Shared eviction policy for global registries.
+///
+/// Controls how stale or terminal-state entries are cleaned up from in-memory
+/// registries to prevent unbounded memory growth.
+#[derive(Debug, Clone)]
+pub struct EvictionPolicy {
+    /// Maximum number of entries before a forced sweep is triggered.
+    pub max_entries: Option<usize>,
+    /// Seconds after which a stale entry (e.g. disconnected server) is evicted.
+    pub stale_ttl_secs: Option<u64>,
+    /// Whether to automatically remove terminal-state tasks/teams/crons.
+    pub auto_remove_terminal: bool,
+}
+
+impl Default for EvictionPolicy {
+    fn default() -> Self {
+        Self {
+            max_entries: None,
+            stale_ttl_secs: Some(1800), // 30 minutes
+            auto_remove_terminal: false,
+        }
+    }
+}
+
+impl EvictionPolicy {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the maximum number of entries before a forced sweep.
+    #[must_use]
+    pub fn with_max_entries(mut self, max: usize) -> Self {
+        self.max_entries = Some(max);
+        self
+    }
+
+    /// Set the stale TTL in seconds (e.g. for disconnected servers).
+    #[must_use]
+    pub fn with_stale_ttl_secs(mut self, secs: u64) -> Self {
+        self.stale_ttl_secs = Some(secs);
+        self
+    }
+
+    /// Enable automatic removal of terminal-state entries.
+    #[must_use]
+    pub fn auto_remove_terminal(mut self, enabled: bool) -> Self {
+        self.auto_remove_terminal = enabled;
+        self
+    }
+
+    /// Check whether a forced sweep should be triggered based on entry count.
+    pub fn should_sweep(&self, current_len: usize) -> bool {
+        if let Some(max) = self.max_entries {
+            return current_len >= max;
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| std::sync::Mutex::new(()))
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod eviction_policy_tests {
+    use super::*;
+
+    #[test]
+    fn default_policy_has_30min_stale_ttl() {
+        let policy = EvictionPolicy::default();
+        assert_eq!(policy.stale_ttl_secs, Some(1800));
+        assert_eq!(policy.max_entries, None);
+        assert!(!policy.auto_remove_terminal);
+    }
+
+    #[test]
+    fn should_sweep_when_over_max() {
+        let policy = EvictionPolicy::new().with_max_entries(100);
+        assert!(!policy.should_sweep(50));
+        assert!(policy.should_sweep(100));
+        assert!(policy.should_sweep(200));
+    }
+
+    #[test]
+    fn should_sweep_disabled_when_no_max() {
+        let policy = EvictionPolicy::new();
+        assert!(!policy.should_sweep(999_999));
+    }
 }

@@ -30,43 +30,43 @@
     "status": "in_progress"
   },
   {
+    "content": "US-034: Eviction policy for global registries",
+    "activeForm": "Building eviction policy for registries",
+    "status": "completed"
+  },
+  {
     "content": "US-029: Shared HTTP client for WebFetch",
-    "activeForm": "Implementing US-029",
-    "status": "pending"
+    "activeForm": "Building shared HTTP client",
+    "status": "completed"
   },
   {
-    "content": "US-030: Cap worker events and task output memory growth",
-    "activeForm": "Implementing US-030",
-    "status": "pending"
+    "content": "US-030: Cap worker events and task output",
+    "activeForm": "Capping worker events and task output",
+    "status": "completed"
   },
   {
-    "content": "US-034: Eviction policy for global OnceLock registries",
-    "activeForm": "Implementing US-034",
-    "status": "pending"
-  },
-  {
-    "content": "US-035: Reap orphaned background bash child processes",
-    "activeForm": "Implementing US-035",
-    "status": "pending"
+    "content": "US-035: Reap orphaned bash child processes",
+    "activeForm": "Reaping orphaned bash children",
+    "status": "completed"
   },
   {
     "content": "US-036: Clean up orphaned agent output files",
-    "activeForm": "Implementing US-036",
-    "status": "pending"
+    "activeForm": "Cleaning up orphaned agent files",
+    "status": "completed"
   },
   {
     "content": "US-037: Drop contract for McpStdioProcess",
-    "activeForm": "Implementing US-037",
-    "status": "pending"
+    "activeForm": "Adding Drop contract to McpStdioProcess",
+    "status": "in_progress"
   },
   {
     "content": "US-038: Fix REPL busy-poll loop",
-    "activeForm": "Implementing US-038",
+    "activeForm": "Fixing REPL busy-poll loop",
     "status": "pending"
   },
   {
     "content": "US-039: Fix MCP server process reset race condition",
-    "activeForm": "Implementing US-039",
+    "activeForm": "Fixing MCP process reset race",
     "status": "pending"
   }
 ]
