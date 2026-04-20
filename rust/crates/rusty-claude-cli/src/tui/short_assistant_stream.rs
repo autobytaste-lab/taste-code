@@ -17,7 +17,49 @@ use std::io::{self, Write};
 
 use crossterm::cursor::{MoveToColumn, MoveUp};
 use crossterm::queue;
-use crossterm::terminal::{Clear, ClearType};
+use crossterm::terminal::{self, Clear, ClearType};
+use unicode_width::UnicodeWidthChar;
+
+/// Strip ANSI escape sequences and return the visual display width of a string.
+fn ansi_stripped_width(s: &str) -> usize {
+    let mut width = 0usize;
+    let mut chars = s.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            // Skip CSI sequence: ESC [ ... final-byte (0x40–0x7E)
+            match chars.next() {
+                Some('[') => {
+                    for c in chars.by_ref() {
+                        if ('\x40'..='\x7e').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // ESC 7, ESC 8, ESC M, etc. — single-char after ESC
+                Some(_) => {}
+                None => {}
+            }
+        } else {
+            width += UnicodeWidthChar::width(ch).unwrap_or(0);
+        }
+    }
+    width
+}
+
+/// Count the visual rows a block string will occupy given terminal column width.
+/// Accounts for ANSI escape sequences (which have zero display width) and
+/// Unicode character widths. Each logical line wraps every `cols` visible columns.
+fn visual_line_count(block: &str, cols: u16) -> u16 {
+    let cols = cols.max(1) as usize;
+    let mut total: u16 = 0;
+    for line in block.lines() {
+        let w = ansi_stripped_width(line);
+        // A blank line still occupies one row.
+        let rows = ((w.max(1) - 1) / cols + 1) as u16;
+        total = total.saturating_add(rows);
+    }
+    total.max(1)
+}
 
 /// ANSI color for the bullet marker (orange ⏺).
 const BULLET_COLOR: &str = "\x1b[38;5;208m";
@@ -123,14 +165,12 @@ impl ShortAssistantStream {
             )?;
         }
 
-        let line_count = block.lines().count() as u16;
+        let term_cols = terminal::size().map(|(w, _)| w).unwrap_or(80);
+        let line_count = visual_line_count(&block, term_cols);
         if !self.saved {
             self.saved = true;
         }
 
-        // Use writeln so the cursor lands at column 0 of the next row.
-        // This makes rendered_lines == block.lines().count() correct: MoveUp(N)
-        // from row (start + N) returns exactly to row start on the next render.
         writeln!(out, "{block}")?;
         out.flush()?;
 
@@ -408,5 +448,40 @@ mod tests {
     fn tool_summary_without_path_shows_question_mark() {
         let summary = build_short_tool_summary("read_file", "{}");
         assert_eq!(summary.summary, "?");
+    }
+
+    #[test]
+    fn visual_line_count_single_short_line() {
+        assert_eq!(visual_line_count("hello", 80), 1);
+    }
+
+    #[test]
+    fn visual_line_count_wraps_long_line() {
+        let long = "a".repeat(121);
+        assert_eq!(visual_line_count(&long, 80), 2);
+    }
+
+    #[test]
+    fn visual_line_count_ignores_ansi_codes() {
+        // ANSI color codes should not count toward display width
+        let colored = format!("\x1b[38;5;208m⏺\x1b[0m {}", "a".repeat(80));
+        // "⏺ " (2 wide) + 80 'a' = 82 display cols → 2 rows at width 80
+        assert_eq!(visual_line_count(&colored, 80), 2);
+    }
+
+    #[test]
+    fn visual_line_count_multi_logical_line() {
+        let block = format!("{}\n{}", "a".repeat(80), "b".repeat(40));
+        assert_eq!(visual_line_count(&block, 80), 2);
+    }
+
+    #[test]
+    fn ansi_stripped_width_plain() {
+        assert_eq!(ansi_stripped_width("hello"), 5);
+    }
+
+    #[test]
+    fn ansi_stripped_width_strips_csi() {
+        assert_eq!(ansi_stripped_width("\x1b[38;5;208mhi\x1b[0m"), 2);
     }
 }
