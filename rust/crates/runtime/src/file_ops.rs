@@ -660,7 +660,6 @@ fn build_diff_hunks(
         new_end: usize,
     }
 
-    let mut changes: Vec<ChangeRegion> = Vec::new();
     let mut cur_change: Option<ChangeRegion> = None;
 
     for (idx, align) in alignment.iter().enumerate() {
@@ -675,7 +674,6 @@ fn build_diff_hunks(
             Align::OrigDel(_) | Align::NewAdd(_) => {
                 if cur_change.is_none() {
                     let (orig_s, new_s) = match align {
-                        Align::Match(idx) => (*idx, *idx),
                         Align::OrigDel(idx) => (*idx, 0),
                         Align::NewAdd(idx) => (0, *idx),
                         _ => unreachable!(),
@@ -683,8 +681,8 @@ fn build_diff_hunks(
                     cur_change = Some(ChangeRegion {
                         orig_start: orig_s.saturating_sub(ctx),
                         new_start: new_s.saturating_sub(ctx),
-                        orig_end: idx + 1 + ctx.min(orig.len() - idx - 1).min(idx + 1),
-                        new_end: idx + 1 + ctx.min(new.len() - idx - 1).min(idx + 1),
+                        orig_end: idx + 1 + ctx.min(orig.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
+                        new_end: idx + 1 + ctx.min(new.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
                     });
                 } else {
                     let end = idx + 1;
@@ -701,8 +699,6 @@ fn build_diff_hunks(
     if let Some(cr) = cur_change.take() {
         // Merge overlapping/adjacent regions (simplified: just one hunk for now).
         let mut lines = Vec::new();
-        let mut oi = cr.orig_start;
-        let mut ni = cr.new_start;
 
         for align in &alignment {
             match align {

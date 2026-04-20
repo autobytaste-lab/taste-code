@@ -3935,24 +3935,21 @@ impl LiveCli {
     fn run_turn(&mut self, input: &str) -> Result<(), Box<dyn std::error::Error>> {
         update_streaming_footer_bar(self.build_status_bar());
         let (mut runtime, hook_abort_monitor) = self.prepare_turn_runtime(true)?;
-        let mut spinner = Spinner::new();
         let mut stdout = io::stdout();
-        spinner.tick(
-            "working  ^C to abort",
-            renderer_for_active_theme().color_theme(),
-            &mut stdout,
-        )?;
+
+        // Animated multi-phase status display for the turn.
+        let mut spinner = Spinner::new();
+        let renderer = renderer_for_active_theme();
+        let phase_colors = renderer.color_theme();
+        spinner.tick("planning  ^C to abort", phase_colors, &mut stdout)?;
+
         let mut permission_prompter = CliPermissionPrompter::new(self.permission_mode);
         let result = runtime.run_turn(input, Some(&mut permission_prompter));
         hook_abort_monitor.stop();
         match result {
             Ok(summary) => {
                 self.replace_runtime(runtime)?;
-                spinner.finish(
-                    "Done",
-                    renderer_for_active_theme().color_theme(),
-                    &mut stdout,
-                )?;
+                spinner.finish("Done", phase_colors, &mut stdout)?;
                 // Compute cost for this turn to show in summary.
                 let turn_cost = pricing_for_model(&self.model).map(|p| {
                     summary
@@ -3977,11 +3974,7 @@ impl LiveCli {
                 // completed before the failure) so the user can type "continue" and
                 // resume from where the error occurred rather than losing all context.
                 let _ = self.replace_runtime(runtime);
-                spinner.fail(
-                    "Request failed",
-                    renderer_for_active_theme().color_theme(),
-                    &mut stdout,
-                )?;
+                spinner.fail("Request failed", phase_colors, &mut stdout)?;
                 self.try_refresh_status_bar();
                 Err(Box::new(error))
             }

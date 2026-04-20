@@ -10,7 +10,8 @@ use crossterm::terminal::{Clear, ClearType};
 
 static THINKING_TRACE_EXPANDED: AtomicBool = AtomicBool::new(false);
 
-const SPINNER_FRAMES: &[&str] = &[".", "..", "..."];
+/// Braille-style spinner frames for smooth thinking animation.
+const THINKING_SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 #[must_use]
 pub fn thinking_trace_expanded() -> bool {
@@ -79,12 +80,12 @@ impl StreamingThinking {
         Ok(())
     }
 
-    /// Advance the spinner animation (called every ~1 second by the streaming ticker).
+    /// Advance the spinner animation (called every ~120ms by the streaming ticker).
     pub fn tick<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if !self.active || !self.emit {
             return Ok(());
         }
-        self.spin_idx = (self.spin_idx + 1) % SPINNER_FRAMES.len();
+        self.spin_idx = (self.spin_idx + 1) % THINKING_SPINNER.len();
         self.redraw_line(out)
     }
 
@@ -129,8 +130,12 @@ impl StreamingThinking {
             } else {
                 writeln!(out)?;
             }
+            // Green checkmark for completed thinking.
             queue!(
                 out,
+                SetForegroundColor(Color::Green),
+                Print("  ✓"),
+                ResetColor,
                 SetForegroundColor(Color::DarkGrey),
                 Print(format!("  thinking  {secs}s{tokens_part}")),
                 ResetColor,
@@ -150,12 +155,20 @@ impl StreamingThinking {
             return Ok(());
         };
         let secs = started.elapsed().as_secs();
-        let spinner = SPINNER_FRAMES[self.spin_idx % SPINNER_FRAMES.len()];
+        let spinner = THINKING_SPINNER[self.spin_idx % THINKING_SPINNER.len()];
         let tokens_part = if self.output_tokens > 0 {
             format!("  {} tokens", format_number(self.output_tokens))
         } else {
             String::new()
         };
+
+        // Cyan for thinking label, yellow for elapsed time.
+        let display = if self.line_saved {
+            format!("  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}")
+        } else {
+            format!("\n  {spinner}  \x1b[36mthinking\x1b[0m  \x1b[33m{secs}s\x1b[0m{tokens_part}")
+        };
+
         if self.line_saved {
             queue!(out, RestorePosition, Clear(ClearType::CurrentLine))?;
         } else {
@@ -166,8 +179,8 @@ impl StreamingThinking {
         queue!(
             out,
             SetForegroundColor(Color::DarkGrey),
-            Print(format!("  thinking  {secs}s{tokens_part}")),
-            ResetColor,
+            Print(display),
+            ResetColor
         )?;
         out.flush()?;
         Ok(())
