@@ -678,18 +678,18 @@ fn build_diff_hunks(
         for align in &alignment {
             match align {
                 Align::Match(idx) => {
-                    if idx >= cr.orig_start && idx < cr.orig_end {
-                        lines.push(format!(" {}", orig[idx]));
+                    if *idx >= cr.orig_start && *idx < cr.orig_end {
+                        lines.push(format!(" {}", orig[*idx]));
                     }
                 }
                 Align::OrigDel(idx) => {
-                    if idx >= cr.orig_start && idx < cr.orig_end {
-                        lines.push(format!("-{}", orig[idx]));
+                    if *idx >= cr.orig_start && *idx < cr.orig_end {
+                        lines.push(format!("-{}", orig[*idx]));
                     }
                 }
                 Align::NewAdd(idx) => {
-                    if idx >= cr.new_start && idx < cr.new_end {
-                        lines.push(format!("+{}", new[idx]));
+                    if *idx >= cr.new_start && *idx < cr.new_end {
+                        lines.push(format!("+{}", new[*idx]));
                     }
                 }
             }

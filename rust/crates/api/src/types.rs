@@ -254,6 +254,21 @@ pub struct ContentBlockStopEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageStopEvent {}
 
+/// LM Studio prompt-processing lifecycle event emitted before content streaming begins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptProcessingEvent {
+    pub phase: PromptProcessingPhase,
+    /// Fractional progress in [0, 1], present on `Progress` phase events.
+    pub progress: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PromptProcessingPhase {
+    Start,
+    Progress,
+    End,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
@@ -263,6 +278,8 @@ pub enum StreamEvent {
     ContentBlockDelta(ContentBlockDeltaEvent),
     ContentBlockStop(ContentBlockStopEvent),
     MessageStop(MessageStopEvent),
+    /// LM Studio-specific lifecycle event emitted during prompt processing.
+    PromptProcessing(PromptProcessingEvent),
 }
 
 #[cfg(test)]

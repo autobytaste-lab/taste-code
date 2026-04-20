@@ -10,8 +10,9 @@ use crate::http_client::build_http_client_or_default;
 use crate::types::{
     ContentBlockDelta, ContentBlockDeltaEvent, ContentBlockStartEvent, ContentBlockStopEvent,
     InputContentBlock, InputMessage, MessageDelta, MessageDeltaEvent, MessageRequest,
-    MessageResponse, MessageStartEvent, MessageStopEvent, OutputContentBlock, StreamEvent,
-    ToolChoice, ToolDefinition, ToolResultContentBlock, Usage,
+    MessageResponse, MessageStartEvent, MessageStopEvent, OutputContentBlock,
+    PromptProcessingEvent, PromptProcessingPhase, StreamEvent, ToolChoice, ToolDefinition,
+    ToolResultContentBlock, Usage,
 };
 
 use super::{preflight_message_request, Provider, ProviderFuture};
@@ -391,7 +392,14 @@ impl MessageStream {
             match self.response.chunk().await? {
                 Some(chunk) => {
                     for parsed in self.parser.push(&chunk)? {
-                        self.pending.extend(self.state.ingest_chunk(parsed)?);
+                        match parsed {
+                            ParsedSseFrame::Completion(chunk) => {
+                                self.pending.extend(self.state.ingest_chunk(chunk)?);
+                            }
+                            ParsedSseFrame::PromptProcessing(event) => {
+                                self.pending.push_back(StreamEvent::PromptProcessing(event));
+                            }
+                        }
                     }
                 }
                 None => {
@@ -400,6 +408,13 @@ impl MessageStream {
             }
         }
     }
+}
+
+/// A parsed SSE frame — either a standard OpenAI chat-completion chunk or an
+/// LM Studio prompt-processing lifecycle event.
+enum ParsedSseFrame {
+    Completion(ChatCompletionChunk),
+    PromptProcessing(PromptProcessingEvent),
 }
 
 #[derive(Debug, Default)]
@@ -418,7 +433,7 @@ impl OpenAiSseParser {
         }
     }
 
-    fn push(&mut self, chunk: &[u8]) -> Result<Vec<ChatCompletionChunk>, ApiError> {
+    fn push(&mut self, chunk: &[u8]) -> Result<Vec<ParsedSseFrame>, ApiError> {
         self.buffer.extend_from_slice(chunk);
         let mut events = Vec::new();
 
@@ -1245,21 +1260,68 @@ fn parse_sse_frame(
     frame: &str,
     provider: &str,
     model: &str,
-) -> Result<Option<ChatCompletionChunk>, ApiError> {
+) -> Result<Option<ParsedSseFrame>, ApiError> {
     let trimmed = frame.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
 
+    // Extract `event:` and `data:` lines from the SSE frame.
+    let mut event_type: Option<&str> = None;
     let mut data_lines = Vec::new();
     for line in trimmed.lines() {
         if line.starts_with(':') {
             continue;
         }
-        if let Some(data) = line.strip_prefix("data:") {
+        if let Some(ev) = line.strip_prefix("event:") {
+            event_type = Some(ev.trim());
+        } else if let Some(data) = line.strip_prefix("data:") {
             data_lines.push(data.trim_start());
         }
     }
+
+    // Handle LM Studio prompt-processing lifecycle events.
+    // These are named SSE events emitted before content streaming begins.
+    // Reference: https://lmstudio.ai/docs/developer/rest/streaming-events
+    if let Some(ev) = event_type {
+        match ev {
+            "prompt_processing.start" => {
+                return Ok(Some(ParsedSseFrame::PromptProcessing(
+                    PromptProcessingEvent {
+                        phase: PromptProcessingPhase::Start,
+                        progress: None,
+                    },
+                )));
+            }
+            "prompt_processing.progress" => {
+                // Parse optional progress value from data payload.
+                let progress = data_lines
+                    .first()
+                    .and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok())
+                    .and_then(|v| {
+                        v.get("progress")
+                            .and_then(serde_json::Value::as_f64)
+                            .map(|f| f as f32)
+                    });
+                return Ok(Some(ParsedSseFrame::PromptProcessing(
+                    PromptProcessingEvent {
+                        phase: PromptProcessingPhase::Progress,
+                        progress,
+                    },
+                )));
+            }
+            "prompt_processing.end" => {
+                return Ok(Some(ParsedSseFrame::PromptProcessing(
+                    PromptProcessingEvent {
+                        phase: PromptProcessingPhase::End,
+                        progress: None,
+                    },
+                )));
+            }
+            _ => {}
+        }
+    }
+
     if data_lines.is_empty() {
         return Ok(None);
     }
@@ -1298,7 +1360,7 @@ fn parse_sse_frame(
         }
     }
     serde_json::from_str::<ChatCompletionChunk>(&payload)
-        .map(Some)
+        .map(|chunk| Some(ParsedSseFrame::Completion(chunk)))
         .map_err(|error| ApiError::json_deserialize(provider, model, &payload, error))
 }
 

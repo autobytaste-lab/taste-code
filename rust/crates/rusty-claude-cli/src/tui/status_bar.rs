@@ -33,12 +33,17 @@ pub fn teardown_scroll_region(out: &mut impl Write) -> io::Result<()> {
 }
 
 /// What the LLM is currently doing — drives the animated footer display.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum LlmStatus {
     #[default]
     Idle,
     /// Request sent, waiting for first byte from the provider.
     Waiting,
+    /// LM Studio: prompt tokens are being processed by the server.
+    PromptProcessing {
+        /// Fractional progress in [0, 1], `None` if not yet reported.
+        progress: Option<f32>,
+    },
     /// Extended-thinking block is actively streaming.
     Thinking,
     /// Text / tool content is streaming.
@@ -50,6 +55,7 @@ impl LlmStatus {
         match self {
             Self::Idle => "idle",
             Self::Waiting => "waiting…",
+            Self::PromptProcessing { .. } => "processing…",
             Self::Thinking => "thinking…",
             Self::Streaming => "streaming…",
         }
@@ -59,6 +65,7 @@ impl LlmStatus {
         match self {
             Self::Idle => Color::DarkGrey,
             Self::Waiting => Color::Yellow,
+            Self::PromptProcessing { .. } => Color::Magenta,
             Self::Thinking => Color::Cyan,
             Self::Streaming => Color::Green,
         }
@@ -236,7 +243,7 @@ impl StatusBar {
 
         queue!(out, Print("\x1b7"))?;
 
-        if self.llm_status == LlmStatus::Idle {
+        if matches!(self.llm_status, LlmStatus::Idle) {
             queue!(
                 out,
                 MoveTo(0, separator_row),
@@ -287,8 +294,14 @@ impl StatusBar {
             }
         });
         let ctx_str = ctx_segment.as_deref().unwrap_or("");
+        let progress_segment =
+            if let LlmStatus::PromptProcessing { progress: Some(p) } = &self.llm_status {
+                format!("  {:.0}%", p * 100.0)
+            } else {
+                String::new()
+            };
         let content = format!(
-            "  {spinner}  {status}   {timer}   ↑ {in_tok}   ↓ {out_tok}{ctx_str}   {model_abbrev}"
+            "  {spinner}  {status}{progress_segment}   {timer}   ↑ {in_tok}   ↓ {out_tok}{ctx_str}   {model_abbrev}"
         );
         let content_len = content.chars().count();
         let pad = cols.saturating_sub(content_len);
@@ -318,6 +331,16 @@ impl StatusBar {
             Print(format!("  {spinner}  ")),
             SetForegroundColor(Color::White),
             Print(status),
+        )?;
+        if !progress_segment.is_empty() {
+            queue!(
+                out,
+                SetForegroundColor(Color::Magenta),
+                Print(&progress_segment),
+            )?;
+        }
+        queue!(
+            out,
             SetForegroundColor(Color::DarkGrey),
             Print("   "),
             SetForegroundColor(Color::Yellow),

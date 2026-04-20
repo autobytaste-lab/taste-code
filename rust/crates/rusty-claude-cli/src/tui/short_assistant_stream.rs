@@ -15,9 +15,8 @@
 
 use std::io::{self, Write};
 
-use crossterm::cursor::{MoveDown, MoveToColumn, MoveUp, RestorePosition, SavePosition};
+use crossterm::cursor::{MoveToColumn, MoveUp};
 use crossterm::queue;
-use crossterm::style::{Print, ResetColor, SetForegroundColor};
 use crossterm::terminal::{Clear, ClearType};
 
 /// ANSI color for the bullet marker (orange ⏺).
@@ -111,29 +110,24 @@ impl ShortAssistantStream {
             return Ok(());
         }
 
-        // Clear any previously rendered lines in this position.
+        // Move up by the number of previously rendered lines, then clear downward
+        // to erase the old block before rewriting. Using MoveUp instead of
+        // RestorePosition keeps us scroll-safe: the cursor moves relative to its
+        // current row rather than jumping to a fixed screen coordinate.
         if self.saved && self.rendered_lines > 0 {
-            queue!(out, RestorePosition)?;
-            for i in 0..self.rendered_lines {
-                queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
-                if i + 1 < self.rendered_lines {
-                    queue!(out, MoveDown(1))?;
-                }
-            }
-            if self.rendered_lines > 1 {
-                queue!(out, MoveUp(self.rendered_lines - 1))?;
-            }
-            queue!(out, MoveToColumn(0))?;
+            queue!(out, MoveUp(self.rendered_lines), MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
         }
 
         let line_count = block.lines().count() as u16;
         if !self.saved {
             writeln!(out)?;
-            queue!(out, SavePosition)?;
             self.saved = true;
         }
 
-        write!(out, "{block}")?;
+        // Use writeln so the cursor lands at column 0 of the next row.
+        // This makes rendered_lines == block.lines().count() correct: MoveUp(N)
+        // from row (start + N) returns exactly to row start on the next render.
+        writeln!(out, "{block}")?;
         out.flush()?;
 
         self.rendered_lines = line_count;
@@ -147,8 +141,7 @@ impl ShortAssistantStream {
         out: &mut W,
     ) -> io::Result<()> {
         self.render_block(msg, out)?;
-        // Cursor is at end of last rendered line; advance to next line.
-        writeln!(out)?;
+        // render_block already ends with writeln, so cursor is already on the next line.
         self.saved = false;
         self.rendered_lines = 0;
         out.flush()
@@ -157,17 +150,7 @@ impl ShortAssistantStream {
     /// Clear any pending short stream output (e.g., on error or abort).
     pub fn clear<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if self.saved && self.rendered_lines > 0 {
-            queue!(out, RestorePosition)?;
-            for i in 0..self.rendered_lines {
-                queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
-                if i + 1 < self.rendered_lines {
-                    queue!(out, MoveDown(1))?;
-                }
-            }
-            if self.rendered_lines > 1 {
-                queue!(out, MoveUp(self.rendered_lines - 1))?;
-            }
-            queue!(out, MoveToColumn(0))?;
+            queue!(out, MoveUp(self.rendered_lines), MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
         }
         self.saved = false;
         self.rendered_lines = 0;
