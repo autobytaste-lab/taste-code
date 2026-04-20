@@ -15,45 +15,27 @@
 </p>
 
 <p align="center">
-  <a href="https://star-history.com/#ultraworkers/tastecode&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ultraworkers/tastecode&type=Date&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ultraworkers/tastecode&type=Date" />
-      <img alt="Star history for ultraworkers/tastecode" src="https://api.star-history.com/svg?repos=ultraworkers/tastecode&type=Date" width="600" />
-    </picture>
-  </a>
-</p>
-
-<p align="center">
   <img src="assets/tastecode-hero.jpeg" alt="TasteCode" width="300" />
 </p>
 
-TasteCode is the public Rust implementation of the `tastecode` CLI agent harness.
-The canonical implementation lives in [`rust/`](./rust), and the current source of truth for this repository is **ultraworkers/tastecode**.
+**TasteCode is a Rust-based CLI agent harness for autonomous coding workflows.** It provides an interactive REPL, one-shot prompts, session persistence, multi-provider support (Anthropic, OpenAI-compatible, xAI, DashScope), and a rich tool system — all designed to be both human-friendly and machine-consumable.
 
-> [!IMPORTANT]
-> Start with [`USAGE.md`](./USAGE.md) for build, auth, CLI, session, and parity-harness workflows. Make `tastecode doctor` your first health check after building, use [`rust/README.md`](./rust/README.md) for crate-level details, read [`PARITY.md`](./PARITY.md) for the current Rust-port checkpoint, and see [`docs/container.md`](./docs/container.md) for the container-first workflow.
->
-> **ACP / Zed status:** `tastecode` does not ship an ACP/Zed daemon entrypoint yet. Run `tastecode acp` (or `tastecode --acp`) for the current status instead of guessing from source layout; `tastecode acp serve` is currently a discoverability alias only, and real ACP support remains tracked separately in `ROADMAP.md`.
+> [!TIP]
+> Start with [`USAGE.md`](./USAGE.md) for build instructions, auth setup, CLI commands, session management, and provider configuration. Run `tastecode doctor` as your first health check after building. See [`rust/README.md`](./rust/README.md) for crate-level details and workspace layout.
 
-## Current repository shape
+## What it does
 
-- **`rust/`** — canonical Rust workspace and the `tastecode` CLI binary
-- **`USAGE.md`** — task-oriented usage guide for the current product surface
-- **`PARITY.md`** — Rust-port parity status and migration notes
-- **`ROADMAP.md`** — active roadmap and cleanup backlog
-- **`PHILOSOPHY.md`** — project intent and system-design framing
-- **`src/` + `tests/`** — companion Python/reference workspace and audit helpers; not the primary runtime surface
+- **Interactive REPL** — full TUI with streaming output, tool call rendering, and tab-completion
+- **One-shot prompts** — run `tastecode prompt "explain this"` without entering the REPL
+- **Session persistence** — resume conversations across restarts via `.tastecode/sessions/`
+- **Multi-provider support** — Anthropic (direct), OpenAI-compatible, xAI, DashScope, Ollama, and any OpenAI wire-format endpoint
+- **Rich tool system** — bash, file read/write/edit, grep, glob, web search/fetch, agents, todo tracking, notebook editing, MCP, skills, plugins
+- **Structured output** — `--output-format json` for scripting and automation across all CLI surfaces
+- **Slash commands** — `/status`, `/cost`, `/compact`, `/commit`, `/mcp`, `/skills`, `/agents`, `/doctor`, `/plugin`, `/cron`, and more
+- **Worker lifecycle management** — explicit state machine (`Spawning → TrustRequired → ReadyForPrompt → Running → Finished/Failed`) with auto-recovery
+- **Lane events & task packets** — typed structured events for autonomous orchestration (clawhip integration)
 
 ## Quick start
-
-> [!NOTE]
-> [!WARNING]
-> **`cargo install tastecode` installs the wrong thing.** The `tastecode` crate on crates.io is a deprecated stub that places `tastecode-deprecated.exe` — not `tastecode`. Running it only prints `"tastecode has been renamed to agent-code"`. **Do not use `cargo install tastecode`.** Either build from source (this repo) or install the upstream binary:
-> ```bash
-> cargo install agent-code   # upstream binary — installs 'agent.exe' (Windows) / 'agent' (Unix), NOT 'agent-code'
-> ```
-> This repo (`ultraworkers/tastecode`) is **build-from-source only** — follow the steps below.
 
 ```bash
 # 1. Clone and build
@@ -61,7 +43,7 @@ git clone https://github.com/ultraworkers/tastecode
 cd tastecode/rust
 cargo build --workspace
 
-# 2. Set your API key (Anthropic API key — not a Claude subscription)
+# 2. Set your API key
 export ANTHROPIC_API_KEY="sk-ant-..."
 
 # 3. Verify everything is wired correctly
@@ -72,60 +54,91 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
 > [!NOTE]
-> **Windows (PowerShell):** the binary is `tastecode.exe`, not `tastecode`. Use `.\target\debug\tastecode.exe` or run `cargo run -- prompt "say hello"` to skip the path lookup.
+> **Windows (PowerShell):** the binary is `tastecode.exe`. Use `.\\target\\debug\\tastecode.exe` or run `cargo run -- prompt "say hello"` to skip path lookup.
 
-### Windows setup
+### Interactive REPL
 
-**PowerShell is a supported Windows path.** Use whichever shell works for you. The common onboarding issues on Windows are:
+```bash
+cd rust
+./target/debug/tastecode
+# then type commands like: /status, /cost, /compact, /doctor
+```
 
-1. **Install Rust first** — download from <https://rustup.rs/> and run the installer. Close and reopen your terminal when it finishes.
-2. **Verify Rust is on PATH:**
-   ```powershell
-   cargo --version
-   ```
-   If this fails, reopen your terminal or run the PATH setup from the Rust installer output, then retry.
-3. **Clone and build** (works in PowerShell, Git Bash, or WSL):
-   ```powershell
-   git clone https://github.com/ultraworkers/tastecode
-   cd tastecode/rust
-   cargo build --workspace
-   ```
-4. **Run** (PowerShell — note `.exe` and backslash):
-   ```powershell
-   $env:ANTHROPIC_API_KEY = "sk-ant-..."
-   .\target\debug\tastecode.exe prompt "say hello"
-   ```
+### JSON output for automation
 
-**Git Bash / WSL** are optional alternatives, not requirements. If you prefer bash-style paths (`/c/Users/you/...` instead of `C:\Users\you\...`), Git Bash (ships with Git for Windows) works well. In Git Bash, the `MINGW64` prompt is expected and normal — not a broken install.
+```bash
+./target/debug/tastecode --output-format json prompt "summarize src/main.rs"
+./target/debug/tastecode --output-format json status
+./target/debug/tastecode --output-format json sandbox
+```
 
-> [!NOTE]
-> **Auth:** tastecode requires an **API key** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) — Claude subscription login is not a supported auth path.
+## Authentication
 
-Run the workspace test suite:
+TasteCode uses API keys — no subscription login required.
+
+| Credential | Env var | Provider |
+|---|---|---|
+| Anthropic API key (`sk-ant-*`) | `ANTHROPIC_API_KEY` | Anthropic (direct) |
+| OAuth bearer token | `ANTHROPIC_AUTH_TOKEN` | Anthropic (bearer) |
+| OpenAI / OpenRouter key | `OPENAI_API_KEY` + `OPENAI_BASE_URL` | OpenAI-compatible |
+| xAI key | `XAI_API_KEY` | xAI |
+| DashScope key | `DASHSCOPE_API_KEY` | Alibaba DashScope |
+
+**Model-name prefix routing:** Prefix your model name with the provider to select it regardless of which env vars are set:
+- `--model openai/gpt-4.1-mini` → OpenAI-compatible (OpenRouter, Ollama, etc.)
+- `--model grok-3` → xAI
+- `--model qwen-plus` → DashScope
+
+## Providers & Models
+
+| Provider | Protocol | Auth env var(s) | Default base URL |
+|---|---|---|---|
+| **Anthropic** | Messages API | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` | `https://api.anthropic.com` |
+| **xAI** | OpenAI-compatible | `XAI_API_KEY` | `https://api.x.ai/v1` |
+| **OpenAI-compatible** | Chat Completions | `OPENAI_API_KEY` | `https://api.openai.com/v1` |
+| **DashScope** (Alibaba) | OpenAI-compatible | `DASHSCOPE_API_KEY` | `dashscope.aliyuncs.com/compatible-mode/v1` |
+
+### Built-in model aliases
+
+| Alias | Resolves to | Provider |
+|---|---|---|
+| `opus` | `claude-opus-4-6` | Anthropic |
+| `sonnet` | `claude-sonnet-4-6` | Anthropic |
+| `haiku` | `claude-haiku-4-5-20251213` | Anthropic |
+| `grok` / `grok-3` | `grok-3` | xAI |
+| `grok-mini` / `grok-3-mini` | `grok-3-mini` | xAI |
+
+Any model name not matching an alias is passed through verbatim — use this for OpenRouter slugs (`openai/gpt-4.1-mini`), Ollama tags (`llama3.2`), or full Anthropic IDs (`claude-sonnet-4-20250514`).
+
+## Documentation
+
+| File | Purpose |
+|---|---|
+| [`USAGE.md`](./USAGE.md) | Build, auth, CLI commands, sessions, config, providers, mock harness |
+| [`rust/README.md`](./rust/README.md) | Crate map, features, workspace layout, model aliases |
+| [`PARITY.md`](./PARITY.md) | Rust-port parity status and migration notes |
+| [`ROADMAP.md`](./ROADMAP.md) | Active roadmap, clawability goals, immediate backlog |
+| [`PHILOSOPHY.md`](./PHILOSOPHY.md) | Project intent — autonomous development via coordinated agents |
+| [`docs/architecture.md`](./docs/architecture.md) | System architecture overview |
+| [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) | Context window growth, compaction, and performance tuning |
+| [`docs/container.md`](./docs/container.md) | Docker/Podman container workflow |
+
+## Ecosystem
+
+TasteCode is part of the UltraWorkers toolchain:
+
+- **[clawhip](https://github.com/Yeachan-Heo/clawhip)** — event and notification router for agent coordination
+- **[oh-my-codex (OmX)](https://github.com/Yeachan-Heo/oh-my-codex)** — workflow layer: planning modes, parallel multi-agent execution, verification loops
+- **[oh-my-openagent (OmO)](https://github.com/code-yeongyu/oh-my-openagent)** — multi-agent coordination: planning, handoffs, disagreement resolution
+
+## Verification
 
 ```bash
 cd rust
 cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
 ```
-
-## Documentation map
-
-- [`USAGE.md`](./USAGE.md) — quick commands, auth, sessions, config, parity harness
-- [`rust/README.md`](./rust/README.md) — crate map, CLI surface, features, workspace layout
-- [`PARITY.md`](./PARITY.md) — parity status for the Rust port
-- [`rust/MOCK_PARITY_HARNESS.md`](./rust/MOCK_PARITY_HARNESS.md) — deterministic mock-service harness details
-- [`ROADMAP.md`](./ROADMAP.md) — active roadmap and open cleanup work
-- [`PHILOSOPHY.md`](./PHILOSOPHY.md) — why the project exists and how it is operated
-
-## Ecosystem
-
-TasteCode is built in the open alongside the broader UltraWorkers toolchain:
-
-- [clawhip](https://github.com/Yeachan-Heo/clawhip)
-- [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent)
-- [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode)
-- [oh-my-codex](https://github.com/Yeachan-Heo/oh-my-codex)
-- [UltraWorkers Discord](https://discord.gg/5TUQKqFWd)
 
 ## Ownership / affiliation disclaimer
 
