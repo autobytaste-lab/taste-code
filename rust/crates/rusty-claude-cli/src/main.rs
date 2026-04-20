@@ -7454,11 +7454,11 @@ impl AnthropicRuntimeClient {
                         short_msg.text.clear();
                         short_msg.tools.clear();
                     } else if !has_tool_use && !text_buffer.is_empty() && self.emit_output {
-                        // Pure text response: commit the streaming bullet (so the user sees
-                        // what the assistant said during streaming), then render full markdown.
+                        // Pure text response: erase the in-place streaming bullet then render
+                        // full markdown so the content appears only once.
                         if interactive {
                             short_stream
-                                .finalize(&short_msg, out)
+                                .clear(out)
                                 .map_err(map_stream_io)?;
                             short_msg.text.clear();
                         }
