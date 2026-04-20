@@ -3935,13 +3935,17 @@ impl LiveCli {
     fn run_turn(&mut self, input: &str) -> Result<(), Box<dyn std::error::Error>> {
         update_streaming_footer_bar(self.build_status_bar());
         let (mut runtime, hook_abort_monitor) = self.prepare_turn_runtime(true)?;
-        let mut spinner = Spinner::new();
         let mut stdout = io::stdout();
+
+        // Animated multi-phase status display for the turn.
+        let spinner = Spinner::new();
+        let phase_colors = renderer_for_active_theme().color_theme();
         spinner.tick(
-            "working  ^C to abort",
-            renderer_for_active_theme().color_theme(),
+            "planning  ^C to abort",
+            phase_colors,
             &mut stdout,
         )?;
+
         let mut permission_prompter = CliPermissionPrompter::new(self.permission_mode);
         let result = runtime.run_turn(input, Some(&mut permission_prompter));
         hook_abort_monitor.stop();
@@ -3950,7 +3954,7 @@ impl LiveCli {
                 self.replace_runtime(runtime)?;
                 spinner.finish(
                     "Done",
-                    renderer_for_active_theme().color_theme(),
+                    phase_colors,
                     &mut stdout,
                 )?;
                 // Compute cost for this turn to show in summary.
@@ -3976,7 +3980,7 @@ impl LiveCli {
                 runtime.shutdown_plugins()?;
                 spinner.fail(
                     "Request failed",
-                    renderer_for_active_theme().color_theme(),
+                    phase_colors,
                     &mut stdout,
                 )?;
                 self.try_refresh_status_bar();
