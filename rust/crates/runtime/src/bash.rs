@@ -21,6 +21,109 @@ fn shared_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// Background process reaper: tracks spawned children and reaps them in a shared thread.
+/// This prevents zombie processes and avoids spawning a new thread per background task.
+mod bg_reaper {
+    use std::path::PathBuf;
+    use std::process::Child;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::thread;
+
+    struct Inner {
+        children: Vec<Child>,
+        /// Orphaned output files to clean up when their parent process finishes.
+        orphaned_files: Vec<PathBuf>,
+    }
+
+    pub(crate) struct Reaper {
+        inner: Arc<Mutex<Inner>>,
+    }
+
+    impl Reaper {
+        pub(crate) fn new() -> Self {
+            let reaper = Self {
+                inner: Arc::new(Mutex::new(Inner { children: Vec::new(), orphaned_files: Vec::new() })),
+            };
+            // Spawn a single background thread that periodically reaps finished children and cleans up orphaned files.
+            thread::spawn({
+                let inner = reaper.inner.clone();
+                move || loop {
+                    thread::sleep(std::time::Duration::from_secs(5));
+                    let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+
+                    // Reap finished children.
+                    let mut alive = Vec::new();
+                    for mut child in guard.children.drain(..) {
+                        match child.try_wait() {
+                            Ok(Some(_)) => {} // reaped successfully, drop it
+                            Ok(None) => alive.push(child), // still running, keep tracking
+                            Err(_) => {} // error, drop it
+                        }
+                    }
+                    guard.children = alive;
+
+                    // Clean up orphaned output files that are older than 1 hour.
+                    guard.orphaned_files.retain(|path| {
+                        if let Ok(metadata) = std::fs::metadata(path) {
+                            if let Ok(modified) = metadata.modified() {
+                                if modified.elapsed().map_or(false, |d| d > std::time::Duration::from_secs(3600)) {
+                                    let _ = std::fs::remove_file(path);
+                                    return false; // file removed
+                                }
+                            }
+                        }
+                        true // keep tracking
+                    });
+                }
+            });
+            reaper
+        }
+
+        pub(crate) fn track(&self, mut child: Child) {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            // Reap any already-finished children immediately.
+            match child.try_wait() {
+                Ok(Some(_)) => {} // exited before tracking, drop it
+                Ok(None) => {     // still running, track for later reaping
+                    guard.children.push(child);
+                }
+                Err(_) => {}      // error, can't track
+            }
+        }
+
+        /// Register an orphaned output file for eventual cleanup.
+        pub(crate) fn register_orphan(&self, path: PathBuf) {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.orphaned_files.push(path);
+        }
+    }
+
+    impl Drop for Inner {
+        fn drop(&mut self) {
+            // Ensure all tracked children are reaped on shutdown.
+            for mut child in self.children.drain(..) {
+                let _ = child.try_wait();
+            }
+            // Clean up orphaned files on shutdown.
+            for path in self.orphaned_files.drain(..) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    impl Default for Reaper {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    static REAPER: OnceLock<Reaper> = OnceLock::new();
+
+    pub(crate) fn instance() -> &'static Reaper {
+        REAPER.get_or_init(Reaper::new)
+    }
+}
+
 use crate::sandbox::{
     build_linux_sandbox_command, project_sandbox_dir, resolve_sandbox_status_for_request,
     FilesystemIsolationMode, SandboxConfig, SandboxStatus,
@@ -110,10 +213,10 @@ pub fn execute_bash(input: BashCommandInput) -> io::Result<BashCommandOutput> {
         let pid = child.id();
         let out_path_str = out_path.to_string_lossy().into_owned();
 
-        // Reap the child in a background thread to prevent zombie processes.
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+        // Track the child in a shared reaper and register output files for cleanup.
+        bg_reaper::instance().track(child);
+        bg_reaper::instance().register_orphan(out_path.clone());
+        bg_reaper::instance().register_orphan(err_path.clone());
 
         return Ok(BashCommandOutput {
             stdout: String::new(),

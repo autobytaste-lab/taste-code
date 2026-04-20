@@ -68,6 +68,19 @@ pub struct McpServerState {
     pub resources: Vec<McpResourceInfo>,
     pub server_info: Option<String>,
     pub error_message: Option<String>,
+    /// Unix epoch seconds when this server was last registered or updated.
+    pub registered_at: u64,
+}
+
+/// Default stale MCP server TTL: 30 minutes in seconds.
+pub const DEFAULT_MCP_STALE_TTL_SECS: u64 = 1800;
+
+fn mcp_now_secs() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -107,8 +120,29 @@ impl McpToolRegistry {
                 resources,
                 server_info,
                 error_message: None,
+                registered_at: mcp_now_secs(),
             },
         );
+    }
+
+    /// Evict servers that have been disconnected or in error state longer than `ttl_secs`.
+    /// Returns the number of servers evicted.
+    pub fn evict_stale(&self, ttl_secs: u64) -> usize {
+        let mut inner = self.inner.lock().expect("mcp registry lock poisoned");
+        let now = mcp_now_secs();
+        let before = inner.len();
+        inner.retain(|_, server| {
+            matches!(
+                server.status,
+                McpConnectionStatus::Connected | McpConnectionStatus::Connecting
+            ) || (now - server.registered_at < ttl_secs)
+        });
+        before - inner.len()
+    }
+
+    /// Evict servers based on the default stale TTL.
+    pub fn evict_stale_default(&self) -> usize {
+        self.evict_stale(DEFAULT_MCP_STALE_TTL_SECS)
     }
 
     pub fn get_server(&self, server_name: &str) -> Option<McpServerState> {
@@ -916,5 +950,79 @@ mod tests {
         assert_eq!(after_first_remove, 1);
         assert_eq!(registry.len(), 0);
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn evict_stale_removes_disconnected_servers_beyond_ttl() {
+        let registry = McpToolRegistry::new();
+        registry.register_server(
+            "disconnected-srv",
+            McpConnectionStatus::Disconnected,
+            vec![],
+            vec![],
+            None,
+        );
+        registry.register_server(
+            "connected-srv",
+            McpConnectionStatus::Connected,
+            vec![],
+            vec![],
+            None,
+        );
+
+        // 0-second TTL should evict disconnected server immediately
+        let evicted = registry.evict_stale(0);
+        assert_eq!(evicted, 1);
+        assert_eq!(registry.len(), 1);
+        assert!(registry.get_server("disconnected-srv").is_none());
+        assert!(registry.get_server("connected-srv").is_some());
+    }
+
+    #[test]
+    fn evict_stale_preserves_connected_and_connecting() {
+        let registry = McpToolRegistry::new();
+        registry.register_server(
+            "connected",
+            McpConnectionStatus::Connected,
+            vec![],
+            vec![],
+            None,
+        );
+        registry.register_server(
+            "connecting",
+            McpConnectionStatus::Connecting,
+            vec![],
+            vec![],
+            None,
+        );
+
+        // 0-second TTL should NOT evict connected or connecting servers
+        let evicted = registry.evict_stale(0);
+        assert_eq!(evicted, 0);
+        assert_eq!(registry.len(), 2);
+    }
+
+    #[test]
+    fn evict_stale_default_uses_30min_ttl() {
+        let registry = McpToolRegistry::new();
+        registry.register_server(
+            "disconnected",
+            McpConnectionStatus::Disconnected,
+            vec![],
+            vec![],
+            None,
+        );
+
+        // Freshly registered server should NOT be evicted with default 1800s TTL
+        let evicted = registry.evict_stale_default();
+        assert_eq!(evicted, 0);
+    }
+
+    #[test]
+    fn server_state_has_registered_at() {
+        let registry = McpToolRegistry::new();
+        registry.register_server("srv", McpConnectionStatus::Connected, vec![], vec![], None);
+        let server = registry.get_server("srv").expect("should exist");
+        assert!(server.registered_at > 0);
     }
 }
