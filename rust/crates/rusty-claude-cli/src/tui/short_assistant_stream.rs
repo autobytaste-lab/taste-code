@@ -115,12 +115,16 @@ impl ShortAssistantStream {
         // RestorePosition keeps us scroll-safe: the cursor moves relative to its
         // current row rather than jumping to a fixed screen coordinate.
         if self.saved && self.rendered_lines > 0 {
-            queue!(out, MoveUp(self.rendered_lines), MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
+            queue!(
+                out,
+                MoveUp(self.rendered_lines),
+                MoveToColumn(0),
+                Clear(ClearType::FromCursorDown)
+            )?;
         }
 
         let line_count = block.lines().count() as u16;
         if !self.saved {
-            writeln!(out)?;
             self.saved = true;
         }
 
@@ -150,7 +154,12 @@ impl ShortAssistantStream {
     /// Clear any pending short stream output (e.g., on error or abort).
     pub fn clear<W: Write>(&mut self, out: &mut W) -> io::Result<()> {
         if self.saved && self.rendered_lines > 0 {
-            queue!(out, MoveUp(self.rendered_lines), MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
+            queue!(
+                out,
+                MoveUp(self.rendered_lines),
+                MoveToColumn(0),
+                Clear(ClearType::FromCursorDown)
+            )?;
         }
         self.saved = false;
         self.rendered_lines = 0;

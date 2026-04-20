@@ -1592,14 +1592,14 @@ fn run_team_create(input: TeamCreateInput) -> Result<String, String> {
 
 #[allow(clippy::needless_pass_by_value)]
 fn run_team_delete(input: TeamDeleteInput) -> Result<String, String> {
-    match global_team_registry().delete(&input.team_id) {
-        Ok(team) => to_pretty_json(json!({
+    match global_team_registry().remove(&input.team_id) {
+        Some(team) => to_pretty_json(json!({
             "team_id": team.team_id,
             "name": team.name,
             "status": team.status,
             "message": "Team deleted"
         })),
-        Err(e) => Err(e),
+        None => Err(format!("team not found: {}", input.team_id)),
     }
 }
 
