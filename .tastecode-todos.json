@@ -1,47 +1,47 @@
 [
   {
-    "content": "US-029: Performance - shared HTTP client for WebFetch",
-    "activeForm": "US-029",
+    "content": "US-033: Hard-delete teams and crons on delete call",
+    "activeForm": "Implementing US-033",
+    "status": "in_progress"
+  },
+  {
+    "content": "US-029: Shared HTTP client for WebFetch",
+    "activeForm": "Implementing US-029",
     "status": "pending"
   },
   {
-    "content": "US-030: Performance - cap worker events and task output to prevent unbounded memory growth",
-    "activeForm": "US-030",
+    "content": "US-030: Cap worker events and task output memory growth",
+    "activeForm": "Implementing US-030",
     "status": "pending"
   },
   {
-    "content": "US-033: Memory leak - hard-delete teams and crons on delete call",
-    "activeForm": "US-033",
+    "content": "US-034: Eviction policy for global OnceLock registries",
+    "activeForm": "Implementing US-034",
     "status": "pending"
   },
   {
-    "content": "US-034: Memory leak - add eviction policy to global OnceLock registries",
-    "activeForm": "US-034",
+    "content": "US-035: Reap orphaned background bash child processes",
+    "activeForm": "Implementing US-035",
     "status": "pending"
   },
   {
-    "content": "US-035: Memory leak - reap orphaned background bash child processes",
-    "activeForm": "US-035",
+    "content": "US-036: Clean up orphaned agent output files",
+    "activeForm": "Implementing US-036",
     "status": "pending"
   },
   {
-    "content": "US-036: Memory leak - clean up orphaned agent output files in .clawd-agents/",
-    "activeForm": "US-036",
+    "content": "US-037: Drop contract for McpStdioProcess",
+    "activeForm": "Implementing US-037",
     "status": "pending"
   },
   {
-    "content": "US-037: Memory leak - explicit Drop contract for McpStdioProcess to close all file descriptors",
-    "activeForm": "US-037",
+    "content": "US-038: Fix REPL busy-poll loop",
+    "activeForm": "Implementing US-038",
     "status": "pending"
   },
   {
-    "content": "US-038: Memory leak - fix REPL busy-poll loop to prevent thread exhaustion",
-    "activeForm": "US-038",
-    "status": "pending"
-  },
-  {
-    "content": "US-039: Memory leak - fix MCP server process reset race condition causing duplicate processes",
-    "activeForm": "US-039",
+    "content": "US-039: Fix MCP server process reset race condition",
+    "activeForm": "Implementing US-039",
     "status": "pending"
   }
 ]

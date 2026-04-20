@@ -3973,7 +3973,10 @@ impl LiveCli {
                 Ok(())
             }
             Err(error) => {
-                runtime.shutdown_plugins()?;
+                // Preserve the partial session (including any tool calls/results that
+                // completed before the failure) so the user can type "continue" and
+                // resume from where the error occurred rather than losing all context.
+                let _ = self.replace_runtime(runtime);
                 spinner.fail(
                     "Request failed",
                     renderer_for_active_theme().color_theme(),

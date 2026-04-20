@@ -16,7 +16,13 @@ pub fn project_sandbox_dir(cwd: &Path) -> PathBuf {
     let raw = cwd.display().to_string();
     let name: String = raw
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '-' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let name = name.trim_matches('-');
     let name = if name.is_empty() { "default" } else { name };
@@ -336,7 +342,10 @@ mod tests {
         let cwd = Path::new("/Users/dev/myproject");
         let sandbox = project_sandbox_dir(cwd);
         // Must not be inside the project working tree
-        assert!(!sandbox.starts_with(cwd), "sandbox dir must not be under cwd: {sandbox:?}");
+        assert!(
+            !sandbox.starts_with(cwd),
+            "sandbox dir must not be under cwd: {sandbox:?}"
+        );
         // Must be under a projects/ subdirectory of the config home
         assert!(
             sandbox.components().any(|c| c.as_os_str() == "projects"),
