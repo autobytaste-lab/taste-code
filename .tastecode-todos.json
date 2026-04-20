@@ -1,5 +1,30 @@
 [
   {
+    "content": "Enhance status_bar.rs with animated thinking/processing during tool execution",
+    "activeForm": "Enhancing status bar animation",
+    "status": "in_progress"
+  },
+  {
+    "content": "Add dynamic pending process indicator showing step-by-step progress",
+    "activeForm": "Adding pending process display",
+    "status": "pending"
+  },
+  {
+    "content": "Improve run_turn() spinner with phase-aware animated labels",
+    "activeForm": "Improving turn spinner",
+    "status": "pending"
+  },
+  {
+    "content": "Enhance gradient_header.rs for smoother tool transitions",
+    "activeForm": "Enhancing gradient headers",
+    "status": "pending"
+  },
+  {
+    "content": "Add smooth visual transitions between TUI phases",
+    "activeForm": "Adding phase transitions",
+    "status": "pending"
+  },
+  {
     "content": "US-033: Hard-delete teams and crons on delete call",
     "activeForm": "Implementing US-033",
     "status": "in_progress"

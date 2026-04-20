@@ -48,6 +48,17 @@ pub enum LlmStatus {
     Thinking,
     /// Text / tool content is streaming.
     Streaming,
+    /// Model is planning (pre-tool-call reasoning).
+    Planning,
+    /// Tool execution phase — tracks which step we're on and the total.
+    ExecutingTool {
+        /// Human-readable name of the current tool.
+        name: String,
+        /// Current step index (1-based).
+        step: u32,
+        /// Total expected steps (may be None if unknown).
+        total: Option<u32>,
+    },
 }
 
 impl LlmStatus {
@@ -58,6 +69,8 @@ impl LlmStatus {
             Self::PromptProcessing { .. } => "processing…",
             Self::Thinking => "thinking…",
             Self::Streaming => "streaming…",
+            Self::Planning => "planning…",
+            Self::ExecutingTool { .. } => "executing…",
         }
     }
 
@@ -68,6 +81,31 @@ impl LlmStatus {
             Self::PromptProcessing { .. } => Color::Magenta,
             Self::Thinking => Color::Cyan,
             Self::Streaming => Color::Green,
+            Self::Planning => Color::Blue,
+            Self::ExecutingTool { .. } => Color::Rgb {
+                r: 255,
+                g: 160,
+                b: 0,
+            }, // Orange
+        }
+    }
+
+    /// Returns the step counter string for tool execution display (e.g. "step 3/7").
+    pub fn step_label(&self) -> Option<String> {
+        match self {
+            Self::ExecutingTool { step, total, .. } => match total {
+                Some(t) => Some(format!("step {}/{}", step, t)),
+                None => Some(format!("step {}", step)),
+            },
+            _ => None,
+        }
+    }
+
+    /// Returns the tool name for display during execution.
+    pub fn tool_name(&self) -> Option<&str> {
+        match self {
+            Self::ExecutingTool { name, .. } => Some(name),
+            _ => None,
         }
     }
 }
@@ -300,8 +338,18 @@ impl StatusBar {
             } else {
                 String::new()
             };
+
+        // Tool execution step label (e.g. "step 3/7" or tool name).
+        let step_label = self.llm_status.step_label();
+        let tool_name = self.llm_status.tool_name();
+        let extra_segment: String = match (&step_label, tool_name) {
+            (Some(step), Some(name)) => format!("  {} · {}", step, truncate_str(name, 20)),
+            (None, Some(name)) => format!("  {}", truncate_str(name, 30)),
+            _ => String::new(),
+        };
+
         let content = format!(
-            "  {spinner}  {status}{progress_segment}   {timer}   ↑ {in_tok}   ↓ {out_tok}{ctx_str}   {model_abbrev}"
+            "  {spinner}  {status}{progress_segment}{extra_segment}   {timer}   ↑ {in_tok}   ↓ {out_tok}{ctx_str}   {model_abbrev}"
         );
         let content_len = content.chars().count();
         let pad = cols.saturating_sub(content_len);
@@ -338,6 +386,18 @@ impl StatusBar {
                 SetForegroundColor(Color::Magenta),
                 Print(&progress_segment),
             )?;
+        }
+        if !extra_segment.is_empty() {
+            // Tool name in orange during execution.
+            let tool_color = match self.llm_status {
+                LlmStatus::ExecutingTool { .. } => Color::Rgb {
+                    r: 255,
+                    g: 160,
+                    b: 0,
+                },
+                _ => Color::DarkGrey,
+            };
+            queue!(out, SetForegroundColor(tool_color), Print(&extra_segment),)?;
         }
         queue!(
             out,
@@ -516,6 +576,15 @@ fn truncate_chars(s: &str, max_width: usize) -> String {
     }
     out.push('…');
     out
+}
+
+/// Truncate a string to at most `max_chars` characters, appending '…' if truncated.
+fn truncate_str(s: &str, max_chars: usize) -> String {
+    let char_count = s.chars().count();
+    if char_count <= max_chars {
+        return s.to_string();
+    }
+    s.chars().take(max_chars - 1).collect::<String>() + "…"
 }
 
 /// Format a [`Duration`] as `MmSs` or `S.s`s depending on length.
