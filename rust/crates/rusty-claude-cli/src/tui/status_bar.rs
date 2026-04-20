@@ -33,7 +33,7 @@ pub fn teardown_scroll_region(out: &mut impl Write) -> io::Result<()> {
 }
 
 /// What the LLM is currently doing — drives the animated footer display.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum LlmStatus {
     #[default]
     Idle,
@@ -61,12 +61,6 @@ pub enum LlmStatus {
     },
 }
 
-impl Default for LlmStatus {
-    fn default() -> Self {
-        Self::Idle
-    }
-}
-
 impl LlmStatus {
     fn label(&self) -> &'static str {
         match self {
@@ -88,7 +82,11 @@ impl LlmStatus {
             Self::Thinking => Color::Cyan,
             Self::Streaming => Color::Green,
             Self::Planning => Color::Blue,
-            Self::ExecutingTool { .. } => Color::Rgb { r: 255, g: 160, b: 0 }, // Orange
+            Self::ExecutingTool { .. } => Color::Rgb {
+                r: 255,
+                g: 160,
+                b: 0,
+            }, // Orange
         }
     }
 
@@ -392,14 +390,14 @@ impl StatusBar {
         if !extra_segment.is_empty() {
             // Tool name in orange during execution.
             let tool_color = match self.llm_status {
-                LlmStatus::ExecutingTool { .. } => Color::Rgb { r: 255, g: 160, b: 0 },
+                LlmStatus::ExecutingTool { .. } => Color::Rgb {
+                    r: 255,
+                    g: 160,
+                    b: 0,
+                },
                 _ => Color::DarkGrey,
             };
-            queue!(
-                out,
-                SetForegroundColor(tool_color),
-                Print(&extra_segment),
-            )?;
+            queue!(out, SetForegroundColor(tool_color), Print(&extra_segment),)?;
         }
         queue!(
             out,

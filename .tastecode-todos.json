@@ -23,5 +23,50 @@
     "content": "Add smooth visual transitions between TUI phases",
     "activeForm": "Adding phase transitions",
     "status": "pending"
+  },
+  {
+    "content": "US-033: Hard-delete teams and crons on delete call",
+    "activeForm": "Implementing US-033",
+    "status": "in_progress"
+  },
+  {
+    "content": "US-029: Shared HTTP client for WebFetch",
+    "activeForm": "Implementing US-029",
+    "status": "pending"
+  },
+  {
+    "content": "US-030: Cap worker events and task output memory growth",
+    "activeForm": "Implementing US-030",
+    "status": "pending"
+  },
+  {
+    "content": "US-034: Eviction policy for global OnceLock registries",
+    "activeForm": "Implementing US-034",
+    "status": "pending"
+  },
+  {
+    "content": "US-035: Reap orphaned background bash child processes",
+    "activeForm": "Implementing US-035",
+    "status": "pending"
+  },
+  {
+    "content": "US-036: Clean up orphaned agent output files",
+    "activeForm": "Implementing US-036",
+    "status": "pending"
+  },
+  {
+    "content": "US-037: Drop contract for McpStdioProcess",
+    "activeForm": "Implementing US-037",
+    "status": "pending"
+  },
+  {
+    "content": "US-038: Fix REPL busy-poll loop",
+    "activeForm": "Implementing US-038",
+    "status": "pending"
+  },
+  {
+    "content": "US-039: Fix MCP server process reset race condition",
+    "activeForm": "Implementing US-039",
+    "status": "pending"
   }
 ]

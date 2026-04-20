@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glob::Pattern;
+use rayon::prelude::*;
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
@@ -327,7 +328,8 @@ pub fn glob_search(pattern: &str, path: Option<&str>) -> io::Result<GlobSearchOu
         }
     }
 
-    matches.sort_by_key(|path| {
+    // Parallel metadata reads — scales to available hardware threads.
+    matches.par_sort_by_key(|path| {
         fs::metadata(path)
             .and_then(|metadata| metadata.modified())
             .ok()
@@ -384,56 +386,83 @@ pub fn grep_search(input: &GrepSearchInput) -> io::Result<GrepSearchOutput> {
         .unwrap_or_else(|| String::from("files_with_matches"));
     let context = input.context.or(input.context_short).unwrap_or(0);
 
+    let before = input.before.unwrap_or(context);
+    let after = input.after.unwrap_or(context);
+    let line_numbers = input.line_numbers.unwrap_or(true);
+    let is_count = output_mode == "count";
+    let is_content = output_mode == "content";
+
+    // Filter candidates early so parallel workers skip irrelevant files.
+    let candidates: Vec<PathBuf> = collect_search_files(&base_path)?
+        .into_iter()
+        .filter(|p| matches_optional_filters(p, glob_filter.as_ref(), file_type))
+        .collect();
+
+    struct FileResult {
+        filename: String,
+        match_count: usize,
+        content_lines: Vec<String>,
+    }
+
+    // Read and match files in parallel, sized to available hardware threads.
+    let results: Vec<FileResult> = candidates
+        .par_iter()
+        .filter_map(|file_path| {
+            let file_contents = fs::read_to_string(file_path).ok()?;
+            let path_str = file_path.to_string_lossy().into_owned();
+
+            if is_count {
+                let count = regex.find_iter(&file_contents).count();
+                return (count > 0).then(|| FileResult {
+                    filename: path_str,
+                    match_count: count,
+                    content_lines: Vec::new(),
+                });
+            }
+
+            let lines: Vec<&str> = file_contents.lines().collect();
+            let matched_indices: Vec<usize> = lines
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| regex.is_match(line).then_some(i))
+                .collect();
+
+            if matched_indices.is_empty() {
+                return None;
+            }
+
+            let mut cls = Vec::new();
+            if is_content {
+                for &index in &matched_indices {
+                    let start = index.saturating_sub(before);
+                    let end = (index + after + 1).min(lines.len());
+                    for (offset, line) in lines[start..end].iter().enumerate() {
+                        let current = start + offset;
+                        let prefix = if line_numbers {
+                            format!("{path_str}:{}:", current + 1)
+                        } else {
+                            format!("{path_str}:")
+                        };
+                        cls.push(format!("{prefix}{line}"));
+                    }
+                }
+            }
+
+            Some(FileResult {
+                filename: path_str,
+                match_count: matched_indices.len(),
+                content_lines: cls,
+            })
+        })
+        .collect();
+
     let mut filenames = Vec::new();
     let mut content_lines = Vec::new();
     let mut total_matches = 0usize;
-
-    for file_path in collect_search_files(&base_path)? {
-        if !matches_optional_filters(&file_path, glob_filter.as_ref(), file_type) {
-            continue;
-        }
-
-        let Ok(file_contents) = fs::read_to_string(&file_path) else {
-            continue;
-        };
-
-        if output_mode == "count" {
-            let count = regex.find_iter(&file_contents).count();
-            if count > 0 {
-                filenames.push(file_path.to_string_lossy().into_owned());
-                total_matches += count;
-            }
-            continue;
-        }
-
-        let lines: Vec<&str> = file_contents.lines().collect();
-        let mut matched_lines = Vec::new();
-        for (index, line) in lines.iter().enumerate() {
-            if regex.is_match(line) {
-                total_matches += 1;
-                matched_lines.push(index);
-            }
-        }
-
-        if matched_lines.is_empty() {
-            continue;
-        }
-
-        filenames.push(file_path.to_string_lossy().into_owned());
-        if output_mode == "content" {
-            for index in matched_lines {
-                let start = index.saturating_sub(input.before.unwrap_or(context));
-                let end = (index + input.after.unwrap_or(context) + 1).min(lines.len());
-                for (current, line) in lines.iter().enumerate().take(end).skip(start) {
-                    let prefix = if input.line_numbers.unwrap_or(true) {
-                        format!("{}:{}:", file_path.to_string_lossy(), current + 1)
-                    } else {
-                        format!("{}:", file_path.to_string_lossy())
-                    };
-                    content_lines.push(format!("{prefix}{line}"));
-                }
-            }
-        }
+    for r in results {
+        filenames.push(r.filename);
+        total_matches += r.match_count;
+        content_lines.extend(r.content_lines);
     }
 
     let (filenames, applied_limit, applied_offset) =
@@ -631,7 +660,6 @@ fn build_diff_hunks(
         new_end: usize,
     }
 
-    let mut changes: Vec<ChangeRegion> = Vec::new();
     let mut cur_change: Option<ChangeRegion> = None;
 
     for (idx, align) in alignment.iter().enumerate() {
@@ -646,7 +674,6 @@ fn build_diff_hunks(
             Align::OrigDel(_) | Align::NewAdd(_) => {
                 if cur_change.is_none() {
                     let (orig_s, new_s) = match align {
-                        Align::Match(idx) => (*idx, *idx),
                         Align::OrigDel(idx) => (*idx, 0),
                         Align::NewAdd(idx) => (0, *idx),
                         _ => unreachable!(),
@@ -654,8 +681,8 @@ fn build_diff_hunks(
                     cur_change = Some(ChangeRegion {
                         orig_start: orig_s.saturating_sub(ctx),
                         new_start: new_s.saturating_sub(ctx),
-                        orig_end: idx + 1 + ctx.min(orig.len() - idx - 1).min(idx + 1),
-                        new_end: idx + 1 + ctx.min(new.len() - idx - 1).min(idx + 1),
+                        orig_end: idx + 1 + ctx.min(orig.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
+                        new_end: idx + 1 + ctx.min(new.len().saturating_sub(idx).saturating_sub(1)).min(idx + 1),
                     });
                 } else {
                     let end = idx + 1;
@@ -672,8 +699,6 @@ fn build_diff_hunks(
     if let Some(cr) = cur_change.take() {
         // Merge overlapping/adjacent regions (simplified: just one hunk for now).
         let mut lines = Vec::new();
-        let mut oi = cr.orig_start;
-        let mut ni = cr.new_start;
 
         for align in &alignment {
             match align {
