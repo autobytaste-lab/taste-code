@@ -21,6 +21,28 @@ impl Default for CompactionConfig {
     }
 }
 
+/// Configuration for aggressive compaction of oversized single messages.
+/// Used when a user's first input is so large it risks exceeding model limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AggressiveCompactionConfig {
+    /// Maximum tokens to preserve from the original message before truncation
+    pub max_tokens_to_preserve: usize,
+    /// Minimum characters to keep at start of truncated content
+    pub min_chars_at_start: usize,
+    /// Minimum characters to keep at end of truncated content  
+    pub min_chars_at_end: usize,
+}
+
+impl Default for AggressiveCompactionConfig {
+    fn default() -> Self {
+        Self {
+            max_tokens_to_preserve: 2_000, // ~8KB of text
+            min_chars_at_start: 500,
+            min_chars_at_end: 300,
+        }
+    }
+}
+
 /// Result of compacting a session into a summary plus preserved tail messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompactionResult {
@@ -580,6 +602,121 @@ fn extract_summary_timeline(summary: &str) -> Vec<String> {
     }
 
     lines
+}
+
+/// Checks if a session has an oversized first user input that needs aggressive handling.
+/// Returns the estimated token count of the largest single message if it exceeds threshold.
+#[must_use]
+pub fn check_for_oversized_first_input(
+    session: &Session,
+    max_single_message_tokens: usize,
+) -> Option<usize> {
+    // Skip system messages and look at user/assistant messages
+    let compacted_prefix_len = compacted_summary_prefix_len(session);
+
+    for message in session.messages.iter().skip(compacted_prefix_len) {
+        if message.role == MessageRole::User || message.role == MessageRole::Assistant {
+            let msg_tokens = estimate_message_tokens(message);
+            if msg_tokens > max_single_message_tokens {
+                return Some(msg_tokens);
+            }
+        }
+    }
+    None
+}
+
+/// Truncates a single oversized text block to fit within token budget.
+/// Preserves context by keeping start and end portions with ellipsis in middle.
+#[must_use]
+pub fn truncate_text_block(text: &str, config: AggressiveCompactionConfig) -> String {
+    let estimated_tokens = text.len() / 4 + 1;
+
+    if estimated_tokens <= config.max_tokens_to_preserve {
+        return text.to_string();
+    }
+
+    // Calculate character budget from token budget (~4 chars per token)
+    let max_chars = config.max_tokens_to_preserve * 4;
+
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+
+    // Split into start and end portions, preserving context at both ends
+    let start_budget = config.min_chars_at_start.min(max_chars / 2);
+    let end_budget = config.min_chars_at_end.min(max_chars - start_budget);
+
+    let chars: Vec<char> = text.chars().collect();
+    let total_len = chars.len();
+
+    let mut result = String::new();
+
+    // Add start portion
+    result.extend(chars.iter().take(start_budget));
+
+    // Add ellipsis and end portion
+    result.push_str(" ...[content truncated to fit context window]... ");
+
+    let end_start = total_len.saturating_sub(end_budget);
+    result.extend(chars.iter().skip(end_start));
+
+    result
+}
+
+/// Creates a compacted session when the first user input is too large.
+/// Returns a new session with the oversized message truncated and a system note added.
+#[must_use]
+pub fn handle_oversized_first_input(
+    session: &Session,
+    config: AggressiveCompactionConfig,
+) -> Option<Session> {
+    let compacted_prefix_len = compacted_summary_prefix_len(session);
+
+    // Find the first oversized user message
+    for (idx, message) in session
+        .messages
+        .iter()
+        .enumerate()
+        .skip(compacted_prefix_len)
+    {
+        if message.role != MessageRole::User {
+            continue;
+        }
+
+        let msg_tokens = estimate_message_tokens(message);
+        if msg_tokens <= config.max_tokens_to_preserve {
+            continue;
+        }
+
+        // Found an oversized user message - create truncated version
+        let mut new_session = session.clone();
+
+        // Truncate the text blocks in this message
+        for block in &mut new_session.messages[idx].blocks {
+            if let ContentBlock::Text { text } = block {
+                *text = truncate_text_block(text, config);
+            }
+        }
+
+        // Add a system note explaining the truncation
+        let truncation_note = "NOTE: Your initial input was very large and has been truncated to fit within context limits. \n\nThe beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts.".to_string();
+
+        // Insert system note before the user message
+        new_session.messages.insert(
+            idx,
+            ConversationMessage {
+                role: MessageRole::System,
+                blocks: vec![ContentBlock::Text {
+                    text: truncation_note,
+                }],
+                usage: None,
+            },
+        );
+
+        return Some(new_session);
+    }
+
+    None // No oversized input found
 }
 
 #[cfg(test)]
