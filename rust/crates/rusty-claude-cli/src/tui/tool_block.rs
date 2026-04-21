@@ -202,7 +202,7 @@ pub fn render_tool_frame(
             out.push_str(&truncated);
             let overflow_chars = line.chars().count() - frame_width;
             // Show visible overflow indicator with character count
-            out.push_str(&format!("{DIM}… (+{overflow_chars}){RESET}"));
+            write!(out, "{DIM}… (+{overflow_chars}){RESET}").ok();
         } else {
             out.push_str(line);
         }
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn block_expand_registry_respects_session_level() {
-        let mut registry = BlockExpandRegistry::new();
+        let registry = BlockExpandRegistry::new();
 
         // Session level is false by default
         assert!(!registry.is_expanded(1));
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn tool_frame_overflow_indicator_shows_char_count() {
-        let body = "a".repeat(200).to_string();
+        let body = "a".repeat(200).clone();
         let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 1, true);
         // With expand_body=true, the long line should be shown with overflow indicator
         assert!(frame.contains("…"));
@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn tool_frame_hidden_lines_show_char_estimate() {
         let body = (0..20)
-            .map(|i| format!("line {}", i))
+            .map(|i| format!("line {i}"))
             .collect::<Vec<_>>()
             .join("\n");
         let frame = render_tool_frame("bash", "✓", Some("$ echo"), &body, 20, false);

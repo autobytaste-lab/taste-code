@@ -1,0 +1,160 @@
+package types
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// MessageRole represents the speaker role in a conversation message.
+type MessageRole string
+
+const (
+	MessageRoleSystem    MessageRole = "system"
+	MessageRoleUser      MessageRole = "user"
+	MessageRoleAssistant MessageRole = "assistant"
+	MessageRoleTool      MessageRole = "tool"
+)
+
+// UnmarshalJSON implements custom JSON unmarshaling for MessageRole.
+func (r *MessageRole) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	switch s {
+	case "system", "user", "assistant", "tool":
+		*r = MessageRole(s)
+	default:
+		return &json.UnmarshalTypeError{Value: s, Type: nil}
+	}
+	return nil
+}
+
+// MarshalJSON implements custom JSON marshaling for MessageRole.
+func (r MessageRole) MarshalJSON() ([]byte, error) {
+	return json.Marshal(string(r))
+}
+
+// ContentBlock represents structured message content stored inside a Session.
+type ContentBlock struct {
+	Type string `json:"type"` // "text", "tool_use", "tool_result"
+	// Text block fields
+	Text string `json:"text,omitempty"`
+	// ToolUse block fields
+	ToolUseID   string `json:"tool_use_id,omitempty"`
+	ToolName    string `json:"tool_name,omitempty"`
+	ToolInput   string `json:"input,omitempty"`
+	// ToolResult block fields
+	Output  string `json:"output,omitempty"`
+	IsError bool   `json:"is_error,omitempty"`
+}
+
+// NewTextBlock creates a new text content block.
+func NewTextBlock(text string) ContentBlock {
+	return ContentBlock{Type: "text", Text: text}
+}
+
+// NewToolUseBlock creates a new tool use content block.
+func NewToolUseBlock(id, name, input string) ContentBlock {
+	return ContentBlock{Type: "tool_use", ToolUseID: id, ToolName: name, ToolInput: input}
+}
+
+// NewToolResultBlock creates a new tool result content block.
+func NewToolResultBlock(toolUseID, toolName, output string, isError bool) ContentBlock {
+	return ContentBlock{Type: "tool_result", ToolUseID: toolUseID, ToolName: toolName, Output: output, IsError: isError}
+}
+
+// ConversationMessage represents one conversation message with optional token-usage metadata.
+type ConversationMessage struct {
+	Role  MessageRole   `json:"role"`
+	Blocks []ContentBlock `json:"blocks"`
+	Usage *TokenUsage    `json:"usage,omitempty"`
+}
+
+// NewUserText creates a new user text message.
+func NewUserText(text string) ConversationMessage {
+	return ConversationMessage{
+		Role: MessageRoleUser,
+		Blocks: []ContentBlock{{Type: "text", Text: text}},
+	}
+}
+
+// NewAssistant creates a new assistant message with the given blocks.
+func NewAssistant(blocks []ContentBlock) ConversationMessage {
+	return ConversationMessage{
+		Role:   MessageRoleAssistant,
+		Blocks: blocks,
+	}
+}
+
+// NewAssistantWithUsage creates a new assistant message with usage metadata.
+func NewAssistantWithUsage(blocks []ContentBlock, usage *TokenUsage) ConversationMessage {
+	return ConversationMessage{
+		Role:   MessageRoleAssistant,
+		Blocks: blocks,
+		Usage:  usage,
+	}
+}
+
+// NewToolResult creates a new tool result message.
+func NewToolResult(toolUseID, toolName, output string, isError bool) ConversationMessage {
+	return ConversationMessage{
+		Role: MessageRoleTool,
+		Blocks: []ContentBlock{{
+			Type: "tool_result", ToolUseID: toolUseID,
+			ToolName: toolName, Output: output, IsError: isError,
+		}},
+	}
+}
+
+// HasText returns true if any block is a text block.
+func (m ConversationMessage) HasText() bool {
+	for _, b := range m.Blocks {
+		if b.Type == "text" {
+			return true
+		}
+	}
+	return false
+}
+
+// TextContent returns the concatenated text from all text blocks.
+func (m ConversationMessage) TextContent() string {
+	var parts []string
+	for _, b := range m.Blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "")
+}
+
+// ToolUses returns all tool use blocks from this message.
+func (m ConversationMessage) ToolUses() []ContentBlock {
+	var uses []ContentBlock
+	for _, b := range m.Blocks {
+		if b.Type == "tool_use" {
+			uses = append(uses, b)
+		}
+	}
+	return uses
+}
+
+// ToolResults returns all tool result blocks from this message.
+func (m ConversationMessage) ToolResults() []ContentBlock {
+	var results []ContentBlock
+	for _, b := range m.Blocks {
+		if b.Type == "tool_result" {
+			results = append(results, b)
+		}
+	}
+	return results
+}
+
+// IsUser returns true if this message has the user role.
+func (m ConversationMessage) IsUser() bool { return m.Role == MessageRoleUser }
+
+// IsAssistant returns true if this message has the assistant role.
+func (m ConversationMessage) IsAssistant() bool { return m.Role == MessageRoleAssistant }
+
+// IsTool returns true if this message has the tool role.
+func (m ConversationMessage) IsTool() bool { return m.Role == MessageRoleTool }

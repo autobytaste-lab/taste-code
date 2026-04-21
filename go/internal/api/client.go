@@ -1,0 +1,420 @@
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+// Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
+// streaming responses via SSE, and token usage tracking.
+type Client struct {
+	httpClient *http.Client
+	cfg        *config.RuntimeConfig
+	provider   config.Provider
+	baseURL    string
+	apiKey     string
+	model      string
+}
+
+// NewClient creates a new API client from the given runtime configuration.
+func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+
+	baseURL := defaultBaseURL(cfg.DefaultProvider)
+	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
+		baseURL = *cfg.BaseURL
+	}
+
+	model := "claude-sonnet-4-20250514" // default
+	if cfg.Model != nil && cfg.Model.Name != "" {
+		model = cfg.Model.Name
+	}
+
+	return &Client{
+		httpClient: newSharedHTTPClient(),
+		cfg:        cfg,
+		provider:   cfg.DefaultProvider,
+		baseURL:    baseURL,
+		apiKey:     cfg.APIKey,
+		model:      model,
+	}, nil
+}
+
+// Provider returns the configured provider.
+func (c *Client) Provider() config.Provider { return c.provider }
+
+// Model returns the configured model name.
+func (c *Client) Model() string { return c.model }
+
+// BaseURL returns the API base URL.
+func (c *Client) BaseURL() string { return c.baseURL }
+
+// SendMessage sends a message to the LLM and streams back events via the provided channel.
+// The caller must drain the channel until it is closed.
+func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
+	events := make(chan types.AssistantEvent, 64)
+
+	go func() {
+		defer close(events)
+
+		reqBody, err := c.buildRequest(messages, opts)
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
+			return
+		}
+
+		var resp *http.Response
+		switch c.provider {
+		case config.ProviderAnthropic:
+			resp, err = c.doAnthropicRequest(ctx, reqBody)
+		default:
+			resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
+		}
+
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
+			return
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode >= 400 {
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))}
+			return
+		}
+
+		switch c.provider {
+		case config.ProviderAnthropic:
+			c.streamAnthropicResponse(ctx, events, resp.Body)
+		default:
+			c.streamOpenAICompatibleResponse(ctx, events, resp.Body)
+		}
+
+		events <- types.NewMessageStopEvent()
+	}()
+
+	return events, nil
+}
+
+// buildRequest constructs the JSON request body for the configured provider.
+func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+	reqBody := map[string]interface{}{
+		"model":    c.model,
+		"max_tokens": opts.MaxTokens,
+		"stream":   true,
+	}
+
+	if opts.Temperature != nil {
+		reqBody["temperature"] = *opts.Temperature
+	}
+
+	if len(opts.StopSequences) > 0 {
+		reqBody["stop_sequences"] = opts.StopSequences
+	}
+
+	switch c.provider {
+	case config.ProviderAnthropic:
+		reqBody["system"] = opts.SystemPrompt
+		reqBody["messages"] = messages
+	default:
+		// Prepend system prompt as a system message for OpenAI-compatible APIs
+		if opts.SystemPrompt != "" {
+			sysMsg := types.ConversationMessage{
+				Role:   types.MessageRoleSystem,
+				Blocks: []types.ContentBlock{{Type: "text", Text: opts.SystemPrompt}},
+			}
+			messages = append([]types.ConversationMessage{sysMsg}, messages...)
+		}
+		reqBody["messages"] = messages
+	}
+
+	return json.Marshal(reqBody)
+}
+
+// EstimateTokens estimates the number of tokens in a set of messages using a simple heuristic.
+func (c *Client) EstimateTokens(messages []types.ConversationMessage) int {
+	total := 0
+	for _, msg := range messages {
+		contentLen := len(msg.TextContent())
+		// Rough estimate: ~4 chars per token for English text
+		total += contentLen / 4
+		if msg.Role == types.MessageRoleUser || msg.Role == types.MessageRoleAssistant {
+			total += 3 // role prefix overhead
+		} else if msg.Role == types.MessageRoleTool {
+			total += 5 // tool result overhead
+		}
+	}
+	return total
+}
+
+// --- SSE Streaming: Anthropic ---
+
+func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+	var currentText strings.Builder
+	var currentToolUseID string
+	var currentToolName string
+	var currentToolInput strings.Builder
+	var totalInputTokens int
+	var totalOutputTokens int
+	var cacheReadInput int
+	var cacheCreation int
+
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return
+		}
+
+		line := scanner.Text()
+		if line == "" || !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+
+		dataStr := strings.TrimPrefix(line, "data: ")
+		if dataStr == "[DONE]" {
+			break
+		}
+
+		var event SSEEvent
+		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
+			continue
+		}
+
+		switch event.Type {
+		case "message_start":
+			if event.Usage != nil {
+				totalInputTokens = int(event.Usage.InputTokens)
+				totalOutputTokens = int(event.Usage.OutputTokens)
+				cacheReadInput = int(event.Usage.CacheReadInput)
+				cacheCreation = int(event.Usage.CacheCreation)
+			}
+
+		case "content_block_start":
+			if event.ContentBlock != nil {
+				currentToolUseID = event.ContentBlock.ID
+				currentToolName = event.ContentBlock.Name
+				currentToolInput.Reset()
+			}
+
+		case "content_block_delta":
+			if event.Delta == nil {
+				continue
+			}
+			switch event.Delta.Type {
+			case "text_delta":
+				if event.Delta.Text != "" {
+					events <- types.NewTextDeltaEvent(event.Delta.Text)
+					currentText.WriteString(event.Delta.Text)
+				}
+			case "input_json_delta":
+				if event.Delta.PartialJSON != "" {
+					currentToolInput.WriteString(event.Delta.PartialJSON)
+				}
+			}
+
+		case "content_block_stop":
+			if currentToolUseID != "" && currentToolName != "" {
+				inputStr := currentToolInput.String()
+				events <- types.NewToolUseEvent(currentToolUseID, currentToolName, inputStr)
+			}
+			currentToolUseID = ""
+			currentToolName = ""
+
+		case "message_delta":
+			if event.Delta == nil {
+				continue
+			}
+			if event.Usage != nil {
+				totalOutputTokens += int(event.Usage.OutputTokens)
+				cacheReadInput += int(event.Usage.CacheReadInput)
+				cacheCreation += int(event.Usage.CacheCreation)
+
+				usage := types.TokenUsage{
+					InputTokens:    uint32(totalInputTokens),
+					OutputTokens:   uint32(totalOutputTokens),
+					CacheReadInput: uint32(cacheReadInput),
+					CacheCreation:  uint32(cacheCreation),
+				}
+				events <- types.NewUsageEvent(usage)
+			}
+
+		case "ping":
+			// Anthropic sends periodic ping events; ignore them
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+	}
+}
+
+// --- SSE Streaming: OpenAI-compatible ---
+
+func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+	var currentText strings.Builder
+	var totalPromptTokens int
+	var totalCompletionTokens int
+
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return
+		}
+
+		line := scanner.Text()
+		if line == "" || !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+
+		dataStr := strings.TrimPrefix(line, "data: ")
+		if dataStr == "[DONE]" {
+			break
+		}
+
+		var event struct {
+			Choices []struct {
+				Delta struct {
+					Role    string `json:"role,omitempty"`
+					Content string `json:"content,omitempty"`
+					ToolCalls []struct {
+						ID       string `json:"id,omitempty"`
+						Type     string `json:"type,omitempty"`
+						Function struct {
+							Name      string `json:"name,omitempty"`
+							Arguments string `json:"arguments,omitempty"`
+						} `json:"function,omitempty"`
+					} `json:"tool_calls,omitempty"`
+				} `json:"delta"`
+				FinishReason string `json:"finish_reason,omitempty"`
+			} `json:"choices"`
+			Usage struct {
+				PromptTokens     int `json:"prompt_tokens"`
+				CompletionTokens int `json:"completion_tokens"`
+				TotalTokens      int `json:"total_tokens"`
+			} `json:"usage"`
+		}
+
+		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
+			continue
+		}
+
+		for _, choice := range event.Choices {
+			if choice.Delta.Content != "" {
+				events <- types.NewTextDeltaEvent(choice.Delta.Content)
+				currentText.WriteString(choice.Delta.Content)
+			}
+
+			// Handle tool calls (OpenAI function calling format)
+			for _, tc := range choice.Delta.ToolCalls {
+				if tc.Function.Name != "" {
+					inputStr := tc.Function.Arguments
+					events <- types.NewToolUseEvent(tc.ID, tc.Function.Name, inputStr)
+				} else if tc.Function.Arguments != "" {
+					// Append partial JSON to existing tool use
+					events <- types.AssistantEvent{Type: "tool_use", ToolInput: tc.Function.Arguments}
+				}
+			}
+
+			if choice.FinishReason == "stop" || choice.FinishReason == "tool_calls" {
+				// Finish reason received; usage will come in a separate chunk
+			}
+		}
+
+		if event.Usage.TotalTokens > 0 {
+			totalPromptTokens = event.Usage.PromptTokens
+			totalCompletionTokens = event.Usage.CompletionTokens
+
+			usage := types.TokenUsage{
+				InputTokens:  uint32(totalPromptTokens),
+				OutputTokens: uint32(totalCompletionTokens),
+			}
+			events <- types.NewUsageEvent(usage)
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+	}
+}
+
+// --- HTTP request helpers ---
+
+func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/messages", bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", c.apiKey)
+	req.Header.Set("anthropic-version", "2023-06-01")
+
+	return c.httpClient.Do(req)
+}
+
+func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	url := c.baseURL + "/chat/completions"
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+
+	return c.httpClient.Do(req)
+}
+
+// --- HTTP client ---
+
+func newSharedHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 5 * time.Minute,
+		Transport: &http.Transport{
+			MaxIdleConns:        10,
+			MaxIdleConnsPerHost: 5,
+			IdleConnTimeout:     90 * time.Second,
+		},
+	}
+}
+
+func defaultBaseURL(p config.Provider) string {
+	switch p {
+	case config.ProviderAnthropic:
+		return "https://api.anthropic.com"
+	case config.ProviderOpenAI:
+		return "https://api.openai.com"
+	case config.ProviderXAI:
+		return "https://api.x.ai"
+	case config.ProviderDashScope:
+		return "https://dashscope.aliyuncs.com/compatible-mode"
+	default:
+		return "https://api.anthropic.com"
+	}
+}
+
+// SendOptions holds optional parameters for API calls.
+type SendOptions struct {
+	SystemPrompt  string
+	Temperature   *float64
+	MaxTokens     int
+	StopSequences []string
+}

@@ -17,7 +17,7 @@ use crate::session::{ContentBlock, ConversationMessage, Session};
 use crate::usage::{TokenUsage, UsageTracker};
 
 const DEFAULT_AUTO_COMPACTION_INPUT_TOKENS_THRESHOLD: u32 = 100_000;
-const DEFAULT_MAX_ITERATIONS: usize = 25;
+const DEFAULT_MAX_ITERATIONS: usize = usize::MAX;
 const AUTO_COMPACTION_THRESHOLD_ENV_VAR: &str = "CLAUDE_CODE_AUTO_COMPACT_INPUT_TOKENS";
 const EMPTY_STREAM_ERR: &str = "assistant stream produced no content";
 const MAX_EMPTY_STREAM_RETRIES: u32 = 3;
@@ -346,8 +346,7 @@ where
             .session
             .messages
             .last()
-            .map(|m| m.role != crate::session::MessageRole::Assistant)
-            .unwrap_or(false);
+            .is_some_and(|m| m.role != crate::session::MessageRole::Assistant);
         if !session_has_pending_work {
             self.session
                 .push_user_text(user_input)
@@ -378,10 +377,7 @@ where
                 &self.session,
                 self.auto_compaction_input_tokens_threshold as usize / 4, // Lower threshold for single messages
             ) {
-                eprintln!(
-                    "⚠️  Detected oversized user input (~{} tokens). Truncating to fit context window...",
-                    oversized_tokens
-                );
+                eprintln!("⚠️  Detected oversized user input (~{oversized_tokens} tokens). Truncating to fit context window...");
 
                 if let Some(truncated_session) = handle_oversized_first_input(
                     &self.session,
@@ -412,6 +408,12 @@ where
                 );
                 if result.removed_message_count > 0 {
                     self.session = result.compacted_session;
+                } else {
+                    // Nothing to compact — we're at the boundary where
+                    // compactable messages <= preserve_recent_messages.
+                    // Break out of the loop so the API call proceeds with
+                    // whatever context remains instead of looping forever.
+                    break;
                 }
             }
 

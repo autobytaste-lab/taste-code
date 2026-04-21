@@ -52,16 +52,15 @@ mod bg_reaper {
                 let inner = reaper.inner.clone();
                 move || loop {
                     thread::sleep(std::time::Duration::from_secs(5));
-                    let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
                     // Reap finished children.
                     let mut alive = Vec::new();
                     for mut child in guard.children.drain(..) {
-                        match child.try_wait() {
-                            Ok(Some(_)) => {}              // reaped successfully, drop it
-                            Ok(None) => alive.push(child), // still running, keep tracking
-                            Err(_) => {}                   // error, drop it
+                        if let Ok(None) = child.try_wait() {
+                            alive.push(child);  // still running, keep tracking
                         }
+                        // reaped successfully or error: drop it
                     }
                     guard.children = alive;
 
@@ -71,7 +70,7 @@ mod bg_reaper {
                             if let Ok(modified) = metadata.modified() {
                                 if modified
                                     .elapsed()
-                                    .map_or(false, |d| d > std::time::Duration::from_secs(3600))
+                                    .is_ok_and(|d| d > std::time::Duration::from_secs(3600))
                                 {
                                     let _ = std::fs::remove_file(path);
                                     return false; // file removed
@@ -86,21 +85,18 @@ mod bg_reaper {
         }
 
         pub(crate) fn track(&self, mut child: Child) {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // Reap any already-finished children immediately.
-            match child.try_wait() {
-                Ok(Some(_)) => {} // exited before tracking, drop it
-                Ok(None) => {
+            if let Ok(None) = child.try_wait() {
                     // still running, track for later reaping
                     guard.children.push(child);
                 }
-                Err(_) => {} // error, can't track
-            }
+                // exited before tracking or error: drop it
         }
 
         /// Register an orphaned output file for eventual cleanup.
         pub(crate) fn register_orphan(&self, path: PathBuf) {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.orphaned_files.push(path);
         }
     }
@@ -211,7 +207,7 @@ pub fn execute_bash(input: BashCommandInput) -> io::Result<BashCommandOutput> {
         let err_file = std::fs::File::create(&err_path)
             .unwrap_or_else(|_| std::fs::File::open("/dev/null").unwrap());
 
-        let mut child = child
+        let child = child
             .stdin(Stdio::null())
             .stdout(out_file)
             .stderr(err_file)

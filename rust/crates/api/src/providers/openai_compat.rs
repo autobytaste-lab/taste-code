@@ -410,7 +410,7 @@ impl MessageStream {
     }
 }
 
-/// A parsed SSE frame — either a standard OpenAI chat-completion chunk or an
+/// A parsed SSE frame — either a standard `OpenAI` chat-completion chunk or an
 /// LM Studio prompt-processing lifecycle event.
 enum ParsedSseFrame {
     Completion(ChatCompletionChunk),

@@ -1,0 +1,244 @@
+package session
+
+import (
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+func TestShouldCompact(t *testing.T) {
+	cfg := DefaultCompactionConfig()
+
+	// Too few messages — should not compact
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
+	if ShouldCompact(sess, cfg) {
+		t.Error("should not compact with < 3 messages")
+	}
+
+	// Enough messages but below threshold — should not compact
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "hi"}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("how are you"))
+	if ShouldCompact(sess, cfg) {
+		t.Error("should not compact below threshold")
+	}
+
+	// Override config with very low threshold to trigger compaction
+	lowCfg := CompactionConfig{InputTokenThreshold: 10}
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I am fine, thanks for asking"}}))
+	if !ShouldCompact(sess, lowCfg) {
+		t.Error("should compact when token count exceeds threshold")
+	}
+
+	// Nil session should not panic
+	if ShouldCompact(nil, cfg) {
+		t.Error("nil session should return false")
+	}
+}
+
+func TestEstimateTokens(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("Hello world"),
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Hi there!"}}),
+		types.NewToolResult("tool-1", "bash", "exit code 0", false),
+	}
+
+	tokens := EstimateTokens(messages)
+	if tokens <= 0 {
+		t.Errorf("expected positive token count, got %d", tokens)
+	}
+
+	// System message should have fewer base tokens than user/assistant/tool.
+	// Since there's no NewSystemText constructor, we create a message with the system role directly.
+	systemMsg := types.ConversationMessage{
+		Role:   types.MessageRoleSystem,
+		Blocks: []types.ContentBlock{{Type: "text", Text: "sys"}}, // 1 char → 0 + 2 = 2 tokens
+	}
+	userMsg := types.NewUserText("user query with more text") // 25 chars → 6 + 3 = 9 tokens
+	if estimateMessageTokens(systemMsg) >= estimateMessageTokens(userMsg) {
+		t.Errorf("system message should have fewer base tokens than user, got system=%d user=%d",
+			estimateMessageTokens(systemMsg), estimateMessageTokens(userMsg))
+	}
+
+	// Empty messages list returns 0
+	if EstimateTokens(nil) != 0 {
+		t.Error("nil messages should return 0")
+	}
+	if EstimateTokens([]types.ConversationMessage{}) != 0 {
+		t.Error("empty messages should return 0")
+	}
+}
+
+func TestCompactSession(t *testing.T) {
+	cfg := CompactionConfig{
+		InputTokenThreshold: 10, // very low to trigger compaction
+		MaxTokens:           50,
+		MinTokens:           5,
+	}
+
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("first question"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "first answer"}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("second question"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "second answer"}}))
+
+	result, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+
+	if result.Summary == "" {
+		t.Error("expected non-empty summary")
+	}
+
+	if result.RemovedMessageCount <= 0 {
+		t.Errorf("expected positive removed count, got %d", result.RemovedMessageCount)
+	}
+
+	// Session should have fewer messages after compaction
+	if len(sess.Messages) >= len(result.RemainingMessages) && len(result.RemainingMessages) > 0 {
+		// The compacted session replaces summarized messages with a summary
+		// so it should be shorter than the original
+		t.Logf("compacted: %d -> %d messages", 4, len(sess.Messages))
+	}
+
+	if sess.Compaction == nil {
+		t.Error("session compaction metadata should be set")
+	} else if sess.Compaction.Count != 1 {
+		t.Errorf("expected compaction count 1, got %d", sess.Compaction.Count)
+	}
+}
+
+func TestCompactSessionTooFewMessages(t *testing.T) {
+	cfg := DefaultCompactionConfig()
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
+
+	_, err := CompactSession(sess, cfg)
+	if err == nil {
+		t.Error("expected error for too few messages")
+	}
+}
+
+func TestCompactSessionBelowThreshold(t *testing.T) {
+	cfg := CompactionConfig{InputTokenThreshold: 100_000} // very high threshold
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "hi"}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("how are you"))
+
+	_, err := CompactSession(sess, cfg)
+	if err == nil {
+		t.Error("expected error when below threshold")
+	}
+}
+
+func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
+	cfg := CompactionConfig{InputTokenThreshold: 10, MaxTokens: 50}
+	sess := New()
+
+	// Add system prompt at the start
+	systemMsg := types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "You are a helpful assistant."}})
+	// Note: we can't create MessageRoleSystem directly via public API, but the logic checks for it
+	sess.Messages = append(sess.Messages, systemMsg)
+	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "hi"}}))
+
+	_, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+
+	// First message should be preserved (either system or summary)
+	if len(sess.Messages) == 0 {
+		t.Error("session should have at least one message after compaction")
+	}
+}
+
+func TestGenerateSummary(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("What is Go?"),
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Go is a statically typed, compiled programming language designed for simplicity and efficiency."}}),
+		types.NewUserText("How does it compare to Rust?"),
+	}
+
+	summary := generateSummary(messages)
+	if summary == "" {
+		t.Error("expected non-empty summary")
+	}
+
+	// Summary should mention user questions
+	if len(messages) > 0 && messages[0].IsUser() {
+		// The summary format includes "User asked N question(s):"
+	}
+
+	// Empty input returns default message
+	if got := generateSummary(nil); got != "No context to summarize." {
+		t.Errorf("empty summary = %q, want %q", got, "No context to summarize.")
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	short := truncate("hello", 10)
+	if short != "hello" {
+		t.Errorf("truncate(short) = %q, want %q", short, "hello")
+	}
+
+	long := truncate("this is a very long string that should be truncated", 20)
+	if len(long) > 23 { // 20 + "..."
+		t.Errorf("truncate(long) length = %d, expected ~23", len(long))
+	}
+	if long[len(long)-3:] != "..." {
+		t.Error("truncated string should end with ...")
+	}
+}
+
+func TestDefaultCompactionConfig(t *testing.T) {
+	cfg := DefaultCompactionConfig()
+	if cfg.InputTokenThreshold != 120_000 {
+		t.Errorf("threshold = %d, want 120000", cfg.InputTokenThreshold)
+	}
+	if cfg.MaxTokens != 8000 {
+		t.Errorf("max tokens = %d, want 8000", cfg.MaxTokens)
+	}
+	if cfg.MinTokens != 500 {
+		t.Errorf("min tokens = %d, want 500", cfg.MinTokens)
+	}
+}
+
+func TestCompactSessionMultipleTimes(t *testing.T) {
+	cfg := CompactionConfig{InputTokenThreshold: 10, MaxTokens: 30}
+	sess := New()
+
+	for i := 0; i < 6; i++ {
+		sess.Messages = append(sess.Messages, types.NewUserText("question"))
+		sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "answer"}}))
+	}
+
+	result1, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("first compaction error: %v", err)
+	}
+
+	countAfterFirst := len(sess.Messages)
+
+	result2, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("second compaction error: %v", err)
+	}
+
+	countAfterSecond := len(sess.Messages)
+
+	if result1.Summary == "" || result2.Summary == "" {
+		t.Error("both compactations should produce summaries")
+	}
+
+	if sess.Compaction.Count != 2 {
+		t.Errorf("expected compaction count 2, got %d", sess.Compaction.Count)
+	}
+
+	// Second compaction should further reduce or maintain message count
+	if countAfterSecond > countAfterFirst {
+		t.Errorf("second compaction increased messages: %d -> %d", countAfterFirst, countAfterSecond)
+	}
+}

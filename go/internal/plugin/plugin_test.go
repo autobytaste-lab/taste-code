@@ -1,0 +1,363 @@
+package plugin
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPluginRegistry_AddAndGet(t *testing.T) {
+	reg := NewPluginRegistry()
+
+	p := &RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "test@builtin", Name: "Test"},
+		Enabled:  true,
+	}
+
+	if err := reg.Add(p); err != nil {
+		t.Fatalf("Add failed: %v", err)
+	}
+
+	got, ok := reg.Get("test@builtin")
+	if !ok {
+		t.Fatal("plugin not found")
+	}
+	if got.Metadata.Name != "Test" {
+		t.Errorf("expected Test, got %s", got.Metadata.Name)
+	}
+
+	// Duplicate should fail
+	if err := reg.Add(p); err == nil {
+		t.Error("expected error for duplicate plugin")
+	}
+}
+
+func TestPluginRegistry_Remove(t *testing.T) {
+	reg := NewPluginRegistry()
+	p := &RegisteredPlugin{Metadata: PluginMetadata{ID: "remove-me"}}
+	if err := reg.Add(p); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Remove("remove-me")
+	if _, ok := reg.Get("remove-me"); ok {
+		t.Error("plugin should be removed")
+	}
+}
+
+func TestPluginRegistry_EnabledPlugins(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Enabled: true})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Enabled: false})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "c"}, Enabled: true})
+
+	enabled := reg.EnabledPlugins()
+	if len(enabled) != 2 {
+		t.Errorf("expected 2 enabled, got %d", len(enabled))
+	}
+}
+
+func TestPluginRegistry_AggregatedHooks(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Hooks: PluginHooks{PreToolUse: []string{"hook1"}},
+	})
+	reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p2"}, Enabled: false,
+		Hooks: PluginHooks{PostToolUse: []string{"hook2"}},
+	})
+
+	hooks, err := reg.AggregatedHooks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hooks.PreToolUse) != 1 || hooks.PostToolUse != nil {
+		t.Error("disabled plugin hooks should not be aggregated")
+	}
+}
+
+func TestPluginRegistry_ToolConflict(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Tools: []*PluginTool{{Name: "tool-a", PluginID: "p1"}},
+	})
+
+	err := reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p2"}, Enabled: true,
+		Tools: []*PluginTool{{Name: "tool-a", PluginID: "p2"}},
+	})
+	if err == nil {
+		t.Error("expected tool conflict error")
+	}
+}
+
+func TestFindManifestPath(t *testing.T) {
+	dir := t.TempDir()
+
+	// Direct plugin.json
+	os.WriteFile(filepath.Join(dir, "plugin.json"), []byte("{}"), 0644)
+	if got := findManifestPath(dir); got != filepath.Join(dir, "plugin.json") {
+		t.Errorf("expected direct path, got %s", got)
+	}
+
+	// .claude-plugin/plugin.json
+	os.Remove(filepath.Join(dir, "plugin.json"))
+	os.MkdirAll(filepath.Join(dir, ".claude-plugin"), 0755)
+	os.WriteFile(filepath.Join(dir, ".claude-plugin", "plugin.json"), []byte("{}"), 0644)
+	if got := findManifestPath(dir); got != filepath.Join(dir, ".claude-plugin", "plugin.json") {
+		t.Errorf("expected packaged path, got %s", got)
+	}
+
+	// No manifest
+	os.Remove(filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	os.RemoveAll(filepath.Join(dir, ".claude-plugin"))
+	if got := findManifestPath(dir); got != "" {
+		t.Error("expected empty string for no manifest")
+	}
+}
+
+func TestPluginTool_Execute(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "echo.sh")
+	os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755)
+
+	tool := &PluginTool{
+		PluginID:   "test",
+		PluginName: "Test",
+		Name:       "echo-tool",
+		Command:    script,
+	}
+
+	result, err := tool.Execute(map[string]interface{}{"msg": "hello"})
+	if err != nil {
+		t.Fatalf("execute failed: %v", err)
+	}
+	// Tool sends JSON to stdin via cat, so output is the raw JSON string
+	if result == "" {
+		t.Error("expected non-empty output")
+	}
+}
+
+func TestPluginLoadFailure_Error(t *testing.T) {
+	f := &PluginLoadFailure{
+		PluginRoot: "/tmp/plugin",
+		Kind:       External,
+		Source:     "external",
+		Err:        os.ErrNotExist,
+	}
+	msg := f.Error()
+	if msg == "" {
+		t.Error("expected non-empty error message")
+	}
+}
+
+func TestPluginManifest_Validation(t *testing.T) {
+	cfg := NewPluginManagerConfig("")
+
+	// Empty name should fail — write into a subdirectory
+	dir1 := t.TempDir()
+	subdir1 := filepath.Join(dir1, "bad-plugin")
+	os.MkdirAll(subdir1, 0755)
+	manifestPath := filepath.Join(subdir1, "plugin.json")
+	os.WriteFile(manifestPath, []byte(`{"version":"1.0"}`), 0644)
+	mgr := NewPluginManager(cfg)
+	plugins, failures := mgr.discoverDirectory(dir1, Builtin)
+	if len(plugins) != 0 || len(failures) == 0 {
+		t.Error("empty name should cause failure")
+	}
+
+	// Valid manifest — write into a subdirectory
+	dir2 := t.TempDir()
+	subdir2 := filepath.Join(dir2, "good-plugin")
+	os.MkdirAll(subdir2, 0755)
+	manifestPath = filepath.Join(subdir2, "plugin.json")
+	os.WriteFile(manifestPath, []byte(`{"name":"valid","version":"1.0"}`), 0644)
+	mgr2 := NewPluginManager(cfg)
+	plugins, failures = mgr2.discoverDirectory(dir2, Builtin)
+	if len(plugins) != 1 {
+		t.Errorf("expected 1 plugin, got %d (failures: %v)", len(plugins), failures)
+	}
+	if plugins[0].Metadata.Name != "valid" {
+		t.Errorf("expected 'valid', got '%s'", plugins[0].Metadata.Name)
+	}
+
+	// Invalid JSON should fail — write into a subdirectory
+	dir3 := t.TempDir()
+	subdir3 := filepath.Join(dir3, "bad-json")
+	os.MkdirAll(subdir3, 0755)
+	manifestPath = filepath.Join(subdir3, "plugin.json")
+	os.WriteFile(manifestPath, []byte(`{invalid}`), 0644)
+	mgr3 := NewPluginManager(cfg)
+	plugins, failures = mgr3.discoverDirectory(dir3, Builtin)
+	if len(plugins) != 0 || len(failures) == 0 {
+		t.Error("invalid JSON should cause failure")
+	}
+}
+
+func TestPluginSummary(t *testing.T) {
+	p := &RegisteredPlugin{
+		Metadata: PluginMetadata{Name: "Test", Version: "1.0"},
+		Enabled:  true,
+	}
+	s := p.Summary()
+	if s.Metadata.Name != "Test" || !s.Enabled {
+		t.Error("summary mismatch")
+	}
+}
+
+func TestPluginHooks_IsEmpty(t *testing.T) {
+	h := PluginHooks{}
+	if !h.IsEmpty() {
+		t.Error("empty hooks should be empty")
+	}
+
+	h2 := PluginHooks{PreToolUse: []string{"x"}}
+	if h2.IsEmpty() {
+		t.Error("non-empty hooks should not be empty")
+	}
+}
+
+func TestPluginLifecycle_IsEmpty(t *testing.T) {
+	l := PluginLifecycle{}
+	if !l.IsEmpty() {
+		t.Error("empty lifecycle should be empty")
+	}
+
+	l2 := PluginLifecycle{Init: []string{"init.sh"}}
+	if l2.IsEmpty() {
+		t.Error("non-empty lifecycle should not be empty")
+	}
+}
+
+func TestPluginTool_Execute_InvalidCommand(t *testing.T) {
+	tool := &PluginTool{
+		Name:    "bad",
+		Command: "/nonexistent/command/that/does/not/exist",
+	}
+	_, err := tool.Execute(nil)
+	if err == nil {
+		t.Error("expected error for nonexistent command")
+	}
+}
+
+func TestResolveEntry(t *testing.T) {
+	root := "/tmp/plugin"
+
+	if got := resolveEntry(root, "script.sh"); got != filepath.Join(root, "script.sh") {
+		t.Errorf("relative: expected %s, got %s", filepath.Join(root, "script.sh"), got)
+	}
+
+	if got := resolveEntry(root, "./local.sh"); got != "./local.sh" {
+		t.Error("./ should not be resolved")
+	}
+
+	if got := resolveEntry(root, "/abs/path.sh"); got != "/abs/path.sh" {
+		t.Error("absolute path should not be resolved")
+	}
+}
+
+func TestPluginRegistry_Summaries(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Enabled: true})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Enabled: false})
+
+	summaries := reg.Summaries()
+	if len(summaries) != 2 {
+		t.Errorf("expected 2 summaries, got %d", len(summaries))
+	}
+}
+
+func TestPluginRegistry_Plugins(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}})
+
+	plugins := reg.Plugins()
+	if len(plugins) != 2 {
+		t.Errorf("expected 2 plugins, got %d", len(plugins))
+	}
+}
+
+func TestPluginRegistry_Contains(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "exists"}})
+
+	if !reg.Contains("exists") {
+		t.Error("should contain 'exists'")
+	}
+	if reg.Contains("missing") {
+		t.Error("should not contain 'missing'")
+	}
+}
+
+func TestAggregatedTools(t *testing.T) {
+	reg := NewPluginRegistry()
+	reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Tools: []*PluginTool{{Name: "tool-a"}},
+	})
+	reg.Add(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "p2"}, Enabled: false,
+		Tools: []*PluginTool{{Name: "tool-b"}},
+	})
+
+	tools, err := reg.AggregatedTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 1 || tools[0].Name != "tool-a" {
+		t.Error("only enabled plugin tools should be aggregated")
+	}
+}
+
+func TestPluginTool_Execute_WithInput(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "cat.sh")
+	os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755)
+
+	tool := &PluginTool{
+		PluginID:   "test",
+		PluginName: "Test",
+		Name:       "cat-tool",
+		Command:    script,
+	}
+
+	result, err := tool.Execute(map[string]interface{}{"key": "value"})
+	if err != nil {
+		t.Fatalf("execute failed: %v", err)
+	}
+	if result == "" {
+		t.Error("expected non-empty output")
+	}
+}
+
+func TestPluginManifest_JSON(t *testing.T) {
+	data := []byte(`{
+		"name": "test-plugin",
+		"version": "1.0.0",
+		"description": "A test plugin",
+		"permissions": ["read"],
+		"default_enabled": true,
+		"hooks": {"pre_tool_use": ["echo pre"]},
+		"lifecycle": {"init": ["./init.sh"]},
+		"tools": [{"name": "test-tool", "command": "./tool.sh"}]
+	}`)
+
+	var manifest PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	if manifest.Name != "test-plugin" || manifest.Version != "1.0.0" {
+		t.Error("field mismatch")
+	}
+	if len(manifest.Hooks.PreToolUse) != 1 {
+		t.Error("hooks not parsed")
+	}
+	if len(manifest.Tools) != 1 {
+		t.Error("tools not parsed")
+	}
+}

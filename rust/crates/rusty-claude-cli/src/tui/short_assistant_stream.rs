@@ -27,18 +27,14 @@ fn ansi_stripped_width(s: &str) -> usize {
     while let Some(ch) = chars.next() {
         if ch == '\x1b' {
             // Skip CSI sequence: ESC [ ... final-byte (0x40–0x7E)
-            match chars.next() {
-                Some('[') => {
-                    for c in chars.by_ref() {
-                        if ('\x40'..='\x7e').contains(&c) {
-                            break;
-                        }
+            if let Some('[') = chars.next() {
+                for c in chars.by_ref() {
+                    if ('\x40'..='\x7e').contains(&c) {
+                        break;
                     }
                 }
-                // ESC 7, ESC 8, ESC M, etc. — single-char after ESC
-                Some(_) => {}
-                None => {}
             }
+            // ESC 7, ESC 8, ESC M, etc. — single-char after ESC
         } else {
             width += UnicodeWidthChar::width(ch).unwrap_or(0);
         }
@@ -55,6 +51,7 @@ fn visual_line_count(block: &str, cols: u16) -> u16 {
     for line in block.lines() {
         let w = ansi_stripped_width(line);
         // A blank line still occupies one row.
+        #[allow(clippy::cast_possible_truncation)]
         let rows = ((w.max(1) - 1) / cols + 1) as u16;
         total = total.saturating_add(rows);
     }
@@ -217,7 +214,7 @@ impl ShortAssistantStream {
     }
 }
 
-/// Build a ShortAssistantMessage from assistant text and tool call info.
+/// Build a `ShortAssistantMessage` from assistant text and tool call info.
 pub fn build_short_message(
     text: &str,
     tool_name: Option<&str>,

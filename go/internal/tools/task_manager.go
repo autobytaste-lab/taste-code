@@ -1,0 +1,217 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// TaskStatus represents the current state of a task.
+type TaskStatus string
+
+const (
+	TaskPending   TaskStatus = "pending"
+	TaskRunning   TaskStatus = "running"
+	TaskCompleted TaskStatus = "completed"
+	TaskFailed    TaskStatus = "failed"
+)
+
+// TaskPacket defines a structured task specification.
+type TaskPacket struct {
+	AcceptanceTests []string          // Test cases the task must pass
+	BranchPolicy    string            // Branch naming/creation policy
+	CommitPolicy    string            // Commit message/formatting policy
+	EscalationPolicy string           // When/how to escalate issues
+	Objective       string            // High-level goal description
+	Repo            string            // Repository path or URL
+	Scope           string            // What the task should accomplish
+	ReportingContract map[string]string // Key-value reporting requirements
+}
+
+// TaskInfo holds metadata about a managed task.
+type TaskInfo struct {
+	ID          string     `json:"id"`
+	Objective   string     `json:"objective"`
+	Status      TaskStatus `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	AcceptanceTests []string `json:"acceptance_tests,omitempty"`
+}
+
+// Manager handles task lifecycle and persistence.
+type Manager struct {
+	mu     sync.Mutex
+	tasks  map[string]*TaskInfo
+	storePath string
+}
+
+// NewManager creates a new task manager with the given store path.
+func NewManager(storePath string) *Manager {
+	return &Manager{
+		tasks:   make(map[string]*TaskInfo),
+		storePath: storePath,
+	}
+}
+
+// CreateTask creates a new task from a TaskPacket and returns its ID.
+func (m *Manager) CreateTask(packet TaskPacket) (string, error) {
+	if err := validatePacket(&packet); err != nil {
+		return "", fmt.Errorf("invalid task packet: %w", err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	id := generateID()
+	task := &TaskInfo{
+		ID:            id,
+		Objective:     packet.Objective,
+		Status:        TaskPending,
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
+		AcceptanceTests: packet.AcceptanceTests,
+	}
+
+	m.tasks[id] = task
+	return id, m.save()
+}
+
+// GetTask retrieves a task by ID.
+func (m *Manager) GetTask(id string) (*TaskInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	task, ok := m.tasks[id]
+	if !ok {
+		return nil, fmt.Errorf("task %s not found", id)
+	}
+	return task, nil
+}
+
+// UpdateStatus updates the status of a task.
+func (m *Manager) UpdateStatus(id string, status TaskStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	task, ok := m.tasks[id]
+	if !ok {
+		return fmt.Errorf("task %s not found", id)
+	}
+
+	task.Status = status
+	task.UpdatedAt = time.Now()
+	return m.save()
+}
+
+// ListTasks returns all tasks.
+func (m *Manager) ListTasks() ([]*TaskInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	result := make([]*TaskInfo, 0, len(m.tasks))
+	for _, task := range m.tasks {
+		result = append(result, task)
+	}
+	return result, nil
+}
+
+// DeleteTask removes a task by ID.
+func (m *Manager) DeleteTask(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, ok := m.tasks[id]; !ok {
+		return fmt.Errorf("task %s not found", id)
+	}
+
+	delete(m.tasks, id)
+	return m.save()
+}
+
+// LoadTasks loads persisted tasks from disk.
+func (m *Manager) LoadTasks() error {
+	data, err := os.ReadFile(m.storePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // No store file yet
+		}
+		return fmt.Errorf("read task store: %w", err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var tasks []*TaskInfo
+	if err := json.Unmarshal(data, &tasks); err != nil {
+		return fmt.Errorf("parse task store: %w", err)
+	}
+
+	for _, t := range tasks {
+		m.tasks[t.ID] = t
+	}
+	return nil
+}
+
+// save persists the current task state to disk.
+func (m *Manager) save() error {
+	if m.storePath == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(m.storePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create store dir: %w", err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	tasks := make([]*TaskInfo, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		tasks = append(tasks, t)
+	}
+
+	data, err := json.MarshalIndent(tasks, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal tasks: %w", err)
+	}
+
+	return os.WriteFile(m.storePath, data, 0644)
+}
+
+// validatePacket checks that a TaskPacket has required fields.
+func validatePacket(packet *TaskPacket) error {
+	if packet.Objective == "" {
+		return fmt.Errorf("objective is required")
+	}
+	if packet.Scope == "" {
+		return fmt.Errorf("scope is required")
+	}
+	if packet.Repo == "" {
+		return fmt.Errorf("repo is required")
+	}
+	if packet.BranchPolicy == "" {
+		return fmt.Errorf("branch_policy is required")
+	}
+	if len(packet.AcceptanceTests) == 0 {
+		return fmt.Errorf("acceptance_tests are required")
+	}
+	if packet.CommitPolicy == "" {
+		return fmt.Errorf("commit_policy is required")
+	}
+	if packet.ReportingContract == nil {
+		packet.ReportingContract = make(map[string]string)
+	}
+	if packet.EscalationPolicy == "" {
+		packet.EscalationPolicy = "escalate_to_human"
+	}
+	return nil
+}
+
+// generateID creates a unique task ID.
+func generateID() string {
+	return fmt.Sprintf("task-%d", time.Now().UnixNano())
+}

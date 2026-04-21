@@ -1,0 +1,650 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+const (
+	sessionVersion       = uint32(1)
+	rotateAfterBytes     = 256 * 1024 // 256KB
+	maxRotatedFiles      = 3
+	jsonlTypeMeta        = "session_meta"
+	jsonlTypeMessage     = "message"
+	jsonlTypeCompaction  = "compaction"
+	jsonlTypePromptEntry = "prompt_history"
+)
+
+var (
+	sessionIDCounter atomic.Uint64
+	lastTimestampMS  atomic.Uint64
+)
+
+// SessionCompaction holds metadata about the latest compaction that summarized a session.
+type SessionCompaction struct {
+	Count                uint32 `json:"count"`
+	RemovedMessageCount int    `json:"removed_message_count"`
+	Summary              string `json:"summary"`
+}
+
+// SessionFork holds provenance when a session is forked from another.
+type SessionFork struct {
+	ParentSessionID string  `json:"parent_session_id"`
+	BranchName      *string `json:"branch_name,omitempty"`
+}
+
+// SessionPromptEntry records a user prompt with timestamp for history tracking.
+type SessionPromptEntry struct {
+	TimestampMS uint64 `json:"timestamp_ms"`
+	Text        string `json:"text"`
+}
+
+// SessionError represents errors during session loading, parsing, or saving.
+type SessionError struct {
+	Kind  SessionErrorKind
+	Msg   string
+	Wrap  error
+}
+
+// SessionErrorKind classifies the type of session error.
+type SessionErrorKind int
+
+const (
+	_ SessionErrorKind = iota
+	SessionErrorIO
+	SessionErrorJSON
+	SessionErrorFormat
+)
+
+func (e *SessionError) Error() string {
+	if e.Wrap != nil {
+		return fmt.Sprintf("%s: %v", e.Msg, e.Wrap)
+	}
+	return e.Msg
+}
+
+// Session represents persisted conversational state for the runtime.
+type Session struct {
+	Version         uint32                        `json:"version"`
+	SessionID       string                        `json:"session_id"`
+	CreatedAtMS     uint64                        `json:"created_at_ms"`
+	UpdatedAtMS     uint64                        `json:"updated_at_ms"`
+	Messages        []types.ConversationMessage   `json:"messages"`
+	Compaction      *SessionCompaction            `json:"compaction,omitempty"`
+	ForkInfo        *SessionFork                  `json:"fork,omitempty"`
+	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
+	workspaceRoot   *string                       `json:"-"`
+	PromptHistory   []SessionPromptEntry          `json:"prompt_history,omitempty"`
+	Model           string                        `json:"model,omitempty"`
+	persistencePath string
+}
+
+// New creates a new empty session.
+func New() *Session {
+	now := currentTimestampMS()
+	return &Session{
+		Version:     sessionVersion,
+		SessionID:   generateSessionID(),
+		CreatedAtMS: now,
+		UpdatedAtMS: now,
+		Messages:    make([]types.ConversationMessage, 0),
+	}
+}
+
+// WithPersistencePath sets the file path for JSONL persistence.
+func (s *Session) WithPersistencePath(path string) *Session {
+	s.persistencePath = path
+	return s
+}
+
+// PersistencePath returns the configured persistence path.
+func (s *Session) PersistencePath() string {
+	return s.persistencePath
+}
+
+// WithWorkspaceRoot binds this session to a workspace root directory.
+func (s *Session) WithWorkspaceRoot(root string) *Session {
+	s.workspaceRoot = &root
+	return s
+}
+
+// WorkspaceRoot returns the workspace root if set.
+func (s *Session) WorkspaceRoot() string {
+	if s.workspaceRoot == nil {
+		return ""
+	}
+	return *s.workspaceRoot
+}
+
+// SaveToPath writes the session to a file using atomic write semantics.
+func (s *Session) SaveToPath(path string) error {
+	snapshot, err := s.renderJSONL()
+	if err != nil {
+		return &SessionError{Kind: SessionErrorFormat, Msg: "render JSONL snapshot", Wrap: err}
+	}
+
+	if err := rotateIfNeeded(path); err != nil {
+		return err
+	}
+
+	if err := atomicWrite(path, []byte(snapshot)); err != nil {
+		return &SessionError{Kind: SessionErrorIO, Msg: "write session file", Wrap: err}
+	}
+
+	if err := cleanupRotated(path); err != nil {
+		return err
+	}
+
+	s.persistencePath = path
+	return nil
+}
+
+// LoadFromPath reads a session from a JSONL or legacy JSON file.
+func LoadFromPath(path string) (*Session, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, &SessionError{Kind: SessionErrorIO, Msg: "read session file", Wrap: err}
+	}
+
+	content := string(data)
+	sess, err := parseJSONL(content)
+	if err != nil {
+		// Try legacy JSON format
+		sess, err = parseLegacyJSON(content)
+		if err != nil {
+			return nil, &SessionError{Kind: SessionErrorFormat, Msg: "parse session", Wrap: err}
+		}
+	}
+
+	sess.persistencePath = path
+	return sess, nil
+}
+
+// PushMessage appends a message to the session and persists it incrementally.
+func (s *Session) PushMessage(msg types.ConversationMessage) error {
+	touch(s)
+	s.Messages = append(s.Messages, msg)
+
+	if s.persistencePath != "" {
+		if err := s.appendPersistedMessage(&msg); err != nil {
+			// Rollback on persistence failure
+			s.Messages = s.Messages[:len(s.Messages)-1]
+			return &SessionError{Kind: SessionErrorIO, Msg: "persist message", Wrap: err}
+		}
+	}
+
+	return nil
+}
+
+// PushUserText appends a user text message.
+func (s *Session) PushUserText(text string) error {
+	msg := types.NewUserText(text)
+	return s.PushMessage(msg)
+}
+
+// RecordCompaction records compaction metadata on the session.
+func (s *Session) RecordCompaction(summary string, removedCount int) {
+	touch(s)
+	count := uint32(1)
+	if s.Compaction != nil {
+		count = s.Compaction.Count + 1
+	}
+	s.Compaction = &SessionCompaction{
+		Count:                count,
+		RemovedMessageCount: removedCount,
+		Summary:              summary,
+	}
+}
+
+// Fork creates a copy of this session with new provenance metadata.
+func (s *Session) Fork(branchName string) *Session {
+	now := currentTimestampMS()
+	var bn *string
+	if branchName != "" {
+		bn = &branchName
+	}
+	return &Session{
+		Version:         s.Version,
+		SessionID:       generateSessionID(),
+		CreatedAtMS:     now,
+		UpdatedAtMS:     now,
+		Messages:        copyMessages(s.Messages),
+		Compaction:      s.Compaction,
+		ForkInfo: &SessionFork{
+			ParentSessionID: s.SessionID,
+			BranchName:      bn,
+		},
+		workspaceRoot:   s.workspaceRoot,
+		PromptHistory:   copySlice(s.PromptHistory),
+		Model:           s.Model,
+	}
+}
+
+// PushPromptEntry records a user prompt with timestamp.
+func (s *Session) PushPromptEntry(text string) error {
+	entry := SessionPromptEntry{
+		TimestampMS: currentTimestampMS(),
+		Text:        text,
+	}
+	s.PromptHistory = append(s.PromptHistory, entry)
+
+	if s.persistencePath != "" {
+		if err := s.appendPersistedPrompt(&entry); err != nil {
+			s.PromptHistory = s.PromptHistory[:len(s.PromptHistory)-1]
+			return &SessionError{Kind: SessionErrorIO, Msg: "persist prompt entry", Wrap: err}
+		}
+	}
+
+	return nil
+}
+
+// LastMessage returns the last message in the session, or nil if empty.
+func (s *Session) LastMessage() *types.ConversationMessage {
+	if len(s.Messages) == 0 {
+		return nil
+	}
+	return &s.Messages[len(s.Messages)-1]
+}
+
+// MessageCount returns the number of messages.
+func (s *Session) MessageCount() int {
+	return len(s.Messages)
+}
+
+// --- JSONL serialization ---
+
+type jsonlRecord struct {
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:",inline"`
+}
+
+func (s *Session) renderJSONL() (string, error) {
+	var lines []string
+
+	// Meta record
+	meta := map[string]interface{}{
+		"type":          jsonlTypeMeta,
+		"version":       s.Version,
+		"session_id":    s.SessionID,
+		"created_at_ms": s.CreatedAtMS,
+		"updated_at_ms": s.UpdatedAtMS,
+	}
+	if s.ForkInfo != nil {
+		meta["fork"] = s.ForkInfo
+	}
+	if s.workspaceRoot != nil {
+		meta["workspace_root"] = *s.workspaceRoot
+	}
+	if s.Model != "" {
+		meta["model"] = s.Model
+	}
+	metaBytes, err := json.Marshal(meta)
+	if err != nil {
+		return "", err
+	}
+	lines = append(lines, string(metaBytes))
+
+	// Compaction record
+	if s.Compaction != nil {
+		cmp := map[string]interface{}{
+			"type":                  jsonlTypeCompaction,
+			"count":                 s.Compaction.Count,
+			"removed_message_count": s.Compaction.RemovedMessageCount,
+			"summary":               s.Compaction.Summary,
+		}
+		cmpBytes, err := json.Marshal(cmp)
+		if err != nil {
+			return "", err
+		}
+		lines = append(lines, string(cmpBytes))
+	}
+
+	// Prompt history entries
+	for _, entry := range s.PromptHistory {
+		rec := map[string]interface{}{
+			"type":          jsonlTypePromptEntry,
+			"timestamp_ms":  entry.TimestampMS,
+			"text":          entry.Text,
+		}
+		recBytes, err := json.Marshal(rec)
+		if err != nil {
+			return "", err
+		}
+		lines = append(lines, string(recBytes))
+	}
+
+	// Messages
+	for _, msg := range s.Messages {
+		msgRec := map[string]interface{}{
+			"type":    jsonlTypeMessage,
+			"message": msg,
+		}
+		msgBytes, err := json.Marshal(msgRec)
+		if err != nil {
+			return "", err
+		}
+		lines = append(lines, string(msgBytes))
+	}
+
+	return strings.Join(lines, "\n") + "\n", nil
+}
+
+func parseJSONL(content string) (*Session, error) {
+	var version uint32
+	var sessionID string
+	var createdAtMS, updatedAtMS uint64
+	var messages []types.ConversationMessage
+	var compaction *SessionCompaction
+	var fork *SessionFork
+	var workspaceRoot *string
+	var model string
+
+	now := currentTimestampMS()
+
+	for lineNum, rawLine := range splitLines(content) {
+		line := trimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+
+		// Parse as a map first to extract the type field
+		var rawMap map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(line), &rawMap); err != nil {
+			return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid JSONL at line %d", lineNum+1)}
+		}
+
+		typeRaw, ok := rawMap["type"]
+		if !ok {
+			return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("missing type field at line %d", lineNum+1)}
+		}
+		var recType string
+		if err := json.Unmarshal(typeRaw, &recType); err != nil {
+			return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid type at line %d", lineNum+1)}
+		}
+
+		switch recType {
+		case jsonlTypeMeta:
+			var meta struct {
+				Version       uint32       `json:"version"`
+				SessionID     string       `json:"session_id"`
+				CreatedAtMS   uint64       `json:"created_at_ms"`
+				UpdatedAtMS   uint64       `json:"updated_at_ms"`
+				ForkInfo      *SessionFork `json:"fork,omitempty"`
+				WorkspaceRoot *string      `json:"workspace_root,omitempty"`
+				Model         string       `json:"model,omitempty"`
+			}
+			if err := json.Unmarshal([]byte(line), &meta); err != nil {
+				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
+			}
+			version = meta.Version
+			sessionID = meta.SessionID
+			createdAtMS = meta.CreatedAtMS
+			updatedAtMS = meta.UpdatedAtMS
+			fork = meta.ForkInfo
+			workspaceRoot = meta.WorkspaceRoot
+			model = meta.Model
+
+		case jsonlTypeMessage:
+			msgRaw, ok := rawMap["message"]
+			if !ok {
+				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("missing message field at line %d", lineNum+1)}
+			}
+			var msg types.ConversationMessage
+			if err := json.Unmarshal(msgRaw, &msg); err != nil {
+				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid message at line %d", lineNum+1)}
+			}
+			messages = append(messages, msg)
+
+		case jsonlTypeCompaction:
+			var cmp SessionCompaction
+			if err := json.Unmarshal([]byte(line), &cmp); err != nil {
+				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid compaction at line %d", lineNum+1)}
+			}
+			compaction = &cmp
+
+		case jsonlTypePromptEntry:
+			var entry SessionPromptEntry
+			if err := json.Unmarshal([]byte(line), &entry); err != nil {
+				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid prompt entry at line %d", lineNum+1)}
+			}
+			// We don't store these in the struct during parse; they're replayed from snapshot
+
+		default:
+			return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("unknown record type '%s' at line %d", recType, lineNum+1)}
+		}
+	}
+
+	if sessionID == "" {
+		sessionID = generateSessionID()
+	}
+	if createdAtMS == 0 {
+		createdAtMS = now
+	}
+	if updatedAtMS == 0 {
+		updatedAtMS = createdAtMS
+	}
+
+	return &Session{
+		Version:         version,
+		SessionID:       sessionID,
+		CreatedAtMS:     createdAtMS,
+		UpdatedAtMS:     updatedAtMS,
+		Messages:        messages,
+		Compaction:      compaction,
+		ForkInfo:        fork,
+		workspaceRoot:   workspaceRoot,
+		Model:           model,
+	}, nil
+}
+
+func parseLegacyJSON(content string) (*Session, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(content), &raw); err != nil {
+		return nil, &SessionError{Kind: SessionErrorFormat, Msg: "parse legacy JSON", Wrap: err}
+	}
+
+	// Must have messages array for legacy format
+	if _, ok := raw["messages"]; !ok {
+		return nil, &SessionError{Kind: SessionErrorFormat, Msg: "legacy session must contain 'messages' field"}
+	}
+
+	var sess Session
+	if err := json.Unmarshal([]byte(content), &sess); err != nil {
+		return nil, &SessionError{Kind: SessionErrorJSON, Msg: "decode legacy session", Wrap: err}
+	}
+
+	sess.SessionID = generateSessionID()
+	return &sess, nil
+}
+
+// --- Persistence helpers ---
+
+func (s *Session) appendPersistedMessage(msg *types.ConversationMessage) error {
+	if s.persistencePath == "" {
+		return nil
+	}
+
+	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
+	if needsBootstrap {
+		return s.SaveToPath(s.persistencePath)
+	}
+
+	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	rec := map[string]interface{}{
+		"type":    jsonlTypeMessage,
+		"message": msg,
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+
+	_, err = f.WriteString(string(data) + "\n")
+	return err
+}
+
+func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
+	if s.persistencePath == "" {
+		return nil
+	}
+
+	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
+	if needsBootstrap {
+		return s.SaveToPath(s.persistencePath)
+	}
+
+	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	rec := map[string]interface{}{
+		"type":          jsonlTypePromptEntry,
+		"timestamp_ms":  entry.TimestampMS,
+		"text":          entry.Text,
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+
+	_, err = f.WriteString(string(data) + "\n")
+	return err
+}
+
+// --- Timestamp & ID generation (monotonic, thread-safe) ---
+
+func currentTimestampMS() uint64 {
+	wall := uint64(time.Now().UnixMilli())
+	for {
+		prev := lastTimestampMS.Load()
+		if wall <= prev {
+			wall = prev + 1
+		}
+		if lastTimestampMS.CompareAndSwap(prev, wall) {
+			return wall
+		}
+	}
+}
+
+func generateSessionID() string {
+	ms := currentTimestampMS()
+	counter := sessionIDCounter.Add(1) - 1
+	return fmt.Sprintf("session-%d-%d", ms, counter)
+}
+
+// --- File helpers ---
+
+func atomicWrite(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
+	tmpPath := path + ".tmp-" + fmt.Sprintf("%d", currentTimestampMS())
+	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+		return err
+	}
+
+	return os.Rename(tmpPath, path)
+}
+
+func rotateIfNeeded(path string) error {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() < rotateAfterBytes {
+		return nil
+	}
+
+	rotated := rotatedPath(path)
+	return os.Rename(path, rotated)
+}
+
+func rotatedPath(path string) string {
+	ext := filepath.Ext(path)
+	base := path[:len(path)-len(ext)]
+	return fmt.Sprintf("%s.rot-%d.jsonl", base, currentTimestampMS())
+}
+
+func cleanupRotated(path string) error {
+	dir := filepath.Dir(path)
+	stem := filepath.Base(path)
+	stem = stem[:len(stem)-len(filepath.Ext(stem))] // remove .jsonl
+	prefix := stem + ".rot-"
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+
+	var rotated []string
+	for _, e := range entries {
+		name := e.Name()
+		if len(name) > len(prefix)+5 && // prefix + at least 1 digit + .jsonl
+			name[:len(prefix)] == prefix &&
+			len(name)-6 >= 0 &&
+			name[len(name)-6:] == ".jsonl" {
+			rotated = append(rotated, filepath.Join(dir, name))
+		}
+	}
+
+	if len(rotated) <= maxRotatedFiles {
+		return nil
+	}
+
+	// Sort by modification time (simple: oldest first by filename since it contains timestamp)
+	for i := 0; i < len(rotated)-(maxRotatedFiles-1); i++ {
+		os.Remove(rotated[i])
+	}
+
+	return nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return !os.IsNotExist(err)
+}
+
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// --- Utility functions (duplicated from types package to avoid import cycle) ---
+
+func copyMessages(msgs []types.ConversationMessage) []types.ConversationMessage {
+	if msgs == nil {
+		return make([]types.ConversationMessage, 0)
+	}
+	out := make([]types.ConversationMessage, len(msgs))
+	copy(out, msgs)
+	return out
+}
+
+func copySlice[T any](src []T) []T {
+	if src == nil {
+		return nil
+	}
+	out := make([]T, len(src))
+	copy(out, src)
+	return out
+}
+
+func touch(s *Session) {
+	s.UpdatedAtMS = currentTimestampMS()
+}
