@@ -2,207 +2,386 @@ package policy
 
 import (
 	"fmt"
-	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 )
 
-// Permission defines a granular permission that can be granted or denied.
-type Permission string
+// Mode defines the enforcement mode for the policy engine.
+type Mode string
 
 const (
-	PermissionBash        Permission = "bash"
-	PermissionReadFile    Permission = "read_file"
-	PermissionWriteFile   Permission = "write_file"
-	PermissionGlobSearch  Permission = "glob_search"
-	PermissionGrepSearch  Permission = "grep_search"
-	PermissionWebFetch    Permission = "web_fetch"
-	PermissionEdit        Permission = "edit"
-	PermissionMCP         Permission = "mcp"
-	PermissionToolUse     Permission = "tool_use"
+	ModeEnforce Mode = "enforce" // Block disallowed actions
+	ModeAudit   Mode = "audit"   // Log but allow
+	ModeOff     Mode = "off"     // No checks
 )
 
-// Policy defines the access control rules for tool execution.
-type Policy struct {
-	DefaultAction Action          `json:"default_action"`
-	Rules         []PolicyRule    `json:"rules,omitempty"`
-}
-
-// Action determines whether a permission is allowed or denied by default.
+// Action represents a type of action being checked.
 type Action string
 
 const (
-	ActionAllow  Action = "allow"
-	ActionDeny   Action = "deny"
+	ActionBashCommand  Action = "bash_command"
+	ActionFileRead     Action = "file_read"
+	ActionFileWrite    Action = "file_write"
+	ActionFileDelete   Action = "file_delete"
+	ActionToolCall     Action = "tool_call"
+	ActionGitOperation Action = "git_operation"
 )
 
-// PolicyRule defines a specific permission rule with optional patterns.
-type PolicyRule struct {
-	Permission Permission `json:"permission"`
-	Action     Action     `json:"action"`
-	Pattern    *string    `json:"pattern,omitempty"` // glob or regex pattern for matching
+// Decision represents the result of a policy check.
+type Decision struct {
+	Allowed  bool   `json:"allowed"`
+	Reason   string `json:"reason"`
+	Action   Action `json:"action"`
+	Resource string `json:"resource,omitempty"`
 }
 
-// DefaultPolicy returns a permissive policy that allows all tool use by default.
-func DefaultPolicy() *Policy {
-	return &Policy{
-		DefaultAction: ActionAllow,
-		Rules: []PolicyRule{
-			{Permission: PermissionBash, Action: ActionDeny}, // bash requires explicit approval
+// Rule defines a single policy rule.
+type Rule struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Pattern     string `json:"pattern"`      // glob or regex pattern to match
+	Action      Action `json:"action"`       // which action type this applies to
+	Effect      bool   `json:"effect"`       // true = allow, false = deny
+}
+
+// PolicyEngine enforces access control and lane governance rules.
+type PolicyEngine struct {
+	mu         sync.RWMutex
+	mode       Mode
+	rules      []Rule
+	blockedCmds []string
+	allowedPaths []string
+	maxToolCalls int
+	hooks      []func(Decision)
+}
+
+// NewPolicyEngine creates a new policy engine with the given mode.
+func NewPolicyEngine(mode Mode, blockedCommands []string, allowedPaths []string, maxToolCalls int) *PolicyEngine {
+	return &PolicyEngine{
+		mode:         mode,
+		rules:        make([]Rule, 0),
+		blockedCmds:  blockedCommands,
+		allowedPaths: allowedPaths,
+		maxToolCalls: maxToolCalls,
+	}
+}
+
+// Check validates an action against the policy rules.
+func (e *PolicyEngine) Check(action Action, resource string) Decision {
+	if e.mode == ModeOff {
+		return Decision{Allowed: true, Reason: "policy disabled", Action: action}
+	}
+
+	decision := e.evaluateRules(action, resource)
+
+	if e.mode == ModeAudit && !decision.Allowed {
+		// In audit mode, allow but log
+		decision.Allowed = true
+		decision.Reason += " (audited)"
+	}
+
+	e.fireHooks(decision)
+	return decision
+}
+
+// CheckBashCommand validates a bash command against policy.
+func (e *PolicyEngine) CheckBashCommand(cmd string) Decision {
+	if e.mode == ModeOff {
+		return Decision{Allowed: true, Reason: "policy disabled", Action: ActionBashCommand}
+	}
+
+	// Check blocked commands
+	for _, blocked := range e.blockedCmds {
+		if strings.Contains(strings.ToLower(cmd), strings.ToLower(blocked)) {
+			decision := Decision{
+				Allowed:  false,
+				Reason:   fmt.Sprintf("blocked command pattern: %s", blocked),
+				Action:   ActionBashCommand,
+				Resource: cmd,
+			}
+			e.fireHooks(decision)
+			return decision
+		}
+	}
+
+	return Decision{Allowed: true, Reason: "command allowed", Action: ActionBashCommand, Resource: cmd}
+}
+
+// CheckFileAccess validates file read/write access against policy.
+func (e *PolicyEngine) CheckFileAccess(action Action, path string) Decision {
+	if e.mode == ModeOff {
+		return Decision{Allowed: true, Reason: "policy disabled", Action: action}
+	}
+
+	if len(e.allowedPaths) > 0 {
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			return Decision{Allowed: false, Reason: fmt.Sprintf("cannot resolve path: %s", path), Action: action}
+		}
+
+		allowed := false
+		for _, allowedPath := range e.allowedPaths {
+			matched, _ := filepath.Match(allowedPath, absPath)
+			if matched || strings.HasPrefix(absPath, allowedPath) {
+				allowed = true
+				break
+			}
+		}
+
+		if !allowed {
+			return Decision{
+				Allowed:  false,
+				Reason:   fmt.Sprintf("path not in allowed list: %s", path),
+				Action:   action,
+				Resource: path,
+			}
+		}
+	}
+
+	return Decision{Allowed: true, Reason: "file access allowed", Action: action, Resource: path}
+}
+
+// CheckToolCall validates a tool call against policy limits.
+func (e *PolicyEngine) CheckToolCall(toolName string, currentCount int) Decision {
+	if e.mode == ModeOff {
+		return Decision{Allowed: true, Reason: "policy disabled", Action: ActionToolCall}
+	}
+
+	if e.maxToolCalls > 0 && currentCount >= e.maxToolCalls {
+		return Decision{
+			Allowed:  false,
+			Reason:   fmt.Sprintf("tool call limit reached (%d/%d)", currentCount, e.maxToolCalls),
+			Action:   ActionToolCall,
+			Resource: toolName,
+		}
+	}
+
+	return Decision{Allowed: true, Reason: "tool call allowed", Action: ActionToolCall, Resource: toolName}
+}
+
+// AddRule adds a custom policy rule.
+func (e *PolicyEngine) AddRule(rule Rule) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rules = append(e.rules, rule)
+}
+
+// RemoveRule removes a rule by name.
+func (e *PolicyEngine) RemoveRule(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	for i, rule := range e.rules {
+		if rule.Name == name {
+			e.rules = append(e.rules[:i], e.rules[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// SetMode changes the enforcement mode.
+func (e *PolicyEngine) SetMode(mode Mode) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.mode = mode
+}
+
+// Mode returns the current enforcement mode.
+func (e *PolicyEngine) Mode() Mode {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.mode
+}
+
+// Rules returns all registered rules.
+func (e *PolicyEngine) Rules() []Rule {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	result := make([]Rule, len(e.rules))
+	copy(result, e.rules)
+	return result
+}
+
+// OnDecision registers a callback for policy decisions.
+func (e *PolicyEngine) OnDecision(fn func(Decision)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.hooks = append(e.hooks, fn)
+}
+
+// evaluateRules checks all rules against the action and resource.
+func (e *PolicyEngine) evaluateRules(action Action, resource string) Decision {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for _, rule := range e.rules {
+		if rule.Action != action {
+			continue
+		}
+
+		matched, _ := filepath.Match(rule.Pattern, resource)
+		if !matched && !strings.Contains(resource, rule.Pattern) {
+			continue
+		}
+
+		return Decision{
+			Allowed:  rule.Effect,
+			Reason:   fmt.Sprintf("rule '%s': %s", rule.Name, rule.Description),
+			Action:   action,
+			Resource: resource,
+		}
+	}
+
+	return Decision{Allowed: true, Reason: "no matching deny rules", Action: action}
+}
+
+// fireHooks notifies all registered decision listeners.
+func (e *PolicyEngine) fireHooks(decision Decision) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for _, fn := range e.hooks {
+		fn(decision)
+	}
+}
+
+// --- Built-in Policy Rules ---
+
+// DefaultRules returns the default set of policy rules.
+func DefaultRules() []Rule {
+	return []Rule{
+		{
+			Name:        "block-destructive-rm",
+			Description: "Block rm -rf on system directories",
+			Pattern:     "*rm*rf*/usr*",
+			Action:      ActionBashCommand,
+			Effect:      false, // deny
+		},
+		{
+			Name:        "block-sudo",
+			Description: "Block sudo commands",
+			Pattern:     "*sudo*",
+			Action:      ActionBashCommand,
+			Effect:      false,
+		},
+		{
+			Name:        "allow-project-files",
+			Description: "Allow read/write within project directory",
+			Pattern:     "*",
+			Action:      ActionFileWrite,
+			Effect:      true, // allow (checked after deny rules)
 		},
 	}
 }
 
-// CheckPermission evaluates whether a given permission is allowed under this policy.
-func (p *Policy) CheckPermission(perm Permission, pattern string) bool {
-	// Check specific rules first — last matching rule wins (most recent explicit override)
-	var matchedAction *Action
-	for _, rule := range p.Rules {
-		if rule.Permission == perm {
-			if rule.Pattern != nil && pattern != "" {
-				if !matchesPattern(*rule.Pattern, pattern) {
-					continue
-				}
-			}
-			matchedAction = &rule.Action
-		}
-	}
-
-	// Return the last matching rule's action, or fall back to default
-	if matchedAction != nil {
-		return *matchedAction == ActionAllow
-	}
-	return p.DefaultAction == ActionAllow
-}
-
-// AllowPermission adds a rule allowing the given permission.
-func (p *Policy) AllowPermission(perm Permission, pattern string) {
-	p.Rules = append(p.Rules, PolicyRule{
-		Permission: perm,
-		Action:     ActionAllow,
-		Pattern:    optionalString(pattern),
-	})
-}
-
-// DenyPermission adds a rule denying the given permission.
-func (p *Policy) DenyPermission(perm Permission, pattern string) {
-	p.Rules = append(p.Rules, PolicyRule{
-		Permission: perm,
-		Action:     ActionDeny,
-		Pattern:    optionalString(pattern),
-	})
-}
-
-// matchesPattern checks if a value matches a glob or regex pattern.
-func matchesPattern(pattern, value string) bool {
-	if pattern == "*" || pattern == "" {
-		return true
-	}
-
-	// Simple glob matching for common patterns
-	if strings.Contains(pattern, "*") {
-		return simpleGlobMatch(pattern, value)
-	}
-
-	// Exact match fallback
-	return pattern == value
-}
-
-func simpleGlobMatch(pattern, value string) bool {
-	parts := strings.Split(pattern, "*")
-	if len(parts) == 1 {
-		return pattern == value
-	}
-
-	if !strings.HasPrefix(value, parts[0]) {
-		return false
-	}
-
-	remaining := value[len(parts[0]):]
-	for i := 1; i < len(parts); i++ {
-		idx := strings.Index(remaining, parts[i])
-		if idx == -1 {
-			return false
-		}
-		remaining = remaining[idx+len(parts[i]):]
-	}
-
-	return true
-}
-
-func optionalString(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-// LanePolicy governs lane-based task isolation and branch governance.
+// LanePolicy provides lane-based governance for Git workflows.
 type LanePolicy struct {
-	LaneName        string `json:"lane_name"`
-	BranchPrefix    string `json:"branch_prefix"`
-	AutoReconcile   bool   `json:"auto_reconcile"`
-	LockTimeoutSecs int    `json:"lock_timeout_secs"`
+	mu          sync.RWMutex
+	lanes       map[string]*LaneConfig
+	currentLane string
 }
 
-// DefaultLanePolicy returns a lane policy with sensible defaults.
-func DefaultLanePolicy(laneName string) *LanePolicy {
+// LaneConfig defines the policy settings for a specific lane.
+type LaneConfig struct {
+	Name           string   `json:"name"`
+	BranchPrefix   string   `json:"branch_prefix"`
+	AutoCommit     bool     `json:"auto_commit"`
+	PRBaseBranch   string   `json:"pr_base_branch"`
+	AllowedActions []string `json:"allowed_actions,omitempty"`
+}
+
+// NewLanePolicy creates a new lane-based policy engine.
+func NewLanePolicy() *LanePolicy {
 	return &LanePolicy{
-		LaneName:        laneName,
-		BranchPrefix:    "claude/",
-		AutoReconcile:   true,
-		LockTimeoutSecs: 3600, // 1 hour
+		lanes: make(map[string]*LaneConfig),
 	}
 }
 
-// BranchInfo holds information about a git branch.
-type BranchInfo struct {
-	Name        string `json:"name"`
-	IsCurrent   bool   `json:"is_current"`
-	CommitHash  string `json:"commit_hash,omitempty"`
-	LastUpdated int64  `json:"last_updated_ms,omitempty"`
-}
+// RegisterLane registers a new lane with its configuration.
+func (p *LanePolicy) RegisterLane(name, branchPrefix, prBaseBranch string, autoCommit bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
-// DetectBranchLockCollisions checks if multiple lanes are trying to use the same branch.
-func DetectBranchLockCollisions(lanes []*LanePolicy) []string {
-	var collisions []string
-	branchMap := make(map[string][]string)
-
-	for _, lane := range lanes {
-		branchName := fmt.Sprintf("%s%s", lane.BranchPrefix, lane.LaneName)
-		branchMap[branchName] = append(branchMap[branchName], lane.LaneName)
+	if _, exists := p.lanes[name]; exists {
+		return fmt.Errorf("lane already registered: %s", name)
 	}
 
-	for branch, laneNames := range branchMap {
-		if len(laneNames) > 1 {
-			collisions = append(collisions, fmt.Sprintf("Branch %q claimed by lanes: %v", branch, laneNames))
+	p.lanes[name] = &LaneConfig{
+		Name:           name,
+		BranchPrefix:   branchPrefix,
+		PRBaseBranch:   prBaseBranch,
+		AutoCommit:     autoCommit,
+		AllowedActions: []string{"read", "write", "execute"},
+	}
+
+	return nil
+}
+
+// SetCurrentLane sets the active lane.
+func (p *LanePolicy) SetCurrentLane(name string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if _, exists := p.lanes[name]; !exists {
+		return fmt.Errorf("lane not found: %s", name)
+	}
+
+	p.currentLane = name
+	return nil
+}
+
+// GetCurrentLane returns the active lane name.
+func (p *LanePolicy) GetCurrentLane() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.currentLane
+}
+
+// ValidateBranchName checks if a branch name conforms to the current lane's prefix.
+func (p *LanePolicy) ValidateBranchName(name string) bool {
+	p.mu.RLock()
+	lane, exists := p.lanes[p.currentLane]
+	p.mu.RUnlock()
+
+	if !exists || lane.BranchPrefix == "" {
+		return true // no prefix configured
+	}
+
+	return strings.HasPrefix(name, lane.BranchPrefix)
+}
+
+// ValidateAction checks if an action is allowed in the current lane.
+func (p *LanePolicy) ValidateAction(action string) bool {
+	p.mu.RLock()
+	lane, exists := p.lanes[p.currentLane]
+	p.mu.RUnlock()
+
+	if !exists {
+		return true // no lane active
+	}
+
+	for _, allowed := range lane.AllowedActions {
+		if allowed == action {
+			return true
 		}
 	}
 
-	return collisions
+	return false
 }
 
-// GitOps provides a thin abstraction over git operations for the policy engine.
-type GitOps struct{}
+// GetLaneConfig returns the configuration for a specific lane.
+func (p *LanePolicy) GetLaneConfig(name string) (*LaneConfig, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 
-// GetCurrentBranch returns the name of the current git branch.
-func (g *GitOps) GetCurrentBranch() (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse: %w", err)
+	lane, exists := p.lanes[name]
+	if !exists {
+		return nil, fmt.Errorf("lane not found: %s", name)
 	}
 
-	return strings.TrimSpace(string(output)), nil
-}
-
-// CreateBranch creates a new git branch and checks it out.
-func (g *GitOps) CreateBranch(name string) error {
-	cmd := exec.Command("git", "checkout", "-b", name)
-	return cmd.Run()
-}
-
-// CommitWithMessage creates a commit with the given message.
-func (g *GitOps) CommitWithMessage(message string) error {
-	cmd := exec.Command("git", "commit", "--allow-empty", "-m", message)
-	return cmd.Run()
+	configCopy := *lane
+	return &configCopy, nil
 }
