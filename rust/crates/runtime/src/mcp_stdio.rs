@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use nix::sys::signal::{self, kill as nix_kill, Signal};
+use nix::sys::signal::Signal;
 use nix::unistd::Pid;
 
 use serde::de::DeserializeOwned;
@@ -1395,7 +1395,7 @@ impl Drop for McpStdioProcess {
 
 fn unsafe_kill_pid(pid: u32) {
     // SAFETY: nix kill is a simple syscall; pid comes from our own spawn().
-    let _ = nix::sys::signal::kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+    let _ = nix::sys::signal::kill(Pid::from_raw(pid.cast_signed()), Signal::SIGTERM);
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

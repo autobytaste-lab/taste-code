@@ -224,6 +224,7 @@ impl EvictionPolicy {
     }
 
     /// Check whether a forced sweep should be triggered based on entry count.
+    #[must_use]
     pub fn should_sweep(&self, current_len: usize) -> bool {
         if let Some(max) = self.max_entries {
             return current_len >= max;

@@ -1,0 +1,513 @@
+package session
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+func TestNewSession(t *testing.T) {
+	sess := New()
+
+	if sess.Version != 1 {
+		t.Errorf("version = %d, want 1", sess.Version)
+	}
+
+	if sess.SessionID == "" {
+		t.Error("session ID should not be empty")
+	}
+
+	if sess.CreatedAtMS == 0 {
+		t.Error("created_at_ms should not be zero")
+	}
+
+	if len(sess.Messages) != 0 {
+		t.Errorf("expected empty messages, got %d", len(sess.Messages))
+	}
+}
+
+func TestSessionIDUniqueness(t *testing.T) {
+	s1 := New()
+	s2 := New()
+
+	if s1.SessionID == s2.SessionID {
+		t.Error("two sessions should have different IDs")
+	}
+}
+
+func TestPushMessage(t *testing.T) {
+	sess := New()
+
+	msg := types.NewUserText("Hello, world!")
+	err := sess.PushMessage(msg)
+	if err != nil {
+		t.Fatalf("PushMessage error: %v", err)
+	}
+
+	if len(sess.Messages) != 1 {
+		t.Errorf("expected 1 message, got %d", len(sess.Messages))
+	}
+
+	last := sess.LastMessage()
+	if last == nil || last.TextContent() != "Hello, world!" {
+		t.Error("last message should be the one we just pushed")
+	}
+}
+
+func TestPushUserText(t *testing.T) {
+	sess := New()
+
+	err := sess.PushUserText("Test prompt")
+	if err != nil {
+		t.Fatalf("PushUserText error: %v", err)
+	}
+
+	msg := sess.LastMessage()
+	if msg == nil || !msg.IsUser() {
+		t.Error("last message should be a user message")
+	}
+}
+
+func TestRecordCompaction(t *testing.T) {
+	sess := New()
+
+	sess.RecordCompaction("Summarized 5 messages", 5)
+
+	if sess.Compaction == nil {
+		t.Fatal("compaction metadata should be set")
+	}
+
+	if sess.Compaction.Count != 1 {
+		t.Errorf("count = %d, want 1", sess.Compaction.Count)
+	}
+
+	if sess.Compaction.RemovedMessageCount != 5 {
+		t.Errorf("removed count = %d, want 5", sess.Compaction.RemovedMessageCount)
+	}
+
+	if !strings.Contains(sess.Compaction.Summary, "Summarized") {
+		t.Errorf("summary = %q, expected to contain 'Summarized'", sess.Compaction.Summary)
+	}
+
+	// Second compaction should increment count
+	sess.RecordCompaction("Second summary", 3)
+	if sess.Compaction.Count != 2 {
+		t.Errorf("count after second compaction = %d, want 2", sess.Compaction.Count)
+	}
+}
+
+func TestFork(t *testing.T) {
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("original"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "response"}}))
+
+	forked := sess.Fork("feature/new-ui")
+
+	if forked.SessionID == sess.SessionID {
+		t.Error("fork should have a new session ID")
+	}
+
+	if len(forked.Messages) != 2 {
+		t.Errorf("fork should copy messages, got %d", len(forked.Messages))
+	}
+
+	if forked.ForkInfo == nil {
+		t.Fatal("fork info should be set")
+	}
+
+	if forked.ForkInfo.ParentSessionID != sess.SessionID {
+		t.Errorf("parent session ID = %q, want %q", forked.ForkInfo.ParentSessionID, sess.SessionID)
+	}
+
+	if forked.ForkInfo.BranchName == nil || *forked.ForkInfo.BranchName != "feature/new-ui" {
+		t.Errorf("branch name = %v, want 'feature/new-ui'", forked.ForkInfo.BranchName)
+	}
+
+	// Modifying fork should not affect original
+	forked.Messages = append(forked.Messages, types.NewUserText("forked message"))
+	if len(sess.Messages) != 2 {
+		t.Error("modifying fork should not affect original")
+	}
+}
+
+func TestForkEmptyBranch(t *testing.T) {
+	sess := New()
+	forked := sess.Fork("")
+
+	if forked.ForkInfo.BranchName != nil {
+		t.Error("empty branch name should result in nil BranchName")
+	}
+}
+
+func TestPushPromptEntry(t *testing.T) {
+	sess := New()
+
+	err := sess.PushPromptEntry("First prompt")
+	if err != nil {
+		t.Fatalf("PushPromptEntry error: %v", err)
+	}
+
+	if len(sess.PromptHistory) != 1 {
+		t.Errorf("expected 1 prompt entry, got %d", len(sess.PromptHistory))
+	}
+
+	entry := sess.PromptHistory[0]
+	if entry.Text != "First prompt" {
+		t.Errorf("prompt text = %q, want 'First prompt'", entry.Text)
+	}
+
+	if entry.TimestampMS == 0 {
+		t.Error("timestamp should not be zero")
+	}
+}
+
+func TestMessageCount(t *testing.T) {
+	sess := New()
+
+	if sess.MessageCount() != 0 {
+		t.Errorf("empty session count = %d, want 0", sess.MessageCount())
+	}
+
+	sess.Messages = append(sess.Messages, types.NewUserText("msg1"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "resp"}}))
+
+	if sess.MessageCount() != 2 {
+		t.Errorf("count after 2 messages = %d, want 2", sess.MessageCount())
+	}
+}
+
+func TestLastMessageEmpty(t *testing.T) {
+	sess := New()
+	if sess.LastMessage() != nil {
+		t.Error("last message of empty session should be nil")
+	}
+}
+
+// JSONL round-trip persistence tests
+func TestSaveAndLoadJSONL(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "session.jsonl")
+
+	sess := New()
+	sess.WithPersistencePath(path)
+	sess.Messages = append(sess.Messages, types.NewUserText("Hello"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Hi there!"}}))
+	sess.RecordCompaction("Test compaction", 2)
+
+	err := sess.SaveToPath(path)
+	if err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	// Verify file exists and has content
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read saved file: %v", err)
+	}
+
+	if len(data) == 0 {
+		t.Error("saved file should not be empty")
+	}
+
+	// Load it back
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+
+	if loaded.SessionID != sess.SessionID {
+		t.Errorf("session ID = %q, want %q", loaded.SessionID, sess.SessionID)
+	}
+
+	if len(loaded.Messages) != 2 {
+		t.Errorf("message count = %d, want 2", len(loaded.Messages))
+	}
+
+	if loaded.Compaction == nil {
+		t.Error("compaction should be preserved")
+	} else if loaded.Compaction.Summary != "Test compaction" {
+		t.Errorf("compaction summary = %q, want 'Test compaction'", loaded.Compaction.Summary)
+	}
+}
+
+func TestSaveAndLoadWithForkInfo(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "forked.jsonl")
+
+	sess := New()
+	sess.WithPersistencePath(path)
+	sess.Messages = append(sess.Messages, types.NewUserText("original"))
+	forked := sess.Fork("feature/test")
+	forked.WithPersistencePath(path)
+
+	err := forked.SaveToPath(path)
+	if err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+
+	if loaded.ForkInfo == nil {
+		t.Fatal("fork info should be preserved")
+	}
+
+	if loaded.ForkInfo.ParentSessionID != sess.SessionID {
+		t.Errorf("parent session ID = %q, want %q", loaded.ForkInfo.ParentSessionID, sess.SessionID)
+	}
+}
+
+func TestSaveAndLoadWithWorkspaceRoot(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "workspace.jsonl")
+
+	sess := New()
+	sess.WithPersistencePath(path)
+	sess.WithWorkspaceRoot("/home/user/project")
+	sess.Messages = append(sess.Messages, types.NewUserText("test"))
+
+	err := sess.SaveToPath(path)
+	if err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+
+	if loaded.WorkspaceRoot() != "/home/user/project" {
+		t.Errorf("workspace root = %q, want '/home/user/project'", loaded.WorkspaceRoot())
+	}
+}
+
+func TestIncrementalPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "incremental.jsonl")
+
+	sess := New()
+	sess.WithPersistencePath(path)
+
+	// First message triggers bootstrap (full save)
+	err := sess.PushUserText("First prompt")
+	if err != nil {
+		t.Fatalf("PushUserText error: %v", err)
+	}
+
+	data, _ := os.ReadFile(path)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	metaLines := 0
+	for _, line := range lines {
+		if strings.Contains(line, `"type":"session_meta"`) || strings.Contains(line, `"type": "session_meta"`) {
+			metaLines++
+		}
+	}
+
+	if metaLines != 1 {
+		t.Errorf("expected 1 meta record in bootstrap, got %d", metaLines)
+	}
+
+	// Subsequent messages should append only the message line
+	initialSize := fileSize(path)
+	err = sess.PushUserText("Second prompt")
+	if err != nil {
+		t.Fatalf("PushUserText error: %v", err)
+	}
+
+	newSize := fileSize(path)
+	if newSize <= initialSize {
+		t.Errorf("file size should increase after append, %d -> %d", initialSize, newSize)
+	}
+}
+
+func TestLoadFromNonexistentFile(t *testing.T) {
+	_, err := LoadFromPath("/nonexistent/path/session.jsonl")
+	if err == nil {
+		t.Error("expected error for nonexistent file")
+	}
+}
+
+func TestPersistencePath(t *testing.T) {
+	sess := New()
+
+	if sess.PersistencePath() != "" {
+		t.Errorf("new session path should be empty, got %q", sess.PersistencePath())
+	}
+
+	sess.WithPersistencePath("/tmp/test.jsonl")
+	if sess.PersistencePath() != "/tmp/test.jsonl" {
+		t.Errorf("path = %q, want '/tmp/test.jsonl'", sess.PersistencePath())
+	}
+}
+
+func TestWithWorkspaceRoot(t *testing.T) {
+	sess := New()
+
+	if sess.WorkspaceRoot() != "" {
+		t.Error("new session workspace root should be empty")
+	}
+
+	sess.WithWorkspaceRoot("/my/project")
+	if sess.WorkspaceRoot() != "/my/project" {
+		t.Errorf("workspace root = %q, want '/my/project'", sess.WorkspaceRoot())
+	}
+}
+
+func TestSessionError(t *testing.T) {
+	err := &SessionError{Kind: SessionErrorIO, Msg: "read failed"}
+	if err.Error() != "read failed" {
+		t.Errorf("error string = %q, want 'read failed'", err.Error())
+	}
+
+	wrappedErr := &SessionError{Kind: SessionErrorJSON, Msg: "decode", Wrap: os.ErrInvalid}
+	errStr := wrappedErr.Error()
+	if !strings.Contains(errStr, "decode") || !strings.Contains(errStr, "invalid argument") {
+		t.Errorf("wrapped error string = %q, expected to contain 'decode' and 'invalid'", errStr)
+	}
+}
+
+func TestSessionErrorKind(t *testing.T) {
+	if SessionErrorIO != 1 {
+		t.Errorf("SessionErrorIO = %d, want 1", SessionErrorIO)
+	}
+	if SessionErrorJSON != 2 {
+		t.Errorf("SessionErrorJSON = %d, want 2", SessionErrorJSON)
+	}
+	if SessionErrorFormat != 3 {
+		t.Errorf("SessionErrorFormat = %d, want 3", SessionErrorFormat)
+	}
+}
+
+func TestAtomicWrite(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "atomic.txt")
+
+	err := atomicWrite(path, []byte("test content"))
+	if err != nil {
+		t.Fatalf("atomicWrite error: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read written file: %v", err)
+	}
+
+	if string(data) != "test content" {
+		t.Errorf("content = %q, want 'test content'", data)
+	}
+
+	// Verify no .tmp files left behind
+	entries, _ := os.ReadDir(tmpDir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Errorf("leftover tmp file: %s", e.Name())
+		}
+	}
+}
+
+func TestFileHelpers(t *testing.T) {
+	tmpDir := t.TempDir()
+	testPath := filepath.Join(tmpDir, "exists.txt")
+
+	if fileExists(testPath) {
+		t.Error("file should not exist yet")
+	}
+
+	os.WriteFile(testPath, []byte("hello"), 0644)
+	if !fileExists(testPath) {
+		t.Error("file should exist after creation")
+	}
+
+	size := fileSize(testPath)
+	if size != 5 {
+		t.Errorf("file size = %d, want 5", size)
+	}
+
+	nonExistentSize := fileSize(filepath.Join(tmpDir, "nope.txt"))
+	if nonExistentSize != 0 {
+		t.Errorf("non-existent file size = %d, want 0", nonExistentSize)
+	}
+}
+
+func TestCopyMessages(t *testing.T) {
+	original := []types.ConversationMessage{
+		types.NewUserText("msg1"),
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "resp"}}),
+	}
+
+	copied := copyMessages(original)
+	if len(copied) != 2 {
+		t.Errorf("copy length = %d, want 2", len(copied))
+	}
+
+	// Modifying copy should not affect original
+	copied[0] = types.NewUserText("modified")
+	if original[0].TextContent() == "modified" {
+		t.Error("modifying copy should not affect original")
+	}
+
+	// Nil input returns empty slice
+	nilCopy := copyMessages(nil)
+	if nilCopy == nil {
+		t.Error("nil copy should be non-nil empty slice")
+	}
+}
+
+func TestCopySlice(t *testing.T) {
+	src := []int{1, 2, 3}
+	dst := copySlice(src)
+
+	if len(dst) != 3 {
+		t.Errorf("copy length = %d, want 3", len(dst))
+	}
+
+	dst[0] = 99
+	if src[0] == 99 {
+		t.Error("modifying copy should not affect original")
+	}
+
+	nilCopy := copySlice[int](nil)
+	if nilCopy != nil {
+		t.Error("nil input should return nil output")
+	}
+}
+
+func TestTouch(t *testing.T) {
+	sess := New()
+	originalTime := sess.UpdatedAtMS
+
+	// Give time a chance to advance
+	sess.Messages = append(sess.Messages, types.NewUserText("test"))
+	touch(sess)
+
+	if sess.UpdatedAtMS <= originalTime {
+		t.Error("touch should update the timestamp")
+	}
+}
+
+func TestGenerateSessionID(t *testing.T) {
+	id1 := generateSessionID()
+	id2 := generateSessionID()
+
+	if id1 == id2 {
+		t.Error("consecutive session IDs should be different")
+	}
+
+	if !strings.HasPrefix(id1, "session-") {
+		t.Errorf("session ID prefix = %q, want 'session-'", id1[:8])
+	}
+}
+
+func TestCurrentTimestampMonotonic(t *testing.T) {
+	ts1 := currentTimestampMS()
+	ts2 := currentTimestampMS()
+
+	if ts2 <= ts1 {
+		t.Errorf("timestamps should be monotonic: %d -> %d", ts1, ts2)
+	}
+}

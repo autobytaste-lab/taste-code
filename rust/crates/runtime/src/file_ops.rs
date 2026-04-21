@@ -359,6 +359,7 @@ pub fn glob_search(pattern: &str, path: Option<&str>) -> io::Result<GlobSearchOu
 }
 
 /// Runs a regex search over workspace files with optional context lines.
+#[allow(clippy::too_many_lines)]
 pub fn grep_search(input: &GrepSearchInput) -> io::Result<GrepSearchOutput> {
     let base_path = input
         .path
@@ -398,6 +399,7 @@ pub fn grep_search(input: &GrepSearchInput) -> io::Result<GrepSearchOutput> {
         .filter(|p| matches_optional_filters(p, glob_filter.as_ref(), file_type))
         .collect();
 
+#[allow(clippy::items_after_statements)]
     struct FileResult {
         filename: String,
         match_count: usize,
@@ -614,10 +616,11 @@ fn compute_lcs(a: &[&str], b: &[&str]) -> Vec<Vec<usize>> {
 }
 
 /// Build unified diff hunks from the LCS table.
+#[allow(clippy::too_many_lines)]
 fn build_diff_hunks(
     orig: &[&str],
     new: &[&str],
-    lcs: &Vec<Vec<usize>>,
+    lcs: &[Vec<usize>],
 ) -> Vec<StructuredPatchHunk> {
     let m = orig.len();
     let n = new.len();
@@ -625,6 +628,7 @@ fn build_diff_hunks(
     // Backtrack through the LCS table to build an alignment.
     // Each alignment entry is one of: Match, OrigDel, NewAdd.
     #[derive(Clone)]
+#[allow(clippy::items_after_statements)]
     enum Align {
         Match(usize),   // line index in both orig and new
         OrigDel(usize), // line removed from original
@@ -676,7 +680,7 @@ fn build_diff_hunks(
                     let (orig_s, new_s) = match align {
                         Align::OrigDel(idx) => (*idx, 0),
                         Align::NewAdd(idx) => (0, *idx),
-                        _ => unreachable!(),
+                        Align::Match(_) => unreachable!(),
                     };
                     cur_change = Some(ChangeRegion {
                         orig_start: orig_s.saturating_sub(ctx),

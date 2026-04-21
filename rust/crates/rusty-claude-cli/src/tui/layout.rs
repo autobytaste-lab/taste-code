@@ -87,7 +87,7 @@ impl ComponentRegistry {
 
     /// Returns true if any component is dirty.
     pub fn has_dirty(&self) -> bool {
-        self.states.values().any(|s| s.is_dirty())
+        self.states.values().any(ComponentState::is_dirty)
     }
 }
 
@@ -332,6 +332,7 @@ impl Default for HeaderInfo {
 }
 
 impl HeaderInfo {
+    #[allow(clippy::cast_possible_truncation)]
     /// Compute the actual number of lines this header will render (for dynamic layout).
     pub fn computed_height(&self) -> u16 {
         // 1 top border + 1 title line + 1 separator + info rows + 1 bottom border
@@ -379,8 +380,9 @@ impl HeaderInfo {
         }
     }
 
-    /// Render the header as a multi-line banner with borders.
+    #[allow(clippy::cast_possible_truncation)]
     #[allow(clippy::too_many_lines)]
+    /// Render the header as a multi-line banner with borders.
     pub fn render(&self, out: &mut impl Write) -> io::Result<()> {
         let (cols, _) = size().unwrap_or((80, 24));
         let width = cols.saturating_sub(2) as usize; // leave 1 char margin on each side
@@ -662,6 +664,8 @@ impl BodyState {
 
     /// Render the visible portion of the body inside a bordered box.
     /// Uses dynamic header/footer height calculation instead of hardcoded values.
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::too_many_lines)]
     pub fn render(&mut self, out: &mut impl Write) -> io::Result<()> {
         let (cols, rows) = size().unwrap_or((80, 24));
         let width = cols.saturating_sub(2) as usize;
@@ -1219,7 +1223,7 @@ mod tests {
         let mut state = BodyState::default();
         // Simulate 20 lines, user scrolled up showing 10 above viewport
         for i in 0..20 {
-            state.push_line(format!("Line {}", i));
+            state.push_line(format!("Line {i}"));
         }
         state.mark_scrolled_up(10);
 

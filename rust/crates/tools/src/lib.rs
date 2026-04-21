@@ -2833,7 +2833,7 @@ fn execute_web_search(input: &WebSearchInput) -> Result<WebSearchOutput, String>
     })
 }
 
-/// Shared static HTTP client used by WebFetch, WebSearch, and RemoteTrigger.
+/// Shared static HTTP client used by `WebFetch`, `WebSearch`, and `RemoteTrigger`.
 fn shared_http_client() -> &'static Client {
     use std::sync::OnceLock;
     static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -3136,6 +3136,8 @@ fn dedupe_hits(hits: &mut Vec<SearchHit>) {
 fn execute_todo_write(input: TodoWriteInput) -> Result<TodoWriteOutput, String> {
     validate_todos(&input.todos)?;
     let store_path = todo_store_path()?;
+
+    // Load previous state from disk.
     let old_todos = if store_path.exists() {
         std::fs::read_to_string(&store_path)
             .ok()
@@ -3145,24 +3147,46 @@ fn execute_todo_write(input: TodoWriteInput) -> Result<TodoWriteOutput, String> 
         Vec::new()
     };
 
+    // Build a set of content strings that are being completed in this input.
+    let completed_contents: std::collections::HashSet<&str> = input
+        .todos
+        .iter()
+        .filter(|t| matches!(t.status, TodoStatus::Completed))
+        .map(|t| t.content.as_str())
+        .collect();
+
+    // Merge strategy: keep old todos whose content is NOT in the completed set.
+    // This preserves orphaned pending/in-progress items that were lost during
+    // a session crash or break — they won't be wiped out just because every
+    // todo in *this* input happens to be marked completed.
+    let preserved_old: Vec<TodoItem> = old_todos
+        .clone()
+        .into_iter()
+        .filter(|t| !completed_contents.contains(t.content.as_str()))
+        .collect();
+
+    // Persisted list = new todos + any preserved old items that weren't completed.
+    let mut persisted = input.todos.clone();
+    if !preserved_old.is_empty() {
+        persisted.extend(preserved_old);
+    }
+
+    // Atomic write: write to a temp file, then rename into place.
+    // This prevents corruption from crashes mid-write or session breaks.
+    let json_output = serde_json::to_string_pretty(&persisted).map_err(|error| error.to_string())?;
+    if let Some(parent) = store_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+
+    // Write to a temporary file in the same directory, then atomically rename.
+    let tmp_path = store_path.with_extension("tmp");
+    std::fs::write(&tmp_path, &json_output).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp_path, &store_path).map_err(|error| error.to_string())?;
+
     let all_done = input
         .todos
         .iter()
         .all(|todo| matches!(todo.status, TodoStatus::Completed));
-    let persisted = if all_done {
-        Vec::new()
-    } else {
-        input.todos.clone()
-    };
-
-    if let Some(parent) = store_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    std::fs::write(
-        &store_path,
-        serde_json::to_string_pretty(&persisted).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())?;
 
     let verification_nudge_needed = (all_done
         && input.todos.len() >= 3

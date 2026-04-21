@@ -7198,7 +7198,10 @@ impl AnthropicRuntimeClient {
         // even during high-throughput streaming (where the biased select would
         // starve the tick branch).
         let status_bar_tokens = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        #[allow(clippy::items_after_statements)]
         struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+        #[allow(clippy::items_after_statements)]
         impl Drop for AbortOnDrop {
             fn drop(&mut self) {
                 self.0.abort();
@@ -7267,8 +7270,7 @@ impl AnthropicRuntimeClient {
                     if let Ok(mut guard) = STREAMING_FOOTER_BAR.lock() {
                         let (ctx_used, ctx_max) = guard
                             .as_ref()
-                            .map(|b| (b.context_window_used, b.context_window_max))
-                            .unwrap_or((0, None));
+                            .map_or((0, None), |b| (b.context_window_used, b.context_window_max));
                         let actual_input = start.message.usage.input_tokens
                             + start.message.usage.cache_creation_input_tokens
                             + start.message.usage.cache_read_input_tokens;

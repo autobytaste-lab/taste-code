@@ -94,8 +94,8 @@ impl LlmStatus {
     pub fn step_label(&self) -> Option<String> {
         match self {
             Self::ExecutingTool { step, total, .. } => match total {
-                Some(t) => Some(format!("step {}/{}", step, t)),
-                None => Some(format!("step {}", step)),
+                Some(t) => Some(format!("step {step}/{t}")),
+                None => Some(format!("step {step}")),
             },
             _ => None,
         }
@@ -309,6 +309,7 @@ impl StatusBar {
     /// Animated footer line shown while waiting for / receiving LLM response.
     ///
     /// Layout: `  ⠙  thinking…   12.3s   ↑ 45,231   ↓ 1,234  [model]`
+    #[allow(clippy::too_many_lines)]
     fn queue_llm_status_line(&self, out: &mut impl Write, cols: usize) -> io::Result<()> {
         const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
         let elapsed = self
