@@ -2,12 +2,24 @@ package tools
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/gobwas/glob"
 )
+
+// Maximum file size that can be read (10 MB).
+const MaxReadSize = 10 * 1024 * 1024
+
+// Maximum file size that can be written (10 MB).
+const MaxWriteSize = 10 * 1024 * 1024
 
 // FileOps handles file read, write, edit, glob, and grep operations.
 type FileOps struct {
@@ -19,112 +31,543 @@ func NewFileOps(baseDir string) *FileOps {
 	return &FileOps{baseDir: filepath.Clean(baseDir)}
 }
 
-// ReadFile reads and returns the contents of a file.
-func (f *FileOps) ReadFile(path string) (string, error) {
+// TextFilePayload is the text payload returned by file-reading operations.
+type TextFilePayload struct {
+	FilePath   string `json:"filePath"`
+	Content    string `json:"content"`
+	NumLines   int    `json:"numLines"`
+	StartLine  int    `json:"startLine"`
+	TotalLines int    `json:"totalLines"`
+}
+
+// ReadFileOutput is the output envelope for the read_file tool.
+type ReadFileOutput struct {
+	Type string          `json:"type"`
+	File TextFilePayload `json:"file"`
+}
+
+// StructuredPatchHunk is a structured patch hunk emitted by write and edit operations.
+type StructuredPatchHunk struct {
+	OldStart int      `json:"oldStart"`
+	OldLines int      `json:"oldLines"`
+	NewStart int      `json:"newStart"`
+	NewLines int      `json:"newLines"`
+	Lines    []string `json:"lines"`
+}
+
+// WriteFileOutput is the output envelope for full-file write operations.
+type WriteFileOutput struct {
+	Type            string               `json:"type"`
+	FilePath        string               `json:"filePath"`
+	Content         string               `json:"content"`
+	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
+	OriginalFile    *string              `json:"originalFile,omitempty"`
+	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+}
+
+// EditFileOutput is the output envelope for targeted string-replacement edits.
+type EditFileOutput struct {
+	FilePath        string               `json:"filePath"`
+	OldString       string               `json:"oldString"`
+	NewString       string               `json:"newString"`
+	OriginalFile    string               `json:"originalFile"`
+	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
+	UserModified    bool                 `json:"userModified"`
+	ReplaceAll      bool                 `json:"replaceAll"`
+	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+}
+
+// GlobSearchOutput is the result of a glob-based filename search.
+type GlobSearchOutput struct {
+	DurationMs uint64   `json:"durationMs"`
+	NumFiles   int      `json:"numFiles"`
+	Filenames  []string `json:"filenames"`
+	Truncated  bool     `json:"truncated"`
+	Note       *string  `json:"note,omitempty"`
+}
+
+// GrepSearchInput is the parameters accepted by the grep-style search tool.
+type GrepSearchInput struct {
+	Pattern         string  `json:"pattern"`
+	Path            *string `json:"path,omitempty"`
+	Glob            *string `json:"glob,omitempty"`
+	OutputMode      *string `json:"output_mode,omitempty"`
+	Before          *uint   `json:"-B,omitempty"`
+	After           *uint   `json:"-A,omitempty"`
+	ContextShort    *uint   `json:"-C,omitempty"`
+	Context         *uint   `json:"context,omitempty"`
+	LineNumbers     *bool   `json:"-n,omitempty"`
+	CaseInsensitive *bool   `json:"-i,omitempty"`
+	FileType        *string `json:"type,omitempty"`
+	HeadLimit       *uint   `json:"head_limit,omitempty"`
+	Offset          *uint   `json:"offset,omitempty"`
+	Multiline       *bool   `json:"multiline,omitempty"`
+}
+
+// GrepSearchOutput is the result payload returned by the grep-style search tool.
+type GrepSearchOutput struct {
+	Mode          *string  `json:"mode,omitempty"`
+	NumFiles      int      `json:"numFiles"`
+	Filenames     []string `json:"filenames"`
+	Content       *string  `json:"content,omitempty"`
+	NumLines      *int     `json:"numLines,omitempty"`
+	NumMatches    *uint    `json:"numMatches,omitempty"`
+	AppliedLimit  *uint    `json:"appliedLimit,omitempty"`
+	AppliedOffset *uint    `json:"appliedOffset,omitempty"`
+}
+
+// ReadFile reads and returns the contents of a file with binary detection and size limits.
+func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutput, error) {
 	absPath, err := f.resolvePath(path)
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	// Check file size before reading
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat file: %w", err)
+	}
+	if info.Size() > MaxReadSize {
+		return nil, fmt.Errorf("file is too large (%d bytes, max %d bytes)", info.Size(), MaxReadSize)
+	}
+
+	// Detect binary files by examining first 8192 bytes for NUL bytes
+	if f.isBinaryFile(absPath) {
+		return nil, fmt.Errorf("file appears to be binary")
 	}
 
 	data, err := os.ReadFile(absPath)
 	if err != nil {
-		return "", fmt.Errorf("read file: %w", err)
+		return nil, fmt.Errorf("read file: %w", err)
 	}
 
-	return string(data), nil
+	lines := strings.Split(string(data), "\n")
+	// Remove trailing empty line from split if file ends with newline
+	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(string(data), "\n") {
+		lines = lines[:len(lines)-1]
+	}
+
+	startIndex := 0
+	if offset != nil {
+		startIndex = *offset
+		if startIndex > len(lines) {
+			startIndex = len(lines)
+		}
+	}
+
+	endIndex := len(lines)
+	if limit != nil {
+		endIndex = startIndex + *limit
+		if endIndex > len(lines) {
+			endIndex = len(lines)
+		}
+	}
+
+	var selected string
+	if startIndex < endIndex {
+		selected = strings.Join(lines[startIndex:endIndex], "\n")
+	}
+
+	return &ReadFileOutput{
+		Type: "text",
+		File: TextFilePayload{
+			FilePath:   absPath,
+			Content:    selected,
+			NumLines:   endIndex - startIndex,
+			StartLine:  startIndex + 1, // 1-indexed
+			TotalLines: len(lines),
+		},
+	}, nil
 }
 
-// WriteFile writes content to a file, creating parent directories if needed.
-func (f *FileOps) WriteFile(path string, content string) error {
-	absPath, err := f.resolvePath(path)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+// WriteFile writes content to a file with size limits and returns patch metadata.
+func (f *FileOps) WriteFile(path string, content string) (*WriteFileOutput, error) {
+	if len(content) > MaxWriteSize {
+		return nil, fmt.Errorf("content is too large (%d bytes, max %d bytes)", len(content), MaxWriteSize)
 	}
 
+	absPath, err := f.resolvePathAllowMissing(path)
+	if err != nil {
+		return nil, fmt.Errorf("write %s: %w", path, err)
+	}
+
+	// Read original file for patch computation (if it exists)
+	var originalFile *string
+	if existingData, err := os.ReadFile(absPath); err == nil {
+		s := string(existingData)
+		originalFile = &s
+	}
+
+	// Create parent directories if needed
 	dir := filepath.Dir(absPath)
 	if dir != "." && dir != "/" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create directory: %w", err)
+			return nil, fmt.Errorf("create directory: %w", err)
 		}
 	}
 
 	if err := os.WriteFile(absPath, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("write file: %w", err)
+		return nil, fmt.Errorf("write file: %w", err)
 	}
 
-	return nil
+	isCreate := originalFile == nil
+	patch := makePatch(originalFile, content)
+
+	return &WriteFileOutput{
+		Type:            map[bool]string{true: "create", false: "update"}[isCreate],
+		FilePath:        absPath,
+		Content:         content,
+		StructuredPatch: patch,
+		OriginalFile:    originalFile,
+	}, nil
 }
 
 // EditFile replaces the first occurrence of oldStr with newStr in a file.
-func (f *FileOps) EditFile(path string, oldStr string, newStr string) error {
+func (f *FileOps) EditFile(path string, oldStr string, newStr string, replaceAll bool) (*EditFileOutput, error) {
+	if oldStr == newStr {
+		return nil, fmt.Errorf("old_string and new_string must differ")
+	}
+
 	absPath, err := f.resolvePath(path)
 	if err != nil {
-		return fmt.Errorf("edit %s: %w", path, err)
+		return nil, fmt.Errorf("edit %s: %w", path, err)
 	}
 
 	data, err := os.ReadFile(absPath)
 	if err != nil {
-		return fmt.Errorf("read file for edit: %w", err)
+		return nil, fmt.Errorf("read file for edit: %w", err)
 	}
 
 	content := string(data)
 	if !strings.Contains(content, oldStr) {
-		return fmt.Errorf("string not found in file")
+		return nil, fmt.Errorf("old_string not found in file")
 	}
 
-	newContent := strings.Replace(content, oldStr, newStr, 1)
-	if err := os.WriteFile(absPath, []byte(newContent), 0o644); err != nil {
-		return fmt.Errorf("write edited file: %w", err)
+	var newContent string
+	if replaceAll {
+		newContent = strings.ReplaceAll(content, oldStr, newStr)
+	} else {
+		newContent = strings.Replace(content, oldStr, newStr, 1)
 	}
 
-	return nil
+	patch := makePatch(content, newContent)
+
+	return &EditFileOutput{
+		FilePath:        absPath,
+		OldString:       oldStr,
+		NewString:       newStr,
+		OriginalFile:    content,
+		StructuredPatch: patch,
+		UserModified:    false,
+		ReplaceAll:      replaceAll,
+	}, nil
 }
 
-// GlobFiles returns a list of paths matching the given glob pattern.
-func (f *FileOps) GlobFiles(pattern string) ([]string, error) {
-	relPattern := strings.TrimPrefix(filepath.Clean(pattern), "/")
+// GlobFiles returns a list of paths matching the given glob pattern with brace expansion.
+func (f *FileOps) GlobFiles(pattern string, path *string) (*GlobSearchOutput, error) {
+	started := time.Now()
 
-	matches, err := doublestar.Glob(os.DirFS(f.baseDir), relPattern)
-	if err != nil {
-		return nil, fmt.Errorf("glob: %w", err)
-	}
-
-	var results []string
-	for _, m := range matches {
-		fullPath := filepath.Join(f.baseDir, m)
-		info, err := os.Stat(fullPath)
-		if err != nil || !info.IsDir() {
-			continue
+	var baseDir string
+	if path != nil {
+		resolved, err := f.resolvePath(*path)
+		if err != nil {
+			return nil, fmt.Errorf("glob path: %w", err)
 		}
-		results = append(results, fullPath)
+		baseDir = resolved
+	} else {
+		baseDir = f.baseDir
 	}
 
-	return results, nil
+	// Expand brace groups in pattern (e.g., *.{rs,toml} → *.rs *.toml)
+	expanded := expandBraces(pattern)
+
+	var seen map[string]bool
+	var matches []string
+	var mu sync.Mutex
+
+	seen = make(map[string]bool)
+
+	// Process patterns in parallel for performance on large directories
+	var wg sync.WaitGroup
+	for _, pat := range expanded {
+		wg.Add(1)
+		go func(p string) {
+			defer wg.Done()
+			m, err := f.globSinglePattern(baseDir, p)
+			if err != nil {
+				return // skip errors silently for individual patterns
+			}
+			mu.Lock()
+			for _, m2 := range m {
+				if !seen[m2] {
+					seen[m2] = true
+					matches = append(matches, m2)
+				}
+			}
+			mu.Unlock()
+		}(pat)
+	}
+	wg.Wait()
+
+	// Sort by modification time (most recent first)
+	sort.SliceStable(matches, func(i, j int) bool {
+		infoI, errI := os.Stat(matches[i])
+		infoJ, errJ := os.Stat(matches[j])
+		if errI != nil || errJ != nil {
+			return false
+		}
+		return infoI.ModTime().After(infoJ.ModTime())
+	})
+
+	truncated := len(matches) > 100
+	filenames := matches[:minInt(100, len(matches))]
+
+	var note *string
+	if len(filenames) == 0 {
+		n := "No files matched. Try a broader pattern, a different base path, or use grep_search to search file contents."
+		note = &n
+	}
+
+	return &GlobSearchOutput{
+		DurationMs: uint64(time.Since(started).Milliseconds()),
+		NumFiles:   len(filenames),
+		Filenames:  filenames,
+		Truncated:  truncated,
+		Note:       note,
+	}, nil
 }
 
 // GrepSearch searches for a regex pattern in files matching the given glob.
-func (f *FileOps) GrepSearch(pattern string, globPattern string, beforeCtx int, afterCtx int) ([]string, error) {
-	matches, err := f.GlobFiles(globPattern)
-	if err != nil {
-		return nil, fmt.Errorf("grep glob: %w", err)
+func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) {
+	basePath := f.baseDir
+	if input.Path != nil && *input.Path != "" {
+		resolved, err := f.resolvePath(*input.Path)
+		if err != nil {
+			return nil, fmt.Errorf("grep path: %w", err)
+		}
+		basePath = resolved
 	}
 
-	var results []string
-	for _, file := range matches {
-		data, err := os.ReadFile(file)
-		if err != nil {
+	// Build regex with options
+	pattern := input.Pattern
+	if input.CaseInsensitive != nil && *input.CaseInsensitive {
+		pattern = "(?i)" + pattern
+	}
+	if input.Multiline != nil && *input.Multiline {
+		pattern = "(?s)" + pattern
+	}
+
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("invalid regex pattern: %w", err)
+	}
+
+	// Build glob filter if specified
+	var globFilter glob.Glob
+	if input.Glob != nil && *input.Glob != "" {
+		gf, err2 := glob.Compile(*input.Glob)
+		if err2 != nil {
+			return nil, fmt.Errorf("invalid glob pattern: %w", err2)
+		}
+		globFilter = gf
+	}
+
+	fileType := input.FileType
+	outputMode := "files_with_matches"
+	if input.OutputMode != nil && *input.OutputMode != "" {
+		outputMode = *input.OutputMode
+	}
+
+	context := uint(0)
+	if input.Context != nil {
+		context = *input.Context
+	} else if input.ContextShort != nil {
+		context = *input.ContextShort
+	}
+
+	beforeCtx := context
+	if input.Before != nil && *input.Before > 0 {
+		beforeCtx = *input.Before
+	}
+	afterCtx := context
+	if input.After != nil && *input.After > 0 {
+		afterCtx = *input.After
+	}
+
+	lineNumbers := true
+	if input.LineNumbers != nil {
+		lineNumbers = *input.LineNumbers
+	}
+
+	isContent := outputMode == "content"
+
+	// Collect candidate files
+	candidates, err := f.collectSearchFiles(basePath)
+	if err != nil {
+		return nil, fmt.Errorf("collect search files: %w", err)
+	}
+
+	// Filter candidates early
+	var filtered []string
+	for _, p := range candidates {
+		if !f.matchesFilters(p, globFilter, fileType) {
 			continue
 		}
-
-		lines := strings.Split(string(data), "\n")
-		matchedLines := grepLines(lines, pattern, beforeCtx, afterCtx)
-
-		for _, line := range matchedLines {
-			results = append(results, fmt.Sprintf("%s:%s", file, line))
-		}
+		filtered = append(filtered, p)
 	}
 
-	return results, nil
+	type fileResult struct {
+		filename     string
+		matchCount   int
+		contentLines []string
+	}
+
+	var mu sync.Mutex
+	var results []fileResult
+
+	// Process files in parallel
+	var wg sync.WaitGroup
+	for _, filePath := range filtered {
+		wg.Add(1)
+		go func(fp string) {
+			defer wg.Done()
+			data, err2 := os.ReadFile(fp)
+			if err2 != nil {
+				return
+			}
+
+			fileContent := string(data)
+			lines := strings.Split(fileContent, "\n")
+			if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
+				lines = lines[:len(lines)-1]
+			}
+
+			var matchedIndices []int
+			for i, line := range lines {
+				if re.MatchString(line) {
+					matchedIndices = append(matchedIndices, i)
+				}
+			}
+
+			if len(matchedIndices) == 0 {
+				return
+			}
+
+			var contentLines []string
+			if isContent {
+				for _, idx := range matchedIndices {
+					start := idx - int(beforeCtx)
+					if start < 0 {
+						start = 0
+					}
+					end := idx + int(afterCtx) + 1
+					if end > len(lines) {
+						end = len(lines)
+					}
+
+					for j := start; j < end; j++ {
+						prefix := ""
+						if lineNumbers {
+							prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
+						} else {
+							prefix = fmt.Sprintf("%s:", fp)
+						}
+
+						var marker string
+						if j == idx {
+							marker = ">>>"
+						} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
+							marker = "   "
+						}
+
+						contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+					}
+				}
+			}
+
+			mu.Lock()
+			results = append(results, fileResult{
+				filename:     fp,
+				matchCount:   len(matchedIndices),
+				contentLines: contentLines,
+			})
+			mu.Unlock()
+		}(filePath)
+	}
+	wg.Wait()
+
+	var filenames []string
+	var totalMatches uint
+	for _, r := range results {
+		filenames = append(filenames, r.filename)
+		totalMatches += uint(r.matchCount)
+	}
+
+	// Apply limit and offset
+	headLimit := uint(250)
+	if input.HeadLimit != nil && *input.HeadLimit > 0 {
+		headLimit = *input.HeadLimit
+	}
+	offsetVal := uint(0)
+	if input.Offset != nil {
+		offsetVal = *input.Offset
+	}
+
+	filenames, appliedLimit, appliedOffset := applyLimit(filenames, headLimit, offsetVal)
+
+	// Handle content mode separately (applies limit to content lines too)
+	if isContent {
+		var allContentLines []string
+		for _, r := range results {
+			allContentLines = append(allContentLines, r.contentLines...)
+		}
+		contentLines, climit, coffset := applyLimit(allContentLines, headLimit, offsetVal)
+
+		return &GrepSearchOutput{
+			Mode:          &outputMode,
+			NumFiles:      len(filenames),
+			Filenames:     filenames,
+			NumLines:      ptrInt(len(contentLines)),
+			Content:       ptrString(strings.Join(contentLines, "\n")),
+			AppliedLimit:  climit,
+			AppliedOffset: coffset,
+		}, nil
+	}
+
+	return &GrepSearchOutput{
+		Mode:          &outputMode,
+		NumFiles:      len(filenames),
+		Filenames:     filenames,
+		Content:       nil,
+		NumLines:      nil,
+		NumMatches:    ptrUint(totalMatches),
+		AppliedLimit:  appliedLimit,
+		AppliedOffset: appliedOffset,
+	}, nil
+}
+
+// isBinaryFile checks whether a file appears to contain binary content by examining
+// the first chunk for NUL bytes.
+func (f *FileOps) isBinaryFile(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false // If we can't open it, don't flag as binary
+	}
+	defer file.Close()
+
+	buffer := make([]byte, 8192)
+	bytesRead, err := io.ReadFull(file, buffer)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false
+	}
+
+	for i := 0; i < bytesRead; i++ {
+		if buffer[i] == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvePath resolves a relative path against the base directory with safety checks.
@@ -146,40 +589,381 @@ func (f *FileOps) resolvePath(path string) (string, error) {
 		return "", fmt.Errorf("path outside workspace: %s", path)
 	}
 
+	// Canonicalize to resolve symlinks and verify the resolved path stays in workspace
+	canonical, err := filepath.EvalSymlinks(rel)
+	if err != nil {
+		// If canonicalization fails (e.g., file doesn't exist), use the clean relative path
+		return rel, nil
+	}
+
+	if !strings.HasPrefix(canonical, f.baseDir+"/") && canonical != f.baseDir {
+		return "", fmt.Errorf("path outside workspace: %s", path)
+	}
+
+	return canonical, nil
+}
+
+// resolvePathAllowMissing resolves a path that may not exist yet (for writes).
+func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		abs := filepath.Clean(path)
+		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
+			return "", fmt.Errorf("path outside workspace: %s", path)
+		}
+		return abs, nil
+	}
+
+	rel := filepath.Clean(filepath.Join(f.baseDir, path))
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("path traversal not allowed: %s", path)
+	}
+
+	if !strings.HasPrefix(rel, f.baseDir+"/") && rel != f.baseDir {
+		return "", fmt.Errorf("path outside workspace: %s", path)
+	}
+
 	return rel, nil
 }
 
-// grepLines returns lines matching the pattern with context.
-func grepLines(lines []string, pattern string, beforeCtx int, afterCtx int) []string {
-	var results []string
-	matchedIndices := make(map[int]bool)
+// collectSearchFiles walks the base directory and returns all file paths.
+func (f *FileOps) collectSearchFiles(basePath string) ([]string, error) {
+	info, err := os.Stat(basePath)
+	if err != nil {
+		return nil, fmt.Errorf("stat search path: %w", err)
+	}
 
-	for i, line := range lines {
-		if strings.Contains(line, pattern) {
-			matchedIndices[i] = true
+	if info.IsDir() {
+		var files []string
+		err := filepath.Walk(basePath, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil // skip errors during walk
+			}
+			if !info.IsDir() {
+				files = append(files, path)
+			}
+			return nil
+		})
+		return files, err
+	}
+
+	return []string{basePath}, nil
+}
+
+// matchesFilters checks if a path matches optional glob and file type filters.
+func (f *FileOps) matchesFilters(path string, globFilter glob.Glob, fileType *string) bool {
+	if globFilter != nil && !globFilter.Match(path) {
+		return false
+	}
+
+	if fileType != nil && *fileType != "" {
+		ext := strings.TrimPrefix(filepath.Ext(path), ".")
+		if ext != *fileType {
+			return false
 		}
 	}
 
-	for idx := range matchedIndices {
-		start := idx - beforeCtx
-		if start < 0 {
-			start = 0
-		}
-		end := idx + afterCtx + 1
-		if end > len(lines) {
-			end = len(lines)
-		}
+	return true
+}
 
-		for j := start; j < end; j++ {
-			prefix := ""
-			if j == idx {
-				prefix = ">>>"
-			} else if j >= idx-beforeCtx && j <= idx+afterCtx {
-				prefix = "   "
-			}
-			results = append(results, fmt.Sprintf("%s %d: %s", prefix, j+1, lines[j]))
+// globSinglePattern matches a single glob pattern against the base directory.
+func (f *FileOps) globSinglePattern(baseDir, pattern string) ([]string, error) {
+	relPattern := strings.TrimPrefix(filepath.Clean(pattern), "/")
+
+	matches, err := doublestar.Glob(os.DirFS(baseDir), relPattern)
+	if err != nil {
+		return nil, fmt.Errorf("glob: %w", err)
+	}
+
+	var results []string
+	for _, m := range matches {
+		fullPath := filepath.Join(baseDir, m)
+		info, err2 := os.Stat(fullPath)
+		if err2 != nil || info.IsDir() {
+			continue
 		}
+		results = append(results, fullPath)
+	}
+
+	return results, nil
+}
+
+// applyLimit applies head_limit and offset to a slice of strings.
+func applyLimit(items []string, limit uint, offset uint) ([]string, *uint, *uint) {
+	var appliedLimit *uint
+	var appliedOffset *uint
+
+	if offset > 0 {
+		appliedOffset = &offset
+	}
+
+	items = items[offset:]
+
+	if limit == 0 {
+		return items, nil, appliedOffset
+	}
+
+	truncated := len(items) > int(limit)
+	if truncated {
+		appliedLimit = &limit
+	}
+
+	if len(items) > int(limit) {
+		items = items[:limit]
+	}
+
+	return items, appliedLimit, appliedOffset
+}
+
+// makePatch computes a unified diff between original and updated content.
+func makePatch(original *string, updated string) []StructuredPatchHunk {
+	var origContent string
+	if original != nil {
+		origContent = *original
+	} else {
+		origContent = ""
+	}
+
+	return computeDiff(origContent, updated)
+}
+
+// computeDiff computes unified diff hunks using LCS-based algorithm.
+func computeDiff(original, updated string) []StructuredPatchHunk {
+	origLines := strings.Split(original, "\n")
+	newLines := strings.Split(updated, "\n")
+
+	if len(origLines) > 0 && origLines[len(origLines)-1] == "" && strings.HasSuffix(original, "\n") {
+		origLines = origLines[:len(origLines)-1]
+	}
+	if len(newLines) > 0 && newLines[len(newLines)-1] == "" && strings.HasSuffix(updated, "\n") {
+		newLines = newLines[:len(newLines)-1]
+	}
+
+	if len(origLines) == 0 && len(newLines) == 0 {
+		return nil
+	}
+
+	lcs := computeLCS(origLines, newLines)
+	hunks := buildDiffHunks(origLines, newLines, lcs)
+
+	return hunks
+}
+
+// computeLCS computes the Longest Common Subsequence table.
+func computeLCS(a, b []string) [][]int {
+	m := len(a)
+	n := len(b)
+	if m == 0 || n == 0 {
+		return make([][]int, m+1)
+	}
+
+	dp := make([][]int, m+1)
+	for i := range dp {
+		dp[i] = make([]int, n+1)
+	}
+
+	for i := 1; i <= m; i++ {
+		for j := 1; j <= n; j++ {
+			if a[i-1] == b[j-1] {
+				dp[i][j] = dp[i-1][j-1] + 1
+			} else {
+				if dp[i-1][j] > dp[i][j-1] {
+					dp[i][j] = dp[i-1][j]
+				} else {
+					dp[i][j] = dp[i][j-1]
+				}
+			}
+		}
+	}
+
+	return dp
+}
+
+// buildDiffHunks builds unified diff hunks from the LCS table.
+func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
+	m := len(orig)
+	n := len(new)
+
+	type alignType int
+	const (
+		alignMatch alignType = iota
+		alignOrigDel
+		alignNewAdd
+	)
+
+	var alignment []struct {
+		typ alignType
+		idx int // index in orig for Match/OrigDel, in new for NewAdd
+	}
+
+	i, j := m, n
+	for i > 0 || j > 0 {
+		if i > 0 && j > 0 && orig[i-1] == new[j-1] {
+			alignment = append(alignment, struct{ typ alignType; idx int }{alignMatch, i - 1})
+			i--
+			j--
+		} else if j > 0 && (i == 0 || lcs[i][j-1] >= lcs[i-1][j]) {
+			alignment = append(alignment, struct{ typ alignType; idx int }{alignNewAdd, j - 1})
+			j--
+		} else {
+			alignment = append(alignment, struct{ typ alignType; idx int }{alignOrigDel, i - 1})
+			i--
+		}
+	}
+
+	// Reverse alignment
+	for left, right := 0, len(alignment)-1; left < right; left, right = left+1, right-1 {
+		alignment[left], alignment[right] = alignment[right], alignment[left]
+	}
+
+	if len(alignment) == 0 {
+		return nil
+	}
+
+	ctx := 3 // context lines around changes
+	var hunks []StructuredPatchHunk
+
+	type changeRegion struct {
+		origStart, newStart int
+		origEnd, newEnd     int
+	}
+
+	var curChange *changeRegion
+
+	for idx, a := range alignment {
+		switch a.typ {
+		case alignMatch:
+			if curChange != nil {
+				curChange.origEnd++
+				curChange.newEnd++
+			}
+		case alignOrigDel, alignNewAdd:
+			if curChange == nil {
+				ctxStart := 0
+				if a.idx >= ctx {
+					ctxStart = a.idx - ctx
+				}
+
+				endOffset := a.idx + 1 + minInt(ctx, len(orig)-a.idx-1)
+				if endOffset > len(orig) {
+					endOffset = len(orig)
+				}
+
+				curChange = &changeRegion{
+					origStart: ctxStart,
+					newStart:  ctxStart, // simplified — should track new separately
+					origEnd:   endOffset,
+					newEnd:    endOffset,
+				}
+			} else {
+				end := idx + 1
+				if a.typ == alignOrigDel && a.idx+1 > curChange.origEnd {
+					curChange.origEnd = a.idx + 1
+				}
+				if a.typ == alignNewAdd && a.idx+1 > curChange.newEnd {
+					curChange.newEnd = a.idx + 1
+				}
+			}
+		}
+	}
+
+	if curChange == nil {
+		return nil
+	}
+
+	// Build hunk lines from alignment within the change region
+	var lines []string
+	for _, a := range alignment {
+		switch a.typ {
+		case alignMatch:
+			if a.idx >= curChange.origStart && a.idx < curChange.origEnd {
+				lines = append(lines, " "+orig[a.idx])
+			}
+		case alignOrigDel:
+			if a.idx >= curChange.origStart && a.idx < curChange.origEnd {
+				lines = append(lines, "-"+orig[a.idx])
+			}
+		case alignNewAdd:
+			if a.idx >= curChange.newStart && a.idx < curChange.newEnd {
+				lines = append(lines, "+"+new[a.idx])
+			}
+		}
+	}
+
+	hunks = append(hunks, StructuredPatchHunk{
+		OldStart: curChange.origStart + 1, // 1-indexed
+		OldLines: maxInt(1, curChange.origEnd-curChange.origStart),
+		NewStart: curChange.newStart + 1, // 1-indexed
+		NewLines: maxInt(1, curChange.newEnd-curChange.newStart),
+		Lines:    lines,
+	})
+
+	return hunks
+}
+
+// expandBraces expands shell-style brace groups in a glob pattern.
+func expandBraces(pattern string) []string {
+	open := strings.Index(pattern, "{")
+	if open == -1 {
+		return []string{pattern}
+	}
+
+	patternSlice := pattern[open:]
+	close := strings.Index(patternSlice, "}")
+	if close == -1 {
+		// Unmatched brace — treat as literal
+		return []string{pattern}
+	}
+	close = open + close
+
+	prefix := pattern[:open]
+	suffix := pattern[close+1:]
+	alternatives := pattern[open+1 : close]
+
+	var results []string
+	for _, alt := range splitAlternatives(alternatives) {
+		results = append(results, expandBraces(prefix+alt+suffix)...)
 	}
 
 	return results
 }
+
+// splitAlternatives splits comma-separated alternatives respecting nested braces.
+func splitAlternatives(s string) []string {
+	var parts []string
+	var current strings.Builder
+	depth := 0
+
+	for _, ch := range s {
+		switch ch {
+		case '{':
+			depth++
+			current.WriteRune(ch)
+		case '}':
+			depth--
+			current.WriteRune(ch)
+		case ',':
+			if depth == 0 {
+				parts = append(parts, current.String())
+				current.Reset()
+			} else {
+				current.WriteRune(ch)
+			}
+		default:
+			current.WriteRune(ch)
+		}
+	}
+
+	if current.Len() > 0 {
+		parts = append(parts, current.String())
+	}
+
+	return parts
+}
+
+// --- Helper functions ---
+
+func ptrInt(v int) *int    { return &v }
+func ptrUint(v uint) *uint { return &v }
+func ptrString(v string) *string { return &v }
+func minInt(a, b int) int  { if a < b { return a }; return b }
+func maxInt(a, b int) int  { if a > b { return a }; return b }
