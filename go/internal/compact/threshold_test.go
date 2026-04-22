@@ -95,9 +95,11 @@ func TestThresholdEngine_ScaleFactorForSize(t *testing.T) {
 		tokens   uint32
 		expected float64
 	}{
-		{"small project", 5_000, 0.8},
-		{"medium project", 30_000, 1.0},
-		{"large project", 75_000, 1.2},
+		{"micro (<10K)", 5_000, 2.0},
+		{"small (10K-50K)", 30_000, 3.0},
+		{"medium (50K-200K)", 75_000, 2.5},
+		{"large (200K-1M)", 500_000, 2.0},
+		{"enterprise (>=1M)", 2_000_000, 1.5},
 	}
 
 	for _, tt := range tests {
@@ -118,9 +120,13 @@ func TestThresholdEngine_ComplexityAdjustment(t *testing.T) {
 		score    float64
 		expected float64
 	}{
-		{"simple project", 0.2, 0.9},
-		{"moderate complexity", 0.5, 1.0},
-		{"complex project", 0.8, 1.15},
+		{"simple (0.2)", 0.2, 0.84},
+		{"moderate (0.5)", 0.5, 0.9},
+		{"complex (0.8)", 0.8, 0.96},
+		{"neutral (1.0)", 1.0, 1.0},
+		{"high (2.0)", 2.0, 1.2},
+		{"very high clamped", 4.0, 1.5},
+		{"very low clamped", 0.0, 0.8},
 	}
 
 	for _, tt := range tests {

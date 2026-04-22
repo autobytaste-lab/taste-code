@@ -1,93 +1,175 @@
 package git
 
 import (
-	"fmt"
 	"os/exec"
 	"strings"
 )
 
-// Context holds information about the current Git repository state.
-type Context struct {
-	RootPath   string // Absolute path to the repository root
-	Branch     string // Current branch name
-	Dirty      bool   // Whether there are uncommitted changes
-	RemoteURL  string // Remote origin URL (if available)
-	RecentCommits []CommitInfo // Last N commits
-}
-
-// CommitInfo holds metadata about a single commit.
-type CommitInfo struct {
+// CommitEntry represents a single git commit from the log.
+type CommitEntry struct {
 	Hash    string
-	Message string
-	Author  string
-	Date    string
+	Subject string
 }
 
-// DetectContext runs git commands to gather repository information.
-func DetectContext() (*Context, error) {
-	ctx := &Context{}
-
-	// Get repository root
-	rootOutput, err := runGit("rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, fmt.Errorf("not a git repository: %w", err)
-	}
-	ctx.RootPath = strings.TrimSpace(rootOutput)
-
-	// Get current branch
-	branchOutput, err := runGit("rev-parse", "--abbrev-ref", "HEAD")
-	if err == nil {
-		ctx.Branch = strings.TrimSpace(branchOutput)
-	}
-
-	// Check if working directory is dirty
-	dirtyOutput, err := runGit("status", "--porcelain")
-	ctx.Dirty = err == nil && len(strings.TrimSpace(dirtyOutput)) > 0
-
-	// Get remote URL
-	remoteOutput, err := runGit("remote", "get-url", "origin")
-	if err == nil {
-		ctx.RemoteURL = strings.TrimSpace(remoteOutput)
-	}
-
-	// Get recent commits (last 10)
-	commits, _ := getRecentCommits(10)
-	ctx.RecentCommits = commits
-
-	return ctx, nil
+// Context holds Git-aware information gathered at startup for injection into the system prompt.
+// Mirrors rust/crates/runtime/src/git_context.rs::GitContext.
+type Context struct {
+	Branch        string           // Current branch name (empty if not in a git repo)
+	RecentCommits []CommitEntry    // Last 5 commits
+	StagedFiles   []string         // Files currently staged for commit
 }
 
-// runGit executes a git command and returns its stdout.
-func runGit(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+const maxRecentCommits = 5
+
+// DetectContext detects the Git context from the current working directory.
+// Returns nil when the directory is not inside a git repository.
+func DetectContext() *Context {
+	if !isGitRepo(".") {
+		return nil
+	}
+
+	return &Context{
+		Branch:        readBranch(),
+		RecentCommits: readRecentCommits(),
+		StagedFiles:   readStagedFiles(),
+	}
+}
+
+// DetectContextAt runs git commands in the given directory.
+func DetectContextAt(cwd string) *Context {
+	if !isGitRepo(cwd) {
+		return nil
+	}
+
+	return &Context{
+		Branch:        readBranchAt(cwd),
+		RecentCommits: readRecentCommitsAt(cwd),
+		StagedFiles:   readStagedFilesAt(cwd),
+	}
+}
+
+// Render produces a human-readable summary suitable for system-prompt injection.
+func (c *Context) Render() string {
+	var lines []string
+
+	if c.Branch != "" {
+		lines = append(lines, "Git branch: "+c.Branch)
+	}
+
+	if len(c.RecentCommits) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, "Recent commits:")
+		for _, entry := range c.RecentCommits {
+			lines = append(lines, "  "+entry.Hash+" "+entry.Subject)
+		}
+	}
+
+	if len(c.StagedFiles) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, "Staged files:")
+		for _, file := range c.StagedFiles {
+			lines = append(lines, "  "+file)
+		}
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// isGitRepo checks whether the given directory is inside a git repository.
+func isGitRepo(cwd string) bool {
+	cmd := exec.Command("git", "rev-parse", "--is-inside-work-tree")
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
 	output, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		return false
 	}
-	return string(output), nil
+	return strings.TrimSpace(string(output)) == "true"
 }
 
-// getRecentCommits returns the last N commits from git log.
-func getRecentCommits(n int) ([]CommitInfo, error) {
-	output, err := runGit("log", "--oneline", "-n", fmt.Sprintf("%d", n))
+// readBranch returns the current branch name.
+func readBranch() string {
+	return readBranchAt("")
+}
+
+func readBranchAt(cwd string) string {
+	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
+	output, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return ""
+	}
+	branch := strings.TrimSpace(string(output))
+	if branch == "" || branch == "HEAD" {
+		return ""
+	}
+	return branch
+}
+
+// readRecentCommits returns the last N commits as a slice of CommitEntry.
+func readRecentCommits() []CommitEntry {
+	return readRecentCommitsAt("")
+}
+
+func readRecentCommitsAt(cwd string) []CommitEntry {
+	cmd := exec.Command("git", "--no-optional-locks", "log", "--oneline", "-n",
+		string(rune('0'+maxRecentCommits)), "--no-decorate")
+	if cwd != "" {
+		cmd.Dir = cwd
 	}
 
-	var commits []CommitInfo
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	output, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+
+	return parseCommitOutput(string(output))
+}
+
+// readStagedFiles returns files currently staged for commit.
+func readStagedFiles() []string {
+	return readStagedFilesAt("")
+}
+
+func readStagedFilesAt(cwd string) []string {
+	cmd := exec.Command("git", "--no-optional-locks", "diff", "--cached", "--name-only")
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
+	output, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+
+	var files []string
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			files = append(files, line)
+		}
+	}
+	return files
+}
+
+// parseCommitOutput parses git log --oneline output into CommitEntry slices.
+func parseCommitOutput(stdout string) []CommitEntry {
+	var entries []CommitEntry
+	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
+		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, " ", 2)
-		if len(parts) < 2 {
+		hash, subject, ok := strings.Cut(line, " ")
+		if !ok {
 			continue
 		}
-		commits = append(commits, CommitInfo{
-			Hash:    parts[0],
-			Message: parts[1],
+		entries = append(entries, CommitEntry{
+			Hash:    hash,
+			Subject: subject,
 		})
 	}
-
-	return commits, nil
+	return entries
 }

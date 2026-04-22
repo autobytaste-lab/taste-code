@@ -118,8 +118,12 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 
 // buildRequest constructs the JSON request body for the configured provider.
 func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+	model := c.model
+	if opts.Model != "" {
+		model = opts.Model
+	}
 	reqBody := map[string]interface{}{
-		"model":    c.model,
+		"model":    model,
 		"max_tokens": opts.MaxTokens,
 		"stream":   true,
 	}
@@ -421,6 +425,7 @@ func defaultBaseURL(p config.Provider) string {
 
 // SendOptions holds optional parameters for API calls.
 type SendOptions struct {
+	Model         string
 	SystemPrompt  string
 	Temperature   *float64
 	MaxTokens     int

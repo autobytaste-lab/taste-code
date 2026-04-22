@@ -255,3 +255,143 @@ func (b *McpBridge) ToolCount() int {
 	}
 	return count
 }
+
+// EvictStale removes servers that have been disconnected or in error state longer than ttlSecs.
+// Returns the number of servers evicted.
+func (b *McpBridge) EvictStale(ttlSecs int64) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if ttlSecs <= 0 {
+		ttlSecs = defaultMCPStaleTTLSecs
+	}
+	now := mcpNowUnix()
+	before := len(b.servers)
+
+	for name, s := range b.servers {
+		if (s.Status == StatusConnected || s.Status == StatusConnecting) && now-s.RegisteredAt < ttlSecs {
+			continue
+		}
+		delete(b.servers, name)
+		// Also remove tool entries for this server
+		for qualifiedName := range b.tools {
+			sn, _, ok := ParseMcpToolName(qualifiedName)
+			if ok && sn == name {
+				delete(b.tools, qualifiedName)
+			}
+		}
+	}
+
+	return before - len(b.servers)
+}
+
+// EvictStaleDefault evicts servers based on the default stale TTL (30 minutes).
+func (b *McpBridge) EvictStaleDefault() int {
+	return b.EvictStale(defaultMCPStaleTTLSecs)
+}
+
+// ListResources returns the resources for a connected server, or an error if not found/disconnected.
+func (b *McpBridge) ListResources(serverName string) ([]McpResourceInfo, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	s, ok := b.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != StatusConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status.String())
+	}
+
+	result := make([]McpResourceInfo, len(s.Resources))
+	copy(result, s.Resources)
+	return result, nil
+}
+
+// ReadResource returns a specific resource from a connected server.
+func (b *McpBridge) ReadResource(serverName, uri string) (*McpResourceInfo, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	s, ok := b.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != StatusConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status.String())
+	}
+
+	for _, r := range s.Resources {
+		if r.URI == uri {
+			cp := r
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("resource '%s' not found on server '%s'", uri, serverName)
+}
+
+// ListTools returns the tools for a connected server, or an error if not found/disconnected.
+func (b *McpBridge) ListTools(serverName string) ([]McpToolInfo, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	s, ok := b.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != StatusConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status.String())
+	}
+
+	result := make([]McpToolInfo, len(s.Tools))
+	copy(result, s.Tools)
+	return result, nil
+}
+
+// SetAuthStatus updates the connection status for a server.
+func (b *McpBridge) SetAuthStatus(serverName string, status McpConnectionStatus) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	s, ok := b.servers[serverName]
+	if !ok {
+		return fmt.Errorf("server '%s' not found", serverName)
+	}
+	s.Status = status
+	return nil
+}
+
+// Disconnect removes a server from the bridge. Returns the removed state or nil if not found.
+func (b *McpBridge) Disconnect(serverName string) *McpServerState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if s, ok := b.servers[serverName]; ok {
+		delete(b.servers, serverName)
+		for qualifiedName := range b.tools {
+			sn, _, ok := ParseMcpToolName(qualifiedName)
+			if ok && sn == serverName {
+				delete(b.tools, qualifiedName)
+			}
+		}
+		cp := *s
+		cp.Tools = make([]McpToolInfo, len(s.Tools))
+		copy(cp.Tools, s.Tools)
+		cp.Resources = make([]McpResourceInfo, len(s.Resources))
+		copy(cp.Resources, s.Resources)
+		return &cp
+	}
+	return nil
+}
+
+// Len returns the number of registered servers.
+func (b *McpBridge) Len() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.servers)
+}
+
+// IsEmpty reports whether there are no registered servers.
+func (b *McpBridge) IsEmpty() bool {
+	return b.Len() == 0
+}
