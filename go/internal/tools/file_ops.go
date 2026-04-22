@@ -251,7 +251,7 @@ func (f *FileOps) EditFile(path string, oldStr string, newStr string, replaceAll
 		newContent = strings.Replace(content, oldStr, newStr, 1)
 	}
 
-	patch := makePatch(content, newContent)
+	patch := makePatch(&content, newContent)
 
 	return &EditFileOutput{
 		FilePath:        absPath,
@@ -855,7 +855,7 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 					newEnd:    endOffset,
 				}
 			} else {
-				end := idx + 1
+			_ = idx + 1 // end position in alignment array
 				if a.typ == alignOrigDel && a.idx+1 > curChange.origEnd {
 					curChange.origEnd = a.idx + 1
 				}

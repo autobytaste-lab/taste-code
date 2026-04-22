@@ -12,24 +12,24 @@ type ToolExecutor interface {
 // PermissionPolicy determines whether a tool call is allowed.
 type PermissionPolicy interface {
 	Check(toolName string) (allowed bool, reason string)
+	AuthorizeWithContext(toolName, input string, ctx *PermissionContext, prompter PermissionPrompter) PermissionOutcome
+	WithToolRequirement(toolName string, requiredMode PermissionMode) PermissionPolicy
 }
 
-// Prompter handles interactive permission prompts.
+// PermissionPrompter handles interactive permission prompts with structured decisions.
+type PermissionPrompter interface {
+	Decide(request *PermissionRequest) PermissionPromptDecision
+	GetDeniedReason() string
+	FormatDenyReason(toolName, ruleRaw string) string
+	FormatHookDenied(toolName string) string
+	FormatHookAskReason(toolName string) string
+	FormatAskReason(toolName, ruleRaw string) string
+	FormatEscalationReason(toolName, currentMode, requiredMode string) string
+	FormatDefaultDenied(toolName, requiredMode, currentMode string) string
+}
+
+// Prompter handles interactive permission prompts (legacy interface).
 type Prompter interface {
 	ShouldAsk() bool
 	Prompt(message string) bool
-}
-
-// HookResult holds the outcome of a hook execution.
-type HookResult struct {
-	Cancel  bool // Cancel the tool execution entirely
-	Deny    bool // Deny the tool (permission denied)
-	ModifyInput func(string) string // Modify the tool input before execution
-	ModifyOutput func(string) string // Modify the tool output after execution
-}
-
-// HookRunner executes pre/post tool-use hooks.
-type HookRunner interface {
-	RunPreToolUse(toolName, input string) *HookResult
-	RunPostToolUse(toolName, output string)
 }

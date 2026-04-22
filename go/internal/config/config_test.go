@@ -6,30 +6,6 @@ import (
 	"testing"
 )
 
-func TestDefaultRuntimeConfig(t *testing.T) {
-	cfg := DefaultRuntimeConfig()
-
-	if cfg.DefaultProvider != ProviderAnthropic {
-		t.Errorf("expected default provider %q, got %q", ProviderAnthropic, cfg.DefaultProvider)
-	}
-
-	if cfg.Compaction.InputTokenThreshold != 120_000 {
-		t.Errorf("expected compaction threshold 120000, got %d", cfg.Compaction.InputTokenThreshold)
-	}
-
-	if cfg.Compaction.MaxTokens != 8000 {
-		t.Errorf("expected max tokens 8000, got %d", cfg.Compaction.MaxTokens)
-	}
-
-	if cfg.Git.BranchPrefix != "claude/" {
-		t.Errorf("expected git branch prefix %q, got %q", "claude/", cfg.Git.BranchPrefix)
-	}
-
-	if cfg.Model != nil {
-		t.Error("expected default model to be nil")
-	}
-}
-
 func TestProviderString(t *testing.T) {
 	tests := []struct {
 		provider Provider
@@ -48,173 +24,318 @@ func TestProviderString(t *testing.T) {
 	}
 }
 
-func TestModelString(t *testing.T) {
-	m := Model{Name: "claude-sonnet-4-20250514", DisplayName: "Sonnet 4"}
-	if got := m.String(); got != "claude-sonnet-4-20250514" {
-		t.Errorf("Model.String() = %q, want %q", got, "claude-sonnet-4-20250514")
-	}
-}
-
-func TestLoadFromEnv(t *testing.T) {
-	// Save and restore original env vars
-	origKey := os.Getenv("TASTECODE_API_KEY")
-	origAnthropicKey := os.Getenv("ANTHROPIC_API_KEY")
-	origProvider := os.Getenv("TASTECODE_PROVIDER")
-	origModel := os.Getenv("TASTECODE_MODEL")
-	origBaseURL := os.Getenv("TASTECODE_BASE_URL")
-	origThreshold := os.Getenv("TASTECODE_COMPACTION_THRESHOLD")
-	origTemp := os.Getenv("TASTECODE_TEMPERATURE")
-
-	defer func() {
-		os.Setenv("TASTECODE_API_KEY", origKey)
-		os.Setenv("ANTHROPIC_API_KEY", origAnthropicKey)
-		os.Setenv("TASTECODE_PROVIDER", origProvider)
-		os.Setenv("TASTECODE_MODEL", origModel)
-		os.Setenv("TASTECODE_BASE_URL", origBaseURL)
-		os.Setenv("TASTECODE_COMPACTION_THRESHOLD", origThreshold)
-		os.Setenv("TASTECODE_TEMPERATURE", origTemp)
-	}()
-
+func TestParseProvider(t *testing.T) {
 	tests := []struct {
-		name       string
-		envVars    map[string]string
-		wantKey    string
-		wantProv   Provider
-		wantModel  string
-		wantURL    string
-		wantThresh uint32
+		input string
+		want  Provider
 	}{
-		{
-			name:     "TASTECODE_API_KEY takes precedence",
-			envVars:  map[string]string{"TASTECODE_API_KEY": "tk-test", "ANTHROPIC_API_KEY": "ak-anthropic"},
-			wantKey:  "tk-test",
-			wantProv: ProviderAnthropic,
-		},
-		{
-			name:     "fallback to ANTHROPIC_API_KEY",
-			envVars:  map[string]string{"ANTHROPIC_API_KEY": "ak-anthropic"},
-			wantKey:  "ak-anthropic",
-			wantProv: ProviderAnthropic,
-		},
-		{
-			name:     "custom provider",
-			envVars:  map[string]string{"TASTECODE_PROVIDER": "openai"},
-			wantKey:  "",
-			wantProv: ProviderOpenAI,
-		},
-		{
-			name:      "custom model",
-			envVars:   map[string]string{"TASTECODE_MODEL": "gpt-4o"},
-			wantModel: "gpt-4o",
-			wantProv:  ProviderAnthropic, // default when no provider env var set
-		},
-		{
-			name:    "custom base URL",
-			envVars: map[string]string{"TASTECODE_BASE_URL": "http://localhost:8080"},
-			wantURL: "http://localhost:8080",
-			wantProv: ProviderAnthropic, // default when no provider env var set
-		},
-		{
-			name:       "compaction threshold",
-			envVars:    map[string]string{"TASTECODE_COMPACTION_THRESHOLD": "200000"},
-			wantThresh: 200_000,
-			wantProv:   ProviderAnthropic, // default when no provider env var set
-		},
+		{"anthropic", ProviderAnthropic},
+		{"Anthropic", ProviderAnthropic},
+		{"openai", ProviderOpenAI},
+		{"xai", ProviderXAI},
+		{"xAI", ProviderXAI},
+		{"dashscope", ProviderDashScope},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Clear all relevant env vars first
-			os.Unsetenv("TASTECODE_API_KEY")
-			os.Unsetenv("ANTHROPIC_API_KEY")
-			os.Unsetenv("TASTECODE_PROVIDER")
-			os.Unsetenv("TASTECODE_MODEL")
-			os.Unsetenv("TASTECODE_BASE_URL")
-			os.Unsetenv("TASTECODE_COMPACTION_THRESHOLD")
-			os.Unsetenv("TASTECODE_TEMPERATURE")
-
-			for k, v := range tt.envVars {
-				os.Setenv(k, v)
-			}
-
-			cfg := LoadFromEnv()
-
-			if cfg.APIKey != tt.wantKey {
-				t.Errorf("API key = %q, want %q", cfg.APIKey, tt.wantKey)
-			}
-			if cfg.DefaultProvider != tt.wantProv {
-				t.Errorf("provider = %q, want %q", cfg.DefaultProvider, tt.wantProv)
-			}
-			if tt.wantModel != "" && (cfg.Model == nil || cfg.Model.Name != tt.wantModel) {
-				t.Errorf("model name = %v, want %q", cfg.Model, tt.wantModel)
-			}
-			if tt.wantURL != "" {
-				if cfg.BaseURL == nil || *cfg.BaseURL != tt.wantURL {
-					t.Errorf("base URL = %v, want %q", cfg.BaseURL, tt.wantURL)
-				}
-			}
-			if cfg.Compaction.InputTokenThreshold != tt.wantThresh && tt.wantThresh > 0 {
-				t.Errorf("compaction threshold = %d, want %d", cfg.Compaction.InputTokenThreshold, tt.wantThresh)
-			}
-		})
-	}
-}
-
-func TestLoadFromFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "tastecode.json")
-
-	content := `{
-		"default_provider": "openai",
-		"model": {"name": "gpt-4o"},
-		"compaction": {"input_token_threshold": 100000},
-		"system_prompt": "You are a helpful assistant."
-	}`
-
-	if err := os.WriteFile(configPath, []byte(content), 0600); err != nil {
-		t.Fatalf("failed to write config file: %v", err)
+		got, err := ParseProvider(tt.input)
+		if err != nil {
+			t.Errorf("ParseProvider(%q) error: %v", tt.input, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("ParseProvider(%q) = %d, want %d", tt.input, got, tt.want)
+		}
 	}
 
-	cfg, err := LoadFromFile(configPath)
-	if err != nil {
-		t.Fatalf("LoadFromFile error: %v", err)
-	}
-
-	if cfg.DefaultProvider != ProviderOpenAI {
-		t.Errorf("provider = %q, want %q", cfg.DefaultProvider, ProviderOpenAI)
-	}
-
-	if cfg.Model == nil || cfg.Model.Name != "gpt-4o" {
-		t.Errorf("model = %v, want gpt-4o", cfg.Model)
-	}
-
-	if cfg.Compaction.InputTokenThreshold != 100_000 {
-		t.Errorf("threshold = %d, want 100000", cfg.Compaction.InputTokenThreshold)
-	}
-
-	if cfg.SystemPrompt != "You are a helpful assistant." {
-		t.Errorf("system prompt = %q, want %q", cfg.SystemPrompt, "You are a helpful assistant.")
-	}
-}
-
-func TestLoadFromFileNotFound(t *testing.T) {
-	_, err := LoadFromFile("/nonexistent/path/config.json")
+	_, err := ParseProvider("unknown")
 	if err == nil {
-		t.Error("expected error for nonexistent file, got nil")
+		t.Error("expected error for unknown provider")
+	}
+}
+
+func TestPermissionModeString(t *testing.T) {
+	tests := []struct {
+		mode PermissionMode
+		want string
+	}{
+		{PermissionReadOnly, "read-only"},
+		{PermissionWorkspaceWrite, "workspace-write"},
+		{PermissionDangerFullAccess, "danger-full-access"},
+	}
+
+	for _, tt := range tests {
+		if got := tt.mode.String(); got != tt.want {
+			t.Errorf("PermissionMode(%d).String() = %q, want %q", tt.mode, got, tt.want)
+		}
+	}
+}
+
+func TestParsePermissionMode(t *testing.T) {
+	tests := []struct {
+		input string
+		want  PermissionMode
+	}{
+		{"default", PermissionReadOnly},
+		{"plan", PermissionReadOnly},
+		{"read-only", PermissionReadOnly},
+		{"acceptEdits", PermissionWorkspaceWrite},
+		{"auto", PermissionWorkspaceWrite},
+		{"workspace-write", PermissionWorkspaceWrite},
+		{"dontAsk", PermissionDangerFullAccess},
+		{"danger-full-access", PermissionDangerFullAccess},
+	}
+
+	for _, tt := range tests {
+		got, err := ParsePermissionMode(tt.input)
+		if err != nil {
+			t.Errorf("ParsePermissionMode(%q) error: %v", tt.input, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("ParsePermissionMode(%q) = %d, want %d", tt.input, got, tt.want)
+		}
+	}
+
+	_, err := ParsePermissionMode("invalid")
+	if err == nil {
+		t.Error("expected error for invalid permission mode")
+	}
+}
+
+func TestMcpTransportString(t *testing.T) {
+	tests := []struct {
+		transport McpTransport
+		want     string
+	}{
+		{McpTransportStdio, "stdio"},
+		{McpTransportSse, "sse"},
+		{McpTransportHttp, "http"},
+		{McpTransportWs, "ws"},
+		{McpTransportSdk, "sdk"},
+		{McpTransportManagedProxy, "claudeai-proxy"},
+	}
+
+	for _, tt := range tests {
+		if got := tt.transport.String(); got != tt.want {
+			t.Errorf("McpTransport(%d).String() = %q, want %q", tt.transport, got, tt.want)
+		}
+	}
+}
+
+func TestConfigSourceString(t *testing.T) {
+	tests := []struct {
+		source ConfigSource
+		want   string
+	}{
+		{ConfigSourceUser, "user"},
+		{ConfigSourceProject, "project"},
+		{ConfigSourceLocal, "local"},
+	}
+
+	for _, tt := range tests {
+		if got := tt.source.String(); got != tt.want {
+			t.Errorf("ConfigSource(%d).String() = %q, want %q", tt.source, got, tt.want)
+		}
+	}
+}
+
+func TestMcpConfigCollectionGet(t *testing.T) {
+	coll := &McpConfigCollection{
+		Servers: map[string]ScopedMcpServerConfig{
+			"server-a": {Scope: ConfigSourceUser},
+		},
+	}
+
+	srv := coll.Get("server-a")
+	if srv == nil || srv.Scope != ConfigSourceUser {
+		t.Error("expected to find server-a")
+	}
+
+	if got := coll.Get("nonexistent"); got != nil {
+		t.Error("expected nil for nonexistent server")
+	}
+
+	var nilColl *McpConfigCollection
+	if got := nilColl.Get("anything"); got != nil {
+		t.Error("expected nil from nil collection")
+	}
+}
+
+func TestRuntimeHookConfigMerge(t *testing.T) {
+	base := &RuntimeHookConfig{
+		PreToolUse:  []string{"cmd1"},
+		PostToolUse: []string{"cmd2"},
+	}
+	other := &RuntimeHookConfig{
+		PreToolUse:      []string{"cmd1", "cmd3"}, // cmd1 is duplicate
+		PostToolUse:     []string{"cmd4"},
+		PostToolUseFailure: []string{"cmd5"},
+	}
+
+	base.Merge(other)
+
+	if len(base.PreToolUse) != 2 {
+		t.Errorf("expected 2 pre_tool_use, got %d", len(base.PreToolUse))
+	}
+	if !contains(base.PreToolUse, "cmd1") || !contains(base.PreToolUse, "cmd3") {
+		t.Errorf("unexpected PreToolUse: %v", base.PreToolUse)
+	}
+	if len(base.PostToolUse) != 2 {
+		t.Errorf("expected 2 post_tool_use, got %d", len(base.PostToolUse))
+	}
+	if !contains(base.PostToolUseFailure, "cmd5") {
+		t.Error("expected cmd5 in PostToolUseFailure")
+	}
+}
+
+func TestRuntimePluginConfig(t *testing.T) {
+	cfg := &RuntimePluginConfig{
+		EnabledPlugins: map[string]bool{
+			"plugin-a": true,
+			"plugin-b": false,
+		},
+	}
+
+	if !cfg.StateFor("plugin-a", false) {
+		t.Error("expected plugin-a to be enabled")
+	}
+	if cfg.StateFor("plugin-b", true) {
+		t.Error("expected plugin-b to be disabled")
+	}
+	if !cfg.StateFor("plugin-c", true) {
+		t.Error("expected default true for unknown plugin")
+	}
+
+	cfg.SetPluginState("plugin-a", false)
+	if cfg.StateFor("plugin-a", true) {
+		t.Error("expected plugin-a to be disabled after set")
+	}
+}
+
+func TestCompactionConfigIsEmpty(t *testing.T) {
+	tests := []struct {
+		name  string
+		cfg   CompactionConfig
+		want  bool
+	}{
+		{"empty", CompactionConfig{}, true},
+		{"zero values", CompactionConfig{InputTokenThreshold: 0, OutputTokenThreshold: 0, MaxTokens: 0}, true},
+		{"has input threshold", CompactionConfig{InputTokenThreshold: 100000}, false},
+		{"has output threshold", CompactionConfig{OutputTokenThreshold: 32768}, false},
+		{"has max tokens", CompactionConfig{MaxTokens: 4096}, false},
+	}
+
+	for _, tt := range tests {
+		got := tt.cfg.IsEmpty()
+		if got != tt.want {
+			t.Errorf("CompactionConfig{%s}.IsEmpty() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestProviderFallbackConfigIsEmpty(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  ProviderFallbackConfig
+		want bool
+	}{
+		{"empty", ProviderFallbackConfig{}, true},
+		{"has primary only", ProviderFallbackConfig{Primary: strPtr("claude-3-opus")}, false},
+		{"has fallbacks", ProviderFallbackConfig{Fallbacks: []string{"gpt-4"}}, false},
+	}
+
+	for _, tt := range tests {
+		got := tt.cfg.IsEmpty()
+		if got != tt.want {
+			t.Errorf("ProviderFallbackConfig{%s}.IsEmpty() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRuntimeConfigValidate(t *testing.T) {
+	cfg := &RuntimeConfig{
+		FeatureConfig: RuntimeFeatureConfig{},
+	}
+
+	err := cfg.Validate()
+	if err != nil {
+		t.Errorf("expected no error, got %v", err)
+	}
+	if cfg.FeatureConfig.PermissionMode == nil {
+		t.Error("Validate should set default permission mode")
+	} else if *cfg.FeatureConfig.PermissionMode != PermissionWorkspaceWrite {
+		t.Errorf("expected default permission mode workspace-write, got %v", *cfg.FeatureConfig.PermissionMode)
+	}
+
+	// Test with explicit permission mode
+	cfg2 := &RuntimeConfig{
+		FeatureConfig: RuntimeFeatureConfig{
+			PermissionMode: ptrPerm(PermissionReadOnly),
+		},
+	}
+	err = cfg2.Validate()
+	if err != nil {
+		t.Errorf("expected no error, got %v", err)
+	}
+	if *cfg2.FeatureConfig.PermissionMode != PermissionReadOnly {
+		t.Error("should not override explicit permission mode")
+	}
+}
+
+func TestRuntimeConfigGet(t *testing.T) {
+	cfg := &RuntimeConfig{
+		Merged: map[string]interface{}{
+			"key1": "value1",
+			"key2": 42,
+		},
+	}
+
+	if got := cfg.Get("key1"); got != "value1" {
+		t.Errorf("Get(key1) = %v, want 'value1'", got)
+	}
+	if got := cfg.Get("key2"); got != 42 {
+		t.Errorf("Get(key2) = %v, want 42", got)
+	}
+	if got := cfg.Get("nonexistent"); got != nil {
+		t.Error("expected nil for nonexistent key")
+	}
+
+	cfgNil := &RuntimeConfig{}
+	if got := cfgNil.Get("anything"); got != nil {
+		t.Error("expected nil from config with no merged map")
+	}
+}
+
+func TestRuntimeConfigAsJSON(t *testing.T) {
+	cfg := &RuntimeConfig{
+		Merged: map[string]interface{}{"key": "value"},
+	}
+	got := cfg.AsJSON()
+	if got["key"] != "value" {
+		t.Errorf("expected key=value, got %v", got)
+	}
+
+	cfgNil := &RuntimeConfig{}
+	got = cfgNil.AsJSON()
+	if len(got) != 0 {
+		t.Error("expected empty map for nil merged")
 	}
 }
 
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "tastecode.json")
 
+	// Create a tastecode.json file
 	content := `{
-		"default_provider": "xai",
-		"model": {"name": "grok-2"}
+		"defaultProvider": "openai",
+		"model": "gpt-4o",
+		"compaction": {"input_token_threshold": 100000},
+		"systemPrompt": "You are helpful."
 	}`
-
-	if err := os.WriteFile(configPath, []byte(content), 0600); err != nil {
-		t.Fatalf("failed to write config file: %v", err)
+	configPath := filepath.Join(tmpDir, ".tastecode.json")
+	if err := os.WriteFile(configPath, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write config: %v", err)
 	}
 
 	cfg, err := LoadFromDir(tmpDir)
@@ -222,136 +343,392 @@ func TestLoadFromDir(t *testing.T) {
 		t.Fatalf("LoadFromDir error: %v", err)
 	}
 
-	if cfg.DefaultProvider != ProviderXAI {
-		t.Errorf("provider = %q, want %q", cfg.DefaultProvider, ProviderXAI)
+	if cfg.FeatureConfig.DefaultProvider == nil || *cfg.FeatureConfig.DefaultProvider != "openai" {
+		t.Errorf("expected default provider 'openai', got %v", cfg.FeatureConfig.DefaultProvider)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "gpt-4o" {
+		t.Errorf("expected model 'gpt-4o', got %v", cfg.FeatureConfig.Model)
+	}
+	if cfg.FeatureConfig.Compaction.InputTokenThreshold != 100000 {
+		t.Errorf("expected threshold 100000, got %d", cfg.FeatureConfig.Compaction.InputTokenThreshold)
+	}
+	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
+		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
 	}
 }
 
-func TestMerge(t *testing.T) {
-	base := DefaultRuntimeConfig()
-	base.APIKey = "base-key"
-	base.DefaultProvider = ProviderAnthropic
-
-	override := &RuntimeConfig{
-		DefaultProvider: ProviderOpenAI,
-		Model:           &Model{Name: "gpt-4o"},
-		SystemPrompt:    "Custom prompt",
-		Temperature:     floatPtr(0.7),
+func TestLoadFromDir_NoFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("expected no error for empty dir, got %v", err)
 	}
-
-	base.Merge(override)
-
-	if base.APIKey != "base-key" {
-		t.Errorf("API key should not be overwritten, got %q", base.APIKey)
-	}
-
-	if base.DefaultProvider != ProviderOpenAI {
-		t.Errorf("provider = %q, want %q", base.DefaultProvider, ProviderOpenAI)
-	}
-
-	if base.Model == nil || base.Model.Name != "gpt-4o" {
-		t.Errorf("model = %v, want gpt-4o", base.Model)
-	}
-
-	if base.SystemPrompt != "Custom prompt" {
-		t.Errorf("system prompt = %q, want %q", base.SystemPrompt, "Custom prompt")
-	}
-
-	if base.Temperature == nil || *base.Temperature != 0.7 {
-		t.Errorf("temperature = %v, want 0.7", base.Temperature)
+	if cfg == nil {
+		t.Fatal("expected non-nil config")
 	}
 }
 
-func TestMergeNil(t *testing.T) {
-	cfg := DefaultRuntimeConfig()
-	cfg.Merge(nil) // should not panic
-	if cfg.DefaultProvider != ProviderAnthropic {
-		t.Error("merge nil should be no-op")
+func TestLoadFromDir_EmptyFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	configPath := filepath.Join(tmpDir, ".tastecode.json")
+	os.WriteFile(configPath, []byte(""), 0644)
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("expected no error for empty file, got %v", err)
+	}
+	if cfg == nil {
+		t.Fatal("expected non-nil config")
 	}
 }
 
-func TestValidate(t *testing.T) {
-	tests := []struct {
-		name   string
-		config *RuntimeConfig
-		wantErr bool
-	}{
-		{
-			name: "valid config",
-			config: &RuntimeConfig{
-				APIKey:          "test-key",
-				DefaultProvider: ProviderAnthropic,
-			},
-			wantErr: false,
+func TestLoadFromDir_InvalidJSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	configPath := filepath.Join(tmpDir, ".tastecode.json")
+	os.WriteFile(configPath, []byte("{invalid json"), 0644)
+
+	_, err := LoadFromDir(tmpDir)
+	if err == nil {
+		t.Error("expected error for invalid JSON")
+	}
+}
+
+func TestConfigLoaderDiscover(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Create multiple config files at different levels
+	os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(`{}`), 0644)
+	os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755)
+	os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(`{}`), 0644)
+
+	l := NewConfigLoader(tmpDir, filepath.Join(tmpDir, ".tastecode"))
+	entries := l.Discover()
+
+	if len(entries) < 1 {
+		t.Errorf("expected at least 1 config entry, got %d", len(entries))
+	}
+
+	// Verify sources are in correct order (user before project)
+	for i := 0; i < len(entries)-1; i++ {
+		if entries[i].Source > entries[i+1].Source {
+			t.Errorf("entries not in precedence order: %s before %s", entries[i].Path, entries[i+1].Path)
+		}
+	}
+}
+
+func TestConfigLoaderDefaultFor(t *testing.T) {
+	l := &ConfigLoader{}
+	result := l.DefaultFor("/test/dir")
+	if result.Cwd != "/test/dir" {
+		t.Errorf("expected Cwd '/test/dir', got '%s'", result.Cwd)
+	}
+	if result.ConfigHome == "" {
+		t.Error("expected non-empty ConfigHome")
+	}
+}
+
+func TestDeepMerge(t *testing.T) {
+	target := map[string]interface{}{
+		"key1": "value1",
+		"nested": map[string]interface{}{
+			"a": 1,
+			"b": 2,
 		},
-		{
-			name: "missing API key",
-			config: &RuntimeConfig{
-				DefaultProvider: ProviderOpenAI,
-			},
-			wantErr: true,
-		},
-		{
-			name: "unknown provider",
-			config: &RuntimeConfig{
-				APIKey:          "test-key",
-				DefaultProvider: Provider("unknown"),
-			},
-			wantErr: true,
-		},
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.config.Validate()
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
-			}
-
-			// Zero threshold should be auto-fixed to default
-			if !tt.wantErr && tt.config.Compaction.InputTokenThreshold == 0 {
-				if tt.config.Compaction.InputTokenThreshold != 120_000 {
-					t.Errorf("zero threshold should be set to 120000, got %d", tt.config.Compaction.InputTokenThreshold)
-				}
-			}
-		})
-	}
-}
-
-func TestMergeMCP(t *testing.T) {
-	base := DefaultRuntimeConfig()
-	base.MCP = []MCPConfig{
-		{ServerName: "server-a", Command: "echo"},
-	}
-
-	override := &RuntimeConfig{
-		MCP: []MCPConfig{
-			{ServerName: "server-b", Command: "cat"},
+	source := map[string]interface{}{
+		"key2": "value2",
+		"nested": map[string]interface{}{
+			"b": 3, // override
+			"c": 4, // new
 		},
 	}
 
-	base.Merge(override)
+	deepMerge(target, source)
 
-	if len(base.MCP) != 2 {
-		t.Errorf("expected 2 MCP servers after merge, got %d", len(base.MCP))
+	if target["key1"] != "value1" {
+		t.Error("expected key1 to be preserved")
 	}
-
-	if base.MCP[1].ServerName != "server-b" {
-		t.Errorf("second server = %q, want %q", base.MCP[1].ServerName, "server-b")
+	if target["key2"] != "value2" {
+		t.Error("expected key2 to be added")
 	}
-}
-
-func TestMergeMaxTokens(t *testing.T) {
-	base := DefaultRuntimeConfig()
-	override := &RuntimeConfig{
-		MaxTokens: intPtr(4096),
+	nested := target["nested"].(map[string]interface{})
+	if nested["a"] != 1 {
+		t.Error("expected nested.a to be preserved")
 	}
-	base.Merge(override)
-
-	if base.MaxTokens == nil || *base.MaxTokens != 4096 {
-		t.Errorf("max tokens = %v, want 4096", base.MaxTokens)
+	if nested["b"] != 3 {
+		t.Error("expected nested.b to be overridden")
+	}
+	if nested["c"] != 4 {
+		t.Error("expected nested.c to be added")
 	}
 }
 
-func floatPtr(f float64) *float64 { return &f }
-func intPtr(i int) *int          { return &i }
+func TestParseMcpServerConfig_Stdio(t *testing.T) {
+	obj := map[string]interface{}{
+		"command": "echo",
+		"args":    []interface{}{"hello"},
+		"env":     map[string]interface{}{"FOO": "bar"},
+	}
+
+	cfg := parseMcpServerConfig("test", obj, "/path")
+	stdio, ok := cfg.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("expected McpStdioServerConfig, got %T", cfg)
+	}
+	if stdio.Command != "echo" {
+		t.Errorf("expected command 'echo', got '%s'", stdio.Command)
+	}
+	if len(stdio.Args) != 1 || stdio.Args[0] != "hello" {
+		t.Errorf("unexpected args: %v", stdio.Args)
+	}
+	if stdio.Env["FOO"] != "bar" {
+		t.Errorf("unexpected env: %v", stdio.Env)
+	}
+}
+
+func TestParseMcpServerConfig_HTTP(t *testing.T) {
+	obj := map[string]interface{}{
+		"url":  "http://localhost:3000",
+		"type": "sse",
+		"headers": map[string]interface{}{"Authorization": "Bearer token"},
+	}
+
+	cfg := parseMcpServerConfig("test", obj, "/path")
+	httpCfg, ok := cfg.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("expected McpRemoteServerConfig, got %T", cfg)
+	}
+	if httpCfg.URL != "http://localhost:3000" {
+		t.Errorf("unexpected URL: %s", httpCfg.URL)
+	}
+	if httpCfg.Headers["Authorization"] != "Bearer token" {
+		t.Errorf("unexpected headers: %v", httpCfg.Headers)
+	}
+}
+
+func TestParseMcpServerConfig_WS(t *testing.T) {
+	obj := map[string]interface{}{
+		"url":  "ws://localhost:3000/ws",
+		"type": "ws",
+	}
+
+	cfg := parseMcpServerConfig("test", obj, "/path")
+	_, ok := cfg.(McpWebSocketServerConfig)
+	if !ok {
+		t.Fatalf("expected McpWebSocketServerConfig, got %T", cfg)
+	}
+}
+
+func TestParseMcpServerConfig_SDK(t *testing.T) {
+	obj := map[string]interface{}{
+		"type": "sdk",
+		"name": "my-server",
+	}
+
+	cfg := parseMcpServerConfig("test", obj, "/path")
+	sdkCfg, ok := cfg.(McpSdkServerConfig)
+	if !ok {
+		t.Fatalf("expected McpSdkServerConfig, got %T", cfg)
+	}
+	if sdkCfg.Name != "my-server" {
+		t.Errorf("unexpected name: %s", sdkCfg.Name)
+	}
+}
+
+func TestParseMcpServerConfig_ManagedProxy(t *testing.T) {
+	obj := map[string]interface{}{
+		"type": "claudeai-proxy",
+		"url":  "http://proxy.example.com",
+		"id":   "server-123",
+	}
+
+	cfg := parseMcpServerConfig("test", obj, "/path")
+	proxyCfg, ok := cfg.(McpManagedProxyServerConfig)
+	if !ok {
+		t.Fatalf("expected McpManagedProxyServerConfig, got %T", cfg)
+	}
+	if proxyCfg.URL != "http://proxy.example.com" || proxyCfg.ID != "server-123" {
+		t.Errorf("unexpected proxy config: %+v", proxyCfg)
+	}
+}
+
+func TestParseMcpServerConfig_Invalid(t *testing.T) {
+	cfg := parseMcpServerConfig("test", "not-a-map", "/path")
+	if cfg != nil {
+		t.Error("expected nil for non-map input")
+	}
+}
+
+func TestParseHooks(t *testing.T) {
+	hooks := map[string]interface{}{
+		"pre_tool_use":        []interface{}{"cmd1", "cmd2"},
+		"post_tool_use":       []interface{}{"cmd3"},
+		"post_tool_use_failure": []interface{}{"cmd4"},
+	}
+
+	cfg := parseHooks(hooks)
+	if len(cfg.PreToolUse) != 2 {
+		t.Errorf("expected 2 pre_tool_use, got %d", len(cfg.PreToolUse))
+	}
+	if len(cfg.PostToolUse) != 1 {
+		t.Errorf("expected 1 post_tool_use, got %d", len(cfg.PostToolUse))
+	}
+	if len(cfg.PostToolUseFailure) != 1 {
+		t.Errorf("expected 1 post_tool_use_failure, got %d", len(cfg.PostToolUseFailure))
+	}
+
+	// Test with camelCase keys
+	hooks2 := map[string]interface{}{
+		"PreToolUse": []interface{}{"cmd5"},
+	}
+	cfg2 := parseHooks(hooks2)
+	if len(cfg2.PreToolUse) != 1 || cfg2.PreToolUse[0] != "cmd5" {
+		t.Errorf("unexpected PreToolUse: %v", cfg2.PreToolUse)
+	}
+
+	// Test with empty hooks
+	cfg3 := parseHooks(map[string]interface{}{})
+	if len(cfg3.PreToolUse)+len(cfg3.PostToolUse)+len(cfg3.PostToolUseFailure) != 0 {
+		t.Error("expected empty config for empty input")
+	}
+}
+
+func TestParsePermissionRules(t *testing.T) {
+	perms := map[string]interface{}{
+		"allow": []interface{}{"bash", "file_read"},
+		"deny":  []interface{}{"rm -rf /"},
+		"ask":   []interface{}{"dangerous_cmd"},
+	}
+
+	cfg := parsePermissionRules(perms)
+	if len(cfg.Allow) != 2 {
+		t.Errorf("expected 2 allow rules, got %d", len(cfg.Allow))
+	}
+	if len(cfg.Deny) != 1 || cfg.Deny[0] != "rm -rf /" {
+		t.Errorf("unexpected deny: %v", cfg.Deny)
+	}
+	if len(cfg.Ask) != 1 || cfg.Ask[0] != "dangerous_cmd" {
+		t.Errorf("unexpected ask: %v", cfg.Ask)
+	}
+
+	// Test with empty perms
+	cfg2 := parsePermissionRules(map[string]interface{}{})
+	if len(cfg2.Allow)+len(cfg2.Deny)+len(cfg2.Ask) != 0 {
+		t.Error("expected empty rules for empty input")
+	}
+}
+
+func TestParsePluginConfig(t *testing.T) {
+	plugins := map[string]interface{}{
+		"enabled": map[string]interface{}{
+			"plugin-a": true,
+			"plugin-b": false,
+		},
+		"external_directories": []interface{}{"/ext1", "/ext2"},
+	}
+
+	cfg := parsePluginConfig(plugins)
+	if !cfg.EnabledPlugins["plugin-a"] {
+		t.Error("expected plugin-a enabled")
+	}
+	if cfg.EnabledPlugins["plugin-b"] {
+		t.Error("expected plugin-b disabled")
+	}
+	if len(cfg.ExternalDirectories) != 2 {
+		t.Errorf("expected 2 external dirs, got %d", len(cfg.ExternalDirectories))
+	}
+
+	// Test with empty plugins
+	cfg2 := parsePluginConfig(map[string]interface{}{})
+	if cfg2.EnabledPlugins != nil || len(cfg2.ExternalDirectories) != 0 {
+		t.Error("expected empty plugin config for empty input")
+	}
+}
+
+func TestParseSandboxConfig(t *testing.T) {
+	sb := map[string]interface{}{
+		"enabled":                true,
+		"namespace_restrictions": false,
+		"network_isolation":      true,
+		"filesystem_mode":        "workspace-only",
+		"allowed_mounts":         []interface{}{"/mnt/data"},
+	}
+
+	cfg := parseSandboxConfig(sb)
+	if cfg.Enabled == nil || !*cfg.Enabled {
+		t.Error("expected enabled=true")
+	}
+	if cfg.NamespaceRestrictions == nil || *cfg.NamespaceRestrictions {
+		t.Error("expected namespace_restrictions=false")
+	}
+	if cfg.NetworkIsolation == nil || !*cfg.NetworkIsolation {
+		t.Error("expected network_isolation=true")
+	}
+	if cfg.FilesystemMode == nil || *cfg.FilesystemMode != "workspace-only" {
+		t.Errorf("unexpected filesystem_mode: %v", cfg.FilesystemMode)
+	}
+	if len(cfg.AllowedMounts) != 1 || cfg.AllowedMounts[0] != "/mnt/data" {
+		t.Errorf("unexpected allowed_mounts: %v", cfg.AllowedMounts)
+	}
+
+	// Test with empty sandbox config
+	cfg2 := parseSandboxConfig(map[string]interface{}{})
+	if cfg2.Enabled != nil || cfg2.NamespaceRestrictions != nil {
+		t.Error("expected all nil for empty input")
+	}
+}
+
+func TestParseProviderFallbacks(t *testing.T) {
+	pf := map[string]interface{}{
+		"primary":   "claude-3-opus",
+		"fallbacks": []interface{}{"gpt-4", "claude-sonnet"},
+	}
+
+	cfg := parseProviderFallbacks(pf)
+	if cfg.Primary == nil || *cfg.Primary != "claude-3-opus" {
+		t.Errorf("unexpected primary: %v", cfg.Primary)
+	}
+	if len(cfg.Fallbacks) != 2 {
+		t.Errorf("expected 2 fallbacks, got %d", len(cfg.Fallbacks))
+	}
+
+	// Test with empty fallback config
+	cfg2 := parseProviderFallbacks(map[string]interface{}{})
+	if cfg2.Primary != nil || len(cfg2.Fallbacks) != 0 {
+		t.Error("expected empty fallback config for empty input")
+	}
+}
+
+func TestContains(t *testing.T) {
+	slice := []string{"a", "b", "c"}
+	if !contains(slice, "b") {
+		t.Error("expected 'b' to be found")
+	}
+	if contains(slice, "d") {
+		t.Error("expected 'd' not to be found")
+	}
+	if contains([]string{}, "anything") {
+		t.Error("expected empty slice to return false")
+	}
+}
+
+func TestDefaultConfigHome(t *testing.T) {
+	// Test with custom config home
+	os.Setenv("TASTECODE_CONFIG_HOME", "/custom/config")
+	defer os.Unsetenv("TASTECODE_CONFIG_HOME")
+
+	if got := defaultConfigHome(); got != "/custom/config" {
+		t.Errorf("expected '/custom/config', got '%s'", got)
+	}
+
+	// Test with user home (when env var is not set, this depends on the system)
+	os.Unsetenv("TASTECODE_CONFIG_HOME")
+	got := defaultConfigHome()
+	if got == "" {
+		t.Error("expected non-empty config home")
+	}
+}
+
+// Helper functions
+func strPtr(s string) *string  { return &s }
+func ptrPerm(p PermissionMode) *PermissionMode { return &p }

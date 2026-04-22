@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -23,6 +25,8 @@ func main() {
 		handleSessionCommand()
 	case "config":
 		handleConfigCommand()
+	case "init":
+		handleInitCommand()
 	case "version":
 		fmt.Println("tastecode-go 0.1.0")
 	default:
@@ -40,8 +44,9 @@ Usage:
 
 Commands:
   chat       Start an interactive conversation with the LLM
-  session    Manage conversation sessions (list, load, save)
+  session    Manage conversation sessions (list, load)
   config     Show or validate current configuration
+  init       Initialize tastecode in the current directory
   version    Print version information`)
 }
 
@@ -90,9 +95,17 @@ func runChat() {
 			continue
 		}
 
+		var sysPrompt string
+		if cfg.FeatureConfig.SystemPrompt != nil {
+			sysPrompt = *cfg.FeatureConfig.SystemPrompt
+		}
+		var temp *float64
+		if cfg.FeatureConfig.Temperature != nil {
+			temp = cfg.FeatureConfig.Temperature
+		}
 		events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
-			SystemPrompt: cfg.SystemPrompt,
-			Temperature:  cfg.Temperature,
+			SystemPrompt: sysPrompt,
+			Temperature:  temp,
 			MaxTokens:    4096,
 		})
 		if err != nil {
@@ -152,14 +165,18 @@ func handleConfigCommand() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("Provider:  %s\n", cfg.DefaultProvider)
-	if cfg.Model != nil {
-		fmt.Printf("Model:     %s\n", cfg.Model.Name)
+	if cfg.FeatureConfig.DefaultProvider != nil {
+		fmt.Printf("Provider:  %s\n", *cfg.FeatureConfig.DefaultProvider)
+	} else {
+		fmt.Println("Provider:  (not set)")
 	}
-	if cfg.BaseURL != nil {
-		fmt.Printf("Base URL:  %s\n", *cfg.BaseURL)
+	if cfg.FeatureConfig.Model != nil {
+		fmt.Printf("Model:     %s\n", *cfg.FeatureConfig.Model)
 	}
-	fmt.Printf("Threshold: %d tokens\n", cfg.Compaction.InputTokenThreshold)
+	if cfg.FeatureConfig.BaseURL != nil {
+		fmt.Printf("Base URL:  %s\n", *cfg.FeatureConfig.BaseURL)
+	}
+	fmt.Printf("Threshold: %d tokens\n", cfg.FeatureConfig.Compaction.InputTokenThreshold)
 
 	if err := cfg.Validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "\nValidation error: %v\n", err)
@@ -212,4 +229,136 @@ func listSessions(configDir string) {
 	} else {
 		fmt.Printf("\n%d session(s) total.\n", count)
 	}
+}
+
+func handleInitCommand() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to get current directory: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Detect project type and repo status
+	repoRoot, isGitRepo := detectGitRepo(cwd)
+	projectType := detectProjectType(cwd)
+
+	fmt.Println("tastecode-go init")
+	fmt.Printf("  Directory: %s\n", cwd)
+	if isGitRepo {
+		fmt.Printf("  Git root:  %s\n", repoRoot)
+	} else {
+		fmt.Println("  Git:       not a git repository (run 'git init' first)")
+	}
+	fmt.Printf("  Project:   %s\n", projectType)
+
+	// Create .tastecode directory structure
+	tasteCodeDir := filepath.Join(cwd, ".tastecode")
+	if err := os.MkdirAll(tasteCodeDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to create .tastecode: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Create default settings.json if it doesn't exist
+	settingsPath := filepath.Join(tasteCodeDir, "settings.json")
+	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
+		defaultSettings := `{
+  "defaultProvider": "anthropic",
+  "model": "",
+  "baseURL": "",
+  "compaction": {
+    "input_token_threshold": 100000,
+    "output_token_threshold": 32768,
+    "max_tokens": 4096
+  },
+  "permissionMode": "workspace-write"
+}`
+		if err := os.WriteFile(settingsPath, []byte(defaultSettings), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create settings.json: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .tastecode/settings.json\n")
+	} else {
+		fmt.Println("  Skipped:   .tastecode/settings.json (already exists)")
+	}
+
+	// Create CLAUDE.md if it doesn't exist
+	claudeMDPath := filepath.Join(cwd, "CLAUDE.md")
+	if _, err := os.Stat(claudeMDPath); os.IsNotExist(err) {
+		template := "# CLAUDE.md — %s\n\nThis file provides guidance to Claude Code when working with this project.\n\n## Project Overview\nTODO: Add your project description here.\n\n## Repository Structure\nTODO: Document key paths and directories.\n\n## Verification Commands\nTODO: Add build/test/lint commands.\n\n## Non-Negotiable Rules\n1. Follow the existing code style.\n2. Write tests for new functionality.\n3. Update documentation as needed.\n"
+		name := filepath.Base(cwd)
+		content := fmt.Sprintf(template, name)
+		if err := os.WriteFile(claudeMDPath, []byte(content), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create CLAUDE.md: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   CLAUDE.md\n")
+	} else {
+		fmt.Println("  Skipped:   CLAUDE.md (already exists)")
+	}
+
+	// Create .claude/skills directory if it doesn't exist
+	skillsDir := filepath.Join(cwd, ".claude", "skills")
+	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
+		if err := os.MkdirAll(skillsDir, 0755); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create .claude/skills: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .claude/skills/\n")
+	} else {
+		fmt.Println("  Skipped:   .claude/skills/ (already exists)")
+	}
+
+	fmt.Println("\nInitialization complete. Edit .tastecode/settings.json to configure your API provider.")
+}
+
+// detectGitRepo checks if cwd is inside a git repository and returns the repo root.
+func detectGitRepo(cwd string) (string, bool) {
+	dir := cwd
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir, true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break // reached filesystem root
+		}
+		dir = parent
+	}
+
+	// Try git rev-parse as fallback (handles worktrees, etc.)
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = cwd
+	output, err := cmd.Output()
+	if err == nil {
+		return strings.TrimSpace(string(output)), true
+	}
+	return "", false
+}
+
+// detectProjectType identifies the type of project in the given directory.
+func detectProjectType(cwd string) string {
+	switch {
+	case fileExists(filepath.Join(cwd, "Cargo.toml")):
+		return "Rust"
+	case fileExists(filepath.Join(cwd, "go.mod")):
+		return "Go"
+	case fileExists(filepath.Join(cwd, "package.json")):
+		return "Node.js/JavaScript"
+	case fileExists(filepath.Join(cwd, "pyproject.toml")) || fileExists(filepath.Join(cwd, "setup.py")):
+		return "Python"
+	case fileExists(filepath.Join(cwd, "pom.xml")):
+		return "Java (Maven)"
+	case fileExists(filepath.Join(cwd, "build.gradle")):
+		return "Java (Gradle)"
+	case fileExists(filepath.Join(cwd, "Gemfile")):
+		return "Ruby"
+	default:
+		return "Unknown"
+	}
+}
+
+// fileExists checks if a file exists.
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

@@ -1,0 +1,114 @@
+package runtime
+
+import (
+	"fmt"
+	"strings"
+)
+
+// TaskScope defines the granularity of work for a task packet.
+type TaskScope int
+
+const (
+	TaskScopeWorkspace TaskScope = iota
+	TaskScopeModule
+	TaskScopeSingleFile
+	TaskScopeCustom
+)
+
+func (s TaskScope) String() string {
+	switch s {
+	case TaskScopeWorkspace:
+		return "workspace"
+	case TaskScopeModule:
+		return "module"
+	case TaskScopeSingleFile:
+		return "single-file"
+	case TaskScopeCustom:
+		return "custom"
+	default:
+		return fmt.Sprintf("task_scope(%d)", s)
+	}
+}
+
+// TaskPacket defines a unit of work with scope, validation rules, and policies.
+type TaskPacket struct {
+	Objective           string
+	Scope               TaskScope
+	ScopePath           *string // Required for Module/SingleFile/Custom scopes
+	Repo                string
+	Worktree            *string // Optional worktree path
+	BranchPolicy        string
+	AcceptanceTests     []string
+	CommitPolicy        string
+	ReportingContract   string
+	EscalationPolicy    string
+}
+
+// TaskPacketValidationError holds validation errors for a task packet.
+type TaskPacketValidationError struct {
+	errors []string
+}
+
+func NewTaskPacketValidationError(errors []string) *TaskPacketValidationError {
+	return &TaskPacketValidationError{errors: errors}
+}
+
+func (e *TaskPacketValidationError) Errors() []string {
+	return e.errors
+}
+
+func (e *TaskPacketValidationError) Error() string {
+	return strings.Join(e.errors, "; ")
+}
+
+// ValidatedPacket wraps a validated TaskPacket.
+type ValidatedPacket struct {
+	packet TaskPacket
+}
+
+func (v *ValidatedPacket) Packet() *TaskPacket {
+	return &v.packet
+}
+
+func (v *ValidatedPacket) IntoInner() TaskPacket {
+	return v.packet
+}
+
+// ValidatePacket validates a task packet and returns an error if invalid.
+func ValidatePacket(packet TaskPacket) (*ValidatedPacket, error) {
+	var errors []string
+
+	validateRequired("objective", packet.Objective, &errors)
+	validateRequired("repo", packet.Repo, &errors)
+	validateRequired("branch_policy", packet.BranchPolicy, &errors)
+	validateRequired("commit_policy", packet.CommitPolicy, &errors)
+	validateRequired("reporting_contract", packet.ReportingContract, &errors)
+	validateRequired("escalation_policy", packet.EscalationPolicy, &errors)
+
+	// Validate scope-specific requirements
+	needsScopePath := packet.Scope == TaskScopeModule ||
+		packet.Scope == TaskScopeSingleFile ||
+		packet.Scope == TaskScopeCustom
+
+	if needsScopePath && (packet.ScopePath == nil || strings.TrimSpace(*packet.ScopePath) == "") {
+		errors = append(errors, fmt.Sprintf("scope_path is required for scope '%s'", packet.Scope))
+	}
+
+	for i, test := range packet.AcceptanceTests {
+		if strings.TrimSpace(test) == "" {
+			errors = append(errors, fmt.Sprintf("acceptance_tests contains an empty value at index %d", i))
+		}
+	}
+
+	if len(errors) > 0 {
+		return nil, NewTaskPacketValidationError(errors)
+	}
+
+	return &ValidatedPacket{packet: packet}, nil
+}
+
+func validateRequired(field, value string, errors *[]string) {
+	if strings.TrimSpace(value) == "" {
+		*errors = append(*errors, fmt.Sprintf("%s must not be empty", field))
+	}
+}

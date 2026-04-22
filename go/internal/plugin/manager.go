@@ -1,9 +1,11 @@
 package plugin
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -48,6 +50,7 @@ type PluginManager struct {
 	mu       sync.RWMutex
 	plugins  map[string]Plugin
 	hooks    map[LifecycleHook][]string // hook -> list of plugin names
+	config   *ManagerConfig
 }
 
 // NewPluginManager creates a new plugin manager.
@@ -55,6 +58,17 @@ func NewPluginManager() *PluginManager {
 	pm := &PluginManager{
 		plugins: make(map[string]Plugin),
 		hooks:   make(map[LifecycleHook][]string),
+	}
+
+	return pm
+}
+
+// NewPluginManagerWithConfig creates a new plugin manager with config.
+func NewPluginManagerWithConfig(cfg *ManagerConfig) *PluginManager {
+	pm := &PluginManager{
+		plugins: make(map[string]Plugin),
+		hooks:   make(map[LifecycleHook][]string),
+		config:  cfg,
 	}
 
 	return pm
@@ -298,3 +312,171 @@ func runLifecycleCommand(pluginName, phase, cmd, root string) error {
 	}
 	return nil
 }
+
+// findManifestPath looks for a plugin manifest in the given directory.
+func findManifestPath(dir string) string {
+	// Check direct plugin.json first
+	if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err == nil {
+		return filepath.Join(dir, "plugin.json")
+	}
+	// Then check .claude-plugin/plugin.json
+	packaged := filepath.Join(dir, ".claude-plugin", "plugin.json")
+	if _, err := os.Stat(packaged); err == nil {
+		return packaged
+	}
+	return ""
+}
+
+// resolveEntry resolves a relative path entry against the plugin root.
+func resolveEntry(root, entry string) string {
+	if strings.HasPrefix(entry, "./") || strings.HasPrefix(entry, "/") {
+		return entry
+	}
+	return filepath.Join(root, entry)
+}
+
+// PluginManagerConfig holds configuration for the plugin manager.
+type ManagerConfig struct {
+	ConfigHome     string
+	EnabledPlugins map[string]bool
+	ExternalDirs   []string
+	InstallRoot    string
+	BundledRoot    string
+	RegistryPath   string
+}
+
+func NewManagerConfig(configHome string) *ManagerConfig {
+	return &ManagerConfig{
+		ConfigHome:     configHome,
+		EnabledPlugins: make(map[string]bool),
+		InstallRoot:    filepath.Join(configHome, "plugins", "installed"),
+		BundledRoot:    "",
+	}
+}
+
+// discoverDirectory scans a directory for plugins and returns loaded plugins and failures.
+func (pm *PluginManager) discoverDirectory(dir string, kind PluginKind) ([]*RegisteredPlugin, []PluginLoadFailure) {
+	var plugins []*RegisteredPlugin
+	var failures []PluginLoadFailure
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		failures = append(failures, PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     "directory",
+			Err:        err,
+		})
+		return plugins, failures
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		subdir := filepath.Join(dir, entry.Name())
+		manifestPath := findManifestPath(subdir)
+		if manifestPath == "" {
+			continue
+		}
+
+		data, err := os.ReadFile(manifestPath)
+		if err != nil {
+			failures = append(failures, PluginLoadFailure{
+				PluginRoot: subdir,
+				Kind:       kind,
+				Source:     manifestPath,
+				Err:        err,
+			})
+			continue
+		}
+
+		var manifest PluginManifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			failures = append(failures, PluginLoadFailure{
+				PluginRoot: subdir,
+				Kind:       kind,
+				Source:     manifestPath,
+				Err:        fmt.Errorf("invalid JSON: %w", err),
+			})
+			continue
+		}
+
+		if manifest.Name == "" {
+			failures = append(failures, PluginLoadFailure{
+				PluginRoot: subdir,
+				Kind:       kind,
+				Source:     manifestPath,
+				Err:        fmt.Errorf("plugin name is required"),
+			})
+			continue
+		}
+
+		id := manifest.Name
+		if _, exists := pm.plugins[id]; exists {
+			failures = append(failures, PluginLoadFailure{
+				PluginRoot: subdir,
+				Kind:       kind,
+				Source:     manifestPath,
+				Err:        fmt.Errorf("plugin already registered: %s", id),
+			})
+			continue
+		}
+
+		enabled := true
+		if pm.config != nil {
+			if val, ok := pm.config.EnabledPlugins[id]; ok {
+				enabled = val
+			} else if manifest.DefaultEnabled {
+				enabled = true
+			}
+		}
+
+		tools := make([]*PluginTool, 0, len(manifest.Tools))
+		for _, tm := range manifest.Tools {
+			cmd := resolveEntry(subdir, tm.Command)
+			tools = append(tools, &PluginTool{
+				PluginID:   id,
+				PluginName: manifest.Name,
+				Name:       tm.Name,
+				Description: tm.Description,
+				InputSchema: tm.InputSchema,
+				Command:    cmd,
+				Args:       tm.Args,
+				Permission: tm.RequiredPermission,
+				Root:       subdir,
+			})
+		}
+
+		p := &RegisteredPlugin{
+			Metadata: PluginMetadata{
+				ID:             id,
+				Name:           manifest.Name,
+				Version:        manifest.Version,
+				Description:    manifest.Description,
+				Kind:           kind,
+				DefaultEnabled: manifest.DefaultEnabled,
+				Root:           subdir,
+			},
+			Hooks:     manifest.Hooks,
+			Lifecycle: manifest.Lifecycle,
+			Tools:     tools,
+			Active:    enabled,
+		}
+
+		if err := pm.Register(p); err != nil {
+			failures = append(failures, PluginLoadFailure{
+				PluginRoot: subdir,
+				Kind:       kind,
+				Source:     manifestPath,
+				Err:        err,
+			})
+			continue
+		}
+
+		plugins = append(plugins, p)
+	}
+
+	return plugins, failures
+}
+

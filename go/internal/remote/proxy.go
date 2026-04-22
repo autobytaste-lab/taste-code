@@ -245,15 +245,15 @@ func (p *RemoteProxy) SendStream(req RemoteRequest, onEvent func(event RemoteStr
 		text := string(bytes.TrimSpace(currentLine))
 		currentLine = nil
 
-		if text == "" || bytes.HasPrefix(text, []byte(": ")) {
+		if text == "" || bytes.HasPrefix([]byte(text), []byte(": ")) {
 			continue // empty or comment
 		}
 
-		if !bytes.HasPrefix(text, []byte("data: ")) {
+		if !bytes.HasPrefix([]byte(text), []byte("data: ")) {
 			continue
 		}
 
-		data := bytes.TrimPrefix(text, []byte("data: "))
+		data := bytes.TrimPrefix([]byte(text), []byte("data: "))
 		var event RemoteStreamEvent
 		if err := json.Unmarshal(data, &event); err != nil {
 			continue // skip malformed events

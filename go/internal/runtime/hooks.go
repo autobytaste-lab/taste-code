@@ -2,19 +2,88 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 // HookConfig holds configuration for a single hook.
 type HookConfig struct {
-	On       string // "pre_tool_use", "post_tool_use"
+	On       string // "pre_tool_use", "post_tool_use", "post_tool_use_failure"
 	Command  string // shell command to execute
 	Timeout  int    // seconds, default 5
 	CancelOn string // if output contains this string, cancel execution
+}
+
+// HookAbortSignal provides atomic cancellation for hook execution.
+type HookAbortSignal struct {
+	cancelled atomic.Bool
+}
+
+// NewHookAbortSignal creates a new abort signal.
+func NewHookAbortSignal() *HookAbortSignal {
+	return &HookAbortSignal{}
+}
+
+// Cancel signals all waiting hooks to stop immediately.
+func (s *HookAbortSignal) Cancel() {
+	s.cancelled.Store(true)
+}
+
+// IsCancelled returns true if the hook execution has been cancelled.
+func (s *HookAbortSignal) IsCancelled() bool {
+	return s.cancelled.Load()
+}
+
+// CheckCancel checks cancellation and returns an error if aborted.
+func (s *HookAbortSignal) CheckCancel(ctx context.Context) error {
+	if s.IsCancelled() {
+		return fmt.Errorf("hook execution cancelled")
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return nil
+	}
+}
+
+// HookProgressReporter reports progress during long-running hook executions.
+type HookProgressReporter interface {
+	// ReportProgress is called periodically with status updates.
+	ReportProgress(step string, detail string)
+	// IsCancelled checks if the caller should stop reporting.
+	IsCancelled() bool
+}
+
+// HookPermissionOverride represents a permission decision made by a hook.
+type HookPermissionOverride struct {
+	Allowed  bool   // whether to allow or deny
+	Reason   string // reason for the override
+	Source   string // which hook produced this override
+}
+
+// HookResult holds the outcome of a hook execution.
+type HookResult struct {
+	Cancel        bool                    // Cancel the tool execution entirely
+	Deny          bool                    // Deny the tool (permission denied)
+	Fail          bool                    // Hook failed (non-zero exit, not 2)
+	Messages      []string                // Accumulated messages from all hooks
+	ModifyInput   func(string) string     // Modify the tool input before execution
+	ModifyOutput  func(string) string     // Modify the tool output after execution
+	Permission    *HookPermissionOverride // Permission override from hook
+	PermissionRaw map[string]interface{}  // Raw updated_input JSON if provided
+}
+
+// HookRunner executes pre/post tool-use hooks.
+type HookRunner interface {
+	RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult
+	RunPostToolUse(toolName, output string, abortSignal *HookAbortSignal)
+	RunPostToolUseFailure(toolName, errorOutput string, abortSignal *HookAbortSignal)
 }
 
 // shellHookRunner executes pre/post tool-use hooks via shell commands.
@@ -29,44 +98,104 @@ func NewShellHookRunner(hooks []HookConfig) *shellHookRunner {
 
 var _ HookRunner = (*shellHookRunner)(nil) // compile-time interface check
 
-// RunPreToolUse executes pre-tool-use hooks and returns the result.
-func (h *shellHookRunner) RunPreToolUse(toolName, input string) *HookResult {
+// RunPreToolUse executes pre-tool-use hooks and returns the merged result.
+func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult {
+	result := &HookResult{Messages: make([]string, 0)}
+
 	for _, hook := range h.hooks {
 		if hook.On != "pre_tool_use" {
 			continue
 		}
 
-		result, err := h.executeHook(hook, toolName, input)
+		hookResult, err := h.executeHook(hook, toolName, input, abortSignal)
 		if err != nil {
-			return &HookResult{Cancel: true, Deny: false}
+			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
+			continue
 		}
 
-		if result.Cancel || result.Deny {
+		// Merge messages from this hook into accumulated result
+		result.Messages = append(result.Messages, hookResult.Messages...)
+
+		// Stop on failure (non-zero exit code other than 2)
+		if hookResult.Fail {
+			result.Fail = true
 			return result
 		}
-		if result.ModifyInput != nil {
-			input = result.ModifyInput(input)
+
+		// Stop on deny (exit code 2 or explicit DENY output)
+		if hookResult.Deny {
+			result.Deny = true
+			return result
+		}
+
+		// Check for cancel signal
+		if abortSignal.IsCancelled() {
+			result.Cancel = true
+			return result
+		}
+
+		// Merge permission override (last one wins)
+		if hookResult.Permission != nil {
+			result.Permission = hookResult.Permission
+		}
+
+		// Merge updated_input if provided
+		if len(hookResult.PermissionRaw) > 0 && hookResult.PermissionRaw["command"] != nil {
+			result.ModifyInput = func(s string) string { return s } // placeholder; actual input update handled by caller
+		}
+
+		// Apply ModifyOutput if set (for informational messages to prepend)
+		if hookResult.ModifyOutput != nil && result.ModifyOutput == nil {
+			result.ModifyOutput = hookResult.ModifyOutput
 		}
 	}
 
-	return &HookResult{}
+	return result
 }
 
 // RunPostToolUse executes post-tool-use hooks.
-func (h *shellHookRunner) RunPostToolUse(toolName, output string) {
+func (h *shellHookRunner) RunPostToolUse(toolName, output string, abortSignal *HookAbortSignal) {
 	for _, hook := range h.hooks {
 		if hook.On != "post_tool_use" {
 			continue
 		}
 
-		_, err := h.executeHook(hook, toolName, output)
+		result, err := h.executeHook(hook, toolName, output, abortSignal)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[hook] post %s error: %v\n", toolName, err)
+			continue
+		}
+
+		for _, msg := range result.Messages {
+			fmt.Fprintf(os.Stderr, "[hook] post %s: %s\n", toolName, msg)
 		}
 	}
 }
 
-func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload string) (*HookResult, error) {
+// RunPostToolUseFailure executes hooks when a tool call fails.
+func (h *shellHookRunner) RunPostToolUseFailure(toolName, errorOutput string, abortSignal *HookAbortSignal) {
+	for _, hook := range h.hooks {
+		if hook.On != "post_tool_use_failure" {
+			continue
+		}
+
+		result, err := h.executeHook(hook, toolName, errorOutput, abortSignal)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[hook] post-failure %s error: %v\n", toolName, err)
+			continue
+		}
+
+		for _, msg := range result.Messages {
+			fmt.Fprintf(os.Stderr, "[hook] post-failure %s: %s\n", toolName, msg)
+		}
+
+		if result.Fail || result.Deny {
+			fmt.Fprintf(os.Stderr, "[hook] post-failure %s triggered fail/deny\n", toolName)
+		}
+	}
+}
+
+func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload string, abortSignal *HookAbortSignal) (*HookResult, error) {
 	timeout := hook.Timeout
 	if timeout <= 0 {
 		timeout = 5
@@ -83,13 +212,57 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return &HookResult{Cancel: true}, nil
+		exitErr, ok := err.(*exec.ExitError)
+		statusCode := -1
+		if ok {
+			statusCode = exitErr.ExitCode()
+		}
+
+		result := &HookResult{}
+		stderrStr := ""
+		if len(output) > 0 {
+			stderrStr = strings.TrimSpace(string(output))
+		}
+
+		switch statusCode {
+		case 2:
+			// Exit code 2 means explicit deny
+			result.Deny = true
+			if stderrStr != "" {
+				result.Messages = append(result.Messages, stderrStr)
+			} else {
+				result.Messages = append(result.Messages, fmt.Sprintf("%s hook denied tool `%s`", "hook", toolCtx))
+			}
+		case -1:
+			// Process failed to start (e.g., command not found)
+			result.Fail = true
+			result.Messages = append(result.Messages, fmt.Sprintf("hook `%s` failed to start for `%s`: %v", hook.Command, toolCtx, err))
+		default:
+			// Other non-zero exit codes are failures
+			result.Fail = true
+			msg := fmt.Sprintf("Hook `%s` exited with status %d", hook.Command, statusCode)
+			if stderrStr != "" {
+				msg += ": " + stderrStr
+			}
+			result.Messages = append(result.Messages, msg)
+		}
+
+		return result, nil
 	}
 
 	outputStr := strings.TrimSpace(string(output))
 
-	result := &HookResult{}
+	result := &HookResult{Messages: make([]string, 0)}
 
+	// Try to parse as JSON first (Rust-style hook output format)
+	if len(outputStr) > 0 && outputStr[0] == '{' {
+		var parsed map[string]interface{}
+		if err := json.Unmarshal([]byte(outputStr), &parsed); err == nil {
+			return h.parseJSONHookOutput(parsed, toolCtx, hook.Command, result), nil
+		}
+	}
+
+	// Plain text output handling
 	if hook.CancelOn != "" && strings.Contains(outputStr, hook.CancelOn) {
 		result.Cancel = true
 		return result, nil
@@ -100,11 +273,179 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 		return result, nil
 	}
 
+	// Check for permission override format: "PERMISSION_OVERRIDE:<allowed>:<reason>"
+	if strings.HasPrefix(outputStr, "PERMISSION_OVERRIDE:") {
+		parts := strings.SplitN(outputStr[len("PERMISSION_OVERRIDE:"):], ":", 2)
+		if len(parts) == 2 {
+			allowed := parts[0] == "true" || parts[0] == "1" || parts[0] == "yes"
+			result.Permission = &HookPermissionOverride{
+				Allowed: allowed,
+				Reason:  parts[1],
+				Source:  hook.Command,
+			}
+			return result, nil
+		}
+	}
+
 	if outputStr != "" && outputStr != "OK" && outputStr != "ok" {
+		result.Messages = append(result.Messages, outputStr)
 		result.ModifyOutput = func(s string) string {
 			return fmt.Sprintf("%s\n---\n%s", s, outputStr)
 		}
 	}
 
 	return result, nil
+}
+
+// parseJSONHookOutput parses JSON hook output following the Rust format.
+func (h *shellHookRunner) parseJSONHookOutput(parsed map[string]interface{}, toolCtx, command string, result *HookResult) *HookResult {
+	// Collect messages from systemMessage and reason fields
+	if msg, ok := parsed["systemMessage"].(string); ok && msg != "" {
+		result.Messages = append(result.Messages, msg)
+	}
+	if msg, ok := parsed["reason"].(string); ok && msg != "" {
+		result.Messages = append(result.Messages, msg)
+	}
+
+	// Check for deny conditions
+	if cont, ok := parsed["continue"].(bool); ok && !cont {
+		result.Deny = true
+		return result
+	}
+	if decision, ok := parsed["decision"].(string); ok && decision == "block" {
+		result.Deny = true
+		return result
+	}
+
+	// Parse hookSpecificOutput for permission overrides and updated input
+	if specific, ok := parsed["hookSpecificOutput"].(map[string]interface{}); ok {
+		// additionalContext
+		if ctx, ok := specific["additionalContext"].(string); ok && ctx != "" {
+			result.Messages = append(result.Messages, ctx)
+		}
+
+		// permissionDecision
+		if permDecision, ok := specific["permissionDecision"].(string); ok {
+			switch permDecision {
+			case "allow":
+				result.Permission = &HookPermissionOverride{Allowed: true, Reason: "", Source: command}
+			case "deny":
+				result.Deny = true
+				result.Permission = &HookPermissionOverride{Allowed: false, Reason: "", Source: command}
+			case "ask":
+				result.Permission = &HookPermissionOverride{Allowed: true, Reason: "ask", Source: command}
+			}
+		}
+
+		// permissionDecisionReason
+		if reason, ok := specific["permissionDecisionReason"].(string); ok && reason != "" {
+			if result.Permission == nil {
+				result.Permission = &HookPermissionOverride{}
+			}
+			result.Permission.Reason = reason
+		}
+
+		// updatedInput - store raw JSON for caller to use
+		if updatedInput, ok := specific["updatedInput"]; ok && updatedInput != nil {
+			rawJSON, err := json.Marshal(updatedInput)
+			if err == nil {
+				result.PermissionRaw = map[string]interface{}{
+					"command": string(rawJSON),
+				}
+			}
+		}
+	}
+
+	// If no messages collected, use the raw output as a message
+	if len(result.Messages) == 0 && result.ModifyOutput == nil {
+		result.Messages = append(result.Messages, fmt.Sprintf("%s", parsed))
+	}
+
+	return result
+}
+
+// HookConfigBuilder helps construct hook configurations from parsed config.
+type HookConfigBuilder struct {
+	preToolUse         []string
+	postToolUse        []string
+	postToolUseFailure []string
+	defaultTimeout     int
+}
+
+// NewHookConfigBuilder creates a new builder with the given default timeout.
+func NewHookConfigBuilder(defaultTimeout int) *HookConfigBuilder {
+	return &HookConfigBuilder{
+		defaultTimeout: defaultTimeout,
+	}
+}
+
+// AddPreToolUse adds a pre-tool-use hook command.
+func (b *HookConfigBuilder) AddPreToolUse(cmd string) *HookConfigBuilder {
+	b.preToolUse = append(b.preToolUse, cmd)
+	return b
+}
+
+// AddPostToolUse adds a post-tool-use hook command.
+func (b *HookConfigBuilder) AddPostToolUse(cmd string) *HookConfigBuilder {
+	b.postToolUse = append(b.postToolUse, cmd)
+	return b
+}
+
+// AddPostToolUseFailure adds a post-failure hook command.
+func (b *HookConfigBuilder) AddPostToolUseFailure(cmd string) *HookConfigBuilder {
+	b.postToolUseFailure = append(b.postToolUseFailure, cmd)
+	return b
+}
+
+// Build creates the HookConfig slice from accumulated commands.
+func (b *HookConfigBuilder) Build() []HookConfig {
+	var hooks []HookConfig
+
+	for _, cmd := range b.preToolUse {
+		hooks = append(hooks, HookConfig{
+			On:      "pre_tool_use",
+			Command: cmd,
+			Timeout: b.defaultTimeout,
+		})
+	}
+	for _, cmd := range b.postToolUse {
+		hooks = append(hooks, HookConfig{
+			On:      "post_tool_use",
+			Command: cmd,
+			Timeout: b.defaultTimeout,
+		})
+	}
+	for _, cmd := range b.postToolUseFailure {
+		hooks = append(hooks, HookConfig{
+			On:      "post_tool_use_failure",
+			Command: cmd,
+			Timeout: b.defaultTimeout,
+		})
+	}
+
+	return hooks
+}
+
+// MergeHookConfigs merges two hook config slices, deduplicating commands.
+func MergeHookConfigs(base, overlay []HookConfig) []HookConfig {
+	seen := make(map[string]bool)
+	var result []HookConfig
+
+	for _, h := range base {
+		key := fmt.Sprintf("%s:%s", h.On, h.Command)
+		if !seen[key] {
+			seen[key] = true
+			result = append(result, h)
+		}
+	}
+
+	for _, h := range overlay {
+		key := fmt.Sprintf("%s:%s", h.On, h.Command)
+		if !seen[key] {
+			seen[key] = true
+			result = append(result, h)
+		}
+	}
+
+	return result
 }

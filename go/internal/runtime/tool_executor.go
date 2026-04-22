@@ -10,6 +10,15 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// toJSON marshals a value to JSON string.
+func toJSON(v interface{}) (string, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
 	fileOps *tools.FileOps
@@ -53,87 +62,186 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 }
 
 func (t *toolExecutor) handleReadFile(input string) (string, error) {
-	path := strings.TrimSpace(input)
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		path := strings.TrimSpace(input)
+		if path == "" {
+			return "", fmt.Errorf("read_file requires a file path")
+		}
+		output, err := t.fileOps.ReadFile(path, nil, nil)
+		if err != nil {
+			return "", err
+		}
+		result, _ := toJSON(output)
+		return result, nil
+	}
+
+	path, _ := params["path"].(string)
 	if path == "" {
 		return "", fmt.Errorf("read_file requires a file path")
 	}
-	content, err := t.fileOps.ReadFile(path)
+
+	var offset *int
+	if o, ok := params["offset"].(float64); ok {
+		v := int(o)
+		offset = &v
+	}
+	var limit *int
+	if l, ok := params["limit"].(float64); ok {
+		v := int(l)
+		limit = &v
+	}
+
+	output, err := t.fileOps.ReadFile(path, offset, limit)
 	if err != nil {
 		return "", err
 	}
-	return content, nil
+	result, _ := toJSON(output)
+	return result, nil
 }
 
 func (t *toolExecutor) handleWriteFile(input string) (string, error) {
-	parts := strings.SplitN(input, "\n", 2)
-	if len(parts) < 2 {
-		return "", fmt.Errorf("write_file requires path and content")
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		parts := strings.SplitN(input, "\n", 2)
+		if len(parts) < 2 {
+			return "", fmt.Errorf("write_file requires path and content")
+		}
+		path := strings.TrimSpace(parts[0])
+		content := parts[1]
+		output, err := t.fileOps.WriteFile(path, content)
+		if err != nil {
+			return "", err
+		}
+		result, _ := toJSON(output)
+		return result, nil
 	}
-	path := strings.TrimSpace(parts[0])
-	content := parts[1]
-	if err := t.fileOps.WriteFile(path, content); err != nil {
+
+	path, _ := params["path"].(string)
+	content, _ := params["content"].(string)
+	output, err := t.fileOps.WriteFile(path, content)
+	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Wrote %d bytes to %s", len(content), path), nil
+	result, _ := toJSON(output)
+	return result, nil
 }
 
 func (t *toolExecutor) handleEditFile(input string) (string, error) {
-	parts := strings.SplitN(input, "\n", 3)
-	if len(parts) < 3 {
-		return "", fmt.Errorf("edit_file requires path, old_string, and new_string")
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		parts := strings.SplitN(input, "\n", 3)
+		if len(parts) < 3 {
+			return "", fmt.Errorf("edit_file requires path, old_string, and new_string")
+		}
+		path := strings.TrimSpace(parts[0])
+		oldStr := parts[1]
+		newStr := parts[2]
+		output, err := t.fileOps.EditFile(path, oldStr, newStr, false)
+		if err != nil {
+			return "", err
+		}
+		result, _ := toJSON(output)
+		return result, nil
 	}
-	path := strings.TrimSpace(parts[0])
-	oldStr := parts[1]
-	newStr := parts[2]
-	if err := t.fileOps.EditFile(path, oldStr, newStr); err != nil {
+
+	path, _ := params["path"].(string)
+	oldStr, _ := params["old_string"].(string)
+	newStr, _ := params["new_string"].(string)
+	replaceAll := false
+	if r, ok := params["replace_all"].(bool); ok {
+		replaceAll = r
+	}
+	output, err := t.fileOps.EditFile(path, oldStr, newStr, replaceAll)
+	if err != nil {
 		return "", err
 	}
-	return "File edited successfully", nil
+	result, _ := toJSON(output)
+	return result, nil
 }
 
 func (t *toolExecutor) handleGlobSearch(input string) (string, error) {
-	pattern := strings.TrimSpace(input)
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		pattern := strings.TrimSpace(input)
+		if pattern == "" {
+			return "", fmt.Errorf("glob_search requires a glob pattern")
+		}
+		output, err := t.fileOps.GlobFiles(pattern, nil)
+		if err != nil {
+			return "", err
+		}
+		result, _ := toJSON(output)
+		return result, nil
+	}
+
+	pattern, _ := params["pattern"].(string)
 	if pattern == "" {
 		return "", fmt.Errorf("glob_search requires a glob pattern")
 	}
-	matches, err := t.fileOps.GlobFiles(pattern)
+	var path *string
+	if p, ok := params["path"].(string); ok && p != "" {
+		path = &p
+	}
+	output, err := t.fileOps.GlobFiles(pattern, path)
 	if err != nil {
 		return "", err
 	}
-	if len(matches) == 0 {
-		return "No matches found", nil
-	}
-	var sb strings.Builder
-	for _, m := range matches {
-		sb.WriteString(m + "\n")
-	}
-	return sb.String(), nil
+	result, _ := toJSON(output)
+	return result, nil
 }
 
 func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (string, error) {
-	parts := strings.SplitN(input, "\n", 3)
-	if len(parts) < 2 {
-		return "", fmt.Errorf("grep_search requires pattern and glob")
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		parts := strings.SplitN(input, "\n", 3)
+		if len(parts) < 2 {
+			return "", fmt.Errorf("grep_search requires pattern and glob")
+		}
+		pattern := strings.TrimSpace(parts[0])
+		globPattern := strings.TrimSpace(parts[1])
+		beforeCtx := uint(0)
+		afterCtx := uint(0)
+		if len(parts) >= 3 {
+			fmt.Sscanf(parts[2], "%d,%d", &beforeCtx, &afterCtx)
+		}
+		grepInput := &tools.GrepSearchInput{
+			Pattern: pattern,
+			Glob:    &globPattern,
+			Before:  &beforeCtx,
+			After:   &afterCtx,
+		}
+		output, err := t.fileOps.GrepSearch(grepInput)
+		if err != nil {
+			return "", err
+		}
+		result, _ := toJSON(output)
+		return result, nil
 	}
-	pattern := strings.TrimSpace(parts[0])
-	globPattern := strings.TrimSpace(parts[1])
-	beforeCtx := 0
-	afterCtx := 0
-	if len(parts) >= 3 {
-		fmt.Sscanf(parts[2], "%d,%d", &beforeCtx, &afterCtx)
+
+	pattern, _ := params["pattern"].(string)
+	globPattern, _ := params["glob"].(string)
+	beforeCtx := uint(0)
+	if b, ok := params["before"].(float64); ok {
+		beforeCtx = uint(b)
 	}
-	results, err := t.fileOps.GrepSearch(pattern, globPattern, beforeCtx, afterCtx)
+	afterCtx := uint(0)
+	if a, ok := params["after"].(float64); ok {
+		afterCtx = uint(a)
+	}
+
+	grepInput := &tools.GrepSearchInput{
+		Pattern: pattern,
+		Glob:    &globPattern,
+		Before:  &beforeCtx,
+		After:   &afterCtx,
+	}
+	output, err := t.fileOps.GrepSearch(grepInput)
 	if err != nil {
 		return "", err
 	}
-	if len(results) == 0 {
-		return "No matches found", nil
-	}
-	var sb strings.Builder
-	for _, r := range results {
-		sb.WriteString(r + "\n")
-	}
-	return sb.String(), nil
+	result, _ := toJSON(output)
+	return result, nil
 }
 
 func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, error) {
@@ -193,3 +301,35 @@ func (t *toolExecutor) handleTaskList() (string, error) {
 	}
 	return sb.String(), nil
 }
+
+// ToolHandlerFunc is a function that handles a tool call with JSON input and returns output or error.
+type ToolHandlerFunc func(input string) (string, error)
+
+// StaticToolExecutor is a test-friendly tool executor that allows registering custom handlers.
+type StaticToolExecutor struct {
+	handlers map[string]ToolHandlerFunc
+}
+
+// NewStaticToolExecutor creates a new empty static tool executor for testing.
+func NewStaticToolExecutor() *StaticToolExecutor {
+	return &StaticToolExecutor{
+		handlers: make(map[string]ToolHandlerFunc),
+	}
+}
+
+// Register adds a handler for the given tool name. Returns self for chaining.
+func (e *StaticToolExecutor) Register(name string, handler ToolHandlerFunc) *StaticToolExecutor {
+	e.handlers[name] = handler
+	return e
+}
+
+// Execute dispatches to a registered handler or returns an error if unknown.
+func (e *StaticToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	handler, ok := e.handlers[toolName]
+	if !ok {
+		return "", fmt.Errorf("unknown tool: %s", toolName)
+	}
+	return handler(input)
+}
+
+var _ ToolExecutor = (*StaticToolExecutor)(nil) // compile-time check
