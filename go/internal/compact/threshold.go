@@ -266,28 +266,34 @@ func (e *ThresholdEngine) calculateFromCodebase(scan ScanResult, cfg ThresholdCo
 	}
 }
 
-// scaleFactorForSize returns a scale factor based on codebase token count.
+// scaleFactorForSize returns a scale factor based on codebase token count,
+// matching the Rust implementation's category boundaries exactly.
 func (e *ThresholdEngine) scaleFactorForSize(tokens uint32) float64 {
 	switch {
 	case tokens < 10_000:
-		return 0.8 // small project — lower threshold
+		return 2.0 // Micro (<10K)
 	case tokens < 50_000:
-		return 1.0 // medium project — standard
+		return 3.0 // Small (10K–50K)
+	case tokens < 200_000:
+		return 2.5 // Medium (50K–200K)
+	case tokens < 1_000_000:
+		return 2.0 // Large (200K–1M)
 	default:
-		return 1.2 // large project — higher threshold for bigger codebases
+		return 1.5 // Enterprise (>=1M)
 	}
 }
 
-// complexityAdjustment returns an adjustment factor based on the codebase complexity score.
+// complexityAdjustment returns an adjustment factor based on the codebase complexity score,
+// matching the Rust formula: 1.0 + (score - 1.0) * 0.2, clamped to [0.8, 1.5].
 func (e *ThresholdEngine) complexityAdjustment(score float64) float64 {
-	switch {
-	case score < 0.3:
-		return 0.9 // simple project — lower threshold
-	case score < 0.7:
-		return 1.0 // moderate complexity — standard
-	default:
-		return 1.15 // complex project — higher threshold to avoid premature compaction
+	adjustment := 1.0 + (score-1.0)*0.2
+	if adjustment < 0.8 {
+		return 0.8
 	}
+	if adjustment > 1.5 {
+		return 1.5
+	}
+	return adjustment
 }
 
 // GetDynamicThresholdFromCodebase returns the most recently computed codebase-aware dynamic threshold, if available.
