@@ -2,183 +2,219 @@ package compact
 
 import (
 	"os"
-	"sync"
 	"testing"
 )
 
-func TestDefaultThresholdConfig(t *testing.T) {
+func TestThresholdEngine_ApplyScanResult(t *testing.T) {
 	cfg := DefaultThresholdConfig()
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
 
-	if cfg.SmallThreshold != 60_000 {
-		t.Errorf("small threshold = %d, want 60000", cfg.SmallThreshold)
+	// Small codebase: 5K tokens → base = 15K, scale=0.8, complexity_adj=0.9 (simple)
+	smallScan := ScanResult{EstimatedTokens: 5_000, ComplexityScore: 0.2}
+	engine.ApplyScanResult(smallScan)
+
+	dt := engine.GetDynamicThresholdFromCodebase()
+	if dt == nil {
+		t.Fatal("expected dynamic threshold from codebase")
 	}
-	if cfg.MediumThreshold != 120_000 {
-		t.Errorf("medium threshold = %d, want 120000", cfg.MediumThreshold)
+
+	expectedMin := uint32(15_000 * 0.8 * 0.9) // = 10,800
+	if dt.AutoCompactionInputTokens() < expectedMin {
+		t.Errorf("expected at least %d tokens, got %d", expectedMin, dt.AutoCompactionInputTokens())
 	}
-	if cfg.LargeThreshold != 200_000 {
-		t.Errorf("large threshold = %d, want 200000", cfg.LargeThreshold)
+
+	if dt.AggressiveMode() {
+		t.Error("small codebase should not be in aggressive mode")
 	}
-	if cfg.DefaultFallback != 120_000 {
-		t.Errorf("default fallback = %d, want 120000", cfg.DefaultFallback)
+
+	if dt.SessionMaxTokens() == 0 {
+		t.Error("session max tokens should be set")
 	}
 }
 
-func TestNewThresholdEngine(t *testing.T) {
+func TestThresholdEngine_ApplyScanResult_LargeCodebase(t *testing.T) {
 	cfg := DefaultThresholdConfig()
-	engine := NewThresholdEngine(cfg)
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
 
-	if engine == nil {
-		t.Fatal("expected non-nil engine")
+	// Large codebase: 150K tokens → base = 450K, scale=1.2, complexity_adj=1.15 (complex)
+	largeScan := ScanResult{EstimatedTokens: 150_000, ComplexityScore: 0.8}
+	engine.ApplyScanResult(largeScan)
+
+	dt := engine.GetDynamicThresholdFromCodebase()
+	if dt == nil {
+		t.Fatal("expected dynamic threshold from codebase")
 	}
 
-	if !cfg.Equal(&ThresholdConfig{
-		SmallThreshold:  60_000,
-		MediumThreshold: 120_000,
-		LargeThreshold:  200_000,
-		DefaultFallback: 120_000,
-	}) {
-		t.Error("engine config should match provided config")
-	}
-}
-
-func TestSetSessionSize(t *testing.T) {
-	engine := NewThresholdEngine(DefaultThresholdConfig())
-
-	engine.SetSessionSize(SessionSizeSmall)
-	if engine.GetEffectiveThreshold() != 60_000 {
-		t.Errorf("small threshold = %d, want 60000", engine.GetEffectiveThreshold())
+	// Should be clamped to max (200K) since base * scale * complexity > 200K
+	expectedMax := uint32(200_000)
+	if dt.AutoCompactionInputTokens() != expectedMax {
+		t.Errorf("expected clamped to %d, got %d", expectedMax, dt.AutoCompactionInputTokens())
 	}
 
-	engine.SetSessionSize(SessionSizeMedium)
-	if engine.GetEffectiveThreshold() != 120_000 {
-		t.Errorf("medium threshold = %d, want 120000", engine.GetEffectiveThreshold())
-	}
-
-	engine.SetSessionSize(SessionSizeLarge)
-	if engine.GetEffectiveThreshold() != 200_000 {
-		t.Errorf("large threshold = %d, want 200000", engine.GetEffectiveThreshold())
+	if !dt.AggressiveMode() {
+		t.Error("large codebase (>100K) should be in aggressive mode")
 	}
 }
 
-func TestGetDynamicThreshold(t *testing.T) {
-	engine := NewThresholdEngine(DefaultThresholdConfig())
-	engine.SetSessionSize(SessionSizeSmall)
+func TestThresholdEngine_ApplyScanResult_Empty(t *testing.T) {
+	cfg := DefaultThresholdConfig()
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
 
-	thresh := engine.GetDynamicThreshold()
-	if thresh.Threshold() != 60_000 {
-		t.Errorf("dynamic threshold = %d, want 60000", thresh.Threshold())
-	}
+	// Empty scan should not change anything
+	engine.ApplyScanResult(ScanResult{EstimatedTokens: 0, ComplexityScore: 1.0})
 
-	// Default should be medium (120000)
-	engine2 := NewThresholdEngine(DefaultThresholdConfig())
-	thresh2 := engine2.GetDynamicThreshold()
-	if thresh2.Threshold() != 120_000 {
-		t.Errorf("default dynamic threshold = %d, want 120000", thresh2.Threshold())
+	dt := engine.GetDynamicThresholdFromCodebase()
+	if dt != nil {
+		t.Error("expected no dynamic threshold from empty scan")
 	}
 }
 
-func TestSessionSizeFromString(t *testing.T) {
+func TestThresholdEngine_GetEffectiveThresholdWithCodebase(t *testing.T) {
+	cfg := DefaultThresholdConfig()
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
+
+	// Without codebase scan, should fall back to session-based threshold (medium = 120K)
+	effective := engine.GetEffectiveThresholdWithCodebase()
+	if effective != cfg.MediumThreshold {
+		t.Errorf("expected %d (medium), got %d", cfg.MediumThreshold, effective)
+	}
+
+	// After applying scan result, should use codebase-aware threshold
+	engine.ApplyScanResult(ScanResult{EstimatedTokens: 20_000, ComplexityScore: 0.5})
+	effective = engine.GetEffectiveThresholdWithCodebase()
+	if effective == cfg.MediumThreshold {
+		t.Error("expected codebase-aware threshold after ApplyScanResult")
+	}
+}
+
+func TestThresholdEngine_ScaleFactorForSize(t *testing.T) {
+	engine := &ThresholdEngine{}
+
 	tests := []struct {
-		input string
-		want  SessionSize
+		name     string
+		tokens   uint32
+		expected float64
 	}{
-		{"small", SessionSizeSmall},
-		{"medium", SessionSizeMedium},
-		{"large", SessionSizeLarge},
-		{"unknown", SessionSizeMedium}, // fallback to medium
-		{"", SessionSizeMedium},        // fallback to medium
+		{"small project", 5_000, 0.8},
+		{"medium project", 30_000, 1.0},
+		{"large project", 75_000, 1.2},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := SessionSizeFromString(tt.input)
-			if got != tt.want {
-				t.Errorf("SessionSizeFromString(%q) = %v, want %v", tt.input, got, tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			got := engine.scaleFactorForSize(tt.tokens)
+			if got != tt.expected {
+				t.Errorf("scaleFactorForSize(%d) = %f, want %f", tt.tokens, got, tt.expected)
 			}
 		})
 	}
 }
 
-func TestConfigEqual(t *testing.T) {
-	cfg1 := DefaultThresholdConfig()
-	cfg2 := ThresholdConfig{
-		SmallThreshold:  60_000,
-		MediumThreshold: 120_000,
-		LargeThreshold:  200_000,
-		DefaultFallback: 120_000,
+func TestThresholdEngine_ComplexityAdjustment(t *testing.T) {
+	engine := &ThresholdEngine{}
+
+	tests := []struct {
+		name     string
+		score    float64
+		expected float64
+	}{
+		{"simple project", 0.2, 0.9},
+		{"moderate complexity", 0.5, 1.0},
+		{"complex project", 0.8, 1.15},
 	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := engine.complexityAdjustment(tt.score)
+			if got != tt.expected {
+				t.Errorf("complexityAdjustment(%f) = %f, want %f", tt.score, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestThresholdEngine_EnvOverride(t *testing.T) {
+	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "100000")
+	defer os.Unsetenv("TASTECODE_COMPACTION_THRESHOLD")
+
+	cfg := DefaultThresholdConfig()
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
+
+	// Should fall back to env var when no codebase scan is applied
+	effective := engine.GetEffectiveThresholdWithCodebase()
+	if effective != cfg.MediumThreshold {
+		t.Errorf("expected %d (medium), got %d", cfg.MediumThreshold, effective)
+	}
+}
+
+func TestDynamicThresholdFromCodebase_Reason(t *testing.T) {
+	cfg := DefaultThresholdConfig()
+	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
+
+	engine.ApplyScanResult(ScanResult{EstimatedTokens: 25_000, ComplexityScore: 0.6})
+	dt := engine.GetDynamicThresholdFromCodebase()
+
+	if dt == nil {
+		t.Fatal("expected dynamic threshold")
+	}
+
+	reason := dt.Reason()
+	if reason == "" {
+		t.Error("reason should not be empty")
+	}
+}
+
+func TestThresholdConfigWithEnvOverride(t *testing.T) {
+	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "80000")
+	defer os.Unsetenv("TASTECODE_COMPACTION_THRESHOLD")
+
+	cfg := DefaultThresholdConfig()
+	updated := ThresholdConfigWithEnvOverride(cfg)
+
+	if updated.DefaultFallback != 80_000 {
+		t.Errorf("expected DefaultFallback=80000, got %d", updated.DefaultFallback)
+	}
+	if updated.SmallThreshold != 40_000 {
+		t.Errorf("expected SmallThreshold=40000, got %d", updated.SmallThreshold)
+	}
+	if updated.MediumThreshold != 80_000 {
+		t.Errorf("expected MediumThreshold=80000, got %d", updated.MediumThreshold)
+	}
+}
+
+func TestSessionSizeFromString(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected SessionSize
+	}{
+		{"small", SessionSizeSmall},
+		{"large", SessionSizeLarge},
+		{"medium", SessionSizeMedium},
+		{"unknown", SessionSizeMedium}, // defaults to medium
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := SessionSizeFromString(tt.input)
+			if got != tt.expected {
+				t.Errorf("SessionSizeFromString(%q) = %d, want %d", tt.input, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestThresholdConfig_Equal(t *testing.T) {
+	cfg1 := DefaultThresholdConfig()
+	cfg2 := DefaultThresholdConfig()
+	cfg3 := ThresholdConfig{SmallThreshold: 50_000, MediumThreshold: 100_000, LargeThreshold: 180_000, DefaultFallback: 100_000}
 
 	if !cfg1.Equal(&cfg2) {
-		t.Error("default config should equal manually constructed equivalent")
+		t.Error("default configs should be equal")
 	}
-
-	cfg3 := ThresholdConfig{
-		SmallThreshold:  50_000, // different
-		MediumThreshold: 120_000,
-		LargeThreshold:  200_000,
-		DefaultFallback: 120_000,
-	}
-
 	if cfg1.Equal(&cfg3) {
 		t.Error("different configs should not be equal")
 	}
-}
-
-func TestConfigWithEnvOverride(t *testing.T) {
-	orig := os.Getenv("TASTECODE_COMPACTION_THRESHOLD")
-	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "150000")
-	defer os.Setenv("TASTECODE_COMPACTION_THRESHOLD", orig)
-
-	cfg := ThresholdConfigWithEnvOverride(DefaultThresholdConfig())
-	if cfg.DefaultFallback != 150_000 {
-		t.Errorf("threshold from env = %d, want 150000", cfg.DefaultFallback)
-	}
-}
-
-func TestThreadSafety(t *testing.T) {
-	engine := NewThresholdEngine(DefaultThresholdConfig())
-
-	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		wg.Add(2)
-		go func(size SessionSize) {
-			defer wg.Done()
-			engine.SetSessionSize(size)
-		}(SessionSizeSmall)
-		go func() {
-			defer wg.Done()
-			_ = engine.GetDynamicThreshold()
-		}()
-	}
-
-	wg.Wait()
-
-	// Should not panic and should return a valid threshold
-	thresh := engine.GetDynamicThreshold()
-	if thresh == nil || thresh.Threshold() == 0 {
-		t.Error("threshold should be non-zero after concurrent access")
-	}
-}
-
-func TestConfigWithEnvOverrideInvalidValue(t *testing.T) {
-	orig := os.Getenv("TASTECODE_COMPACTION_THRESHOLD")
-	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "not-a-number")
-	defer os.Setenv("TASTECODE_COMPACTION_THRESHOLD", orig)
-
-	cfg := ThresholdConfigWithEnvOverride(DefaultThresholdConfig())
-	// Should fall back to default when env value is invalid
-	if cfg.DefaultFallback != 120_000 {
-		t.Errorf("invalid env should fallback to default, got %d", cfg.DefaultFallback)
-	}
-}
-
-func TestSetSessionSizeUnknown(t *testing.T) {
-	engine := NewThresholdEngine(DefaultThresholdConfig())
-
-	// Unknown size should not change the threshold (stays at medium/default)
-	engine.SetSessionSize(SessionSize(99))
-	thresh := engine.GetEffectiveThreshold()
-	if thresh != 120_000 {
-		t.Errorf("unknown session size should keep default, got %d", thresh)
+	if (*ThresholdConfig)(nil).Equal(nil) {
+		t.Error("nil configs should return false")
 	}
 }

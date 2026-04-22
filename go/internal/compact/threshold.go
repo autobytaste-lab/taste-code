@@ -1,6 +1,7 @@
 package compact
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"sync"
@@ -81,11 +82,59 @@ func (d *DynamicThreshold) Threshold() uint32 { return d.threshold }
 // Reason returns why this threshold was chosen.
 func (d *DynamicThreshold) Reason() string { return d.reason }
 
-// ThresholdEngine manages dynamic compaction thresholds based on session state and environment.
+// ThresholdConfigWithCodebase holds the configurable thresholds for codebase-aware dynamic calculation.
+type ThresholdConfigWithCodebase struct {
+	BaseMultiplier   float64 `json:"base_multiplier"`    // e.g., 3.0 means threshold = 3 × codebase_tokens
+	MinThreshold     uint32  `json:"min_threshold"`      // never go below this value
+	MaxThreshold     uint32  `json:"max_threshold"`      // never exceed this value
+}
+
+// DefaultThresholdConfigWithCodebase returns the default configuration for codebase-aware thresholds.
+func DefaultThresholdConfigWithCodebase() ThresholdConfigWithCodebase {
+	return ThresholdConfigWithCodebase{
+		BaseMultiplier: 3.0,
+		MinThreshold:   50_000,
+		MaxThreshold:   200_000,
+	}
+}
+
+// ScanResult holds the outcome of a codebase scan (imported from runtime package).
+type ScanResult struct {
+	TotalBytes      uint64  `json:"total_bytes"`
+	TotalLines      uint64  `json:"total_lines"`
+	EstimatedTokens uint32  `json:"estimated_tokens"`
+	FileCount       uint32  `json:"file_count"`
+	ComplexityScore float64 `json:"complexity_score"`
+}
+
+// DynamicThresholdFromCodebase represents a dynamically computed compaction threshold based on codebase metrics.
+type DynamicThresholdFromCodebase struct {
+	autoCompactionInputTokens uint32
+	sessionMaxTokens          uint32
+	aggressiveMode            bool
+	reason                    string
+}
+
+// AutoCompactionInputTokens returns the auto-compaction input token threshold.
+func (d *DynamicThresholdFromCodebase) AutoCompactionInputTokens() uint32 { return d.autoCompactionInputTokens }
+
+// SessionMaxTokens returns the estimated session max tokens (1.5× compaction threshold).
+func (d *DynamicThresholdFromCodebase) SessionMaxTokens() uint32 { return d.sessionMaxTokens }
+
+// AggressiveMode returns whether to use aggressive mode for large codebases (> 100K tokens).
+func (d *DynamicThresholdFromCodebase) AggressiveMode() bool { return d.aggressiveMode }
+
+// Reason returns why this threshold was chosen.
+func (d *DynamicThresholdFromCodebase) Reason() string { return d.reason }
+
+// ThresholdEngine manages dynamic compaction thresholds based on session state, codebase metrics, and environment.
 type ThresholdEngine struct {
 	mu   sync.RWMutex
 	cfg  ThresholdConfig
+	cb   ThresholdConfigWithCodebase
 	size SessionSize
+	// currentThresholdFromCodebase stores the most recently computed threshold from a codebase scan.
+	currentThresholdFromCodebase *DynamicThresholdFromCodebase
 }
 
 // NewThresholdEngine creates a new threshold engine with the given config.
@@ -93,7 +142,16 @@ func NewThresholdEngine(cfg ThresholdConfig) *ThresholdEngine {
 	return &ThresholdEngine{
 		cfg:  cfg,
 		size: SessionSizeMedium, // default to medium
+		cb:   DefaultThresholdConfigWithCodebase(),
 	}
+}
+
+// WithCodebaseConfig sets the codebase-aware threshold configuration.
+func (e *ThresholdEngine) WithCodebaseConfig(cb ThresholdConfigWithCodebase) *ThresholdEngine {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cb = cb
+	return e
 }
 
 // GetDynamicThreshold returns the current dynamic threshold if available.
@@ -158,4 +216,104 @@ func (e *ThresholdEngine) GetConfig() ThresholdConfig {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.cfg
+}
+
+// ApplyScanResult computes and stores a dynamic threshold from a codebase scan result,
+// matching the Rust implementation's approach of using estimated_tokens and complexity_score.
+func (e *ThresholdEngine) ApplyScanResult(scan ScanResult) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if scan.EstimatedTokens == 0 {
+		return // nothing to compute from empty scan
+	}
+
+	dt := e.calculateFromCodebase(scan, e.cb)
+	e.currentThresholdFromCodebase = &dt
+}
+
+// calculateFromCodebase computes a dynamic threshold from codebase metrics.
+func (e *ThresholdEngine) calculateFromCodebase(scan ScanResult, cfg ThresholdConfigWithCodebase) DynamicThresholdFromCodebase {
+	// Step 1: Calculate base from codebase size
+	base := uint32(float64(scan.EstimatedTokens) * cfg.BaseMultiplier)
+
+	// Step 2: Determine scale factor by category (matching Rust's scale_factor_for_size)
+	scaleFactor := e.scaleFactorForSize(scan.EstimatedTokens)
+
+	// Step 3: Apply complexity adjustment (matching Rust's complexity_adjustment)
+	complexityAdj := e.complexityAdjustment(scan.ComplexityScore)
+
+	// Step 4: Calculate final threshold with min/max clamping
+	var threshold float64 = float64(base) * scaleFactor * complexityAdj
+	if threshold < float64(cfg.MinThreshold) {
+		threshold = float64(cfg.MinThreshold)
+	} else if threshold > float64(cfg.MaxThreshold) {
+		threshold = float64(cfg.MaxThreshold)
+	}
+
+	autoCompactionInputTokens := uint32(threshold)
+	sessionMaxTokens := uint32(float64(autoCompactionInputTokens) * 1.5)
+	aggressiveMode := scan.EstimatedTokens > 100_000
+
+	reason := fmt.Sprintf("codebase-aware: %d estimated tokens, multiplier=%.1f, scale=%.2f, complexity_adj=%.2f",
+		scan.EstimatedTokens, cfg.BaseMultiplier, scaleFactor, complexityAdj)
+
+	return DynamicThresholdFromCodebase{
+		autoCompactionInputTokens: autoCompactionInputTokens,
+		sessionMaxTokens:          sessionMaxTokens,
+		aggressiveMode:            aggressiveMode,
+		reason:                    reason,
+	}
+}
+
+// scaleFactorForSize returns a scale factor based on codebase token count.
+func (e *ThresholdEngine) scaleFactorForSize(tokens uint32) float64 {
+	switch {
+	case tokens < 10_000:
+		return 0.8 // small project — lower threshold
+	case tokens < 50_000:
+		return 1.0 // medium project — standard
+	default:
+		return 1.2 // large project — higher threshold for bigger codebases
+	}
+}
+
+// complexityAdjustment returns an adjustment factor based on the codebase complexity score.
+func (e *ThresholdEngine) complexityAdjustment(score float64) float64 {
+	switch {
+	case score < 0.3:
+		return 0.9 // simple project — lower threshold
+	case score < 0.7:
+		return 1.0 // moderate complexity — standard
+	default:
+		return 1.15 // complex project — higher threshold to avoid premature compaction
+	}
+}
+
+// GetDynamicThresholdFromCodebase returns the most recently computed codebase-aware dynamic threshold, if available.
+func (e *ThresholdEngine) GetDynamicThresholdFromCodebase() *DynamicThresholdFromCodebase {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.currentThresholdFromCodebase
+}
+
+// GetEffectiveThresholdWithCodebase returns the effective threshold: codebase-aware if set, otherwise falls back to session-based or environment variable.
+func (e *ThresholdEngine) GetEffectiveThresholdWithCodebase() uint32 {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	// Priority 1: Codebase-aware threshold (most accurate for the project)
+	if e.currentThresholdFromCodebase != nil {
+		return e.currentThresholdFromCodebase.autoCompactionInputTokens
+	}
+
+	// Priority 2: Session-based dynamic threshold
+	switch e.size {
+	case SessionSizeSmall:
+		return e.cfg.SmallThreshold
+	case SessionSizeLarge:
+		return e.cfg.LargeThreshold
+	default:
+		return e.cfg.MediumThreshold
+	}
 }

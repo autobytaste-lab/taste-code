@@ -99,9 +99,11 @@ func (p *permissionPolicy) Check(toolName string) (allowed bool, reason string) 
 func (p *permissionPolicy) AuthorizeWithContext(toolName, input string, ctx *PermissionContext, prompter PermissionPrompter) PermissionOutcome {
 	// Check deny rules first — they always win
 	if rule := p.findMatchingRule(p.denyRules, toolName, input); rule != nil {
-		return DenyOutcome(
-			prompter.FormatDenyReason(toolName, rule.Raw()),
-		)
+		reason := "denied by policy"
+		if prompter != nil {
+			reason = prompter.FormatDenyReason(toolName, rule.Raw())
+		}
+		return DenyOutcome(reason)
 	}
 
 	currentMode := p.mode
@@ -113,21 +115,32 @@ func (p *permissionPolicy) AuthorizeWithContext(toolName, input string, ctx *Per
 		case PermissionOverrideDeny:
 			reason := ctx.OverrideReason()
 			if reason == "" {
-				reason = prompter.FormatHookDenied(toolName)
+				if prompter != nil {
+					reason = prompter.FormatHookDenied(toolName)
+				} else {
+					reason = "denied by hook override"
+				}
 			}
 			return DenyOutcome(reason)
 
 		case PermissionOverrideAsk:
 			reason := ctx.OverrideReason()
 			if reason == "" {
-				reason = prompter.FormatHookAskReason(toolName)
+				if prompter != nil {
+					reason = prompter.FormatHookAskReason(toolName)
+				} else {
+					reason = "ask required by hook override"
+				}
 			}
 			return p.promptOrDeny(toolName, input, currentMode, requiredMode, reason, prompter)
 
 		case PermissionOverrideAllow:
 			// Hook allows — but ask rules still apply
 			if rule := p.findMatchingRule(p.askRules, toolName, input); rule != nil {
-				reason := prompter.FormatAskReason(toolName, rule.Raw())
+				reason := "ask required"
+				if prompter != nil {
+					reason = prompter.FormatAskReason(toolName, rule.Raw())
+				}
 				return p.promptOrDeny(toolName, input, currentMode, requiredMode, reason, prompter)
 			}
 			if p.isAllowed(currentMode, requiredMode) {
@@ -138,7 +151,10 @@ func (p *permissionPolicy) AuthorizeWithContext(toolName, input string, ctx *Per
 
 	// Check ask rules
 	if rule := p.findMatchingRule(p.askRules, toolName, input); rule != nil {
-		reason := prompter.FormatAskReason(toolName, rule.Raw())
+		reason := "ask required"
+		if prompter != nil {
+			reason = prompter.FormatAskReason(toolName, rule.Raw())
+		}
 		return p.promptOrDeny(toolName, input, currentMode, requiredMode, reason, prompter)
 	}
 
@@ -150,14 +166,19 @@ func (p *permissionPolicy) AuthorizeWithContext(toolName, input string, ctx *Per
 
 	// Escalation check: workspace_write → danger_full_access needs prompt
 	if currentMode == PermissionWorkspaceWrite && requiredMode == PermissionDangerFull {
-		reason := prompter.FormatEscalationReason(toolName, currentMode.asStr(), requiredMode.asStr())
+		reason := "escalation needed"
+		if prompter != nil {
+			reason = prompter.FormatEscalationReason(toolName, currentMode.asStr(), requiredMode.asStr())
+		}
 		return p.promptOrDeny(toolName, input, currentMode, requiredMode, reason, prompter)
 	}
 
 	// Default deny with informative message
-	return DenyOutcome(
-		prompter.FormatDefaultDenied(toolName, requiredMode.asStr(), currentMode.asStr()),
-	)
+	reason := "permission denied"
+	if prompter != nil {
+		reason = prompter.FormatDefaultDenied(toolName, requiredMode.asStr(), currentMode.asStr())
+	}
+	return DenyOutcome(reason)
 }
 
 func (p *permissionPolicy) isAllowed(currentMode, requiredMode PermissionMode) bool {
