@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -251,7 +252,7 @@ func (e *Engine) CreatePR(title, baseBranch string) (*PRInfo, error) {
 		BaseBranch: baseBranch,
 		Title:      title,
 		State:      "open",
-		URL:        strings.TrimSpace(string(bytes.LastIndexByte(output, '\n'))),
+		URL:        strings.TrimSpace(strconv.Itoa(bytes.LastIndexByte(output, '\n'))),
 	}
 
 	return prInfo, nil

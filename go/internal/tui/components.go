@@ -254,7 +254,7 @@ func NewSearch(content string) *Search {
 // SetQuery sets the search query and finds all matches.
 func (s *Search) SetQuery(query string, caseSensitive bool) {
 	s.query = query
-	s.caseSensitive = s.caseSensitive
+	s.caseSensitive = caseSensitive
 	s.matches = nil
 	s.currentMatch = 0
 

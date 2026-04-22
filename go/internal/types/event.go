@@ -13,6 +13,10 @@ type AssistantEvent struct {
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
 	PromptCacheEvent *PromptCacheEvent `json:"prompt_cache_event,omitempty"`
+	// Additional fields used by OpenAI-compatible provider
+	RequestID  *string           `json:"request_id,omitempty"`
+	StopReason string            `json:"stop_reason,omitempty"`
+	TokenUsage TokenUsage        `json:"token_usage,omitempty"`
 }
 
 // EventType identifies the kind of assistant event.
@@ -25,6 +29,12 @@ const (
 	EventPromptCache           EventType = "prompt_cache"
 	EventMessageStop           EventType = "message_stop"
 	EventPromptProcessingDone  EventType = "prompt_processing_done"
+	EventMessageStart          EventType = "message_start"
+	EventMessageDelta          EventType = "message_delta"
+	EventContentBlockStart     EventType = "content_block_start"
+	EventContentBlockDelta     EventType = "content_block_delta"
+	EventContentBlockStop      EventType = "content_block_stop"
+	EventToolUseStop           EventType = "tool_use_stop"
 )
 
 // NewTextDeltaEvent creates a text delta event.
@@ -50,6 +60,22 @@ func NewPromptCacheEvent(event PromptCacheEvent) AssistantEvent {
 // NewMessageStopEvent creates a message stop event.
 func NewMessageStopEvent() AssistantEvent {
 	return AssistantEvent{Type: EventMessageStop}
+}
+
+// NewMessageStartEvent creates a message start event.
+func NewMessageStartEvent() AssistantEvent {
+	return AssistantEvent{Type: EventMessageStart}
+}
+
+// NewMessageDeltaEvent creates a message delta event with stop reason and usage.
+func NewMessageDeltaEvent(stopReason string, usage TokenUsage) AssistantEvent {
+	return AssistantEvent{Type: EventMessageDelta, StopReason: stopReason, TokenUsage: usage}
+}
+
+// NewContentBlockStopEvent creates a content block stop event.
+func NewContentBlockStopEvent(index uint32) AssistantEvent {
+	_ = index // index is reserved for future use
+	return AssistantEvent{Type: EventContentBlockStop}
 }
 
 // IsText returns true if this is a text delta event.

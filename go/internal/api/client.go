@@ -32,22 +32,30 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
-	baseURL := defaultBaseURL(cfg.DefaultProvider)
-	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
-		baseURL = *cfg.BaseURL
+	model := "claude-sonnet-4-20250514" // default
+	if cfg.FeatureConfig.Model != nil && *cfg.FeatureConfig.Model != "" {
+		model = *cfg.FeatureConfig.Model
 	}
 
-	model := "claude-sonnet-4-20250514" // default
-	if cfg.Model != nil && cfg.Model.Name != "" {
-		model = cfg.Model.Name
+	baseURL := "https://api.anthropic.com"
+	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
+		baseURL = *cfg.FeatureConfig.BaseURL
+	}
+
+	provider := config.ProviderAnthropic
+	if cfg.FeatureConfig.DefaultProvider != nil && *cfg.FeatureConfig.DefaultProvider != "" {
+		p, err := config.ParseProvider(*cfg.FeatureConfig.DefaultProvider)
+		if err == nil {
+			provider = p
+		}
 	}
 
 	return &Client{
 		httpClient: newSharedHTTPClient(),
 		cfg:        cfg,
-		provider:   cfg.DefaultProvider,
+		provider:   provider,
 		baseURL:    baseURL,
-		apiKey:     cfg.APIKey,
+		apiKey:     "", // set via env or config
 		model:      model,
 	}, nil
 }

@@ -79,6 +79,11 @@ func (e *PolicyEngine) Check(action Action, resource string) Decision {
 		// In audit mode, allow but log
 		decision.Allowed = true
 		decision.Reason += " (audited)"
+	} else if e.mode == ModeAudit && decision.Allowed {
+		// Even allowed actions in audit mode should be noted as audited
+		if !strings.HasSuffix(decision.Reason, "(audited)") {
+			decision.Reason += " (audited)"
+		}
 	}
 
 	e.fireHooks(decision)

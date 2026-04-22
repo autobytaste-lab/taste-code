@@ -1,0 +1,203 @@
+package api
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDotEnvValue(t *testing.T) {
+	t.Run("from environment variable", func(t *testing.T) {
+		os.Setenv("DOTENV_TEST_KEY", "env-value")
+		defer os.Unsetenv("DOTENV_TEST_KEY")
+
+		val, err := DotEnvValue("DOTENV_TEST_KEY")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val != "env-value" {
+			t.Errorf("expected 'env-value', got '%s'", val)
+		}
+	})
+
+	t.Run("from .env file", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		envContent := `MY_KEY=my-env-file-value
+OTHER_KEY=other-value`
+		err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(envContent), 0644)
+		if err != nil {
+			t.Fatalf("failed to write .env: %v", err)
+		}
+
+		// Save and change CWD
+		origWd, _ := os.Getwd()
+		os.Chdir(tmpDir)
+		defer os.Chdir(origWd)
+
+		val, err := DotEnvValue("MY_KEY")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val != "my-env-file-value" {
+			t.Errorf("expected 'my-env-file-value', got '%s'", val)
+		}
+
+		// Non-existent key should return error
+		_, err = DotEnvValue("NONEXISTENT_KEY")
+		if err == nil {
+			t.Fatal("expected error for non-existent key")
+		}
+	})
+
+	t.Run("env var takes precedence over .env", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		envContent := `MY_KEY=from-env-file`
+		err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(envContent), 0644)
+		if err != nil {
+			t.Fatalf("failed to write .env: %v", err)
+		}
+
+		os.Setenv("MY_KEY", "from-env-var")
+		defer os.Unsetenv("MY_KEY")
+
+		origWd, _ := os.Getwd()
+		os.Chdir(tmpDir)
+		defer os.Chdir(origWd)
+
+		val, err := DotEnvValue("MY_KEY")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val != "from-env-var" {
+			t.Errorf("expected 'from-env-var', got '%s'", val)
+		}
+	})
+
+	t.Run("handles quoted values", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		envContent := `QUOTED_KEY="quoted value with spaces"
+SINGLE_QUOTED='single quoted'`
+		err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(envContent), 0644)
+		if err != nil {
+			t.Fatalf("failed to write .env: %v", err)
+		}
+
+		origWd, _ := os.Getwd()
+		os.Chdir(tmpDir)
+		defer os.Chdir(origWd)
+
+		val, err := DotEnvValue("QUOTED_KEY")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val != "quoted value with spaces" {
+			t.Errorf("expected 'quoted value with spaces', got '%s'", val)
+		}
+
+		val2, err := DotEnvValue("SINGLE_QUOTED")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val2 != "single quoted" {
+			t.Errorf("expected 'single quoted', got '%s'", val2)
+		}
+	})
+
+	t.Run("skips comments and empty lines", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		envContent := `# This is a comment
+KEY1=value1
+
+  # Indented comment
+KEY2=value2`
+		err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(envContent), 0644)
+		if err != nil {
+			t.Fatalf("failed to write .env: %v", err)
+		}
+
+		origWd, _ := os.Getwd()
+		os.Chdir(tmpDir)
+		defer os.Chdir(origWd)
+
+		val, err := DotEnvValue("KEY1")
+		if err != nil || val != "value1" {
+			t.Errorf("expected 'value1', got '%s' (err=%v)", val, err)
+		}
+
+		val2, err := DotEnvValue("KEY2")
+		if err != nil || val2 != "value2" {
+			t.Errorf("expected 'value2', got '%s' (err=%v)", val2, err)
+		}
+	})
+
+	t.Run("walks up directory tree", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		parentEnv := `PARENT_KEY=parent-value`
+		err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(parentEnv), 0644)
+		if err != nil {
+			t.Fatalf("failed to write parent .env: %v", err)
+		}
+
+		childDir := filepath.Join(tmpDir, "subdir")
+		err = os.MkdirAll(childDir, 0755)
+		if err != nil {
+			t.Fatalf("failed to create subdir: %v", err)
+		}
+
+		origWd, _ := os.Getwd()
+		os.Chdir(childDir)
+		defer os.Chdir(origWd)
+
+		val, err := DotEnvValue("PARENT_KEY")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val != "parent-value" {
+			t.Errorf("expected 'parent-value', got '%s'", val)
+		}
+	})
+
+	t.Run("no .env file returns error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		origWd, _ := os.Getwd()
+		os.Chdir(tmpDir)
+		defer os.Chdir(origWd)
+
+		_, err := DotEnvValue("ANY_KEY")
+		if err == nil {
+			t.Fatal("expected error when no .env file exists")
+		}
+	})
+}
+
+func TestReadEnvFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	envContent := `KEY1=value1
+KEY2="value with spaces"
+# comment line
+`
+	err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(envContent), 0644)
+	if err != nil {
+		t.Fatalf("failed to write .env: %v", err)
+	}
+
+	val, ok := readEnvFile(filepath.Join(tmpDir, ".env"), "KEY1")
+	if !ok || val != "value1" {
+		t.Errorf("expected 'value1', got '%s' (ok=%v)", val, ok)
+	}
+
+	val2, ok2 := readEnvFile(filepath.Join(tmpDir, ".env"), "KEY2")
+	if !ok2 || val2 != "value with spaces" {
+		t.Errorf("expected 'value with spaces', got '%s' (ok=%v)", val2, ok2)
+	}
+
+	_, ok3 := readEnvFile(filepath.Join(tmpDir, ".env"), "NONEXISTENT")
+	if ok3 {
+		t.Error("expected false for non-existent key")
+	}
+
+	_, ok4 := readEnvFile(filepath.Join(tmpDir, "nonexistent.env"), "KEY1")
+	if ok4 {
+		t.Error("expected false for nonexistent file")
+	}
+}

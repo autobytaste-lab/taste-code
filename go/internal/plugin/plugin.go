@@ -94,11 +94,31 @@ type RegisteredPlugin struct {
 	Hooks     PluginHooks
 	Lifecycle PluginLifecycle
 	Tools     []*PluginTool
-	Enabled   bool
+	Active    bool
+}
+
+func (p *RegisteredPlugin) Name() string          { return p.Metadata.Name }
+func (p *RegisteredPlugin) Description() string   { return p.Metadata.Description }
+func (p *RegisteredPlugin) Version() string       { return p.Metadata.Version }
+func (p *RegisteredPlugin) Enabled() bool         { return p.Active }
+
+// OnHook is a no-op for registered plugins — they use hooks from the manifest instead.
+func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
+	return nil
+}
+
+// Cleanup runs shutdown lifecycle commands for this plugin.
+func (p *RegisteredPlugin) Cleanup() error {
+	for _, cmd := range p.Lifecycle.Shutdown {
+		if err := runLifecycleCommand(p.Metadata.Name, "shutdown", cmd, p.Metadata.Root); err != nil {
+			return fmt.Errorf("plugin %s cleanup failed: %w", p.Metadata.ID, err)
+		}
+	}
+	return nil
 }
 
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Enabled}
+	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active}
 }
 
 // PluginSummary is a lightweight view of a plugin.
@@ -261,7 +281,7 @@ func (r *PluginRegistry) EnabledPlugins() []*RegisteredPlugin {
 	defer r.mu.RUnlock()
 	var result []*RegisteredPlugin
 	for _, p := range r.plugins {
-		if p.Enabled {
+		if p.Active {
 			result = append(result, p)
 		}
 	}
@@ -275,12 +295,18 @@ func (r *PluginRegistry) AggregatedHooks() (*PluginHooks, error) {
 
 	hooks := &PluginHooks{}
 	for _, p := range r.plugins {
-		if !p.Enabled {
+		if !p.Active {
 			continue
 		}
-		hooks.PreToolUse = append(hooks.PreToolUse, p.Hooks.PreToolUse...)
-		hooks.PostToolUse = append(hooks.PostToolUse, p.Hooks.PostToolUse...)
-		hooks.PostToolUseFailure = append(hooks.PostToolUseFailure, p.Hooks.PostToolUseFailure...)
+		if len(p.Hooks.PreToolUse) > 0 {
+			hooks.PreToolUse = append(hooks.PreToolUse, p.Hooks.PreToolUse...)
+		}
+		if len(p.Hooks.PostToolUse) > 0 {
+			hooks.PostToolUse = append(hooks.PostToolUse, p.Hooks.PostToolUse...)
+		}
+		if len(p.Hooks.PostToolUseFailure) > 0 {
+			hooks.PostToolUseFailure = append(hooks.PostToolUseFailure, p.Hooks.PostToolUseFailure...)
+		}
 	}
 
 	return hooks, nil
@@ -293,7 +319,7 @@ func (r *PluginRegistry) AggregatedTools() ([]*PluginTool, error) {
 
 	var tools []*PluginTool
 	for _, p := range r.plugins {
-		if !p.Enabled {
+		if !p.Active {
 			continue
 		}
 		tools = append(tools, p.Tools...)
@@ -307,7 +333,7 @@ func (r *PluginRegistry) Initialize() error {
 	defer r.mu.RUnlock()
 
 	for _, p := range r.plugins {
-		if !p.Enabled || len(p.Lifecycle.Init) == 0 {
+		if !p.Active || len(p.Lifecycle.Init) == 0 {
 			continue
 		}
 		for _, cmd := range p.Lifecycle.Init {
@@ -326,7 +352,7 @@ func (r *PluginRegistry) Shutdown() error {
 
 	plugins := make([]*RegisteredPlugin, 0, len(r.plugins))
 	for _, p := range r.plugins {
-		if p.Enabled && len(p.Lifecycle.Shutdown) > 0 {
+		if p.Active && len(p.Lifecycle.Shutdown) > 0 {
 			plugins = append(plugins, p)
 		}
 	}

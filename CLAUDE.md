@@ -124,6 +124,49 @@ Automatic based on model name prefix: Anthropic (native format), xAI/OpenAI/Dash
 ### MCP Lifecycle
 Servers are lazily spawned, cached between calls, and auto-recovered on transport errors. Uses JSON-RPC Content-Length framing over stdio.
 
+## Go Migration — Rust to Go Porting Guide
+
+TasteCode is being migrated from Rust to Go. The Go codebase lives in `go/internal/` and mirrors the Rust crate structure under `rust/crates/`.
+
+### Source of Truth for Remaining Work
+
+**Always read `go/MIGRATION_REMAINING.md` before starting any migration task.** This document tracks:
+- All remaining Rust files that need porting (37 files across 4 priority tiers)
+- Key types and functions to port with Go signatures
+- Dependencies between modules and recommended porting order
+- Priority classification: P0 (Core Runtime), P1 (MCP Stack), P2 (API Providers), P3/P4 (CLI/TUI + Utilities)
+
+### Migration Rules
+
+1. **Read the Rust source first.** Before writing any Go code, read the corresponding `rust/` file to understand the full API surface, edge cases, and error handling patterns.
+2. **Adapt idioms, don't transcribe.** Use Go conventions: `encoding/json` over custom types where possible, interfaces over trait objects, channels for streaming, `(result, error)` tuples for errors.
+3. **Update `go/MIGRATION_REMAINING.md` after completing any feature.** When a Rust file is fully ported to Go:
+   - Mark the entry as completed (add `[DONE]` prefix or remove from remaining list)
+   - Update the summary table counts (Go files, lines, delta)
+   - Note any deviations from the original design if applicable
+4. **Verify the build after each change.** Run `cd go/ && go build ./...` to ensure no compilation errors are introduced.
+5. **Follow the dependency graph.** Port in order: MCP types → stdio transport → API providers → config/prompt builder → compaction → remaining modules.
+
+### Directory Mapping
+
+```
+rust/crates/runtime/src/  →  go/internal/runtime/
+rust/crates/api/src/      →  go/internal/api/
+rust/crates/rusty-claude-cli/src/  →  go/internal/cli/
+rust/crates/tools/src/    →  go/internal/tools/
+```
+
+### Verification Commands
+
+Run from the workspace root:
+
+```bash
+cd go/
+go build ./...             # Full build check
+go vet ./...               # Static analysis
+go test ./...              # All tests (as they are written)
+```
+
 ## Testing Strategy
 
 - **Unit tests**: Inline `#[cfg(test)]` modules throughout all crates
