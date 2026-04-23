@@ -189,7 +189,7 @@ func (b *McpBridge) IsStale(serverName string, ttlSecs int64) bool {
 	if !ok {
 		return true
 	}
-	if ttlSecs <= 0 {
+	if ttlSecs < 0 {
 		ttlSecs = defaultMCPStaleTTLSecs
 	}
 	return mcpNowUnix()-s.RegisteredAt >= ttlSecs
@@ -262,14 +262,11 @@ func (b *McpBridge) EvictStale(ttlSecs int64) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if ttlSecs <= 0 {
-		ttlSecs = defaultMCPStaleTTLSecs
-	}
 	now := mcpNowUnix()
 	before := len(b.servers)
 
 	for name, s := range b.servers {
-		if (s.Status == StatusConnected || s.Status == StatusConnecting) && now-s.RegisteredAt < ttlSecs {
+		if (s.Status == StatusConnected || s.Status == StatusConnecting) || now-s.RegisteredAt < ttlSecs {
 			continue
 		}
 		delete(b.servers, name)
