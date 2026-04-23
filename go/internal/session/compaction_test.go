@@ -13,7 +13,7 @@ func TestShouldCompact(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
 	if ShouldCompact(sess, cfg) {
-		t.Error("should not compact with < 3 messages")
+		t.Error("should not compact with < 8 messages")
 	}
 
 	// Enough messages but below threshold — should not compact
@@ -24,7 +24,7 @@ func TestShouldCompact(t *testing.T) {
 	}
 
 	// Override config with very low threshold to trigger compaction
-	lowCfg := CompactionConfig{InputTokenThreshold: 10}
+	lowCfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I am fine, thanks for asking"}}))
 	if !ShouldCompact(sess, lowCfg) {
 		t.Error("should compact when token count exceeds threshold")
@@ -52,9 +52,9 @@ func TestEstimateTokens(t *testing.T) {
 	// Since there's no NewSystemText constructor, we create a message with the system role directly.
 	systemMsg := types.ConversationMessage{
 		Role:   types.MessageRoleSystem,
-		Blocks: []types.ContentBlock{{Type: "text", Text: "sys"}}, // 1 char → 0 + 2 = 2 tokens
+		Blocks: []types.ContentBlock{{Type: "text", Text: "sys"}}, // 1 char → 0 + 1 = 1 tokens
 	}
-	userMsg := types.NewUserText("user query with more text") // 25 chars → 6 + 3 = 9 tokens
+	userMsg := types.NewUserText("user query with more text") // 25 chars → 6 + 1 = 7 tokens
 	if estimateMessageTokens(systemMsg) >= estimateMessageTokens(userMsg) {
 		t.Errorf("system message should have fewer base tokens than user, got system=%d user=%d",
 			estimateMessageTokens(systemMsg), estimateMessageTokens(userMsg))
@@ -71,9 +71,8 @@ func TestEstimateTokens(t *testing.T) {
 
 func TestCompactSession(t *testing.T) {
 	cfg := CompactionConfig{
-		InputTokenThreshold: 10, // very low to trigger compaction
-		MaxTokens:           50,
-		MinTokens:           5,
+		PreserveRecentMessages: 1,
+		MaxEstimatedTokens:     10, // very low to trigger compaction
 	}
 
 	sess := New()
@@ -112,27 +111,33 @@ func TestCompactSessionTooFewMessages(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
 
-	_, err := CompactSession(sess, cfg)
-	if err == nil {
-		t.Error("expected error for too few messages")
+	result, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+	if result.RemovedMessageCount != 0 {
+		t.Error("expected no messages removed for too few messages")
 	}
 }
 
 func TestCompactSessionBelowThreshold(t *testing.T) {
-	cfg := CompactionConfig{InputTokenThreshold: 100_000} // very high threshold
+	cfg := CompactionConfig{PreserveRecentMessages: 8, MaxEstimatedTokens: 100_000} // very high threshold
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("hello"))
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "hi"}}))
 	sess.Messages = append(sess.Messages, types.NewUserText("how are you"))
 
-	_, err := CompactSession(sess, cfg)
-	if err == nil {
-		t.Error("expected error when below threshold")
+	result, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+	if result.RemovedMessageCount != 0 {
+		t.Error("expected no messages removed when below threshold")
 	}
 }
 
 func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
-	cfg := CompactionConfig{InputTokenThreshold: 10, MaxTokens: 50}
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
 
 	// Add system prompt at the start
@@ -199,22 +204,21 @@ func TestTruncateSummary(t *testing.T) {
 
 func TestDefaultCompactionConfig(t *testing.T) {
 	cfg := DefaultCompactionConfig()
-	if cfg.InputTokenThreshold != 120_000 {
-		t.Errorf("threshold = %d, want 120000", cfg.InputTokenThreshold)
+	if cfg.PreserveRecentMessages != 8 {
+		t.Errorf("preserve recent = %d, want 8", cfg.PreserveRecentMessages)
 	}
-	if cfg.MaxTokens != 8000 {
-		t.Errorf("max tokens = %d, want 8000", cfg.MaxTokens)
-	}
-	if cfg.MinTokens != 500 {
-		t.Errorf("min tokens = %d, want 500", cfg.MinTokens)
+	if cfg.MaxEstimatedTokens != 6_000 {
+		t.Errorf("max estimated tokens = %d, want 6000", cfg.MaxEstimatedTokens)
 	}
 }
 
 func TestCompactSessionMultipleTimes(t *testing.T) {
-	cfg := CompactionConfig{InputTokenThreshold: 10, MaxTokens: 30}
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
 
-	for i := 0; i < 6; i++ {
+	// Add enough messages so that after the first compaction,
+	// there are still enough to trigger a second compaction.
+	for i := 0; i < 10; i++ {
 		sess.Messages = append(sess.Messages, types.NewUserText("question"))
 		sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "answer"}}))
 	}
@@ -224,25 +228,30 @@ func TestCompactSessionMultipleTimes(t *testing.T) {
 		t.Fatalf("first compaction error: %v", err)
 	}
 
-	_ = len(sess.Messages) // count after first compaction
+	if result1.Summary == "" {
+		t.Error("first compaction should produce a summary")
+	}
+	if result1.RemovedMessageCount <= 0 {
+		t.Error("first compaction should remove messages")
+	}
+
+	// After first compaction, we have [summary, preserved(1)] = 2 messages
+	// Add more messages to trigger a second compaction
+	for i := 0; i < 5; i++ {
+		sess.Messages = append(sess.Messages, types.NewUserText("question2"))
+		sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "answer2"}}))
+	}
 
 	result2, err := CompactSession(sess, cfg)
 	if err != nil {
 		t.Fatalf("second compaction error: %v", err)
 	}
 
-	_ = len(sess.Messages) // count after second compaction
-
-	if result1.Summary == "" || result2.Summary == "" {
-		t.Error("both compactations should produce summaries")
+	if result2.Summary == "" {
+		t.Error("second compaction should produce a summary")
 	}
 
 	if sess.Compaction.Count != 2 {
 		t.Errorf("expected compaction count 2, got %d", sess.Compaction.Count)
-	}
-
-	// First compaction must remove messages; second may or may not depending on session state.
-	if result1.RemovedMessageCount <= 0 {
-		t.Error("first compaction should remove messages")
 	}
 }

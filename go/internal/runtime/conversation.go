@@ -187,7 +187,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// grows during tool-use iterations within a single turn.
 	if r.apiClient.EstimateTokens(r.session.Messages) >= int(r.autoCompactionThreshold) {
 		result, err := session.CompactSession(r.session, session.CompactionConfig{
-			InputTokenThreshold: r.autoCompactionThreshold,
+			PreserveRecentMessages: 8,
+			MaxEstimatedTokens:     int(r.autoCompactionThreshold),
 		})
 		if err == nil && result.RemovedMessageCount > 0 {
 			r.mu.Lock()
@@ -627,7 +628,8 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) erro
 	}
 
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
-		InputTokenThreshold: r.autoCompactionThreshold,
+		PreserveRecentMessages: 8,
+		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
 	})
 	if err != nil {
 		return fmt.Errorf("compaction failed: %w", err)
@@ -648,7 +650,8 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 	}
 
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
-		InputTokenThreshold: r.autoCompactionThreshold,
+		PreserveRecentMessages: 8,
+		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
 	})
 	if err != nil {
 		return nil
