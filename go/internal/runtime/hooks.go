@@ -84,6 +84,10 @@ type HookRunner interface {
 	RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult
 	RunPostToolUse(toolName, output string, abortSignal *HookAbortSignal)
 	RunPostToolUseFailure(toolName, errorOutput string, abortSignal *HookAbortSignal)
+	// WithContext variants that accept a progress reporter.
+	RunPreToolUseWithContext(toolName, input string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult
+	RunPostToolUseWithContext(toolName, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter)
+	RunPostToolUseFailureWithContext(toolName, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter)
 }
 
 // shellHookRunner executes pre/post tool-use hooks via shell commands.
@@ -97,6 +101,30 @@ func NewShellHookRunner(hooks []HookConfig) *shellHookRunner {
 }
 
 var _ HookRunner = (*shellHookRunner)(nil) // compile-time interface check
+
+// RunPreToolUseWithContext is the WithContext variant of RunPreToolUse.
+func (h *shellHookRunner) RunPreToolUseWithContext(toolName, input string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
+	if reporter != nil {
+		reporter.ReportProgress("pre_tool_use", toolName)
+	}
+	return h.RunPreToolUse(toolName, input, abortSignal)
+}
+
+// RunPostToolUseWithContext is the WithContext variant of RunPostToolUse.
+func (h *shellHookRunner) RunPostToolUseWithContext(toolName, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) {
+	if reporter != nil {
+		reporter.ReportProgress("post_tool_use", toolName)
+	}
+	h.RunPostToolUse(toolName, output, abortSignal)
+}
+
+// RunPostToolUseFailureWithContext is the WithContext variant of RunPostToolUseFailure.
+func (h *shellHookRunner) RunPostToolUseFailureWithContext(toolName, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) {
+	if reporter != nil {
+		reporter.ReportProgress("post_tool_use_failure", toolName)
+	}
+	h.RunPostToolUseFailure(toolName, errorOutput, abortSignal)
+}
 
 // RunPreToolUse executes pre-tool-use hooks and returns the merged result.
 func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult {

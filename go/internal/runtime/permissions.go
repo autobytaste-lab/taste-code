@@ -89,6 +89,22 @@ func (p *permissionPolicy) WithToolRequirement(toolName string, requiredMode Per
 
 var _ PermissionPolicy = (*permissionPolicy)(nil) // compile-time check
 
+// ActiveMode returns the active permission mode.
+func (p *permissionPolicy) ActiveMode() PermissionMode {
+	if p == nil {
+		return PermissionReadOnly
+	}
+	return p.mode
+}
+
+// RequiredModeFor returns the required mode for a tool, defaulting to DangerFull.
+func (p *permissionPolicy) RequiredModeFor(toolName string) PermissionMode {
+	if p == nil {
+		return PermissionDangerFull
+	}
+	return p.requiredModeFor(toolName)
+}
+
 // Check determines whether a tool call is allowed (legacy interface).
 func (p *permissionPolicy) Check(toolName string) (allowed bool, reason string) {
 	outcome := p.AuthorizeWithContext(toolName, "", nil, nil)

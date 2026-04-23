@@ -14,6 +14,8 @@ type PermissionPolicy interface {
 	Check(toolName string) (allowed bool, reason string)
 	AuthorizeWithContext(toolName, input string, ctx *PermissionContext, prompter PermissionPrompter) PermissionOutcome
 	WithToolRequirement(toolName string, requiredMode PermissionMode) PermissionPolicy
+	ActiveMode() PermissionMode
+	RequiredModeFor(toolName string) PermissionMode
 }
 
 // PermissionPrompter handles interactive permission prompts with structured decisions.
