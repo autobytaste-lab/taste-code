@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +13,13 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+const (
+	defaultAutoCompactionInputTokensThreshold = 100_000
+	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
+	maxEmptyStreamRetries                     = 3
+	emptyStreamRetryDelay                     = time.Second
 )
 
 // ConversationRuntime is the core engine that manages conversation turns,
@@ -29,6 +38,8 @@ type ConversationRuntime struct {
 	maxTokens                int
 	stopSequences            []string
 	hookRunner               HookRunner
+	hookProgressReporter     HookProgressReporter // optional progress reporter for long-running hooks
+	usageTracker             UsageTracker
 	cumulativeUsage          types.CumulativeUsage
 	mu                       sync.Mutex
 	emptyStreamRetries       int
@@ -64,6 +75,11 @@ func WithHookRunner(h HookRunner) Option {
 	return func(r *ConversationRuntime) { r.hookRunner = h }
 }
 
+// WithHookProgressReporter sets an optional progress reporter for long-running hooks.
+func WithHookProgressReporter(rp HookProgressReporter) Option {
+	return func(r *ConversationRuntime) { r.hookProgressReporter = rp }
+}
+
 // WithPermissionPrompter sets a structured permission prompter.
 func WithPermissionPrompter(p PermissionPrompter) Option {
 	return func(r *ConversationRuntime) { r.permissionPrompter = p }
@@ -76,12 +92,15 @@ func WithSessionTracer(t *SessionTracer) Option {
 
 // New creates a new ConversationRuntime with the given session and API client.
 func New(sess *session.Session, apiClient *api.Client, opts ...Option) *ConversationRuntime {
+	threshold := autoCompactionThresholdFromEnv()
+
 	r := &ConversationRuntime{
-		session:                  sess,
-		apiClient:                apiClient,
-		maxIterations:            20, // default max iterations per turn
-		autoCompactionThreshold:  120_000,
-		emptyStreamRetries:       3,
+		session:                   sess,
+		apiClient:                 apiClient,
+		maxIterations:             20, // default max iterations per turn
+		autoCompactionThreshold:   threshold,
+		emptyStreamRetries:        maxEmptyStreamRetries,
+		usageTracker:              *reconstructUsageTracker(sess),
 	}
 
 	for _, opt := range opts {
@@ -204,59 +223,37 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 		// Pre-flight: check if we need to compact before sending the request
 		if err := r.maybePreflightCompaction(ctx); err != nil {
+			errMsg := fmt.Sprintf("preflight compaction failed: %s", err)
+			r.recordTurnFailed(r.currentIteration, errMsg)
 			return &summary, fmt.Errorf("preflight compaction failed: %w", err)
 		}
 
 		// Send message and stream response
 		eventsChan, err := r.sendStreamMessage(ctx, userInput, runOpts.SystemPrompt)
 		if err != nil {
+			errMsg := fmt.Sprintf("send stream message: %s", err)
+			r.recordTurnFailed(r.currentIteration, errMsg)
 			return &summary, fmt.Errorf("send stream message: %w", err)
 		}
 
 		// Process streamed events
-		var assistantMsg types.ConversationMessage
-		var toolUses []types.AssistantEvent
-		var textBuilder strings.Builder
-
-		for event := range eventsChan {
-			switch event.Type {
-			case types.EventTextDelta:
-				textBuilder.WriteString(event.TextDelta)
-			case types.EventToolUse:
-				toolUses = append(toolUses, event)
-			case types.EventUsage:
-				if event.Usage != nil {
-					r.cumulativeUsage.Add(*event.Usage)
-					summary.Usage.TotalTokens += event.Usage.TotalTokens
-					summary.Usage.InputTokens += event.Usage.InputTokens
-					summary.Usage.OutputTokens += event.Usage.OutputTokens
-				}
-			case "error":
-				return &summary, fmt.Errorf("stream error: %s", event.TextDelta)
-			}
+		assistantMsg, usage, promptCacheEvents, err := r.buildAssistantMessage(eventsChan)
+		if err != nil {
+			errMsg := fmt.Sprintf("build assistant message: %s", err)
+			r.recordTurnFailed(r.currentIteration, errMsg)
+			return &summary, fmt.Errorf("build assistant message: %w", err)
 		}
 
-		// Build assistant message from collected events
-		if textBuilder.Len() > 0 {
-			assistantMsg.Blocks = append(assistantMsg.Blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
+		if usage != nil {
+			r.cumulativeUsage.Add(*usage)
+			r.usageTracker.Record(*usage)
+			summary.Usage = *usage
 		}
-		for _, tu := range toolUses {
-			var inputMap map[string]interface{}
-			if err := json.Unmarshal([]byte(tu.ToolInput), &inputMap); err == nil {
-				inputBytes, _ := json.Marshal(inputMap)
-				assistantMsg.Blocks = append(assistantMsg.Blocks, types.ContentBlock{
-					Type: "tool_use", ToolUseID: tu.ToolUseID, ToolName: tu.ToolName, ToolInput: string(inputBytes),
-				})
-			} else {
-				assistantMsg.Blocks = append(assistantMsg.Blocks, types.ContentBlock{
-					Type: "tool_use", ToolUseID: tu.ToolUseID, ToolName: tu.ToolName, ToolInput: tu.ToolInput,
-				})
-			}
-		}
+		summary.PromptCacheEvents = append(summary.PromptCacheEvents, promptCacheEvents...)
 
 		if len(assistantMsg.Blocks) > 0 {
 			assistantMsg.Role = types.MessageRoleAssistant
-			pendingToolUses = toolUses
+			pendingToolUses = collectToolUses(assistantMsg)
 			summary.AssistantMessages = append(summary.AssistantMessages, assistantMsg)
 
 			// Record assistant iteration telemetry
@@ -274,15 +271,15 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		for _, tu := range pendingToolUses {
 			result, err := r.executeTool(ctx, tu, abortSignal)
 			if err != nil {
+				errMsg := fmt.Sprintf("execute tool %s: %s", tu.ToolName, err)
+				r.recordTurnFailed(r.currentIteration, errMsg)
 				return &summary, fmt.Errorf("execute tool %s: %w", tu.ToolName, err)
 			}
 			toolResults = append(toolResults, result)
 
 			// Add tool results to session
-			for _, tr := range toolResults {
-				if err := r.session.PushMessage(tr); err != nil {
-					return &summary, fmt.Errorf("push tool result: %w", err)
-				}
+			if err := r.session.PushMessage(result); err != nil {
+				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
 		}
 		summary.ToolResults = append(summary.ToolResults, toolResults...)
@@ -299,9 +296,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	summary.Iterations = r.currentIteration
 
 	// Post-turn: check if we need to compact based on cumulative input tokens
-	if err := r.maybePostTurnCompaction(ctx); err != nil {
-		return &summary, fmt.Errorf("post-turn compaction failed: %w", err)
-	}
+	autoCompaction := r.maybePostTurnCompaction()
 
 	// Save session after turn completion
 	if r.session.PersistencePath() != "" {
@@ -310,13 +305,15 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 	}
 
+	summary.AutoCompaction = autoCompaction
+
 	// Record turn completed telemetry
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordTurnCompleted(
 			summary.Iterations,
 			len(summary.AssistantMessages),
 			len(summary.ToolResults),
-			0, // promptCacheEventCount - not tracked in this version
+			len(summary.PromptCacheEvents),
 		)
 	}
 
@@ -359,7 +356,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, userInput s
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(time.Second):
+			case <-time.After(emptyStreamRetryDelay):
 			}
 		}
 
@@ -400,6 +397,82 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, userInput s
 	return nil, lastErr
 }
 
+// buildAssistantMessage assembles a ConversationMessage from streamed events.
+// It handles text block flushing, usage tracking, and prompt cache events.
+func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.AssistantEvent) (types.ConversationMessage, *types.TokenUsage, []types.PromptCacheEvent, error) {
+	var textBuilder strings.Builder
+	var blocks []types.ContentBlock
+	var promptCacheEvents []types.PromptCacheEvent
+	var usage *types.TokenUsage
+	var hasStop bool
+
+	for event := range eventsChan {
+		switch event.Type {
+		case types.EventTextDelta:
+			textBuilder.WriteString(event.TextDelta)
+		case types.EventToolUse:
+			// Flush pending text before adding tool use block
+			if textBuilder.Len() > 0 {
+				blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
+				textBuilder.Reset()
+			}
+			var inputMap map[string]interface{}
+			if err := json.Unmarshal([]byte(event.ToolInput), &inputMap); err == nil {
+				inputBytes, _ := json.Marshal(inputMap)
+				blocks = append(blocks, types.ContentBlock{
+					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: string(inputBytes),
+				})
+			} else {
+				blocks = append(blocks, types.ContentBlock{
+					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: event.ToolInput,
+				})
+			}
+		case types.EventUsage:
+			if event.Usage != nil {
+				usage = event.Usage
+			}
+		case types.EventPromptCache:
+			if event.PromptCacheEvent != nil {
+				promptCacheEvents = append(promptCacheEvents, *event.PromptCacheEvent)
+			}
+		case types.EventMessageStop:
+			hasStop = true
+		case "error":
+			return types.ConversationMessage{}, nil, nil, fmt.Errorf("stream error: %s", event.TextDelta)
+		}
+	}
+
+	// Flush any remaining text
+	if textBuilder.Len() > 0 {
+		blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
+	}
+
+	if !hasStop {
+		return types.ConversationMessage{}, nil, nil, fmt.Errorf("assistant stream ended without a message stop event")
+	}
+	if len(blocks) == 0 {
+		return types.ConversationMessage{}, nil, nil, fmt.Errorf("assistant stream produced no content")
+	}
+
+	return types.ConversationMessage{Blocks: blocks, Usage: usage}, usage, promptCacheEvents, nil
+}
+
+// collectToolUses extracts tool use events from an assistant message.
+func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
+	var toolUses []types.AssistantEvent
+	for _, block := range msg.Blocks {
+		if block.Type == "tool_use" {
+			toolUses = append(toolUses, types.AssistantEvent{
+				Type:      types.EventToolUse,
+				ToolUseID: block.ToolUseID,
+				ToolName:  block.ToolName,
+				ToolInput: block.ToolInput,
+			})
+		}
+	}
+	return toolUses
+}
+
 // executeTool executes a single tool use event and returns the result message.
 func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.AssistantEvent, abortSignal *HookAbortSignal) (types.ConversationMessage, error) {
 	// Record tool started telemetry
@@ -408,58 +481,113 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	}
 
 	// Pre-tool hook
+	var preHookMessages []string
+	var effectiveInput string
+	var permissionCtx *PermissionContext
+
 	if r.hookRunner != nil {
-		hookResult := r.hookRunner.RunPreToolUse(tu.ToolName, tu.ToolInput, abortSignal)
+		var hookResult *HookResult
+		if r.hookProgressReporter != nil {
+			hookResult = r.hookRunner.RunPreToolUseWithContext(tu.ToolName, tu.ToolInput, abortSignal, r.hookProgressReporter)
+		} else {
+			hookResult = r.hookRunner.RunPreToolUse(tu.ToolName, tu.ToolInput, abortSignal)
+		}
+
+		// Collect hook messages for feedback
+		preHookMessages = hookResult.Messages
+
+		// Apply updated_input if provided by hooks
+		if hookResult.ModifyInput != nil {
+			effectiveInput = hookResult.ModifyInput(tu.ToolInput)
+		} else {
+			effectiveInput = tu.ToolInput
+		}
 
 		// Check for permission override from hooks
 		if hookResult.Permission != nil {
-			if !hookResult.Permission.Allowed {
-				return types.NewToolResult(tu.ToolUseID, tu.ToolName, fmt.Sprintf("Permission denied by hook: %s", hookResult.Permission.Reason), false), nil
+			// Build PermissionContext from hook override
+			var override PermissionOverride
+			if hookResult.Permission.Allowed {
+				override = PermissionOverrideAllow
+			} else {
+				override = PermissionOverrideDeny
 			}
-			// Hook allowed it — skip permission policy check
-		} else {
-			if hookResult.Cancel {
-				return types.NewToolResult(tu.ToolUseID, tu.ToolName, "Tool execution cancelled by hook", false), nil
+			reason := hookResult.Permission.Reason
+			if reason == "" {
+				reason = "hook override"
 			}
-			if hookResult.Deny {
-				return types.NewToolResult(tu.ToolUseID, tu.ToolName, "Tool execution denied by policy", false), nil
-			}
+			permissionCtx = NewPermissionContext(&override, reason)
+		} else if hookResult.Cancel {
+			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Tool execution cancelled by hook", true), true), nil
+		} else if hookResult.Fail {
+			// Hook failure — deny the tool
+			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Tool execution denied by hook failure", true), true), nil
+		} else if hookResult.Deny {
+			// Hook denied
+			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Tool execution denied by hook policy", true), true), nil
+		}
+	}
 
-			// Permission check (only if no override from hooks)
-			if r.permissionPolicy != nil {
-				allowed, reason := r.permissionPolicy.Check(tu.ToolName)
-				if !allowed {
-					if r.prompter != nil && r.prompter.ShouldAsk() {
-						approved := r.prompter.Prompt(fmt.Sprintf("Tool %s requires permission: %s", tu.ToolName, reason))
-						if !approved {
-							return types.NewToolResult(tu.ToolUseID, tu.ToolName, "Permission denied", false), nil
-						}
-					} else {
-						return types.NewToolResult(tu.ToolUseID, tu.ToolName, fmt.Sprintf("Permission denied: %s", reason), false), nil
-					}
-				}
+	// Permission check
+	if permissionCtx == nil && r.permissionPolicy != nil {
+		permissionCtx = NewPermissionContext(nil, "")
+	}
+
+	var permissionOutcome PermissionOutcome
+	if r.permissionPolicy != nil {
+		permissionOutcome = r.permissionPolicy.AuthorizeWithContext(tu.ToolName, effectiveInput, permissionCtx, r.permissionPrompter)
+	} else {
+		permissionOutcome = AllowOutcome("allowed (no policy)")
+	}
+
+	if !permissionOutcome.Allowed {
+		// If we have a legacy prompter, try it
+		if r.prompter != nil && r.prompter.ShouldAsk() {
+			approved := r.prompter.Prompt(fmt.Sprintf("Tool %s requires permission: %s", tu.ToolName, permissionOutcome.Reason))
+			if !approved {
+				return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Permission denied", true), true), nil
 			}
+			permissionOutcome = AllowOutcome("approved by user")
+		} else {
+			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, permissionOutcome.Reason, true), true), nil
 		}
 	}
 
 	// Execute the tool via the tool executor
-	output, err := r.toolExecutor.Execute(ctx, tu.ToolName, tu.ToolInput)
+	output, err := r.toolExecutor.Execute(ctx, tu.ToolName, effectiveInput)
 	if err != nil {
 		// Record tool finished telemetry (error path)
 		if r.sessionTracer != nil {
 			r.sessionTracer.RecordToolFinished(r.currentIteration, tu.ToolName, true)
 		}
+
 		// Post-failure hook: notify hooks about the error
 		if r.hookRunner != nil {
-			r.hookRunner.RunPostToolUseFailure(tu.ToolName, fmt.Sprintf("Error executing tool %s: %v", tu.ToolName, err), abortSignal)
+			if r.hookProgressReporter != nil {
+				r.hookRunner.RunPostToolUseFailureWithContext(tu.ToolName, effectiveInput, abortSignal, r.hookProgressReporter)
+			} else {
+				r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, abortSignal)
+			}
 		}
-		return types.NewToolResult(tu.ToolUseID, tu.ToolName, fmt.Sprintf("Error: %v", err), true), nil
+
+		// Merge hook feedback into error output
+		output = mergeHookFeedback(preHookMessages, fmt.Sprintf("Error: %v", err), true)
+		return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 	}
 
 	// Post-tool hook (success path)
 	if r.hookRunner != nil {
-		r.hookRunner.RunPostToolUse(tu.ToolName, output, abortSignal)
+		if r.hookProgressReporter != nil {
+			r.hookRunner.RunPostToolUseWithContext(tu.ToolName, output, abortSignal, r.hookProgressReporter)
+		} else {
+			r.hookRunner.RunPostToolUse(tu.ToolName, output, abortSignal)
+		}
+		// Note: PostToolUse doesn't return messages in current interface,
+		// but we could extend HookRunner to support this.
 	}
+
+	// Merge hook feedback into tool output
+	output = mergeHookFeedback(preHookMessages, output, false)
 
 	// Record tool finished telemetry (success path)
 	if r.sessionTracer != nil {
@@ -467,6 +595,24 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	}
 
 	return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, false), nil
+}
+
+// mergeHookFeedback merges hook messages into tool output, following the Rust pattern.
+func mergeHookFeedback(messages []string, output string, isError bool) string {
+	if len(messages) == 0 {
+		return output
+	}
+
+	var sections []string
+	if strings.TrimSpace(output) != "" {
+		sections = append(sections, output)
+	}
+	label := "Hook feedback (error)"
+	if !isError {
+		label = "Hook feedback"
+	}
+	sections = append(sections, fmt.Sprintf("%s:\n%s", label, strings.Join(messages, "\n")))
+	return strings.Join(sections, "\n\n")
 }
 
 // maybePreflightCompaction checks if we need to compact before sending the API request.
@@ -495,7 +641,7 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) erro
 }
 
 // maybePostTurnCompaction checks if we need to compact after completing a turn.
-func (r *ConversationRuntime) maybePostTurnCompaction(ctx context.Context) error {
+func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEvent {
 	cumulativeInput := r.cumulativeUsage.InputTokens
 	if cumulativeInput < uint64(r.autoCompactionThreshold) {
 		return nil
@@ -505,14 +651,20 @@ func (r *ConversationRuntime) maybePostTurnCompaction(ctx context.Context) error
 		InputTokenThreshold: r.autoCompactionThreshold,
 	})
 	if err != nil {
-		return fmt.Errorf("post-turn compaction failed: %w", err)
+		return nil
+	}
+
+	if result.RemovedMessageCount == 0 {
+		return nil
 	}
 
 	r.mu.Lock()
 	r.session.RecordCompaction(result.Summary, result.RemovedMessageCount)
 	r.mu.Unlock()
 
-	return nil
+	return &types.AutoCompactionEvent{
+		RemovedMessageCount: result.RemovedMessageCount,
+	}
 }
 
 // Session returns the current session.
@@ -523,4 +675,57 @@ func (r *ConversationRuntime) CumulativeUsage() types.CumulativeUsage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cumulativeUsage
+}
+
+// UsageTracker returns the usage tracker for this runtime.
+func (r *ConversationRuntime) UsageTracker() *UsageTracker {
+	return &r.usageTracker
+}
+
+// EstimatedTokens returns the estimated token count for the current session.
+func (r *ConversationRuntime) EstimatedTokens() int {
+	return r.apiClient.EstimateTokens(r.session.Messages)
+}
+
+// ForkSession creates a copy of the current session with new provenance metadata.
+func (r *ConversationRuntime) ForkSession(branchName string) *session.Session {
+	return r.session.Fork(branchName)
+}
+
+// IntoSession returns ownership of the session.
+func (r *ConversationRuntime) IntoSession() *session.Session {
+	return r.session
+}
+
+// recordTurnFailed records a turn failure event for telemetry.
+func (r *ConversationRuntime) recordTurnFailed(iteration int, errMsg string) {
+	if r.sessionTracer == nil {
+		return
+	}
+	r.sessionTracer.RecordTurnFailed(iteration, errMsg)
+}
+
+// autoCompactionThresholdFromEnv reads the auto-compaction threshold from the environment.
+func autoCompactionThresholdFromEnv() uint32 {
+	val := os.Getenv(autoCompactionThresholdEnvVar)
+	if val == "" {
+		return defaultAutoCompactionInputTokensThreshold
+	}
+	n, err := strconv.ParseUint(val, 10, 32)
+	if err != nil || n == 0 {
+		return defaultAutoCompactionInputTokensThreshold
+	}
+	return uint32(n)
+}
+
+// reconstructUsageTracker builds a UsageTracker from an existing session's messages.
+// This is used when restoring a session from disk to preserve usage history.
+func reconstructUsageTracker(sess *session.Session) *UsageTracker {
+	tracker := &UsageTracker{}
+	for _, msg := range sess.Messages {
+		if msg.Usage != nil {
+			tracker.Record(*msg.Usage)
+		}
+	}
+	return tracker
 }
