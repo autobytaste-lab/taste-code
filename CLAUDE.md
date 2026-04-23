@@ -99,6 +99,70 @@ gh pr create --draft --title "[WIP] feat(<scope>): <description>" \
 
 Convert to ready when you pass the pre-PR checklist.
 
+## Parallel Development — Two Developer Roles
+
+Two tastecode developer roles may contribute to the project simultaneously. To avoid conflicts when creating PRs, follow these coordination rules.
+
+### Zone Ownership
+
+Each developer should claim ownership of a **zone** (a logical area of the codebase) before starting work. Zones are defined by the `<zone>` segment in the branch naming convention (`claude/<zone>/<short-description>`).
+
+**Common zones:**
+- `runtime` — core engine, conversation loop, session management
+- `cli` — CLI frontend, TUI, command dispatch
+- `api` — LLM provider abstraction, provider routing
+- `mcp` — MCP server lifecycle, stdio transport
+- `tools` — utility tools (bash, file ops, web fetch)
+- `plugins` — plugin system, lifecycle hooks
+- `telemetry` — tracing, session telemetry
+- `go` — Go migration work
+- `infra` — CI, config, documentation
+
+**Rules:**
+1. **One zone, one owner at a time.** If Developer A is working in `runtime`, Developer B should pick a different zone (e.g., `cli`, `api`, `mcp`).
+2. **Check for active work before claiming a zone.** Look for open Draft PRs or branches matching `claude/<zone>/*` before starting work in that zone.
+3. **Cross-zone changes require coordination.** If a task requires touching files in another developer's zone, communicate and agree on the split before proceeding.
+
+### Conflict Avoidance
+
+1. **Rebase before pushing.** Always rebase your branch onto the latest `main` before pushing and before marking a PR as ready:
+   ```bash
+   git fetch origin
+   git rebase origin/main
+   git push --force-with-lease
+   ```
+2. **Rebase before merging.** When your PR is approved, rebase onto `main` one final time and merge with `--no-ff` to preserve the feature branch in history:
+   ```bash
+   git fetch origin
+   git rebase origin/main
+   git push --force-with-lease
+   # Then merge via GitHub with "Create a merge commit"
+   ```
+3. **Small, focused PRs.** Keep each PR scoped to a single zone and a single logical change. Smaller PRs are easier to review and less likely to conflict.
+4. **Merge frequently.** Don't let PRs sit open for long. The longer a branch diverges from `main`, the higher the chance of conflicts.
+
+### PR Coordination
+
+1. **Review each other's PRs.** When one developer opens a PR, the other should review it. This catches cross-zone issues early.
+2. **No self-merge.** A PR requires approval from the other developer (or a maintainer) before merging.
+3. **If a conflict arises during review**, the PR author resolves it — not the reviewer.
+4. **If both developers need to merge at the same time**, merge the smaller/less risky PR first, then rebase the other.
+
+### Example Parallel Workflow
+
+```
+Developer A                          Developer B
+-----------                          -----------
+1. Claims "runtime" zone             1. Claims "cli" zone
+2. git checkout -b                   2. git checkout -b
+   claude/runtime/fix-compaction         claude/cli/improve-streaming
+3. Pushes WIP + Draft PR             3. Pushes WIP + Draft PR
+4. Works on runtime changes          4. Works on CLI changes
+5. Marks PR ready                    5. Reviews A's PR
+6. Reviews B's PR                    6. Marks PR ready
+7. Merges B's PR (no conflict)      7. Merges A's PR (no conflict)
+```
+
 ## Working Agreement
 
 - Prefer small, reviewable changes.
