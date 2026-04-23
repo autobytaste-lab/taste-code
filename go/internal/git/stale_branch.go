@@ -154,10 +154,10 @@ func DetectStaleBranch() (*StaleBranchInfo, error) {
 
 	trackOutput, err := gitExec("rev-parse", "--abbrev-ref", "@{upstream}")
 	if err != nil {
-		// No upstream set — not stale by definition
+		// No upstream set — can't determine freshness
 		return &StaleBranchInfo{
 			BranchName: currentBranch,
-			Freshness:  FreshnessFresh,
+			Freshness:  FreshnessUnknown,
 		}, nil
 	}
 
