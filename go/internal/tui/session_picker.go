@@ -5,68 +5,122 @@ import (
 	"strings"
 )
 
+// ── Session picker (port of session_picker.rs) ────────────────────────────────
+
+// SessionEntry represents a session entry shown in the picker.
+type SessionEntry struct {
+	ID           string
+	Title        string
+	LastUpdated  string // Human-readable relative time, e.g. "2h ago"
+	MessageCount int
+}
+
+// PickerResult is the result of the picker interaction.
+type PickerResult int
+
+const (
+	PickerCancelled PickerResult = iota
+	PickerSelected
+)
+
 // SessionPicker renders an interactive session selection list.
 type SessionPicker struct {
-	sessions []SessionItem
+	sessions []SessionEntry
 	cursor   int
+	filter   string
 	page     int // current page number
 	pageSize int
 }
 
-// SessionItem represents a selectable session entry.
-type SessionItem struct {
-	ID        string
-	Name      string
-	MessageCount int
-	CreatedAt string
-	IsActive  bool
-}
-
 // NewSessionPicker creates a new session picker.
-func NewSessionPicker(items []SessionItem) *SessionPicker {
+func NewSessionPicker(items []SessionEntry) *SessionPicker {
 	return &SessionPicker{
 		sessions: items,
 		pageSize: 10,
 	}
 }
 
+// FilterSessions filters sessions by title or ID (case-insensitive).
+func FilterSessions(sessions []SessionEntry, filter string) []SessionEntry {
+	if filter == "" {
+		return sessions
+	}
+	lower := strings.ToLower(filter)
+	var result []SessionEntry
+	for _, s := range sessions {
+		if strings.Contains(strings.ToLower(s.Title), lower) ||
+			strings.Contains(strings.ToLower(s.ID), lower) {
+			result = append(result, s)
+		}
+	}
+	return result
+}
+
+// TruncateStr truncates a string to max characters, appending '…' if truncated.
+func TruncateStr(s string, maxLen int) string {
+	runes := []rune(s)
+	if len(runes) <= maxLen {
+		return s
+	}
+	result := string(runes[:maxLen-1])
+	result += "…"
+	return result
+}
+
+// SetFilter sets the text filter and resets cursor.
+func (sp *SessionPicker) SetFilter(f string) {
+	sp.filter = f
+	sp.cursor = 0
+	sp.page = 0
+}
+
+// VisibleSessions returns the sessions visible after filtering.
+func (sp *SessionPicker) VisibleSessions() []SessionEntry {
+	return FilterSessions(sp.sessions, sp.filter)
+}
+
 // Render renders the current page of sessions with selection indicator.
 func (sp *SessionPicker) Render() string {
-	if len(sp.sessions) == 0 {
+	visible := sp.VisibleSessions()
+	if len(visible) == 0 {
 		return "No sessions available."
 	}
 
 	start := sp.page * sp.pageSize
 	end := start + sp.pageSize
-	if end > len(sp.sessions) {
-		end = len(sp.sessions)
+	if end > len(visible) {
+		end = len(visible)
 	}
 
 	var sb strings.Builder
 	sb.WriteString("=== Sessions ===\n\n")
 
 	for i := start; i < end; i++ {
-		item := sp.sessions[i]
+		item := visible[i]
 		prefix := "  "
 		if i == sp.cursor {
 			prefix = "▸ " // Selection arrow
 		}
 
-		activeMarker := ""
-		if item.IsActive {
-			activeMarker = " *"
+		idShort := item.ID
+		if len(item.ID) > 8 {
+			idShort = item.ID[:8]
 		}
 
-		sb.WriteString(fmt.Sprintf("%s[%d] %s%s (%d messages)\n",
-			prefix, i+1, item.Name, activeMarker, item.MessageCount))
+		sb.WriteString(fmt.Sprintf("%s%s  \"%s\"  %d msgs  %s\n",
+			prefix, idShort, item.Title, item.MessageCount, item.LastUpdated))
 	}
 
-	totalPages := (len(sp.sessions) + sp.pageSize - 1) / sp.pageSize
+	if sp.filter != "" {
+		sb.WriteString(fmt.Sprintf("\nFilter: %s_\n", sp.filter))
+	}
+
+	totalPages := (len(visible) + sp.pageSize - 1) / sp.pageSize
 	if totalPages > 1 {
-		sb.WriteString(fmt.Sprintf("\n[Page %d/%d] — Use ↑/↓ to navigate, Enter to select",
+		sb.WriteString(fmt.Sprintf("[Page %d/%d] — Use ↑/↓ to navigate, Enter to select",
 			sp.page+1, totalPages))
 	} else {
-		sb.WriteString("\n[Use ↑/↓ to navigate, Enter to select]")
+		sb.WriteString("[Use ↑/↓ to navigate, Enter to select]")
 	}
 
 	return sb.String()
@@ -86,11 +140,12 @@ func (sp *SessionPicker) MoveUp() bool {
 
 // MoveDown moves the cursor down.
 func (sp *SessionPicker) MoveDown() bool {
-	if sp.cursor >= len(sp.sessions)-1 {
+	visible := sp.VisibleSessions()
+	if sp.cursor >= len(visible)-1 {
 		return false
 	}
 	sp.cursor++
-	maxPage := (len(sp.sessions) + sp.pageSize - 1) / sp.pageSize - 1
+	maxPage := (len(visible) + sp.pageSize - 1) / sp.pageSize - 1
 	if sp.page < maxPage && sp.cursor >= (sp.page+1)*sp.pageSize {
 		sp.page++
 	}
@@ -98,12 +153,15 @@ func (sp *SessionPicker) MoveDown() bool {
 }
 
 // Selected returns the currently selected session.
-func (sp *SessionPicker) Selected() (*SessionItem, bool) {
-	if len(sp.sessions) == 0 || sp.cursor < 0 || sp.cursor >= len(sp.sessions) {
+func (sp *SessionPicker) Selected() (*SessionEntry, bool) {
+	visible := sp.VisibleSessions()
+	if len(visible) == 0 || sp.cursor < 0 || sp.cursor >= len(visible) {
 		return nil, false
 	}
-	return &sp.sessions[sp.cursor], true
+	return &visible[sp.cursor], true
 }
+
+// ── Gradient header ──────────────────────────────────────────────────────────
 
 // GradientHeader renders a styled header with gradient-like formatting.
 type GradientHeader struct {

@@ -12,12 +12,12 @@ import (
 
 // Prompt cache constants.
 const (
-	defaultCompletionTTL    = 5 * time.Minute
-	defaultPromptTTL        = 5 * time.Minute
+	defaultCompletionTTL     = 5 * time.Minute
+	defaultPromptTTL         = 5 * time.Minute
 	defaultCacheBreakMinDrop uint32 = 2000
-	maxSanitizedLength      = 80
+	maxSanitizedLength       = 80
 	requestFingerprintVersion uint32 = 1
-	requestFingerprintPrefix       = "v1"
+	requestFingerprintPrefix        = "v1"
 )
 
 // PromptCacheConfig holds configuration for the prompt cache.
@@ -305,38 +305,48 @@ func detectCacheBreak(config *PromptCacheConfig, previous *TrackedPromptState, c
 	}
 
 	var reasons []string
-	// Note: In a full implementation, we'd compare model/system/tools/messages hashes.
-	// For now, we detect based on token drop alone.
+	if previous.ModelHash != current.ModelHash {
+		reasons = append(reasons, "model changed")
+	}
+	if previous.SystemHash != current.SystemHash {
+		reasons = append(reasons, "system prompt changed")
+	}
+	if previous.ToolsHash != current.ToolsHash {
+		reasons = append(reasons, "tool definitions changed")
+	}
+	if previous.MessagesHash != current.MessagesHash {
+		reasons = append(reasons, "message payload changed")
+	}
 
 	elapsed := current.ObservedAtUnixSecs - prevObserved(previous)
 	if len(reasons) == 0 {
 		if elapsed > uint64(config.PromptTTL.Seconds()) {
 			reason := fmt.Sprintf("possible prompt cache TTL expiry after %ds", elapsed)
 			return &CacheBreakEvent{
-				Unexpected:                 false,
-				Reason:                     reason,
+				Unexpected:                   false,
+				Reason:                       reason,
 				PreviousCacheReadInputTokens: prevCacheRead(previous),
 				CurrentCacheReadInputTokens:  current.CacheReadInputTokens,
-				TokenDrop:                   tokenDrop,
+				TokenDrop:                    tokenDrop,
 			}
 		}
 		reason := "cache read tokens dropped while prompt fingerprint remained stable"
 		return &CacheBreakEvent{
-			Unexpected:                 true,
-			Reason:                     reason,
+			Unexpected:                   true,
+			Reason:                       reason,
 			PreviousCacheReadInputTokens: prevCacheRead(previous),
 			CurrentCacheReadInputTokens:  current.CacheReadInputTokens,
-			TokenDrop:                   tokenDrop,
+			TokenDrop:                    tokenDrop,
 		}
 	}
 
 	reason := strings.Join(reasons, ", ")
 	return &CacheBreakEvent{
-		Unexpected:                 false,
-		Reason:                     reason,
+		Unexpected:                   false,
+		Reason:                       reason,
 		PreviousCacheReadInputTokens: prevCacheRead(previous),
 		CurrentCacheReadInputTokens:  current.CacheReadInputTokens,
-		TokenDrop:                   tokenDrop,
+		TokenDrop:                    tokenDrop,
 	}
 }
 
@@ -435,4 +445,13 @@ func prevObserved(state *TrackedPromptState) uint64 {
 		return 0
 	}
 	return state.ObservedAtUnixSecs
+}
+
+// hashSerializable computes a stable FNV-1a hash of any JSON-serializable value.
+func hashSerializable(value any) uint64 {
+	jsonBytes, err := json.Marshal(value)
+	if err != nil {
+		jsonBytes = []byte{}
+	}
+	return stableHashBytes(jsonBytes)
 }
