@@ -1,447 +1,360 @@
 package lsp
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"os"
-	"os/exec"
+	"path/filepath"
 	"sync"
+	"time"
 )
-
-// Client is an LSP client that communicates with language servers via stdio.
-type Client struct {
-	serverCmd  *exec.Cmd
-	stdin      interface{}
-	stdout     interface{}
-	mu         sync.Mutex
-	requestID  int
-	inFlight   map[int]*Request
-	capabilities ServerCapabilities
-}
-
-// Request tracks an in-flight LSP request.
-type Request struct {
-	ID       int
-	Method   string
-	Params   json.RawMessage
-	Response chan Response
-	Error    chan error
-}
-
-// Response is the result of an LSP request.
-type Response struct {
-	Result json.RawMessage `json:"result"`
-	Error  *LSPError       `json:"error,omitempty"`
-}
-
-// LSPError represents an error from the language server.
-type LSPError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    json.RawMessage `json:"data,omitempty"`
-}
-
-// ServerCapabilities describes what features the language server supports.
-type ServerCapabilities struct {
-	DefinitionProvider      bool `json:"definition_provider"`
-	ReferencesProvider      bool `json:"references_provider"`
-	DiagnosticsProvider     bool `json:"diagnostics_provider"`
-	SymbolProvider          bool `json:"symbol_provider"`
-	CompletionProvider      bool `json:"completion_provider"`
-	HoverProvider           bool `json:"hover_provider"`
-}
-
-// Position represents a location in a text document.
-type Position struct {
-	Line      int `json:"line"`
-	Character int `json:"character"`
-}
-
-// Location represents a file and position range.
-type Location struct {
-	URI       string    `json:"uri"`
-	Range     Range     `json:"range"`
-}
-
-// Range represents a span of text in a document.
-type Range struct {
-	Start Position `json:"start"`
-	End   Position `json:"end"`
-}
-
-// SymbolKind represents the kind of a symbol (function, class, etc.).
-type SymbolKind int
 
 const (
-	SymbolFile SymbolKind = iota + 1
-	SymbolNamespace
-	SymbolPackage
-	SymbolClass
-	SymbolMethod
-	SymbolProperty
-	SymbolField
-	SymbolConstructor
-	SymbolEnum
-	SymbolInterface
-	SymbolFunction
-	SymbolVariable
-	SymbolConstant
-	SymbolString
-	SymbolNumber
-	SymbolBoolean
-	SymbolArray
+	// DefaultStaleTTLSeconds is the default stale server TTL: 30 minutes.
+	DefaultStaleTTLSeconds = 1800
 )
 
-// DocumentSymbol represents a symbol in a document.
-type DocumentSymbol struct {
-	Name           string      `json:"name"`
-	Kind           SymbolKind  `json:"kind"`
-	Range          Range       `json:"range"`
-	SelectionRange Range       `json:"selectionRange"`
-	Children       []DocumentSymbol `json:"children,omitempty"`
+// LspAction represents a supported LSP action.
+type LspAction string
+
+const (
+	LspActionDiagnostics LspAction = "diagnostics"
+	LspActionHover       LspAction = "hover"
+	LspActionDefinition  LspAction = "definition"
+	LspActionReferences  LspAction = "references"
+	LspActionCompletion  LspAction = "completion"
+	LspActionSymbols     LspAction = "symbols"
+	LspActionFormat      LspAction = "format"
+)
+
+// LspActionFromString parses a string into an LspAction, supporting aliases.
+func LspActionFromString(s string) (LspAction, bool) {
+	switch s {
+	case "diagnostics":
+		return LspActionDiagnostics, true
+	case "hover":
+		return LspActionHover, true
+	case "definition", "goto_definition":
+		return LspActionDefinition, true
+	case "references", "find_references":
+		return LspActionReferences, true
+	case "completion", "completions":
+		return LspActionCompletion, true
+	case "symbols", "document_symbols":
+		return LspActionSymbols, true
+	case "format", "formatting":
+		return LspActionFormat, true
+	default:
+		return "", false
+	}
 }
 
-// Diagnostic represents a code issue (error, warning, etc.).
-type Diagnostic struct {
-	Range     Range      `json:"range"`
-	Severity  int        `json:"severity"`
-	Code      string     `json:"code,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	Message   string     `json:"message"`
+// LspDiagnostic represents a diagnostic from an LSP server.
+type LspDiagnostic struct {
+	Path     string  `json:"path"`
+	Line     int     `json:"line"`
+	Character int    `json:"character"`
+	Severity string  `json:"severity"`
+	Message  string  `json:"message"`
+	Source   *string `json:"source,omitempty"`
 }
 
-// CompletionItem represents a single completion suggestion.
-type CompletionItem struct {
-	Label       string     `json:"label"`
-	Kind        int        `json:"kind"` // CompletionItemKind
-	Detail      string     `json:"detail,omitempty"`
-	Documentation string   `json:"documentation,omitempty"`
-	SortText    string     `json:"sortText,omitempty"`
+// LspLocation represents a location in a file.
+type LspLocation struct {
+	Path        string  `json:"path"`
+	Line        int     `json:"line"`
+	Character   int     `json:"character"`
+	EndLine     *int    `json:"end_line,omitempty"`
+	EndCharacter *int   `json:"end_character,omitempty"`
+	Preview     *string `json:"preview,omitempty"`
 }
 
-// Hover represents hover information for a symbol.
-type Hover struct {
-	Contents  interface{} `json:"contents"` // MarkdownString | MarkedString[] | string
-	Range     *Range      `json:"range,omitempty"`
+// LspHoverResult represents a hover result from an LSP server.
+type LspHoverResult struct {
+	Content  string  `json:"content"`
+	Language *string `json:"language,omitempty"`
 }
 
-// NewClient creates an LSP client connected to the given language server command.
-func NewCommand(serverCmd string, args ...string) (*Client, error) {
-	cmd := exec.Command(serverCmd, args...)
-
-	_, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("stdin pipe: %w", err)
-	}
-
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("stdout pipe: %w", err)
-	}
-
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start server: %w", err)
-	}
-
-	client := &Client{
-		serverCmd:  cmd,
-		inFlight:   make(map[int]*Request),
-		requestID:  0,
-	}
-
-	go client.readResponses(stdoutPipe)
-
-	return client, nil
+// LspCompletionItem represents a completion item from an LSP server.
+type LspCompletionItem struct {
+	Label     string  `json:"label"`
+	Kind      *string `json:"kind,omitempty"`
+	Detail    *string `json:"detail,omitempty"`
+	InsertText *string `json:"insert_text,omitempty"`
 }
 
-// Initialize sends the LSP initialize request and returns server capabilities.
-func (c *Client) Initialize() (*ServerCapabilities, error) {
-	params := map[string]interface{}{
-		"processId":    os.Getpid(),
-		"clientInfo":   map[string]string{"name": "tastecode-lsp", "version": "1.0.0"},
-		"rootUri":      nil,
-		"capabilities": map[string]interface{}{},
-	}
-
-	resp, err := c.SendRequest("initialize", params)
-	if err != nil {
-		return nil, fmt.Errorf("initialize: %w", err)
-	}
-
-	var result struct {
-		Capabilities ServerCapabilities `json:"capabilities"`
-	}
-	if err := json.Unmarshal(resp.Result, &result); err != nil {
-		return nil, fmt.Errorf("parse initialize response: %w", err)
-	}
-
-	c.capabilities = result.Capabilities
-
-	// Send initialized notification (no response expected)
-	c.SendNotification("initialized", map[string]interface{}{})
-
-	return &c.capabilities, nil
+// LspSymbol represents a document symbol from an LSP server.
+type LspSymbol struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Path      string `json:"path"`
+	Line      int    `json:"line"`
+	Character int    `json:"character"`
 }
 
-// Shutdown gracefully shuts down the language server.
-func (c *Client) Shutdown() error {
-	_, err := c.SendRequest("shutdown", nil)
-	if err != nil {
-		return fmt.Errorf("shutdown request: %w", err)
+// LspServerStatus represents the status of an LSP server.
+type LspServerStatus string
+
+const (
+	LspServerStatusConnected    LspServerStatus = "connected"
+	LspServerStatusDisconnected LspServerStatus = "disconnected"
+	LspServerStatusStarting     LspServerStatus = "starting"
+	LspServerStatusError        LspServerStatus = "error"
+)
+
+// LspServerState represents the state of a registered LSP server.
+type LspServerState struct {
+	Language      string            `json:"language"`
+	Status        LspServerStatus   `json:"status"`
+	RootPath      *string           `json:"root_path,omitempty"`
+	Capabilities  []string          `json:"capabilities"`
+	Diagnostics   []LspDiagnostic   `json:"diagnostics"`
+	RegisteredAt  int64             `json:"registered_at"`
+}
+
+// LspRegistry manages registered LSP servers and dispatches actions.
+type LspRegistry struct {
+	mu      sync.Mutex
+	servers map[string]*LspServerState
+}
+
+// New creates a new LspRegistry.
+func New() *LspRegistry {
+	return &LspRegistry{
+		servers: make(map[string]*LspServerState),
+	}
+}
+
+// Register registers an LSP server for a language.
+func (r *LspRegistry) Register(language string, status LspServerStatus, rootPath *string, capabilities []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.servers[language] = &LspServerState{
+		Language:     language,
+		Status:       status,
+		RootPath:     rootPath,
+		Capabilities: capabilities,
+		Diagnostics:  nil,
+		RegisteredAt: nowSeconds(),
+	}
+}
+
+// EvictStale evicts servers that have been disconnected or in error state
+// longer than ttlSeconds. Returns the number of servers evicted.
+func (r *LspRegistry) EvictStale(ttlSeconds int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := nowSeconds()
+	before := len(r.servers)
+	for lang, server := range r.servers {
+		if server.Status == LspServerStatusConnected || server.Status == LspServerStatusStarting {
+			continue
+		}
+		if now-server.RegisteredAt < ttlSeconds {
+			continue
+		}
+		delete(r.servers, lang)
+	}
+	return before - len(r.servers)
+}
+
+// EvictStaleDefault evicts servers based on the default stale TTL.
+func (r *LspRegistry) EvictStaleDefault() int {
+	return r.EvictStale(DefaultStaleTTLSeconds)
+}
+
+// Get returns the server state for a language, or nil if not found.
+func (r *LspRegistry) Get(language string) *LspServerState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.servers[language]
+}
+
+// FindServerForPath finds the appropriate server for a file path based on extension.
+func (r *LspRegistry) FindServerForPath(path string) *LspServerState {
+	ext := filepath.Ext(path)
+	if ext == "" {
+		return nil
+	}
+	ext = ext[1:] // strip leading dot
+
+	language := extToLanguage(ext)
+	if language == "" {
+		return nil
 	}
 
-	c.SendNotification("exit", nil)
-	c.serverCmd.Process.Kill()
+	return r.Get(language)
+}
+
+// ListServers returns all registered servers.
+func (r *LspRegistry) ListServers() []*LspServerState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result := make([]*LspServerState, 0, len(r.servers))
+	for _, s := range r.servers {
+		result = append(result, s)
+	}
+	return result
+}
+
+// AddDiagnostics adds diagnostics to a server.
+func (r *LspRegistry) AddDiagnostics(language string, diagnostics []LspDiagnostic) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	server.Diagnostics = append(server.Diagnostics, diagnostics...)
 	return nil
 }
 
-// Definition finds the definition location for a symbol at the given position.
-func (c *Client) Definition(uri string, pos Position) ([]Location, error) {
-	if !c.capabilities.DefinitionProvider {
-		return nil, fmt.Errorf("server does not support go-to-definition")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-		"position":     pos,
-	}
-
-	resp, err := c.SendRequest("textDocument/definition", params)
-	if err != nil {
-		return nil, fmt.Errorf("definition: %w", err)
-	}
-
-	var locations []Location
-	if err := json.Unmarshal(resp.Result, &locations); err != nil {
-		return nil, fmt.Errorf("parse definition response: %w", err)
-	}
-
-	return locations, nil
-}
-
-// References finds all references to a symbol at the given position.
-func (c *Client) References(uri string, pos Position) ([]Location, error) {
-	if !c.capabilities.ReferencesProvider {
-		return nil, fmt.Errorf("server does not support find-references")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-		"position":     pos,
-		"context":      map[string]bool{"includeDeclaration": true},
-	}
-
-	resp, err := c.SendRequest("textDocument/references", params)
-	if err != nil {
-		return nil, fmt.Errorf("references: %w", err)
-	}
-
-	var locations []Location
-	if err := json.Unmarshal(resp.Result, &locations); err != nil {
-		return nil, fmt.Errorf("parse references response: %w", err)
-	}
-
-	return locations, nil
-}
-
-// Diagnostics retrieves diagnostics for a document.
-func (c *Client) Diagnostics(uri string) ([]Diagnostic, error) {
-	if !c.capabilities.DiagnosticsProvider {
-		return nil, fmt.Errorf("server does not support diagnostics")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-	}
-
-	resp, err := c.SendRequest("textDocument/diagnostic", params)
-	if err != nil {
-		return nil, fmt.Errorf("diagnostics: %w", err)
-	}
-
-	var diagnostics []Diagnostic
-	if err := json.Unmarshal(resp.Result, &diagnostics); err != nil {
-		return nil, fmt.Errorf("parse diagnostics response: %w", err)
-	}
-
-	return diagnostics, nil
-}
-
-// Symbols retrieves all symbols in a document.
-func (c *Client) Symbols(uri string) ([]DocumentSymbol, error) {
-	if !c.capabilities.SymbolProvider {
-		return nil, fmt.Errorf("server does not support symbol lookup")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-	}
-
-	resp, err := c.SendRequest("textDocument/documentSymbol", params)
-	if err != nil {
-		return nil, fmt.Errorf("symbols: %w", err)
-	}
-
-	var symbols []DocumentSymbol
-	if err := json.Unmarshal(resp.Result, &symbols); err != nil {
-		return nil, fmt.Errorf("parse symbols response: %w", err)
-	}
-
-	return symbols, nil
-}
-
-// Completion retrieves completion suggestions at the given position.
-func (c *Client) Completion(uri string, pos Position) ([]CompletionItem, error) {
-	if !c.capabilities.CompletionProvider {
-		return nil, fmt.Errorf("server does not support completions")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-		"position":     pos,
-	}
-
-	resp, err := c.SendRequest("textDocument/completion", params)
-	if err != nil {
-		return nil, fmt.Errorf("completion: %w", err)
-	}
-
-	var items []CompletionItem
-	if err := json.Unmarshal(resp.Result, &items); err != nil {
-		return nil, fmt.Errorf("parse completion response: %w", err)
-	}
-
-	return items, nil
-}
-
-// Hover retrieves hover information for a symbol at the given position.
-func (c *Client) Hover(uri string, pos Position) (*Hover, error) {
-	if !c.capabilities.HoverProvider {
-		return nil, fmt.Errorf("server does not support hover")
-	}
-
-	params := map[string]interface{}{
-		"textDocument": map[string]string{"uri": uri},
-		"position":     pos,
-	}
-
-	resp, err := c.SendRequest("textDocument/hover", params)
-	if err != nil {
-		return nil, fmt.Errorf("hover: %w", err)
-	}
-
-	var hover Hover
-	if err := json.Unmarshal(resp.Result, &hover); err != nil {
-		return nil, fmt.Errorf("parse hover response: %w", err)
-	}
-
-	return &hover, nil
-}
-
-// SendRequest sends a request to the language server and waits for the response.
-func (c *Client) SendRequest(method string, params interface{}) (*Response, error) {
-	c.mu.Lock()
-	c.requestID++
-	id := c.requestID
-	req := &Request{
-		ID:       id,
-		Method:   method,
-		Response: make(chan Response, 1),
-		Error:    make(chan error, 1),
-	}
-	c.inFlight[id] = req
-	c.mu.Unlock()
-
-	payload, err := json.Marshal(map[string]interface{}{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  method,
-		"params":  params,
-	})
-	if err != nil {
-		c.mu.Lock()
-		delete(c.inFlight, id)
-		c.mu.Unlock()
-		return nil, fmt.Errorf("marshal request: %w", err)
-	}
-
-	message := formatMessage(payload)
-	// In production, write to _
-	_ = message
-
-	resp := <-req.Response
-	if resp.Error != nil {
-		return nil, fmt.Errorf("server error [%d]: %s", resp.Error.Code, resp.Error.Message)
-	}
-
-	return &resp, nil
-}
-
-// SendNotification sends a notification (no response expected).
-func (c *Client) SendNotification(method string, params interface{}) {
-	payload, err := json.Marshal(map[string]interface{}{
-		"jsonrpc": "2.0",
-		"method":  method,
-		"params":  params,
-	})
-	if err != nil {
-		return
-	}
-
-	message := formatMessage(payload)
-	// In production, write to _
-	_ = message
-}
-
-// readResponses reads and dispatches responses from the server.
-func (c *Client) readResponses(stdout interface{}) {
-	scanner := bufio.NewScanner(stdout.(interface{ Read([]byte) (int, error) }))
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		c.handleMessage(line)
-	}
-}
-
-// handleMessage processes a single message from the server.
-func (c *Client) handleMessage(data []byte) {
-	var envelope struct {
-		JSONRPC string `json:"jsonrpc"`
-		ID      int    `json:"id,omitempty"`
-		Method  string `json:"method,omitempty"`
-		Result  json.RawMessage `json:"result,omitempty"`
-		Error   *LSPError       `json:"error,omitempty"`
-	}
-
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return // skip malformed messages
-	}
-
-	if envelope.ID > 0 {
-		c.mu.Lock()
-		req, ok := c.inFlight[envelope.ID]
-		delete(c.inFlight, envelope.ID)
-		c.mu.Unlock()
-
-		if !ok {
-			return
-		}
-
-		resp := Response{Result: envelope.Result, Error: envelope.Error}
-		select {
-		case req.Response <- resp:
-		default:
+// GetDiagnostics returns diagnostics for a specific file path across all servers.
+func (r *LspRegistry) GetDiagnostics(path string) []LspDiagnostic {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var result []LspDiagnostic
+	for _, server := range r.servers {
+		for _, d := range server.Diagnostics {
+			if d.Path == path {
+				result = append(result, d)
+			}
 		}
 	}
+	return result
 }
 
-// formatMessage formats a JSON payload as an LSP message with Content-Length header.
-func formatMessage(payload []byte) []byte {
-	var buf bytes.Buffer
-	buf.WriteString("Content-Length: ")
-	buf.WriteString(fmt.Sprintf("%d\r\n", len(payload)))
-	buf.WriteString("\r\n")
-	buf.Write(payload)
-	return buf.Bytes()
+// ClearDiagnostics clears diagnostics for a language server.
+func (r *LspRegistry) ClearDiagnostics(language string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	server.Diagnostics = nil
+	return nil
+}
+
+// Disconnect removes a server from the registry and returns its state.
+func (r *LspRegistry) Disconnect(language string) *LspServerState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server := r.servers[language]
+	if server != nil {
+		delete(r.servers, language)
+	}
+	return server
+}
+
+// Len returns the number of registered servers.
+func (r *LspRegistry) Len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.servers)
+}
+
+// IsEmpty returns true if no servers are registered.
+func (r *LspRegistry) IsEmpty() bool {
+	return r.Len() == 0
+}
+
+// Dispatch dispatches an LSP action and returns a structured result.
+func (r *LspRegistry) Dispatch(action string, path *string, line *int, character *int, query *string) (map[string]interface{}, error) {
+	lspAction, ok := LspActionFromString(action)
+	if !ok {
+		return nil, fmt.Errorf("unknown LSP action: %s", action)
+	}
+
+	// For diagnostics, we can check existing cached diagnostics
+	if lspAction == LspActionDiagnostics {
+		if path != nil {
+			diags := r.GetDiagnostics(*path)
+			return map[string]interface{}{
+				"action":      "diagnostics",
+				"path":        *path,
+				"diagnostics": diags,
+				"count":       len(diags),
+			}, nil
+		}
+		// All diagnostics across all servers
+		var allDiags []LspDiagnostic
+		r.mu.Lock()
+		for _, server := range r.servers {
+			allDiags = append(allDiags, server.Diagnostics...)
+		}
+		r.mu.Unlock()
+		return map[string]interface{}{
+			"action":      "diagnostics",
+			"diagnostics": allDiags,
+			"count":       len(allDiags),
+		}, nil
+	}
+
+	// For other actions, we need a connected server for the given file
+	if path == nil {
+		return nil, fmt.Errorf("path is required for this LSP action")
+	}
+
+	server := r.FindServerForPath(*path)
+	if server == nil {
+		return nil, fmt.Errorf("no LSP server available for path: %s", *path)
+	}
+
+	if server.Status != LspServerStatusConnected {
+		return nil, fmt.Errorf("LSP server for '%s' is not connected (status: %s)", server.Language, server.Status)
+	}
+
+	// Return structured placeholder — actual LSP JSON-RPC calls would
+	// go through the real LSP process here.
+	result := map[string]interface{}{
+		"action":    action,
+		"path":      *path,
+		"language":  server.Language,
+		"status":    "dispatched",
+		"message":   fmt.Sprintf("LSP %s dispatched to %s server", action, server.Language),
+	}
+	if line != nil {
+		result["line"] = *line
+	}
+	if character != nil {
+		result["character"] = *character
+	}
+
+	return result, nil
+}
+
+// extToLanguage maps a file extension to an LSP language identifier.
+func extToLanguage(ext string) string {
+	switch ext {
+	case "rs":
+		return "rust"
+	case "ts", "tsx":
+		return "typescript"
+	case "js", "jsx":
+		return "javascript"
+	case "py":
+		return "python"
+	case "go":
+		return "go"
+	case "java":
+		return "java"
+	case "c", "h":
+		return "c"
+	case "cpp", "hpp", "cc":
+		return "cpp"
+	case "rb":
+		return "ruby"
+	case "lua":
+		return "lua"
+	default:
+		return ""
+	}
+}
+
+func nowSeconds() int64 {
+	return time.Now().Unix()
+}
+
+// String returns the string representation of LspServerStatus.
+func (s LspServerStatus) String() string {
+	return string(s)
 }

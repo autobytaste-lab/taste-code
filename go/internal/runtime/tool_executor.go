@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
@@ -56,6 +57,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleTaskGet(input)
 	case "task_list":
 		return t.handleTaskList()
+	case "lsp":
+		return handleLSP(input)
 	default:
 		return "", fmt.Errorf("unknown tool: %s", toolName)
 	}
@@ -333,3 +336,60 @@ func (e *StaticToolExecutor) Execute(ctx context.Context, toolName string, input
 }
 
 var _ ToolExecutor = (*StaticToolExecutor)(nil) // compile-time check
+
+// Global LSP registry — mirrors Rust's static LspRegistry.
+var lspRegistry = lsp.New()
+
+// GetLspRegistry returns the global LSP registry for testing.
+func GetLspRegistry() *lsp.LspRegistry {
+	return lspRegistry
+}
+
+// handleLSP dispatches an LSP tool call, matching Rust's lsp_client.rs dispatch.
+func handleLSP(input string) (string, error) {
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid LSP input: %w", err)
+	}
+
+	action, ok := params["action"].(string)
+	if !ok || action == "" {
+		return "", fmt.Errorf("LSP action is required")
+	}
+
+	// Normalize alias to canonical action name, matching Rust behavior.
+	if normalized, ok := lsp.LspActionFromString(action); ok {
+		action = string(normalized)
+	} else {
+		return "", fmt.Errorf("unknown LSP action: %s", action)
+	}
+
+	var path *string
+	if p, ok := params["path"].(string); ok && p != "" {
+		path = &p
+	}
+
+	var line *int
+	if l, ok := params["line"].(float64); ok {
+		v := int(l)
+		line = &v
+	}
+
+	var character *int
+	if c, ok := params["character"].(float64); ok {
+		v := int(c)
+		character = &v
+	}
+
+	var query *string
+	if q, ok := params["query"].(string); ok && q != "" {
+		query = &q
+	}
+
+	result, err := lspRegistry.Dispatch(action, path, line, character, query)
+	if err != nil {
+		return "", err
+	}
+
+	return toJSON(result)
+}
