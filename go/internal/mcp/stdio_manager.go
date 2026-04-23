@@ -1183,6 +1183,12 @@ func encodeFrame(payload []byte) []byte {
 
 // isRetryableError checks if an error is retryable.
 func isRetryableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if err == context.DeadlineExceeded || err == context.Canceled {
+		return true
+	}
 	if mgrErr, ok := err.(*McpServerManagerError); ok {
 		return mgrErr.Kind == "transport" || mgrErr.Kind == "timeout"
 	}
@@ -1191,6 +1197,12 @@ func isRetryableError(err error) bool {
 
 // shouldResetServer checks if a server should be reset after an error.
 func shouldResetServer(err error) bool {
+	if err == nil {
+		return false
+	}
+	if err == context.DeadlineExceeded || err == context.Canceled {
+		return true
+	}
 	if mgrErr, ok := err.(*McpServerManagerError); ok {
 		return mgrErr.Kind == "transport" || mgrErr.Kind == "timeout" || mgrErr.Kind == "invalid_response"
 	}

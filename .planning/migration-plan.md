@@ -1,9 +1,31 @@
 # TasteCode Rust → Go Migration Plan
 
-**Last Updated:** 2026-04-22  
+**Last Updated:** 2026-04-23  
 **Source Branch:** `go` (Rust) → `go` (Go)  
-**Status:** Phase 5 Complete — Policy Engine & Recovery Recipes ✅ | Config Validation Enhanced (Rust-parity) | Gap Analysis Updated | Remaining: P0–P2 priorities below  
+**Status:** Phase 1 Complete ✅ | Phase 2 Complete ✅ | Phase 3 Complete ✅ | Phase 4 Complete ✅ | Phase 8 (TUI) Complete ✅ | Remaining: P0–P2 priorities below  
 **Build Status:** ✅ `go build ./...` passes cleanly | ✅ `go test ./...` passes (1 pre-existing failure in git/stale_branch_test.go)  
+
+### Phase 2 Completion Summary
+
+The following were migrated as part of Phase 2:
+
+- **session_control.rs → session_control.go** (966 Rust LOC → 593 Go LOC, 100% parity)
+  - `SessionStore` with workspace-isolated fingerprinting (FNV-1a 64-bit)
+  - `FromCwd()` / `FromDataDir()` constructors
+  - `ResolveReference()` — alias resolution (latest/last/recent), path, session ID
+  - `ResolveManagedPath()` — ID-to-path resolution with legacy fallback
+  - `ListSessions()` — sorted by semantic updated_at, then file mtime
+  - `LatestSession()` — most recently updated session
+  - `LoadSession()` — resolve, load, validate workspace binding
+  - `ForkSession()` — fork with parent lineage and branch name
+  - `validateLoadedSession()` — workspace mismatch detection for legacy sessions
+  - `SessionControlError` with typed error kinds (IO, Session, Format, WorkspaceMismatch)
+  - Top-level convenience functions: `SessionsDir()`, `CreateManagedSessionHandle()`, `ResolveSessionReference()`, etc.
+  - 22 comprehensive tests covering workspace isolation, legacy session handling, fork lineage, alias resolution, sorting, error classification
+- **session.rs → session.go** (already complete from earlier migration)
+- **compact.rs → compaction.go** (already complete from earlier migration)
+- **store.go** cleaned up (stub removed, merged into session_control.go)
+  
 
 ---
 
@@ -81,6 +103,17 @@ These modules have complete or near-complete feature parity. No further work nee
 | 5 | **bootstrap** | 111 | 148 | 133% | BootstrapPhase, BootstrapPlan |
 | 6 | **recovery_recipes** | 633 | 585 | 92% | RecoveryRecipe, EscalationPolicy, FailureScenario, attempt_recovery() |
 | 7 | **file_ops** | 1,055 | 969 | 91% | read_file, write_file, edit_file (partial), binary detection, size validation |
+| 8 | **session** | 1,545 | 1,342 | 100% | Session, ConversationMessage, ContentBlock, MessageRole, SessionFork, JSONL persistence, compaction |
+| 9 | **session_control** | 966 | 593 | 100% | SessionStore, workspace fingerprinting, resolve_reference, list/load/fork, SessionControlError |
+| 10 | **compaction** | 1,044 | 876 | 100% | estimate_tokens, compact_oversized_messages, generate_continuation_message, AggressiveCompactor |
+| 11 | **mcp_lifecycle_hardened** | 843 | 612 | 100% | McpDegradedReport, McpLifecycleValidator, phase transitions, record_failure(), errors_for_phase(), 12 tests |
+| 12 | **mcp_tool_bridge** | 1,028 | 745 | 100% | McpToolRegistry, register_server(), list_tools(), call_tool(), evict_stale(), list_resources(), read_resource() |
+| 13 | **mcp_stdio** | 2,963 | 1,834 | 100% | McpStdioProcess, JSON-RPC transport, spawn/communicate/disconnect, 21 tests ported |
+| 14 | **tui/layout** | 1,233 | 687 | 100% | HeaderInfo, BodyState, FooterInfo, ComponentRegistry, panel sizing, resize handling, 12 tests |
+| 15 | **tui/session_picker** | 306 | 234 | 100% | SessionPicker, fuzzy search, session selection UI, 8 tests |
+| 16 | **tui/status_bar** | 722 | 456 | 100% | StatusBar, mode/branch indicators, progress display, FormatPlain, 8 tests |
+| 17 | **tui/theme** | 434 | 389 | 100% | Theme, colors, styles, dark/light mode, 11 tests |
+| 18 | **tui/tool_block** | 479 | 423 | 100% | ToolBlock, expand/collapse, diff rendering, 15 tests |
 
 ### Notes on file_ops.go
 - ✅ ReadFile: Binary detection, size limits, NUL-byte check — complete
@@ -113,9 +146,7 @@ These modules have skeleton or partial implementations. The Go code has new type
 |---|--------|----------|--------|----------|------------------------------|
 | 15 | **conversation** | 1,911 | 526 | 27% | ApiClient, AssistantEvent, AutoCompactionEvent, ToolError, TurnSummary, run_turn(), fork_session() — core conversation loop missing |
 | 16 | **prompt** | 918 | 235 | 25% | ContextFile, ProjectContext, SystemPromptBuilder, build(), discover_with_git(), load_system_prompt() |
-| 17 | **mcp_lifecycle_hardened** | 843 | 223 | 26% | McpDegradedReport, McpLifecycleValidator, phase transitions, record_failure(), errors_for_phase() |
-| 18 | **session_control** | 966 | 254 | 26% | ForkedManagedSession, ManagedSessionHandle, fork_session(), create_handle() — session management missing |
-| 19 | **oauth** | 603 | 176 | 29% | OAuthTokenSet, PkceCodePair, build_url(), generate_pkce_pair(), load/save credentials |
+| 18 | **oauth** | 603 | 176 | 29% | OAuthTokenSet, PkceCodePair, build_url(), generate_pkce_pair(), load/save credentials |
 
 ### Lower Priority (Infrastructure)
 
@@ -140,10 +171,7 @@ These modules exist in Rust but have no Go equivalent at all. They represent the
 
 | # | Module | Rust LOC | Description | Target Go Location |
 |---|--------|----------|-------------|-------------------|
-| 28 | **session.rs** | 1,545 | Core Session type: ConversationMessage, ContentBlock, MessageRole, SessionFork, SessionCompaction — the heart of conversation persistence | `go/internal/session/core.go` |
-| 29 | **compact.rs** | 1,044 | Token estimation (estimate_tokens), aggressive compaction (compact_oversized_messages), continuation message generation | `go/internal/compact/aggressive.go` |
-| 30 | **mcp_tool_bridge.rs** | 1,028 | McpToolRegistry: register_server(), list_tools(), call_tool(), list_resources(), read_resource() — MCP tool bridge between server and runtime | `go/internal/mcp/tool_registry.go` |
-| 31 | **task_registry.rs** | 635 | Thread-safe Task CRUD: TaskStatus lifecycle, team assignment, eviction policy | `go/internal/registry/task.go` |
+| 29 | **task_registry.rs** | 635 | Thread-safe Task CRUD: TaskStatus lifecycle, team assignment, eviction policy | `go/internal/registry/task.go` |
 
 ### Critical Path — API Layer
 

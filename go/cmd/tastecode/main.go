@@ -469,6 +469,11 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		os.Exit(1)
 	}
 
+	// Override model from CLI flag if provided
+	if model != "" {
+		cfg.FeatureConfig.Model = &model
+	}
+
 	client, err := api.NewClient(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
