@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
@@ -14,10 +13,18 @@ const compactRecentMessagesNote = "Recent messages are preserved verbatim."
 const compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
 
 // CompactionConfig controls automatic session compaction behavior.
+// Matches Rust's CompactionConfig: preserve_recent_messages + max_estimated_tokens.
 type CompactionConfig struct {
-	InputTokenThreshold uint32 `json:"input_token_threshold"`
-	MaxTokens           uint32 `json:"max_tokens,omitempty"`
-	MinTokens           uint32 `json:"min_tokens,omitempty"`
+	PreserveRecentMessages int `json:"preserve_recent_messages"`
+	MaxEstimatedTokens     int `json:"max_estimated_tokens"`
+}
+
+// DefaultCompactionConfig returns defaults matching Rust.
+func DefaultCompactionConfig() CompactionConfig {
+	return CompactionConfig{
+		PreserveRecentMessages: 8,
+		MaxEstimatedTokens:     6_000,
+	}
 }
 
 // AggressiveCompactionConfig controls aggressive compaction of oversized single messages.
@@ -36,25 +43,6 @@ func DefaultAggressiveCompactionConfig() AggressiveCompactionConfig {
 	}
 }
 
-// DefaultCompactionConfig returns a compaction config with sensible defaults.
-func DefaultCompactionConfig() CompactionConfig {
-	return CompactionConfig{
-		InputTokenThreshold: 120_000,
-		MaxTokens:           8000,
-		MinTokens:           500,
-	}
-}
-
-// ShouldCompact determines whether the session should be compacted based on token count.
-func ShouldCompact(session *Session, config CompactionConfig) bool {
-	if session == nil || len(session.Messages) < 3 {
-		return false
-	}
-
-	tokenCount := EstimateTokens(session.Messages)
-	return tokenCount >= int(config.InputTokenThreshold)
-}
-
 // CompactResult holds the output of a compaction operation.
 type CompactResult struct {
 	Summary             string `json:"summary"`
@@ -62,122 +50,133 @@ type CompactResult struct {
 	RemovedMessageCount int    `json:"removed_message_count"`
 }
 
-// CompactSession summarizes older messages and replaces them with a single summary message.
-// It preserves the most recent N messages that fit within MaxTokens, prepending a compacted
-// summary to maintain context continuity.
-func CompactSession(session *Session, config CompactionConfig) (*CompactResult, error) {
-	if session == nil || len(session.Messages) < 3 {
-		return nil, fmt.Errorf("session has too few messages to compact")
+// ShouldCompact determines whether the session should be compacted based on token count.
+// Matches Rust: skips compacted summary prefix, checks if compactable messages exceed budget.
+func ShouldCompact(session *Session, config CompactionConfig) bool {
+	if session == nil {
+		return false
 	}
 
-	tokenCount := EstimateTokens(session.Messages)
-	if tokenCount < int(config.InputTokenThreshold) {
-		return nil, fmt.Errorf("token count %d below threshold %d", tokenCount, config.InputTokenThreshold)
+	start := compactedSummaryPrefixLen(session)
+	if start >= len(session.Messages) {
+		return false
+	}
+	compactable := session.Messages[start:]
+
+	return len(compactable) > config.PreserveRecentMessages &&
+		EstimateTokens(compactable) >= config.MaxEstimatedTokens
+}
+
+// compactedSummaryPrefixLen returns 1 if the first message is an existing compacted summary, 0 otherwise.
+func compactedSummaryPrefixLen(session *Session) int {
+	if len(session.Messages) == 0 {
+		return 0
+	}
+	if session.Messages[0].Role != types.MessageRoleSystem {
+		return 0
+	}
+	for _, block := range session.Messages[0].Blocks {
+		if block.Type == "text" && strings.HasPrefix(block.Text, compactContinuationPreamble) {
+			return 1
+		}
+	}
+	return 0
+}
+
+// CompactSession summarizes older messages and replaces them with a single summary message.
+// Matches Rust: preserves last N messages, handles tool-use/tool-result boundary, merges summaries.
+func CompactSession(session *Session, config CompactionConfig) (*CompactResult, error) {
+	if session == nil {
+		return nil, fmt.Errorf("session is nil")
+	}
+
+	if !ShouldCompact(session, config) {
+		return &CompactResult{
+			Summary:             "",
+			FormattedSummary:    "",
+			RemovedMessageCount: 0,
+		}, nil
 	}
 
 	messages := session.Messages
-	totalMessages := len(messages)
+	compactedPrefixLen := compactedSummaryPrefixLen(session)
 
-	// Determine how many messages to keep (at least 2: one user + one assistant)
-	minKeep := 2
-	maxTokens := int(config.MaxTokens)
-	if maxTokens == 0 {
-		maxTokens = 8000
+	// Calculate where to start preserving messages from.
+	rawKeepFrom := len(messages) - config.PreserveRecentMessages
+	if rawKeepFrom < 0 {
+		rawKeepFrom = 0
 	}
 
-	// Walk from the end, keeping messages until we hit MaxTokens or minKeep
-	var kept []types.ConversationMessage
-	keptTokens := 0
-
-	for i := totalMessages - 1; i >= minKeep-1; i-- {
-		msgTokens := estimateMessageTokens(messages[i])
-		if keptTokens+msgTokens > maxTokens && len(kept) > 0 {
+	// Walk back the boundary to avoid splitting tool-use / tool-result pairs.
+	keepFrom := rawKeepFrom
+	for {
+		if keepFrom == 0 || keepFrom <= compactedPrefixLen {
 			break
 		}
-		kept = append([]types.ConversationMessage{messages[i]}, kept...)
-		keptTokens += msgTokens
+		firstPreserved := messages[keepFrom]
+		if !firstPreserved.HasToolResult() {
+			break
+		}
+		// Check the message just before the current boundary.
+		preceding := messages[keepFrom-1]
+		precedingHasToolUse := false
+		for _, block := range preceding.Blocks {
+			if block.Type == "tool_use" {
+				precedingHasToolUse = true
+				break
+			}
+		}
+		if precedingHasToolUse {
+			// Pair is intact — walk back one more to include the assistant turn.
+			keepFrom--
+			break
+		}
+		// Preceding message has no ToolUse but we have a ToolResult — orphaned pair; walk back.
+		keepFrom--
 	}
 
-	// Messages to summarize (everything before the kept set)
-	toSummarize := messages[:totalMessages-len(kept)]
-	if len(toSummarize) == 0 {
-		return nil, fmt.Errorf("no messages to summarize after keeping recent context")
+	removed := messages[compactedPrefixLen:keepFrom]
+	if len(removed) == 0 {
+		return &CompactResult{
+			Summary:             "",
+			FormattedSummary:    "",
+			RemovedMessageCount: 0,
+		}, nil
 	}
 
-	// Fix compaction boundary for tool pairs: ensure we don't split a tool-use / tool-result pair.
-	toSummarize = fixToolPairBoundary(toSummarize, kept)
+	preserved := make([]types.ConversationMessage, len(messages[keepFrom:]))
+	copy(preserved, messages[keepFrom:])
 
-	// Generate rich summary from summarized messages
-	rawSummary := generateRichSummary(toSummarize)
+	// Generate summary from removed messages.
+	rawSummary := generateRichSummary(removed)
 
-	// Merge with existing compacted summary if present
+	// Merge with existing compacted summary if present.
 	existingSummary := extractExistingCompactedSummary(session)
 	summary := mergeCompactSummaries(existingSummary, rawSummary)
 	formattedSummary := formatCompactSummary(summary)
 
-	// Build compacted message list: [system_prompt_if_any, summary, kept_messages]
-	var result []types.ConversationMessage
+	// Build continuation message.
+	continuation := getCompactContinuationMessage(summary, true, len(preserved) > 0)
 
-	// Preserve system prompt if present at the start
-	if len(toSummarize) > 0 && toSummarize[0].Role == types.MessageRoleSystem {
-		result = append(result, toSummarize[0])
-		toSummarize = toSummarize[1:]
+	// Build compacted message list: [summary system message, preserved messages].
+	compactedMessages := []types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{{Type: "text", Text: continuation}}),
 	}
+	compactedMessages = append(compactedMessages, preserved...)
 
-	// Add compacted summary as a system message with continuation preamble
-	continuation := getCompactContinuationMessage(summary, true, len(kept) > 0)
-	result = append(result, types.NewSystem([]types.ContentBlock{{Type: "text", Text: continuation}}))
-
-	// Append kept messages
-	result = append(result, kept...)
-
-	// Update session
-	session.Messages = result
-	session.RecordCompaction(summary, len(toSummarize))
+	// Update session.
+	session.Messages = compactedMessages
+	session.RecordCompaction(summary, len(removed))
 
 	return &CompactResult{
 		Summary:             summary,
 		FormattedSummary:    formattedSummary,
-		RemovedMessageCount: len(toSummarize),
+		RemovedMessageCount: len(removed),
 	}, nil
 }
 
-// fixToolPairBoundary walks back the compaction boundary to avoid splitting tool-use / tool-result pairs.
-func fixToolPairBoundary(toSummarize []types.ConversationMessage, kept []types.ConversationMessage) []types.ConversationMessage {
-	if len(kept) == 0 || len(toSummarize) == 0 {
-		return toSummarize
-	}
-
-	firstKept := kept[0]
-	// If the first preserved message is a tool-result, check if its paired assistant tool-use was removed.
-	if !firstKept.HasToolResult() {
-		return toSummarize
-	}
-
-	// Check the last summarized message for ToolUse blocks.
-	lastSummary := toSummarize[len(toSummarize)-1]
-	hasToolUse := false
-	for _, block := range lastSummary.Blocks {
-		if block.Type == "tool_use" {
-			hasToolUse = true
-			break
-		}
-	}
-
-	if hasToolUse {
-		// Pair is intact — move the assistant turn with ToolUse into kept.
-		return append(toSummarize[:len(toSummarize)-1], lastSummary)
-	}
-
-	// Preceding message has no ToolUse but we have a ToolResult — orphaned pair, walk back further.
-	if len(toSummarize) < 2 {
-		return toSummarize
-	}
-	_ = append([]types.ConversationMessage{toSummarize[len(toSummarize)-2], toSummarize[len(toSummarize)-1]}, kept...) // keep for debugging if needed
-	return toSummarize[:len(toSummarize)-2]
-}
-
 // EstimateTokens estimates the total token count for a set of messages.
+// Matches Rust: per-block heuristic (len/4 + 1 per block).
 func EstimateTokens(messages []types.ConversationMessage) int {
 	total := 0
 	for _, msg := range messages {
@@ -186,23 +185,21 @@ func EstimateTokens(messages []types.ConversationMessage) int {
 	return total
 }
 
-// estimateMessageTokens estimates tokens for a single message using character-based heuristic.
+// estimateMessageTokens estimates tokens for a single message using per-block heuristic.
+// Matches Rust: text.len()/4 + 1 per block.
 func estimateMessageTokens(msg types.ConversationMessage) int {
-	contentLen := len(msg.TextContent())
-	tokens := contentLen / 4 // ~4 chars per token for English
-
-	switch msg.Role {
-	case types.MessageRoleUser:
-		tokens += 3
-	case types.MessageRoleAssistant:
-		tokens += 3
-	case types.MessageRoleTool:
-		tokens += 5
-	case types.MessageRoleSystem:
-		tokens += 2
+	total := 0
+	for _, block := range msg.Blocks {
+		switch block.Type {
+		case "text":
+			total += len(block.Text)/4 + 1
+		case "tool_use":
+			total += (len(block.ToolName) + len(block.ToolInput))/4 + 1
+		case "tool_result":
+			total += (len(block.ToolName) + len(block.Output))/4 + 1
+		}
 	}
-
-	return tokens
+	return total
 }
 
 // generateRichSummary creates a detailed summary from a set of messages, including
@@ -304,6 +301,7 @@ func generateRichSummary(messages []types.ConversationMessage) string {
 }
 
 // formatCompactSummary normalizes a compaction summary into user-facing continuation text.
+// Matches Rust: strips <analysis> blocks, replaces <summary> with "Summary:\n<content>", collapses blank lines.
 func formatCompactSummary(summary string) string {
 	// Strip <analysis> blocks
 	stripped := stripTagBlock(summary, "analysis")
@@ -313,7 +311,7 @@ func formatCompactSummary(summary string) string {
 		closeIdx := strings.Index(stripped[idx:], "</summary>")
 		if closeIdx > 0 {
 			content := stripped[idx+len("<summary>") : idx+closeIdx]
-			stripped = stripped[:idx] + "Summary:\n" + content + stripped[idx+closeIdx+len("</summary>"):]
+			stripped = stripped[:idx] + "Summary:\n" + strings.TrimSpace(content) + stripped[idx+closeIdx+len("</summary>"):]
 		}
 	}
 
@@ -321,6 +319,7 @@ func formatCompactSummary(summary string) string {
 }
 
 // getCompactContinuationMessage builds the synthetic system message used after session compaction.
+// Matches Rust: preamble + formatted summary + optional recent messages note + optional resume instruction.
 func getCompactContinuationMessage(summary string, suppressFollowUpQuestions bool, recentMessagesPreserved bool) string {
 	var sb strings.Builder
 	sb.WriteString(compactContinuationPreamble)
@@ -340,6 +339,7 @@ func getCompactContinuationMessage(summary string, suppressFollowUpQuestions boo
 }
 
 // mergeCompactSummaries merges an existing summary with a new one for chained compactions.
+// Matches Rust: extracts highlights from previous + new, preserves timeline from new.
 func mergeCompactSummaries(existingSummary, newSummary string) string {
 	if existingSummary == "" {
 		return newSummary
@@ -380,15 +380,33 @@ func mergeCompactSummaries(existingSummary, newSummary string) string {
 }
 
 // extractExistingCompactedSummary extracts the summary from an existing compacted session.
+// Matches Rust: checks for preamble, strips recent messages note and resume instruction.
 func extractExistingCompactedSummary(session *Session) string {
 	if len(session.Messages) == 0 {
 		return ""
 	}
 	msg := session.Messages[0]
+	if msg.Role != types.MessageRoleSystem {
+		return ""
+	}
 	for _, block := range msg.Blocks {
-		if block.Type == "text" && strings.Contains(block.Text, "<summary>") {
-			return extractTagBlock(block.Text, "summary")
+		if block.Type != "text" {
+			continue
 		}
+		text := block.Text
+		if !strings.HasPrefix(text, compactContinuationPreamble) {
+			continue
+		}
+		summary := strings.TrimPrefix(text, compactContinuationPreamble)
+		// Strip recent messages note suffix
+		if idx := strings.Index(summary, "\n\n"+compactRecentMessagesNote); idx >= 0 {
+			summary = summary[:idx]
+		}
+		// Strip resume instruction suffix
+		if idx := strings.Index(summary, "\n"+compactDirectResumeInstruction); idx >= 0 {
+			summary = summary[:idx]
+		}
+		return strings.TrimSpace(summary)
 	}
 	return ""
 }
@@ -408,21 +426,13 @@ func summarizeBlock(block types.ContentBlock) string {
 	case "text":
 		return truncateSummary(block.Text, 160)
 	case "tool_use":
-		input := block.ToolInput
-		if len(input) > 80 {
-			input = input[:80] + "…"
-		}
-		return fmt.Sprintf("tool_use %s(%s)", block.ToolName, input)
+		return fmt.Sprintf("tool_use %s(%s)", block.ToolName, block.ToolInput)
 	case "tool_result":
-		output := block.Output
-		if len(output) > 160 {
-			output = output[:160] + "…"
-		}
 		prefix := ""
 		if block.IsError {
 			prefix = "error "
 		}
-		return fmt.Sprintf("tool_result %s:%s%s", block.ToolName, prefix, output)
+		return fmt.Sprintf("tool_result %s:%s%s", block.ToolName, prefix, block.Output)
 	default:
 		return block.Type
 	}
@@ -478,32 +488,22 @@ func collectKeyFiles(messages []types.ConversationMessage) []string {
 	}
 
 	for _, msg := range messages {
-		content := ""
-		switch msg.Role {
-		case types.MessageRoleUser:
-			content = msg.TextContent()
-		case types.MessageRoleAssistant:
-			for _, block := range msg.Blocks {
-				if block.Type == "text" {
-					content += block.Text + " "
-				} else if block.Type == "tool_use" {
-					content += block.ToolInput + " "
-				} else if block.Type == "tool_result" {
-					content += block.Output + " "
-				}
+		for _, block := range msg.Blocks {
+			var content string
+			switch block.Type {
+			case "text":
+				content = block.Text
+			case "tool_use":
+				content = block.ToolInput
+			case "tool_result":
+				content = block.Output
 			}
-		case types.MessageRoleTool:
-			for _, block := range msg.Blocks {
-				if block.Type == "text" {
-					content += block.Text + " "
-				}
-			}
-		}
 
-		for _, token := range strings.Fields(content) {
-			candidate := trimPunctuation(token)
-			if hasInterestingExtension(candidate, interestingExts) && strings.ContainsRune(candidate, '/') {
-				files = append(files, candidate)
+			for _, token := range strings.Fields(content) {
+				candidate := trimPunctuation(token)
+				if hasInterestingExtension(candidate, interestingExts) && strings.ContainsRune(candidate, '/') {
+					files = append(files, candidate)
+				}
 			}
 		}
 	}
@@ -541,13 +541,13 @@ func hasInterestingExtension(candidate string, exts map[string]bool) bool {
 		return false
 	}
 	ext = strings.ToLower(ext[1:]) // remove leading dot
-	return exts[strings.TrimLeftFunc(ext, func(r rune) bool { return r == '.' })]
+	return exts[ext]
 }
 
 func trimPunctuation(s string) string {
 	runes := []rune(s)
 	start := 0
-	for start < len(runes) && unicode.IsOneOf(nil, runes[start]) || isPunct(runes[start]) {
+	for start < len(runes) && isPunct(runes[start]) {
 		start++
 	}
 	end := len(runes)
@@ -571,8 +571,8 @@ func extractAssistantConclusions(messages []types.ConversationMessage) []string 
 		for _, block := range msg.Blocks {
 			if block.Type == "text" && len(block.Text) > 60 {
 				text := block.Text
-				if len(text) > 300 {
-					runes := []rune(text)
+				runes := []rune(text)
+				if len(runes) > 300 {
 					text = string(runes[:300]) + "…"
 				}
 				conclusions = append(conclusions, text)
@@ -588,51 +588,47 @@ func extractAssistantConclusions(messages []types.ConversationMessage) []string 
 }
 
 func extractSummaryHighlights(summary string) []string {
-	var highlights []string
-	inSection := false
-	currentSection := ""
-
-	for _, line := range strings.Split(summary, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "- ") {
-			content := strings.TrimPrefix(line, "- ")
-			if !inSection {
-				currentSection = content
-				inSection = true
-			} else {
-				highlights = append(highlights, currentSection+":"+content)
-			}
-		} else if inSection && (strings.HasPrefix(line, "  -") || strings.HasPrefix(line, "    ")) {
-			content := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "  "), "-"))
-			highlights = append(highlights, currentSection+":"+content)
-		} else if line == "" || strings.HasPrefix(line, "<summary>") || strings.HasPrefix(line, "</summary>") || line == "Conversation summary:" {
-			inSection = false
-		}
-	}
-
-	return highlights
-}
-
-func extractSummaryTimeline(summary string) []string {
-	var timeline []string
+	var lines []string
 	inTimeline := false
 
-	for _, line := range strings.Split(summary, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "- Key timeline:" {
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
+		trimmed := strings.TrimRight(line, " \t")
+		if trimmed == "" || trimmed == "Summary:" || trimmed == "Conversation summary:" {
+			continue
+		}
+		if trimmed == "- Key timeline:" {
 			inTimeline = true
 			continue
 		}
 		if inTimeline {
-			if strings.HasPrefix(line, "  - ") {
-				timeline = append(timeline, strings.TrimPrefix(line, "  - "))
-			} else if line != "" && !strings.HasPrefix(line, "<summary>") {
-				inTimeline = false
-			}
+			continue
 		}
+		lines = append(lines, trimmed)
 	}
 
-	return timeline
+	return lines
+}
+
+func extractSummaryTimeline(summary string) []string {
+	var lines []string
+	inTimeline := false
+
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
+		trimmed := strings.TrimRight(line, " \t")
+		if trimmed == "- Key timeline:" {
+			inTimeline = true
+			continue
+		}
+		if !inTimeline {
+			continue
+		}
+		if trimmed == "" {
+			break
+		}
+		lines = append(lines, trimmed)
+	}
+
+	return lines
 }
 
 // Utility functions.
@@ -706,25 +702,16 @@ func extractTagBlock(text, tag string) string {
 }
 
 func collapseBlankLines(s string) string {
-	var lines []string
-	for _, line := range strings.Split(s, "\n") {
-		lines = append(lines, line)
-	}
-
 	var result []string
 	lastEmpty := false
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			if !lastEmpty {
-				result = append(result, "")
-			}
-			lastEmpty = true
-		} else {
-			result = append(result, line)
-			lastEmpty = false
+	for _, line := range strings.Split(s, "\n") {
+		isBlank := strings.TrimSpace(line) == ""
+		if isBlank && lastEmpty {
+			continue
 		}
+		result = append(result, line)
+		lastEmpty = isBlank
 	}
-
 	return strings.Join(result, "\n")
 }
 
@@ -758,66 +745,62 @@ func min(a, b int) int {
 }
 
 // CheckForOversizedFirstInput checks if the first user input is oversized.
+// Matches Rust: skips compacted summary prefix, checks all user/assistant messages.
 func CheckForOversizedFirstInput(session *Session, maxSingleMessageTokens int) (int, bool) {
 	if len(session.Messages) == 0 {
 		return 0, false
 	}
 
-	for _, msg := range session.Messages {
-		if msg.Role != types.MessageRoleUser {
+	compactedPrefixLen := compactedSummaryPrefixLen(session)
+
+	for _, msg := range session.Messages[compactedPrefixLen:] {
+		if msg.Role != types.MessageRoleUser && msg.Role != types.MessageRoleAssistant {
 			continue
 		}
 		tokens := estimateMessageTokens(msg)
 		if tokens > maxSingleMessageTokens {
 			return tokens, true
 		}
-		break // Only check the first user message
 	}
 
 	return 0, false
 }
 
 // HandleOversizedFirstInput truncates an oversized session to fit within limits.
+// Matches Rust: skips compacted prefix, truncates text blocks, adds system note before truncated message.
 func HandleOversizedFirstInput(session *Session, config AggressiveCompactionConfig) {
 	if len(session.Messages) == 0 {
 		return
 	}
 
-	for i := range session.Messages {
+	compactedPrefixLen := compactedSummaryPrefixLen(session)
+
+	for i := compactedPrefixLen; i < len(session.Messages); i++ {
 		msg := &session.Messages[i]
-		if msg.Role != types.MessageRoleUser || !msg.HasText() {
+		if msg.Role != types.MessageRoleUser {
 			continue
 		}
 
-		totalChars := 0
-		for _, block := range msg.Blocks {
-			if block.Type == "text" {
-				totalChars += len(block.Text)
+		msgTokens := estimateMessageTokens(*msg)
+		if msgTokens <= config.MaxTokensToPreserve {
+			continue
+		}
+
+		// Found an oversized user message - truncate the text blocks in this message
+		for j := range msg.Blocks {
+			if msg.Blocks[j].Type == "text" {
+				msg.Blocks[j].Text = TruncateTextBlock(msg.Blocks[j].Text, config)
 			}
 		}
 
-		tokensPerChar := 4 // rough estimate
-		maxChars := config.MaxTokensToPreserve * tokensPerChar
+		// Add a system note explaining the truncation before this message
+		truncationNote := "NOTE: Your initial input was very large and has been truncated to fit within context limits. \n\nThe beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts."
 
-		if totalChars <= maxChars {
-			return
-		}
+		session.Messages = append(session.Messages[:i],
+			append([]types.ConversationMessage{
+				{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: truncationNote}}},
+			}, session.Messages[i:]...)...)
 
-		minStart := config.MinCharsAtStart
-		minEnd := config.MinCharsAtEnd
-
-		if minStart+minEnd >= totalChars {
-			continue // Can't meaningfully truncate
-		}
-
-		endStart := min(totalChars-minEnd, maxChars-minEnd)
-		if endStart < minStart {
-			endStart = minStart
-		}
-
-		startPart := msg.Blocks[0].Text[:minStart]
-		endPart := msg.Blocks[0].Text[endStart:]
-		msg.Blocks[0].Text = startPart + "\n\n... [truncated for brevity] ...\n\n" + endPart
-		break
+		return
 	}
 }

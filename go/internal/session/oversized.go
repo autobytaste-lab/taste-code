@@ -8,6 +8,7 @@ import (
 
 // TruncateTextBlock truncates a single oversized text block to fit within token budget.
 // Preserves context by keeping start and end portions with ellipsis in middle.
+// Matches Rust: uses chars() not bytes for character counting.
 func TruncateTextBlock(text string, config AggressiveCompactionConfig) string {
 	estimatedTokens := len(text)/4 + 1
 
@@ -18,7 +19,8 @@ func TruncateTextBlock(text string, config AggressiveCompactionConfig) string {
 	// Calculate character budget from token budget (~4 chars per token)
 	maxChars := config.MaxTokensToPreserve * 4
 
-	if len(text) <= maxChars {
+	// Use runes (chars) not bytes — matches Rust's text.chars().count()
+	if len([]rune(text)) <= maxChars {
 		return text
 	}
 
@@ -32,23 +34,23 @@ func TruncateTextBlock(text string, config AggressiveCompactionConfig) string {
 		endBudget = maxChars - startBudget
 	}
 
+	// Use runes (chars) not bytes — matches Rust's text.chars()
+	chars := []rune(text)
+	totalLen := len(chars)
+
 	var result strings.Builder
 
-	// Add start portion
-	if len(text) > startBudget {
-		result.WriteString(text[:startBudget])
-	} else {
-		result.WriteString(text)
-	}
+	// Add start portion (chars)
+	result.WriteString(string(chars[:startBudget]))
 
 	// Add ellipsis and end portion
 	result.WriteString(" ...[content truncated to fit context window]... ")
 
-	endStart := len(text) - endBudget
+	endStart := totalLen - endBudget
 	if endStart < 0 {
 		endStart = 0
 	}
-	result.WriteString(text[endStart:])
+	result.WriteString(string(chars[endStart:]))
 
 	return result.String()
 }
