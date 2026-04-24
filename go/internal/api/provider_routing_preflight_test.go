@@ -1,0 +1,233 @@
+package api
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// --- PreflightMessageRequest ---
+
+func TestPreflightMessageRequestUnknownModelSkips(t *testing.T) {
+	request := &MessageRequest{
+		Model:     "unknown-model",
+		MaxTokens: 1000000,
+		Messages:  []InputMessage{UserText("hello")},
+	}
+	err := PreflightMessageRequest(request)
+	if err != nil {
+		t.Fatalf("expected no error for unknown model, got %v", err)
+	}
+}
+
+func TestPreflightMessageRequestWithinLimit(t *testing.T) {
+	request := &MessageRequest{
+		Model:     "claude-sonnet-4-6",
+		MaxTokens: 100,
+		Messages:  []InputMessage{UserText("hello")},
+	}
+	err := PreflightMessageRequest(request)
+	if err != nil {
+		t.Fatalf("expected no error within limit, got %v", err)
+	}
+}
+
+func TestPreflightMessageRequestExceedsLimit(t *testing.T) {
+	hugeContent := make([]byte, 800_000)
+	for i := range hugeContent {
+		hugeContent[i] = 'a'
+	}
+	request := &MessageRequest{
+		Model:     "claude-sonnet-4-6",
+		MaxTokens: 100_000,
+		Messages:  []InputMessage{UserText(string(hugeContent))},
+	}
+	err := PreflightMessageRequest(request)
+	if err == nil {
+		t.Fatal("expected context window exceeded error")
+	}
+	var apiErr *ApiError
+	if !asApiError(err, &apiErr) || apiErr.Kind != KindContextWindowExceeded {
+		t.Fatalf("expected KindContextWindowExceeded, got %T: %v", err, err)
+	}
+}
+
+// --- estimateSerializedTokens ---
+
+func TestEstimateSerializedTokensNil(t *testing.T) {
+	if got := estimateSerializedTokens(nil); got != 0 {
+		t.Fatalf("expected 0 for nil, got %d", got)
+	}
+}
+
+func TestEstimateSerializedTokensString(t *testing.T) {
+	// "hello" serializes as "\"hello\"" = 7 bytes → 7/4+1 = 2
+	got := estimateSerializedTokens("hello")
+	if got != 2 {
+		t.Fatalf("expected 2, got %d", got)
+	}
+}
+
+func TestEstimateSerializedTokensSlice(t *testing.T) {
+	msg := []InputMessage{UserText("hi")}
+	got := estimateSerializedTokens(msg)
+	if got == 0 {
+		t.Fatal("expected nonzero token estimate for message slice")
+	}
+}
+
+// --- estimateMessageRequestInputTokens ---
+
+func TestEstimateMessageRequestInputTokens(t *testing.T) {
+	sys := "you are a helpful assistant"
+	request := &MessageRequest{
+		Model:     "claude-sonnet-4-6",
+		MaxTokens: 100,
+		Messages:  []InputMessage{UserText("hello world")},
+		System:    &sys,
+	}
+	got := estimateMessageRequestInputTokens(request)
+	if got == 0 {
+		t.Fatal("expected nonzero token estimate")
+	}
+}
+
+func TestEstimateMessageRequestInputTokensEmpty(t *testing.T) {
+	request := &MessageRequest{
+		Model:     "claude-sonnet-4-6",
+		MaxTokens: 100,
+		Messages:  []InputMessage{},
+	}
+	got := estimateMessageRequestInputTokens(request)
+	// Empty slice + nil system/tools/toolchoice still produces some bytes
+	// when serialized (Go serializes empty slice as [], nil as null)
+	if got == 0 {
+		t.Fatal("expected nonzero — empty slices and nils still serialize to bytes")
+	}
+}
+
+// --- AnthropicMissingCredentialsHint ---
+
+func TestAnthropicMissingCredentialsHintNoForeignCreds(t *testing.T) {
+	os.Unsetenv("OPENAI_API_KEY")
+	os.Unsetenv("XAI_API_KEY")
+	os.Unsetenv("DASHSCOPE_API_KEY")
+
+	hint := AnthropicMissingCredentialsHint()
+	if hint != "" {
+		t.Fatalf("expected empty hint, got %q", hint)
+	}
+}
+
+func TestAnthropicMissingCredentialsHintOpenAIKey(t *testing.T) {
+	os.Setenv("OPENAI_API_KEY", "sk-test123")
+	defer os.Unsetenv("OPENAI_API_KEY")
+
+	hint := AnthropicMissingCredentialsHint()
+	if hint == "" {
+		t.Fatal("expected hint for OPENAI_API_KEY")
+	}
+	if !strings.Contains(hint, "OPENAI_API_KEY") {
+		t.Fatalf("hint should mention OPENAI_API_KEY, got %q", hint)
+	}
+	if !strings.Contains(hint, "openai/") {
+		t.Fatalf("hint should suggest openai/ prefix, got %q", hint)
+	}
+}
+
+func TestAnthropicMissingCredentialsHintXAIKey(t *testing.T) {
+	os.Unsetenv("OPENAI_API_KEY")
+	os.Setenv("XAI_API_KEY", "x-ai-key")
+	defer os.Unsetenv("XAI_API_KEY")
+
+	hint := AnthropicMissingCredentialsHint()
+	if hint == "" {
+		t.Fatal("expected hint for XAI_API_KEY")
+	}
+	if !strings.Contains(hint, "XAI_API_KEY") {
+		t.Fatalf("hint should mention XAI_API_KEY, got %q", hint)
+	}
+}
+
+func TestAnthropicMissingCredentialsHintDashScopeKey(t *testing.T) {
+	os.Unsetenv("OPENAI_API_KEY")
+	os.Unsetenv("XAI_API_KEY")
+	os.Setenv("DASHSCOPE_API_KEY", "dash-key")
+	defer os.Unsetenv("DASHSCOPE_API_KEY")
+
+	hint := AnthropicMissingCredentialsHint()
+	if hint == "" {
+		t.Fatal("expected hint for DASHSCOPE_API_KEY")
+	}
+	if !strings.Contains(hint, "DASHSCOPE_API_KEY") {
+		t.Fatalf("hint should mention DASHSCOPE_API_KEY, got %q", hint)
+	}
+	if !strings.Contains(hint, "qwen/") {
+		t.Fatalf("hint should suggest qwen/ prefix, got %q", hint)
+	}
+}
+
+func TestAnthropicMissingCredentialsHintPriority(t *testing.T) {
+	os.Setenv("OPENAI_API_KEY", "sk-test")
+	os.Setenv("XAI_API_KEY", "x-ai-key")
+	defer func() {
+		os.Unsetenv("OPENAI_API_KEY")
+		os.Unsetenv("XAI_API_KEY")
+	}()
+
+	hint := AnthropicMissingCredentialsHint()
+	if !strings.Contains(hint, "OPENAI_API_KEY") {
+		t.Fatalf("expected OPENAI_API_KEY hint (priority), got %q", hint)
+	}
+	if strings.Contains(hint, "XAI_API_KEY") {
+		t.Fatalf("should not mention XAI_API_KEY when OPENAI_API_KEY is present, got %q", hint)
+	}
+}
+
+// --- AnthropicMissingCredentials ---
+
+func TestAnthropicMissingCredentialsNoHint(t *testing.T) {
+	os.Unsetenv("OPENAI_API_KEY")
+	os.Unsetenv("XAI_API_KEY")
+	os.Unsetenv("DASHSCOPE_API_KEY")
+
+	err := AnthropicMissingCredentials()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	var apiErr *ApiError
+	if !asApiError(err, &apiErr) || apiErr.Kind != KindMissingCredentials {
+		t.Fatalf("expected KindMissingCredentials, got %T: %v", err, err)
+	}
+	if apiErr.MissingCredsHint != "" {
+		t.Fatalf("expected no hint, got %q", apiErr.MissingCredsHint)
+	}
+}
+
+func TestAnthropicMissingCredentialsWithHint(t *testing.T) {
+	os.Setenv("OPENAI_API_KEY", "sk-test")
+	defer os.Unsetenv("OPENAI_API_KEY")
+
+	err := AnthropicMissingCredentials()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	var apiErr *ApiError
+	if !asApiError(err, &apiErr) || apiErr.Kind != KindMissingCredentials {
+		t.Fatalf("expected KindMissingCredentials, got %T: %v", err, err)
+	}
+	if apiErr.MissingCredsHint == "" {
+		t.Fatal("expected hint when OPENAI_API_KEY is set")
+	}
+	if !strings.Contains(apiErr.MissingCredsHint, "OPENAI_API_KEY") {
+		t.Fatalf("hint should mention OPENAI_API_KEY, got %q", apiErr.MissingCredsHint)
+	}
+}
+
+func asApiError(err error, target **ApiError) bool {
+	if apiErr, ok := err.(*ApiError); ok {
+		*target = apiErr
+		return true
+	}
+	return false
+}

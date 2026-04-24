@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -82,12 +81,12 @@ type HookResult struct {
 // HookRunner executes pre/post tool-use hooks.
 type HookRunner interface {
 	RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult
-	RunPostToolUse(toolName, output string, abortSignal *HookAbortSignal)
-	RunPostToolUseFailure(toolName, errorOutput string, abortSignal *HookAbortSignal)
+	RunPostToolUse(toolName, input, output string, abortSignal *HookAbortSignal) *HookResult
+	RunPostToolUseFailure(toolName, input, errorOutput string, abortSignal *HookAbortSignal) *HookResult
 	// WithContext variants that accept a progress reporter.
 	RunPreToolUseWithContext(toolName, input string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult
-	RunPostToolUseWithContext(toolName, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter)
-	RunPostToolUseFailureWithContext(toolName, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter)
+	RunPostToolUseWithContext(toolName, input, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult
+	RunPostToolUseFailureWithContext(toolName, input, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult
 }
 
 // shellHookRunner executes pre/post tool-use hooks via shell commands.
@@ -111,19 +110,19 @@ func (h *shellHookRunner) RunPreToolUseWithContext(toolName, input string, abort
 }
 
 // RunPostToolUseWithContext is the WithContext variant of RunPostToolUse.
-func (h *shellHookRunner) RunPostToolUseWithContext(toolName, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) {
+func (h *shellHookRunner) RunPostToolUseWithContext(toolName, input, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
 	if reporter != nil {
 		reporter.ReportProgress("post_tool_use", toolName)
 	}
-	h.RunPostToolUse(toolName, output, abortSignal)
+	return h.RunPostToolUse(toolName, input, output, abortSignal)
 }
 
 // RunPostToolUseFailureWithContext is the WithContext variant of RunPostToolUseFailure.
-func (h *shellHookRunner) RunPostToolUseFailureWithContext(toolName, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) {
+func (h *shellHookRunner) RunPostToolUseFailureWithContext(toolName, input, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
 	if reporter != nil {
 		reporter.ReportProgress("post_tool_use_failure", toolName)
 	}
-	h.RunPostToolUseFailure(toolName, errorOutput, abortSignal)
+	return h.RunPostToolUseFailure(toolName, input, errorOutput, abortSignal)
 }
 
 // RunPreToolUse executes pre-tool-use hooks and returns the merged result.
@@ -181,46 +180,73 @@ func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *Hoo
 	return result
 }
 
-// RunPostToolUse executes post-tool-use hooks.
-func (h *shellHookRunner) RunPostToolUse(toolName, output string, abortSignal *HookAbortSignal) {
+// RunPostToolUse executes post-tool-use hooks and returns the merged result.
+// The caller checks deny/fail/cancel from the result and may flip is_error.
+func (h *shellHookRunner) RunPostToolUse(toolName, input, output string, abortSignal *HookAbortSignal) *HookResult {
+	result := &HookResult{Messages: make([]string, 0)}
+
 	for _, hook := range h.hooks {
 		if hook.On != "post_tool_use" {
 			continue
 		}
 
-		result, err := h.executeHook(hook, toolName, output, abortSignal)
+		hookResult, err := h.executeHook(hook, toolName, output, abortSignal)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[hook] post %s error: %v\n", toolName, err)
+			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
 			continue
 		}
 
-		for _, msg := range result.Messages {
-			fmt.Fprintf(os.Stderr, "[hook] post %s: %s\n", toolName, msg)
+		result.Messages = append(result.Messages, hookResult.Messages...)
+
+		if hookResult.Fail {
+			result.Fail = true
+			return result
+		}
+		if hookResult.Deny {
+			result.Deny = true
+			return result
+		}
+		if abortSignal.IsCancelled() {
+			result.Cancel = true
+			return result
 		}
 	}
+
+	return result
 }
 
-// RunPostToolUseFailure executes hooks when a tool call fails.
-func (h *shellHookRunner) RunPostToolUseFailure(toolName, errorOutput string, abortSignal *HookAbortSignal) {
+// RunPostToolUseFailure executes hooks when a tool call fails and returns the merged result.
+func (h *shellHookRunner) RunPostToolUseFailure(toolName, input, errorOutput string, abortSignal *HookAbortSignal) *HookResult {
+	result := &HookResult{Messages: make([]string, 0)}
+
 	for _, hook := range h.hooks {
 		if hook.On != "post_tool_use_failure" {
 			continue
 		}
 
-		result, err := h.executeHook(hook, toolName, errorOutput, abortSignal)
+		hookResult, err := h.executeHook(hook, toolName, errorOutput, abortSignal)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[hook] post-failure %s error: %v\n", toolName, err)
+			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
 			continue
 		}
 
-		for _, msg := range result.Messages {
-			fmt.Fprintf(os.Stderr, "[hook] post-failure %s: %s\n", toolName, msg)
-		}
+		result.Messages = append(result.Messages, hookResult.Messages...)
 
-		if result.Fail || result.Deny {
-			fmt.Fprintf(os.Stderr, "[hook] post-failure %s triggered fail/deny\n", toolName)
+		if hookResult.Fail {
+			result.Fail = true
+			return result
+		}
+		if hookResult.Deny {
+			result.Deny = true
+			return result
+		}
+		if abortSignal.IsCancelled() {
+			result.Cancel = true
+			return result
 		}
 	}
+
+	return result
 }
 
 func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload string, abortSignal *HookAbortSignal) (*HookResult, error) {

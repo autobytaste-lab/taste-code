@@ -201,3 +201,71 @@ KEY2="value with spaces"
 		t.Error("expected false for nonexistent file")
 	}
 }
+
+func TestParseDotenv(t *testing.T) {
+	// Matching Rust test: parse_dotenv_extracts_keys_handles_comments_quotes_and_export_prefix
+	body := `# this is a comment
+
+ANTHROPIC_API_KEY=plain-value
+XAI_API_KEY="quoted-value"
+OPENAI_API_KEY='single-quoted'
+export GROK_API_KEY=exported-value
+   PADDED_KEY  =  padded-value  
+EMPTY_VALUE=
+NO_EQUALS_LINE
+`
+
+	values := ParseDotenv(body)
+
+	if got := values["ANTHROPIC_API_KEY"]; got != "plain-value" {
+		t.Errorf("ANTHROPIC_API_KEY: expected 'plain-value', got '%s'", got)
+	}
+	if got := values["XAI_API_KEY"]; got != "quoted-value" {
+		t.Errorf("XAI_API_KEY: expected 'quoted-value', got '%s'", got)
+	}
+	if got := values["OPENAI_API_KEY"]; got != "single-quoted" {
+		t.Errorf("OPENAI_API_KEY: expected 'single-quoted', got '%s'", got)
+	}
+	if got := values["GROK_API_KEY"]; got != "exported-value" {
+		t.Errorf("GROK_API_KEY: expected 'exported-value', got '%s'", got)
+	}
+	if got := values["PADDED_KEY"]; got != "padded-value" {
+		t.Errorf("PADDED_KEY: expected 'padded-value', got '%s'", got)
+	}
+	if got := values["EMPTY_VALUE"]; got != "" {
+		t.Errorf("EMPTY_VALUE: expected '', got '%s'", got)
+	}
+	if _, ok := values["NO_EQUALS_LINE"]; ok {
+		t.Error("NO_EQUALS_LINE should not be present")
+	}
+	if _, ok := values["# this is a comment"]; ok {
+		t.Error("comment line should not be present")
+	}
+}
+
+func TestLoadDotenvFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	envPath := filepath.Join(tmpDir, ".env")
+	err := os.WriteFile(envPath, []byte("ANTHROPIC_API_KEY=secret-from-file\n# comment\nXAI_API_KEY=\"xai-secret\"\n"), 0644)
+	if err != nil {
+		t.Fatalf("failed to write .env: %v", err)
+	}
+
+	// Load existing file
+	loaded, err := LoadDotenvFile(envPath)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := loaded["ANTHROPIC_API_KEY"]; got != "secret-from-file" {
+		t.Errorf("expected 'secret-from-file', got '%s'", got)
+	}
+	if got := loaded["XAI_API_KEY"]; got != "xai-secret" {
+		t.Errorf("expected 'xai-secret', got '%s'", got)
+	}
+
+	// Missing file returns error
+	_, err = LoadDotenvFile(filepath.Join(tmpDir, "does-not-exist.env"))
+	if err == nil {
+		t.Fatal("expected error for missing file")
+	}
+}
