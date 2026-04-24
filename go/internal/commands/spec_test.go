@@ -1,0 +1,482 @@
+package commands
+
+import (
+	"strings"
+	"testing"
+)
+
+// --- SlashCommandSpecs ---
+
+func TestSlashCommandSpecsNonEmpty(t *testing.T) {
+	specs := SlashCommandSpecs()
+	if len(specs) == 0 {
+		t.Fatal("expected non-empty slash command specs")
+	}
+}
+
+func TestSlashCommandSpecsHaveRequiredFields(t *testing.T) {
+	for _, spec := range SlashCommandSpecs() {
+		if spec.Name == "" {
+			t.Error("found spec with empty Name")
+		}
+		if spec.Summary == "" {
+			t.Errorf("spec %q has empty Summary", spec.Name)
+		}
+	}
+}
+
+// --- FindSlashCommandSpec ---
+
+func TestFindSlashCommandSpecByName(t *testing.T) {
+	spec := FindSlashCommandSpec("help")
+	if spec == nil {
+		t.Fatal("expected to find 'help' command")
+	}
+	if spec.Name != "help" {
+		t.Errorf("expected name 'help', got %q", spec.Name)
+	}
+}
+
+func TestFindSlashCommandSpecCaseInsensitive(t *testing.T) {
+	spec := FindSlashCommandSpec("HELP")
+	if spec == nil {
+		t.Fatal("expected case-insensitive match for 'HELP'")
+	}
+}
+
+func TestFindSlashCommandSpecByAlias(t *testing.T) {
+	// 'quit' is an alias for 'exit'
+	spec := FindSlashCommandSpec("quit")
+	if spec == nil {
+		t.Fatal("expected to find 'quit' as alias for 'exit'")
+	}
+	if spec.Name != "exit" {
+		t.Errorf("expected canonical name 'exit', got %q", spec.Name)
+	}
+}
+
+func TestFindSlashCommandSpecUnknown(t *testing.T) {
+	spec := FindSlashCommandSpec("totally_unknown_cmd_xyz")
+	if spec != nil {
+		t.Fatal("expected nil for unknown command")
+	}
+}
+
+// --- CommandRootName ---
+
+func TestCommandRootName(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"/help", "help"},
+		{"/session list", "session"},
+		{"  /compact  ", "compact"},
+		{"/model gpt-4", "model"},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := CommandRootName(c.in); got != c.want {
+			t.Errorf("CommandRootName(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// --- SlashCommandUsage ---
+
+func TestSlashCommandUsageNoHint(t *testing.T) {
+	spec := FindSlashCommandSpec("help")
+	if spec == nil {
+		t.Fatal("help not found")
+	}
+	usage := SlashCommandUsage(spec)
+	if usage != "/help" {
+		t.Errorf("expected '/help', got %q", usage)
+	}
+}
+
+func TestSlashCommandUsageWithHint(t *testing.T) {
+	spec := FindSlashCommandSpec("model")
+	if spec == nil {
+		t.Fatal("model not found")
+	}
+	usage := SlashCommandUsage(spec)
+	if !strings.HasPrefix(usage, "/model") {
+		t.Errorf("usage should start with '/model', got %q", usage)
+	}
+	if !strings.Contains(usage, "[model]") {
+		t.Errorf("usage should contain argument hint, got %q", usage)
+	}
+}
+
+// --- ResumeSupportedSlashCommands ---
+
+func TestResumeSupportedSlashCommands(t *testing.T) {
+	specs := ResumeSupportedSlashCommands()
+	if len(specs) == 0 {
+		t.Fatal("expected at least one resume-supported command")
+	}
+	for _, spec := range specs {
+		if !spec.ResumeSupported {
+			t.Errorf("non-resume spec in result: %s", spec.Name)
+		}
+	}
+	// help should be resume-supported
+	found := false
+	for _, spec := range specs {
+		if spec.Name == "help" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected 'help' in resume-supported commands")
+	}
+}
+
+// --- LevenshteinDistance ---
+
+func TestLevenshteinDistanceSameString(t *testing.T) {
+	if d := LevenshteinDistance("abc", "abc"); d != 0 {
+		t.Errorf("same string should have distance 0, got %d", d)
+	}
+}
+
+func TestLevenshteinDistanceEmpty(t *testing.T) {
+	if d := LevenshteinDistance("", "abc"); d != 3 {
+		t.Errorf("empty vs 'abc' should have distance 3, got %d", d)
+	}
+	if d := LevenshteinDistance("abc", ""); d != 3 {
+		t.Errorf("'abc' vs empty should have distance 3, got %d", d)
+	}
+}
+
+func TestLevenshteinDistanceOneEdit(t *testing.T) {
+	if d := LevenshteinDistance("cat", "bat"); d != 1 {
+		t.Errorf("cat->bat should be 1 edit, got %d", d)
+	}
+	if d := LevenshteinDistance("cat", "ca"); d != 1 {
+		t.Errorf("cat->ca should be 1 edit, got %d", d)
+	}
+	if d := LevenshteinDistance("ca", "cat"); d != 1 {
+		t.Errorf("ca->cat should be 1 edit, got %d", d)
+	}
+}
+
+func TestLevenshteinDistanceLonger(t *testing.T) {
+	// "kitten" -> "sitting" = 3
+	if d := LevenshteinDistance("kitten", "sitting"); d != 3 {
+		t.Errorf("kitten->sitting should be 3, got %d", d)
+	}
+}
+
+// --- SuggestSlashCommands ---
+
+func TestSuggestSlashCommandsExact(t *testing.T) {
+	suggestions := SuggestSlashCommands("help", 5)
+	if len(suggestions) == 0 {
+		t.Fatal("expected suggestions for 'help'")
+	}
+	if suggestions[0] != "/help" {
+		t.Errorf("expected '/help' as first suggestion, got %q", suggestions[0])
+	}
+}
+
+func TestSuggestSlashCommandsPrefix(t *testing.T) {
+	suggestions := SuggestSlashCommands("hel", 5)
+	found := false
+	for _, s := range suggestions {
+		if s == "/help" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("expected /help in prefix suggestions for 'hel', got %v", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandsEmpty(t *testing.T) {
+	suggestions := SuggestSlashCommands("", 5)
+	if len(suggestions) != 0 {
+		t.Errorf("expected empty suggestions for empty query, got %v", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandsLimitRespected(t *testing.T) {
+	suggestions := SuggestSlashCommands("e", 2)
+	if len(suggestions) > 2 {
+		t.Errorf("expected at most 2 suggestions, got %d", len(suggestions))
+	}
+}
+
+func TestSuggestSlashCommandsWithLeadingSlash(t *testing.T) {
+	suggestions := SuggestSlashCommands("/help", 5)
+	if len(suggestions) == 0 {
+		t.Fatal("expected suggestions with leading /")
+	}
+	if suggestions[0] != "/help" {
+		t.Errorf("expected /help, got %q", suggestions[0])
+	}
+}
+
+// --- RenderSlashCommandHelp ---
+
+func TestRenderSlashCommandHelpNonEmpty(t *testing.T) {
+	output := RenderSlashCommandHelp()
+	if output == "" {
+		t.Fatal("expected non-empty help output")
+	}
+	if !strings.Contains(output, "Slash commands") {
+		t.Error("expected 'Slash commands' header")
+	}
+	if !strings.Contains(output, "/help") {
+		t.Error("expected /help in help output")
+	}
+}
+
+func TestRenderSlashCommandHelpHasCategories(t *testing.T) {
+	output := RenderSlashCommandHelp()
+	for _, cat := range []string{"Session", "Config", "Tools"} {
+		if !strings.Contains(output, cat) {
+			t.Errorf("expected category %q in help output", cat)
+		}
+	}
+}
+
+// --- RenderSlashCommandHelpDetail ---
+
+func TestRenderSlashCommandHelpDetailFound(t *testing.T) {
+	detail := RenderSlashCommandHelpDetail("help")
+	if detail == "" {
+		t.Fatal("expected detail for 'help'")
+	}
+	if !strings.Contains(detail, "/help") {
+		t.Errorf("detail should contain '/help', got: %s", detail)
+	}
+	if !strings.Contains(detail, "Summary") {
+		t.Error("detail should contain 'Summary'")
+	}
+}
+
+func TestRenderSlashCommandHelpDetailNotFound(t *testing.T) {
+	detail := RenderSlashCommandHelpDetail("nonexistent_xyz")
+	if detail != "" {
+		t.Errorf("expected empty string for unknown command, got %q", detail)
+	}
+}
+
+// --- RenderSlashCommandHelpFiltered ---
+
+func TestRenderSlashCommandHelpFiltered(t *testing.T) {
+	output := RenderSlashCommandHelpFiltered([]string{"help", "status"})
+	if strings.Contains(output, "/help ") {
+		t.Error("filtered output should not contain /help")
+	}
+	if strings.Contains(output, "/status ") {
+		t.Error("filtered output should not contain /status")
+	}
+	// Other commands should still be present
+	if !strings.Contains(output, "/compact") && !strings.Contains(output, "/model") {
+		t.Error("expected other commands still in filtered output")
+	}
+}
+
+// --- ValidateSlashCommandInput ---
+
+func TestValidateSlashCommandInputValid(t *testing.T) {
+	if err := ValidateSlashCommandInput("/help"); err != nil {
+		t.Errorf("expected no error for /help, got: %v", err)
+	}
+	if err := ValidateSlashCommandInput("/compact"); err != nil {
+		t.Errorf("expected no error for /compact, got: %v", err)
+	}
+}
+
+func TestValidateSlashCommandInputNoSlash(t *testing.T) {
+	if err := ValidateSlashCommandInput("help"); err == nil {
+		t.Error("expected error for input without /")
+	}
+}
+
+func TestValidateSlashCommandInputUnknown(t *testing.T) {
+	err := ValidateSlashCommandInput("/unknowncommandxyz123")
+	if err == nil {
+		t.Fatal("expected error for unknown command")
+	}
+}
+
+func TestValidateSlashCommandInputWithArgs(t *testing.T) {
+	// Known commands with args should pass validation
+	if err := ValidateSlashCommandInput("/model gpt-4"); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// --- ParsePermissionsMode ---
+
+func TestParsePermissionsMode(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		err  bool
+	}{
+		{"", "", false},
+		{"read-only", "read-only", false},
+		{"readonly", "read-only", false},
+		{"workspace-write", "workspace-write", false},
+		{"workspace_write", "workspace-write", false},
+		{"danger-full-access", "danger-full-access", false},
+		{"invalid-mode", "", true},
+	}
+	for _, c := range cases {
+		got, err := ParsePermissionsMode(c.in)
+		if c.err {
+			if err == nil {
+				t.Errorf("ParsePermissionsMode(%q) expected error", c.in)
+			}
+		} else {
+			if err != nil {
+				t.Errorf("ParsePermissionsMode(%q) unexpected error: %v", c.in, err)
+			}
+			if got != c.want {
+				t.Errorf("ParsePermissionsMode(%q) = %q, want %q", c.in, got, c.want)
+			}
+		}
+	}
+}
+
+// --- ParseClearArgs ---
+
+func TestParseClearArgs(t *testing.T) {
+	confirmed, err := ParseClearArgs("--confirm")
+	if err != nil || !confirmed {
+		t.Errorf("expected confirmed=true, err=nil, got confirmed=%v err=%v", confirmed, err)
+	}
+
+	confirmed, err = ParseClearArgs("")
+	if err != nil || confirmed {
+		t.Errorf("expected confirmed=false, err=nil for empty, got confirmed=%v err=%v", confirmed, err)
+	}
+
+	_, err = ParseClearArgs("--unexpected-flag")
+	if err == nil {
+		t.Error("expected error for unknown flag")
+	}
+}
+
+// --- ParseConfigSection ---
+
+func TestParseConfigSection(t *testing.T) {
+	for _, valid := range []string{"", "env", "hooks", "model", "plugins", "compaction", "mcp"} {
+		_, err := ParseConfigSection(valid)
+		if err != nil {
+			t.Errorf("ParseConfigSection(%q) unexpected error: %v", valid, err)
+		}
+	}
+	_, err := ParseConfigSection("unknown_section")
+	if err == nil {
+		t.Error("expected error for unknown section")
+	}
+}
+
+// --- ParseSessionCommand ---
+
+func TestParseSessionCommandNoArgs(t *testing.T) {
+	res, err := ParseSessionCommand("")
+	if err != nil || res == nil {
+		t.Fatalf("expected success for empty args, got err=%v res=%v", err, res)
+	}
+	if res.Action != nil {
+		t.Error("expected nil action for empty args")
+	}
+}
+
+func TestParseSessionCommandList(t *testing.T) {
+	res, err := ParseSessionCommand("list")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "list" {
+		t.Errorf("expected action 'list', got %v", res.Action)
+	}
+}
+
+func TestParseSessionCommandSwitch(t *testing.T) {
+	res, err := ParseSessionCommand("switch abc123")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "switch" {
+		t.Errorf("expected action 'switch', got %v", res.Action)
+	}
+	if res.Target == nil || *res.Target != "abc123" {
+		t.Errorf("expected target 'abc123', got %v", res.Target)
+	}
+}
+
+func TestParseSessionCommandSwitchMissingTarget(t *testing.T) {
+	_, err := ParseSessionCommand("switch")
+	if err == nil {
+		t.Error("expected error for switch without target")
+	}
+}
+
+func TestParseSessionCommandDeleteForce(t *testing.T) {
+	res, err := ParseSessionCommand("delete abc123 --force")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "delete-force" {
+		t.Errorf("expected action 'delete-force', got %v", res.Action)
+	}
+}
+
+// --- ParseMcpCommand ---
+
+func TestParseMcpCommandList(t *testing.T) {
+	res, err := ParseMcpCommand("list")
+	if err != nil || res == nil || res.Action == nil || *res.Action != "list" {
+		t.Errorf("unexpected result: res=%v err=%v", res, err)
+	}
+}
+
+func TestParseMcpCommandShowMissingServer(t *testing.T) {
+	_, err := ParseMcpCommand("show")
+	if err == nil {
+		t.Error("expected error for show without server")
+	}
+}
+
+func TestParseMcpCommandHelp(t *testing.T) {
+	for _, arg := range []string{"help", "-h", "--help"} {
+		res, err := ParseMcpCommand(arg)
+		if err != nil || res == nil || res.Action == nil || *res.Action != "help" {
+			t.Errorf("ParseMcpCommand(%q): unexpected result: res=%v err=%v", arg, res, err)
+		}
+	}
+}
+
+// --- ParsePluginCommand ---
+
+func TestParsePluginCommandList(t *testing.T) {
+	res, err := ParsePluginCommand("list")
+	if err != nil || res == nil || res.Action == nil || *res.Action != "list" {
+		t.Errorf("unexpected result: res=%v err=%v", res, err)
+	}
+}
+
+func TestParsePluginCommandInstall(t *testing.T) {
+	res, err := ParsePluginCommand("install /path/to/plugin")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "install" {
+		t.Errorf("expected action 'install', got %v", res.Action)
+	}
+	if res.Target == nil || *res.Target != "/path/to/plugin" {
+		t.Errorf("expected target '/path/to/plugin', got %v", res.Target)
+	}
+}
+
+func TestParsePluginCommandEnableMissingName(t *testing.T) {
+	_, err := ParsePluginCommand("enable")
+	if err == nil {
+		t.Error("expected error for enable without name")
+	}
+}

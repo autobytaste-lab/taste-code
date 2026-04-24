@@ -39,6 +39,7 @@ type ConversationRuntime struct {
 	stopSequences            []string
 	hookRunner               HookRunner
 	hookProgressReporter     HookProgressReporter // optional progress reporter for long-running hooks
+	hookAbortSignal          *HookAbortSignal     // created once per runtime, shared across turns
 	usageTracker             UsageTracker
 	cumulativeUsage          types.CumulativeUsage
 	mu                       sync.Mutex
@@ -187,17 +188,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// grows during tool-use iterations within a single turn.
 	if r.apiClient.EstimateTokens(r.session.Messages) >= int(r.autoCompactionThreshold) {
 		result, err := session.CompactSession(r.session, session.CompactionConfig{
-			PreserveRecentMessages: 8,
-			MaxEstimatedTokens:     int(r.autoCompactionThreshold),
+			PreserveRecentMessages: 4,
+			MaxEstimatedTokens:     0, // aggressive — compact as much as possible (matching Rust)
 		})
 		if err == nil && result.RemovedMessageCount > 0 {
-			r.mu.Lock()
-			r.session.RecordCompaction(result.Summary, result.RemovedMessageCount)
-			r.mu.Unlock()
-		} else if err != nil {
-			// Nothing to compact — we're at the boundary where
-			// compactable messages <= preserve_recent_messages.
-			// Proceed with whatever context remains instead of failing.
+			// Rust does not call RecordCompaction here — only the post-turn
+			// compaction path records compaction metadata.
 		}
 	}
 
@@ -223,14 +219,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		r.mu.Unlock()
 
 		// Pre-flight: check if we need to compact before sending the request
-		if err := r.maybePreflightCompaction(ctx); err != nil {
-			errMsg := fmt.Sprintf("preflight compaction failed: %s", err)
-			r.recordTurnFailed(r.currentIteration, errMsg)
-			return &summary, fmt.Errorf("preflight compaction failed: %w", err)
+		// If compaction cannot remove any more messages, break out of the loop
+		// to proceed with whatever context remains (matching Rust behavior).
+		if r.maybePreflightCompaction(ctx) {
+			break
 		}
 
 		// Send message and stream response
-		eventsChan, err := r.sendStreamMessage(ctx, userInput, runOpts.SystemPrompt)
+		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt)
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
 			r.recordTurnFailed(r.currentIteration, errMsg)
@@ -256,6 +252,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			assistantMsg.Role = types.MessageRoleAssistant
 			pendingToolUses = collectToolUses(assistantMsg)
 			summary.AssistantMessages = append(summary.AssistantMessages, assistantMsg)
+
+			// Push assistant message to session after each iteration (Rust does this)
+			if err := r.session.PushMessage(assistantMsg); err != nil {
+				return &summary, fmt.Errorf("push assistant message: %w", err)
+			}
 
 			// Record assistant iteration telemetry
 			if r.sessionTracer != nil {
@@ -322,18 +323,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 }
 
 // sendStreamMessage sends a message to the LLM and streams back events.
-func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, userInput string, systemPrompt string) (<-chan types.AssistantEvent, error) {
-	var messages []types.ConversationMessage
-	messages = append(messages, r.session.Messages...)
-
-	// Add current user input if not already the last message
-	if len(r.session.Messages) == 0 || !r.session.LastMessage().IsUser() {
-		messages = append(messages, types.NewUserText(userInput))
-	} else {
-		// Replace last user message with new input
-		last := r.session.LastMessage()
-		last.Blocks = []types.ContentBlock{{Type: "text", Text: userInput}}
-	}
+// It uses session.Messages directly — no need to duplicate user input
+// because the user message is already pushed to the session in RunTurn.
+func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string) (<-chan types.AssistantEvent, error) {
+	messages := r.session.Messages
 
 	opts := api.SendOptions{
 		SystemPrompt:  systemPrompt,
@@ -564,31 +557,37 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 
 		// Post-failure hook: notify hooks about the error
 		if r.hookRunner != nil {
+			var postFailResult *HookResult
 			if r.hookProgressReporter != nil {
-				r.hookRunner.RunPostToolUseFailureWithContext(tu.ToolName, effectiveInput, abortSignal, r.hookProgressReporter)
+				postFailResult = r.hookRunner.RunPostToolUseFailureWithContext(tu.ToolName, effectiveInput, fmt.Sprintf("Error: %v", err), abortSignal, r.hookProgressReporter)
 			} else {
-				r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, abortSignal)
+				postFailResult = r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, fmt.Sprintf("Error: %v", err), abortSignal)
 			}
+
+			// Merge post-failure hook messages into error output
+			output = mergeHookFeedback(append(preHookMessages, postFailResult.Messages...), fmt.Sprintf("Error: %v", err), true)
+			return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 		}
 
-		// Merge hook feedback into error output
+		// Fallback when no hook runner — return error directly
 		output = mergeHookFeedback(preHookMessages, fmt.Sprintf("Error: %v", err), true)
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 	}
 
 	// Post-tool hook (success path)
+	var postHookMessages []string
 	if r.hookRunner != nil {
+		var postHookResult *HookResult
 		if r.hookProgressReporter != nil {
-			r.hookRunner.RunPostToolUseWithContext(tu.ToolName, output, abortSignal, r.hookProgressReporter)
+			postHookResult = r.hookRunner.RunPostToolUseWithContext(tu.ToolName, effectiveInput, output, abortSignal, r.hookProgressReporter)
 		} else {
-			r.hookRunner.RunPostToolUse(tu.ToolName, output, abortSignal)
+			postHookResult = r.hookRunner.RunPostToolUse(tu.ToolName, effectiveInput, output, abortSignal)
 		}
-		// Note: PostToolUse doesn't return messages in current interface,
-		// but we could extend HookRunner to support this.
+		postHookMessages = postHookResult.Messages
 	}
 
 	// Merge hook feedback into tool output
-	output = mergeHookFeedback(preHookMessages, output, false)
+	output = mergeHookFeedback(append(preHookMessages, postHookMessages...), output, false)
 
 	// Record tool finished telemetry (success path)
 	if r.sessionTracer != nil {
@@ -617,29 +616,41 @@ func mergeHookFeedback(messages []string, output string, isError bool) string {
 }
 
 // maybePreflightCompaction checks if we need to compact before sending the API request.
-func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) error {
+// Returns a boolean indicating whether the loop should break (true) when compaction
+// cannot remove any more messages — matching Rust's break behavior to avoid infinite loops.
+func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool {
 	if r.session.MessageCount() == 0 {
-		return nil
+		return false
 	}
 
 	estimatedTokens := r.apiClient.EstimateTokens(r.session.Messages)
 	if estimatedTokens < int(r.autoCompactionThreshold) {
-		return nil
+		return false
 	}
 
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
-		PreserveRecentMessages: 8,
-		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
+		PreserveRecentMessages: 4,
+		MaxEstimatedTokens:     0, // aggressive — compact as much as possible
 	})
 	if err != nil {
-		return fmt.Errorf("compaction failed: %w", err)
+		// Nothing to compact — we're at the boundary where
+		// compactable messages <= preserve_recent_messages.
+		// Break out of the loop so the API call proceeds with
+		// whatever context remains instead of looping forever.
+		return true
 	}
 
-	r.mu.Lock()
-	r.session.RecordCompaction(result.Summary, result.RemovedMessageCount)
-	r.mu.Unlock()
+	if result.RemovedMessageCount > 0 {
+		// Rust does not call RecordCompaction here — only the post-turn
+		// compaction path records compaction metadata.
+		return false
+	}
 
-	return nil
+	// Nothing to compact — we're at the boundary where
+	// compactable messages <= preserve_recent_messages.
+	// Break out of the loop so the API call proceeds with
+	// whatever context remains instead of looping forever.
+	return true
 }
 
 // maybePostTurnCompaction checks if we need to compact after completing a turn.
@@ -650,7 +661,7 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 	}
 
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
-		PreserveRecentMessages: 8,
+		PreserveRecentMessages: 4,
 		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
 	})
 	if err != nil {

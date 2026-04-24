@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -281,6 +283,127 @@ func hasAnthropicAuth() bool {
 func hasDotenvValue(key string) bool {
 	val, err := DotEnvValue(key)
 	return err == nil && val != ""
+}
+
+// --- Preflight & Token Estimation ---
+
+// PreflightMessageRequest checks whether a request would exceed the model's
+// context window before sending it to the provider. Returns an error if the
+// estimated total tokens exceed the context window. Skips unknown models.
+func PreflightMessageRequest(request *MessageRequest) error {
+	limit := GetModelTokenLimit(request.Model)
+	if limit == nil {
+		return nil // unknown model — skip preflight
+	}
+
+	estimatedInput := estimateMessageRequestInputTokens(request)
+	estimatedTotal := estimatedInput + request.MaxTokens
+	if estimatedTotal > limit.ContextWindowTokens {
+		return ContextWindowExceeded(
+			ResolveModelAlias(request.Model),
+			estimatedInput,
+			request.MaxTokens,
+			estimatedTotal,
+			limit.ContextWindowTokens,
+		)
+	}
+
+	return nil
+}
+
+// estimateMessageRequestInputTokens estimates the input token count for a
+// MessageRequest by serializing all fields and applying the bytes/4+1 heuristic.
+func estimateMessageRequestInputTokens(request *MessageRequest) uint32 {
+	estimate := estimateSerializedTokens(request.Messages)
+	estimate += estimateSerializedTokens(request.System)
+	estimate += estimateSerializedTokens(request.Tools)
+	estimate += estimateSerializedTokens(request.ToolChoice)
+	return estimate
+}
+
+// estimateSerializedTokens estimates token count by serializing a value to JSON
+// and applying the heuristic: bytes / 4 + 1.
+func estimateSerializedTokens(v any) uint32 {
+	if v == nil {
+		return 0
+	}
+	bytes, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return uint32(len(bytes)/4+1)
+}
+
+// --- Anthropic Credentials Hinting ---
+
+// foreignProviderEnvVar describes a foreign provider's credential env var
+// and the hint to suggest when Anthropic auth fails but the foreign var is set.
+type foreignProviderEnvVar struct {
+	envVar       string
+	providerLabel string
+	fixHint      string
+}
+
+// foreignProviderEnvVars lists env var names used by other provider backends.
+// When Anthropic auth resolution fails, we sniff these to hint the user
+// that their credentials probably belong to a different provider.
+var foreignProviderEnvVars = []foreignProviderEnvVar{
+	{
+		envVar:        "OPENAI_API_KEY",
+		providerLabel: "OpenAI-compat",
+		fixHint:       "prefix your model name with `openai/` (e.g. `--model openai/gpt-4.1-mini`) so prefix routing selects the OpenAI-compatible provider, and set `OPENAI_BASE_URL` if you are pointing at OpenRouter/Ollama/a local server",
+	},
+	{
+		envVar:        "XAI_API_KEY",
+		providerLabel: "xAI",
+		fixHint:       "use an xAI model alias (e.g. `--model grok` or `--model grok-mini`) so the prefix router selects the xAI backend",
+	},
+	{
+		envVar:        "DASHSCOPE_API_KEY",
+		providerLabel: "Alibaba DashScope",
+		fixHint:       "prefix your model name with `qwen/` or `qwen-` (e.g. `--model qwen-plus`) so prefix routing selects the DashScope backend",
+	},
+}
+
+// envOrDotenvPresent checks whether an env var is set to a non-empty value
+// either in the real process environment or in the working-directory .env file.
+func envOrDotenvPresent(key string) bool {
+	val := os.Getenv(key)
+	if val != "" {
+		return true
+	}
+	// Check .env file as fallback
+	dotVal, err := DotEnvValue(key)
+	return err == nil && dotVal != ""
+}
+
+// AnthropicMissingCredentialsHint produces a hint string describing the first
+// foreign provider credential that is present in the environment when Anthropic
+// auth resolution has just failed. Returns empty string when no foreign credential
+// is set.
+func AnthropicMissingCredentialsHint() string {
+	for _, fp := range foreignProviderEnvVars {
+		if envOrDotenvPresent(fp.envVar) {
+			return fmt.Sprintf(
+				"I see %s is set — if you meant to use the %s provider, %s.",
+				fp.envVar, fp.providerLabel, fp.fixHint,
+			)
+		}
+	}
+	return ""
+}
+
+// AnthropicMissingCredentials builds an Anthropic-specific MissingCredentials
+// error, attaching a hint suggesting the probable fix whenever a different
+// provider's credentials are already present in the environment.
+func AnthropicMissingCredentials() *ApiError {
+	const provider = "Anthropic"
+	envVars := []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"}
+	hint := AnthropicMissingCredentialsHint()
+	if hint != "" {
+		return MissingCredentialsWithHint(provider, envVars, hint)
+	}
+	return MissingCredentials(provider, envVars)
 }
 
 // --- Default base URLs ---
