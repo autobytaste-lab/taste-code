@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -788,31 +789,161 @@ func NormalizeToolSearchQuery(query string) string {
 	return normalized
 }
 
+// canonicalToolToken normalizes a tool name or search term by stripping non-alphanumeric
+// characters and removing trailing "tool" suffix — matching Rust's canonical_tool_token().
+func canonicalToolToken(value string) string {
+	var buf []rune
+	for _, ch := range value {
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+			buf = append(buf, toLowerRune(ch))
+		}
+	}
+	canonical := string(buf)
+	// Remove trailing "tool" suffix
+	if len(canonical) > 4 {
+		stripped := canonical[:len(canonical)-4]
+		if strings.HasSuffix(canonical, "tool") {
+			canonical = stripped
+		}
+	}
+	return canonical
+}
+
+func toLowerRune(ch rune) rune {
+	if ch >= 'A' && ch <= 'Z' {
+		return ch + ('a' - 'A')
+	}
+	return ch
+}
+
+// normalizeDescriptionForSearch normalizes a description for search by splitting on whitespace/
+// commas and converting each term to canonical form — matching Rust's normalize_tool_search_query().
+func normalizeDescriptionForSearch(desc string) string {
+	terms := strings.FieldsFunc(strings.TrimSpace(desc), func(ch rune) bool {
+		return ch == ' ' || ch == '\t' || ch == '\n' || ch == ','
+	})
+	var canonical []string
+	for _, term := range terms {
+		if c := canonicalToolToken(term); c != "" {
+			canonical = append(canonical, c)
+		}
+	}
+	return strings.Join(canonical, " ")
+}
+
 // searchToolSpecs searches tool specs using keyword scoring from the Rust implementation.
 func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) []ToolSearchMatch {
-	queryWords := strings.Fields(NormalizeToolSearchQuery(query))
-	if len(queryWords) == 0 {
-		return nil
+	lowered := strings.ToLower(strings.TrimSpace(query))
+
+	// Handle "select:" prefix — direct tool selection by comma-separated names
+	if sel, ok := strings.CutPrefix(lowered, "select:"); ok {
+		var matches []ToolSearchMatch
+		count := 0
+		for _, part := range strings.Split(sel, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			wanted := canonicalToolToken(part)
+			for _, spec := range specs {
+				if canonicalToolToken(spec.Name) == wanted {
+					matches = append(matches, ToolSearchMatch{
+						Name:        spec.Name,
+						Description: spec.Description,
+						Score:       100.0, // Highest possible — exact selection
+					})
+					if count >= maxResults {
+						return matches
+					}
+					count++
+					break
+				}
+			}
+		}
+		return matches
+	}
+
+	// Parse required (+term) and optional terms
+	var required, optional []string
+	for _, term := range strings.Fields(lowered) {
+		if rest, ok := strings.CutPrefix(term, "+"); ok && len(rest) > 0 {
+			required = append(required, rest)
+		}
+		if !strings.HasPrefix(term, "+") {
+			optional = append(optional, term)
+		}
+	}
+	terms := optional
+	if len(required) > 0 {
+		terms = make([]string, 0, len(required)+len(optional))
+		terms = append(terms, required...)
+		terms = append(terms, optional...)
 	}
 
 	type scored struct {
 		spec  SearchableToolSpec
-		score float64
+		score int
 	}
 
 	var candidates []scored
 	for _, spec := range specs {
-		score := keywordSearchScore(queryWords, spec.Name, spec.Description)
-		if score > 0 {
-			candidates = append(candidates, scored{spec, score})
+		name := strings.ToLower(spec.Name)
+		canonicalName := canonicalToolToken(spec.Name)
+		normalizedDesc := normalizeDescriptionForSearch(spec.Description)
+		haystack := fmt.Sprintf("%s %s %s", name, spec.Description, canonicalName)
+		normalizedHaystack := fmt.Sprintf("%s %s", canonicalName, normalizedDesc)
+
+		// Required terms must all appear in haystack
+		if len(required) > 0 {
+			skip := false
+			for _, term := range required {
+				if !strings.Contains(haystack, term) {
+					skip = true
+					break
+				}
+			}
+			if skip {
+				continue
+			}
 		}
+
+		score := 0
+		for _, term := range terms {
+			canonicalTerm := canonicalToolToken(term)
+			// Haystack contains the raw term (+2)
+			if strings.Contains(haystack, term) {
+				score += 2
+			}
+			// Exact name match (+8)
+			if name == term {
+				score += 8
+			}
+			// Name contains term as substring (+4)
+			if strings.Contains(name, term) {
+				score += 4
+			}
+			// Canonical name exact match (+12)
+			if canonicalName == canonicalTerm {
+				score += 12
+			}
+			// Normalized haystack contains canonical term (+3)
+			if strings.Contains(normalizedHaystack, canonicalTerm) {
+				score += 3
+			}
+		}
+
+		if score == 0 && len(lowered) > 0 {
+			continue
+		}
+		candidates = append(candidates, scored{spec, score})
 	}
 
-	// Sort by score descending (simple insertion sort for small slices)
+	// Sort by score descending, then by name ascending for stable ordering
 	for i := 1; i < len(candidates); i++ {
 		key := candidates[i]
 		j := i - 1
-		for j >= 0 && candidates[j].score < key.score {
+		for j >= 0 && (candidates[j].score > key.score ||
+			(candidates[j].score == key.score && candidates[j].spec.Name > key.spec.Name)) {
 			candidates[j+1] = candidates[j]
 			j--
 		}
@@ -828,45 +959,9 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 		matches = append(matches, ToolSearchMatch{
 			Name:        c.spec.Name,
 			Description: c.spec.Description,
-			Score:       c.score,
+			Score:       float64(c.score),
 		})
 	}
 
 	return matches
-}
-
-// keywordSearchScore implements the Rust tool search scoring algorithm.
-func keywordSearchScore(queryWords []string, name string, description string) float64 {
-	normalizedName := strings.ToLower(strings.ReplaceAll(name, "-", "_"))
-	normalizedDesc := strings.ToLower(description)
-	var score float64
-	for _, word := range queryWords {
-		switch {
-		case normalizedName == word:
-			// Exact tool name match (highest weight: 10.0)
-			score += 10.0
-		case strings.HasPrefix(normalizedName, word):
-			// Tool name starts with the query word (weight: 5.0)
-			score += 5.0
-		default:
-			if strings.Contains(normalizedName, word) {
-				// Query word is a substring of tool name (weight: 3.0)
-				score += 3.0
-			}
-		}
-		// Tool name contains the query word as a component separated by _ or -
-		for _, sep := range []string{"_", "-"} {
-			parts := strings.Split(normalizedName, sep)
-			for _, part := range parts {
-				if part == word {
-					score += 4.0
-				}
-			}
-		}
-		// Description contains the query word (weight: 1.0)
-		if strings.Contains(normalizedDesc, word) {
-			score += 1.0
-		}
-	}
-	return score
 }

@@ -47,7 +47,10 @@ func main() {
 		printAcpStatus(a.OutputFormat)
 
 	case *cli.State:
-		runWorkerState(a.OutputFormat)
+		if errMsg := runWorkerState(a.OutputFormat); errMsg != "" {
+			fmt.Fprintf(os.Stderr, "%s\n", errMsg)
+			os.Exit(1)
+		}
 
 	case *cli.Init:
 		handleInitCommand()
@@ -117,33 +120,57 @@ func printAcpStatus(format cli.OutputFormat) {
 	}
 }
 
-func runWorkerState(format cli.OutputFormat) {
+// runWorkerState reads .tastecode/worker-state.json from the current working
+// directory and prints it. Returns a non-empty error string when the file is
+// missing, so that main() can format the error consistently (prose for text,
+// JSON envelope for --output-format json).
+func runWorkerState(format cli.OutputFormat) string {
 	cwd, _ := os.Getwd()
 	statePath := filepath.Join(cwd, ".tastecode", "worker-state.json")
 	if _, err := os.Stat(statePath); os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "no worker state file found at %s\n", statePath)
-		os.Exit(1)
+		return fmt.Sprintf("no worker state file found at %s — run a worker first", statePath)
 	}
 
 	data, err := os.ReadFile(statePath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading worker state: %v\n", err)
-		os.Exit(1)
+		return fmt.Sprintf("error reading worker state: %v", err)
 	}
 
 	if format == cli.OutputJSON {
 		// Validate it parses as JSON before re-emitting
 		var v interface{}
 		if err := json.Unmarshal(data, &v); err != nil {
-			fmt.Fprintf(os.Stderr, "worker state is not valid JSON\n")
-			os.Exit(1)
+			return "worker state is not valid JSON"
 		}
 	}
 	fmt.Print(string(data))
+	return ""
 }
 
+// jsonString wraps a Go string in JSON quotes, escaping newlines, backslashes,
+// and embedded double-quotes so the result is valid JSON when interpolated into
+// hand-crafted JSON output (e.g., the export --output-format json path).
 func jsonString(s string) string {
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	b := make([]byte, 0, len(s)+2)
+	b = append(b, '"')
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			b = append(b, '\\', '\\')
+		case '"':
+			b = append(b, '\\', '"')
+		case '\n':
+			b = append(b, '\\', 'n')
+		case '\r':
+			b = append(b, '\\', 'r')
+		case '\t':
+			b = append(b, '\\', 't')
+		default:
+			b = append(b, s[i])
+		}
+	}
+	b = append(b, '"')
+	return string(b)
 }
 
 func runChat() {
@@ -161,7 +188,7 @@ func runChat() {
 		os.Exit(1)
 	}
 
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 	sessionPath := filepath.Join(sessDir, "session.jsonl")
 
 	sess := session.New()
@@ -228,7 +255,7 @@ func runChat() {
 
 func handleSessionCommand() {
 	configDir := findConfigDir()
-	sessionPath := filepath.Join(configDir, ".tastecode", "session.jsonl")
+	sessionPath := filepath.Join(configDir, "session.jsonl")
 
 	if len(os.Args) < 3 {
 		fmt.Println("Usage: tastecode-go session <list|load> [path]")
@@ -337,7 +364,7 @@ func handleInitCommand() {
 
 	// Detect project type and repo status
 	repoRoot, isGitRepo := detectGitRepo(cwd)
-	projectType := detectProjectType(cwd)
+	detection := detectStack(cwd)
 
 	fmt.Println("tastecode-go init")
 	fmt.Printf("  Directory: %s\n", cwd)
@@ -346,7 +373,12 @@ func handleInitCommand() {
 	} else {
 		fmt.Println("  Git:       not a git repository (run 'git init' first)")
 	}
-	fmt.Printf("  Project:   %s\n", projectType)
+	if detection.languages != "" {
+		fmt.Printf("  Languages: %s\n", detection.languages)
+	}
+	if detection.frameworks != "" {
+		fmt.Printf("  Frameworks: %s\n", detection.frameworks)
+	}
 
 	// Create .tastecode directory structure
 	tasteCodeDir := filepath.Join(cwd, ".tastecode")
@@ -378,12 +410,41 @@ func handleInitCommand() {
 		fmt.Println("  Skipped:   .tastecode/settings.json (already exists)")
 	}
 
-	// Create CLAUDE.md if it doesn't exist
+	// Create .tastecode.json if it doesn't exist (permissions config at repo root)
+	tastecodeJSONPath := filepath.Join(cwd, ".tastecode.json")
+	if _, err := os.Stat(tastecodeJSONPath); os.IsNotExist(err) {
+		defaultTastecodeJSON := `{
+  "permissions": {
+    "defaultMode": "dontAsk"
+  }
+}
+`
+		if err := os.WriteFile(tastecodeJSONPath, []byte(defaultTastecodeJSON), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create .tastecode.json: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .tastecode.json\n")
+	} else {
+		fmt.Println("  Skipped:   .tastecode.json (already exists)")
+	}
+
+	// Ensure .gitignore has TasteCode entries
+	status, err := ensureGitignoreEntries(filepath.Join(cwd, ".gitignore"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to update .gitignore: %v\n", err)
+		os.Exit(1)
+	} else if status == initStatusCreated {
+		fmt.Printf("  Created:   .gitignore (TasteCode entries)\n")
+	} else if status == initStatusUpdated {
+		fmt.Println("  Updated:   .gitignore (added TasteCode entries)")
+	} else {
+		fmt.Println("  Skipped:   .gitignore (already has entries)")
+	}
+
+	// Create CLAUDE.md if it doesn't exist — use enhanced template with stack detection.
 	claudeMDPath := filepath.Join(cwd, "CLAUDE.md")
 	if _, err := os.Stat(claudeMDPath); os.IsNotExist(err) {
-		template := "# CLAUDE.md — %s\n\nThis file provides guidance to Claude Code when working with this project.\n\n## Project Overview\nTODO: Add your project description here.\n\n## Repository Structure\nTODO: Document key paths and directories.\n\n## Verification Commands\nTODO: Add build/test/lint commands.\n\n## Non-Negotiable Rules\n1. Follow the existing code style.\n2. Write tests for new functionality.\n3. Update documentation as needed.\n"
-		name := filepath.Base(cwd)
-		content := fmt.Sprintf(template, name)
+		content := renderInitClaudeMd(cwd, &detection)
 		if err := os.WriteFile(claudeMDPath, []byte(content), 0644); err != nil {
 			fmt.Fprintf(os.Stderr, "Failed to create CLAUDE.md: %v\n", err)
 			os.Exit(1)
@@ -405,7 +466,270 @@ func handleInitCommand() {
 		fmt.Println("  Skipped:   .claude/skills/ (already exists)")
 	}
 
-	fmt.Println("\nInitialization complete. Edit .tastecode/settings.json to configure your API provider.")
+	fmt.Println("\nInitialization complete. Review and tailor the generated guidance.")
+}
+
+// InitStatus tracks whether an artifact was created, updated, or skipped.
+type initStatus int
+
+const (
+	initStatusCreated = iota + 1
+	initStatusUpdated
+	initStatusSkipped
+)
+
+func (s initStatus) label() string {
+	switch s {
+	case initStatusCreated:
+		return "created"
+	case initStatusUpdated:
+		return "updated"
+	default:
+		return "skipped (already exists)"
+	}
+}
+
+// stackDetection holds the results of repo language/framework detection.
+type stackDetection struct {
+	languages  string
+	frameworks string
+	rustWs     bool
+	rustRoot   bool
+	python     bool
+	node       bool
+	ts         bool
+	nextjs     bool
+	react      bool
+	vite       bool
+	nest       bool
+	srcDir     bool
+	testsDir   bool
+}
+
+// detectStack inspects the repository and returns a summary of detected languages and frameworks.
+func detectStack(cwd string) stackDetection {
+	d := stackDetection{}
+	d.rustWs = fileExists(filepath.Join(cwd, "rust", "Cargo.toml"))
+	d.rustRoot = fileExists(filepath.Join(cwd, "Cargo.toml"))
+	d.python = fileExists(filepath.Join(cwd, "pyproject.toml")) ||
+		fileExists(filepath.Join(cwd, "requirements.txt")) ||
+		fileExists(filepath.Join(cwd, "setup.py"))
+	d.node = fileExists(filepath.Join(cwd, "package.json"))
+
+d.ts = fileExists(filepath.Join(cwd, "tsconfig.json"))
+
+	// Read package.json for framework markers.
+	if pkgJSON, err := os.ReadFile(filepath.Join(cwd, "package.json")); err == nil {
+		lower := strings.ToLower(string(pkgJSON))
+		d.ts = d.ts || strings.Contains(lower, "typescript")
+		d.nextjs = strings.Contains(lower, `"next"`)
+		d.react = strings.Contains(lower, `"react"`)
+		d.vite = strings.Contains(lower, `"vite"`)
+		d.nest = strings.Contains(lower, "@nestjs")
+	}
+
+	d.srcDir = fileExists(filepath.Join(cwd, "src")) // is_dir check via Stat
+	d.testsDir = fileExists(filepath.Join(cwd, "tests"))
+
+	// Build language list.
+	var langs []string
+	if d.rustWs || d.rustRoot {
+		langs = append(langs, "Rust")
+	}
+	if d.python {
+		langs = append(langs, "Python")
+	}
+	if d.ts {
+		langs = append(langs, "TypeScript")
+	} else if d.node {
+		langs = append(langs, "JavaScript/Node.js")
+	}
+	d.languages = strings.Join(langs, ", ")
+
+	// Build framework list.
+	var fw []string
+	if d.nextjs {
+		fw = append(fw, "Next.js")
+	}
+	if d.react && !d.nextjs {
+		fw = append(fw, "React")
+	}
+	if d.vite {
+		fw = append(fw, "Vite")
+	}
+	if d.nest {
+		fw = append(fw, "NestJS")
+	}
+	d.frameworks = strings.Join(fw, ", ")
+
+	return d
+}
+
+// gitignoreComment is the header added to .gitignore.
+const gitignoreComment = "# TasteCode local artifacts"
+
+// gitignoreEntries are the entries appended to .gitignore.
+var gitignoreEntries = []string{
+	".tastecode/settings.local.json",
+	".tastecode/sessions/",
+	".tastecodewhip/",
+}
+
+// ensureGitignoreEntries creates or appends TasteCode entries to .gitignore.
+func ensureGitignoreEntries(path string) (initStatus, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		lines := []string{gitignoreComment}
+		for _, e := range gitignoreEntries {
+			lines = append(lines, e)
+		}
+		content := strings.Join(lines, "\n") + "\n"
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			return initStatusSkipped, err
+		}
+		return initStatusCreated, nil
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return initStatusSkipped, err
+	}
+	existing := strings.Split(string(data), "\n")
+	var changed bool
+
+	// Ensure comment exists.
+	foundComment := false
+	for _, l := range existing {
+		if l == gitignoreComment {
+			foundComment = true
+			break
+		}
+	}
+	if !foundComment {
+		existing = append(existing, gitignoreComment)
+		changed = true
+	}
+
+	// Ensure each entry exists.
+	for _, e := range gitignoreEntries {
+		found := false
+		for _, l := range existing {
+			if l == e {
+				found = true
+				break
+			}
+		}
+		if !found {
+			existing = append(existing, e)
+			changed = true
+		}
+	}
+
+	if !changed {
+		return initStatusSkipped, nil
+	}
+
+	content := strings.Join(existing, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return initStatusSkipped, err
+	}
+	return initStatusUpdated, nil
+}
+
+// renderInitClaudeMd generates an enhanced CLAUDE.md with stack detection.
+func renderInitClaudeMd(cwd string, d *stackDetection) string {
+	name := filepath.Base(cwd)
+	var sb strings.Builder
+
+	sb.WriteString("# CLAUDE.md — " + name + "\n")
+	sb.WriteString("\nThis file provides guidance to TasteCode (clawcode.dev) when working with code in this repository.\n")
+	sb.WriteString("\n## Detected stack\n")
+	if d.languages == "" {
+		sb.WriteString("- No specific language markers were detected yet; document the primary language and verification commands once the project structure settles.\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("- Languages: %s.\n", d.languages))
+	}
+	if d.frameworks == "" {
+		sb.WriteString("- Frameworks/tooling markers: none detected from the supported starter markers.\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("- Frameworks/tooling markers: %s.\n", d.frameworks))
+	}
+
+	// Verification commands.
+	var verifications []string
+	if d.rustWs {
+		verifications = append(verifications, "  - Run Rust verification from `rust/`: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`")
+	} else if d.rustRoot {
+		verifications = append(verifications, "  - Run Rust verification from the repo root: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`")
+	}
+	if d.python {
+		if fileExists(filepath.Join(cwd, "pyproject.toml")) {
+			verifications = append(verifications, "  - Run the Python project checks declared in `pyproject.toml` (for example: `pytest`, `ruff check`, and `mypy` when configured).")
+		} else {
+			verifications = append(verifications, "  - Run the repo's Python test/lint commands before shipping changes.")
+		}
+	}
+	if d.node {
+		verifications = append(verifications, "  - Run the JavaScript/TypeScript checks from `package.json` before shipping changes (`npm test`, `npm run lint`, `npm run build`, or the repo equivalent).")
+	}
+	if d.testsDir && d.srcDir {
+		verifications = append(verifications, "  - `src/` and `tests/` are both present; update both surfaces together when behavior changes.")
+	}
+
+	if len(verifications) > 0 {
+		sb.WriteString("\n## Verification\n")
+		for _, v := range verifications {
+			sb.WriteString(v + "\n")
+		}
+	}
+
+	// Repository shape.
+	var shapes []string
+	if d.rustWs || fileExists(filepath.Join(cwd, "rust")) {
+		shapes = append(shapes, "  - `rust/` contains the Rust workspace and active CLI/runtime implementation.")
+	}
+	if d.srcDir {
+		shapes = append(shapes, "  - `src/` contains source files that should stay consistent with generated guidance and tests.")
+	}
+	if d.testsDir {
+		shapes = append(shapes, "  - `tests/` contains validation surfaces that should be reviewed alongside code changes.")
+	}
+
+	if len(shapes) > 0 {
+		sb.WriteString("\n## Repository shape\n")
+		for _, s := range shapes {
+			sb.WriteString(s + "\n")
+		}
+	}
+
+	// Framework notes.
+	var fnotes []string
+	if d.nextjs {
+		fnotes = append(fnotes, "  - Next.js detected: preserve routing/data-fetching conventions and verify production builds after changing app structure.")
+	}
+	if d.react && !d.nextjs {
+		fnotes = append(fnotes, "  - React detected: keep component behavior covered with focused tests and avoid unnecessary prop/API churn.")
+	}
+	if d.vite {
+		fnotes = append(fnotes, "  - Vite detected: validate the production bundle after changing build-sensitive configuration or imports.")
+	}
+	if d.nest {
+		fnotes = append(fnotes, "  - NestJS detected: keep module/provider boundaries explicit and verify controller/service wiring after refactors.")
+	}
+
+	if len(fnotes) > 0 {
+		sb.WriteString("\n## Framework notes\n")
+		for _, f := range fnotes {
+			sb.WriteString(f + "\n")
+		}
+	}
+
+	// Working agreement.
+	sb.WriteString("\n## Working agreement\n")
+	sb.WriteString("- Prefer small, reviewable changes and keep generated bootstrap files aligned with actual repo workflows.\n")
+	sb.WriteString("- Keep shared defaults in `.tastecode.json`; reserve `.tastecode/settings.local.json` for machine-local overrides.\n")
+	sb.WriteString("- Do not overwrite existing `CLAUDE.md` content automatically; update it intentionally when repo workflows change.\n")
+
+	return sb.String()
 }
 
 // detectGitRepo checks if cwd is inside a git repository and returns the repo root.
@@ -480,7 +804,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		os.Exit(1)
 	}
 
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 	sessionPath := filepath.Join(sessDir, "session.jsonl")
 
 	sess := session.New()
@@ -564,7 +888,7 @@ func runPrompt(a *cli.Prompt) {
 		os.Exit(1)
 	}
 
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 	sessionPath := filepath.Join(sessDir, "session.jsonl")
 
 	sess := session.New()
@@ -623,10 +947,19 @@ func runPrompt(a *cli.Prompt) {
 // resumeSession resumes a saved session with optional slash commands.
 func resumeSession(sessionPath string, commands []string, format cli.OutputFormat) {
 	configDir := findConfigDir()
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 
 	// Resolve session path: "latest" means the most recent .jsonl file
 	resolvedPath := sessionPath
+	if !filepath.IsAbs(resolvedPath) && resolvedPath != "latest" && resolvedPath != "last" {
+		// For non-absolute paths that aren't special keywords, resolve relative to sessDir.
+		if !strings.HasSuffix(resolvedPath, ".jsonl") {
+			resolvedPath = filepath.Join(sessDir, resolvedPath+".jsonl")
+		} else {
+			resolvedPath = filepath.Join(sessDir, resolvedPath)
+		}
+	}
+
 	if sessionPath == "latest" || sessionPath == "last" {
 		files, err := os.ReadDir(sessDir)
 		if err != nil {
@@ -672,10 +1005,18 @@ func resumeSession(sessionPath string, commands []string, format cli.OutputForma
 // exportSession exports a session to markdown or text.
 func exportSession(sessionReference string, outputPath string, format cli.OutputFormat) {
 	configDir := findConfigDir()
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 
 	// Resolve session path
-	resolvedPath := sessDir + "/" + sessionReference + ".jsonl"
+	resolvedPath := sessionReference
+	if !filepath.IsAbs(resolvedPath) && resolvedPath != "latest" && resolvedPath != "last" {
+		// For non-absolute paths that aren't special keywords, resolve relative to sessDir.
+		if !strings.HasSuffix(resolvedPath, ".jsonl") {
+			resolvedPath = filepath.Join(sessDir, resolvedPath+".jsonl")
+		} else {
+			resolvedPath = filepath.Join(sessDir, resolvedPath)
+		}
+	}
 	if sessionReference == "latest" || sessionReference == "last" {
 		files, err := os.ReadDir(sessDir)
 		if err != nil {

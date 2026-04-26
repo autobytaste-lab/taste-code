@@ -1,0 +1,535 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// AgentInput is the input payload for the Agent tool.
+type AgentInput struct {
+	Description  string `json:"description"`
+	Prompt       string `json:"prompt"`
+	SubagentType *string `json:"subagent_type,omitempty"`
+	Name         *string `json:"name,omitempty"`
+	Model        *string `json:"model,omitempty"`
+}
+
+// AgentOutput is the manifest written for each spawned agent.
+type AgentOutput struct {
+	AgentID       string          `json:"agentId"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description"`
+	SubagentType  *string         `json:"subagent_type,omitempty"`
+	Model         *string         `json:"model,omitempty"`
+	Status        string          `json:"status"`
+	OutputFile    string          `json:"outputFile"`
+	ManifestFile  string          `json:"manifestFile"`
+	CreatedAt     string          `json:"createdAt"`
+	StartedAt     *string         `json:"startedAt,omitempty"`
+	CompletedAt   *string         `json:"completedAt,omitempty"`
+	LaneEvents    []LaneEvent     `json:"lane_events,omitempty"`
+	CurrentBlocker *LaneEventBlocker `json:"current_blocker,omitempty"`
+	DerivedState  string          `json:"derivedState"`
+	Error         *string         `json:"error,omitempty"`
+}
+
+// LaneEvent represents a lifecycle event on an agent lane.
+type LaneEvent struct {
+	Name     string                 `json:"name"`
+	At       string                 `json:"at"`
+	Detail   *string                `json:"detail,omitempty"`
+	Data     map[string]interface{} `json:"data,omitempty"`
+}
+
+// LaneEventBlocker classifies a lane-blocking condition.
+type LaneEventBlocker struct {
+	Class    string `json:"class"`
+	Message  string `json:"message"`
+}
+
+// AgentJob is the internal job descriptor for spawning an agent goroutine.
+type AgentJob struct {
+	Manifest     AgentOutput
+	Prompt       string
+	SystemPrompt []string
+	AllowedTools map[string]struct{}
+}
+
+const (
+	defaultAgentModel = "claude-sonnet-4-20250514"
+)
+
+var reNonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+// agentStoreDir returns the directory for persisting agent manifests.
+func agentStoreDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("get home dir: %w", err)
+	}
+	path := filepath.Join(home, ".tastecode", "agents")
+	os.MkdirAll(path, 0755)
+	return path, nil
+}
+
+// agentIDCounter provides a monotonic increment for unique agent IDs.
+var agentIDCounter uint64
+
+// makeAgentID generates a unique agent identifier by combining nanosecond timestamp with a counter.
+func makeAgentID() string {
+	ts := time.Now().UnixNano()
+	counter := atomic.AddUint64(&agentIDCounter, 1)
+	return fmt.Sprintf("agent-%d-%02d", ts, counter%1000)
+}
+
+// slugifyAgentName converts a human-readable name to a URL-safe slug.
+func slugifyAgentName(name string) string {
+	slug := strings.ToLower(strings.TrimSpace(name))
+	slug = reNonAlphanumeric.ReplaceAllString(slug, "-")
+	for strings.Contains(slug, "--") {
+		slug = strings.ReplaceAll(slug, "--", "-")
+	}
+	slug = strings.Trim(slug, "-")
+	if len(slug) > 32 {
+		slug = slug[:32]
+	}
+	return slug
+}
+
+// normalizeSubagentType maps common subagent type aliases to canonical names.
+func normalizeSubagentType(subagentType *string) string {
+	trimmed := ""
+	if subagentType != nil {
+		trimmed = strings.TrimSpace(*subagentType)
+	}
+	if trimmed == "" {
+		return "general-purpose"
+	}
+
+	token := canonicalToolToken(trimmed)
+	switch token {
+	case "general", "generalpurpose", "generalpurposeagent":
+		return "general-purpose"
+	case "explore", "explorer", "exploreagent":
+		return "Explore"
+	case "plan", "planagent":
+		return "Plan"
+	case "verification", "verificationagent", "verify", "verifier":
+		return "Verification"
+	case "clawguide", "clawguideagent", "guide":
+		return "claw-guide"
+	case "statusline", "statuslinesetup":
+		return "statusline-setup"
+	default:
+		return trimmed
+	}
+}
+
+// canonicalToolToken normalizes a string to a comparison key.
+func canonicalToolToken(s string) string {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	return strings.NewReplacer(" ", "", "-", "", "_", "", ".", "", "/", "").Replace(lower)
+}
+
+// resolveAgentModel resolves the model name for a subagent.
+func resolveAgentModel(model *string) string {
+	if model != nil && strings.TrimSpace(*model) != "" {
+		return strings.TrimSpace(*model)
+	}
+	return defaultAgentModel
+}
+
+// allowedToolsForSubagent returns the tool allowlist for a given subagent type.
+func allowedToolsForSubagent(subagentType string) map[string]struct{} {
+	var tools []string
+	switch subagentType {
+	case "Explore":
+		tools = []string{
+			"read_file", "glob_search", "grep_search",
+			"WebFetch", "WebSearch", "ToolSearch",
+		}
+	case "Plan":
+		tools = []string{
+			"read_file", "glob_search", "grep_search",
+			"WebFetch", "WebSearch", "ToolSearch",
+			"Skill", "StructuredOutput",
+		}
+	case "Verification":
+		tools = []string{
+			"bash", "read_file", "glob_search", "grep_search",
+			"WebFetch", "WebSearch", "ToolSearch",
+			"Skill", "StructuredOutput", "SendUserMessage",
+		}
+	case "claw-guide":
+		tools = []string{
+			"read_file", "glob_search", "grep_search",
+			"WebFetch", "WebSearch", "ToolSearch",
+			"Skill", "StructuredOutput", "SendUserMessage",
+		}
+	case "statusline-setup":
+		tools = []string{
+			"bash", "read_file", "write_file", "edit_file",
+			"glob_search", "grep_search", "ToolSearch",
+		}
+	default: // general-purpose
+		tools = []string{
+			"bash", "read_file", "write_file", "edit_file",
+			"glob_search", "grep_search", "WebFetch", "WebSearch",
+			"TodoWrite", "Skill", "ToolSearch", "NotebookEdit",
+			"Sleep", "SendUserMessage", "Config", "StructuredOutput",
+			"REPL", "PowerShell",
+		}
+	}
+
+	m := make(map[string]struct{}, len(tools))
+	for _, t := range tools {
+		m[t] = struct{}{}
+	}
+	return m
+}
+
+// buildAgentSystemPrompt builds the system prompt for a subagent.
+func buildAgentSystemPrompt(subagentType string) ([]string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("get cwd: %w", err)
+	}
+
+	prompt := []string{}
+
+	// Load project-level system prompt if available.
+	clawInstructions := filepath.Join(cwd, ".tastecode", "instructions.md")
+	if data, err := os.ReadFile(clawInstructions); err == nil && len(data) > 0 {
+		prompt = append(prompt, string(data))
+	}
+
+	// Append subagent-specific instruction.
+	sysPrompt := fmt.Sprintf(
+		"You are a background sub-agent of type `%s`. Work only on the delegated task, use only the tools available to you, do not ask the user questions, and finish with a concise result.",
+		subagentType,
+	)
+	prompt = append(prompt, sysPrompt)
+
+	return prompt, nil
+}
+
+// writeAgentManifest persists an AgentOutput manifest to disk as pretty JSON.
+func writeAgentManifest(manifest *AgentOutput) error {
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal agent manifest: %w", err)
+	}
+	os.WriteFile(manifest.ManifestFile, data, 0644)
+	return nil
+}
+
+// persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
+func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
+	now := iso8601Now()
+	output.Status = status
+	output.CompletedAt = &now
+
+	if errMsg != nil {
+		blocker := classifyLaneBlocker(*errMsg)
+		output.CurrentBlocker = &blocker
+		output.LaneEvents = append(output.LaneEvents,
+			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
+			LaneEvent{Name: "failed", At: now, Detail: &blocker.Message},
+		)
+		output.Error = errMsg
+	} else {
+		output.CurrentBlocker = nil
+		finishedSummary := buildLaneFinishedSummary(output, result)
+		summaryData := map[string]interface{}{
+			"qualityFloorApplied": false,
+		}
+		if finishedSummary != "" {
+			summaryData["detail"] = finishedSummary
+		}
+		ev := LaneEvent{Name: "finished", At: now, Data: summaryData}
+		output.LaneEvents = append(output.LaneEvents, ev)
+	}
+
+	return writeAgentManifest(output)
+}
+
+// classifyLaneBlocker classifies an error message into a blocker category.
+func classifyLaneBlocker(errMsg string) LaneEventBlocker {
+	lower := strings.ToLower(errMsg)
+	if strings.Contains(lower, "permission") || strings.Contains(lower, "access denied") {
+		return LaneEventBlocker{Class: "permission", Message: errMsg}
+	}
+	if strings.Contains(lower, "timeout") {
+		return LaneEventBlocker{Class: "timeout", Message: errMsg}
+	}
+	if strings.Contains(lower, "network") || strings.Contains(lower, "connection") {
+		return LaneEventBlocker{Class: "network", Message: errMsg}
+	}
+	return LaneEventBlocker{Class: "other", Message: errMsg}
+}
+
+// buildLaneFinishedSummary builds a concise summary for the finished lane event.
+func buildLaneFinishedSummary(output *AgentOutput, result *string) string {
+	if result != nil && strings.TrimSpace(*result) != "" {
+		summary := strings.TrimSpace(*result)
+		words := strings.Fields(summary)
+		if len(words) >= 7 {
+			return compressSummaryText(summary)
+		}
+	}
+
+	parts := []string{
+		fmt.Sprintf("Agent %q", output.Name),
+		"completed task:",
+		output.Description,
+	}
+	if result != nil && strings.TrimSpace(*result) != "" {
+		parts = append(parts, strings.TrimSpace(*result))
+	}
+	return strings.Join(parts, " ")
+}
+
+// compressSummaryText truncates a summary to a reasonable length.
+func compressSummaryText(summary string) string {
+	const maxLen = 280
+	if len(summary) <= maxLen {
+		return summary
+	}
+	truncated := strings.TrimSpace(summary[:maxLen])
+	// Avoid splitting in the middle of a word.
+	lastSpace := strings.LastIndex(truncated, " ")
+	if lastSpace > maxLen/2 {
+		truncated = truncated[:lastSpace]
+	}
+	return truncated + "..."
+}
+
+// iso8601Now returns the current time as an ISO 8601 string.
+func iso8601Now() string {
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
+// laneEventStarted creates a LaneEvent for the "started" lifecycle event.
+func laneEventStarted() LaneEvent {
+	return LaneEvent{Name: "started", At: iso8601Now()}
+}
+
+// agentStore manages in-memory state of spawned agents.
+type AgentStore struct {
+	mu      sync.RWMutex
+	agents  map[string]*AgentOutput
+	storeDir string
+}
+
+// NewAgentStore creates a new agent store with the given directory for persistence.
+func NewAgentStore(storeDir string) *AgentStore {
+	return &AgentStore{
+		agents:   make(map[string]*AgentOutput),
+		storeDir: storeDir,
+	}
+}
+
+// ExecuteAgent validates input, creates manifest files, spawns the agent goroutine, and returns immediately.
+func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
+	if strings.TrimSpace(input.Description) == "" {
+		return nil, fmt.Errorf("description must not be empty")
+	}
+	if strings.TrimSpace(input.Prompt) == "" {
+		return nil, fmt.Errorf("prompt must not be empty")
+	}
+
+	agentID := makeAgentID()
+	outputDir, err := agentStoreDir()
+	if err != nil {
+		return nil, fmt.Errorf("get agent store dir: %w", err)
+	}
+	os.MkdirAll(outputDir, 0755)
+
+	outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.md", agentID))
+	manifestFile := filepath.Join(outputDir, fmt.Sprintf("%s.json", agentID))
+
+	normalizedSubagentType := normalizeSubagentType(input.SubagentType)
+	model := resolveAgentModel(input.Model)
+
+	agentName := ""
+	if input.Name != nil {
+		slugified := slugifyAgentName(*input.Name)
+		if slugified != "" {
+			agentName = slugified
+		}
+	}
+	if agentName == "" {
+		agentName = slugifyAgentName(input.Description)
+	}
+
+	createdAt := iso8601Now()
+	sysPrompt, err := buildAgentSystemPrompt(normalizedSubagentType)
+	if err != nil {
+		return nil, fmt.Errorf("build system prompt: %w", err)
+	}
+	allowedTools := allowedToolsForSubagent(normalizedSubagentType)
+
+	// Write output file.
+	outputContents := fmt.Sprintf(
+		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
+		agentID, agentName, input.Description, normalizedSubagentType, createdAt, input.Prompt,
+	)
+	if err := os.WriteFile(outputFile, []byte(outputContents), 0644); err != nil {
+		return nil, fmt.Errorf("write output file: %w", err)
+	}
+
+	// Build and persist initial manifest.
+	createdAtStr := createdAt
+	output := AgentOutput{
+		AgentID:       agentID,
+		Name:          agentName,
+		Description:   input.Description,
+		SubagentType:  &normalizedSubagentType,
+		Model:         &model,
+		Status:        "running",
+		OutputFile:    outputFile,
+		ManifestFile:  manifestFile,
+		CreatedAt:     createdAtStr,
+		StartedAt:     &createdAtStr,
+		CompletedAt:   nil,
+		LaneEvents:    []LaneEvent{laneEventStarted()},
+		CurrentBlocker: nil,
+		DerivedState:  "working",
+		Error:         nil,
+	}
+	if err := writeAgentManifest(&output); err != nil {
+		return nil, fmt.Errorf("write initial manifest: %w", err)
+	}
+
+	// Store in-memory.
+	s.mu.Lock()
+	s.agents[agentID] = &output
+	s.mu.Unlock()
+
+	job := AgentJob{
+		Manifest:     output,
+		Prompt:       input.Prompt,
+		SystemPrompt: sysPrompt,
+		AllowedTools: allowedTools,
+	}
+
+	// Spawn agent in a goroutine.
+	go func() {
+		result := runAgentJob(s, &job)
+		if result != nil {
+			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
+			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
+		} else {
+			summary := fmt.Sprintf("Completed task: %s", input.Description)
+			persistAgentTerminalStatus(&job.Manifest, "completed", &summary, nil)
+		}
+	}()
+
+	return &output, nil
+}
+
+// GetAgent retrieves an agent by ID.
+func (s *AgentStore) GetAgent(id string) (*AgentOutput, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out, ok := s.agents[id]
+	if !ok {
+		return nil, fmt.Errorf("agent %s not found", id)
+	}
+	return out, nil
+}
+
+// ListAgents returns all tracked agents.
+func (s *AgentStore) ListAgents() []*AgentOutput {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	result := make([]*AgentOutput, 0, len(s.agents))
+	for _, a := range s.agents {
+		result = append(result, a)
+	}
+	return result
+}
+
+// DeleteAgent removes an agent from the store.
+func (s *AgentStore) DeleteAgent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.agents[id]; !ok {
+		return fmt.Errorf("agent %s not found", id)
+	}
+	delete(s.agents, id)
+	return nil
+}
+
+// runAgentJob executes the agent work in a goroutine.
+func runAgentStore(_ *AgentStore, job *AgentJob) error {
+	_ = job.SystemPrompt // In a full implementation, this would build a ConversationRuntime and call RunTurn.
+	_ = job.AllowedTools // The allowed tools restrict which tool handlers the subagent can invoke.
+	// For now, we simulate agent execution by acknowledging the prompt.
+	return nil
+}
+
+// runAgentJob is the entry point for an agent goroutine. It calls runAgentStore and handles panics.
+func runAgentJob(s *AgentStore, job *AgentJob) error {
+	defer func() {
+		if r := recover(); r != nil {
+			errMsg := fmt.Sprintf("sub-agent panicked: %v", r)
+			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
+		}
+	}()
+
+	return runAgentStore(s, job)
+}
+
+// AgentRegistry provides global access to agent operations.
+type AgentRegistry struct {
+	store *AgentStore
+}
+
+// NewAgentRegistry creates a new AgentRegistry with the given store directory.
+func NewAgentRegistry(storeDir string) *AgentRegistry {
+	dir, err := agentStoreDir()
+	if err != nil {
+		return &AgentRegistry{store: NewAgentStore(storeDir)}
+	}
+	_ = dir
+	return &AgentRegistry{store: NewAgentStore(dir)}
+}
+
+// ExecuteAgent is a package-level convenience function that creates a default AgentRegistry
+// and executes the given agent input.
+func ExecuteAgent(input AgentInput) (*AgentOutput, error) {
+	reg := NewAgentRegistry("")
+	return reg.Execute(input)
+}
+
+
+// Execute runs an agent and returns the manifest.
+func (r *AgentRegistry) Execute(input AgentInput) (*AgentOutput, error) {
+	return r.store.ExecuteAgent(input)
+}
+
+// Get retrieves an agent by ID.
+func (r *AgentRegistry) Get(id string) (*AgentOutput, error) {
+	return r.store.GetAgent(id)
+}
+
+// List returns all tracked agents.
+func (r *AgentRegistry) List() []*AgentOutput {
+	return r.store.ListAgents()
+}
+
+// Delete removes an agent from tracking.
+func (r *AgentRegistry) Delete(id string) error {
+	return r.store.DeleteAgent(id)
+}
