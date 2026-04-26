@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,7 +124,7 @@ type UnsupportedMcpServer struct {
 
 // McpServerManager manages multiple MCP server connections.
 type McpServerManager struct {
-	mu                  sync.Mutex
+	mu                  sync.RWMutex
 	servers             map[string]*ManagedMcpServer
 	unsupportedServers  []UnsupportedMcpServer
 	toolIndex           map[string]ToolRoute
@@ -168,14 +169,14 @@ func NewMcpServerManager(configs []ServerConfig, initializeTimeoutMs, listToolsT
 
 // DiscoverTools discovers all tools from all managed servers.
 func (sm *McpServerManager) DiscoverTools(ctx context.Context) ([]ManagedMcpTool, error) {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-
-	var allTools []ManagedMcpTool
+	sm.mu.RLock()
 	serverNames := make([]string, 0, len(sm.servers))
 	for name := range sm.servers {
 		serverNames = append(serverNames, name)
 	}
+	sm.mu.RUnlock()
+
+	var allTools []ManagedMcpTool
 
 	for _, serverName := range serverNames {
 		tools, err := sm.discoverToolsForServer(ctx, serverName)
@@ -190,19 +191,20 @@ func (sm *McpServerManager) DiscoverTools(ctx context.Context) ([]ManagedMcpTool
 
 // DiscoverToolsBestEffort discovers tools from all servers, continuing on failure.
 func (sm *McpServerManager) DiscoverToolsBestEffort(ctx context.Context) *McpToolDiscoveryReport {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
+	sm.mu.RLock()
+	serverNames := make([]string, 0, len(sm.servers))
+	for name := range sm.servers {
+		serverNames = append(serverNames, name)
+	}
+	unsupportedServersLocal := make([]UnsupportedMcpServer, len(sm.unsupportedServers))
+	copy(unsupportedServersLocal, sm.unsupportedServers)
+	sm.mu.RUnlock()
 
 	var (
 		allTools       []ManagedMcpTool
 		workingServers []string
 		failedServers  []McpDiscoveryFailure
 	)
-
-	serverNames := make([]string, 0, len(sm.servers))
-	for name := range sm.servers {
-		serverNames = append(serverNames, name)
-	}
 
 	for _, serverName := range serverNames {
 		tools, err := sm.discoverToolsForServer(ctx, serverName)
@@ -225,7 +227,7 @@ func (sm *McpServerManager) DiscoverToolsBestEffort(ctx context.Context) *McpToo
 	report := &McpToolDiscoveryReport{
 		Tools:              allTools,
 		FailedServers:      failedServers,
-		UnsupportedServers: sm.unsupportedServers,
+		UnsupportedServers: unsupportedServersLocal,
 	}
 
 	// Create degraded report if we have both working and failed servers
@@ -564,13 +566,14 @@ func (sm *McpServerManager) Shutdown(ctx context.Context) error {
 
 // ServerNames returns all managed server names.
 func (sm *McpServerManager) ServerNames() []string {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
 
 	names := make([]string, 0, len(sm.servers))
 	for name := range sm.servers {
 		names = append(names, name)
 	}
+	sort.Strings(names)
 	return names
 }
 
@@ -889,24 +892,20 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 		}
 	}
 
-	// Clear routes for this server
+	// Shutdown existing process (match Rust: no route clearing, just set initialized=false)
+	var oldProcess *McpStdioProcess
 	sm.mu.Lock()
-	for qualifiedName, route := range sm.toolIndex {
-		if route.ServerName == serverName {
-			delete(sm.toolIndex, qualifiedName)
-		}
-	}
+	oldProcess = server.process
+	server.initialized = false
+	server.process = nil // Prevent concurrent access to stale process
 	sm.mu.Unlock()
 
-	// Shutdown existing process
-	if server.process != nil {
+	if oldProcess != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = server.process.Shutdown(ctx)
-		server.process = nil
+		_ = oldProcess.Shutdown(ctx)
 	}
 
-	server.initialized = false
 	return nil
 }
 

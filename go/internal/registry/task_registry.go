@@ -22,7 +22,7 @@ func (s TaskStatus) String() string {
 	return string(s)
 }
 
-// TerminalStates returns true if this is a terminal task state.
+// IsTerminal returns true if this is a terminal task state.
 func (s TaskStatus) IsTerminal() bool {
 	switch s {
 	case TaskCompleted, TaskFailed, TaskStopped:
@@ -41,39 +41,103 @@ type TaskMessage struct {
 
 // Task represents a sub-agent task managed by the registry.
 type Task struct {
-	TaskID      string         `json:"task_id"`
-	Prompt      string         `json:"prompt"`
-	Description *string        `json:"description,omitempty"`
-	Status      TaskStatus     `json:"status"`
-	CreatedAt   int64          `json:"created_at"` // Unix epoch seconds
-	UpdatedAt   int64          `json:"updated_at"` // Unix epoch seconds
-	Messages    []TaskMessage  `json:"messages"`
-	Output      string         `json:"output"`
-	TeamID      *string        `json:"team_id,omitempty"`
+	TaskID      string        `json:"task_id"`
+	Prompt      string        `json:"prompt"`
+	Description *string       `json:"description,omitempty"`
+	Status      TaskStatus    `json:"status"`
+	CreatedAt   int64         `json:"created_at"` // Unix epoch seconds
+	UpdatedAt   int64         `json:"updated_at"` // Unix epoch seconds
+	Messages    []TaskMessage `json:"messages"`
+	Output      string        `json:"output"`
+	TeamID      *string       `json:"team_id,omitempty"`
 }
 
-// Max task messages retained per task. Older messages are evicted first.
-const maxTaskMessages = 512
+// EvictionPolicy controls how stale or terminal-state entries are cleaned up
+// from in-memory registries to prevent unbounded memory growth.
+type EvictionPolicy struct {
+	MaxEntries        *int64 // Maximum number of entries before a forced sweep is triggered.
+	StaleTTLSeconds   *int64 // Seconds after which a stale entry (e.g. disconnected server) is evicted.
+	AutoRemoveTerminal bool   // Whether to automatically remove terminal-state tasks/teams/crons.
+}
 
-// Max output bytes retained per task before oldest content is evicted (1 MiB).
-const maxTaskOutputBytes = 1048576
+// DefaultEvictionPolicy returns the default eviction policy configuration.
+func DefaultEvictionPolicy() EvictionPolicy {
+	staleTTL := int64(1800) // 30 minutes
+	return EvictionPolicy{
+		MaxEntries:         nil,
+		StaleTTLSeconds:    &staleTTL,
+		AutoRemoveTerminal: false,
+	}
+}
 
-func nowUnix() int64 {
-	return time.Now().Unix()
+// NewEvictionPolicy creates a new eviction policy with default values.
+func NewEvictionPolicy() EvictionPolicy {
+	return DefaultEvictionPolicy()
+}
+
+// WithMaxEntries sets the maximum number of entries before a forced sweep.
+func (p EvictionPolicy) WithMaxEntries(max int64) EvictionPolicy {
+	p.MaxEntries = &max
+	return p
+}
+
+// WithStaleTTLSeconds sets the stale TTL in seconds.
+func (p EvictionPolicy) WithStaleTTLSeconds(secs int64) EvictionPolicy {
+	p.StaleTTLSeconds = &secs
+	return p
+}
+
+// WithAutoRemoveTerminal enables automatic removal of terminal-state entries.
+func (p EvictionPolicy) WithAutoRemoveTerminal(enabled bool) EvictionPolicy {
+	p.AutoRemoveTerminal = enabled
+	return p
+}
+
+// ShouldSweep checks whether a forced sweep should be triggered based on entry count.
+func (p EvictionPolicy) ShouldSweep(currentLen int64) bool {
+	if p.MaxEntries != nil && currentLen >= *p.MaxEntries {
+		return true
+	}
+	return false
+}
+
+// IsStale checks whether an entry with the given last-updated timestamp is stale.
+func (p EvictionPolicy) IsStale(lastUpdated int64) bool {
+	if p.StaleTTLSeconds == nil || *p.StaleTTLSeconds <= 0 {
+		return false
+	}
+	elapsed := time.Now().Unix() - lastUpdated
+	return elapsed >= *p.StaleTTLSeconds
 }
 
 // TaskRegistry manages sub-agent task lifecycle in memory.
 type TaskRegistry struct {
+	policy EvictionPolicy
 	mu      sync.Mutex
 	tasks   map[string]*Task
 	counter uint64
 }
 
-// NewTaskRegistry creates a new empty task registry.
+// NewTaskRegistry creates a new empty task registry with default eviction policy.
 func NewTaskRegistry() *TaskRegistry {
 	return &TaskRegistry{
-		tasks: make(map[string]*Task),
+		policy: DefaultEvictionPolicy(),
+		tasks:  make(map[string]*Task),
 	}
+}
+
+// SetPolicy updates the eviction policy for this registry.
+func (r *TaskRegistry) SetPolicy(policy EvictionPolicy) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.policy = policy
+}
+
+// GetPolicy returns a copy of the current eviction policy.
+func (r *TaskRegistry) GetPolicy() EvictionPolicy {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.policy
 }
 
 // Create creates a new task with the given prompt and optional description.
@@ -81,26 +145,24 @@ func (r *TaskRegistry) Create(prompt, description string) *Task {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.createTaskInternal(prompt, &description, nil)
+	return r.createInternal(prompt, &description, nil)
 }
 
 // CreateFromPacket creates a task from a TaskPacket-like scope.
-// The description is derived from the scope path if available, otherwise from scope.
 func (r *TaskRegistry) CreateFromPacket(objective, scopePath string) (*Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	desc := scopePath
-	if desc == "" {
+	if scopePath == "" {
 		return nil, fmt.Errorf("scope_path is required for packet-backed tasks")
 	}
 
-	return r.createTaskInternal(objective, &desc, nil), nil
+	return r.createInternal(objective, &scopePath, nil), nil
 }
 
-func (r *TaskRegistry) createTaskInternal(prompt string, description *string, teamID *string) *Task {
+func (r *TaskRegistry) createInternal(prompt string, description *string, teamID *string) *Task {
 	r.counter++
-	ts := nowUnix()
+	ts := time.Now().Unix()
 	taskID := fmt.Sprintf("task_%08x_%d", ts, r.counter)
 
 	task := &Task{
@@ -168,7 +230,7 @@ func (r *TaskRegistry) Stop(taskID string) (*Task, error) {
 	}
 
 	t.Status = TaskStopped
-	t.UpdatedAt = nowUnix()
+	t.UpdatedAt = time.Now().Unix()
 
 	cp := *t
 	cp.Messages = make([]TaskMessage, len(t.Messages))
@@ -176,7 +238,7 @@ func (r *TaskRegistry) Stop(taskID string) (*Task, error) {
 	return &cp, nil
 }
 
-// Update appends a message to the task's conversation history. Returns an error if not found.
+// Update appends a message to the task's conversation history.
 func (r *TaskRegistry) Update(taskID, message string) (*Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -186,13 +248,14 @@ func (r *TaskRegistry) Update(taskID, message string) (*Task, error) {
 		return nil, fmt.Errorf("task not found: %s", taskID)
 	}
 
-	// Evict oldest messages when the cap is exceeded — keep most recent half.
+	// Evict oldest messages when the cap is exceeded.
+	const maxTaskMessages = 512
 	if len(t.Messages) >= maxTaskMessages {
 		keep := maxTaskMessages / 2
 		t.Messages = t.Messages[keep:]
 	}
 
-	ts := nowUnix()
+	ts := time.Now().Unix()
 	t.Messages = append(t.Messages, TaskMessage{
 		Role:      "user",
 		Content:   message,
@@ -206,7 +269,7 @@ func (r *TaskRegistry) Update(taskID, message string) (*Task, error) {
 	return &cp, nil
 }
 
-// Output returns the accumulated output for a task. Returns an error if not found.
+// Output returns the accumulated output for a task.
 func (r *TaskRegistry) Output(taskID string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -218,7 +281,7 @@ func (r *TaskRegistry) Output(taskID string) (string, error) {
 	return t.Output, nil
 }
 
-// AppendOutput appends text to a task's output buffer. Returns an error if not found.
+// AppendOutput appends text to a task's output buffer.
 func (r *TaskRegistry) AppendOutput(taskID, output string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -228,19 +291,20 @@ func (r *TaskRegistry) AppendOutput(taskID, output string) error {
 		return fmt.Errorf("task not found: %s", taskID)
 	}
 
+	const maxTaskOutputBytes = 1048576 // 1 MiB
 	t.Output += output
 
-	// Evict oldest output when the cap is exceeded — keep most recent half.
+	// Evict oldest output when the cap is exceeded.
 	if len(t.Output) > maxTaskOutputBytes {
 		excess := len(t.Output) - maxTaskOutputBytes
 		t.Output = t.Output[excess:]
 	}
 
-	t.UpdatedAt = nowUnix()
+	t.UpdatedAt = time.Now().Unix()
 	return nil
 }
 
-// SetStatus changes a task's status. Returns an error if not found.
+// SetStatus changes a task's status.
 func (r *TaskRegistry) SetStatus(taskID string, status TaskStatus) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -251,11 +315,11 @@ func (r *TaskRegistry) SetStatus(taskID string, status TaskStatus) error {
 	}
 
 	t.Status = status
-	t.UpdatedAt = nowUnix()
+	t.UpdatedAt = time.Now().Unix()
 	return nil
 }
 
-// AssignTeam associates a team ID with a task. Returns an error if the task is not found.
+// AssignTeam associates a team ID with a task.
 func (r *TaskRegistry) AssignTeam(taskID, teamID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -266,7 +330,7 @@ func (r *TaskRegistry) AssignTeam(taskID, teamID string) error {
 	}
 
 	t.TeamID = &teamID
-	t.UpdatedAt = nowUnix()
+	t.UpdatedAt = time.Now().Unix()
 	return nil
 }
 
@@ -283,19 +347,106 @@ func (r *TaskRegistry) Remove(taskID string) bool {
 	return true
 }
 
-// RemoveCompleted hard-deletes all completed and failed tasks, retaining only active ones.
+// EvictStale removes all tasks that have been idle longer than the stale TTL.
 // Returns the number of tasks removed.
-func (r *TaskRegistry) RemoveCompleted() int {
+func (r *TaskRegistry) EvictStale() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	before := len(r.tasks)
+	if r.policy.StaleTTLSeconds == nil || *r.policy.StaleTTLSeconds <= 0 {
+		return 0
+	}
+
+	now := time.Now().Unix()
+	removed := 0
 	for id, t := range r.tasks {
-		if t.Status == TaskCompleted || t.Status == TaskFailed {
+		elapsed := now - t.UpdatedAt
+		if elapsed >= *r.policy.StaleTTLSeconds {
 			delete(r.tasks, id)
+			removed++
 		}
 	}
-	return before - len(r.tasks)
+	return removed
+}
+
+// EvictTerminal removes all tasks that are in a terminal state.
+// Only runs when auto_remove_terminal is enabled in the policy.
+// Returns the number of tasks removed.
+func (r *TaskRegistry) EvictTerminal() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.policy.AutoRemoveTerminal {
+		return 0
+	}
+
+	removed := 0
+	for id, t := range r.tasks {
+		if t.Status.IsTerminal() {
+			delete(r.tasks, id)
+			removed++
+		}
+	}
+	return removed
+}
+
+// Sweep removes tasks based on the eviction policy: stale TTL and terminal state.
+// Also enforces max entries if configured. Returns the number of tasks removed.
+func (r *TaskRegistry) Sweep() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	total := 0
+
+	// Remove stale entries first.
+	if r.policy.StaleTTLSeconds != nil && *r.policy.StaleTTLSeconds > 0 {
+		now := time.Now().Unix()
+		for id, t := range r.tasks {
+			elapsed := now - t.UpdatedAt
+			if elapsed >= *r.policy.StaleTTLSeconds {
+				delete(r.tasks, id)
+				total++
+			}
+		}
+	}
+
+	// Remove terminal entries if enabled.
+	if r.policy.AutoRemoveTerminal {
+		for id, t := range r.tasks {
+			if t.Status.IsTerminal() {
+				delete(r.tasks, id)
+				total++
+			}
+		}
+	}
+
+	// Enforce max entries — remove oldest tasks by updated_at.
+	if r.policy.MaxEntries != nil && int64(len(r.tasks)) > *r.policy.MaxEntries {
+		// Collect all tasks and sort by updated_at ascending to evict oldest first.
+		tasks := make([]*Task, 0, len(r.tasks))
+		for _, t := range r.tasks {
+			tasks = append(tasks, t)
+		}
+		// Simple selection: find the task with the oldest updated_at and remove it.
+		for int64(len(r.tasks)) > *r.policy.MaxEntries {
+			oldestID := ""
+			oldestTime := int64(0)
+			for id, t := range r.tasks {
+				if oldestID == "" || t.UpdatedAt < oldestTime {
+					oldestID = id
+					oldestTime = t.UpdatedAt
+				}
+			}
+			if oldestID != "" {
+				delete(r.tasks, oldestID)
+				total++
+			} else {
+				break
+			}
+		}
+	}
+
+	return total
 }
 
 // Len returns the number of tasks in the registry.

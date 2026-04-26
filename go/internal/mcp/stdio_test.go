@@ -709,7 +709,7 @@ func TestManagerDiscoversToolsFromStdioConfig(t *testing.T) {
 		t.Fatalf("expected 1 tool, got %d", len(tools))
 	}
 
-	if tools[0].QualifiedName != "test-server/echo" {
+	if tools[0].QualifiedName != "test-server::echo" {
 		t.Errorf("expected tool name 'test-server/echo', got '%s'", tools[0].QualifiedName)
 	}
 
@@ -737,7 +737,7 @@ func TestManagerRoutesToolCalls(t *testing.T) {
 		t.Fatalf("discover tools: %v", err)
 	}
 
-	result, err := manager.CallTool(ctx, "test-server/echo", map[string]interface{}{"text": "hello"})
+	result, err := manager.CallTool(ctx, "test-server::echo", map[string]interface{}{"text": "hello"})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
 	}
@@ -1000,7 +1000,7 @@ func TestManagerReusesSpawnedServer(t *testing.T) {
 	}
 
 	// Call tool — should reuse the same server process
-	result, err := manager.CallTool(ctx, "test-server/echo", map[string]interface{}{"text": "reuse test"})
+	result, err := manager.CallTool(ctx, "test-server::echo", map[string]interface{}{"text": "reuse test"})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
 	}
@@ -1080,7 +1080,7 @@ func TestManagerRoutesToolCallsMultiServer(t *testing.T) {
 	}
 
 	// Call tool on server-a
-	resultA, err := manager.CallTool(ctx, "server-a/echo", map[string]interface{}{"text": "from-a"})
+	resultA, err := manager.CallTool(ctx, "server-a::echo", map[string]interface{}{"text": "from-a"})
 	if err != nil {
 		t.Fatalf("call tool on server-a: %v", err)
 	}
@@ -1089,7 +1089,7 @@ func TestManagerRoutesToolCallsMultiServer(t *testing.T) {
 	}
 
 	// Call tool on server-b
-	resultB, err := manager.CallTool(ctx, "server-b/echo", map[string]interface{}{"text": "from-b"})
+	resultB, err := manager.CallTool(ctx, "server-b::echo", map[string]interface{}{"text": "from-b"})
 	if err != nil {
 		t.Fatalf("call tool on server-b: %v", err)
 	}
@@ -1407,7 +1407,7 @@ func TestMcpToolCallResultError(t *testing.T) {
 		t.Fatalf("discover tools: %v", err)
 	}
 
-	result, err := manager.CallTool(ctx, "test-server/echo", map[string]interface{}{"text": "test"})
+	result, err := manager.CallTool(ctx, "test-server::echo", map[string]interface{}{"text": "test"})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
 	}
@@ -1606,7 +1606,7 @@ func TestManagerResetsAfterToolCallDisconnect(t *testing.T) {
 	}
 
 	// First call should succeed
-	result, err := manager.CallTool(ctx, "test-server/echo", map[string]interface{}{"text": "first"})
+	result, err := manager.CallTool(ctx, "test-server::echo", map[string]interface{}{"text": "first"})
 	if err != nil {
 		t.Fatalf("first call: %v", err)
 	}
@@ -1627,7 +1627,7 @@ func TestManagerResetsAfterToolCallDisconnect(t *testing.T) {
 	manager.mu.Unlock()
 
 	// Second call should succeed after reset
-	result2, err := manager.CallTool(ctx, "test-server/echo", map[string]interface{}{"text": "second"})
+	result2, err := manager.CallTool(ctx, "test-server::echo", map[string]interface{}{"text": "second"})
 	if err != nil {
 		t.Fatalf("second call: %v", err)
 	}
