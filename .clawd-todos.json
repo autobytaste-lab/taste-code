@@ -1,0 +1,62 @@
+[
+  {
+    "content": "P1: Port runtime/src/worker_boot.rs (20 tests) → worker_boot_test.go",
+    "activeForm": "Port worker_boot.rs tests to Go (~20 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P1: Port runtime/src/task_registry.rs (19 tests) → task_registry_test.go",
+    "activeForm": "Port task_registry.rs tests to Go (~19 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P1: Port runtime/src/team_cron_registry.rs (17 tests) → team_cron_test.go",
+    "activeForm": "Port team_cron_registry.rs tests to Go (~17 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P1: Port runtime/src/stale_base.rs (15 tests) → stale_base_test.go",
+    "activeForm": "Port stale_base.rs tests to Go (~15 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P1: Port runtime/src/prompt.rs (13 tests) → prompt_test.go",
+    "activeForm": "Port prompt.rs tests to Go (~13 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P0: Port runtime/src/conversation.rs (12 gap tests) → conversation_test.go",
+    "activeForm": "Port conversation.rs tests to Go (~12 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P2: Port runtime/src/hooks.rs (10 tests) → hooks_test.go",
+    "activeForm": "Port hooks.rs tests to Go (~10 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P2: Port api/openai_compat edge cases (12 gap tests) → openai_compat_edge_test.go",
+    "activeForm": "Port openai_compat edge cases to Go (~12 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P2: Port api/providers/mod.rs edge cases (8 gap tests) → provider_routing_edge_test.go",
+    "activeForm": "Port provider/mod.rs edge cases to Go (~8 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P2: Port api/anthropic.rs edge cases (5 gap tests) → anthropic_edge_test.go",
+    "activeForm": "Port anthropic.rs edge cases to Go (~5 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P3: Port runtime/config.rs edge cases (7 gap tests) → config_edge_test.go",
+    "activeForm": "Port config.rs edge cases to Go (~7 tests)",
+    "status": "pending"
+  },
+  {
+    "content": "P3: Port remaining small modules (green_contract, sandbox, trust_resolver, codebase_scanner, remote, summary_compression)",
+    "activeForm": "Port remaining small modules",
+    "status": "pending"
+  }
+]
