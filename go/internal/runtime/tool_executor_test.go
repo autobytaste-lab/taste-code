@@ -114,6 +114,90 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
+	defaultTeamRegistry = NewTeamRegistry()
+	exec := NewToolExecutor(t.TempDir())
+
+	createdRaw, err := exec.Execute(context.Background(), "TeamCreate", `{"name":"ship","tasks":[{"task_id":"task-a"},{"task_id":"task-b"},{"prompt":"missing id"}]}`)
+	if err != nil {
+		t.Fatalf("team create failed: %v", err)
+	}
+	var created map[string]interface{}
+	if err := json.Unmarshal([]byte(createdRaw), &created); err != nil {
+		t.Fatalf("team create output is not JSON: %v; output=%s", err, createdRaw)
+	}
+	teamID, _ := created["team_id"].(string)
+	if teamID == "" {
+		t.Fatalf("team_id missing: %s", createdRaw)
+	}
+	if created["name"] != "ship" {
+		t.Fatalf("name = %v; want ship", created["name"])
+	}
+	if created["task_count"] != float64(2) {
+		t.Fatalf("task_count = %v; want 2; output=%s", created["task_count"], createdRaw)
+	}
+	if created["status"] != "created" {
+		t.Fatalf("status = %v; want created", created["status"])
+	}
+
+	deletedRaw, err := exec.Execute(context.Background(), "TeamDelete", fmt.Sprintf(`{"team_id":%q}`, teamID))
+	if err != nil {
+		t.Fatalf("team delete failed: %v", err)
+	}
+	var deleted map[string]interface{}
+	if err := json.Unmarshal([]byte(deletedRaw), &deleted); err != nil {
+		t.Fatalf("team delete output is not JSON: %v; output=%s", err, deletedRaw)
+	}
+	if deleted["team_id"] != teamID || deleted["status"] != "deleted" || deleted["message"] != "Team deleted" {
+		t.Fatalf("unexpected team delete output: %s", deletedRaw)
+	}
+}
+
+func TestToolExecutorCronLifecycleMatchesRustShape(t *testing.T) {
+	defaultCronRegistry = NewCronScheduleRegistry()
+	exec := NewToolExecutor(t.TempDir())
+
+	createdRaw, err := exec.Execute(context.Background(), "CronCreate", `{"schedule":"1h","prompt":"check status","description":"hourly check"}`)
+	if err != nil {
+		t.Fatalf("cron create failed: %v", err)
+	}
+	var created map[string]interface{}
+	if err := json.Unmarshal([]byte(createdRaw), &created); err != nil {
+		t.Fatalf("cron create output is not JSON: %v; output=%s", err, createdRaw)
+	}
+	cronID, _ := created["cron_id"].(string)
+	if cronID == "" {
+		t.Fatalf("cron_id missing: %s", createdRaw)
+	}
+	if created["schedule"] != "1h" || created["prompt"] != "check status" || created["enabled"] != true {
+		t.Fatalf("unexpected cron create output: %s", createdRaw)
+	}
+
+	listRaw, err := exec.Execute(context.Background(), "CronList", `{}`)
+	if err != nil {
+		t.Fatalf("cron list failed: %v", err)
+	}
+	var list map[string]interface{}
+	if err := json.Unmarshal([]byte(listRaw), &list); err != nil {
+		t.Fatalf("cron list output is not JSON: %v; output=%s", err, listRaw)
+	}
+	if list["count"] != float64(1) {
+		t.Fatalf("cron list count = %v; want 1; output=%s", list["count"], listRaw)
+	}
+
+	deletedRaw, err := exec.Execute(context.Background(), "CronDelete", fmt.Sprintf(`{"cron_id":%q}`, cronID))
+	if err != nil {
+		t.Fatalf("cron delete failed: %v", err)
+	}
+	var deleted map[string]interface{}
+	if err := json.Unmarshal([]byte(deletedRaw), &deleted); err != nil {
+		t.Fatalf("cron delete output is not JSON: %v; output=%s", err, deletedRaw)
+	}
+	if deleted["cron_id"] != cronID || deleted["status"] != "deleted" || deleted["message"] != "Cron entry removed" {
+		t.Fatalf("unexpected cron delete output: %s", deletedRaw)
+	}
+}
+
 func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 

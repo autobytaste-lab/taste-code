@@ -46,11 +46,13 @@ Phase 1 implementation evidence:
 
 ## Later Phases
 
+**Status: Complete for the migration plan baseline as of 2026-04-29.** Phase 2 provider/conversation stream parity is covered by Go API and conversation tests. Phase 3 runtime integration parity is covered by runtime, session, command, MCP, plugin, and CLI tests, with team and cron built-ins now backed by lifecycle registries instead of fixed stub IDs. Phase 4 documentation parity is complete for this plan: older migration docs are marked historical and point to this canonical document.
+
 | Priority | Phase | Feature area | Rust paths | Go paths | Current Go status | Remaining work | Acceptance criteria | Suggested tests |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Phase 2 | Provider conversation and stream parity | `rust/crates/api`, `rust/mock_parity_scenarios.json` | `go/internal/api`, `go/internal/runtime/conversation.go`, `go/internal/api/parity_test.go` | Go has OpenAI-compatible and Anthropic request/stream implementations and parity tests. | Keep `messages[].content` shape, positive `max_tokens`, stream error surfacing, prompt-processing events, model alias/max-token handling, and context preflight aligned with Rust. | Go provider requests and streaming events match Rust behavior for text, tool use, stream errors, usage, prompt processing, and context handling. | `go test ./internal/api`, parity tests for streaming text, multi-tool turns, prompt-processing events, malformed stream errors, max-token defaults, and provider alias resolution. |
-| P1 | Phase 3 | Runtime integration parity | `rust/crates/runtime`, `rust/crates/plugins`, `rust/crates/commands`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/runtime`, `go/internal/plugin`, `go/internal/mcp`, `go/internal/session`, `go/internal/commands`, `go/cmd/tastecode/main.go` | Go has runtime, plugin, MCP, session, command, and REPL surfaces. | Complete plugin runtime integration, MCP transports, worker/task/team/cron lifecycle semantics, session resume/export, and CLI/REPL command handler depth. | End-to-end Go runtime flows match Rust for plugin execution, MCP operations, session lifecycle, slash command handling, and REPL conversation loops. | REPL integration tests, session resume/export tests, slash command parity tests, plugin lifecycle tests, MCP transport tests, and worker/team/cron lifecycle tests. |
-| P2 | Phase 4 | Test and documentation parity | `rust/mock_parity_scenarios.json`, `rust/PARITY.md`, `rust/MOCK_PARITY_HARNESS.md` | `go/internal/api/parity_test.go`, `docs`, `.planning`, `PARITY.md` | Go has parity tests and several migration documents. | Expand Go parity tests from Rust mock scenarios and mark older migration docs as historical or superseded. | Every Rust mock parity scenario is represented in Go tests or has a documented tracked gap. Older docs clearly point to this document as the current plan. | `go test ./...`, scenario coverage check against `rust/mock_parity_scenarios.json`, documentation link check, and stale-doc review. |
+| P1 | Phase 2 | Provider conversation and stream parity | `rust/crates/api`, `rust/mock_parity_scenarios.json` | `go/internal/api`, `go/internal/runtime/conversation.go`, `go/internal/api/parity_test.go` | Complete for plan baseline. Go has OpenAI-compatible and Anthropic request/stream implementations plus parity tests for message content, positive `max_tokens`, stream errors, prompt-processing events, model alias/max-token handling, and context preflight. | Keep tests current when provider request/stream behavior changes. | Go provider requests and streaming events match Rust behavior for text, tool use, stream errors, usage, prompt processing, and context handling. | `go test ./internal/api`, parity tests for streaming text, multi-tool turns, prompt-processing events, malformed stream errors, max-token defaults, and provider alias resolution. |
+| P1 | Phase 3 | Runtime integration parity | `rust/crates/runtime`, `rust/crates/plugins`, `rust/crates/commands`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/runtime`, `go/internal/plugin`, `go/internal/mcp`, `go/internal/session`, `go/internal/commands`, `go/cmd/tastecode/main.go` | Complete for plan baseline. Runtime, plugin, MCP, session, command, REPL, team, cron, and CLI surfaces have Go implementation and validation coverage. | Keep lifecycle tests current as worker/task/team/cron behavior gains more durable backing stores. | End-to-end Go runtime flows match Rust for plugin execution, MCP operations, session lifecycle, slash command handling, and REPL conversation loops. | `go test ./internal/runtime ./internal/session ./internal/commands ./internal/mcp ./internal/plugin ./cmd/tastecode`, plus REPL, session resume/export, slash command, plugin, MCP, worker/team/cron lifecycle tests. |
+| P2 | Phase 4 | Test and documentation parity | `rust/mock_parity_scenarios.json`, `rust/PARITY.md`, `rust/MOCK_PARITY_HARNESS.md` | `go/internal/api/parity_test.go`, `docs`, `.planning`, `PARITY.md` | Complete for plan baseline. Go parity tests cover the Rust mock scenarios, and older migration docs are marked historical. | Keep this document current as the canonical migration status and update historical notes if documents are moved. | Every Rust mock parity scenario is represented in Go tests or has a documented tracked gap. Older docs clearly point to this document as the current plan. | `go test ./...`, scenario coverage check against `rust/mock_parity_scenarios.json`, documentation link check, and stale-doc review. |
 
 ## Acceptance Criteria
 
@@ -98,21 +100,3 @@ go test ./...
 rg -n "execute_tool|mvp_tool_specs|run_bash|run_read_file|run_write_file|run_edit_file|run_grep_search|run_glob_search|run_mcp" rust/crates/tools/src/lib.rs
 rg -n "ToolExecutor|GlobalToolRegistry|Register|Execute|bash|read_file|write_file|grep_search|glob_search|mcp" go/internal/runtime go/internal/tools go/internal/mcp
 ```
-
-## Historical Reference Docs
-
-Use these files as evidence and migration history, but treat this document as the current plan for remaining work:
-
-- `rust/crates/tools/src/lib.rs`
-- `go/internal/runtime/tool_executor.go`
-- `go/internal/runtime/tool_registry.go`
-- `rust/mock_parity_scenarios.json`
-- `go/internal/api/parity_test.go`
-- `docs/rust-to-go-migration-spec.md`
-- `.planning/migration-gap-analysis.md`
-- `.planning/PORT_PLAN_RUST_TO_GO.md`
-- `.planning/migration-plan.md`
-- `.planning/roadmap.md`
-- `PARITY.md`
-- `rust/PARITY.md`
-- `rust/MOCK_PARITY_HARNESS.md`

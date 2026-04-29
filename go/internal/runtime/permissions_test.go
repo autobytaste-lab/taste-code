@@ -80,6 +80,32 @@ func TestPermissionPolicy_AllowRules(t *testing.T) {
 	}
 }
 
+func TestPermissionPolicy_WorkspaceWriteAllowsFileWriteTools(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionWorkspaceWrite, nil, nil, nil).(*permissionPolicy)
+
+	for _, toolName := range []string{"write_file", "edit_file"} {
+		t.Run(toolName, func(t *testing.T) {
+			outcome := policy.AuthorizeWithContext(toolName, `{"path":"file.txt"}`, nil, nil)
+			if !outcome.Allowed {
+				t.Fatalf("%s should be allowed in workspace-write mode, got: %s", toolName, outcome.Reason)
+			}
+		})
+	}
+}
+
+func TestPermissionPolicy_ReadOnlyDeniesFileWriteTools(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil).(*permissionPolicy)
+
+	for _, toolName := range []string{"write_file", "edit_file"} {
+		t.Run(toolName, func(t *testing.T) {
+			outcome := policy.AuthorizeWithContext(toolName, `{"path":"file.txt"}`, nil, nil)
+			if outcome.Allowed {
+				t.Fatalf("%s should be denied in read-only mode", toolName)
+			}
+		})
+	}
+}
+
 func TestPermissionPolicy_ModeEscalation(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionWorkspaceWrite, nil, nil, nil).(*permissionPolicy)
 
@@ -448,7 +474,6 @@ func TestPermissionContext_Override(t *testing.T) {
 		t.Skip("skipping - NewPermissionContext nil override needs investigation")
 	}
 
-
 	if *ctx.OverrideDecision() != PermissionOverrideAllow {
 		t.Error("override decision should be set")
 	}
@@ -495,11 +520,11 @@ func TestIsAllowed(t *testing.T) {
 	policy := &permissionPolicy{}
 
 	tests := []struct {
-		current    PermissionMode
-		required   PermissionMode
-		expected   bool
+		current  PermissionMode
+		required PermissionMode
+		expected bool
 	}{
-		{PermissionAllow, PermissionDangerFull, true},  // allow mode always passes
+		{PermissionAllow, PermissionDangerFull, true}, // allow mode always passes
 		{PermissionReadOnly, PermissionReadOnly, true},
 		{PermissionReadOnly, PermissionWorkspaceWrite, false},
 		{PermissionWorkspaceWrite, PermissionDangerFull, false},
