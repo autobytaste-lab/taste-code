@@ -41,7 +41,8 @@ var _ ToolExecutor = (*toolExecutor)(nil) // compile-time check
 
 // Execute dispatches a tool call to the appropriate handler.
 func (t *toolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
-	switch toolName {
+	canonicalName := canonicalExecutorToolName(toolName)
+	switch canonicalName {
 	case "read_file":
 		return t.handleReadFile(input)
 	case "write_file":
@@ -56,49 +57,127 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleBash(ctx, input)
 	case "web_fetch":
 		return t.handleWebFetch(ctx, input)
-	case "task_create":
-		return t.handleTaskCreate(input)
-	case "task_get":
-		return t.handleTaskGet(input)
-	case "task_list":
-		return t.handleTaskList()
 	case "lsp":
 		return handleLSP(input)
 	case "web_search":
 		return t.handleWebSearch(ctx, input)
-	case "TodoWrite":
+	case "todo_write":
 		return t.handleTodoWrite(input)
-	case "Skill":
+	case "skill":
 		return t.handleSkill(input)
-	case "ToolSearch":
-		return t.handleToolSearch(input)
-	case "NotebookEdit":
+	case "tool_search":
+		return handleToolSearchBuiltin(input)
+	case "notebook_edit":
 		return t.handleNotebookEdit(input)
-	case "Sleep":
+	case "sleep":
 		return t.handleSleep(input)
-	case "Brief":
+	case "send_user_message":
 		return t.handleBrief(input)
-	case "Config":
+	case "config":
 		return t.handleConfig(input)
-	case "EnterPlanMode":
+	case "enter_plan_mode":
 		return t.handleEnterPlanMode()
-	case "ExitPlanMode":
+	case "exit_plan_mode":
 		return t.handleExitPlanMode()
-	case "StructuredOutput":
+	case "structured_output":
 		return t.handleStructuredOutput(input)
-	case "REPL":
+	case "repl":
 		return t.handleREPL(ctx, input)
-	case "PowerShell":
+	case "powershell":
 		return t.handlePowerShell(ctx, input)
-	case "Agent":
+	case "ask_user_question":
+		return handleAskUserQuestionBuiltin(input)
+	case "agent":
 		return t.handleAgent(input)
+	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
+		"team_create", "team_delete", "cron_create", "cron_delete", "cron_list",
+		"list_mcp_resources", "read_mcp_resource", "mcp_auth", "remote_trigger",
+		"mcp", "testing_permission":
+		return executeBuiltinTool(canonicalName, input)
+	case "worker_create":
+		return handleWorkerCreate(input)
+	case "worker_get":
+		return handleWorkerGet(input)
+	case "worker_observe":
+		return handleWorkerObserve(input)
+	case "worker_resolve_trust":
+		return handleWorkerResolveTrust(input)
+	case "worker_await_ready":
+		return handleWorkerAwaitReady(input)
+	case "worker_send_prompt":
+		return handleWorkerSendPrompt(input)
+	case "worker_restart":
+		return handleWorkerRestart(input)
+	case "worker_terminate":
+		return handleWorkerTerminate(input)
+	case "worker_observe_completion":
+		return handleWorkerObserveCompletion(input)
 	default:
-		// Try worker tools by prefix
-		if strings.HasPrefix(toolName, "Worker") {
+		// Keep compatibility for any legacy Worker* spelling not covered above.
+		if strings.HasPrefix(strings.TrimSpace(toolName), "Worker") {
 			return t.handleWorkerTool(toolName, input)
 		}
 		return "", fmt.Errorf("unknown tool: %s", toolName)
 	}
+}
+
+func canonicalExecutorToolName(toolName string) string {
+	trimmed := strings.TrimSpace(toolName)
+	if _, ok := mvpToolSpecsByName()[trimmed]; ok {
+		return trimmed
+	}
+	normalized := NormalizeToolName(trimmed)
+	if _, ok := mvpToolSpecsByName()[normalized]; ok {
+		return normalized
+	}
+	legacyAliases := map[string]string{
+		"askuserquestion":         "ask_user_question",
+		"brief":                   "send_user_message",
+		"config":                  "config",
+		"enterplanmode":           "enter_plan_mode",
+		"exitplanmode":            "exit_plan_mode",
+		"notebookedit":            "notebook_edit",
+		"powershell":              "powershell",
+		"readmcpresource":         "read_mcp_resource",
+		"repl":                    "repl",
+		"sendusermessage":         "send_user_message",
+		"skill":                   "skill",
+		"sleep":                   "sleep",
+		"structuredoutput":        "structured_output",
+		"todowrite":               "todo_write",
+		"toolsearch":              "tool_search",
+		"listmcpresources":        "list_mcp_resources",
+		"mcpauth":                 "mcp_auth",
+		"remotetrigger":           "remote_trigger",
+		"runtaskpacket":           "run_task_packet",
+		"taskcreate":              "task_create",
+		"taskget":                 "task_get",
+		"tasklist":                "task_list",
+		"taskoutput":              "task_output",
+		"taskstop":                "task_stop",
+		"taskupdate":              "task_update",
+		"workercreate":            "worker_create",
+		"workerget":               "worker_get",
+		"workerobserve":           "worker_observe",
+		"workerresolvetrust":      "worker_resolve_trust",
+		"workerawaitready":        "worker_await_ready",
+		"workersendprompt":        "worker_send_prompt",
+		"workerrestart":           "worker_restart",
+		"workerterminate":         "worker_terminate",
+		"workerobservecompletion": "worker_observe_completion",
+		"teamcreate":              "team_create",
+		"teamdelete":              "team_delete",
+		"croncreate":              "cron_create",
+		"crondelete":              "cron_delete",
+		"cronlist":                "cron_list",
+		"testingpermission":       "testing_permission",
+		"webfetch":                "web_fetch",
+		"websearch":               "web_search",
+	}
+	if canonical, ok := legacyAliases[normalized]; ok {
+		return canonical
+	}
+	return normalized
 }
 
 func (t *toolExecutor) handleReadFile(input string) (string, error) {
@@ -285,20 +364,30 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 }
 
 func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, error) {
-	cmd := strings.TrimSpace(input)
-	if cmd == "" {
+	var bashInput tools.BashCommandInput
+	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
+		bashInput.Command = strings.TrimSpace(input)
+	}
+	if strings.TrimSpace(bashInput.Command) == "" {
 		return "", fmt.Errorf("bash requires a command")
 	}
-	output, err := tools.ExecuteBash(ctx, tools.BashCommandInput{Command: cmd})
+	output, err := tools.ExecuteBash(ctx, bashInput)
 	if err != nil {
 		return output.Stderr, err
 	}
-	return output.Stdout, nil
+	return toJSON(output)
 }
 
 func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string, error) {
-	parts := strings.SplitN(input, "\n", 2)
-	url := strings.TrimSpace(parts[0])
+	var params struct {
+		URL    string `json:"url"`
+		Prompt string `json:"prompt,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		parts := strings.SplitN(input, "\n", 2)
+		params.URL = strings.TrimSpace(parts[0])
+	}
+	url := strings.TrimSpace(params.URL)
 	if url == "" {
 		return "", fmt.Errorf("web_fetch requires a URL")
 	}
@@ -306,7 +395,7 @@ func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string
 	if err != nil {
 		return "", err
 	}
-	return result.Content, nil
+	return toJSON(result)
 }
 
 func (t *toolExecutor) handleTaskCreate(input string) (string, error) {
@@ -825,8 +914,10 @@ func (t *toolExecutor) handleREPL(ctx context.Context, input string) (string, er
 // handlePowerShell dispatches a PowerShell tool call.
 func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (string, error) {
 	var params struct {
-		Command   string `json:"command"`
-		TimeoutMs uint64 `json:"timeout_ms,omitempty"`
+		Command         string `json:"command"`
+		Timeout         uint64 `json:"timeout,omitempty"`
+		Description     string `json:"description,omitempty"`
+		RunInBackground bool   `json:"run_in_background,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid PowerShell input: %w", err)
@@ -842,10 +933,32 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 		return "", fmt.Errorf("PowerShell runtime not found (pwsh or powershell)")
 	}
 
-	started := time.Now()
+	if params.RunInBackground {
+		cmd := exec.CommandContext(ctx, program, "-NoProfile", "-NonInteractive", "-Command", params.Command)
+		if err := cmd.Start(); err != nil {
+			return "", fmt.Errorf("start PowerShell process: %w", err)
+		}
+		backgroundedByUser := true
+		assistantAutoBackgrounded := false
+		noOutputExpected := true
+		return toJSON(tools.BashCommandOutput{
+			BackgroundTaskID:          stringPtr(fmt.Sprintf("%d", cmd.Process.Pid)),
+			BackgroundedByUser:        &backgroundedByUser,
+			AssistantAutoBackgrounded: &assistantAutoBackgrounded,
+			NoOutputExpected:          &noOutputExpected,
+		})
+	}
+
+	runCtx := ctx
+	cancel := func() {}
+	if params.Timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(params.Timeout)*time.Millisecond)
+	}
+	defer cancel()
+
 	args := []string{"-NoProfile", "-NonInteractive", "-Command", params.Command}
 
-	cmd := exec.CommandContext(ctx, program, args...)
+	cmd := exec.CommandContext(runCtx, program, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", fmt.Errorf("create stdout pipe: %w", err)
@@ -863,6 +976,25 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 	stderrBytes, _ := io.ReadAll(stderr)
 	err = cmd.Wait()
 
+	if runCtx.Err() == context.DeadlineExceeded {
+		stderrText := strings.TrimRight(string(stderrBytes), "\n")
+		if stderrText == "" {
+			stderrText = fmt.Sprintf("Command exceeded timeout of %d ms", params.Timeout)
+		} else {
+			stderrText = fmt.Sprintf("%s\nCommand exceeded timeout of %d ms", stderrText, params.Timeout)
+		}
+		interrupted := true
+		noOutputExpected := false
+		returnCodeInterpretation := "timeout"
+		return toJSON(tools.BashCommandOutput{
+			Stdout:                   string(stdoutBytes),
+			Stderr:                   stderrText,
+			Interrupted:              interrupted,
+			ReturnCodeInterpretation: &returnCodeInterpretation,
+			NoOutputExpected:         &noOutputExpected,
+		})
+	}
+
 	exitCode := 1
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -872,11 +1004,18 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 		exitCode = 0
 	}
 
-	return toJSON(map[string]interface{}{
-		"stdout":      string(stdoutBytes),
-		"stderr":      string(stderrBytes),
-		"exit_code":   exitCode,
-		"duration_ms": time.Since(started).Milliseconds(),
+	var returnCodeInterpretation *string
+	if exitCode != 0 {
+		value := fmt.Sprintf("exit_code:%d", exitCode)
+		returnCodeInterpretation = &value
+	}
+	noOutputExpected := len(stdoutBytes) == 0 && len(stderrBytes) == 0
+	return toJSON(tools.BashCommandOutput{
+		Stdout:                   string(stdoutBytes),
+		Stderr:                   string(stderrBytes),
+		Interrupted:              false,
+		ReturnCodeInterpretation: returnCodeInterpretation,
+		NoOutputExpected:         &noOutputExpected,
 	})
 }
 
