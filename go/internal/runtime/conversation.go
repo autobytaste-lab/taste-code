@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultAutoCompactionInputTokensThreshold = 100_000
-	defaultMaxOutputTokens                    = 8192
+	defaultMaxOutputTokens                    = 16384
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
