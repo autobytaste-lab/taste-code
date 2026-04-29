@@ -1041,9 +1041,25 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	}
 
 	if interactive {
+		providerHealth, providerHealthErr := checkProviderHealth(context.Background(), client)
+		if providerHealthErr != "" {
+			monitor.Error("repl.provider_health_failed", fmt.Errorf("%s", providerHealthErr),
+				"model", client.Model(),
+				"provider", client.Provider().String(),
+				"base_url", client.BaseURL(),
+			)
+		} else {
+			monitor.Info("repl.provider_health_ok",
+				"model", client.Model(),
+				"provider", client.Provider().String(),
+				"base_url", client.BaseURL(),
+			)
+		}
 		err = tui.RunBubbleREPL(context.Background(), tui.BubbleREPLConfig{
 			Model:           client.Model(),
 			Provider:        client.Provider().String(),
+			ProviderHealth:  providerHealth,
+			ProviderError:   providerHealthErr,
 			SessionID:       sess.SessionID,
 			AutosavePath:    handle.Path,
 			PermissionMode:  string(runtimePermissionMode(mode)),
@@ -1339,6 +1355,18 @@ func cleanDirectFileContent(content string) string {
 
 func formatConnectedLine(model, provider string) string {
 	return fmt.Sprintf("Connected: %s via %s", model, provider)
+}
+
+func checkProviderHealth(parent context.Context, client *api.Client) (string, string) {
+	if client == nil {
+		return "unavailable", "api client is nil"
+	}
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	if err := client.CheckHealth(ctx); err != nil {
+		return "unavailable", err.Error()
+	}
+	return "connected", ""
 }
 
 func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode {
