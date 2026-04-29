@@ -6,35 +6,36 @@ type AssistantEvent struct {
 	// For TextDelta events
 	TextDelta string `json:"text_delta,omitempty"`
 	// For ToolUse events
-	ToolUseID   string `json:"tool_use_id,omitempty"`
-	ToolName    string `json:"tool_name,omitempty"`
-	ToolInput   string `json:"tool_input,omitempty"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	ToolName  string `json:"tool_name,omitempty"`
+	ToolInput string `json:"tool_input,omitempty"`
 	// For Usage events
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
 	PromptCacheEvent *PromptCacheEvent `json:"prompt_cache_event,omitempty"`
 	// Additional fields used by OpenAI-compatible provider
-	RequestID  *string           `json:"request_id,omitempty"`
-	StopReason string            `json:"stop_reason,omitempty"`
-	TokenUsage TokenUsage        `json:"token_usage,omitempty"`
+	RequestID  *string    `json:"request_id,omitempty"`
+	StopReason string     `json:"stop_reason,omitempty"`
+	TokenUsage TokenUsage `json:"token_usage,omitempty"`
 }
 
 // EventType identifies the kind of assistant event.
 type EventType string
 
 const (
-	EventTextDelta             EventType = "text_delta"
-	EventToolUse               EventType = "tool_use"
-	EventUsage                 EventType = "usage"
-	EventPromptCache           EventType = "prompt_cache"
-	EventMessageStop           EventType = "message_stop"
-	EventPromptProcessingDone  EventType = "prompt_processing_done"
-	EventMessageStart          EventType = "message_start"
-	EventMessageDelta          EventType = "message_delta"
-	EventContentBlockStart     EventType = "content_block_start"
-	EventContentBlockDelta     EventType = "content_block_delta"
-	EventContentBlockStop      EventType = "content_block_stop"
-	EventToolUseStop           EventType = "tool_use_stop"
+	EventTextDelta            EventType = "text_delta"
+	EventToolUse              EventType = "tool_use"
+	EventUsage                EventType = "usage"
+	EventPromptCache          EventType = "prompt_cache"
+	EventMessageStop          EventType = "message_stop"
+	EventPromptProcessingDone EventType = "prompt_processing_done"
+	EventMessageStart         EventType = "message_start"
+	EventMessageDelta         EventType = "message_delta"
+	EventContentBlockStart    EventType = "content_block_start"
+	EventContentBlockDelta    EventType = "content_block_delta"
+	EventContentBlockStop     EventType = "content_block_stop"
+	EventPromptProcessing     EventType = "prompt_processing"
+	EventToolUseStop          EventType = "tool_use_stop"
 )
 
 // NewTextDeltaEvent creates a text delta event.
@@ -89,11 +90,11 @@ func (e AssistantEvent) IsStop() bool { return e.Type == EventMessageStop }
 
 // PromptCacheEvent holds prompt-cache telemetry captured from the provider response stream.
 type PromptCacheEvent struct {
-	Unexpected                  bool  `json:"unexpected"`
-	Reason                      string `json:"reason"`
-	PreviousCacheReadTokens     uint32 `json:"previous_cache_read_input_tokens"`
-	CurrentCacheReadTokens      uint32 `json:"current_cache_read_input_tokens"`
-	TokenDrop                   uint32 `json:"token_drop"`
+	Unexpected              bool   `json:"unexpected"`
+	Reason                  string `json:"reason"`
+	PreviousCacheReadTokens uint32 `json:"previous_cache_read_input_tokens"`
+	CurrentCacheReadTokens  uint32 `json:"current_cache_read_input_tokens"`
+	TokenDrop               uint32 `json:"token_drop"`
 }
 
 // AutoCompactionEvent holds details about automatic session compaction applied during a turn.

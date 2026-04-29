@@ -62,10 +62,10 @@ func TestOpenAiCompatConfig(t *testing.T) {
 
 func TestNewOpenAiCompatClient(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:     "test-provider",
-		DefaultBaseURL:   "https://test.api.com/v1",
-		APIKeyEnv:        "TEST_API_KEY",
-		BaseURLEnv:       "TEST_BASE_URL",
+		ProviderName:   "test-provider",
+		DefaultBaseURL: "https://test.api.com/v1",
+		APIKeyEnv:      "TEST_API_KEY",
+		BaseURLEnv:     "TEST_BASE_URL",
 	}
 
 	client := NewOpenAiCompatClient("test-api-key", config)
@@ -94,10 +94,10 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	defer os.Unsetenv("TEST_API_KEY")
 
 	config := OpenAiCompatConfig{
-		ProviderName:     "test-provider",
-		DefaultBaseURL:   "https://test.api.com/v1",
-		APIKeyEnv:        "TEST_API_KEY",
-		BaseURLEnv:       "TEST_BASE_URL",
+		ProviderName:   "test-provider",
+		DefaultBaseURL: "https://test.api.com/v1",
+		APIKeyEnv:      "TEST_API_KEY",
+		BaseURLEnv:     "TEST_BASE_URL",
 	}
 
 	client, err := NewOpenAiCompatClientFromEnv(config)
@@ -158,7 +158,7 @@ func TestTranslateMessage(t *testing.T) {
 
 	t.Run("assistant with tool calls", func(t *testing.T) {
 		msg := types.ConversationMessage{
-			Role:   types.MessageRoleAssistant,
+			Role: types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
 				{Type: "text", Text: "Let me check"},
 				{Type: "tool_use", ToolName: "bash", ToolInput: `{"command":"ls"}`, ToolUseID: "tool-123"},
@@ -384,8 +384,8 @@ func TestReadBaseURLOrDefault(t *testing.T) {
 	defer os.Unsetenv("TEST_BASE_URL")
 
 	config := OpenAiCompatConfig{
-		BaseURLEnv:       "TEST_BASE_URL",
-		DefaultBaseURL:   "https://default.api.com/v1",
+		BaseURLEnv:     "TEST_BASE_URL",
+		DefaultBaseURL: "https://default.api.com/v1",
 	}
 
 	got := readBaseURLOrDefault(config)
@@ -459,15 +459,15 @@ func TestParseErrorResponse(t *testing.T) {
 		expected string
 	}{
 		{
-			name: "structured error",
-			status: 400,
-			body: `{"error": {"message": "bad request"}}`,
+			name:     "structured error",
+			status:   400,
+			body:     `{"error": {"message": "bad request"}}`,
 			expected: "bad request",
 		},
 		{
-			name: "unstructured error",
-			status: 500,
-			body: `Internal Server Error`,
+			name:     "unstructured error",
+			status:   500,
+			body:     `Internal Server Error`,
 			expected: "Internal Server Error",
 		},
 	}
@@ -671,6 +671,40 @@ data: [DONE]
 
 	if !foundToolUse {
 		t.Error("expected tool_use event")
+	}
+}
+
+func TestOpenAISSEMParserPromptProcessingDone(t *testing.T) {
+	sseData := `event: prompt_processing.start
+
+event: prompt_processing.progress
+data: {"progress":0.5}
+
+event: prompt_processing.end
+
+data: [DONE]
+`
+
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-123")
+	err := parser.parseStream(body, events)
+	close(events)
+
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	foundDone := false
+	for e := range events {
+		if e.Type == types.EventPromptProcessingDone {
+			foundDone = true
+			break
+		}
+	}
+	if !foundDone {
+		t.Error("expected prompt_processing_done event")
 	}
 }
 

@@ -1,22 +1,27 @@
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
 
 // MessageRequest represents an LLM API request — equivalent to Rust's MessageRequest.
 type MessageRequest struct {
-	Model           string          `json:"model"`
-	MaxTokens       uint32          `json:"max_tokens"`
-	Messages        []InputMessage  `json:"messages"`
-	System          *string         `json:"system,omitempty"`
-	Tools           *[]ToolDef      `json:"tools,omitempty"`
-	ToolChoice      *ToolChoice     `json:"tool_choice,omitempty"`
-	Stream          bool            `json:"stream,omitempty"`
-	Temperature     *float64        `json:"temperature,omitempty"`
-	TopP            *float64        `json:"top_p,omitempty"`
+	Model            string         `json:"model"`
+	MaxTokens        uint32         `json:"max_tokens"`
+	Messages         []InputMessage `json:"messages"`
+	System           *string        `json:"system,omitempty"`
+	Tools            *[]ToolDef     `json:"tools,omitempty"`
+	ToolChoice       *ToolChoice    `json:"tool_choice,omitempty"`
+	Stream           bool           `json:"stream,omitempty"`
+	Temperature      *float64       `json:"temperature,omitempty"`
+	TopP             *float64       `json:"top_p,omitempty"`
 	FrequencyPenalty *float64       `json:"frequency_penalty,omitempty"`
-	PresencePenalty *float64        `json:"presence_penalty,omitempty"`
-	Stop            *[]string       `json:"stop,omitempty"`
-	ReasoningEffort *string         `json:"reasoning_effort,omitempty"`
+	PresencePenalty  *float64       `json:"presence_penalty,omitempty"`
+	Stop             *[]string      `json:"stop,omitempty"`
+	ReasoningEffort  *string        `json:"reasoning_effort,omitempty"`
 }
 
 // WithStreaming sets the stream flag to true.
@@ -47,10 +52,10 @@ func UserToolResult(toolUseID, content string, isError bool) InputMessage {
 		Role: "user",
 		Content: []InputContentBlock{
 			{
-				Type:      "tool_result",
-				ToolUseID: &toolUseID,
+				Type:       "tool_result",
+				ToolUseID:  &toolUseID,
 				ToolResult: &[]ToolResultContent{{Type: "text", Text: content}},
-				IsError:   &isError,
+				IsError:    &isError,
 			},
 		},
 	}
@@ -71,16 +76,16 @@ type InputContentBlock struct {
 
 // ToolResultContent represents content within a tool result block.
 type ToolResultContent struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text,omitempty"`
+	Type  string           `json:"type"`
+	Text  string           `json:"text,omitempty"`
 	Value *json.RawMessage `json:"value,omitempty"`
 }
 
 // ToolDef represents a tool definition — equivalent to Rust's ToolDefinition.
 type ToolDef struct {
-	Name         string          `json:"name"`
-	Description  *string         `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema"`
+	Name        string          `json:"name"`
+	Description *string         `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema"`
 }
 
 // ToolChoice represents the tool choice strategy — equivalent to Rust's ToolChoice enum.
@@ -111,10 +116,10 @@ func (r *MessageResponse) TotalTokens() uint32 {
 // Usage holds token usage information from LLM API responses.
 // Equivalent to Rust's Usage struct.
 type Usage struct {
-	InputTokens            uint32 `json:"input_tokens"`
+	InputTokens              uint32 `json:"input_tokens"`
 	CacheCreationInputTokens uint32 `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens   uint32 `json:"cache_read_input_tokens"`
-	OutputTokens           uint32 `json:"output_tokens"`
+	CacheReadInputTokens     uint32 `json:"cache_read_input_tokens"`
+	OutputTokens             uint32 `json:"output_tokens"`
 }
 
 // TotalTokens returns the total token count across all usage categories.
@@ -122,15 +127,85 @@ func (u Usage) TotalTokens() uint32 {
 	return u.InputTokens + u.OutputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
 }
 
+// TokenUsage converts API response usage into the runtime/session usage shape.
+func (u Usage) TokenUsage() types.TokenUsage {
+	return types.TokenUsage{
+		InputTokens:    u.InputTokens,
+		OutputTokens:   u.OutputTokens,
+		CacheCreation:  u.CacheCreationInputTokens,
+		CacheReadInput: u.CacheReadInputTokens,
+		TotalTokens:    u.TotalTokens(),
+	}
+}
+
+// UsageCostEstimate holds the estimated dollar cost for a token usage sample.
+type UsageCostEstimate struct {
+	InputCostUSD         float64
+	OutputCostUSD        float64
+	CacheCreationCostUSD float64
+	CacheReadCostUSD     float64
+}
+
+// TotalCostUSD returns the sum of all estimated cost components.
+func (e UsageCostEstimate) TotalCostUSD() float64 {
+	return e.InputCostUSD + e.OutputCostUSD + e.CacheCreationCostUSD + e.CacheReadCostUSD
+}
+
+// EstimatedCostUSD estimates usage cost for a model, falling back to the
+// default Sonnet tier when the model family is unknown.
+func (u Usage) EstimatedCostUSD(model string) UsageCostEstimate {
+	pricing := apiPricingForModel(model)
+	return UsageCostEstimate{
+		InputCostUSD:         apiCostForTokens(u.InputTokens, pricing.inputCostPerMillion),
+		OutputCostUSD:        apiCostForTokens(u.OutputTokens, pricing.outputCostPerMillion),
+		CacheCreationCostUSD: apiCostForTokens(u.CacheCreationInputTokens, pricing.cacheCreationCostPerMillion),
+		CacheReadCostUSD:     apiCostForTokens(u.CacheReadInputTokens, pricing.cacheReadCostPerMillion),
+	}
+}
+
+type apiModelPricing struct {
+	inputCostPerMillion         float64
+	outputCostPerMillion        float64
+	cacheCreationCostPerMillion float64
+	cacheReadCostPerMillion     float64
+}
+
+func apiPricingForModel(model string) apiModelPricing {
+	norm := strings.ToLower(model)
+	switch {
+	case strings.Contains(norm, "haiku"):
+		return apiModelPricing{1.0, 5.0, 1.25, 0.1}
+	case strings.Contains(norm, "opus"):
+		return defaultAPISonnetTier()
+	case strings.Contains(norm, "sonnet"):
+		return defaultAPISonnetTier()
+	default:
+		return defaultAPISonnetTier()
+	}
+}
+
+func defaultAPISonnetTier() apiModelPricing {
+	return apiModelPricing{
+		inputCostPerMillion:         15.0,
+		outputCostPerMillion:        75.0,
+		cacheCreationCostPerMillion: 18.75,
+		cacheReadCostPerMillion:     1.5,
+	}
+}
+
+func apiCostForTokens(tokens uint32, usdPerMillion float64) float64 {
+	return float64(tokens) / 1_000_000.0 * usdPerMillion
+}
+
 // OutputContentBlock represents a content block from the LLM response.
 // Discriminated by the "type" field, matching Rust's OutputContentBlock enum.
 type OutputContentBlock struct {
-	Type     string          `json:"type"`
-	Text     *string         `json:"text,omitempty"`
-	ID       *string         `json:"id,omitempty"`
-	Name     *string         `json:"name,omitempty"`
-	Input    *json.RawMessage `json:"input,omitempty"`
-	Thinking *string         `json:"thinking,omitempty"`
-	Signature *string        `json:"signature,omitempty"`
-	Data     *json.RawMessage `json:"data,omitempty"`
+	Type      string           `json:"type"`
+	Text      *string          `json:"text,omitempty"`
+	ID        *string          `json:"id,omitempty"`
+	Name      *string          `json:"name,omitempty"`
+	Input     *json.RawMessage `json:"input,omitempty"`
+	Thinking  *string          `json:"thinking,omitempty"`
+	Signature *string          `json:"signature,omitempty"`
+	Data      *json.RawMessage `json:"data,omitempty"`
 }
