@@ -179,6 +179,80 @@ func TestBuildRequestOpenAI(t *testing.T) {
 	if userMsg["role"] != "user" {
 		t.Errorf("user message role = %v, want user", userMsg["role"])
 	}
+	if userMsg["content"] != "Hello" {
+		t.Errorf("user message content = %v, want Hello", userMsg["content"])
+	}
+	if _, ok := userMsg["blocks"]; ok {
+		t.Fatalf("OpenAI wire message must not include internal blocks field: %+v", userMsg)
+	}
+}
+
+func TestBuildRequestDefaultsMaxTokensWhenUnset(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["max_tokens"] != float64(4096) {
+		t.Fatalf("max_tokens = %v, want 4096; body=%s", req["max_tokens"], body)
+	}
+}
+
+func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Run ls"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{
+			{Type: "tool_use", ToolUseID: "call_1", ToolName: "bash", ToolInput: `{"command":"ls"}`},
+		}},
+		types.NewToolResult("call_1", "bash", "file1\nfile2", false),
+	}, SendOptions{MaxTokens: 512})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	messages := req["messages"].([]interface{})
+	if len(messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %s", len(messages), body)
+	}
+
+	userMsg := messages[0].(map[string]interface{})
+	if userMsg["role"] != "user" || userMsg["content"] != "Run ls" {
+		t.Fatalf("bad user message: %+v", userMsg)
+	}
+	if _, ok := userMsg["blocks"]; ok {
+		t.Fatalf("user message leaked internal blocks: %+v", userMsg)
+	}
+
+	assistantMsg := messages[1].(map[string]interface{})
+	if assistantMsg["role"] != "assistant" {
+		t.Fatalf("assistant role = %v", assistantMsg["role"])
+	}
+	toolCalls, ok := assistantMsg["tool_calls"].([]interface{})
+	if !ok || len(toolCalls) != 1 {
+		t.Fatalf("assistant tool_calls = %#v, want one call", assistantMsg["tool_calls"])
+	}
+	if assistantMsg["content"] != "" {
+		t.Fatalf("assistant content = %#v, want empty string", assistantMsg["content"])
+	}
+
+	toolMsg := messages[2].(map[string]interface{})
+	if toolMsg["role"] != "tool" || toolMsg["tool_call_id"] != "call_1" || toolMsg["content"] != "file1\nfile2" {
+		t.Fatalf("bad tool message: %+v", toolMsg)
+	}
 }
 
 func TestBuildRequestWithTemperature(t *testing.T) {
@@ -326,6 +400,70 @@ func TestClientStreamingOpenAI(t *testing.T) {
 				t.Errorf("delta[%d] = %q, want %q", i, got, expected[i])
 			}
 		}
+	}
+}
+
+func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`data:{"choices":[{"delta":{"role":"assistant","content":"Hi"},"finish_reason":null}]}`,
+			`data:{"choices":[{"delta":{"content":" there"},"finish_reason":null}]}`,
+			`data:[DONE]`,
+		}
+		for _, event := range events {
+			w.Write([]byte(event + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+	}
+	if got.String() != "Hi there" {
+		t.Fatalf("streamed text = %q, want Hi there", got.String())
+	}
+}
+
+func TestClientStreamingOpenAINonSSEJSONFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{
+			"id": "msg-123",
+			"model": "gpt-4",
+			"choices": [{"message": {"role": "assistant", "content": "fallback text"}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+		}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+	}
+	if got.String() != "fallback text" {
+		t.Fatalf("fallback text = %q, want fallback text", got.String())
 	}
 }
 

@@ -15,6 +15,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+const defaultMaxOutputTokens = 4096
+
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
 type Client struct {
@@ -93,7 +95,7 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 		// AnthropicClient::send_message / stream_message before the HTTP request.
 		preflightReq := &MessageRequest{
 			Model:     model,
-			MaxTokens: uint32(opts.MaxTokens),
+			MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
 		}
 		switch c.provider {
 		case config.ProviderAnthropic:
@@ -163,10 +165,11 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	if opts.Model != "" {
 		model = opts.Model
 	}
+	maxTokens := effectiveMaxTokens(opts.MaxTokens)
 	reqBody := map[string]interface{}{
-		"model":    model,
-		"max_tokens": opts.MaxTokens,
-		"stream":   true,
+		"model":      model,
+		"max_tokens": maxTokens,
+		"stream":     true,
 	}
 
 	if opts.Temperature != nil {
@@ -182,15 +185,20 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 		reqBody["system"] = opts.SystemPrompt
 		reqBody["messages"] = messages
 	default:
-		// Prepend system prompt as a system message for OpenAI-compatible APIs
+		// OpenAI-compatible APIs expect chat-completions messages, not the
+		// internal session shape.
+		wireModel := stripRoutingPrefix(model)
+		var msgArray []map[string]interface{}
 		if opts.SystemPrompt != "" {
-			sysMsg := types.ConversationMessage{
-				Role:   types.MessageRoleSystem,
-				Blocks: []types.ContentBlock{{Type: "text", Text: opts.SystemPrompt}},
-			}
-			messages = append([]types.ConversationMessage{sysMsg}, messages...)
+			msgArray = append(msgArray, map[string]interface{}{
+				"role":    "system",
+				"content": opts.SystemPrompt,
+			})
 		}
-		reqBody["messages"] = messages
+		for _, msg := range messages {
+			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
+		}
+		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
 	}
 
 	return json.Marshal(reqBody)
@@ -231,10 +239,10 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 		case "tool_result":
 			content := []ToolResultContent{{Type: "text", Text: b.Output}}
 			blocks = append(blocks, InputContentBlock{
-				Type:      "tool_result",
-				ToolUseID: &b.ToolUseID,
+				Type:       "tool_result",
+				ToolUseID:  &b.ToolUseID,
 				ToolResult: &content,
-				IsError:   &b.IsError,
+				IsError:    &b.IsError,
 			})
 		}
 	}
@@ -371,8 +379,10 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
 
 	var currentText strings.Builder
+	var rawBody strings.Builder
 	var totalPromptTokens int
 	var totalCompletionTokens int
+	var sawDataFrame bool
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -380,80 +390,133 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		}
 
 		line := scanner.Text()
-		if line == "" || !strings.HasPrefix(line, "data: ") {
+		if line == "" {
 			continue
 		}
+		if !strings.HasPrefix(line, "data:") {
+			rawBody.WriteString(line)
+			rawBody.WriteByte('\n')
+			continue
+		}
+		sawDataFrame = true
 
-		dataStr := strings.TrimPrefix(line, "data: ")
+		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if dataStr == "[DONE]" {
 			break
 		}
 
-		var event struct {
-			Choices []struct {
-				Delta struct {
-					Role    string `json:"role,omitempty"`
-					Content string `json:"content,omitempty"`
-					ToolCalls []struct {
-						ID       string `json:"id,omitempty"`
-						Type     string `json:"type,omitempty"`
-						Function struct {
-							Name      string `json:"name,omitempty"`
-							Arguments string `json:"arguments,omitempty"`
-						} `json:"function,omitempty"`
-					} `json:"tool_calls,omitempty"`
-				} `json:"delta"`
-				FinishReason string `json:"finish_reason,omitempty"`
-			} `json:"choices"`
-			Usage struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
-				TotalTokens      int `json:"total_tokens"`
-			} `json:"usage"`
-		}
-
-		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			continue
-		}
-
-		for _, choice := range event.Choices {
-			if choice.Delta.Content != "" {
-				events <- types.NewTextDeltaEvent(choice.Delta.Content)
-				currentText.WriteString(choice.Delta.Content)
-			}
-
-			// Handle tool calls (OpenAI function calling format)
-			for _, tc := range choice.Delta.ToolCalls {
-				if tc.Function.Name != "" {
-					inputStr := tc.Function.Arguments
-					events <- types.NewToolUseEvent(tc.ID, tc.Function.Name, inputStr)
-				} else if tc.Function.Arguments != "" {
-					// Append partial JSON to existing tool use
-					events <- types.AssistantEvent{Type: "tool_use", ToolInput: tc.Function.Arguments}
-				}
-			}
-
-			if choice.FinishReason == "stop" || choice.FinishReason == "tool_calls" {
-				// Finish reason received; usage will come in a separate chunk
-			}
-		}
-
-		if event.Usage.TotalTokens > 0 {
-			totalPromptTokens = event.Usage.PromptTokens
-			totalCompletionTokens = event.Usage.CompletionTokens
-
-			usage := types.TokenUsage{
-				InputTokens:  uint32(totalPromptTokens),
-				OutputTokens: uint32(totalCompletionTokens),
-			}
-			events <- types.NewUsageEvent(usage)
 		}
 	}
 
 	if err := scanner.Err(); err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+		return
 	}
+
+	if !sawDataFrame && strings.TrimSpace(rawBody.String()) != "" {
+		parsed, err := parseChatCompletionResponse(rawBody.String(), 0)
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
+			return
+		}
+		for _, event := range parsed {
+			events <- event
+		}
+	}
+}
+
+func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int) error {
+	var event openAICompatibleStreamChunk
+	if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+		return err
+	}
+
+	if event.Error.Message != "" {
+		return fmt.Errorf("provider stream error: %s", event.Error.Message)
+	}
+
+	for _, choice := range event.Choices {
+		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
+			events <- types.NewTextDeltaEvent(content)
+			currentText.WriteString(content)
+		}
+
+		// Handle tool calls (OpenAI function calling format)
+		for _, tc := range choice.Delta.ToolCalls {
+			if tc.Function.Name != "" {
+				inputStr := tc.Function.Arguments
+				events <- types.NewToolUseEvent(tc.ID, tc.Function.Name, inputStr)
+			} else if tc.Function.Arguments != "" {
+				// Append partial JSON to existing tool use
+				events <- types.AssistantEvent{Type: "tool_use", ToolInput: tc.Function.Arguments}
+			}
+		}
+	}
+
+	if event.Usage.TotalTokens > 0 {
+		*totalPromptTokens = event.Usage.PromptTokens
+		*totalCompletionTokens = event.Usage.CompletionTokens
+
+		usage := types.TokenUsage{
+			InputTokens:  uint32(*totalPromptTokens),
+			OutputTokens: uint32(*totalCompletionTokens),
+		}
+		events <- types.NewUsageEvent(usage)
+	}
+	return nil
+}
+
+type openAICompatibleStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Role      string          `json:"role,omitempty"`
+			Content   json.RawMessage `json:"content,omitempty"`
+			ToolCalls []struct {
+				ID       string `json:"id,omitempty"`
+				Type     string `json:"type,omitempty"`
+				Function struct {
+					Name      string `json:"name,omitempty"`
+					Arguments string `json:"arguments,omitempty"`
+				} `json:"function,omitempty"`
+			} `json:"tool_calls,omitempty"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason,omitempty"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func textFromOpenAIContent(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &blocks); err == nil {
+		var b strings.Builder
+		for _, block := range blocks {
+			if block.Text != "" && (block.Type == "" || block.Type == "text" || block.Type == "output_text") {
+				b.WriteString(block.Text)
+			}
+		}
+		return b.String()
+	}
+	return ""
 }
 
 // --- HTTP request helpers ---
@@ -519,4 +582,11 @@ type SendOptions struct {
 	Temperature   *float64
 	MaxTokens     int
 	StopSequences []string
+}
+
+func effectiveMaxTokens(requested int) int {
+	if requested > 0 {
+		return requested
+	}
+	return defaultMaxOutputTokens
 }

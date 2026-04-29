@@ -7,6 +7,19 @@ import (
 	"strings"
 )
 
+// DefaultSettingsJSON is the baseline settings file created for a new user or project config.
+const DefaultSettingsJSON = `{
+  "defaultProvider": "anthropic",
+  "model": "",
+  "baseURL": "",
+  "compaction": {
+    "input_token_threshold": 100000,
+    "output_token_threshold": 32768,
+    "max_tokens": 4096
+  },
+  "permissionMode": "workspace-write"
+}`
+
 // Provider identifies the LLM provider.
 type Provider int
 
@@ -157,17 +170,17 @@ type McpOAuthConfig struct {
 
 // McpRemoteServerConfig defines an HTTP/SSE-based MCP server.
 type McpRemoteServerConfig struct {
-	URL            string            `json:"url"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	HeadersHelper  *string           `json:"headers_helper,omitempty"`
-	OAuth          *McpOAuthConfig   `json:"oauth,omitempty"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	HeadersHelper *string           `json:"headers_helper,omitempty"`
+	OAuth         *McpOAuthConfig   `json:"oauth,omitempty"`
 }
 
 // McpWebSocketServerConfig defines a WebSocket-based MCP server.
 type McpWebSocketServerConfig struct {
-	URL            string            `json:"url"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	HeadersHelper  *string           `json:"headers_helper,omitempty"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	HeadersHelper *string           `json:"headers_helper,omitempty"`
 }
 
 // McpSdkServerConfig defines an SDK-based MCP server.
@@ -183,8 +196,8 @@ type McpManagedProxyServerConfig struct {
 
 // ScopedMcpServerConfig pairs an MCP config with its source scope.
 type ScopedMcpServerConfig struct {
-	Scope  ConfigSource        `json:"-"`
-	Config McpServerConfig     `json:"config"`
+	Scope  ConfigSource    `json:"-"`
+	Config McpServerConfig `json:"config"`
 }
 
 // McpServerConfig is a union type for all MCP server variants.
@@ -208,19 +221,19 @@ func (c *McpConfigCollection) Get(name string) *ScopedMcpServerConfig {
 
 // OAuthConfig holds OAuth client configuration.
 type OAuthConfig struct {
-	ClientID            string   `json:"client_id"`
-	AuthorizeURL        string   `json:"authorize_url"`
-	TokenURL            string   `json:"token_url"`
-	CallbackPort        *uint16  `json:"callback_port,omitempty"`
-	ManualRedirectURL   *string  `json:"manual_redirect_url,omitempty"`
-	Scopes              []string `json:"scopes,omitempty"`
+	ClientID          string   `json:"client_id"`
+	AuthorizeURL      string   `json:"authorize_url"`
+	TokenURL          string   `json:"token_url"`
+	CallbackPort      *uint16  `json:"callback_port,omitempty"`
+	ManualRedirectURL *string  `json:"manual_redirect_url,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
 }
 
 // RuntimeHookConfig holds hook command lists.
 type RuntimeHookConfig struct {
-	PreToolUse          []string `json:"pre_tool_use,omitempty"`
-	PostToolUse         []string `json:"post_tool_use,omitempty"`
-	PostToolUseFailure  []string `json:"post_tool_use_failure,omitempty"`
+	PreToolUse         []string `json:"pre_tool_use,omitempty"`
+	PostToolUse        []string `json:"post_tool_use,omitempty"`
+	PostToolUseFailure []string `json:"post_tool_use_failure,omitempty"`
 }
 
 // Merge merges another hook config into this one, deduplicating.
@@ -244,12 +257,12 @@ func (h *RuntimeHookConfig) Merge(other *RuntimeHookConfig) {
 
 // RuntimePluginConfig holds plugin-related settings.
 type RuntimePluginConfig struct {
-	EnabledPlugins     map[string]bool `json:"enabled_plugins,omitempty"`
-	ExternalDirectories []string       `json:"external_directories,omitempty"`
-	InstallRoot        *string         `json:"install_root,omitempty"`
-	RegistryPath       *string         `json:"registry_path,omitempty"`
-	BundledRoot        *string         `json:"bundled_root,omitempty"`
-	MaxOutputTokens    *uint32         `json:"max_output_tokens,omitempty"`
+	EnabledPlugins      map[string]bool `json:"enabled_plugins,omitempty"`
+	ExternalDirectories []string        `json:"external_directories,omitempty"`
+	InstallRoot         *string         `json:"install_root,omitempty"`
+	RegistryPath        *string         `json:"registry_path,omitempty"`
+	BundledRoot         *string         `json:"bundled_root,omitempty"`
+	MaxOutputTokens     *uint32         `json:"max_output_tokens,omitempty"`
 }
 
 // StateFor returns the enabled state for a plugin, falling back to defaultEnabled.
@@ -277,11 +290,11 @@ type RuntimePermissionRuleConfig struct {
 
 // SandboxConfig holds sandbox settings.
 type SandboxConfig struct {
-	Enabled              *bool                `json:"enabled,omitempty"`
-	NamespaceRestrictions *bool               `json:"namespace_restrictions,omitempty"`
-	NetworkIsolation     *bool                `json:"network_isolation,omitempty"`
-	FilesystemMode       *string              `json:"filesystem_mode,omitempty"`
-	AllowedMounts        []string             `json:"allowed_mounts,omitempty"`
+	Enabled               *bool    `json:"enabled,omitempty"`
+	NamespaceRestrictions *bool    `json:"namespace_restrictions,omitempty"`
+	NetworkIsolation      *bool    `json:"network_isolation,omitempty"`
+	FilesystemMode        *string  `json:"filesystem_mode,omitempty"`
+	AllowedMounts         []string `json:"allowed_mounts,omitempty"`
 }
 
 // ProviderFallbackConfig holds the provider fallback chain.
@@ -296,9 +309,9 @@ func (f *ProviderFallbackConfig) IsEmpty() bool {
 
 // CompactionConfig holds compaction-related settings.
 type CompactionConfig struct {
-	InputTokenThreshold    int `json:"input_token_threshold,omitempty"`
-	OutputTokenThreshold   int `json:"output_token_threshold,omitempty"`
-	MaxTokens              int `json:"max_tokens,omitempty"`
+	InputTokenThreshold  int `json:"input_token_threshold,omitempty"`
+	OutputTokenThreshold int `json:"output_token_threshold,omitempty"`
+	MaxTokens            int `json:"max_tokens,omitempty"`
 }
 
 func (c *CompactionConfig) IsEmpty() bool {
@@ -307,22 +320,22 @@ func (c *CompactionConfig) IsEmpty() bool {
 
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
-	Hooks            RuntimeHookConfig
-	Plugins          RuntimePluginConfig
-	Mcp              McpConfigCollection
-	OAuth            *OAuthConfig
-	Model            *string
-	SystemPrompt     *string
-	Temperature      *float64
-	BaseURL          *string
-	DefaultProvider  *string
-	Compaction       CompactionConfig
-	Aliases          map[string]string
-	PermissionMode   *PermissionMode
-	PermissionRules  RuntimePermissionRuleConfig
-	Sandbox          SandboxConfig
+	Hooks             RuntimeHookConfig
+	Plugins           RuntimePluginConfig
+	Mcp               McpConfigCollection
+	OAuth             *OAuthConfig
+	Model             *string
+	SystemPrompt      *string
+	Temperature       *float64
+	BaseURL           *string
+	DefaultProvider   *string
+	Compaction        CompactionConfig
+	Aliases           map[string]string
+	PermissionMode    *PermissionMode
+	PermissionRules   RuntimePermissionRuleConfig
+	Sandbox           SandboxConfig
 	ProviderFallbacks ProviderFallbackConfig
-	TrustedRoots     []string
+	TrustedRoots      []string
 }
 
 // ConfigEntry represents a discovered config file.
@@ -333,9 +346,9 @@ type ConfigEntry struct {
 
 // RuntimeConfig is the fully merged runtime configuration.
 type RuntimeConfig struct {
-	Merged         map[string]interface{}
-	LoadedEntries  []ConfigEntry
-	FeatureConfig  RuntimeFeatureConfig
+	Merged        map[string]interface{}
+	LoadedEntries []ConfigEntry
+	FeatureConfig RuntimeFeatureConfig
 }
 
 // Validate checks that the config has required fields.
@@ -368,8 +381,8 @@ func (c *RuntimeConfig) AsJSON() map[string]interface{} {
 
 // ConfigLoader discovers and merges configuration files.
 type ConfigLoader struct {
-	Cwd         string
-	ConfigHome  string
+	Cwd        string
+	ConfigHome string
 }
 
 // NewConfigLoader creates a loader for the given working directory and config home.
@@ -861,8 +874,28 @@ func contains(slice []string, item string) bool {
 
 // LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.
 func LoadFromDir(dir string) (*RuntimeConfig, error) {
-	l := NewConfigLoader(dir, filepath.Join(dir, ".tastecode"))
+	configHome := defaultConfigHome()
+	if err := ensureDefaultSettings(filepath.Join(configHome, "settings.json")); err != nil {
+		return nil, err
+	}
+	l := NewConfigLoader(dir, configHome)
 	return l.Load()
+}
+
+func ensureDefaultSettings(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat default settings: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create default settings dir: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(DefaultSettingsJSON), 0644); err != nil {
+		return fmt.Errorf("write default settings: %w", err)
+	}
+	return nil
 }
 
 // defaultConfigHome returns the default per-user config directory.

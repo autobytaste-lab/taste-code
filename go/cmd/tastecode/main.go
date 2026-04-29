@@ -180,7 +180,12 @@ func jsonString(s string) string {
 func runChat() {
 	// Find config directory
 	configDir := findConfigDir()
-	cfg, err := config.LoadFromDir(configDir)
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		os.Exit(1)
+	}
+	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
@@ -286,8 +291,12 @@ func handleSessionCommand() {
 }
 
 func handleConfigCommand() {
-	configDir := findConfigDir()
-	cfg, err := config.LoadFromDir(configDir)
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		os.Exit(1)
+	}
+	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
@@ -394,18 +403,7 @@ func handleInitCommand() {
 	// Create default settings.json if it doesn't exist
 	settingsPath := filepath.Join(tasteCodeDir, "settings.json")
 	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
-		defaultSettings := `{
-  "defaultProvider": "anthropic",
-  "model": "",
-  "baseURL": "",
-  "compaction": {
-    "input_token_threshold": 100000,
-    "output_token_threshold": 32768,
-    "max_tokens": 4096
-  },
-  "permissionMode": "workspace-write"
-}`
-		if err := os.WriteFile(settingsPath, []byte(defaultSettings), 0644); err != nil {
+		if err := os.WriteFile(settingsPath, []byte(config.DefaultSettingsJSON), 0644); err != nil {
 			fmt.Fprintf(os.Stderr, "Failed to create settings.json: %v\n", err)
 			os.Exit(1)
 		}
@@ -1023,7 +1021,12 @@ func optionalCommandArgs(args string) string {
 // runPrompt sends a single prompt and exits (non-interactive).
 func runPrompt(a *cli.Prompt) {
 	configDir := findConfigDir()
-	cfg, err := config.LoadFromDir(configDir)
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		os.Exit(1)
+	}
+	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)

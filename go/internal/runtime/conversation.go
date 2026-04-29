@@ -17,6 +17,7 @@ import (
 
 const (
 	defaultAutoCompactionInputTokensThreshold = 100_000
+	defaultMaxOutputTokens                    = 4096
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 3
 	emptyStreamRetryDelay                     = time.Second
@@ -109,6 +110,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		apiClient:               apiClient,
 		toolExecutor:            NewToolExecutor(cwd),
 		maxIterations:           20, // default max iterations per turn
+		maxTokens:               defaultMaxOutputTokens,
 		autoCompactionThreshold: threshold,
 		emptyStreamRetries:      maxEmptyStreamRetries,
 		usageTracker:            *reconstructUsageTracker(sess),
@@ -379,6 +381,8 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 				hasContent = true
 			case types.EventToolUse:
 				hasContent = true
+			case "error":
+				return nil, fmt.Errorf("stream error: %s", event.TextDelta)
 			case types.EventUsage, types.EventMessageStop:
 				// These are expected at the end
 			case types.EventPromptProcessingDone:

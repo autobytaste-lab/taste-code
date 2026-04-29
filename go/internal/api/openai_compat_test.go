@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -113,6 +115,59 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	_, err = NewOpenAiCompatClientFromEnv(config)
 	if err == nil {
 		t.Fatal("expected error for missing credentials")
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "openai/gpt-4o", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["model"] != "gpt-4o" {
+		t.Fatalf("model = %v, want gpt-4o; body=%s", req["model"], body)
+	}
+	messages := req["messages"].([]interface{})
+	userMsg := messages[0].(map[string]interface{})
+	if userMsg["content"] != "Hello" {
+		t.Fatalf("user content = %v, want Hello", userMsg["content"])
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["max_tokens"] != float64(4096) {
+		t.Fatalf("max_tokens = %v, want 4096; body=%s", req["max_tokens"], body)
 	}
 }
 
@@ -638,6 +693,43 @@ data: [DONE]
 
 	if !foundText {
 		t.Error("expected text_delta event with 'Hello'")
+	}
+}
+
+func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "test-provider",
+		DefaultBaseURL:      server.URL,
+		APIKeyEnv:           "TEST_API_KEY",
+		BaseURLEnv:          "TEST_BASE_URL",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error: %s", event.TextDelta)
+		}
+	}
+	if got.String() != "Hello" {
+		t.Fatalf("streamed text = %q, want Hello", got.String())
 	}
 }
 
