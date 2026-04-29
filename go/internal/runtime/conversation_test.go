@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -178,8 +179,13 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 
 	sess := session.New()
 	rt := New(sess, newConversationTestClient(t, server.URL), WithMaxIterations(3))
+	var streamedToolResults []types.AssistantEvent
 
-	summary, err := rt.RunTurn(context.Background(), "use a tool")
+	summary, err := rt.RunTurn(context.Background(), "use a tool", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolResults = append(streamedToolResults, event)
+		}
+	}))
 	if err != nil {
 		t.Fatalf("RunTurn: %v", err)
 	}
@@ -209,6 +215,15 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	}
 	if resultBlocks[0].IsError {
 		t.Fatalf("tool result unexpectedly marked error: %+v", resultBlocks[0])
+	}
+	if len(streamedToolResults) != 1 {
+		t.Fatalf("streamed tool results = %d; want 1", len(streamedToolResults))
+	}
+	if streamedToolResults[0].ToolUseID != "toolu_1" || streamedToolResults[0].ToolName != "StructuredOutput" || streamedToolResults[0].IsError {
+		t.Fatalf("unexpected streamed tool result: %+v", streamedToolResults[0])
+	}
+	if strings.TrimSpace(streamedToolResults[0].ToolOutput) == "" {
+		t.Fatalf("streamed tool result output should not be empty: %+v", streamedToolResults[0])
 	}
 	if got := summary.AssistantMessages[1].TextContent(); got != "done" {
 		t.Fatalf("final assistant text = %q; want done", got)

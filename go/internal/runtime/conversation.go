@@ -308,6 +308,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				return &summary, fmt.Errorf("execute tool %s: %w", tu.ToolName, err)
 			}
 			toolResults = append(toolResults, result)
+			if runOpts.StreamCallback != nil {
+				for _, block := range result.ToolResults() {
+					runOpts.StreamCallback(types.NewToolResultEvent(block.ToolUseID, block.ToolName, block.Output, block.IsError))
+				}
+			}
 
 			// Add tool results to session
 			if err := r.session.PushMessage(result); err != nil {
