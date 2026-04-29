@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
 )
@@ -31,6 +32,7 @@ type toolExecutor struct {
 	fileOps         *tools.FileOps
 	baseDir         string
 	askUserQuestion AskUserQuestionHandler
+	mcpManager      *mcppkg.McpServerManager
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
@@ -50,6 +52,25 @@ func NewToolExecutorWithAskUserQuestion(baseDir string, handler AskUserQuestionH
 		baseDir:         baseDir,
 		fileOps:         tools.NewFileOps(baseDir),
 		askUserQuestion: handler,
+	}
+}
+
+// NewToolExecutorWithMCP creates a tool executor with configured MCP server transports.
+func NewToolExecutorWithMCP(baseDir string, manager *mcppkg.McpServerManager) ToolExecutor {
+	return &toolExecutor{
+		baseDir:    baseDir,
+		fileOps:    tools.NewFileOps(baseDir),
+		mcpManager: manager,
+	}
+}
+
+// NewToolExecutorWithAskUserQuestionAndMCP creates a tool executor with both TUI question handling and MCP transports.
+func NewToolExecutorWithAskUserQuestionAndMCP(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager) ToolExecutor {
+	return &toolExecutor{
+		baseDir:         baseDir,
+		fileOps:         tools.NewFileOps(baseDir),
+		askUserQuestion: handler,
+		mcpManager:      manager,
 	}
 }
 
@@ -110,8 +131,27 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleAgent(input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
 		"team_create", "team_delete", "cron_create", "cron_delete", "cron_list",
-		"list_mcp_resources", "read_mcp_resource", "mcp_auth", "remote_trigger",
-		"mcp", "testing_permission":
+		"remote_trigger", "testing_permission":
+		return executeBuiltinTool(canonicalName, input)
+	case "list_mcp_resources":
+		if t.mcpManager != nil {
+			return t.handleMcpListResources(ctx, input)
+		}
+		return executeBuiltinTool(canonicalName, input)
+	case "read_mcp_resource":
+		if t.mcpManager != nil {
+			return t.handleMcpReadResource(ctx, input)
+		}
+		return executeBuiltinTool(canonicalName, input)
+	case "mcp_auth":
+		if t.mcpManager != nil {
+			return t.handleMcpAuth(input)
+		}
+		return executeBuiltinTool(canonicalName, input)
+	case "mcp":
+		if t.mcpManager != nil {
+			return t.handleMcpTool(ctx, input)
+		}
 		return executeBuiltinTool(canonicalName, input)
 	case "worker_create":
 		return handleWorkerCreate(input)
@@ -694,6 +734,118 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 	}
 
 	return toJSON(output)
+}
+
+func (t *toolExecutor) handleMcpListResources(ctx context.Context, input string) (string, error) {
+	var params struct {
+		Server string `json:"server,omitempty"`
+	}
+	_ = json.Unmarshal([]byte(input), &params)
+	if strings.TrimSpace(params.Server) == "" {
+		return toJSON(map[string]interface{}{
+			"servers": t.mcpManager.ServerNames(),
+			"hint":    "pass a server name to list resources, or call mcp with tool \"__list_tools\" to discover callable tools",
+		})
+	}
+	result, err := t.mcpManager.ListResources(ctx, params.Server)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(result)
+}
+
+func (t *toolExecutor) handleMcpReadResource(ctx context.Context, input string) (string, error) {
+	var params struct {
+		Server string `json:"server,omitempty"`
+		URI    string `json:"uri"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid read_mcp_resource input: %w", err)
+	}
+	if strings.TrimSpace(params.URI) == "" {
+		return "", fmt.Errorf("read_mcp_resource requires uri")
+	}
+	if strings.TrimSpace(params.Server) == "" {
+		for _, serverName := range t.mcpManager.ServerNames() {
+			result, err := t.mcpManager.ReadResource(ctx, serverName, params.URI)
+			if err == nil {
+				return toJSON(result)
+			}
+		}
+		return "", fmt.Errorf("resource %q not found on configured MCP servers", params.URI)
+	}
+	result, err := t.mcpManager.ReadResource(ctx, params.Server, params.URI)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(result)
+}
+
+func (t *toolExecutor) handleMcpAuth(input string) (string, error) {
+	var params struct {
+		Server string `json:"server"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid mcp_auth input: %w", err)
+	}
+	if strings.TrimSpace(params.Server) == "" {
+		return "", fmt.Errorf("mcp_auth requires server")
+	}
+	for _, serverName := range t.mcpManager.ServerNames() {
+		if serverName == params.Server {
+			return toJSON(map[string]interface{}{
+				"server":  params.Server,
+				"status":  "configured",
+				"message": "stdio MCP authentication is supplied by the configured command environment",
+			})
+		}
+	}
+	return "", fmt.Errorf("unknown MCP server %q", params.Server)
+}
+
+func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string, error) {
+	var params struct {
+		Server    string                 `json:"server"`
+		Tool      string                 `json:"tool"`
+		Arguments map[string]interface{} `json:"arguments,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid mcp input: %w", err)
+	}
+	params.Server = strings.TrimSpace(params.Server)
+	params.Tool = strings.TrimSpace(params.Tool)
+	if params.Server == "" || params.Tool == "" {
+		return "", fmt.Errorf("mcp requires server and tool")
+	}
+	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
+		report := t.mcpManager.DiscoverToolsBestEffort(ctx)
+		var tools []map[string]interface{}
+		for _, tool := range report.Tools {
+			if tool.ServerName != params.Server {
+				continue
+			}
+			tools = append(tools, map[string]interface{}{
+				"name":           tool.RawName,
+				"qualified_name": tool.QualifiedName,
+				"description":    tool.Tool.Description,
+				"input_schema":   tool.Tool.InputSchema,
+			})
+		}
+		return toJSON(map[string]interface{}{
+			"server": params.Server,
+			"tools":  tools,
+			"failed": report.FailedServers,
+		})
+	}
+	if params.Arguments == nil {
+		params.Arguments = map[string]interface{}{}
+	}
+	_ = t.mcpManager.DiscoverToolsBestEffort(ctx)
+	result, err := t.mcpManager.CallTool(ctx, params.Server+"::"+params.Tool, params.Arguments)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(result)
 }
 
 func todoMergeKey(content string) string {

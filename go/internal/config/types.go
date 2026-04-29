@@ -21,6 +21,23 @@ const DefaultSettingsJSON = `{
   "httpClient": {
     "timeoutMs": 0
   },
+  "mcpServers": {
+    "github": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "-e",
+        "GITHUB_TOOLSETS",
+        "ghcr.io/github/github-mcp-server",
+        "stdio"
+      ]
+    }
+  },
   "maxIterations": 2147483647,
   "permissionMode": "workspace-write"
 }`

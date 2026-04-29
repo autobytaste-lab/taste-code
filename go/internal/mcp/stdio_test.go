@@ -280,6 +280,15 @@ func TestStdioSpawnsProcessAndRoundTrips(t *testing.T) {
 	}
 }
 
+func TestStdioCommandArgsDoesNotDuplicateExplicitStdio(t *testing.T) {
+	if got := stdioCommandArgs([]string{"run", "image", "stdio"}); strings.Join(got, " ") != "run image stdio" {
+		t.Fatalf("explicit stdio args should not be modified, got %v", got)
+	}
+	if got := stdioCommandArgs([]string{"server"}); strings.Join(got, " ") != "server --stdio" {
+		t.Fatalf("missing stdio arg should append --stdio, got %v", got)
+	}
+}
+
 // ============================================================================
 // Test: rejects_non_stdio_bootstrap
 // ============================================================================

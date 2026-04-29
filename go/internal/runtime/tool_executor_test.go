@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 )
 
@@ -257,6 +258,31 @@ func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(baseDir, ".tastecode-todos.json")); err != nil {
 		t.Fatalf("expected persisted todo store: %v", err)
+	}
+}
+
+func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:    "github",
+		Command: "github-mcp-server",
+		Args:    []string{"stdio"},
+	}}, 1, 1)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	listed, err := exec.Execute(context.Background(), "list_mcp_resources", `{}`)
+	if err != nil {
+		t.Fatalf("list_mcp_resources failed: %v", err)
+	}
+	if !strings.Contains(listed, `"github"`) || !strings.Contains(listed, `__list_tools`) {
+		t.Fatalf("list_mcp_resources should expose configured server and discovery hint: %s", listed)
+	}
+
+	auth, err := exec.Execute(context.Background(), "mcp_auth", `{"server":"github"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth failed: %v", err)
+	}
+	if !strings.Contains(auth, `"status":"configured"`) {
+		t.Fatalf("mcp_auth should report configured stdio auth: %s", auth)
 	}
 }
 

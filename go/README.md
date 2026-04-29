@@ -489,6 +489,22 @@ flowchart LR
     Tools --> Runtime
 ```
 
+Default GitHub MCP integration:
+
+- New user settings include an `mcpServers.github` stdio server preset.
+- The preset runs `ghcr.io/github/github-mcp-server` through Docker and uses the server's `stdio` mode.
+- Authentication is supplied by the process environment. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before starting TasteCode.
+- Optional GitHub tool filtering can be supplied with `GITHUB_TOOLSETS`, which is passed through to the container.
+- At runtime, call the built-in `mcp` tool with `server: "github"`. Use `tool: "__list_tools"` first to discover available GitHub tools.
+
+Example:
+
+```sh
+export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
+export GITHUB_TOOLSETS=repos,issues,pull_requests
+go run ./cmd/tastecode
+```
+
 ### `internal/lsp`
 
 Language Server Protocol helper package.

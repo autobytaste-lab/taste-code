@@ -12,15 +12,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -871,6 +874,17 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		runtimepkg.WithLogger(monitor),
 		runtimepkg.WithMaxIterations(runtimeMaxIterations(&cfg.FeatureConfig)),
 	}
+	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp)
+	if mcpManager != nil {
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultMCPShutdownTimeout)
+			defer cancel()
+			if err := mcpManager.Shutdown(shutdownCtx); err != nil {
+				monitor.Error("mcp.shutdown_failed", err, "session_id", sess.SessionID)
+			}
+		}()
+		monitor.Info("mcp.configured", "session_id", sess.SessionID, "servers", strings.Join(mcpManager.ServerNames(), ","))
+	}
 	if monitor.Enabled() {
 		tracePath := monitor.TracePath(sess.SessionID)
 		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
@@ -883,7 +897,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}
 	}
 	if interactive {
-		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestion(cwd, func(ctx context.Context, input string) (string, error) {
+		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionAndMCP(cwd, func(ctx context.Context, input string) (string, error) {
 			currentEmitMu.Lock()
 			emit := currentEmit
 			currentEmitMu.Unlock()
@@ -891,7 +905,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				return "", fmt.Errorf("ask_user_question TUI prompt is not available")
 			}
 			return askUserQuestionViaTUI(ctx, input, emit)
-		})))
+		}, mcpManager)))
+	} else if mcpManager != nil {
+		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
 	}
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
@@ -1343,6 +1359,61 @@ func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
 		return cfg.MaxIterations
 	}
 	return runtimepkg.DefaultMaxIterations()
+}
+
+const defaultMCPShutdownTimeout = 2 * time.Second
+
+func mcpServerManagerFromConfig(collection config.McpConfigCollection) *mcppkg.McpServerManager {
+	configs := mcpServerConfigsFromConfig(collection)
+	if len(configs) == 0 {
+		return nil
+	}
+	return mcppkg.NewMcpServerManager(configs, 15_000, 60_000)
+}
+
+func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.ServerConfig {
+	if len(collection.Servers) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(collection.Servers))
+	for name := range collection.Servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	configs := make([]mcppkg.ServerConfig, 0, len(names))
+	for _, name := range names {
+		scoped := collection.Servers[name]
+		switch cfg := scoped.Config.(type) {
+		case config.McpStdioServerConfig:
+			configs = append(configs, mcpServerConfigFromStdio(name, cfg))
+		case *config.McpStdioServerConfig:
+			if cfg != nil {
+				configs = append(configs, mcpServerConfigFromStdio(name, *cfg))
+			}
+		}
+	}
+	return configs
+}
+
+func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
+	return mcppkg.ServerConfig{
+		Name:    name,
+		Command: cfg.Command,
+		Args:    append([]string(nil), cfg.Args...),
+		Env:     cloneStringMap(cfg.Env),
+	}
+}
+
+func cloneStringMap(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(values))
+	for key, value := range values {
+		cloned[key] = value
+	}
+	return cloned
 }
 
 func handleReplSlashCommand(
