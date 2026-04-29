@@ -256,6 +256,45 @@ func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
+	output := `{"type":"create","filePath":"README.md","content":"old\nnew\n","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":3,"lines":["+old","+new","+"]}]}`
+	lines := renderToolBlock(bubbleEntry{
+		Role:     "tool",
+		ToolName: "write_file",
+		Content:  output,
+	}, 100, false)
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "tool: write_file") ||
+		!strings.Contains(joined, "README.md  wrote 2 lines") ||
+		!strings.Contains(joined, "@@ -1,1 +1,3 @@") ||
+		!strings.Contains(joined, "+old") ||
+		!strings.Contains(joined, "+new") ||
+		strings.Contains(joined, "output hidden") {
+		t.Fatalf("write_file should show file-change diff preview by default:\n%s", joined)
+	}
+}
+
+func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
+	var patchLines []string
+	for i := 1; i <= 24; i++ {
+		patchLines = append(patchLines, fmt.Sprintf(`"+line %02d"`, i))
+	}
+	output := fmt.Sprintf(`{"filePath":"app.go","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":24,"lines":[%s]}]}`, strings.Join(patchLines, ","))
+	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
+	view := strings.Join(renderToolBlock(entry, 100, false), "\n")
+	if !strings.Contains(view, "app.go  updated with 1 hunks") ||
+		!strings.Contains(view, "+line 01") ||
+		!strings.Contains(view, "diff lines hidden (ctrl+o)") ||
+		strings.Contains(view, "+line 24") {
+		t.Fatalf("file change should show collapsed diff preview:\n%s", view)
+	}
+
+	view = strings.Join(renderToolBlock(entry, 100, true), "\n")
+	if !strings.Contains(view, "+line 24") || strings.Contains(view, "diff lines hidden (ctrl+o)") {
+		t.Fatalf("ctrl+o should expand full file change diff:\n%s", view)
+	}
+}
+
 func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "ok"}, nil
@@ -356,6 +395,22 @@ func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 		!strings.Contains(view, "25%") ||
 		!strings.Contains(view, "ctx progress") {
 		t.Fatalf("footer should include context progress:\n%s", view)
+	}
+}
+
+func TestBubbleREPLDisplaysContextWindowMaxBeforeUsage(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:      "custom-openai-model",
+		ContextMax: 256_000,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	footer := model.footer()
+	if !strings.Contains(footer, "ctx 0/256k") ||
+		!strings.Contains(footer, "0%") ||
+		!strings.Contains(footer, "ctx progress") {
+		t.Fatalf("footer should display max context before token usage:\n%s", footer)
 	}
 }
 
@@ -642,10 +697,29 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 
 	view := model.View()
 	if !strings.Contains(view, "tool running: ask_user_question") ||
+		!strings.Contains(view, "answer needed") ||
+		!strings.Contains(view, "type a choice below") ||
 		!strings.Contains(view, "? Which install target should I use?") ||
 		!strings.Contains(view, "1. local") ||
 		!strings.Contains(view, "2. global") {
 		t.Fatalf("ask_user_question running block should show question and options:\n%s", view)
+	}
+	frame0 := strings.Join(renderToolBlockWithFrame(bubbleEntry{
+		Role:      "tool",
+		ToolName:  "ask_user_question",
+		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
+		Running:   true,
+	}, 80, false, 0), "\n")
+	frame1 := strings.Join(renderToolBlockWithFrame(bubbleEntry{
+		Role:      "tool",
+		ToolName:  "ask_user_question",
+		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
+		Running:   true,
+	}, 80, false, 1), "\n")
+	if frame0 == frame1 ||
+		!strings.Contains(frame0, "answer needed") ||
+		!strings.Contains(frame1, "waiting for answer") {
+		t.Fatalf("ask_user_question running block should animate waiting cue:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -658,7 +732,9 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	view = model.View()
 	if !strings.Contains(view, "tool: ask_user_question") ||
 		!strings.Contains(view, "? Which install target should I use?") ||
-		!strings.Contains(view, "answer: local") {
+		!strings.Contains(view, "answer: local") ||
+		strings.Contains(view, "type a choice below") ||
+		strings.Contains(view, "waiting for answer") {
 		t.Fatalf("ask_user_question result should show prompt and answer:\n%s", view)
 	}
 }

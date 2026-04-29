@@ -1150,7 +1150,7 @@ func contextWindowMaxForModel(model string) uint32 {
 	return defaultUnknownModelContextWindowTokens
 }
 
-const defaultUnknownModelContextWindowTokens uint32 = 200_000
+const defaultUnknownModelContextWindowTokens uint32 = 256_000
 
 func uint32FromNonNegativeInt(value int) uint32 {
 	if value <= 0 {

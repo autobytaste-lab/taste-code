@@ -1,3 +1,4 @@
+// ToolExecutor: permission checks → hooks → built-in handler dispatch → result capture. PermissionPolicy gates execution, HookConfig fires pre/post shell hooks, then delegates to the appropriate handler function by tool name.
 package runtime
 
 import (
@@ -650,16 +651,14 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 	}
 
 	oldTodos := readPersistedTodos(storePath)
-	completedContents := make(map[string]struct{})
+	incomingContents := make(map[string]struct{})
 	for _, todo := range params.Todos {
-		if todo.Status == "completed" {
-			completedContents[todo.Content] = struct{}{}
-		}
+		incomingContents[todoMergeKey(todo.Content)] = struct{}{}
 	}
 
 	persisted := append([]todoItem{}, params.Todos...)
 	for _, oldTodo := range oldTodos {
-		if _, completed := completedContents[oldTodo.Content]; !completed {
+		if _, replaced := incomingContents[todoMergeKey(oldTodo.Content)]; !replaced {
 			persisted = append(persisted, oldTodo)
 		}
 	}
@@ -695,6 +694,10 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 	}
 
 	return toJSON(output)
+}
+
+func todoMergeKey(content string) string {
+	return strings.TrimSpace(content)
 }
 
 func todoStorePath(baseDir string) (string, error) {

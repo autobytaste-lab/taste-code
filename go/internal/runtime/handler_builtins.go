@@ -1,3 +1,4 @@
+// Built-in tool handlers: handleBashBuiltin, handleReadFile, handleWriteFile, handleEditFile, glob_search, grep_search, web_fetch/search, agent spawn, team/cron/task management — dispatched by ToolExecutor.
 package runtime
 
 import (

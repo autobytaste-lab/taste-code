@@ -1,3 +1,4 @@
+// ThinkingLine provides animated indicator while the LLM is reasoning/processing — cycles through frames of an ASCII spinner with configurable animation interval.
 package tui
 
 import (

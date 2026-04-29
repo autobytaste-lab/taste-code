@@ -1,3 +1,4 @@
+// HookConfig / executeHooks: pre/post tool-use shell hooks with configurable timeout and abort-on-output matching (cancelOn string). HookAbortSignal provides atomic cancellation for hook execution.
 package runtime
 
 import (

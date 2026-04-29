@@ -1,3 +1,4 @@
+// NormalizeNameForMCP / McpConnectionStatus helpers used by the runtime to sanitize MCP server names and track connection state during tool invocation lifecycle.
 package runtime
 
 import (

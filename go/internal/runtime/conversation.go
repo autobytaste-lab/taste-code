@@ -1,3 +1,4 @@
+// ConversationRuntime is the central struct: RunTurn orchestrates LLM requests, tool-use iteration, auto-compaction triggers, stream event dispatching, and token usage tracking per turn.
 package runtime
 
 import (

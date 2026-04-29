@@ -1,3 +1,4 @@
+// FetchURL fetches a URL via http.Client with configurable timeout, strips HTML tags to return plain text content as WebFetchResult matching Rust's web_fetch tool behavior.
 package tools
 
 import (

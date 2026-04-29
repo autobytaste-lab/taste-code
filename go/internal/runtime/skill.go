@@ -1,3 +1,4 @@
+// SkillInput/SkillOutput with resolveSkillPath: loads .claude/skills/*.md definitions from filesystem, parses YAML frontmatter metadata (name, description), returns structured skill output matching Rust's execute_skill().
 package runtime
 
 import (

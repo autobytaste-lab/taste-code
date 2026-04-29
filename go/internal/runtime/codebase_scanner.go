@@ -1,3 +1,4 @@
+// ExcludedPatterns defines directories/files to skip (target, .git, node_modules, __pycache__, etc.) and scanDirectoryTree walks the workspace for context injection into system prompts.
 package runtime
 
 import (

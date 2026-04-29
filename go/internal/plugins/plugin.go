@@ -1,3 +1,4 @@
+// HookType enum defines the set of lifecycle hook points plugins may subscribe to (SessionStart, SessionEnd, MessageBefore, MessageAfter, ToolCall, Compaction). Thin abstraction layer for circular-import avoidance.
 package plugins
 
 import (

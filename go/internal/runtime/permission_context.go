@@ -1,3 +1,4 @@
+// PermissionOverride / PermissionContext structs carry contextual data (tool name, input payload, hook results) for structured permission decisions during tool call authorization.
 package runtime
 
 import (

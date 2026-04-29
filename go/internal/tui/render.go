@@ -1,3 +1,4 @@
+// RenderTurn / RenderStream assembles the full TUI frame from session state, theme colors, and streaming events — composes header + context bar + conversation history + input line into the final view output.
 package tui
 
 import (

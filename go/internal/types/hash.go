@@ -1,3 +1,4 @@
+// Hash helpers for generating stable identifiers from workspace paths — produces 16-char hex digests used as session store directory names to ensure per-worktree isolation.
 package types
 
 // FNV-1a 64-bit hash constants.

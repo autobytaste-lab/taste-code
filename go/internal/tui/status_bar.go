@@ -1,3 +1,4 @@
+// StatusBar: bottom bar showing model, provider, permission mode, context window usage (used/max tokens), and session status using Lip Gloss styled segments.
 package tui
 
 import (

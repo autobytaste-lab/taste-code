@@ -1,3 +1,4 @@
+// DefaultRemoteBaseURL constant, NoProxyHosts for private-host bypass rules, UpstreamProxyEnvKeys for proxy environment variable detection matching Rust defaults.
 package remote
 
 import (

@@ -1,3 +1,4 @@
+// Full-text search within conversation history in the TUI using incremental query matching with result highlighting via Lip Gloss styling and navigation between matches.
 package tui
 
 import (

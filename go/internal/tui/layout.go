@@ -1,3 +1,4 @@
+// Layout constants and responsive width calculations for the REPL frame including padding, max line widths, context window bar dimensions, and theme-aware spacing.
 package tui
 
 import (

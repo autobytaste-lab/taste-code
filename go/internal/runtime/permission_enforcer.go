@@ -1,3 +1,4 @@
+// PermissionEnforcer gates tool execution against active policy and per-tool requirements. EnforcementResult captures allow/deny outcomes with human-readable reasons formatted by the PermissionPrompter.
 package runtime
 
 import (

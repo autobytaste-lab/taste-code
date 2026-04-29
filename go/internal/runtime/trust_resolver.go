@@ -1,3 +1,4 @@
+// TrustPromptCues detect trust prompts in terminal output (e.g., 'Are you sure?', 'y/N'). TrustPolicy defines how trust decisions are handled (auto-accept, prompt-user, deny). Used during worker boot sequences.
 package runtime
 
 import (

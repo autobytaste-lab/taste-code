@@ -1,3 +1,4 @@
+// Reusable Lip Gloss styled component builders (badges, labels, dividers) for consistent visual elements across the REPL interface including session metadata display and tool block borders.
 package tui
 
 import (

@@ -1,3 +1,4 @@
+// StreamEvent: raw SSE events before type coercion into AssistantEvent, carrying provider-specific fields (delta text, tool input JSON, stop reason) parsed from LLM API responses.
 package types
 
 // StreamEvent represents a single event from an LLM streaming response.

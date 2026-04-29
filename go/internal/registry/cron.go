@@ -1,3 +1,4 @@
+// CronEntry with schedule parsing, next-run tracking, run count. CronManager provides ticker-driven execution with disk-backed persistence to JSON files and enable/disable toggle.
 package registry
 
 import (

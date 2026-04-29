@@ -1,3 +1,4 @@
+// LifecycleHook enum (session_start/end, message_before/after, tool_call, compaction) and Manager discovers plugins from disk (.tastecode/plugins), fires hooks at lifecycle points with structured telemetry.
 package plugin
 
 import (

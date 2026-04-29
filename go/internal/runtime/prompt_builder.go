@@ -1,3 +1,4 @@
+// Prompt builder integration wrapping internal/prompt PromptBuilder with runtime-specific context providers for git state and workspace info injection.
 package runtime
 
 import (

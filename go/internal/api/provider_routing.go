@@ -32,15 +32,15 @@ func (p ProviderKind) String() string {
 
 // ProviderMetadata holds routing information for a model.
 type ProviderMetadata struct {
-	Provider        ProviderKind
-	AuthEnv         string
-	BaseURLEnv      string
-	DefaultBaseURL  string
+	Provider       ProviderKind
+	AuthEnv        string
+	BaseURLEnv     string
+	DefaultBaseURL string
 }
 
 // ModelTokenLimit holds token limits for a specific model.
 type ModelTokenLimit struct {
-	MaxOutputTokens    uint32
+	MaxOutputTokens     uint32
 	ContextWindowTokens uint32
 }
 
@@ -49,15 +49,15 @@ var modelAliasRegistry = map[string]struct {
 	canonical string
 	provider  ProviderKind
 }{
-	"opus":     {"claude-opus-4-6", ProviderAnthropic},
-	"sonnet":   {"claude-sonnet-4-6", ProviderAnthropic},
-	"haiku":    {"claude-haiku-4-5-20251213", ProviderAnthropic},
-	"grok":     {"grok-3", ProviderXAI},
-	"grok-3":   {"grok-3", ProviderXAI},
-	"grok-mini":      {"grok-3-mini", ProviderXAI},
-	"grok-3-mini":    {"grok-3-mini", ProviderXAI},
-	"grok-2":     {"grok-2", ProviderXAI},
-	"kimi":       {"kimi-k2.5", ProviderOpenAI},
+	"opus":        {"claude-opus-4-6", ProviderAnthropic},
+	"sonnet":      {"claude-sonnet-4-6", ProviderAnthropic},
+	"haiku":       {"claude-haiku-4-5-20251213", ProviderAnthropic},
+	"grok":        {"grok-3", ProviderXAI},
+	"grok-3":      {"grok-3", ProviderXAI},
+	"grok-mini":   {"grok-3-mini", ProviderXAI},
+	"grok-3-mini": {"grok-3-mini", ProviderXAI},
+	"grok-2":      {"grok-2", ProviderXAI},
+	"kimi":        {"kimi-k2.5", ProviderOpenAI},
 }
 
 // resolveModelAlias resolves a short model alias to its canonical name.
@@ -191,7 +191,10 @@ func MaxTokensForModelWithOverride(model string, pluginOverride *uint32) uint32 
 
 // GetModelTokenLimit returns token limits for known models.
 func GetModelTokenLimit(model string) *ModelTokenLimit {
-	canonical := ResolveModelAlias(model)
+	canonical := strings.ToLower(ResolveModelAlias(model))
+	if idx := strings.LastIndex(canonical, "/"); idx >= 0 {
+		canonical = canonical[idx+1:]
+	}
 	switch canonical {
 	case "claude-opus-4-6":
 		return &ModelTokenLimit{MaxOutputTokens: 32000, ContextWindowTokens: 200000}
@@ -201,6 +204,8 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 131072}
 	case "kimi-k2.5", "kimi-k1.5":
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
+	case "qwopus3.6-27b-v1-preview":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	default:
 		return nil
 	}
@@ -332,7 +337,7 @@ func estimateSerializedTokens(v any) uint32 {
 	if err != nil {
 		return 0
 	}
-	return uint32(len(bytes)/4+1)
+	return uint32(len(bytes)/4 + 1)
 }
 
 // --- Anthropic Credentials Hinting ---
@@ -340,9 +345,9 @@ func estimateSerializedTokens(v any) uint32 {
 // foreignProviderEnvVar describes a foreign provider's credential env var
 // and the hint to suggest when Anthropic auth fails but the foreign var is set.
 type foreignProviderEnvVar struct {
-	envVar       string
+	envVar        string
 	providerLabel string
-	fixHint      string
+	fixHint       string
 }
 
 // foreignProviderEnvVars lists env var names used by other provider backends.

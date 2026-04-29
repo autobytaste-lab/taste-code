@@ -1,3 +1,4 @@
+// BubbleREPLConfig / BubbleREPLStreamEvent: the main TUI model implementing Bubble Tea's Model interface with init/update/view loop, submit orchestration, and streaming event dispatch to Lip Gloss rendering.
 package tui
 
 import (
@@ -822,6 +823,10 @@ var (
 	toolHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolDoneHeaderStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
 	toolErrorHeaderStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	askToolHeaderStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
+	askToolHeaderAltStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	askToolStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
+	askToolAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
 	diffAddStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
 	diffRemoveStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	diffMetaStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
@@ -982,6 +987,7 @@ func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
 
 func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
 	name := defaultString(entry.ToolName, "tool")
+	askWaiting := entry.Running && isAskUserQuestionTool(name)
 	glyph := "◆"
 	header := glyph + " tool: " + name
 	headerStyle := toolDoneHeaderStyle
@@ -992,16 +998,24 @@ func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, fra
 		glyph = runningToolGlyph(frame)
 		header = glyph + " tool running: " + name
 		headerStyle = toolHeaderStyle
+		if askWaiting {
+			header += "  " + askUserQuestionWaitLabel(frame)
+			headerStyle = askUserQuestionHeaderStyle(frame)
+		}
 	}
 	lines := []string{headerStyle.Render(header)}
 	contentWidth := max(1, width-2)
-	for _, line := range toolOutputDisplayLines(entry, showOutput) {
+	for _, line := range toolOutputDisplayLines(entry, showOutput, frame) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		rendered := "  " + fitLine(line, contentWidth)
 		if entry.IsError {
 			lines = append(lines, errorStyle.Render(rendered))
+		} else if askWaiting {
+			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
+		} else if isFileChangeTool(name) {
+			lines = append(lines, renderToolDiffLine(rendered))
 		} else {
 			lines = append(lines, toolStyle.Render(rendered))
 		}
@@ -1017,10 +1031,84 @@ func runningToolGlyph(frame int) string {
 	return "◇"
 }
 
-func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
+func isAskUserQuestionTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "ask_user_question", "askuserquestion":
+		return true
+	default:
+		return false
+	}
+}
+
+func isFileChangeTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "write_file", "write", "edit_file", "edit":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderToolDiffLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "+++") || strings.HasPrefix(trimmed, "---") || strings.HasPrefix(trimmed, "@@"):
+		return diffMetaStyle.Render(line)
+	case strings.HasPrefix(trimmed, "+"):
+		return diffAddStyle.Render(line)
+	case strings.HasPrefix(trimmed, "-"):
+		return diffRemoveStyle.Render(line)
+	default:
+		return toolStyle.Render(line)
+	}
+}
+
+func askUserQuestionWaitLabel(frame int) string {
+	if positiveMod(frame, 2) == 0 {
+		return "answer needed"
+	}
+	return "waiting for answer"
+}
+
+func askUserQuestionPromptCue(frame int) string {
+	if positiveMod(frame, 2) == 0 {
+		return "!! answer needed - type a choice below"
+	}
+	return ">> waiting for answer - type a choice below"
+}
+
+func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
+	if positiveMod(frame, 2) == 0 {
+		return askToolHeaderStyle
+	}
+	return askToolHeaderAltStyle
+}
+
+func askUserQuestionLineStyle(frame int) lipgloss.Style {
+	if positiveMod(frame, 2) == 0 {
+		return askToolStyle
+	}
+	return askToolAltStyle
+}
+
+func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
 	content := strings.TrimSpace(entry.Content)
+	if !showOutput && content != "" && isFileChangeTool(entry.ToolName) {
+		if parsed, ok := parseJSONMap(content); ok {
+			switch strings.ToLower(entry.ToolName) {
+			case "write_file", "write":
+				if lines := formatWriteToolOutput(parsed, false); len(lines) > 0 {
+					return lines
+				}
+			case "edit_file", "edit":
+				if lines := formatEditToolOutput(parsed, false); len(lines) > 0 {
+					return lines
+				}
+			}
+		}
+	}
 	if !showOutput {
-		return hiddenToolDisplayLines(entry, content)
+		return hiddenToolDisplayLines(entry, content, frame)
 	}
 	if content == "" {
 		if entry.Running && entry.ToolInput != "" {
@@ -1054,11 +1142,11 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
 			return lines
 		}
 	case "write_file", "write":
-		if lines := formatWriteToolOutput(parsed); len(lines) > 0 {
+		if lines := formatWriteToolOutput(parsed, showOutput); len(lines) > 0 {
 			return lines
 		}
 	case "edit_file", "edit":
-		if lines := formatEditToolOutput(parsed); len(lines) > 0 {
+		if lines := formatEditToolOutput(parsed, showOutput); len(lines) > 0 {
 			return lines
 		}
 	case "read_file", "read":
@@ -1083,7 +1171,7 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
 	return strings.Split(content, "\n")
 }
 
-func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
+func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
 	var lines []string
 	switch strings.ToLower(entry.ToolName) {
 	case "bash":
@@ -1106,6 +1194,9 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
 			}
 		}
 	case "ask_user_question", "askuserquestion":
+		if entry.Running {
+			lines = append(lines, askUserQuestionPromptCue(frame))
+		}
 		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
 		if !entry.Running && content != "" {
 			if answer := askUserQuestionAnswer(content); answer != "" {
@@ -1274,30 +1365,78 @@ func bashCommandForDisplay(output map[string]interface{}, input string) string {
 	return ""
 }
 
-func formatWriteToolOutput(parsed map[string]interface{}) []string {
+func formatWriteToolOutput(parsed map[string]interface{}, showFull bool) []string {
 	path := firstStringField(parsed, "path", "filePath", "file_path")
 	if path == "" {
 		return nil
 	}
+	summary := path + "  written"
 	lineCount := 0
 	if content := stringField(parsed, "content"); content != "" {
 		lineCount = len(strings.Split(strings.TrimRight(content, "\n"), "\n"))
 	}
 	if lineCount > 0 {
-		return []string{fmt.Sprintf("%s  wrote %d lines", path, lineCount)}
+		summary = fmt.Sprintf("%s  wrote %d lines", path, lineCount)
 	}
-	return []string{path + "  written"}
+	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
 }
 
-func formatEditToolOutput(parsed map[string]interface{}) []string {
+func formatEditToolOutput(parsed map[string]interface{}, showFull bool) []string {
 	path := firstStringField(parsed, "path", "filePath", "file_path")
 	if path == "" {
 		path = "file"
 	}
+	summary := path + "  updated"
 	if patch, ok := parsed["structuredPatch"].([]interface{}); ok && len(patch) > 0 {
-		return []string{fmt.Sprintf("%s  updated with %d hunks", path, len(patch))}
+		summary = fmt.Sprintf("%s  updated with %d hunks", path, len(patch))
 	}
-	return []string{path + "  updated"}
+	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
+}
+
+func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []string {
+	patch, ok := parsed["structuredPatch"].([]interface{})
+	if !ok || len(patch) == 0 {
+		return nil
+	}
+	const previewLimit = 18
+	limit := previewLimit
+	if showFull {
+		limit = int(^uint(0) >> 1)
+	}
+	var lines []string
+	hidden := 0
+	for _, rawHunk := range patch {
+		hunk, _ := rawHunk.(map[string]interface{})
+		if hunk == nil {
+			continue
+		}
+		hunkLines := stringArrayField(hunk, "lines")
+		if len(hunkLines) == 0 {
+			continue
+		}
+		meta := fmt.Sprintf("@@ -%d,%d +%d,%d @@",
+			intField(hunk, "oldStart", "old_start"),
+			intField(hunk, "oldLines", "old_lines"),
+			intField(hunk, "newStart", "new_start"),
+			intField(hunk, "newLines", "new_lines"),
+		)
+		if len(lines) < limit {
+			lines = append(lines, meta)
+		} else {
+			hidden++
+		}
+		for _, patchLine := range hunkLines {
+			if len(lines) < limit {
+				lines = append(lines, patchLine)
+			} else {
+				hidden++
+			}
+		}
+	}
+	if hidden > 0 {
+		lines = append(lines, fmt.Sprintf("... %d diff lines hidden (ctrl+o)", hidden))
+	}
+	return lines
 }
 
 func formatReadToolOutput(parsed map[string]interface{}) []string {
@@ -1340,6 +1479,22 @@ func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
 		}
 	}
 	return nil
+}
+
+func stringArrayField(parsed map[string]interface{}, names ...string) []string {
+	values := arrayField(parsed, names...)
+	if len(values) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(values))
+	for _, value := range values {
+		line, ok := value.(string)
+		if !ok {
+			line = fmt.Sprint(value)
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 func firstStringField(parsed map[string]interface{}, names ...string) string {

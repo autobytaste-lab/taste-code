@@ -1,3 +1,4 @@
+// Lane / GitWorkflow manages lane-based git workflows with configurable branch prefixes (default claude/). Creates, checks out, commits, and pushes lanes for task isolation across concurrent sub-agents.
 package runtime
 
 import (

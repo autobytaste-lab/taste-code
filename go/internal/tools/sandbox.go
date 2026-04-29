@@ -1,3 +1,4 @@
+// FilesystemIsolationMode enum (Off → WorkspaceOnly → AllowList) controls filesystem access restrictions inside sandboxes, mapping to mount configurations for bash tool execution in restricted environments.
 package tools
 
 import (

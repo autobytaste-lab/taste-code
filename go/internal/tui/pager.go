@@ -1,3 +1,4 @@
+// Paged output renderer for long tool results or agent outputs with up/down navigation, page-size configuration, and scroll position tracking within the TUI model.
 package tui
 
 import (

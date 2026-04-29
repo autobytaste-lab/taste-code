@@ -1,3 +1,4 @@
+// Theme / ThemeVariant: color palette definitions (dark/light/auto) for Lip Gloss styling including primary/accent/success/warning/error colors and dimmed text variants.
 package tui
 
 import "fmt"

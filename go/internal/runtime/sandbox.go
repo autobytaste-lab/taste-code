@@ -1,3 +1,4 @@
+// projectSandboxDir returns the per-project sandbox directory under the user config home, creating it if necessary. Used by bash tool when namespace restrictions are enabled.
 package runtime
 
 import (

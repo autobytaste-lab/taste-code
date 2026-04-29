@@ -1,3 +1,4 @@
+// ModelPricing holds per-million-token pricing for cost estimation across Anthropic models (Sonnet 3.5/4, Opus, Haiku) with input/output/cache-hit breakdowns used by the telemetry system.
 package runtime
 
 import (

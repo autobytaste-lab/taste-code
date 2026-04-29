@@ -1,3 +1,4 @@
+// TeamStatus enum (Active/Paused/Completed/Failed) used by both runtime and registry packages to coordinate sub-agent team lifecycle states during parallel task execution.
 package runtime
 
 import (

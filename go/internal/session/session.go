@@ -1,3 +1,4 @@
+// Session struct: messages, metadata, persistence via LoadFromPath/SaveToPath as JSONL format with auto-rotation after 256KB and maxRotatedFiles=3 backup files. Generates UUID session IDs with monotonic timestamps.
 package session
 
 import (

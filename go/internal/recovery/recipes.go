@@ -1,3 +1,4 @@
+// Recipe struct with TriggerCondition (error pattern regex, max retries, timeout) and ordered RecoveryStep actions (retry/fallback/rollback/notify). Provides JSON persistence for declarative recovery definitions.
 package recovery
 
 import (

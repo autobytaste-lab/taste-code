@@ -1,3 +1,4 @@
+// AgentOutput represents agent/task execution output with status tracking and manifest file references. LaneBlocker categorizes what blocked a lane (StaleBranch/ContextWindow/ToolFailure) for recovery decisions.
 package runtime
 
 import (

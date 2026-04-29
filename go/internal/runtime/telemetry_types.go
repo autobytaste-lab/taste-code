@@ -1,3 +1,4 @@
+// Telemetry constants matching Rust defaults: flush interval (5s), max buffer size (1000 events), trace file rotation threshold (256KB). Configurable via TASTECODE_TELEMETRY_* env vars.
 package runtime
 
 import (

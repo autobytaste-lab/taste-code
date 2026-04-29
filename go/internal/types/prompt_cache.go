@@ -1,3 +1,4 @@
+// PromptCacheEntry / CacheControl: Anthropic cache-control metadata for request optimization — marks which parts of the system prompt and message history should be cached to reduce latency.
 package types
 
 import (

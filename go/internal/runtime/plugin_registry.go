@@ -1,3 +1,4 @@
+// ProjectContext loads .tastecode/skills/*.md and CLAUDE.md as context files for injection into system prompts. ContextFile holds path and content of each loaded instruction file.
 package runtime
 
 import (

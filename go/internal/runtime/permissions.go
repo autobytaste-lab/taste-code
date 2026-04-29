@@ -1,3 +1,4 @@
+// PermissionMode enum (ReadOnly → WorkspaceWrite → DangerFull) with modeLevel comparison and RequiredModeFor tool-requirement mapping that determines the minimum permission level each built-in tool needs to execute.
 package runtime
 
 import (

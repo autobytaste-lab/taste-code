@@ -1,3 +1,4 @@
+// TeamStatus / MemberStatus enums and TeamManager: lifecycle of coordinated sub-agent teams including creation, member status tracking, pause/resume, completion, failure handling, and disk persistence.
 package registry
 
 import (

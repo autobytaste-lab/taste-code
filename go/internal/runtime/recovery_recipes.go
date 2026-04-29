@@ -1,3 +1,4 @@
+// FailureScenario / detectFailureScenario matches errors against known categories (context window exceeded, auth failure, network error, tool crash) and returns the appropriate recovery procedure for automatic remediation.
 package runtime
 
 import (

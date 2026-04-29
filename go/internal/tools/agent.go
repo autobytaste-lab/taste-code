@@ -1,3 +1,4 @@
+// AgentInput/AgentOutput: spawns sub-agents with manifest tracking (outputFile, manifestFile) and status polling. Supports optional model override and named agents for task delegation.
 package tools
 
 import (

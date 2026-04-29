@@ -7,8 +7,8 @@ import (
 
 func TestProviderKindString(t *testing.T) {
 	tests := []struct {
-		kind   ProviderKind
-		want   string
+		kind ProviderKind
+		want string
 	}{
 		{ProviderAnthropic, "anthropic"},
 		{ProviderXAI, "xai"},
@@ -161,6 +161,7 @@ func TestMaxTokensForModel(t *testing.T) {
 		{"claude-sonnet-4-6", 64000},
 		{"claude-haiku-4-5-20251213", 64000},
 		{"grok-3", 64000},
+		{"qwopus3.6-27B-v1-preview", 16000},
 		{"unknown-model", 64000}, // default
 	}
 
@@ -189,15 +190,17 @@ func TestMaxTokensForModelWithOverride(t *testing.T) {
 
 func TestGetModelTokenLimit(t *testing.T) {
 	tests := []struct {
-		model          string
-		expectOutput   uint32
-		expectContext  uint32
-		hasLimit       bool
+		model         string
+		expectOutput  uint32
+		expectContext uint32
+		hasLimit      bool
 	}{
 		{"claude-opus-4-6", 32000, 200000, true},
 		{"claude-sonnet-4-6", 64000, 200000, true},
 		{"grok-3", 64000, 131072, true},
 		{"kimi-k2.5", 16384, 256000, true},
+		{"qwopus3.6-27B-v1-preview", 16000, 256000, true},
+		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"unknown-model", 0, 0, false},
 	}
 

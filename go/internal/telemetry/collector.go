@@ -1,3 +1,4 @@
+// Event struct and TelemetryCollector provides in-memory event buffer with configurable batching (batchSize), enable/disable toggle, JSONL disk flush at outputPath scoped to session IDs.
 package telemetry
 
 import (

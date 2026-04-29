@@ -1,3 +1,4 @@
+// TurnSummaryRenderer summarizes a completed conversation turn displaying token usage breakdown, time elapsed, and context window impact after each LLM response completes.
 package tui
 
 import (

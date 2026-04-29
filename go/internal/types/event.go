@@ -1,3 +1,4 @@
+// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
 package types
 
 // AssistantEvent represents a streamed event emitted while processing a single assistant turn.
