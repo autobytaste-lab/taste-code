@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStaticToolExecutor(t *testing.T) {
@@ -58,6 +59,61 @@ func TestStaticToolExecutor(t *testing.T) {
 	})
 }
 
+func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	for _, spec := range mvpToolSpecs() {
+		t.Run(spec.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+			defer cancel()
+
+			_, err := exec.Execute(ctx, spec.Name, nonExecutingProbeInput(spec.Name))
+			if err != nil && strings.Contains(err.Error(), "unknown tool") {
+				t.Fatalf("canonical tool %q has no conversation dispatch path: %v", spec.Name, err)
+			}
+		})
+	}
+}
+
+func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	for rustName, canonicalName := range rustToolNameAliases() {
+		t.Run(rustName, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+			defer cancel()
+
+			_, err := exec.Execute(ctx, rustName, nonExecutingProbeInput(canonicalName))
+			if err != nil && strings.Contains(err.Error(), "unknown tool") {
+				t.Fatalf("Rust tool name %q should alias to canonical %q: %v", rustName, canonicalName, err)
+			}
+		})
+	}
+}
+
+func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"printf tool-json-ok"}`)
+	if err != nil {
+		t.Fatalf("bash tool execution failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); !strings.Contains(stdout, "tool-json-ok") {
+		t.Fatalf("stdout = %q; want tool-json-ok", stdout)
+	}
+	if _, ok := parsed["noOutputExpected"]; !ok {
+		t.Fatalf("bash output missing Rust-compatible noOutputExpected key: %s", output)
+	}
+	if _, ok := parsed["no_output_expected"]; ok {
+		t.Fatalf("bash output should not use snake_case no_output_expected: %s", output)
+	}
+}
+
 func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -99,5 +155,166 @@ func TestToolExecutorREPLTimeoutMatchesRustError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "REPL execution exceeded timeout of 10 ms") {
 		t.Fatalf("timeout error = %q", err.Error())
+	}
+}
+
+func nonExecutingProbeInput(toolName string) string {
+	switch toolName {
+	case "bash", "web_fetch":
+		return ""
+	case "read_file":
+		return `{}`
+	case "write_file":
+		return `{}`
+	case "edit_file":
+		return `{}`
+	case "glob_search":
+		return `{}`
+	case "grep_search":
+		return `{}`
+	case "web_search":
+		return `{}`
+	case "todo_write":
+		return `{}`
+	case "skill":
+		return `{}`
+	case "agent":
+		return `{}`
+	case "tool_search":
+		return `{}`
+	case "notebook_edit":
+		return `{}`
+	case "sleep":
+		return `{}`
+	case "send_user_message":
+		return `{}`
+	case "config":
+		return `{}`
+	case "enter_plan_mode":
+		return `{}`
+	case "exit_plan_mode":
+		return `{}`
+	case "structured_output":
+		return `{}`
+	case "repl":
+		return `{}`
+	case "powershell":
+		return `{}`
+	case "ask_user_question":
+		return `{}`
+	case "task_create":
+		return ``
+	case "run_task_packet":
+		return `{}`
+	case "task_get":
+		return `{}`
+	case "task_list":
+		return `{}`
+	case "task_stop":
+		return `{}`
+	case "task_update":
+		return `{}`
+	case "task_output":
+		return `{}`
+	case "worker_create":
+		return `{}`
+	case "worker_get":
+		return `{}`
+	case "worker_observe":
+		return `{}`
+	case "worker_resolve_trust":
+		return `{}`
+	case "worker_await_ready":
+		return `{}`
+	case "worker_send_prompt":
+		return `{}`
+	case "worker_restart":
+		return `{}`
+	case "worker_terminate":
+		return `{}`
+	case "worker_observe_completion":
+		return `{}`
+	case "team_create":
+		return `{}`
+	case "team_delete":
+		return `{}`
+	case "cron_create":
+		return `{}`
+	case "cron_delete":
+		return `{}`
+	case "cron_list":
+		return `{}`
+	case "lsp":
+		return `{}`
+	case "list_mcp_resources":
+		return `{}`
+	case "read_mcp_resource":
+		return `{}`
+	case "mcp_auth":
+		return `{}`
+	case "remote_trigger":
+		return `{}`
+	case "mcp":
+		return `{}`
+	case "testing_permission":
+		return `{}`
+	default:
+		return `{}`
+	}
+}
+
+func rustToolNameAliases() map[string]string {
+	return map[string]string{
+		"bash":                    "bash",
+		"read_file":               "read_file",
+		"write_file":              "write_file",
+		"edit_file":               "edit_file",
+		"glob_search":             "glob_search",
+		"grep_search":             "grep_search",
+		"WebFetch":                "web_fetch",
+		"WebSearch":               "web_search",
+		"TodoWrite":               "todo_write",
+		"Skill":                   "skill",
+		"Agent":                   "agent",
+		"ToolSearch":              "tool_search",
+		"NotebookEdit":            "notebook_edit",
+		"Sleep":                   "sleep",
+		"SendUserMessage":         "send_user_message",
+		"Brief":                   "send_user_message",
+		"Config":                  "config",
+		"EnterPlanMode":           "enter_plan_mode",
+		"ExitPlanMode":            "exit_plan_mode",
+		"StructuredOutput":        "structured_output",
+		"REPL":                    "repl",
+		"PowerShell":              "powershell",
+		"AskUserQuestion":         "ask_user_question",
+		"TaskCreate":              "task_create",
+		"RunTaskPacket":           "run_task_packet",
+		"TaskGet":                 "task_get",
+		"TaskList":                "task_list",
+		"TaskStop":                "task_stop",
+		"TaskUpdate":              "task_update",
+		"TaskOutput":              "task_output",
+		"WorkerCreate":            "worker_create",
+		"WorkerGet":               "worker_get",
+		"WorkerObserve":           "worker_observe",
+		"WorkerResolveTrust":      "worker_resolve_trust",
+		"WorkerAwaitReady":        "worker_await_ready",
+		"WorkerSendPrompt":        "worker_send_prompt",
+		"WorkerRestart":           "worker_restart",
+		"WorkerTerminate":         "worker_terminate",
+		"WorkerObserveCompletion": "worker_observe_completion",
+		"TeamCreate":              "team_create",
+		"TeamDelete":              "team_delete",
+		"CronCreate":              "cron_create",
+		"CronDelete":              "cron_delete",
+		"CronList":                "cron_list",
+		"LSP":                     "lsp",
+		"ListMcpResources":        "list_mcp_resources",
+		"ReadMcpResource":         "read_mcp_resource",
+		"McpAuth":                 "mcp_auth",
+		"RemoteTrigger":           "remote_trigger",
+		"MCP":                     "mcp",
+		"TestingPermission":       "testing_permission",
 	}
 }

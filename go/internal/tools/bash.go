@@ -20,7 +20,7 @@ type BashCommandInput struct {
 	IdleTimeoutMs             *uint64  `json:"idleTimeoutMs,omitempty"`
 	Description               *string  `json:"description,omitempty"`
 	RunInBackground           *bool    `json:"run_in_background,omitempty"`
-	DangerouslyDisableSandbox *bool    `json:"dangerously_disable_sandbox,omitempty"`
+	DangerouslyDisableSandbox *bool    `json:"dangerouslyDisableSandbox,omitempty"`
 	NamespaceRestrictions     *bool    `json:"namespaceRestrictions,omitempty"`
 	IsolateNetwork            *bool    `json:"isolateNetwork,omitempty"`
 	FilesystemMode            string   `json:"filesystemMode,omitempty"`
@@ -31,18 +31,18 @@ type BashCommandInput struct {
 type BashCommandOutput struct {
 	Stdout                    string        `json:"stdout"`
 	Stderr                    string        `json:"stderr"`
-	RawOutputPath             *string       `json:"raw_output_path,omitempty"`
+	RawOutputPath             *string       `json:"rawOutputPath,omitempty"`
 	Interrupted               bool          `json:"interrupted"`
-	IsImage                   *bool         `json:"is_image,omitempty"`
-	BackgroundTaskID          *string       `json:"background_task_id,omitempty"`
-	BackgroundedByUser        *bool         `json:"backgrounded_by_user,omitempty"`
-	AssistantAutoBackgrounded *bool         `json:"assistant_auto_backgrounded,omitempty"`
-	DangerouslyDisableSandbox *bool         `json:"dangerously_disable_sandbox,omitempty"`
-	ReturnCodeInterpretation  *string       `json:"return_code_interpretation,omitempty"`
-	NoOutputExpected          *bool         `json:"no_output_expected,omitempty"`
-	StructuredContent         []interface{} `json:"structured_content,omitempty"`
-	PersistedOutputPath       *string       `json:"persisted_output_path,omitempty"`
-	PersistedOutputSize       *uint64       `json:"persisted_output_size,omitempty"`
+	IsImage                   *bool         `json:"isImage,omitempty"`
+	BackgroundTaskID          *string       `json:"backgroundTaskId,omitempty"`
+	BackgroundedByUser        *bool         `json:"backgroundedByUser,omitempty"`
+	AssistantAutoBackgrounded *bool         `json:"assistantAutoBackgrounded,omitempty"`
+	DangerouslyDisableSandbox *bool         `json:"dangerouslyDisableSandbox,omitempty"`
+	ReturnCodeInterpretation  *string       `json:"returnCodeInterpretation,omitempty"`
+	NoOutputExpected          *bool         `json:"noOutputExpected,omitempty"`
+	StructuredContent         []interface{} `json:"structuredContent,omitempty"`
+	PersistedOutputPath       *string       `json:"persistedOutputPath,omitempty"`
+	PersistedOutputSize       *uint64       `json:"persistedOutputSize,omitempty"`
 }
 
 // maxOutputBytes is the maximum output bytes before truncation (16 KiB, matching upstream Rust).
