@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +12,9 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
@@ -81,7 +85,7 @@ func main() {
 
 func printVersion(format cli.OutputFormat) {
 	if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.0","version":"0.1.0"}`+"\n")
+		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.0","version":"0.1.0"}` + "\n")
 	} else {
 		fmt.Println("tastecode-go 0.1.0")
 	}
@@ -516,7 +520,7 @@ func detectStack(cwd string) stackDetection {
 		fileExists(filepath.Join(cwd, "setup.py"))
 	d.node = fileExists(filepath.Join(cwd, "package.json"))
 
-d.ts = fileExists(filepath.Join(cwd, "tsconfig.json"))
+	d.ts = fileExists(filepath.Join(cwd, "tsconfig.json"))
 
 	// Read package.json for framework markers.
 	if pkgJSON, err := os.ReadFile(filepath.Join(cwd, "package.json")); err == nil {
@@ -786,8 +790,13 @@ func fileExists(path string) bool {
 
 // runRepl starts the interactive REPL with the given parameters.
 func runRepl(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) {
-	configDir := findConfigDir()
-	cfg, err := config.LoadFromDir(configDir)
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
@@ -797,6 +806,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	if model != "" {
 		cfg.FeatureConfig.Model = &model
 	}
+	if cfg.FeatureConfig.Model != nil {
+		model = *cfg.FeatureConfig.Model
+	}
 
 	client, err := api.NewClient(cfg)
 	if err != nil {
@@ -804,29 +816,59 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		os.Exit(1)
 	}
 
-	sessDir := configDir
-	sessionPath := filepath.Join(sessDir, "session.jsonl")
-
-	sess := session.New()
-	if _, err := os.Stat(sessionPath); err == nil {
-		if loaded, loadErr := session.LoadFromPath(sessionPath); loadErr == nil {
-			sess = loaded
-		}
+	store, err := session.FromCwd(cwd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "session store error: %v\n", err)
+		os.Exit(1)
 	}
-	sess.WithPersistencePath(sessionPath)
+	sess := session.New().WithWorkspaceRoot(cwd)
+	sess.Model = client.Model()
+	handle := store.CreateHandle(sess.SessionID)
+	sess.WithPersistencePath(handle.Path)
 
-	fmt.Printf("Connected to %s (%s)\n", client.Model(), client.Provider())
-	fmt.Println("Type your message (or 'quit'/'exit' to exit):")
+	rt := runtimepkg.New(
+		sess,
+		client,
+		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+	)
+	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
+		PermissionMode: runtimePermissionMode(mode),
+		Config:         &cfg.FeatureConfig,
+		CWD:            cwd,
+		Version:        "0.1.0",
+	})
 
+	fmt.Println(formatConnectedLine(client.Model(), client.Provider().String()))
+	if reasoningEffort != "" {
+		fmt.Printf("Reasoning effort: %s\n", reasoningEffort)
+	}
+	if theme != "" {
+		fmt.Printf("Theme: %s\n", theme)
+	}
+	if baseCommit != "" {
+		fmt.Printf("Base commit: %s\n", baseCommit)
+	}
+	if allowBroadCwd {
+		fmt.Println("Broad cwd: allowed")
+	}
+	fmt.Printf("Session: %s\n", sess.SessionID)
+	fmt.Printf("Autosave: %s\n", handle.Path)
+	fmt.Println("Type /help for commands, /exit to quit.")
+
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for {
-		var input string
 		fmt.Print("> ")
-		if _, err := fmt.Scanln(&input); err != nil {
+		if !scanner.Scan() {
 			break
 		}
+		input := strings.TrimSpace(scanner.Text())
 
 		lowerInput := strings.ToLower(input)
-		if lowerInput == "quit" || lowerInput == "exit" {
+		if lowerInput == "quit" || lowerInput == "exit" || lowerInput == "/quit" || lowerInput == "/exit" {
+			if err := sess.SaveToPath(handle.Path); err != nil {
+				fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+			}
 			break
 		}
 
@@ -834,43 +876,148 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			continue
 		}
 
-		if err := sess.PushUserText(input); err != nil {
-			fmt.Fprintf(os.Stderr, "error saving message: %v\n", err)
-			continue
+		if strings.HasPrefix(input, "/") {
+			if handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools); handled {
+				continue
+			}
 		}
 
 		var sysPrompt string
 		if cfg.FeatureConfig.SystemPrompt != nil {
 			sysPrompt = *cfg.FeatureConfig.SystemPrompt
 		}
-		var temp *float64
-		if cfg.FeatureConfig.Temperature != nil {
-			temp = cfg.FeatureConfig.Temperature
-		}
-		events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
-			Model:        model,
-			SystemPrompt: sysPrompt,
-			Temperature:  temp,
-			MaxTokens:    4096,
-		})
+
+		summary, err := rt.RunTurn(context.Background(), input, runtimepkg.WithSystemPrompt(sysPrompt))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			continue
 		}
 
-		var fullText string
-		for event := range events {
-			if event.IsText() {
-				fmt.Print(event.TextDelta)
-				fullText += event.TextDelta
+		for _, msg := range summary.AssistantMessages {
+			if text := msg.TextContent(); strings.TrimSpace(text) != "" {
+				fmt.Print(text)
+				if !strings.HasSuffix(text, "\n") {
+					fmt.Println()
+				}
 			}
 		}
-		fmt.Println()
-
-		if err := sess.SaveToPath(sessionPath); err != nil {
-			fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
-		}
 	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
+	}
+}
+
+func formatConnectedLine(model, provider string) string {
+	return fmt.Sprintf("Connected: %s via %s", model, provider)
+}
+
+func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode {
+	switch mode {
+	case config.PermissionReadOnly:
+		return runtimepkg.PermissionReadOnly
+	case config.PermissionWorkspaceWrite:
+		return runtimepkg.PermissionWorkspaceWrite
+	case config.PermissionDangerFullAccess:
+		return runtimepkg.PermissionDangerFull
+	default:
+		return runtimepkg.PermissionWorkspaceWrite
+	}
+}
+
+func handleReplSlashCommand(
+	input string,
+	store *session.SessionStore,
+	sess **session.Session,
+	handle *session.SessionHandle,
+	rt **runtimepkg.ConversationRuntime,
+	client *api.Client,
+	registry *commandspkg.CommandRegistry,
+	mode config.PermissionMode,
+	allowedTools []string,
+) bool {
+	parts := strings.Fields(input)
+	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
+	args := strings.TrimSpace(strings.TrimPrefix(input, parts[0]))
+
+	switch command {
+	case "session":
+		subcommand := ""
+		if len(parts) > 1 {
+			subcommand = strings.ToLower(parts[1])
+		}
+		switch subcommand {
+		case "new", "n":
+			if err := (*sess).SaveToPath(handle.Path); err != nil {
+				fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+				return true
+			}
+			cwd := store.WorkspaceRoot()
+			next := session.New().WithWorkspaceRoot(cwd)
+			next.Model = client.Model()
+			nextHandle := store.CreateHandle(next.SessionID)
+			next.WithPersistencePath(nextHandle.Path)
+			*sess = next
+			*handle = nextHandle
+			*rt = runtimepkg.New(
+				next,
+				client,
+				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+			)
+			fmt.Printf("Started new session: %s\n", next.SessionID)
+			return true
+		case "list", "l":
+			summaries, err := store.ListSessions()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "session list error: %v\n", err)
+				return true
+			}
+			if len(summaries) == 0 {
+				fmt.Println("No sessions found.")
+				return true
+			}
+			fmt.Println("Sessions:")
+			for _, summary := range summaries {
+				fmt.Printf("  %s (%d messages)\n", summary.ID, summary.MessageCount)
+			}
+			return true
+		case "", "show":
+			fmt.Printf("Session: %s\nAutosave: %s\nMessages: %d\n", (*sess).SessionID, handle.Path, len((*sess).Messages))
+			return true
+		}
+	case "compact":
+		result, err := session.CompactSession(*sess, session.CompactionConfig{PreserveRecentMessages: 4})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "compact error: %v\n", err)
+			return true
+		}
+		fmt.Printf("Compacted session: removed %d messages\n", result.RemovedMessageCount)
+		return true
+	case "help", "h", "?":
+		output, err := registry.Execute("/help" + optionalCommandArgs(args))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		} else {
+			fmt.Print(output)
+		}
+		return true
+	default:
+		output, err := registry.Execute(input)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		} else if strings.TrimSpace(output) != "" {
+			fmt.Println(output)
+		}
+		return true
+	}
+
+	return false
+}
+
+func optionalCommandArgs(args string) string {
+	if strings.TrimSpace(args) == "" {
+		return ""
+	}
+	return " " + strings.TrimSpace(args)
 }
 
 // runPrompt sends a single prompt and exits (non-interactive).
@@ -1095,4 +1242,3 @@ func exportSession(sessionReference string, outputPath string, format cli.Output
 		fmt.Print(b.String())
 	}
 }
-
