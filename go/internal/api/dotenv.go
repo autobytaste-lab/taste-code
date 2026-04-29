@@ -1,3 +1,4 @@
+// .env file parsing with env-var precedence and directory walk-up. Checks os.Getenv first, then walks from CWD to root looking for .env files.
 package api
 
 import (

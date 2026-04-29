@@ -1,3 +1,4 @@
+// CommandSource enum (Builtin/InternalOnly/FeatureGated) and SlashCommandSpec: declarative command metadata including name, description, aliases, help text, and source classification.
 package commands
 
 import (

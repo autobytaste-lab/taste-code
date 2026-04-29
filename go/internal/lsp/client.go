@@ -1,3 +1,4 @@
+// LspAction enum and Client launches a language-server subprocess (gopls, typescript-language-server) via stdio JSON-RPC to request diagnostics, hover info, definitions, references, symbols.
 package lsp
 
 import (

@@ -1,3 +1,4 @@
+// ParseArgs: converts os.Args into typed action structs (Help, Version, Status, Sandbox, Doctor, Acp, State, Init, Repl, Prompt, ResumeSession, Export). Defines OutputFormat enum and all CLI flag parsing.
 package cli
 
 import (

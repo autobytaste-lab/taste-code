@@ -1,3 +1,4 @@
+// JsonType enum (Null/Bool/Number/String/Array/Object) for introspecting JSON values during config validation. Provides type-checking helpers used by the validator.
 package config
 
 import (

@@ -1,3 +1,4 @@
+// Shared request/response DTOs: MessageRequest, InputMessage, ToolDef, ToolChoice, SendOptions — equivalent to Rust's MessageRequest types.
 package api
 
 import (

@@ -1,3 +1,4 @@
+// McpBridge state registry tracks connection status per server/tool with McpConnectionStatus enum (Disconnected/Connecting/Connected/AuthRequired/Error) and tool invocation results.
 package mcp
 
 import (

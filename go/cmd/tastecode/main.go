@@ -1,3 +1,6 @@
+// main.go is the CLI dispatch hub. It parses os.Args via cli.ParseArgs,
+// then routes to sub-commands: REPL (interactive), prompt (single-shot), status, doctor,
+// init, session resume, and export. The central type is ConversationRuntime from runtime.
 package main
 
 import (

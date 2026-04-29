@@ -612,7 +612,7 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 		formatCompactCount(uint64(m.ctxMax)),
 		percent,
 	)
-	progress := style.Render(fmt.Sprintf("ctx progress %s 1%%-100%%", contextProgressBar(m.ctxUsed, m.ctxMax, 24)))
+	progress := style.Render(fmt.Sprintf("ctx progress %s ", contextProgressBar(m.ctxUsed, m.ctxMax, 24)))
 	lines := []string{style.Render(label), progress}
 	if percent >= 75 {
 		lines = append(lines, style.Render("tip: run /compact or /clear; autocompact can reduce context near the limit"))

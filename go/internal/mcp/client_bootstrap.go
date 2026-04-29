@@ -1,3 +1,4 @@
+// McpClientTransport, StdioTransport, RemoteTransport: transport config parsing from settings.json with timeout defaults and auth configuration. Defines DefaultMCPToolCallTimeoutMs constant.
 package mcp
 
 import (

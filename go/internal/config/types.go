@@ -1,3 +1,4 @@
+// Provider enum, PermissionMode enum, RuntimeFeatureConfig with MCP/Git/Plugin compaction/tool config structs. Defines DefaultSettingsJSON as the baseline settings file created for new users/projects.
 package config
 
 import (
@@ -16,6 +17,9 @@ const DefaultSettingsJSON = `{
     "input_token_threshold": 100000,
     "output_token_threshold": 32768,
     "max_tokens": 4096
+  },
+  "httpClient": {
+    "timeoutMs": 0
   },
   "maxIterations": 2147483647,
   "permissionMode": "workspace-write"
@@ -344,6 +348,12 @@ func (c *CompactionConfig) IsEmpty() bool {
 	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
 }
 
+// HTTPClientConfig holds process-wide API HTTP client settings.
+type HTTPClientConfig struct {
+	// TimeoutMS maps to net/http Client.Timeout. A value <= 0 leaves streaming requests uncapped.
+	TimeoutMS int `json:"timeoutMs,omitempty"`
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
@@ -356,6 +366,7 @@ type RuntimeFeatureConfig struct {
 	BaseURL           *string
 	DefaultProvider   *string
 	Compaction        CompactionConfig
+	HTTPClient        HTTPClientConfig
 	MaxIterations     int
 	Aliases           map[string]string
 	PermissionMode    *PermissionMode
@@ -559,6 +570,20 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.MaxTokens = int(mt)
 			}
 			featureConfig.Compaction = cfg
+		}
+	}
+
+	// Parse HTTP client settings. timeoutMs maps directly to http.Client.Timeout;
+	// 0 or missing means no whole-request timeout so SSE streams can run to completion.
+	if httpClientRaw, ok := merged["httpClient"]; ok {
+		if httpClient, ok := httpClientRaw.(map[string]interface{}); ok {
+			var cfg HTTPClientConfig
+			if timeoutMs, ok := httpClient["timeoutMs"].(float64); ok {
+				cfg.TimeoutMS = int(timeoutMs)
+			} else if timeoutMs, ok := httpClient["timeout_ms"].(float64); ok {
+				cfg.TimeoutMS = int(timeoutMs)
+			}
+			featureConfig.HTTPClient = cfg
 		}
 	}
 

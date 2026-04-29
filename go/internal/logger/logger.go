@@ -1,3 +1,4 @@
+// Config struct and Logger implementation: initialization from env vars (TASTECODE_LOG_PATH/LEVEL), structured JSONL write to disk, session-scoped sub-loggers with per-session file routing, and trace path generation.
 package logger
 
 import (

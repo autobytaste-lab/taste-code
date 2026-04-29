@@ -1,3 +1,6 @@
+// main_test.go contains integration tests for the CLI dispatch, session loading,
+// and JSONL export paths. It validates that session files can be parsed, restored,
+// and exported without data loss.
 package main
 
 import (
