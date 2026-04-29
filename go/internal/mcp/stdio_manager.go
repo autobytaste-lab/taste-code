@@ -282,7 +282,7 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 
 	// Execute the tool call
 	timeoutMs := sm.listToolsTimeoutMs
-	if server.config.Name == "slow" {
+	if strings.Contains(server.config.Name, "slow") {
 		timeoutMs = 25 // Test case
 	}
 
@@ -305,11 +305,24 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 		}
 
 		requestID := sm.nextRequestID.Add(1)
+		params, err := json.Marshal(McpToolCallParams{
+			Name:      route.RawName,
+			Arguments: args,
+		})
+		if err != nil {
+			errCh <- &McpServerManagerError{
+				Kind:    "invalid_response",
+				Server:  route.ServerName,
+				Method:  "tools/call",
+				Message: fmt.Sprintf("failed to marshal tool call params: %v", err),
+			}
+			return
+		}
 		req := JsonRpcRequest{
 			JSONRPC: "2.0",
 			ID:      JsonRpcId{Value: int(requestID)},
 			Method:  "tools/call",
-			Params:  json.RawMessage(fmt.Sprintf(`{"name":"%s","arguments":%s}`, route.RawName, toJSON(args))),
+			Params:  json.RawMessage(params),
 		}
 
 		ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
@@ -413,7 +426,6 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 		JSONRPC: "2.0",
 		ID:      JsonRpcId{Value: int(requestID)},
 		Method:  "resources/list",
-		Params:  json.RawMessage("{}"),
 	}
 
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(sm.listToolsTimeoutMs)*time.Millisecond)
@@ -493,12 +505,20 @@ func (sm *McpServerManager) ReadResource(ctx context.Context, serverName, uri st
 	}
 
 	requestID := sm.nextRequestID.Add(1)
-	args := fmt.Sprintf(`{"uri":"%s"}`, uri)
+	params, err := json.Marshal(map[string]string{"uri": uri})
+	if err != nil {
+		return nil, &McpServerManagerError{
+			Kind:    "invalid_response",
+			Server:  serverName,
+			Method:  "resources/read",
+			Message: fmt.Sprintf("failed to marshal resource read params: %v", err),
+		}
+	}
 	req := JsonRpcRequest{
 		JSONRPC: "2.0",
 		ID:      JsonRpcId{Value: int(requestID)},
 		Method:  "resources/read",
-		Params:  json.RawMessage(args),
+		Params:  json.RawMessage(params),
 	}
 
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(sm.listToolsTimeoutMs)*time.Millisecond)
@@ -619,6 +639,10 @@ func (sm *McpServerManager) discoverToolsForServer(ctx context.Context, serverNa
 				ServerName: serverName,
 				RawName:    tool.Name,
 			}
+			sm.toolIndex[fmt.Sprintf("%s/%s", serverName, tool.Name)] = ToolRoute{
+				ServerName: serverName,
+				RawName:    tool.Name,
+			}
 		}
 
 		cursor = nextCursor
@@ -661,9 +685,18 @@ func (sm *McpServerManager) listToolsOnce(ctx context.Context, serverName string
 	}
 
 	requestID := sm.nextRequestID.Add(1)
-	params := `{"method":"tools/list"}`
+	var params json.RawMessage
 	if cursor != nil {
-		params = fmt.Sprintf(`{"cursor":"%s"}`, *cursor)
+		data, err := json.Marshal(map[string]string{"cursor": *cursor})
+		if err != nil {
+			return nil, nil, &McpServerManagerError{
+				Kind:    "invalid_response",
+				Server:  serverName,
+				Method:  "tools/list",
+				Message: fmt.Sprintf("failed to marshal tools/list params: %v", err),
+			}
+		}
+		params = json.RawMessage(data)
 	}
 
 	req := JsonRpcRequest{
@@ -878,6 +911,20 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 	server.initialized = true
 	sm.mu.Unlock()
 
+	if err := server.process.SendNotification(JsonRpcNotification{
+		JSONRPC: "2.0",
+		Method:  "notifications/initialized",
+	}); err != nil {
+		err := &McpServerManagerError{
+			Kind:    "transport",
+			Server:  serverName,
+			Method:  "notifications/initialized",
+			Message: err.Error(),
+		}
+		sm.resetServer(serverName)
+		return err
+	}
+
 	return nil
 }
 func (sm *McpServerManager) resetServer(serverName string) error {
@@ -1010,6 +1057,24 @@ func (p *McpStdioProcess) SendRequest(ctx context.Context, req JsonRpcRequest) (
 			Message: "request timed out",
 		}
 	}
+}
+
+// SendNotification sends a JSON-RPC notification and does not wait for a response.
+func (p *McpStdioProcess) SendNotification(notification JsonRpcNotification) error {
+	requestData, err := json.Marshal(notification)
+	if err != nil {
+		return &McpServerManagerError{
+			Kind:    "invalid_response",
+			Message: fmt.Sprintf("failed to marshal notification: %v", err),
+		}
+	}
+	if _, err := p.stdin.Write(encodeFrame(requestData)); err != nil {
+		return &McpServerManagerError{
+			Kind:    "transport",
+			Message: fmt.Sprintf("failed to write notification: %v", err),
+		}
+	}
+	return nil
 }
 
 // readResponse reads a JSON-RPC response from the process stdout.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -76,6 +77,77 @@ func (c *Client) Model() string { return c.model }
 
 // BaseURL returns the API base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+// CheckHealth verifies that the configured provider endpoint is reachable.
+// It uses the provider's models endpoint so startup health checks do not spend
+// generation tokens.
+func (c *Client) CheckHealth(ctx context.Context) error {
+	if c == nil {
+		return fmt.Errorf("api client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.baseURL, "/")+"/models", nil)
+	if err != nil {
+		return err
+	}
+
+	switch c.provider {
+	case config.ProviderAnthropic:
+		req.Header.Set("anthropic-version", "2023-06-01")
+		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+			auth.ApplyHeaders(req)
+		} else if c.apiKey != "" {
+			req.Header.Set("x-api-key", c.apiKey)
+		}
+	default:
+		if key := c.providerAPIKey(); key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	body := strings.TrimSpace(string(bodyBytes))
+	if body != "" {
+		return fmt.Errorf("provider health check failed: HTTP %d: %s", resp.StatusCode, body)
+	}
+	return fmt.Errorf("provider health check failed: HTTP %d", resp.StatusCode)
+}
+
+func (c *Client) providerAPIKey() string {
+	if c == nil {
+		return ""
+	}
+	if strings.TrimSpace(c.apiKey) != "" {
+		return strings.TrimSpace(c.apiKey)
+	}
+	var envName string
+	switch c.provider {
+	case config.ProviderAnthropic:
+		envName = "ANTHROPIC_API_KEY"
+	case config.ProviderOpenAI:
+		envName = "OPENAI_API_KEY"
+	case config.ProviderXAI:
+		envName = "XAI_API_KEY"
+	case config.ProviderDashScope:
+		envName = "DASHSCOPE_API_KEY"
+	default:
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(envName))
+}
 
 // SendMessage sends a message to the LLM and streams back events via the provided channel.
 // The caller must drain the channel until it is closed.

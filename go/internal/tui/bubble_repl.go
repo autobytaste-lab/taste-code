@@ -16,6 +16,8 @@ import (
 type BubbleREPLConfig struct {
 	Model           string
 	Provider        string
+	ProviderHealth  string
+	ProviderError   string
 	SessionID       string
 	AutosavePath    string
 	PermissionMode  string
@@ -555,13 +557,11 @@ func (m bubbleREPLModel) footer() string {
 		accentStyle.Render("AutoByTaste") + mutedStyle.Render(" | ") +
 		mutedStyle.Render(model) + mutedStyle.Render(" | ") +
 		mutedStyle.Render(workspace)
-	provider := m.providerStatusRenderStyle().Render(">> " + m.providerStatus())
-	help := mutedStyle.Render(" (connected)")
+	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
+	help := ""
 	if m.errText != "" {
-		provider = errorStyle.Render(">> error: " + m.errText)
+		session = errorStyle.Render(">> error: " + m.errText)
 		help = mutedStyle.Render(" (" + permissionFooterText(m.cfg.PermissionMode) + ")")
-	} else if m.busy {
-		help = mutedStyle.Render(" (working)")
 	}
 	lines := []string{
 		rule,
@@ -572,7 +572,7 @@ func (m bubbleREPLModel) footer() string {
 	for _, contextStatus := range m.contextWindowFooterLines() {
 		lines = append(lines, fitLine("  "+contextStatus, m.width))
 	}
-	lines = append(lines, fitLine("  "+provider+help, m.width))
+	lines = append(lines, fitLine("  "+session+help, m.width))
 	return strings.Join(lines, "\n")
 }
 
@@ -814,6 +814,7 @@ var (
 	ruleStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
 	inputStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8")).Bold(true)
 	statusArrowStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	sessionFooterStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE")).Bold(true)
 	providerStatusStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	providerDoneStatusStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
 	contextOKStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)

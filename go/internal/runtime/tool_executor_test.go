@@ -286,6 +286,18 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 }
 
+func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
+	if got := qualifyMcpToolName("github", "search"); got != "github::search" {
+		t.Fatalf("raw tool qualification = %q", got)
+	}
+	if got := qualifyMcpToolName("github", "github::search"); got != "github::search" {
+		t.Fatalf("double-colon qualified tool should be preserved, got %q", got)
+	}
+	if got := qualifyMcpToolName("github", "github/search"); got != "github/search" {
+		t.Fatalf("slash qualified tool should be preserved, got %q", got)
+	}
+}
+
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()

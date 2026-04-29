@@ -208,6 +208,8 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	case "google/gemma-4-31b":
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case "google/gemma-4-26b-a4b":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	default:
 		return nil
 	}

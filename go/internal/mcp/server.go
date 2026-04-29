@@ -53,9 +53,9 @@ type JsonRpcError struct {
 
 // JsonRpcResponse is the wire format for all JSON-RPC responses.
 type JsonRpcResponse struct {
-	JSONRPC string      `json:"jsonrpc"`
-	ID      JsonRpcId   `json:"id"`
-	Result  interface{} `json:"result,omitempty"`
+	JSONRPC string        `json:"jsonrpc"`
+	ID      JsonRpcId     `json:"id"`
+	Result  interface{}   `json:"result,omitempty"`
 	Error   *JsonRpcError `json:"error,omitempty"`
 }
 
@@ -63,6 +63,13 @@ type JsonRpcResponse struct {
 type JsonRpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      JsonRpcId       `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// JsonRpcNotification is the wire format for JSON-RPC notifications.
+type JsonRpcNotification struct {
+	JSONRPC string          `json:"jsonrpc"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
 }
@@ -82,8 +89,8 @@ type McpInitializeServerInfo struct {
 
 // McpInitializeResult is the response to an initialize request.
 type McpInitializeResult struct {
-	ProtocolVersion string                 `json:"protocolVersion"`
-	Capabilities    map[string]interface{} `json:"capabilities"`
+	ProtocolVersion string                  `json:"protocolVersion"`
+	Capabilities    map[string]interface{}  `json:"capabilities"`
 	ServerInfo      McpInitializeServerInfo `json:"serverInfo"`
 }
 
@@ -139,7 +146,7 @@ type Server struct {
 // and writing to os.Stdout.
 func NewServer(spec ServerSpec) *Server {
 	return &Server{
-		spec: spec,
+		spec:  spec,
 		stdin: bufio.NewScanner(os.Stdin),
 		out:   os.Stdout,
 	}

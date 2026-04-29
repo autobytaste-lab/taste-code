@@ -742,14 +742,38 @@ func (t *toolExecutor) handleMcpListResources(ctx context.Context, input string)
 	}
 	_ = json.Unmarshal([]byte(input), &params)
 	if strings.TrimSpace(params.Server) == "" {
+		servers := t.mcpManager.ServerNames()
+		resources := make(map[string]interface{}, len(servers))
+		var failed []map[string]string
+		for _, serverName := range servers {
+			result, err := t.mcpManager.ListResources(ctx, serverName)
+			if err != nil {
+				failed = append(failed, map[string]string{
+					"server": serverName,
+					"error":  err.Error(),
+				})
+				resources[serverName] = map[string]interface{}{"resources": []interface{}{}}
+				continue
+			}
+			resources[serverName] = result
+		}
 		return toJSON(map[string]interface{}{
-			"servers": t.mcpManager.ServerNames(),
-			"hint":    "pass a server name to list resources, or call mcp with tool \"__list_tools\" to discover callable tools",
+			"servers":   servers,
+			"resources": resources,
+			"failed":    failed,
+			"hint":      "pass a server name to list resources, or call mcp with tool \"__list_tools\" to discover callable tools",
 		})
 	}
 	result, err := t.mcpManager.ListResources(ctx, params.Server)
 	if err != nil {
-		return "", err
+		return toJSON(map[string]interface{}{
+			"server":    params.Server,
+			"resources": []interface{}{},
+			"failed": []map[string]string{{
+				"server": params.Server,
+				"error":  err.Error(),
+			}},
+		})
 	}
 	return toJSON(result)
 }
@@ -814,14 +838,14 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	}
 	params.Server = strings.TrimSpace(params.Server)
 	params.Tool = strings.TrimSpace(params.Tool)
-	if params.Server == "" || params.Tool == "" {
-		return "", fmt.Errorf("mcp requires server and tool")
+	if params.Tool == "" {
+		return "", fmt.Errorf("mcp requires tool")
 	}
 	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
 		report := t.mcpManager.DiscoverToolsBestEffort(ctx)
 		var tools []map[string]interface{}
 		for _, tool := range report.Tools {
-			if tool.ServerName != params.Server {
+			if params.Server != "" && tool.ServerName != params.Server {
 				continue
 			}
 			tools = append(tools, map[string]interface{}{
@@ -837,15 +861,26 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 			"failed": report.FailedServers,
 		})
 	}
+	if params.Server == "" {
+		return "", fmt.Errorf("mcp requires server for tool %q", params.Tool)
+	}
 	if params.Arguments == nil {
 		params.Arguments = map[string]interface{}{}
 	}
 	_ = t.mcpManager.DiscoverToolsBestEffort(ctx)
-	result, err := t.mcpManager.CallTool(ctx, params.Server+"::"+params.Tool, params.Arguments)
+	result, err := t.mcpManager.CallTool(ctx, qualifyMcpToolName(params.Server, params.Tool), params.Arguments)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(result)
+}
+
+func qualifyMcpToolName(serverName, toolName string) string {
+	toolName = strings.TrimSpace(toolName)
+	if strings.Contains(toolName, "::") || strings.Contains(toolName, "/") {
+		return toolName
+	}
+	return strings.TrimSpace(serverName) + "::" + toolName
 }
 
 func todoMergeKey(content string) string {
