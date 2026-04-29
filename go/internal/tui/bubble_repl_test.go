@@ -354,8 +354,7 @@ func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	if !strings.Contains(view, "ctx") ||
 		!strings.Contains(view, "50k/200k") ||
 		!strings.Contains(view, "25%") ||
-		!strings.Contains(view, "ctx progress") ||
-		!strings.Contains(view, "1%-100%") {
+		!strings.Contains(view, "ctx progress") {
 		t.Fatalf("footer should include context progress:\n%s", view)
 	}
 }

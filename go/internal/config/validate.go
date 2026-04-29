@@ -1,3 +1,4 @@
+// DiagnosticKind enum (UnknownKey/WrongType/Deprecated) and Validate function: detects unknown keys, wrong types, and deprecated fields in settings.json with actionable suggestions.
 package config
 
 import (
@@ -170,6 +171,7 @@ var topLevelFields = []fieldSpec{
 	{"systemPrompt", FieldTypeString},
 	{"temperature", FieldTypeNumber},
 	{"compaction", FieldTypeObject},
+	{"httpClient", FieldTypeObject},
 	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
 	{"permissions", FieldTypeObject},
@@ -205,6 +207,11 @@ var pluginsFields = []fieldSpec{
 	{"registryPath", FieldTypeString},
 	{"bundledRoot", FieldTypeString},
 	{"maxOutputTokens", FieldTypeNumber},
+}
+
+var httpClientFields = []fieldSpec{
+	{"timeoutMs", FieldTypeNumber},
+	{"timeout_ms", FieldTypeNumber},
 }
 
 var sandboxFields = []fieldSpec{
@@ -413,6 +420,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if pluginsVal, ok := object["plugins"]; ok && pluginsVal.Type == JsonObject {
 		result.merge(validateObjectKeys(pluginsVal.AsObject(), pluginsFields, "plugins", source, pathDisplay))
+	}
+	if httpClientVal, ok := object["httpClient"]; ok && httpClientVal.Type == JsonObject {
+		result.merge(validateObjectKeys(httpClientVal.AsObject(), httpClientFields, "httpClient", source, pathDisplay))
 	}
 	if sandboxVal, ok := object["sandbox"]; ok && sandboxVal.Type == JsonObject {
 		result.merge(validateObjectKeys(sandboxVal.AsObject(), sandboxFields, "sandbox", source, pathDisplay))

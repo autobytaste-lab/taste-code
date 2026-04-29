@@ -80,8 +80,8 @@ func TestBuildHTTPClient(t *testing.T) {
 	if client == nil {
 		t.Fatal("expected non-nil client")
 	}
-	if client.Timeout != 5*60*time.Second {
-		t.Errorf("expected timeout 5m, got %v", client.Timeout)
+	if client.Timeout != 0 {
+		t.Errorf("expected no whole-request timeout for streaming, got %v", client.Timeout)
 	}
 }
 
@@ -98,8 +98,8 @@ func TestBuildHTTPClientOrDefault(t *testing.T) {
 	if client == nil {
 		t.Fatal("expected non-nil default client")
 	}
-	if client.Timeout != 5*60*time.Second {
-		t.Errorf("expected timeout 5m, got %v", client.Timeout)
+	if client.Timeout != 0 {
+		t.Errorf("expected no whole-request timeout for streaming, got %v", client.Timeout)
 	}
 
 	// Test fallback with invalid proxy URL in env
@@ -133,26 +133,26 @@ func TestFirstNonEmpty(t *testing.T) {
 
 func TestResolveProxyURLs(t *testing.T) {
 	tests := []struct {
-		name           string
-		config         ProxyConfig
-		expectedHTTP   string
-		expectedHTTPS  string
+		name          string
+		config        ProxyConfig
+		expectedHTTP  string
+		expectedHTTPS string
 	}{
 		{
-			name: "unified proxy URL",
-			config: ProxyConfig{ProxyURL: "http://unified:8080"},
+			name:          "unified proxy URL",
+			config:        ProxyConfig{ProxyURL: "http://unified:8080"},
 			expectedHTTP:  "http://unified:8080",
 			expectedHTTPS: "http://unified:8080",
 		},
 		{
-			name: "separate proxies",
-			config: ProxyConfig{HTTPProxy: "http://http-proxy:8080", HTTPSProxy: "https://https-proxy:8443"},
+			name:          "separate proxies",
+			config:        ProxyConfig{HTTPProxy: "http://http-proxy:8080", HTTPSProxy: "https://https-proxy:8443"},
 			expectedHTTP:  "http://http-proxy:8080",
 			expectedHTTPS: "https://https-proxy:8443",
 		},
 		{
-			name:           "empty config",
-			config:         ProxyConfig{},
+			name:          "empty config",
+			config:        ProxyConfig{},
 			expectedHTTP:  "",
 			expectedHTTPS: "",
 		},

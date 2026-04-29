@@ -1,3 +1,4 @@
+// BranchFreshness enum (Unknown/Fresh/Stale/Diverged) and StaleBranchInfo: determines if a feature branch has fallen behind its base, computing commits-behind/ahead and missing fix subjects.
 package git
 
 import (

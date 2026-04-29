@@ -1,3 +1,4 @@
+// SSETransportConfig / SSETransport connects to remote MCP servers via Server-Sent Events over HTTP with configurable headers, message endpoint overrides, and shared HTTP client pool.
 package mcp
 
 import (

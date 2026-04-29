@@ -1,3 +1,4 @@
+// Schedule struct with cron expression, prompt text, and next-run tracking. CronRegistry provides ticker-driven scheduling with handler dispatch for timed prompts without user interaction.
 package cron
 
 import (

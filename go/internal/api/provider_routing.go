@@ -1,3 +1,4 @@
+// ProviderKind detection from model names (anthropic, xai, openai). Supports env-based overrides via TASTECODE_DEFAULT_PROVIDER and TASTECODE_FORCE_OPENAI_COMPAT.
 package api
 
 import (

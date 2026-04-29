@@ -1,3 +1,4 @@
+// SSE event and delta structs parsed from LLM streaming responses: SSEEvent, ContentBlock, SSEDelta, SSEUsage with JSON field mappings matching Anthropic wire format.
 package api
 
 // SSEEvent represents a single event from an Anthropic SSE stream.

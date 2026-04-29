@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -83,6 +84,27 @@ func TestDefaultBaseURL(t *testing.T) {
 	// Unknown provider falls back to Anthropic
 	if got := defaultBaseURL(config.Provider(99)); got != "https://api.anthropic.com" {
 		t.Errorf("defaultBaseURL(unknown) = %q, want https://api.anthropic.com", got)
+	}
+}
+
+func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
+	client := newSharedHTTPClient()
+	if client.Timeout != 0 {
+		t.Fatalf("shared streaming client timeout = %v, want no whole-request timeout", client.Timeout)
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+	}
+	if transport.ResponseHeaderTimeout == 0 {
+		t.Fatal("streaming client should still have a response-header timeout")
+	}
+}
+
+func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
+	client := newSharedHTTPClient(2500 * time.Millisecond)
+	if client.Timeout != 2500*time.Millisecond {
+		t.Fatalf("shared streaming client timeout = %v, want 2500ms", client.Timeout)
 	}
 }
 
@@ -884,6 +906,27 @@ func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
 	}
 	if client.BaseURL() != envURL {
 		t.Fatalf("base URL = %q, want OPENAI_BASE_URL %q", client.BaseURL(), envURL)
+	}
+}
+
+func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
+	model := "gpt-4o"
+	timeoutURL := "http://localhost:8080/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			BaseURL:         &timeoutURL,
+			HTTPClient:      config.HTTPClientConfig{TimeoutMS: 12_345},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.httpClient.Timeout != 12345*time.Millisecond {
+		t.Fatalf("http client timeout = %v, want 12345ms", client.httpClient.Timeout)
 	}
 }
 

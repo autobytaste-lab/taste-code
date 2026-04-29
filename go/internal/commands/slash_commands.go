@@ -1,3 +1,4 @@
+// SlashCommand / CommandContext: handler invocation with context wiring to runtime services (SessionControl, PermissionMode, Config). Implements Execute method that routes command strings to registered handlers.
 package commands
 
 import (

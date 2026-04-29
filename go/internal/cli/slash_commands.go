@@ -1,3 +1,4 @@
+// SlashHandler / CommandRegistry: legacy inline slash-command handlers for the REPL. Provides regex-pattern matching and handler dispatch for recognized commands.
 package cli
 
 import (

@@ -1,3 +1,4 @@
+// McpInitializeParams, Initialize handshake and lifecycle state machine for stdio connections. Handles capabilities negotiation, tool/resource discovery after initialize completes.
 package mcp
 
 import (

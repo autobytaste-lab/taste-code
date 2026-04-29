@@ -1,3 +1,4 @@
+// Test doubles: mock LLM server for parity testing. Supports configurable scenarios (streaming text, tool use roundtrips) via PARITY_SCENARIO prefix detection.
 package api
 
 import (

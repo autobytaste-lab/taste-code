@@ -1,3 +1,4 @@
+// NormalizeNameForMcp, UnwrapCcrProxyURL, McpServerSignature: exported helpers for server name normalization, CCR proxy URL unwrapping, and signature generation for deduplication.
 package mcp
 
 import (

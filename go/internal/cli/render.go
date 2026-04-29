@@ -1,3 +1,4 @@
+// Renderer: formats assistant events (text deltas, tool use, tool results) with optional ANSI color support. Streams text in green and tool blocks in dimmed style.
 package cli
 
 import (

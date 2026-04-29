@@ -1,3 +1,4 @@
+// RenderHelp / RenderHelpTopic: generates user-facing help text matching Rust's output format. Includes usage examples, flags, sub-commands, and environment variable documentation.
 package cli
 
 import (

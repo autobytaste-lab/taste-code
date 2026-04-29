@@ -8,14 +8,14 @@ import (
 
 // ConfigDiagnostic represents a diagnostic emitted when a config file contains a suspect field.
 type ConfigDiagnostic struct {
-	Path       string  `json:"path"`
-	Field      string  `json:"field"`
-	Line       *int    `json:"line,omitempty"`
-	Kind       int     `json:"kind"`
-	Suggestion *string `json:"suggestion,omitempty"`           // for UnknownKey
-	Expected   string  `json:"expected,omitempty"`             // for WrongType
-	Got        string  `json:"got,omitempty"`                  // for WrongType
-	Replacement string `json:"replacement,omitempty"`          // for Deprecated
+	Path        string  `json:"path"`
+	Field       string  `json:"field"`
+	Line        *int    `json:"line,omitempty"`
+	Kind        int     `json:"kind"`
+	Suggestion  *string `json:"suggestion,omitempty"`  // for UnknownKey
+	Expected    string  `json:"expected,omitempty"`    // for WrongType
+	Got         string  `json:"got,omitempty"`         // for WrongType
+	Replacement string  `json:"replacement,omitempty"` // for Deprecated
 }
 
 const (
@@ -153,6 +153,7 @@ var topLevelFields = []FieldSpec{
 	{"env", FieldObject},
 	{"aliases", FieldObject},
 	{"providerFallbacks", FieldObject},
+	{"httpClient", FieldObject},
 	{"trustedRoots", FieldStringArray},
 }
 
@@ -176,6 +177,11 @@ var pluginsFields = []FieldSpec{
 	{"registryPath", FieldString},
 	{"bundledRoot", FieldString},
 	{"maxOutputTokens", FieldNumber},
+}
+
+var httpClientFields = []FieldSpec{
+	{"timeoutMs", FieldNumber},
+	{"timeout_ms", FieldNumber},
 }
 
 var sandboxFields = []FieldSpec{
@@ -388,6 +394,11 @@ func ValidateConfigFile(
 		result.Errors = append(result.Errors, sub.Errors...)
 		result.Warnings = append(result.Warnings, sub.Warnings...)
 	}
+	if httpClient, ok := object["httpClient"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(httpClient, httpClientFields, "httpClient", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
 	if sandbox, ok := object["sandbox"].(map[string]interface{}); ok {
 		sub := validateObjectKeys(sandbox, sandboxFields, "sandbox", source, pathDisplay)
 		result.Errors = append(result.Errors, sub.Errors...)
@@ -408,6 +419,7 @@ func CheckUnsupportedFormat(filePath string) error {
 	}
 	return nil
 }
+
 // FormatDiagnostics formats all diagnostics into a human-readable report.
 func FormatDiagnostics(result *ValidationResult) string {
 	var lines []string

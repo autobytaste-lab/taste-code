@@ -1,3 +1,4 @@
+// StdioClientProtocol launches local subprocesses as MCP servers and drives stdin/stdout for JSON-RPC communication. State enum tracks lifecycle (New → Starting → Running → Stopping → Stopped → Degraded).
 package mcp
 
 import (

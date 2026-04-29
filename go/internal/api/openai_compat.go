@@ -1,3 +1,4 @@
+// OpenAI-compatible API adapter supporting X.AI, DashScope, and custom endpoints. Handles auth, request construction, and SSE streaming with provider-specific quirks.
 package api
 
 import (

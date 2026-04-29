@@ -332,6 +332,7 @@ func TestLoadFromDir(t *testing.T) {
 		"defaultProvider": "openai",
 		"model": "gpt-4o",
 		"compaction": {"input_token_threshold": 100000},
+		"httpClient": {"timeoutMs": 45000},
 		"maxIterations": 7,
 		"systemPrompt": "You are helpful."
 	}`
@@ -356,6 +357,9 @@ func TestLoadFromDir(t *testing.T) {
 	}
 	if cfg.FeatureConfig.MaxIterations != 7 {
 		t.Errorf("expected maxIterations 7, got %d", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 45000 {
+		t.Errorf("expected httpClient.timeoutMs 45000, got %d", cfg.FeatureConfig.HTTPClient.TimeoutMS)
 	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
@@ -382,6 +386,9 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 	if cfg.FeatureConfig.MaxIterations != 2147483647 {
 		t.Errorf("default maxIterations = %d, want 2147483647", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
+		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
 	}
 }
 

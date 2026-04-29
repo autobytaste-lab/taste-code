@@ -1,3 +1,4 @@
+// ServerManager spawns and manages multiple MCP server connections concurrently, creating ClientProtocol instances per configured server name.
 package mcp
 
 import (

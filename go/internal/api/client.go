@@ -1,3 +1,4 @@
+// Client abstraction: provider dispatch (Anthropic vs OpenAI-compatible), stream orchestration, model detection, and token tracking across requests.
 package api
 
 import (
@@ -7,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -57,7 +59,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	}
 
 	return &Client{
-		httpClient: newSharedHTTPClient(),
+		httpClient: newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
 		cfg:        cfg,
 		provider:   provider,
 		baseURL:    baseURL,
@@ -816,14 +818,26 @@ func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte
 
 // --- HTTP client ---
 
-func newSharedHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 5 * time.Minute,
-		Transport: &http.Transport{
-			MaxIdleConns:        10,
-			MaxIdleConnsPerHost: 5,
-			IdleConnTimeout:     90 * time.Second,
-		},
+func newSharedHTTPClient(timeout ...time.Duration) *http.Client {
+	client := &http.Client{Transport: newStreamingTransport()}
+	if len(timeout) > 0 && timeout[0] > 0 {
+		client.Timeout = timeout[0]
+	}
+	return client
+}
+
+func newStreamingTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                  http.ProxyFromEnvironment,
+		DialContext:            (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:      true,
+		MaxIdleConns:           10,
+		MaxIdleConnsPerHost:    5,
+		IdleConnTimeout:        90 * time.Second,
+		TLSHandshakeTimeout:    10 * time.Second,
+		ResponseHeaderTimeout:  60 * time.Second,
+		ExpectContinueTimeout:  1 * time.Second,
+		MaxResponseHeaderBytes: 1 << 20,
 	}
 }
 

@@ -1,3 +1,4 @@
+// normalizeNameForMCP sanitizes server/tool names for safe MCP identifiers by replacing non-alphanumeric chars with underscores and collapsing consecutive underscores.
 package mcp
 
 import (

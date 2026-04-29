@@ -1,3 +1,4 @@
+// Incremental SSE parser: buffers incoming bytes, splits frames on double-newline boundaries, and parses each frame into typed StreamEvent values. Handles both text/event-stream and data: prefixes.
 package api
 
 import (

@@ -1,3 +1,4 @@
+// JsonRpcId with MarshalJSON/UnmarshalJSON for protocol-level JSON-RPC types used in MCP wire format. Defines ProtocolVersion constant (2025-03-26).
 package mcp
 
 import (
