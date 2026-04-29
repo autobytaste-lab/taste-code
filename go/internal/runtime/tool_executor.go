@@ -480,16 +480,16 @@ func (t *toolExecutor) handleWebSearch(ctx context.Context, input string) (strin
 
 // handleTodoWrite dispatches a TodoWrite tool call.
 type todoItem struct {
-	Content        string `json:"content"`
-	ActiveForm     string `json:"activeForm"`
-	Status         string `json:"status"`
+	Content           string `json:"content"`
+	ActiveForm        string `json:"activeForm"`
+	Status            string `json:"status"`
 	VerificationNudge *bool  `json:"verification_nudge_needed,omitempty"`
 }
 
 type todoWriteOutput struct {
-	OldTodos             []todoItem `json:"old_todos,omitempty"`
-	NewTodos             []todoItem `json:"new_todos"`
-	VerificationNudge    *bool      `json:"verification_nudge_needed,omitempty"`
+	OldTodos          []todoItem `json:"old_todos,omitempty"`
+	NewTodos          []todoItem `json:"new_todos"`
+	VerificationNudge *bool      `json:"verification_nudge_needed,omitempty"`
 }
 
 func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
@@ -603,11 +603,11 @@ func (t *toolExecutor) handleToolSearch(input string) (string, error) {
 // handleNotebookEdit dispatches a NotebookEdit tool call.
 func (t *toolExecutor) handleNotebookEdit(input string) (string, error) {
 	var params struct {
-		NotebookPath string  `json:"notebook_path"`
-		CellID       string  `json:"cell_id,omitempty"`
-		CellType     string  `json:"cell_type,omitempty"`
-		EditMode     string  `json:"edit_mode,omitempty"`
-		NewSource    string  `json:"new_source,omitempty"`
+		NotebookPath string `json:"notebook_path"`
+		CellID       string `json:"cell_id,omitempty"`
+		CellType     string `json:"cell_type,omitempty"`
+		EditMode     string `json:"edit_mode,omitempty"`
+		NewSource    string `json:"new_source,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid NotebookEdit input: %w", err)
@@ -761,7 +761,7 @@ func (t *toolExecutor) handleConfig(input string) (string, error) {
 // handleEnterPlanMode dispatches an EnterPlanMode tool call.
 func (t *toolExecutor) handleEnterPlanMode() (string, error) {
 	return toJSON(map[string]interface{}{
-		"success": true,
+		"success":   true,
 		"operation": "enter",
 		"changed":   true,
 		"active":    true,
@@ -773,7 +773,7 @@ func (t *toolExecutor) handleEnterPlanMode() (string, error) {
 // handleExitPlanMode dispatches an ExitPlanMode tool call.
 func (t *toolExecutor) handleExitPlanMode() (string, error) {
 	return toJSON(map[string]interface{}{
-		"success": true,
+		"success":   true,
 		"operation": "exit",
 		"changed":   true,
 		"active":    false,
@@ -794,7 +794,7 @@ func (t *toolExecutor) handleStructuredOutput(input string) (string, error) {
 	}
 
 	return toJSON(map[string]interface{}{
-		"data":             "Structured output provided successfully",
+		"data":              "Structured output provided successfully",
 		"structured_output": payload,
 	})
 }
@@ -804,89 +804,22 @@ func (t *toolExecutor) handleREPL(ctx context.Context, input string) (string, er
 	var params struct {
 		Language  string `json:"language"`
 		Code      string `json:"code"`
-		TimeoutMs uint64 `json:"timeout_ms,omitempty"`
+		TimeoutMs *int64 `json:"timeout_ms,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid REPL input: %w", err)
 	}
 
-	if strings.TrimSpace(params.Code) == "" {
-		return "", fmt.Errorf("code must not be empty")
-	}
-
-	// Resolve runtime.
-	var program string
-	var args []string
-	switch strings.ToLower(strings.TrimSpace(params.Language)) {
-	case "python", "py":
-		program = detectFirstCommand([]string{"python3", "python"})
-		if program == "" {
-			return "", fmt.Errorf("python runtime not found")
-		}
-		args = []string{"-c", params.Code}
-	case "javascript", "js", "node":
-		program = detectFirstCommand([]string{"node"})
-		if program == "" {
-			return "", fmt.Errorf("node runtime not found")
-		}
-		args = []string{"-e", params.Code}
-	case "sh", "shell", "bash":
-		program = detectFirstCommand([]string{"bash", "sh"})
-		if program == "" {
-			return "", fmt.Errorf("shell runtime not found")
-		}
-		args = []string{"-lc", params.Code}
-	default:
-		return "", fmt.Errorf("unsupported REPL language: %s", params.Language)
-	}
-
-	started := time.Now()
-	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Stdin = nil
-
-	var output *exec.ExitError
-	if params.TimeoutMs > 0 {
-		ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(params.TimeoutMs)*time.Millisecond)
-		defer cancel()
-		cmd = exec.CommandContext(ctxWithTimeout, program, args...)
-	}
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", fmt.Errorf("create stdout pipe: %w", err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return "", fmt.Errorf("create stderr pipe: %w", err)
-	}
-
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start REPL process: %w", err)
-	}
-
-	stdoutBytes, _ := io.ReadAll(stdout)
-	stderrBytes, _ := io.ReadAll(stderr)
-	err = cmd.Wait()
-
-	exitCode := 1
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		}
-		output = err.(*exec.ExitError)
-	} else {
-		exitCode = 0
-	}
-
-	_ = output // suppress unused var warning for non-exit-error cases
-
-	return toJSON(map[string]interface{}{
-		"language":    params.Language,
-		"stdout":      string(stdoutBytes),
-		"stderr":      string(stderrBytes),
-		"exit_code":   exitCode,
-		"duration_ms": time.Since(started).Milliseconds(),
+	out, err := ExecuteREPL(ctx, ReplInput{
+		Code:      params.Code,
+		Language:  params.Language,
+		TimeoutMs: params.TimeoutMs,
 	})
+	if err != nil {
+		return "", err
+	}
+
+	return out.ToJSON()
 }
 
 // handlePowerShell dispatches a PowerShell tool call.
@@ -999,24 +932,24 @@ func (t *toolExecutor) handleWorkerTool(toolName string, input string) (string, 
 		screenText, _ := params["screen_text"].(string)
 		_ = screenText
 		return toJSON(map[string]interface{}{
-			"worker_id":  workerID,
-			"observed":   true,
+			"worker_id": workerID,
+			"observed":  true,
 		})
 	case "WorkerAwaitReady":
 		if workerID == "" {
 			return "", fmt.Errorf("WorkerAwaitReady requires worker_id")
 		}
 		return toJSON(map[string]interface{}{
-			"worker_id":    workerID,
-			"ready":        true,
+			"worker_id": workerID,
+			"ready":     true,
 		})
 	case "WorkerResolveTrust":
 		if workerID == "" {
 			return "", fmt.Errorf("WorkerResolveTrust requires worker_id")
 		}
 		return toJSON(map[string]interface{}{
-			"worker_id":  workerID,
-			"resolved":   true,
+			"worker_id": workerID,
+			"resolved":  true,
 		})
 	case "WorkerSendPrompt":
 		if workerID == "" {
@@ -1025,16 +958,16 @@ func (t *toolExecutor) handleWorkerTool(toolName string, input string) (string, 
 		prompt, _ := params["prompt"].(string)
 		_ = prompt
 		return toJSON(map[string]interface{}{
-			"worker_id":  workerID,
-			"sent":       true,
+			"worker_id": workerID,
+			"sent":      true,
 		})
 	case "WorkerRestart":
 		if workerID == "" {
 			return "", fmt.Errorf("WorkerRestart requires worker_id")
 		}
 		return toJSON(map[string]interface{}{
-			"worker_id":  workerID,
-			"restarted":  true,
+			"worker_id": workerID,
+			"restarted": true,
 		})
 	case "WorkerTerminate":
 		if workerID == "" {
@@ -1053,8 +986,8 @@ func (t *toolExecutor) handleWorkerTool(toolName string, input string) (string, 
 		_ = finishReason
 		_ = tokensOutput
 		return toJSON(map[string]interface{}{
-			"worker_id":     workerID,
-			"observed":      true,
+			"worker_id": workerID,
+			"observed":  true,
 		})
 	default:
 		return "", fmt.Errorf("unknown worker tool: %s", toolName)

@@ -63,7 +63,7 @@ func UnwrapCCRProxyURL(url string) string {
 	for _, pair := range strings.Split(query, "&") {
 		parts := strings.SplitN(pair, "=", 2)
 		if len(parts) == 2 && parts[0] == "mcp_url" {
-			return percentDecode(parts[1])
+			return mcpPercentDecode(parts[1])
 		}
 	}
 
@@ -75,13 +75,13 @@ func UnwrapCCRProxyURL(url string) string {
 func McpServerSignature(config interface{}) string {
 	switch cfg := config.(type) {
 
-case *McpStdioConfig:
+	case *McpStdioConfig:
 		cmd := append([]string{cfg.Command}, cfg.Args...)
 		return fmt.Sprintf("stdio:%s", renderCommandSignature(cmd))
-case *McpRemoteConfig:
+	case *McpRemoteConfig:
 		unwrapped := UnwrapCCRProxyURL(cfg.URL)
 		return fmt.Sprintf("url:%s", unwrapped)
-default:
+	default:
 		// SDK config has no signature
 		return ""
 	}
@@ -179,7 +179,7 @@ func trimUnderscores(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool { return r == '_' })
 }
 
-func percentDecode(s string) string {
+func mcpPercentDecode(s string) string {
 	b := make([]byte, 0, len(s))
 	i := 0
 	for i < len(s) {
@@ -241,8 +241,8 @@ type McpWebSocketConfig struct {
 
 // ScopedMcpServerConfig holds an MCP server config with its scope.
 type ScopedMcpServerConfig struct {
-	Scope ConfigSource   `json:"scope"`
-	Config interface{}   `json:"config"`
+	Scope  ConfigSource `json:"scope"`
+	Config interface{}  `json:"config"`
 }
 
 // McpServerConfig is the union type for all MCP server configurations.
