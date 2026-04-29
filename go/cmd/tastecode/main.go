@@ -839,18 +839,24 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		Version:        "0.1.0",
 	})
 
-	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (string, error) {
+	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 		input = strings.TrimSpace(input)
 		if input == "" {
-			return "", nil
+			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
 			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools); handled {
-				return output, nil
+				return tui.BubbleREPLSubmitResult{
+					Output:        output,
+					ContextWindow: tuiContextWindow(rt, client.Model()),
+				}, nil
 			}
 		}
 		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
-			return message, err
+			return tui.BubbleREPLSubmitResult{
+				Output:        message,
+				ContextWindow: tuiContextWindow(rt, client.Model()),
+			}, err
 		}
 		var sysPrompt string
 		if cfg.FeatureConfig.SystemPrompt != nil {
@@ -870,10 +876,14 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			}),
 		)
 		if err != nil {
-			return "", err
+			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
+		}
+		result := tui.BubbleREPLSubmitResult{
+			Tools:         tuiToolBlocks(summary.ToolResults),
+			ContextWindow: tuiContextWindow(rt, client.Model()),
 		}
 		if streamedText {
-			return "", nil
+			return result, nil
 		}
 		var out strings.Builder
 		for _, msg := range summary.AssistantMessages {
@@ -884,7 +894,8 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				}
 			}
 		}
-		return strings.TrimRight(out.String(), "\n"), nil
+		result.Output = strings.TrimRight(out.String(), "\n")
+		return result, nil
 	}
 
 	if isInteractiveTerminal(os.Stdin) {
@@ -899,6 +910,8 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
 			BroadCWDAllowed: allowBroadCwd,
+			ContextUsed:     tuiContextWindow(rt, client.Model()).Used,
+			ContextMax:      tuiContextWindow(rt, client.Model()).Max,
 		}, submit)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
@@ -939,7 +952,7 @@ func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEf
 	fmt.Println("Type /help for commands, /exit to quit.")
 }
 
-func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string, tui.BubbleREPLEmit) (string, error)) {
+func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for {
@@ -956,7 +969,7 @@ func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string,
 			continue
 		}
 		var streamed strings.Builder
-		output, err := submit(ctx, input, func(event tui.BubbleREPLStreamEvent) {
+		result, err := submit(ctx, input, func(event tui.BubbleREPLStreamEvent) {
 			if event.Text == "" {
 				return
 			}
@@ -967,18 +980,79 @@ func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string,
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			continue
 		}
+		printLegacyToolBlocks(result.Tools)
 		if streamed.Len() > 0 {
 			if !strings.HasSuffix(streamed.String(), "\n") {
 				fmt.Println()
 			}
 			continue
 		}
-		if strings.TrimSpace(output) != "" {
-			fmt.Println(output)
+		if strings.TrimSpace(result.Output) != "" {
+			fmt.Println(result.Output)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
+	}
+}
+
+func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.BubbleREPLContextWindow {
+	if rt == nil {
+		return tui.BubbleREPLContextWindow{Max: contextWindowMaxForModel(model)}
+	}
+	return tui.BubbleREPLContextWindow{
+		Used: uint32FromNonNegativeInt(rt.EstimatedTokens()),
+		Max:  contextWindowMaxForModel(model),
+	}
+}
+
+func contextWindowMaxForModel(model string) uint32 {
+	if limit := api.GetModelTokenLimit(model); limit != nil {
+		return limit.ContextWindowTokens
+	}
+	return 0
+}
+
+func uint32FromNonNegativeInt(value int) uint32 {
+	if value <= 0 {
+		return 0
+	}
+	asUint := uint64(value)
+	maxUint32 := uint64(^uint32(0))
+	if asUint > maxUint32 {
+		return ^uint32(0)
+	}
+	return uint32(asUint)
+}
+
+func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlock {
+	var blocks []tui.BubbleREPLToolBlock
+	for _, msg := range messages {
+		for _, block := range msg.ToolResults() {
+			blocks = append(blocks, tui.BubbleREPLToolBlock{
+				Name:    block.ToolName,
+				Output:  block.Output,
+				IsError: block.IsError,
+			})
+		}
+	}
+	return blocks
+}
+
+func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
+	for _, tool := range tools {
+		name := strings.TrimSpace(tool.Name)
+		if name == "" {
+			name = "tool"
+		}
+		if tool.IsError {
+			fmt.Printf("[tool error: %s]\n", name)
+		} else {
+			fmt.Printf("[tool: %s]\n", name)
+		}
+		if strings.TrimSpace(tool.Output) != "" {
+			fmt.Println(strings.TrimRight(tool.Output, "\n"))
+		}
 	}
 }
 

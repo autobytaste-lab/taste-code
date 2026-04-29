@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
@@ -13,11 +15,11 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 		Model:     "test-model",
 		Provider:  "test-provider",
 		SessionID: "session-123456",
-	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		if input != "hello" {
 			t.Fatalf("input = %q, want hello", input)
 		}
-		return "world", nil
+		return BubbleREPLSubmitResult{Output: "world"}, nil
 	})
 
 	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
@@ -41,12 +43,23 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
+	logo := pixelRobotTigerLogo()
+	lines := strings.Split(logo, "\n")
+	if len(lines) != 9 {
+		t.Fatalf("logo lines = %d, want 9", len(lines))
+	}
+	if width := lipgloss.Width(logo); width != 9 {
+		t.Fatalf("logo width = %d, want 9", width)
+	}
+}
+
 func TestBubbleREPLAcceptsSpaceKeyInInput(t *testing.T) {
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		if input != "hello world" {
 			t.Fatalf("input = %q, want hello world", input)
 		}
-		return "ok", nil
+		return BubbleREPLSubmitResult{Output: "ok"}, nil
 	})
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
@@ -69,12 +82,12 @@ func TestBubbleREPLAcceptsSpaceKeyInInput(t *testing.T) {
 func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	firstDeltaSent := make(chan struct{})
 	releaseDone := make(chan struct{})
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		emit(BubbleREPLStreamEvent{Text: "hello"})
 		close(firstDeltaSent)
 		<-releaseDone
 		emit(BubbleREPLStreamEvent{Text: " live"})
-		return "", nil
+		return BubbleREPLSubmitResult{}, nil
 	})
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("stream")})
@@ -135,12 +148,12 @@ func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 	finishSent := make(chan struct{})
 	releaseDone := make(chan struct{})
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		emit(BubbleREPLStreamEvent{Text: "hello"})
 		emit(BubbleREPLStreamEvent{FinishReason: "stop"})
 		close(finishSent)
 		<-releaseDone
-		return "", nil
+		return BubbleREPLSubmitResult{}, nil
 	})
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
@@ -166,6 +179,9 @@ func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 	}
 	if status := model.providerStatus(); !strings.Contains(status, "openai Done (stop)") {
 		t.Fatalf("status = %q, want provider Done stop", status)
+	}
+	if got, want := fmt.Sprint(model.providerStatusRenderStyle().GetForeground()), fmt.Sprint(providerDoneStatusStyle.GetForeground()); got != want {
+		t.Fatalf("done status color = %s, want %s", got, want)
 	}
 	if len(model.history) == 0 || model.history[len(model.history)-1].Finish != "stop" {
 		t.Fatalf("streaming entry should keep finish reason: %#v", model.history)
@@ -198,6 +214,15 @@ func TestBubbleREPLBulletStaysWithFirstResponseLine(t *testing.T) {
 	if len(lines) == 0 || !strings.Contains(lines[0], "● hello") {
 		t.Fatalf("bullet should stay with first content line, got %#v", lines)
 	}
+
+	lines = renderAssistantBlock(bubbleEntry{Role: "assistant", Content: "\n\n  There are no items on the todo list for this session right now. Would you like me to create one?"}, 120)
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(lines[0], "● There are no items on the todo list") {
+		t.Fatalf("bullet should move to first non-empty response line, got %#v", lines)
+	}
+	if strings.Contains(joined, "● (no output)") {
+		t.Fatalf("leading provider newlines should not render no-output placeholder:\n%s", joined)
+	}
 }
 
 func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
@@ -221,10 +246,20 @@ func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLProviderStatusAnimatesWhileBusy(t *testing.T) {
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
-		return "ok", nil
+func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "ok"}, nil
 	})
+
+	if initCmd := model.Init(); initCmd != nil {
+		t.Fatal("init should not start logo animation")
+	}
+	if status := model.providerStatus(); !strings.Contains(status, "openai connected") {
+		t.Fatalf("idle status = %q, want provider connected", status)
+	}
+	if view := model.View(); !strings.Contains(view, "openai connected") {
+		t.Fatalf("footer should show provider immediately:\n%s", view)
+	}
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("search files")})
 	model = next.(bubbleREPLModel)
@@ -236,24 +271,56 @@ func TestBubbleREPLProviderStatusAnimatesWhileBusy(t *testing.T) {
 	if !model.busy {
 		t.Fatal("model should be busy after submit")
 	}
-	if status := model.providerStatus(); !strings.Contains(status, "openai Searching") {
-		t.Fatalf("status = %q, want provider Searching phase", status)
+	if status := model.providerStatus(); !strings.Contains(status, "openai") || strings.Contains(status, "Searching") {
+		t.Fatalf("busy status = %q, want provider without phase text", status)
 	}
+}
 
-	next, tickCmd := model.Update(bubbleStatusTickMsg{})
-	model = next.(bubbleREPLModel)
-	if tickCmd == nil {
-		t.Fatal("busy tick should schedule next tick")
+func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:       "test-model",
+		ContextUsed: 50_000,
+		ContextMax:  200_000,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	view := model.View()
+	if !strings.Contains(view, "ctx") || !strings.Contains(view, "50k/200k") || !strings.Contains(view, "25%") {
+		t.Fatalf("footer should include context progress:\n%s", view)
 	}
-	if model.frame != 1 {
-		t.Fatalf("frame = %d, want 1", model.frame)
+}
+
+func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{
+			Tools: []BubbleREPLToolBlock{{
+				Name:   "bash",
+				Output: "created readme.md",
+			}},
+			Output: "done",
+		}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("create file")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := model.View()
+	if !strings.Contains(view, "tool: bash") || !strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
+		t.Fatalf("view should include tool block and assistant response:\n%s", view)
 	}
 }
 
 func TestBubbleREPLQuitCommandsExit(t *testing.T) {
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (string, error) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		t.Fatalf("submit should not run for quit command")
-		return "", nil
+		return BubbleREPLSubmitResult{}, nil
 	})
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/exit")})
 	model = next.(bubbleREPLModel)
