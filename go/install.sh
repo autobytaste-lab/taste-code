@@ -3,8 +3,9 @@
 # TasteCode Go installer
 #
 # Detects the host OS, verifies the Go toolchain (go),
-# builds the `tastecode` binary from this Go module, and runs a
-# post-install verification step. Supports Linux, macOS, and WSL.
+# builds the `tastecode` binary from this Go module, installs it to
+# ~/.tastecode/bin, updates shell PATH files, and runs a post-install
+# verification step. Supports Linux, macOS, and WSL.
 #
 # Usage:
 #   ./install.sh                # default build (fast)
@@ -15,7 +16,7 @@
 # Environment overrides:
 #   TASTECODE_BUILD_PROFILE=debug|release   same as --release toggle
 #   TASTECODE_SKIP_VERIFY=1                 same as --no-verify
-#   GOBIN=...                               install destination for `go install`
+#   TASTECODE_INSTALL_BIN_DIR=...           install destination for tastecode
 
 set -euo pipefail
 
@@ -44,7 +45,7 @@ else
 fi
 
 CURRENT_STEP=0
-TOTAL_STEPS=6
+TOTAL_STEPS=8
 
 step() {
     CURRENT_STEP=$((CURRENT_STEP + 1))
@@ -76,6 +77,7 @@ Options:
 Environment overrides:
   TASTECODE_BUILD_PROFILE   debug | release
   TASTECODE_SKIP_VERIFY     set to 1 to skip verification
+  TASTECODE_INSTALL_BIN_DIR install directory (default: ~/.tastecode/bin)
 EOF
 }
 
@@ -160,9 +162,10 @@ ${COLOR_DIM}---------------${COLOR_RESET}
        go mod tidy && go build ./...
 
   ${COLOR_BOLD}7. 'tastecode' not found after install${COLOR_RESET}
-     The binary lives at:
-       cmd/tastecode/${TASTECODE_BIN_NAME}
-     Add it to your PATH or invoke it with the full path.
+     The installer writes the binary to:
+       ~/.tastecode/bin/${TASTECODE_BIN_NAME}
+     Open a new shell, or run:
+       export PATH="\$HOME/.tastecode/bin:\$PATH"
 
 EOF
 }
@@ -175,6 +178,47 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then error "installation failed (exit ${rc})"; 
 
 require_cmd() {
     command -v "$1" >/dev/null 2>&1
+}
+
+resolve_module_root() {
+    local dir
+    dir="$(cd "$1" && pwd)"
+
+    while [ "${dir}" != "/" ]; do
+        if [ -f "${dir}/go.mod" ]; then
+            printf '%s\n' "${dir}"
+            return 0
+        fi
+        dir="$(dirname "${dir}")"
+    done
+
+    return 1
+}
+
+path_snippet_present() {
+    local profile="$1"
+
+    [ -f "${profile}" ] || return 1
+    grep -F 'TasteCode PATH' "${profile}" >/dev/null 2>&1 || \
+        grep -F '.tastecode/bin' "${profile}" >/dev/null 2>&1
+}
+
+ensure_path_in_shell_profile() {
+    local profile="$1"
+
+    if path_snippet_present "${profile}"; then
+        ok "PATH already configured in ${profile}"
+        return 0
+    fi
+
+    mkdir -p "$(dirname "${profile}")"
+    touch "${profile}"
+    {
+        printf '\n'
+        printf '# TasteCode PATH\n'
+        printf 'export PATH="$HOME/.tastecode/bin:$PATH"\n'
+    } >> "${profile}"
+    ok "added ~/.tastecode/bin to PATH in ${profile}"
 }
 
 # ---------------------------------------------------------------------------
@@ -234,8 +278,10 @@ step "Locating the Go module"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# install.sh lives at cmd/tastecode/install.sh; go.mod is one level up
-MODULE_ROOT="${SCRIPT_DIR}/../.."
+if ! MODULE_ROOT="$(resolve_module_root "${SCRIPT_DIR}")"; then
+    error "Could not find go.mod from ${SCRIPT_DIR} or its parent directories"
+    exit 1
+fi
 
 if [ ! -f "${MODULE_ROOT}/go.mod" ]; then
     error "Could not find go.mod in the expected location: ${MODULE_ROOT}"
@@ -294,14 +340,23 @@ if [ "${MISSING_PREREQS}" -ne 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4: build the binary
+# Step 4: prepare the install destination
 # ---------------------------------------------------------------------------
 
-step "Building the tastecode binary (${BUILD_PROFILE})"
-
 TASTECODE_BIN_NAME="tastecode"
-BIN_DIR="${SCRIPT_DIR}"
-TASTECODE_BIN="${BIN_DIR}/${TASTECODE_BIN_NAME}"
+INSTALL_BIN_DIR="${TASTECODE_INSTALL_BIN_DIR:-${HOME}/.tastecode/bin}"
+TASTECODE_BIN="${INSTALL_BIN_DIR}/${TASTECODE_BIN_NAME}"
+
+step "Preparing the install destination"
+
+mkdir -p "${INSTALL_BIN_DIR}"
+ok "install directory ready: ${INSTALL_BIN_DIR}"
+
+# ---------------------------------------------------------------------------
+# Step 5: build and install the binary
+# ---------------------------------------------------------------------------
+
+step "Building and installing the tastecode binary (${BUILD_PROFILE})"
 
 if [ "${BUILD_PROFILE}" = "release" ]; then
     LD_FLAGS="-s -w"
@@ -310,6 +365,7 @@ else
 fi
 
 info "running: go build ./cmd/tastecode/ (from ${MODULE_ROOT})"
+info "installing binary to ${TASTECODE_BIN}"
 info "this may take a few minutes on the first build"
 
 (
@@ -330,7 +386,30 @@ fi
 ok "built ${TASTECODE_BIN}"
 
 # ---------------------------------------------------------------------------
-# Step 5: post-install verification
+# Step 6: configure shell PATH
+# ---------------------------------------------------------------------------
+
+step "Configuring shell PATH"
+
+ensure_path_in_shell_profile "${HOME}/.zshrc"
+ensure_path_in_shell_profile "${HOME}/.bashrc"
+
+if [ -f "${HOME}/.bash_profile" ]; then
+    ensure_path_in_shell_profile "${HOME}/.bash_profile"
+fi
+
+case ":${PATH}:" in
+    *":${INSTALL_BIN_DIR}:"*)
+        ok "${INSTALL_BIN_DIR} is available in the current PATH"
+        ;;
+    *)
+        warn "${INSTALL_BIN_DIR} is not in the current shell PATH yet"
+        info "open a new terminal or run: export PATH=\"\$HOME/.tastecode/bin:\$PATH\""
+        ;;
+esac
+
+# ---------------------------------------------------------------------------
+# Step 7: post-install verification
 # ---------------------------------------------------------------------------
 
 step "Verifying the installed binary"
@@ -357,7 +436,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 6: next steps
+# Step 8: next steps
 # ---------------------------------------------------------------------------
 
 step "Next steps"
@@ -367,20 +446,21 @@ ${COLOR_GREEN}TasteCode is built and ready.${COLOR_RESET}
 
   Binary:  ${COLOR_BOLD}${TASTECODE_BIN}${COLOR_RESET}
   Profile: ${BUILD_PROFILE}
+  PATH:    ${COLOR_BOLD}${INSTALL_BIN_DIR}${COLOR_RESET}
 
 Try it out:
 
   ${COLOR_DIM}# interactive REPL${COLOR_RESET}
-  ${TASTECODE_BIN}
+  tastecode
 
   ${COLOR_DIM}# one-shot prompt${COLOR_RESET}
-  ${TASTECODE_BIN} -- "summarize this repository"
+  tastecode -- "summarize this repository"
 
 Authentication:
 
   export ANTHROPIC_API_KEY="sk-ant-..."
   ${COLOR_DIM}# or use OAuth:${COLOR_RESET}
-  ${TASTECODE_BIN} login
+  tastecode login
 
 For deeper docs, see go/README.md.
 EOF
