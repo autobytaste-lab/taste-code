@@ -1,249 +1,867 @@
-# TasteCode
+# TasteCode Go Codebase Architecture
 
-TasteCode is an AI-powered terminal coding assistant built in Go. It provides both interactive REPL and one-shot non-interactive modes for pairing with LLMs to read files, run commands, edit code, manage sessions, and more — all from your terminal.
+TasteCode is an AI-powered terminal coding assistant implemented in Go. It supports an interactive REPL, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
 
----
-
-## Features
-
-- **Interactive REPL** — Chat-driven coding workflow right in the terminal
-- **Non-interactive mode** — Pass a single prompt on the command line and get results back
-- **Session management** — Auto-save conversations to `.tastecode/sessions/`, resume anytime with `--resume`
-- **Rich toolset** — Bash execution, file read/write/edit, glob & grep search, web fetch, MCP server integration, notebook editing, LSP code intelligence, and more
-- **Sandbox isolation** — Secure execution boundaries for namespace, network, and filesystem access
-- **Plugin & skill system** — Extend functionality with plugins and reusable skills
-- **Model agnostic** — Override the active model at runtime with `--model`
-- **ACP / Zed integration** — Editor-facing launch contract support
-
----
+This document describes the Go codebase architecture, package responsibilities, component connectivity, and the main runtime flows.
 
 ## Quick Start
 
-```bash
+```sh
 # Interactive REPL
-tastecode
+go run ./cmd/tastecode
 
 # One-shot prompt
-tastecode "summarize this repo"
+go run ./cmd/tastecode -- "summarize this repo"
 
-# With a specific model and JSON output
-tastecode --model claude-opus --output-format json "explain src/main.go"
+# Use a specific model
+go run ./cmd/tastecode --model claude-sonnet-4-20250514 -- "explain go/internal/runtime/conversation.go"
 
-# Resume the latest session
-tastecode --resume latest
+# Run tests
+go test ./...
 ```
 
----
+## Repository Layout
 
-## Architecture
-
-TasteCode follows a layered architecture: **CLI → Runtime Engine → API Client**, with cross-cutting concerns (config, session, tools) wired through dependency injection via functional options.
-
-### High-Level Diagram
-
-```
-┌───────────────────── CLI Layer ────────────────────┐
-│  main.go                                           │
-│  ├─ cli.ParseArgs()      → dispatch by action     │
-│  ├─ runRepl()            → interactive REPL loop   │
-│  ├─ runPrompt()          → single-shot prompt      │
-│  ├─ resumeSession()      → restore + execute cmds  │
-│  └─ handleInitCommand()  → project scaffolding     │
-└──────────────┬────────────────────┬───────────────┘
-               │                    │
-               ▼                    ▼
-┌──────────────┐        ┌────────────────────── Config Layer ────────┐
-│  Runtime      │        │                                            │
-│  Engine       │◄──────►│  config.LoadFromDir()                      │
-│               │        │    ├─ .tastecode/settings.json             │
-│ConversationRuntime         │    └─ .tastecode.json (permissions)     │
-└──────────────┬──────────┘                                            │
-               │                    └───────────────────────────────────┘
-               ▼
-┌───────────────────── API Layer ────────────────────┐
-│  api.Client                                         │
-│  ├─ NewClient(cfg)      → provider + model resolve   │
-│  └─ SendMessage()       → streaming SSE to LLM       │
-└─────────────────────────────────────────────────────┘
+```text
+go/
+├── cmd/tastecode/          CLI entrypoint and REPL orchestration
+├── internal/api/           Provider clients, request conversion, SSE parsing
+├── internal/cli/           CLI argument parsing, help, render helpers
+├── internal/commands/      Slash command registry/specification
+├── internal/compact/       Compaction threshold policy
+├── internal/config/        Runtime config, settings loading, validation
+├── internal/cron/          Cron registry primitives
+├── internal/git/           Git context, stale branch, branch lock helpers
+├── internal/lsp/           Language Server Protocol client helpers
+├── internal/mcp/           MCP clients, transports, lifecycle manager
+├── internal/oauth/         OAuth state and token helpers
+├── internal/plugin/        Plugin manager and plugin descriptors
+├── internal/plugins/       Plugin-facing data model
+├── internal/policy/        Policy engine and recovery recipes
+├── internal/prompt/        Prompt and tool definition helpers
+├── internal/recovery/      Recovery recipe catalog
+├── internal/registry/      Task/team/cron registry implementations
+├── internal/remote/        Remote proxy and session context helpers
+├── internal/runtime/       Conversation runtime, tool dispatch, permissions
+├── internal/session/       Session model, JSONL persistence, store/control
+├── internal/telemetry/     Telemetry collector
+├── internal/tools/         Concrete local tool implementations
+├── internal/tracing/       Trace helpers
+├── internal/tui/           Terminal UI components and renderers
+└── internal/types/         Shared conversation, event, usage, and hash types
 ```
 
-### Core Packages
+## Architectural Overview
 
-| Package | Responsibility |
-|---|---|
-| `cmd/tastecode/` | CLI entry point — arg parsing, command dispatch, REPL loop |
-| `internal/cli/` | Argument parsing (`ParseArgs`), help rendering, output formatting (text / JSON) |
-| `internal/runtime/` | **Conversation engine**: turn execution, tool-use loops, streaming assembly, auto-compaction, permission enforcement |
-| `internal/api/` | LLM provider client — HTTP streaming (SSE), token estimation, send options (model, tools, temperature, system prompt) |
-| `internal/session/` | Session state: JSONL persistence, message push/pop, compaction, session store & handle management |
-| `internal/types/` | Domain types: `ConversationMessage`, `ContentBlock`, `MessageRole`, `TokenUsage`, `StreamEvent`, `TurnSummary` |
-| `internal/config/` | Config loading from `.tastecode/settings.json` and `.tastecode.json`; validation; feature flags (compaction thresholds, permission modes) |
-| `internal/tools/` | Tool implementations: file ops, bash, grep/glob search, web fetch, task manager, LSP, notebook edit, skill, agent, sandbox |
-| `internal/lsp/` | Language Server Protocol integration — symbols, references, diagnostics, definition lookups |
-| `internal/mcp/` | Model Context Protocol server lifecycle & resource reading |
-| `internal/tui/` | Terminal UI rendering: streaming output, status bar, themes, diff viewer, tool blocks, pager, session picker |
-| `internal/commands/` | Slash command registry — `/status`, `/compact`, `/diff`, `/export`, `/mcp`, etc. |
-| `internal/plugins/` | Plugin system — install, enable/disable, lifecycle management |
-| `internal/oauth/` | OAuth authentication for MCP servers and external services |
-| `internal/compact/` | Compaction thresholds and policies — aggressive vs. standard compaction strategies |
-| `internal/git/` | Git operations — diff generation, branch detection, stale base commit tracking |
+TasteCode is organized around a small set of core layers:
 
----
+- `cmd/tastecode` owns process startup, CLI mode selection, REPL loop setup, and user-facing command flow.
+- `internal/runtime` owns conversation turns, tool advertisement, tool execution, permission decisions, hooks, compaction, and usage accounting.
+- `internal/api` owns provider-specific HTTP request construction and streaming event parsing.
+- `internal/session` owns durable conversation state.
+- `internal/tools`, `internal/mcp`, `internal/plugin`, and `internal/lsp` provide execution capabilities used by the runtime.
+- `internal/types` defines the shared message/event contracts that keep the API, runtime, and session packages decoupled.
 
-## Data Flow
+```mermaid
+flowchart TD
+    User["User / Terminal"] --> CLI["cmd/tastecode"]
+    CLI --> CLIArgs["internal/cli"]
+    CLI --> Commands["internal/commands"]
+    CLI --> TUI["internal/tui"]
+    CLI --> Config["internal/config"]
+    CLI --> Runtime["internal/runtime"]
 
-### 1. CLI Entry → Action Dispatch
+    Runtime --> API["internal/api"]
+    Runtime --> Session["internal/session"]
+    Runtime --> Types["internal/types"]
+    Runtime --> Tools["internal/tools"]
+    Runtime --> LSP["internal/lsp"]
+    Runtime --> MCP["internal/mcp"]
+    Runtime --> Plugin["internal/plugin"]
+    Runtime --> Policy["internal/policy"]
+    Runtime --> Git["internal/git"]
+    Runtime --> Registry["internal/registry"]
+    Runtime --> Compact["internal/compact"]
+    Runtime --> Telemetry["internal/telemetry"]
 
-```
-os.Args[1:] ──► cli.ParseArgs() ──► *cli.Action (type switch)
-                          │
-          ┌───────────────┼─────────────────────────┐
-          ▼               ▼                         ▼
-     runRepl()       runPrompt()            resumeSession()
-```
+    API --> Provider["Anthropic / OpenAI-compatible provider"]
+    API --> Types
+    API --> Config
 
-### 2. Single Conversation Turn
-
-This is the core loop inside `ConversationRuntime.RunTurn()`:
-
-```
-  ┌─────────────── RunTurn(ctx, userInput) ─────────────┐
-  │                                                      │
-  │  1. Push user message to session                    │
-  │     Session.PushUserText(userInput)                 │
-  │         │                                            │
-  │         ▼                                            │
-  │  2. Pre-flight compaction (if tokens ≥ threshold)   │
-  │     CompactSession(session, config)                  │
-  │         │                                            │
-  │         ▼                                            │
-  │  3. Build tool definitions from registry            │
-  │     ToolRegistry.Definitions(allowedTools)           │
-  │         │                                            │
-  │         ▼                                            │
-  │  4. Send to LLM via streaming API                   │
-  │     apiClient.SendMessage(ctx, messages, opts)      │
-  │         │                                            │
-  │         ▼                                            │
-  │  5. Assemble assistant message from stream          │
-  │     buildAssistantMessage(eventsChan):              │
-  │       ├─ EventTextDelta   → append to text buffer    │
-  │       ├─ EventToolUse     → flush text, add block    │
-  │       ├─ EventUsage       → record token usage       │
-  │       └─ EventMessageStop → signal end               │
-  │         │                                            │
-  │         ▼                                            │
-  │  6. Push assistant message to session               │
-  │     Session.PushMessage(assistantMsg)                │
-  │         │                                            │
-  │         ▼                                            │
-  │  7. Execute tool calls (if any) ──┐                  │
-  │     for each tool_use:            │                  │
-  │       ├─ PermissionPolicy.check() │                  │
-  │       ├─ ToolExecutor.Execute()   │                  │
-  │       └─ Push tool result         │                  │
-  │                                   │                  │
-  │     ───── back to step 4 ────────┘ (loop ≤ maxIterations)│
-  │                                                      │
-  │  8. Post-turn compaction check                       │
-  │  9. Save session to .jsonl                           │
-  │ 10. Return TurnSummary                                │
-  └──────────────────────────────────────────────────────┘
+    Session --> Types
+    Commands --> Session
+    Commands --> Runtime
+    Tools --> LSP
+    Runtime --> Remote["internal/remote"]
+    Runtime --> OAuth["internal/oauth"]
 ```
 
-### 3. Tool Execution Pipeline
+## Component Connectivity
 
-```
-ToolExecutor.Execute(ctx, toolName, inputJSON)
-        │
-        ▼
-canonicalExecutorToolName(toolName)   ← alias normalization (e.g., "readfile" → "read_file")
-        │
-        ▼
-  ┌─────┴──────────────────────────────────────┐
-  │                                             │
-  │ read_file      → FileOps.ReadFile()         │
-  │ write_file     → FileOps.WriteFile()        │
-  │ edit_file      → FileOps.EditFile()         │
-  │ glob_search    → FileOps.GlobFiles()        │
-  │ grep_search    → FileOps.GrepSearch()       │
-  │ bash           → ExecuteBash(ctx, input)     │
-  │ web_fetch      → FetchURL(url, timeout)      │
-  │ lsp            → LspRegistry.Dispatch()      │
-  │ repl           → ExecuteREPL(ctx, input)     │
-  │ agent          → handleAgent(input)          │
-  │ task_*         → TaskManager.Create/Get/List │
-  │ worker_*       → Worker Boot Lifecycle       │
-  │ mcp            → MCP Server Tool Invocation   │
-  │ skill          → Skill Loader & Invocation    │
-  │ ... (~40 total tools)                        │
-  └─────────────────────────────────────────────┘
-        │
-        ▼
-  JSON output string (or error)
-```
+The runtime is the main integration point. Most packages either feed configuration/state into `internal/runtime` or implement capability surfaces that the runtime exposes to the model as tools.
 
-### 4. Session Persistence Flow
+```mermaid
+graph LR
+    subgraph Entry["Entry and UX"]
+        Main["cmd/tastecode/main.go"]
+        CLI["internal/cli"]
+        Commands["internal/commands"]
+        TUI["internal/tui"]
+    end
 
-```
-Session.New()
-    │
-    ├─ WithPersistencePath(path)   → .tastecode/sessions/<id>.jsonl
-    │
-    ├─ PushUserText(text)           → append user message block
-    ├─ PushMessage(msg)             → append any role message
-    │
-    ├─ SaveToPath()                 → write all messages as JSONL lines
-    │
-    ├─ LoadFromPath(path)           → read JSONL, reconstruct session
-    │
-    └─ CompactSession(config)       → remove older messages,
-                                       preserve recent N + summary
-```
+    subgraph Core["Conversation Core"]
+        Runtime["internal/runtime"]
+        Session["internal/session"]
+        Types["internal/types"]
+        Config["internal/config"]
+    end
 
-### 5. Permission Enforcement
+    subgraph Model["Model API"]
+        API["internal/api"]
+        Anthropic["anthropic.go"]
+        OpenAI["openai_compat.go"]
+        SSE["sse_parser.go"]
+    end
 
-```
-PermissionPolicy.check(toolName, input)
-        │
-   ┌────┴─────────────────────────────┐
-   ▼                                  ▼
-dontAsk (default)              alwaysApprove / neverApprove
-   │                                  │
-   ├─ read-only tools  → allow         │
-   ├─ write tools      → prompt        ▼
-   └─ bash/agent tools → prompt    policy decision
-                                   (allow / deny)
+    subgraph Capabilities["Execution Capabilities"]
+        Tools["internal/tools"]
+        MCP["internal/mcp"]
+        LSP["internal/lsp"]
+        Plugin["internal/plugin"]
+        Registry["internal/registry"]
+        Policy["internal/policy"]
+        Git["internal/git"]
+        Remote["internal/remote"]
+    end
+
+    Main --> CLI
+    Main --> Commands
+    Main --> TUI
+    Main --> Runtime
+    Main --> Config
+    Runtime --> Session
+    Runtime --> Types
+    Runtime --> API
+    Runtime --> Tools
+    Runtime --> MCP
+    Runtime --> LSP
+    Runtime --> Plugin
+    Runtime --> Registry
+    Runtime --> Policy
+    Runtime --> Git
+    Runtime --> Remote
+    API --> Anthropic
+    API --> OpenAI
+    API --> SSE
+    API --> Types
+    Session --> Types
 ```
 
----
+## Main Execution Modes
 
-## Key Design Patterns
+### Interactive REPL
 
-- **Functional Options** — `ConversationRuntime` is configured via `WithPermissionPolicy()`, `WithAllowedTools()`, etc.
-- **Strategy Pattern** — `ToolExecutor` dispatches to per-tool handlers; `PermissionPolicy` abstracts approval logic
-- **Event Stream** — LLM responses arrive as a channel of `types.AssistantEvent` (text delta, tool use, usage, stop)
-- **Compaction Trigger** — Pre-flight check before each API call; post-turn check on cumulative token budget
-- **Hook System** — Pre/post tool-use hooks via `HookRunner` interface for extensibility
+`cmd/tastecode/main.go` calls `runRepl(...)`. The REPL:
 
----
+1. Loads runtime configuration and model/provider settings.
+2. Creates or resumes a `session.Session`.
+3. Creates an `api.Client`.
+4. Creates a `runtime.ConversationRuntime`.
+5. Reads user input until `/exit`, EOF, or interrupt.
+6. Routes slash commands through command handlers.
+7. Sends normal prompts to `ConversationRuntime.RunTurn`.
+8. Renders streaming text, tool results, errors, and session status.
 
-## Slash Commands (Interactive Mode)
+### One-Shot Prompt
 
-| Command | Description |
-|---|---|
-| `/help` | List available slash commands |
-| `/status` | Show current session status |
-| `/compact` | Compact conversation to reduce context usage |
-| `/clear [--confirm]` | Start a fresh session |
-| `/cost` | Show token usage and estimated cost |
-| `/resume <session>` | Resume a saved session |
-| `/diff` | Show git diff of changes |
-| `/export [file]` | Export session as markdown transcript |
-| `/doctor` | Run diagnostics on local setup |
+`cmd/tastecode/main.go` calls `runPrompt(...)`. This path constructs the same core runtime pieces as the REPL but performs a single conversation turn and exits. It is intended for scripts, shell usage, and non-interactive workflows.
 
----
+### Session Resume
+
+Resume flows load JSONL session state through `internal/session` or runtime session-control helpers, reconstruct conversation messages, preserve metadata, and continue the conversation with the configured model/provider.
+
+## Conversation Turn Flow
+
+`internal/runtime.ConversationRuntime.RunTurn` is the central runtime loop.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant CLI as cmd/tastecode
+    participant R as runtime.ConversationRuntime
+    participant S as session.Session
+    participant A as api.Client
+    participant T as runtime.ToolExecutor
+    participant P as PermissionPolicy
+
+    U->>CLI: prompt text
+    CLI->>R: RunTurn(ctx, prompt)
+    R->>S: PushUserText(prompt)
+    R->>R: optional preflight compaction
+    R->>R: build tool definitions
+    R->>A: SendMessage(messages, options)
+    A-->>R: stream AssistantEvent values
+    R->>R: assemble assistant message
+    R->>S: PushMessage(assistant)
+    alt assistant requested tools
+        loop each tool call
+            R->>P: check permission
+            P-->>R: allow / deny / ask
+            R->>T: Execute(ctx, tool, input)
+            T-->>R: JSON result or error
+            R->>S: Push tool result
+        end
+        R->>A: continue with tool results
+    else no tools
+        R-->>CLI: TurnSummary
+    end
+    CLI-->>U: rendered response
+```
+
+The conversation loop supports multiple assistant/tool iterations in a single user turn. It stops when the assistant returns a final text answer, an error occurs, or the configured max iteration limit is reached.
+
+## Package Details
+
+### `cmd/tastecode`
+
+Entrypoint package for the executable.
+
+Primary responsibilities:
+
+- Parse process arguments via `internal/cli`.
+- Dispatch top-level actions such as REPL, prompt mode, resume, init, and help.
+- Construct runtime config, session, API client, permission policy, and TUI rendering helpers.
+- Implement the interactive REPL loop.
+- Handle one-shot prompt execution.
+- Bridge user-facing slash commands into command/runtime/session operations.
+
+Key file:
+
+- `cmd/tastecode/main.go`
+
+### `internal/cli`
+
+Command-line parsing and text/JSON rendering helpers.
+
+Responsibilities:
+
+- Parse flags such as model selection, allowed tools, output mode, resume mode, permission mode, base commit, theme, and prompt text.
+- Provide structured action types used by `cmd/tastecode`.
+- Render help and command output.
+- Parse input forms for prompt and REPL usage.
+
+Important files:
+
+- `args.go`
+- `help.go`
+- `input.go`
+- `render.go`
+- `slash_commands.go`
+
+### `internal/runtime`
+
+Core orchestration package. This is the largest and most important package in the Go codebase.
+
+Responsibilities:
+
+- Run conversation turns.
+- Build model tool definitions.
+- Dispatch built-in tools.
+- Enforce permissions.
+- Run pre/post tool hooks.
+- Track usage and telemetry.
+- Handle auto-compaction and session health probes.
+- Normalize Rust-style and Go-style tool names.
+- Manage worker, task, team, cron, MCP, plugin, session-control, recovery, and git workflow runtime surfaces.
+
+Important files:
+
+- `conversation.go`: main conversation loop.
+- `tool_executor.go`: direct tool executor used by runtime turns.
+- `tool_registry.go`: global tool registry and built-in tool dispatch.
+- `mvp_tool_specs.go`: built-in tool schema definitions advertised to providers.
+- `handler_builtins.go`: handlers for many runtime built-ins.
+- `handler_worker.go`: worker tool handlers backed by worker boot state.
+- `worker_boot.go`: worker lifecycle state machine.
+- `permissions.go`, `permission_enforcer.go`, `permission_prompter.go`: permission model.
+- `hooks.go`: hook interfaces and execution.
+- `compact.go`, `summary_compression.go`, `threshold_engine.go`: compaction support.
+- `session_control.go`: runtime session management helpers.
+- `mcp.go`, `mcp_lifecycle_hardened.go`, `mcp_tool_bridge.go`: MCP runtime state and bridge helpers.
+- `plugin_registry.go`: runtime plugin tool registration.
+- `repl.go`: REPL tool implementation.
+- `team_cron_registry.go`, `task_packet.go`: delegation support.
+
+Runtime boundaries:
+
+- It imports `internal/api` to call the model.
+- It imports `internal/session` to mutate conversation state.
+- It imports `internal/tools` for concrete local operations.
+- It exposes tool schemas through `mvp_tool_specs.go`.
+- It should remain the only package that deeply coordinates all model/tool/session behavior.
+
+### `internal/api`
+
+Provider API layer.
+
+Responsibilities:
+
+- Construct Anthropic and OpenAI-compatible request bodies.
+- Convert `types.ConversationMessage` into provider-specific message structures.
+- Parse provider streams into `types.AssistantEvent`.
+- Handle SSE parsing.
+- Apply provider routing and preflight checks.
+- Track prompt-cache and usage metadata.
+- Provide mock service support for parity and unit tests.
+
+Important files:
+
+- `client.go`: provider-agnostic client entrypoint.
+- `anthropic.go`: Anthropic request/stream implementation.
+- `openai_compat.go`: OpenAI-compatible request/stream implementation.
+- `request_types.go`: provider request/response structs.
+- `sse.go`, `sse_parser.go`: SSE parsing.
+- `provider_routing.go`: provider/model routing logic.
+- `prompt_cache.go`: prompt-cache metadata helpers.
+- `mock_service.go`: mock API surface for tests.
+
+Provider flow:
+
+```mermaid
+flowchart LR
+    Runtime["runtime.ConversationRuntime"] --> Client["api.Client.SendMessage"]
+    Client --> Build["buildRequest"]
+    Build --> Route{"Provider"}
+    Route --> Anthropic["Anthropic request body"]
+    Route --> OpenAI["OpenAI-compatible request body"]
+    Anthropic --> HTTP["HTTP client"]
+    OpenAI --> HTTP
+    HTTP --> SSE["SSE parser"]
+    SSE --> Events["types.AssistantEvent"]
+    Events --> Runtime
+```
+
+### `internal/session`
+
+Durable session state package.
+
+Responsibilities:
+
+- Represent conversation state in `Session`.
+- Store user, assistant, and tool messages.
+- Persist sessions as JSONL.
+- Load sessions from disk.
+- Track prompt history.
+- Track compaction metadata and fork metadata.
+- Manage session stores and handles.
+
+Important files:
+
+- `session.go`: session model and JSONL serialization.
+- `store.go`: session store helpers.
+- `session_control.go`: session handle/control model.
+- `compaction.go`: session compaction support.
+- `oversized.go`: oversized-session handling.
+
+Persistence model:
+
+```mermaid
+flowchart TD
+    Session["session.Session"] --> Messages["[]types.ConversationMessage"]
+    Session --> Meta["session metadata"]
+    Session --> PromptHistory["prompt history"]
+    Session --> Compaction["compaction metadata"]
+    Session --> JSONL[".tastecode/sessions/*.jsonl"]
+    JSONL --> Load["LoadFromPath"]
+    Load --> Session
+```
+
+### `internal/types`
+
+Shared domain types used across API, runtime, and session.
+
+Responsibilities:
+
+- Define conversation messages and content blocks.
+- Define stream events and assistant events.
+- Define token usage and cumulative usage structures.
+- Define prompt cache and hash support.
+- Provide stable JSON contracts for persisted sessions and provider conversion.
+
+Important files:
+
+- `message.go`
+- `event.go`
+- `stream_event.go`
+- `usage.go`
+- `prompt_cache.go`
+- `hash.go`
+
+### `internal/config`
+
+Configuration model, loading, and validation.
+
+Responsibilities:
+
+- Represent runtime feature configuration.
+- Load settings from workspace and user config locations.
+- Create default config when needed.
+- Validate config values and provider settings.
+- Represent permission mode, provider, MCP, git, policy, and tool settings.
+
+Important files:
+
+- `manager.go`: config manager for load/save/update.
+- `types.go`: runtime config and feature config types.
+- `validate.go`: config diagnostics.
+- `jsonutil.go`: JSON helpers.
+
+Common config locations:
+
+- Workspace `.tastecode/settings.json`
+- Workspace `.tastecode.json`
+- User `~/.tastecode/settings.json`
+- Environment variables used by provider/API setup.
+
+### `internal/tools`
+
+Concrete local tool implementations.
+
+Responsibilities:
+
+- Run bash commands.
+- Validate shell commands.
+- Read/write/edit files.
+- Search files by glob and grep.
+- Fetch URLs and perform web search.
+- Execute local skills and agents.
+- Provide sandbox input types.
+- Provide LSP and PDF helper implementations.
+
+Important files:
+
+- `bash.go`, `bash_validation.go`
+- `file_ops.go`
+- `web_fetch.go`
+- `skill.go`
+- `agent.go`
+- `lsp.go`
+- `sandbox.go`
+- `task_manager.go`
+
+Tool execution is usually reached through `internal/runtime.ToolExecutor`, not by calling `internal/tools` directly from the CLI.
+
+### `internal/mcp`
+
+Model Context Protocol support.
+
+Responsibilities:
+
+- Represent MCP servers and clients.
+- Start and manage stdio MCP servers.
+- Connect to HTTP/SSE MCP transports.
+- Bridge MCP tools/resources into runtime surfaces.
+- Manage MCP lifecycle and degraded states.
+
+Important files:
+
+- `client.go`, `client_bootstrap.go`
+- `manager.go`
+- `stdio.go`, `stdio_manager.go`
+- `sse_transport.go`
+- `lifecycle.go`
+- `tool_bridge.go`
+- `bridge.go`
+- `server.go`
+
+MCP connectivity:
+
+```mermaid
+flowchart LR
+    Config["MCP config"] --> Manager["internal/mcp.Manager"]
+    Manager --> Stdio["stdio server process"]
+    Manager --> SSE["SSE/HTTP transport"]
+    Stdio --> Client["MCP client"]
+    SSE --> Client
+    Client --> Resources["resources"]
+    Client --> Tools["tools"]
+    Resources --> Runtime["runtime MCP handlers"]
+    Tools --> Runtime
+```
+
+### `internal/lsp`
+
+Language Server Protocol helper package.
+
+Responsibilities:
+
+- Provide LSP client operations for code intelligence.
+- Support symbols, references, diagnostics, definitions, and hover-like queries.
+- Back the runtime `lsp` tool.
+
+Important file:
+
+- `client.go`
+
+### `internal/commands`
+
+Slash command specification and command registry.
+
+Responsibilities:
+
+- Define slash command metadata.
+- Provide command lookup/spec support.
+- Support REPL commands such as status, compact, diff, export, resume, MCP, doctor, and related command families.
+
+Important files:
+
+- `slash_commands.go`
+- `spec.go`
+
+### `internal/tui`
+
+Terminal UI rendering package.
+
+Responsibilities:
+
+- Render streaming assistant text.
+- Render tool blocks and turn summaries.
+- Render status bars, layout, themes, session picker, diff viewer, pager, search, and compact terminal views.
+
+Important files:
+
+- `render.go`
+- `streaming_renderer.go`
+- `tool_block.go`
+- `turn_summary.go`
+- `status_bar.go`
+- `layout.go`
+- `theme.go`
+- `diff_viewer.go`
+- `session_picker.go`
+- `pager.go`
+
+### `internal/plugin` and `internal/plugins`
+
+Plugin system packages.
+
+Responsibilities:
+
+- Load plugin descriptors.
+- Manage plugin lifecycle.
+- Track enabled plugins.
+- Expose plugin metadata to runtime integration.
+
+Important files:
+
+- `internal/plugin/manager.go`
+- `internal/plugin/plugin.go`
+- `internal/plugins/plugin.go`
+
+### `internal/policy`
+
+Policy engine package.
+
+Responsibilities:
+
+- Evaluate structured policy rules.
+- Provide recovery recipes connected to policy failures.
+- Keep policy behavior separate from the runtime permission prompt machinery.
+
+Important files:
+
+- `engine.go`
+- `recovery_recipes.go`
+
+### `internal/registry`
+
+State registries used by delegation/runtime features.
+
+Responsibilities:
+
+- Track tasks and task lifecycle.
+- Track teams.
+- Track cron entries.
+- Provide eviction policy support for stale or terminal entries.
+
+Important files:
+
+- `task_registry.go`
+- `team.go`
+- `cron.go`
+
+### `internal/cron`
+
+Cron registry primitives. This package is separate from `internal/runtime/team_cron_registry.go` and `internal/registry/cron.go`; it exists for cron-specific state and tests.
+
+Important file:
+
+- `registry.go`
+
+### `internal/git`
+
+Git workflow helpers.
+
+Responsibilities:
+
+- Detect git context.
+- Track stale branch/base state.
+- Manage branch locks.
+- Support workflow-related runtime checks.
+
+Important files:
+
+- `context.go`
+- `workflow.go`
+- `branch_lock.go`
+- `stale_branch.go`
+
+### `internal/oauth`
+
+OAuth helper package.
+
+Responsibilities:
+
+- Represent OAuth state.
+- Support auth flows used by MCP or external services.
+
+Important file:
+
+- `oauth.go`
+
+### `internal/remote`
+
+Remote integration helpers.
+
+Responsibilities:
+
+- Provide remote proxy primitives.
+- Represent session context for remote execution surfaces.
+
+Important files:
+
+- `proxy.go`
+- `session_context.go`
+
+### `internal/compact`
+
+Compaction threshold policy package.
+
+Responsibilities:
+
+- Define threshold behavior used to decide when conversation compaction should run.
+- Keep low-level threshold behavior separate from runtime turn orchestration.
+
+Important file:
+
+- `threshold.go`
+
+### `internal/prompt`
+
+Prompt construction support.
+
+Responsibilities:
+
+- Build prompt fragments.
+- Represent prompt-time tool definitions.
+
+Important files:
+
+- `builder.go`
+- `tool_def.go`
+
+### `internal/recovery`
+
+Recovery recipe package.
+
+Responsibilities:
+
+- Store recovery recipe definitions used by policy/runtime recovery paths.
+
+Important file:
+
+- `recipes.go`
+
+### `internal/telemetry` and `internal/tracing`
+
+Observability packages.
+
+Responsibilities:
+
+- Collect runtime telemetry.
+- Represent trace events and helper functions.
+- Support session tracing from runtime/API paths.
+
+Important files:
+
+- `internal/telemetry/collector.go`
+- `internal/tracing/tracing.go`
+
+## Tool System
+
+Tools are advertised to the model as JSON schemas and executed by the runtime when the model emits tool calls.
+
+```mermaid
+flowchart TD
+    Specs["runtime/mvp_tool_specs.go"] --> ToolDefs["API tool definitions"]
+    ToolDefs --> Provider["LLM provider"]
+    Provider --> ToolUse["assistant tool_use / tool_calls"]
+    ToolUse --> Runtime["ConversationRuntime"]
+    Runtime --> Permission["Permission policy"]
+    Permission --> Executor["ToolExecutor.Execute"]
+    Executor --> Canonical["canonicalExecutorToolName"]
+    Canonical --> Builtins["handler_builtins.go"]
+    Canonical --> Worker["handler_worker.go"]
+    Canonical --> FileOps["tools.FileOps"]
+    Canonical --> Bash["tools.ExecuteBash"]
+    Canonical --> MCP["MCP registry/client"]
+    Canonical --> LSP["LSP dispatch"]
+    Builtins --> Result["tool result message"]
+    Worker --> Result
+    FileOps --> Result
+    Bash --> Result
+    MCP --> Result
+    LSP --> Result
+    Result --> Runtime
+```
+
+Major tool groups:
+
+| Tool group | Runtime entry | Implementation |
+| --- | --- | --- |
+| Shell | `bash`, `powershell` | `internal/tools/bash.go`, `internal/runtime/handler_builtins.go` |
+| File/search | `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search` | `internal/tools/file_ops.go` |
+| Web | `web_fetch`, `web_search` | `internal/tools/web_fetch.go` |
+| Runtime state | `config`, `todo_write`, `sleep`, `structured_output`, `repl` | `internal/runtime/handler_builtins.go`, `internal/runtime/repl.go` |
+| User workflow | `ask_user_question`, `send_user_message`, `brief`, `tool_search` | `internal/runtime/handler_builtins.go` |
+| Delegation | `task_*`, `worker_*`, `team_*`, `cron_*`, `agent`, `skill` | `internal/runtime`, `internal/registry`, `internal/tools` |
+| Knowledge | `notebook_edit`, `lsp` | `internal/tools/notebook`, `internal/lsp` |
+| MCP | `list_mcp_resources`, `read_mcp_resource`, `mcp_auth`, `mcp` | `internal/runtime`, `internal/mcp` |
+| Remote | `remote_trigger` | `internal/runtime/handler_builtins.go` |
+
+## Permission and Safety Flow
+
+The permission system exists between model-requested tools and concrete execution.
+
+```mermaid
+flowchart TD
+    ToolCall["Tool call"] --> Requirement["Tool permission requirement"]
+    Requirement --> Policy["PermissionPolicy / PermissionEnforcer"]
+    Policy --> Decision{"Decision"}
+    Decision -->|allow| Execute["Execute tool"]
+    Decision -->|deny| Denied["Return denied tool result"]
+    Decision -->|ask| Prompt["PermissionPrompter / user prompt"]
+    Prompt --> UserDecision{"User decision"}
+    UserDecision -->|approve| Execute
+    UserDecision -->|reject| Denied
+    Execute --> Hooks["Pre/Post hooks"]
+    Hooks --> Result["Tool result"]
+```
+
+Related runtime files:
+
+- `permissions.go`
+- `permission_context.go`
+- `permission_enforcer.go`
+- `permission_prompter.go`
+- `bash_validation.go`
+- `hooks.go`
+
+## Session and Compaction Flow
+
+Sessions are the durable contract between turns. Compaction reduces context size while preserving recent messages and a summary.
+
+```mermaid
+flowchart TD
+    NewTurn["New user turn"] --> Session["session.Session"]
+    Session --> Estimate["usage / token estimate"]
+    Estimate --> Threshold{"Over threshold?"}
+    Threshold -->|no| Send["Send messages to API"]
+    Threshold -->|yes| Compact["runtime/session compaction"]
+    Compact --> Summary["summary message + metadata"]
+    Summary --> Send
+    Send --> Assistant["assistant response"]
+    Assistant --> Save["Save JSONL session"]
+```
+
+Related packages:
+
+- `internal/session`
+- `internal/runtime/compact.go`
+- `internal/runtime/summary_compression.go`
+- `internal/compact`
+- `internal/types/usage.go`
+
+## Provider Request Flow
+
+The API client hides provider differences behind `Client.SendMessage`.
+
+```mermaid
+flowchart TD
+    Runtime["ConversationRuntime"] --> Options["api.SendOptions"]
+    Runtime --> Messages["[]types.ConversationMessage"]
+    Options --> Client["api.Client"]
+    Messages --> Client
+    Client --> Provider{"Provider"}
+    Provider --> Anthropic["Anthropic format"]
+    Provider --> OpenAI["OpenAI-compatible format"]
+    Anthropic --> HTTP["HTTP stream request"]
+    OpenAI --> HTTP
+    HTTP --> Parser["SSE parser"]
+    Parser --> Events["types.AssistantEvent"]
+    Events --> Runtime
+```
+
+Provider-specific concerns live in `internal/api`, not in `cmd/tastecode`.
+
+## Data Contracts
+
+The most important data contracts are:
+
+| Contract | Package | Purpose |
+| --- | --- | --- |
+| `types.ConversationMessage` | `internal/types` | Session/API/runtime message representation |
+| `types.ContentBlock` | `internal/types` | Text, tool use, and tool result blocks |
+| `types.AssistantEvent` | `internal/types` | Stream event consumed by runtime |
+| `types.TokenUsage` | `internal/types` | Per-turn usage accounting |
+| `session.Session` | `internal/session` | Durable conversation state |
+| `api.SendOptions` | `internal/api` | Provider call options |
+| `runtime.ToolSpec` | `internal/runtime` | Tool advertisement schema |
+| `config.RuntimeConfig` | `internal/config` | Provider/runtime feature config |
+
+## Testing Strategy
+
+The Go codebase uses package-level unit tests and focused parity tests.
+
+Common validation commands:
+
+```sh
+go test ./...
+go test ./internal/runtime ./internal/tools ./internal/api
+go test ./cmd/tastecode
+```
+
+High-value test areas:
+
+- Provider request/stream conversion in `internal/api`.
+- Conversation loop behavior in `internal/runtime`.
+- Tool dispatch and schema parity in `internal/runtime`.
+- File, bash, web, and agent tool behavior in `internal/tools`.
+- Session persistence and compaction in `internal/session`.
+- MCP lifecycle and transport behavior in `internal/mcp`.
+- CLI parsing and output rendering in `internal/cli`.
+- TUI rendering components in `internal/tui`.
+
+## Development Guidelines
+
+- Keep provider-specific behavior inside `internal/api`.
+- Keep orchestration behavior inside `internal/runtime`.
+- Keep concrete local operations inside `internal/tools`.
+- Use `internal/types` for shared message/event structures instead of duplicating provider structs.
+- Prefer adding runtime tests when changing conversation, tool, permission, or session behavior.
+- Prefer adding API tests when changing provider request/stream shapes.
+- Keep session JSON contracts backward compatible whenever possible.
 
 ## License
 
-© Autobytaste Lab
+Copyright Autobytaste Lab.
