@@ -1,0 +1,245 @@
+package runtime
+
+import (
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// McpConnectionStatus represents the status of a managed MCP server connection.
+type McpConnectionStatus int
+
+const (
+	McpDisconnected  McpConnectionStatus = iota // Disconnected
+	McpConnecting                                // Connecting
+	McpConnected                                 // Connected
+	McpAuthRequired                              // Auth required
+	McpError                                     // Error state
+)
+
+func (s McpConnectionStatus) String() string {
+	switch s {
+	case McpDisconnected:
+		return "disconnected"
+	case McpConnecting:
+		return "connecting"
+	case McpConnected:
+		return "connected"
+	case McpAuthRequired:
+		return "auth_required"
+	case McpError:
+		return "error"
+	default:
+		return "unknown"
+	}
+}
+
+// McpResourceInfo is metadata about an MCP resource.
+type McpResourceInfo struct {
+	URI         string  `json:"uri"`
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
+	MimeType    *string `json:"mime_type,omitempty"`
+}
+
+// McpToolInfo is metadata about an MCP tool exposed by a server.
+type McpToolInfo struct {
+	Name         string          `json:"name"`
+	Description  *string         `json:"description,omitempty"`
+	InputSchema  json.RawMessage `json:"input_schema,omitempty"`
+}
+
+// McpServerState is tracked state of an MCP server connection.
+type McpServerState struct {
+	ServerName    string                `json:"server_name"`
+	Status        McpConnectionStatus   `json:"status"`
+	Tools         []McpToolInfo         `json:"tools"`
+	Resources     []McpResourceInfo     `json:"resources"`
+	ServerInfo    *string               `json:"server_info,omitempty"`
+	ErrorMessage  *string               `json:"error_message,omitempty"`
+	RegisteredAt  uint64                `json:"registered_at"`
+}
+
+// Default stale MCP server TTL: 30 minutes.
+const DefaultMcpStaleTtlSecs = 1800
+
+func mcpNowSecs() uint64 {
+	return uint64(time.Now().Unix())
+}
+
+// McpToolRegistry is a stateful client registry for MCP server connections.
+type McpToolRegistry struct {
+	mu      sync.Mutex
+	servers map[string]McpServerState
+}
+
+// NewMcpToolRegistry creates a new empty registry.
+func NewMcpToolRegistry() *McpToolRegistry {
+	return &McpToolRegistry{
+		servers: make(map[string]McpServerState),
+	}
+}
+
+// RegisterServer registers or upserts an MCP server state.
+func (r *McpToolRegistry) RegisterServer(
+	serverName string,
+	status McpConnectionStatus,
+	tools []McpToolInfo,
+	resources []McpResourceInfo,
+	serverInfo *string,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.servers[serverName] = McpServerState{
+		ServerName:   serverName,
+		Status:       status,
+		Tools:        tools,
+		Resources:    resources,
+		ServerInfo:   serverInfo,
+		ErrorMessage: nil,
+		RegisteredAt: mcpNowSecs(),
+	}
+}
+
+// EvictStale removes servers that have been disconnected or in error state longer than ttlSecs.
+func (r *McpToolRegistry) EvictStale(ttlSecs uint64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := mcpNowSecs()
+	before := len(r.servers)
+	for name, server := range r.servers {
+		if server.Status == McpConnected || server.Status == McpConnecting {
+			continue // never evict active servers
+		}
+		if now-server.RegisteredAt < ttlSecs {
+			continue // within TTL
+		}
+		delete(r.servers, name)
+	}
+	return before - len(r.servers)
+}
+
+// EvictStaleDefault evicts using the default 30-minute TTL.
+func (r *McpToolRegistry) EvictStaleDefault() int {
+	return r.EvictStale(DefaultMcpStaleTtlSecs)
+}
+
+// GetServer retrieves the state of a specific server.
+func (r *McpToolRegistry) GetServer(serverName string) (*McpServerState, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return nil, false
+	}
+	return &s, true
+}
+
+// ListServers returns all registered server states.
+func (r *McpToolRegistry) ListServers() []McpServerState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	servers := make([]McpServerState, 0, len(r.servers))
+	for _, s := range r.servers {
+		servers = append(servers, s)
+	}
+	return servers
+}
+
+// ListResources returns the resources of a connected server.
+func (r *McpToolRegistry) ListResources(serverName string) ([]McpResourceInfo, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != McpConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status)
+	}
+	return s.Resources, nil
+}
+
+// ReadResource reads a specific resource from a connected server.
+func (r *McpToolRegistry) ReadResource(serverName, uri string) (*McpResourceInfo, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != McpConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status)
+	}
+
+	for i := range s.Resources {
+		if s.Resources[i].URI == uri {
+			res := &s.Resources[i]
+			return res, nil
+		}
+	}
+	return nil, fmt.Errorf("resource '%s' not found on server '%s'", uri, serverName)
+}
+
+// ListTools returns the tools of a connected server.
+func (r *McpToolRegistry) ListTools(serverName string) ([]McpToolInfo, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return nil, fmt.Errorf("server '%s' not found", serverName)
+	}
+	if s.Status != McpConnected {
+		return nil, fmt.Errorf("server '%s' is not connected (status: %s)", serverName, s.Status)
+	}
+	return s.Tools, nil
+}
+
+// SetAuthStatus updates the auth/connection status of a server.
+func (r *McpToolRegistry) SetAuthStatus(serverName string, status McpConnectionStatus) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return fmt.Errorf("server '%s' not found", serverName)
+	}
+	s.Status = status
+	r.servers[serverName] = s
+	return nil
+}
+
+// Disconnect removes a server from the registry.
+func (r *McpToolRegistry) Disconnect(serverName string) (*McpServerState, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.servers[serverName]
+	if !ok {
+		return nil, false
+	}
+	delete(r.servers, serverName)
+	return &s, true
+}
+
+// Len returns the number of registered servers.
+func (r *McpToolRegistry) Len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.servers)
+}
+
+// IsEmpty checks if the registry has no registered servers.
+func (r *McpToolRegistry) IsEmpty() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.servers) == 0
+}

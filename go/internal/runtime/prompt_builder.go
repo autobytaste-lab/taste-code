@@ -132,72 +132,10 @@ func normalizeContent(content string) string {
 	return result
 }
 
-// GitContext holds detected git repository information.
-type GitContext struct {
-	CurrentBranch  string
-	RecentCommits  []GitCommit
-	UpstreamBranch *string
-}
-
-// GitCommit represents a single commit entry.
-type GitCommit struct {
-	Hash    string
-	Subject string
-}
-
-func (gc *GitContext) Render() string {
-	if gc == nil || len(gc.RecentCommits) == 0 {
-		return ""
-	}
-	var lines []string
-	lines = append(lines, "# Git context")
-	lines = append(lines, fmt.Sprintf(" - Current branch: %s", gc.CurrentBranch))
-	if gc.UpstreamBranch != nil {
-		lines = append(lines, fmt.Sprintf(" - Upstream: %s", *gc.UpstreamBranch))
-	}
-	return strings.Join(lines, "\n")
-}
-
 // detectGitContext runs git commands to gather repository metadata.
 func detectGitContext(cwd string) *GitContext {
 	gc := &GitContext{}
-
-	branch := runGitOutput(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	if branch != "" {
-		gc.CurrentBranch = strings.TrimSpace(branch)
-	}
-
-	upstream := runGitOutput(cwd, "rev-parse", "--abbrev-ref", "@{upstream}")
-	if upstream != "" && !strings.Contains(upstream, "no upstream") {
-		s := strings.TrimSpace(upstream)
-		gc.UpstreamBranch = &s
-	}
-
-	// Recent commits (last 5)
-	commitsOutput := runGitOutput(cwd, "--no-pager", "log", "--oneline", "-n", "5")
-	if commitsOutput != "" {
-		scanner := bufio.NewScanner(strings.NewReader(commitsOutput))
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
-			parts := strings.SplitN(line, " ", 2)
-			if len(parts) == 2 {
-				gc.RecentCommits = append(gc.RecentCommits, GitCommit{
-					Hash:    parts[0],
-					Subject: parts[1],
-				})
-			} else if len(parts) == 1 {
-				gc.RecentCommits = append(gc.RecentCommits, GitCommit{
-					Hash:    parts[0],
-					Subject: "",
-				})
-			}
-		}
-	}
-
-	if gc.CurrentBranch != "" || len(gc.RecentCommits) > 0 {
-		return gc
-	}
-	return nil
+	return gc.Detect(cwd)
 }
 
 // readGitStatus runs git status --short.

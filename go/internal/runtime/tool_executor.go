@@ -618,22 +618,22 @@ func (t *toolExecutor) handleNotebookEdit(input string) (string, error) {
 	}
 
 	// Delegate to the notebook edit tool.
-	input := notebook.NotebookEditInput{
+	nbInput := notebook.NotebookEditInput{
 		NotebookPath: params.NotebookPath,
 	}
 	if params.CellID != "" {
-		input.CellID = &params.CellID
+		nbInput.CellID = &params.CellID
 	}
 	if params.CellType != "" {
-		input.CellType = &params.CellType
+		nbInput.CellType = &params.CellType
 	}
 	if params.EditMode != "" {
-		input.EditMode = &params.EditMode
+		nbInput.EditMode = &params.EditMode
 	}
 	if params.NewSource != "" {
-		input.NewSource = &params.NewSource
+		nbInput.NewSource = &params.NewSource
 	}
-	output, err := notebook.ExecuteNotebookEdit(input)
+	output, err := notebook.ExecuteNotebookEdit(nbInput)
 	if err != nil {
 		return "", fmt.Errorf("notebook edit failed: %w", err)
 	}
