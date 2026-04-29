@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -54,4 +56,48 @@ func TestStaticToolExecutor(t *testing.T) {
 			t.Fatal("expected error from handler, got nil")
 		}
 	})
+}
+
+func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	output, err := exec.Execute(context.Background(), "REPL", `{"language":"python","code":"print(1 + 1)","timeout_ms":500}`)
+	if err != nil {
+		t.Fatalf("REPL tool execution failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("REPL output is not JSON: %v", err)
+	}
+
+	for _, key := range []string{"language", "stdout", "stderr", "exitCode", "durationMs"} {
+		if _, ok := parsed[key]; !ok {
+			t.Fatalf("REPL output missing Rust-compatible key %q: %s", key, output)
+		}
+	}
+	if _, ok := parsed["exit_code"]; ok {
+		t.Fatalf("REPL output should not use snake_case exit_code: %s", output)
+	}
+	if _, ok := parsed["duration_ms"]; ok {
+		t.Fatalf("REPL output should not use snake_case duration_ms: %s", output)
+	}
+	if parsed["exitCode"] != float64(0) {
+		t.Fatalf("exitCode = %v; want 0", parsed["exitCode"])
+	}
+	if !strings.Contains(parsed["stdout"].(string), "2") {
+		t.Fatalf("stdout = %q; want to contain 2", parsed["stdout"])
+	}
+}
+
+func TestToolExecutorREPLTimeoutMatchesRustError(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	_, err := exec.Execute(context.Background(), "REPL", `{"language":"python","code":"import time; time.sleep(1)","timeout_ms":10}`)
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if !strings.Contains(err.Error(), "REPL execution exceeded timeout of 10 ms") {
+		t.Fatalf("timeout error = %q", err.Error())
+	}
 }

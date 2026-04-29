@@ -291,6 +291,42 @@ func (b *SystemPromptBuilder) environmentSection() string {
 	return strings.Join(lines, "\n")
 }
 
+// LoadSystemPrompt loads config and project context, then renders the system prompt text.
+// This is the end-to-end function that matches Rust's load_system_prompt.
+func LoadSystemPrompt(cwd, currentDate, osName, osVersion string) []string {
+	projectContext := DiscoverProjectContext(cwd, currentDate)
+
+	builder := NewSystemPromptBuilder().
+		WithOS(osName, osVersion).
+		WithProjectContext(projectContext)
+
+	// Attempt to load config JSON from the workspace.
+	if configJSON := renderConfigFromWorkspace(cwd); configJSON != "" {
+		builder = builder.WithConfigJSON(configJSON)
+	}
+
+	return builder.Build()
+}
+
+func renderConfigFromWorkspace(cwd string) string {
+	// Try to load settings.json from the workspace .tastecode directory.
+	settingsPath := filepath.Join(cwd, ".tastecode", "settings.json")
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return ""
+	}
+
+	content := strings.TrimSpace(string(data))
+	if content == "" {
+		return ""
+	}
+
+	lines := []string{"# Runtime config"}
+	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):\n%s", content)})
+	lines = append(lines, bullets...)
+	return strings.Join(lines, "\n")
+}
+
 // renderProjectContext formats the project context section.
 func renderProjectContext(pc *ProjectContext) string {
 	var lines []string

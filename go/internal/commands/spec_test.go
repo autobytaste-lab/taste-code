@@ -45,13 +45,13 @@ func TestFindSlashCommandSpecCaseInsensitive(t *testing.T) {
 }
 
 func TestFindSlashCommandSpecByAlias(t *testing.T) {
-	// 'quit' is an alias for 'exit'
-	spec := FindSlashCommandSpec("quit")
+	// 'plugins' is a Rust-parity alias for 'plugin'.
+	spec := FindSlashCommandSpec("plugins")
 	if spec == nil {
-		t.Fatal("expected to find 'quit' as alias for 'exit'")
+		t.Fatal("expected to find 'plugins' as alias for 'plugin'")
 	}
-	if spec.Name != "exit" {
-		t.Errorf("expected canonical name 'exit', got %q", spec.Name)
+	if spec.Name != "plugin" {
+		t.Errorf("expected canonical name 'plugin', got %q", spec.Name)
 	}
 }
 
