@@ -321,6 +321,9 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	if len(opts.Tools) > 0 {
 		payload["tools"] = openAICompatibleTools(opts.Tools)
 	}
+	if opts.ToolChoice != nil {
+		payload["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
+	}
 
 	// Add tuning parameters only for non-reasoning models
 	if !isReasoningModel(wireModel) {
@@ -360,12 +363,19 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 			case "text":
 				text.WriteString(block.Text)
 			case "tool_use":
+				if block.ToolUseID == "" || block.ToolName == "" {
+					continue
+				}
+				arguments := block.ToolInput
+				if strings.TrimSpace(arguments) == "" {
+					arguments = "{}"
+				}
 				toolCalls = append(toolCalls, map[string]interface{}{
 					"id":   block.ToolUseID,
 					"type": "function",
 					"function": map[string]interface{}{
 						"name":      block.ToolName,
-						"arguments": block.ToolInput,
+						"arguments": arguments,
 					},
 				})
 			case "tool_result":

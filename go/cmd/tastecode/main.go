@@ -829,6 +829,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		sess,
 		client,
 		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+		runtimepkg.WithAllowedTools(allowedTools),
 	)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 		PermissionMode: runtimePermissionMode(mode),
@@ -1013,6 +1014,7 @@ func handleReplSlashCommand(
 				next,
 				client,
 				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+				runtimepkg.WithAllowedTools(allowedTools),
 			)
 			fmt.Printf("Started new session: %s\n", next.SessionID)
 			return true

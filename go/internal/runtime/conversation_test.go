@@ -90,6 +90,40 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
+func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		tools, ok := body["tools"].([]interface{})
+		if !ok || len(tools) != 1 {
+			t.Fatalf("tools = %#v; want one allowed tool", body["tools"])
+		}
+		tool := tools[0].(map[string]interface{})
+		if tool["name"] != "write_file" {
+			t.Fatalf("tool name = %v; want write_file", tool["name"])
+		}
+		choice := body["tool_choice"].(map[string]interface{})
+		if choice["type"] != "auto" {
+			t.Fatalf("tool_choice = %#v; want auto", choice)
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithAllowedTools([]string{"write_file"}))
+
+	if _, err := rt.RunTurn(context.Background(), "create a file"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+}
+
 func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
