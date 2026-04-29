@@ -14,8 +14,8 @@ import (
 func TestExecutesSimpleCommand(t *testing.T) {
 	// Rust: executes_simple_command
 	input := BashCommandInput{
-		Command:                 "printf 'hello'",
-		Timeout:                 ptrUint64(1000),
+		Command:                   "printf 'hello'",
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(false),
 	}
 
@@ -32,11 +32,47 @@ func TestExecutesSimpleCommand(t *testing.T) {
 	}
 }
 
+func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
+	output, stderr, suppressed := filterBashExcludedOutput(
+		"find . -type f",
+		"./README.md\n./.git/config\n./src/main.go\n",
+		"",
+	)
+
+	if suppressed != 1 {
+		t.Fatalf("suppressed = %d, want 1", suppressed)
+	}
+	if strings.Contains(output, ".git") {
+		t.Fatalf("filtered output should not contain .git path: %q", output)
+	}
+	if !strings.Contains(output, "./README.md") || !strings.Contains(output, "./src/main.go") {
+		t.Fatalf("filtered output lost non-excluded paths: %q", output)
+	}
+	if stderr != "" {
+		t.Fatalf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
+	output, _, suppressed := filterBashExcludedOutput(
+		"find .git -type f",
+		".git/config\n",
+		"",
+	)
+
+	if suppressed != 0 {
+		t.Fatalf("suppressed = %d, want 0 for explicit .git search", suppressed)
+	}
+	if !strings.Contains(output, ".git/config") {
+		t.Fatalf("explicit .git output should be preserved: %q", output)
+	}
+}
+
 func TestDisablesSandboxWhenRequested(t *testing.T) {
 	// Rust: disables_sandbox_when_requested
 	input := BashCommandInput{
-		Command:                 "printf 'hello'",
-		Timeout:                ptrUint64(1000),
+		Command:                   "printf 'hello'",
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -54,8 +90,8 @@ func TestDisablesSandboxWhenRequested(t *testing.T) {
 func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	// Rust: fast_command_exits_before_idle_window
 	input := BashCommandInput{
-		Command:                 "echo hello",
-		Timeout:                ptrUint64(5000),
+		Command:                   "echo hello",
+		Timeout:                   ptrUint64(5000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -75,8 +111,8 @@ func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 func TestHardCeilingKillsSilentProcess(t *testing.T) {
 	// Rust: hard_ceiling_kills_silent_process
 	input := BashCommandInput{
-		Command:                 "sleep 60",
-		Timeout:                ptrUint64(200),
+		Command:                   "sleep 60",
+		Timeout:                   ptrUint64(200),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -98,9 +134,9 @@ func TestHardCeilingKillsSilentProcess(t *testing.T) {
 func TestIdleTimeoutKillsSilentProcess(t *testing.T) {
 	// Rust: idle_timeout_kills_silent_process
 	input := BashCommandInput{
-		Command:                 "sleep 60",
-		Timeout:                ptrUint64(3000),
-		IdleTimeoutMs:          ptrUint64(200),
+		Command:                   "sleep 60",
+		Timeout:                   ptrUint64(3000),
+		IdleTimeoutMs:             ptrUint64(200),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -118,9 +154,9 @@ func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	// Rust: active_command_not_killed_by_idle_timeout
 	// A command that keeps producing output should not be killed by idle timeout
 	input := BashCommandInput{
-		Command:                 "for i in 1 2 3; do echo $i; sleep 0.1; done",
-		Timeout:                ptrUint64(5000),
-		IdleTimeoutMs:          nil, // NOTE: Go's idle timeout may kill active commands differently than Rust
+		Command:                   "for i in 1 2 3; do echo $i; sleep 0.1; done",
+		Timeout:                   ptrUint64(5000),
+		IdleTimeoutMs:             nil, // NOTE: Go's idle timeout may kill active commands differently than Rust
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -138,8 +174,8 @@ func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 func TestShortOutputUnchanged(t *testing.T) {
 	// Rust: short_output_unchanged
 	input := BashCommandInput{
-		Command:                 `python3 -c 'print("x" * 900, end="")'`,
-		Timeout:                ptrUint64(1000),
+		Command:                   `python3 -c 'print("x" * 900, end="")'`,
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -157,8 +193,8 @@ func TestShortOutputUnchanged(t *testing.T) {
 func TestLongOutputTruncated(t *testing.T) {
 	// Rust: long_output_truncated
 	input := BashCommandInput{
-		Command:                 `python3 -c 'print("x" * 20_000, end="")'`,
-		Timeout:                ptrUint64(1000),
+		Command:                   `python3 -c 'print("x" * 20_000, end="")'`,
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -175,8 +211,8 @@ func TestLongOutputTruncated(t *testing.T) {
 func TestExactBoundaryUnchanged(t *testing.T) {
 	// Rust: exact_boundary_unchanged
 	input := BashCommandInput{
-		Command:                 `python3 -c 'print("x" * 1024, end="")'`,
-		Timeout:                ptrUint64(1000),
+		Command:                   `python3 -c 'print("x" * 1024, end="")'`,
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
@@ -195,8 +231,8 @@ func TestExactBoundaryUnchanged(t *testing.T) {
 func TestOneOverBoundaryTruncated(t *testing.T) {
 	// Rust: one_over_boundary_truncated
 	input := BashCommandInput{
-		Command:                 `python3 -c 'print("x" * 1025, end="")'`,
-		Timeout:                ptrUint64(1000),
+		Command:                   `python3 -c 'print("x" * 1025, end="")'`,
+		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
