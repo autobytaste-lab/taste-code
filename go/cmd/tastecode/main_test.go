@@ -1434,15 +1434,14 @@ func TestHandleSessionCommand_List_WithSessions(t *testing.T) {
 func TestHandleConfigCommand_Default(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	os.Chdir(tmpDir)
 	defer os.Chdir(origWd)
 
-	// LoadFromDir(configDir) looks for config at <configDir>/.tastecode/settings.json.
-	// findConfigDir returns tmpDir/.tastecode, so settings must be at .tastecode/.tastecode/settings.json.
-	nested := filepath.Join(tmpDir, ".tastecode", ".tastecode")
-	os.MkdirAll(nested, 0755)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(settingsDir, 0755)
 	settingsData := `{"defaultProvider":"anthropic","model":"claude-sonnet-4-6"}`
-	os.WriteFile(filepath.Join(nested, "settings.json"), []byte(settingsData), 0644)
+	os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settingsData), 0644)
 
 	output := captureStdout(func() {
 		handleConfigCommand()
@@ -1462,6 +1461,7 @@ func TestHandleConfigCommand_Default(t *testing.T) {
 func TestHandleConfigCommand_NoSettings(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	os.Chdir(tmpDir)
 	defer os.Chdir(origWd)
 
@@ -1487,13 +1487,14 @@ func TestHandleConfigCommand_NoSettings(t *testing.T) {
 func TestHandleConfigCommand_WithBaseURL(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	os.Chdir(tmpDir)
 	defer os.Chdir(origWd)
 
-	nested := filepath.Join(tmpDir, ".tastecode", ".tastecode")
-	os.MkdirAll(nested, 0755)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(settingsDir, 0755)
 	settingsData := `{"defaultProvider":"openai","baseURL":"https://api.example.com/v1"}`
-	os.WriteFile(filepath.Join(nested, "settings.json"), []byte(settingsData), 0644)
+	os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settingsData), 0644)
 
 	output := captureStdout(func() {
 		handleConfigCommand()

@@ -220,11 +220,11 @@ func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage,
 	if requestID == "" {
 		requestID = resp.Header.Get(altRequestIDHeader)
 	}
-	resp.Body.Close() // We'll re-open via the SSE parser
 
 	events := make(chan types.AssistantEvent, 64)
 	go func() {
 		defer close(events)
+		defer resp.Body.Close()
 		streamer := newOpenAISSEMParser(c.config.ProviderName, c.baseURL, requestID)
 		err := streamer.parseStream(resp.Body, events)
 		if err != nil {
@@ -281,7 +281,11 @@ func (c *OpenAiCompatClient) jitteredBackoff(attempt uint32) time.Duration {
 // --- Request building ---
 
 func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
-	wireModel := stripRoutingPrefix(c.baseURL) // Use model from config as wire model
+	wireModel := opts.Model
+	if wireModel == "" {
+		wireModel = c.config.DefaultBaseURL
+	}
+	wireModel = stripRoutingPrefix(wireModel)
 
 	// Build messages array
 	var msgArray []map[string]interface{}
@@ -306,10 +310,11 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	if strings.HasPrefix(wireModel, "gpt-5") {
 		maxTokensKey = "max_completion_tokens"
 	}
+	maxTokens := effectiveMaxTokens(opts.MaxTokens)
 
 	payload := map[string]interface{}{
 		"model":      wireModel,
-		maxTokensKey: opts.MaxTokens,
+		maxTokensKey: maxTokens,
 		"messages":   msgArray,
 		"stream":     stream,
 	}

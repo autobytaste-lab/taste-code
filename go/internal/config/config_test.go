@@ -106,7 +106,7 @@ func TestParsePermissionMode(t *testing.T) {
 func TestMcpTransportString(t *testing.T) {
 	tests := []struct {
 		transport McpTransport
-		want     string
+		want      string
 	}{
 		{McpTransportStdio, "stdio"},
 		{McpTransportSse, "sse"},
@@ -168,8 +168,8 @@ func TestRuntimeHookConfigMerge(t *testing.T) {
 		PostToolUse: []string{"cmd2"},
 	}
 	other := &RuntimeHookConfig{
-		PreToolUse:      []string{"cmd1", "cmd3"}, // cmd1 is duplicate
-		PostToolUse:     []string{"cmd4"},
+		PreToolUse:         []string{"cmd1", "cmd3"}, // cmd1 is duplicate
+		PostToolUse:        []string{"cmd4"},
 		PostToolUseFailure: []string{"cmd5"},
 	}
 
@@ -215,9 +215,9 @@ func TestRuntimePluginConfig(t *testing.T) {
 
 func TestCompactionConfigIsEmpty(t *testing.T) {
 	tests := []struct {
-		name  string
-		cfg   CompactionConfig
-		want  bool
+		name string
+		cfg  CompactionConfig
+		want bool
 	}{
 		{"empty", CompactionConfig{}, true},
 		{"zero values", CompactionConfig{InputTokenThreshold: 0, OutputTokenThreshold: 0, MaxTokens: 0}, true},
@@ -325,6 +325,7 @@ func TestRuntimeConfigAsJSON(t *testing.T) {
 
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 
 	// Create a tastecode.json file
 	content := `{
@@ -359,6 +360,7 @@ func TestLoadFromDir(t *testing.T) {
 
 func TestLoadFromDir_NoFile(t *testing.T) {
 	tmpDir := t.TempDir()
+	configHome := isolateConfigHome(t)
 	cfg, err := LoadFromDir(tmpDir)
 	if err != nil {
 		t.Fatalf("expected no error for empty dir, got %v", err)
@@ -366,10 +368,47 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
 	}
+	settingsPath := filepath.Join(configHome, "settings.json")
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("expected default settings.json to be created: %v", err)
+	}
+	if string(data) != DefaultSettingsJSON {
+		t.Errorf("unexpected default settings content:\n%s", data)
+	}
+}
+
+func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := isolateConfigHome(t)
+	settingsPath := filepath.Join(configHome, "settings.json")
+	custom := `{"defaultProvider":"openai","model":"gpt-4.1-mini"}`
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(settingsPath, []byte(custom), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "gpt-4.1-mini" {
+		t.Errorf("model = %v, want gpt-4.1-mini", cfg.FeatureConfig.Model)
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if string(data) != custom {
+		t.Errorf("settings.json was overwritten: %s", data)
+	}
 }
 
 func TestLoadFromDir_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	os.WriteFile(configPath, []byte(""), 0644)
 
@@ -384,6 +423,7 @@ func TestLoadFromDir_EmptyFile(t *testing.T) {
 
 func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	os.WriteFile(configPath, []byte("{invalid json"), 0644)
 
@@ -413,6 +453,44 @@ func TestConfigLoaderDiscover(t *testing.T) {
 		if entries[i].Source > entries[i+1].Source {
 			t.Errorf("entries not in precedence order: %s before %s", entries[i].Path, entries[i+1].Path)
 		}
+	}
+}
+
+func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "openai",
+		"model": "gpt-4.1-mini",
+		"systemPrompt": "Loaded from user config"
+	}`), 0644); err != nil {
+		t.Fatalf("write user settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	if len(cfg.LoadedEntries) != 1 {
+		t.Fatalf("expected 1 loaded entry, got %d: %+v", len(cfg.LoadedEntries), cfg.LoadedEntries)
+	}
+	if cfg.LoadedEntries[0].Path != filepath.Join(configHome, "settings.json") {
+		t.Errorf("loaded path = %q, want user settings", cfg.LoadedEntries[0].Path)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "gpt-4.1-mini" {
+		t.Errorf("model = %v, want gpt-4.1-mini", cfg.FeatureConfig.Model)
+	}
+	if cfg.FeatureConfig.DefaultProvider == nil || *cfg.FeatureConfig.DefaultProvider != "openai" {
+		t.Errorf("default provider = %v, want openai", cfg.FeatureConfig.DefaultProvider)
+	}
+	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "Loaded from user config" {
+		t.Errorf("system prompt = %v, want user config value", cfg.FeatureConfig.SystemPrompt)
 	}
 }
 
@@ -488,8 +566,8 @@ func TestParseMcpServerConfig_Stdio(t *testing.T) {
 
 func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	obj := map[string]interface{}{
-		"url":  "http://localhost:3000",
-		"type": "sse",
+		"url":     "http://localhost:3000",
+		"type":    "sse",
 		"headers": map[string]interface{}{"Authorization": "Bearer token"},
 	}
 
@@ -561,8 +639,8 @@ func TestParseMcpServerConfig_Invalid(t *testing.T) {
 
 func TestParseHooks(t *testing.T) {
 	hooks := map[string]interface{}{
-		"pre_tool_use":        []interface{}{"cmd1", "cmd2"},
-		"post_tool_use":       []interface{}{"cmd3"},
+		"pre_tool_use":          []interface{}{"cmd1", "cmd2"},
+		"post_tool_use":         []interface{}{"cmd3"},
 		"post_tool_use_failure": []interface{}{"cmd4"},
 	}
 
@@ -730,5 +808,12 @@ func TestDefaultConfigHome(t *testing.T) {
 }
 
 // Helper functions
-func strPtr(s string) *string  { return &s }
+func isolateConfigHome(t *testing.T) string {
+	t.Helper()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	return configHome
+}
+
+func strPtr(s string) *string                  { return &s }
 func ptrPerm(p PermissionMode) *PermissionMode { return &p }
