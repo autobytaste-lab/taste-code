@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +115,102 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 	if _, ok := parsed["no_output_expected"]; ok {
 		t.Fatalf("bash output should not use snake_case no_output_expected: %s", output)
+	}
+}
+
+func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+
+	first, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"in_progress"},{"content":"Run tests","activeForm":"Running tests","status":"pending"}]}`)
+	if err != nil {
+		t.Fatalf("first todo_write failed: %v", err)
+	}
+
+	var firstOutput map[string]interface{}
+	if err := json.Unmarshal([]byte(first), &firstOutput); err != nil {
+		t.Fatalf("first output is not JSON: %v; output=%s", err, first)
+	}
+	if oldTodos, _ := firstOutput["oldTodos"].([]interface{}); len(oldTodos) != 0 {
+		t.Fatalf("oldTodos len = %d, want 0; output=%s", len(oldTodos), first)
+	}
+	if _, ok := firstOutput["old_todos"]; ok {
+		t.Fatalf("todo_write should use Rust-compatible oldTodos key, got output=%s", first)
+	}
+
+	storePath := filepath.Join(baseDir, ".tastecode-todos.json")
+	if _, err := os.Stat(storePath); err != nil {
+		t.Fatalf("expected persisted todo store at %s: %v", storePath, err)
+	}
+
+	second, err := exec.Execute(context.Background(), "TodoWrite", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"completed"},{"content":"Run tests","activeForm":"Running tests","status":"completed"},{"content":"Verify","activeForm":"Verifying","status":"completed"}]}`)
+	if err != nil {
+		t.Fatalf("second todo_write failed: %v", err)
+	}
+
+	var secondOutput map[string]interface{}
+	if err := json.Unmarshal([]byte(second), &secondOutput); err != nil {
+		t.Fatalf("second output is not JSON: %v; output=%s", err, second)
+	}
+	if oldTodos, _ := secondOutput["oldTodos"].([]interface{}); len(oldTodos) != 2 {
+		t.Fatalf("oldTodos len = %d, want 2; output=%s", len(oldTodos), second)
+	}
+	if newTodos, _ := secondOutput["newTodos"].([]interface{}); len(newTodos) != 3 {
+		t.Fatalf("newTodos len = %d, want 3; output=%s", len(newTodos), second)
+	}
+	if _, ok := secondOutput["verificationNudgeNeeded"]; ok {
+		t.Fatalf("verificationNudgeNeeded should be omitted when Verify is present; output=%s", second)
+	}
+
+	var persisted []todoItem
+	data, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatalf("read persisted todo store: %v", err)
+	}
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
+	}
+	if len(persisted) != 3 {
+		t.Fatalf("persisted todos len = %d, want 3; todos=%+v", len(persisted), persisted)
+	}
+}
+
+func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+
+	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Keep old","activeForm":"Keeping old","status":"in_progress"}]}`); err != nil {
+		t.Fatalf("initial todo_write failed: %v", err)
+	}
+	output, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Add new","activeForm":"Adding new","status":"pending"}]}`)
+	if err != nil {
+		t.Fatalf("second todo_write failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("output is not JSON: %v; output=%s", err, output)
+	}
+	if oldTodos, _ := parsed["oldTodos"].([]interface{}); len(oldTodos) != 1 {
+		t.Fatalf("oldTodos len = %d, want 1; output=%s", len(oldTodos), output)
+	}
+	if newTodos, _ := parsed["newTodos"].([]interface{}); len(newTodos) != 1 {
+		t.Fatalf("newTodos len = %d, want 1; output=%s", len(newTodos), output)
+	}
+
+	var persisted []todoItem
+	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
+	if err != nil {
+		t.Fatalf("read persisted todo store: %v", err)
+	}
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
+	}
+	if len(persisted) != 2 {
+		t.Fatalf("persisted todos len = %d, want 2; todos=%+v", len(persisted), persisted)
+	}
+	if persisted[0].Content != "Add new" || persisted[1].Content != "Keep old" {
+		t.Fatalf("persisted merge order = %+v, want new todos followed by preserved old todos", persisted)
 	}
 }
 

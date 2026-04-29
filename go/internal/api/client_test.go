@@ -15,6 +15,9 @@ import (
 // newTestClient creates a minimal client for testing without full config validation.
 func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Client {
 	t.Helper()
+	if envName := config.ProviderBaseURLEnv(provider); envName != "" {
+		t.Setenv(envName, "")
+	}
 	model := "claude-sonnet-4-20250514"
 	featureCfg := config.RuntimeFeatureConfig{
 		Model:           &model,
@@ -36,6 +39,9 @@ func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Clie
 
 func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL string, model string) *Client {
 	t.Helper()
+	if envName := config.ProviderBaseURLEnv(provider); envName != "" {
+		t.Setenv(envName, "")
+	}
 	featureCfg := config.RuntimeFeatureConfig{
 		Model:           &model,
 		DefaultProvider: ptrString(provider.String()),
@@ -855,6 +861,29 @@ func TestClientBaseURLFromConfig(t *testing.T) {
 
 	if client.BaseURL() != customURL {
 		t.Errorf("base URL = %q, want %q", client.BaseURL(), customURL)
+	}
+}
+
+func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
+	configURL := "https://settings.example.com/v1"
+	envURL := "http://localhost:12345/v1"
+	model := "gpt-4o"
+	t.Setenv("OPENAI_BASE_URL", envURL)
+
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			BaseURL:         &configURL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.BaseURL() != envURL {
+		t.Fatalf("base URL = %q, want OPENAI_BASE_URL %q", client.BaseURL(), envURL)
 	}
 }
 

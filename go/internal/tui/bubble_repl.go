@@ -612,7 +612,7 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 		formatCompactCount(uint64(m.ctxMax)),
 		percent,
 	)
-	progress := style.Render(fmt.Sprintf("ctx progress %s 1%%-100%%", contextProgressBar(m.ctxUsed, m.ctxMax, 24)))
+	progress := style.Render(fmt.Sprintf("ctx progress %s", contextProgressBar(m.ctxUsed, m.ctxMax, 24)))
 	lines := []string{style.Render(label), progress}
 	if percent >= 75 {
 		lines = append(lines, style.Render("tip: run /compact or /clear; autocompact can reduce context near the limit"))
@@ -1090,6 +1090,21 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
 		if command := bashCommandForDisplay(nil, entry.ToolInput); command != "" {
 			lines = append(lines, "$ "+command)
 		}
+	case "todowrite", "todo_write", "todos":
+		if entry.Running {
+			if parsed, ok := parseJSONMap(entry.ToolInput); ok {
+				if todoLines := formatTodoToolOutput(parsed); len(todoLines) > 0 {
+					return append([]string{"updating todo list"}, todoLines...)
+				}
+			}
+			lines = append(lines, "updating todo list")
+		} else if content != "" {
+			if parsed, ok := parseJSONMap(content); ok {
+				if todoLines := formatTodoToolOutput(parsed); len(todoLines) > 0 {
+					return todoLines
+				}
+			}
+		}
 	case "ask_user_question", "askuserquestion":
 		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
 		if !entry.Running && content != "" {
@@ -1115,6 +1130,14 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
 	return lines
 }
 
+func parseJSONMap(content string) (map[string]interface{}, bool) {
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &parsed); err != nil {
+		return nil, false
+	}
+	return parsed, true
+}
+
 func askUserQuestionAnswer(content string) string {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
@@ -1124,7 +1147,7 @@ func askUserQuestionAnswer(content string) string {
 }
 
 func formatTodoToolOutput(parsed map[string]interface{}) []string {
-	todos := arrayField(parsed, "newTodos", "new_todos")
+	todos := arrayField(parsed, "newTodos", "new_todos", "todos")
 	oldTodos := arrayField(parsed, "oldTodos", "old_todos")
 	if todos == nil {
 		return nil
@@ -1141,9 +1164,9 @@ func formatTodoToolOutput(parsed map[string]interface{}) []string {
 			pending++
 		}
 	}
-	lines := []string{fmt.Sprintf("%d tasks  ○%d →%d ✓%d", len(todos), pending, inProgress, done)}
+	lines := []string{fmt.Sprintf("todos updated  %d tasks  ○ %d  ◆ %d  ✓ %d", len(todos), pending, inProgress, done)}
 	if len(oldTodos) > 0 {
-		lines = append(lines, fmt.Sprintf("previous: %d items", len(oldTodos)))
+		lines = append(lines, fmt.Sprintf("previous saved state: %d tasks", len(oldTodos)))
 	}
 	for _, todo := range todos {
 		item, _ := todo.(map[string]interface{})
@@ -1153,12 +1176,16 @@ func formatTodoToolOutput(parsed map[string]interface{}) []string {
 		case "completed":
 			icon = "✓"
 		case "in_progress":
-			icon = "→"
+			icon = "◆"
+		}
+		if active := strings.TrimSpace(stringField(item, "activeForm")); active != "" && icon == "◆" {
+			lines = append(lines, icon+" "+content+"  ("+active+")")
+			continue
 		}
 		lines = append(lines, icon+" "+content)
 	}
 	if boolField(parsed, "verificationNudgeNeeded", "verification_nudge_needed") {
-		lines = append(lines, "verification needed before final handoff")
+		lines = append(lines, "tip: verification needed before final handoff")
 	}
 	return lines
 }

@@ -40,17 +40,20 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		model = *cfg.FeatureConfig.Model
 	}
 
-	baseURL := "https://api.anthropic.com"
-	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
-		baseURL = *cfg.FeatureConfig.BaseURL
-	}
-
 	provider := config.ProviderAnthropic
 	if cfg.FeatureConfig.DefaultProvider != nil && *cfg.FeatureConfig.DefaultProvider != "" {
 		p, err := config.ParseProvider(*cfg.FeatureConfig.DefaultProvider)
 		if err == nil {
 			provider = p
 		}
+	}
+
+	baseURL := defaultBaseURL(provider)
+	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
+		baseURL = *cfg.FeatureConfig.BaseURL
+	}
+	if envBaseURL := config.ProviderBaseURLEnvValue(provider); envBaseURL != "" {
+		baseURL = envBaseURL
 	}
 
 	return &Client{

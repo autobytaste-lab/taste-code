@@ -510,14 +510,37 @@ func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	if strings.Index(view, "● done") > strings.Index(view, "tool: todo_write") {
 		t.Fatalf("streamed tool block should render below assistant response:\n%s", view)
 	}
-	if strings.Contains(view, "✓ Write tests") {
-		t.Fatalf("tool output should be hidden by default:\n%s", view)
+	if !strings.Contains(view, "todos updated") || !strings.Contains(view, "✓ Write tests") {
+		t.Fatalf("todo state should be visible by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
 	view = model.View()
 	if !strings.Contains(view, "1 tasks") || !strings.Contains(view, "✓ Write tests") {
 		t.Fatalf("todo tool JSON should be formatted for display:\n%s", view)
+	}
+}
+
+func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "todo-1",
+		Name:      "todo_write",
+		Input:     `{"todos":[{"content":"Implement TUI todo list","activeForm":"Implementing TUI todo list","status":"in_progress"},{"content":"Run tests","activeForm":"Running tests","status":"pending"}]}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "tool running: todo_write") ||
+		!strings.Contains(view, "updating todo list") ||
+		!strings.Contains(view, "todos updated  2 tasks") ||
+		!strings.Contains(view, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
+		!strings.Contains(view, "○ Run tests") {
+		t.Fatalf("running todo state should be visible and formatted:\n%s", view)
 	}
 }
 
