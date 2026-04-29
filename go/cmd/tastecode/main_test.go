@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,38 @@ func setupSessionFile(t *testing.T) (sessionPath string, cleanup func()) {
 	path := filepath.Join(sessDir, "session.jsonl")
 	os.WriteFile(path, []byte(validLegacySessionJSONL()), 0644)
 	return path, func() { os.RemoveAll(tmpDir) }
+}
+
+func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	handled, message, err := handleDirectFileRequest(context.Background(), tmpDir, config.PermissionWorkspaceWrite, "create readme.txt with content hihi")
+	if err != nil {
+		t.Fatalf("handleDirectFileRequest: %v", err)
+	}
+	if !handled {
+		t.Fatal("expected direct file request to be handled")
+	}
+	if message != "Created readme.txt" {
+		t.Fatalf("message = %q; want Created readme.txt", message)
+	}
+	data, err := os.ReadFile(filepath.Join(tmpDir, "readme.txt"))
+	if err != nil {
+		t.Fatalf("read created file: %v", err)
+	}
+	if string(data) != "hihi" {
+		t.Fatalf("content = %q; want hihi", string(data))
+	}
+}
+
+func TestHandleDirectFileRequestRejectsReadOnly(t *testing.T) {
+	handled, _, err := handleDirectFileRequest(context.Background(), t.TempDir(), config.PermissionReadOnly, "create readme.txt file with content hello")
+	if !handled {
+		t.Fatal("expected direct file request to be handled")
+	}
+	if err == nil || !strings.Contains(err.Error(), "workspace-write") {
+		t.Fatalf("error = %v; want workspace-write denial", err)
+	}
 }
 
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────

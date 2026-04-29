@@ -138,8 +138,42 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
 			return
 		}
-		defer resp.Body.Close()
+		if resp.StatusCode >= 500 && c.provider != config.ProviderAnthropic && len(opts.Tools) > 0 {
+			originalStatus := resp.StatusCode
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			fallbackOpts := opts
+			fallbackOpts.Tools = openAICompatibleFallbackTools(opts.Tools)
+			if len(fallbackOpts.Tools) < len(opts.Tools) {
+				reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, true)
+				if err == nil {
+					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
+					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
+						resp = fallbackResp
+						goto handleResponse
+					}
+					if fallbackResp != nil {
+						fallbackResp.Body.Close()
+					}
+				}
+				reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, false)
+				if err == nil {
+					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
+					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
+						resp = fallbackResp
+						goto handleResponse
+					}
+					if fallbackResp != nil {
+						fallbackResp.Body.Close()
+					}
+				}
+			}
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", originalStatus, string(bodyBytes))}
+			return
+		}
 
+	handleResponse:
+		defer resp.Body.Close()
 		if resp.StatusCode >= 400 {
 			bodyBytes, _ := io.ReadAll(resp.Body)
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))}
@@ -161,6 +195,10 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 
 // buildRequest constructs the JSON request body for the configured provider.
 func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+	return c.buildRequestWithStream(messages, opts, true)
+}
+
+func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
 	model := c.model
 	if opts.Model != "" {
 		model = opts.Model
@@ -169,7 +207,7 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	reqBody := map[string]interface{}{
 		"model":      model,
 		"max_tokens": maxTokens,
-		"stream":     true,
+		"stream":     stream,
 	}
 
 	if opts.Temperature != nil {
@@ -184,10 +222,20 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	case config.ProviderAnthropic:
 		reqBody["system"] = opts.SystemPrompt
 		reqBody["messages"] = messages
+		if len(opts.Tools) > 0 {
+			reqBody["tools"] = opts.Tools
+		}
 	default:
 		// OpenAI-compatible APIs expect chat-completions messages, not the
 		// internal session shape.
 		wireModel := stripRoutingPrefix(model)
+		delete(reqBody, "max_tokens")
+		maxTokensKey := "max_tokens"
+		if strings.HasPrefix(wireModel, "gpt-5") {
+			maxTokensKey = "max_completion_tokens"
+		}
+		reqBody["model"] = wireModel
+		reqBody[maxTokensKey] = maxTokens
 		var msgArray []map[string]interface{}
 		if opts.SystemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
@@ -199,9 +247,91 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 		}
 		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
+		if len(opts.Tools) > 0 {
+			reqBody["tools"] = openAICompatibleTools(opts.Tools)
+		}
+		if stream && c.provider == config.ProviderOpenAI {
+			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
+		}
 	}
 
 	return json.Marshal(reqBody)
+}
+
+func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
+	result := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		function := map[string]interface{}{
+			"name":       tool.Name,
+			"parameters": normalizeOpenAIParameters(tool.InputSchema),
+		}
+		if tool.Description != nil {
+			function["description"] = *tool.Description
+		}
+		result = append(result, map[string]interface{}{
+			"type":     "function",
+			"function": function,
+		})
+	}
+	return result
+}
+
+func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
+	base := map[string]struct{}{
+		"bash":        {},
+		"read_file":   {},
+		"write_file":  {},
+		"edit_file":   {},
+		"glob_search": {},
+		"grep_search": {},
+		"tool_search": {},
+	}
+	filtered := make([]ToolDef, 0, len(base))
+	for _, tool := range tools {
+		if _, ok := base[tool.Name]; ok {
+			filtered = append(filtered, tool)
+		}
+	}
+	if len(filtered) == 0 {
+		return tools
+	}
+	return filtered
+}
+
+func normalizeOpenAIParameters(schema json.RawMessage) map[string]interface{} {
+	params := map[string]interface{}{}
+	if len(schema) > 0 {
+		_ = json.Unmarshal(schema, &params)
+	}
+	normalizeOpenAIObjectSchema(params)
+	if params["type"] == nil {
+		params["type"] = "object"
+	}
+	normalizeOpenAIObjectSchema(params)
+	return params
+}
+
+func normalizeOpenAIObjectSchema(value interface{}) {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		return
+	}
+	if obj["type"] == "object" {
+		if _, ok := obj["properties"].(map[string]interface{}); !ok {
+			obj["properties"] = map[string]interface{}{}
+		}
+		if _, ok := obj["additionalProperties"]; !ok {
+			obj["additionalProperties"] = false
+		}
+	}
+	if props, ok := obj["properties"].(map[string]interface{}); ok {
+		for _, prop := range props {
+			normalizeOpenAIObjectSchema(prop)
+		}
+	}
+	if items, ok := obj["items"]; ok {
+		normalizeOpenAIObjectSchema(items)
+	}
 }
 
 // --- Conversation-to-InputMessage conversion helpers for preflight ---
@@ -535,7 +665,7 @@ func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*htt
 }
 
 func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
-	url := c.baseURL + "/chat/completions"
+	url := chatCompletionsEndpoint(c.baseURL)
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
@@ -565,11 +695,11 @@ func defaultBaseURL(p config.Provider) string {
 	case config.ProviderAnthropic:
 		return "https://api.anthropic.com"
 	case config.ProviderOpenAI:
-		return "https://api.openai.com"
+		return "https://api.openai.com/v1"
 	case config.ProviderXAI:
-		return "https://api.x.ai"
+		return "https://api.x.ai/v1"
 	case config.ProviderDashScope:
-		return "https://dashscope.aliyuncs.com/compatible-mode"
+		return "https://dashscope.aliyuncs.com/compatible-mode/v1"
 	default:
 		return "https://api.anthropic.com"
 	}
@@ -579,6 +709,7 @@ func defaultBaseURL(p config.Provider) string {
 type SendOptions struct {
 	Model         string
 	SystemPrompt  string
+	Tools         []ToolDef
 	Temperature   *float64
 	MaxTokens     int
 	StopSequences []string
