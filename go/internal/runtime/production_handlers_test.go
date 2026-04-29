@@ -1,0 +1,265 @@
+package runtime
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
+)
+
+func TestWorkerHandlersUseRegistryLifecycle(t *testing.T) {
+	defaultWorkerRegistry = NewWorkerRegistry()
+
+	createdJSON, err := handleWorkerCreate(`{"cwd":"/workspace/project","trusted_roots":["/workspace"],"auto_recover_prompt_misdelivery":true}`)
+	if err != nil {
+		t.Fatalf("worker_create failed: %v", err)
+	}
+	var created struct {
+		WorkerID         string `json:"worker_id"`
+		Status           string `json:"status"`
+		TrustAutoResolve bool   `json:"trust_auto_resolve"`
+	}
+	if err := json.Unmarshal([]byte(createdJSON), &created); err != nil {
+		t.Fatalf("created worker should decode: %v", err)
+	}
+	if created.WorkerID == "" || created.Status != "spawning" || !created.TrustAutoResolve {
+		t.Fatalf("unexpected created worker: %+v", created)
+	}
+	if !strings.Contains(createdJSON, `"status":"spawning"`) {
+		t.Fatalf("worker status should marshal as string: %s", createdJSON)
+	}
+
+	observedJSON, err := handleWorkerObserve(`{"worker_id":"` + created.WorkerID + `","screen_text":"Codex is ready for input"}`)
+	if err != nil {
+		t.Fatalf("worker_observe failed: %v", err)
+	}
+	if !strings.Contains(observedJSON, `"status":"ready_for_prompt"`) {
+		t.Fatalf("observe should mark worker ready: %s", observedJSON)
+	}
+
+	readyJSON, err := handleWorkerAwaitReady(`{"worker_id":"` + created.WorkerID + `"}`)
+	if err != nil {
+		t.Fatalf("worker_await_ready failed: %v", err)
+	}
+	if !strings.Contains(readyJSON, `"ready":true`) {
+		t.Fatalf("await ready should report ready: %s", readyJSON)
+	}
+
+	runningJSON, err := handleWorkerSendPrompt(`{"worker_id":"` + created.WorkerID + `","prompt":"implement the task","task_receipt":{"repo":"taste-code","task_kind":"coding","source_surface":"test","objective_preview":"implement"}}`)
+	if err != nil {
+		t.Fatalf("worker_send_prompt failed: %v", err)
+	}
+	if !strings.Contains(runningJSON, `"status":"running"`) {
+		t.Fatalf("send prompt should mark worker running: %s", runningJSON)
+	}
+
+	finishedJSON, err := handleWorkerObserveCompletion(`{"worker_id":"` + created.WorkerID + `","finish_reason":"stop","tokens_output":12}`)
+	if err != nil {
+		t.Fatalf("worker_observe_completion failed: %v", err)
+	}
+	if !strings.Contains(finishedJSON, `"status":"finished"`) {
+		t.Fatalf("completion should finish worker: %s", finishedJSON)
+	}
+}
+
+func TestWorkerTrustGateLifecycle(t *testing.T) {
+	defaultWorkerRegistry = NewWorkerRegistry()
+	createdJSON, err := handleWorkerCreate(`{"cwd":"/workspace/project"}`)
+	if err != nil {
+		t.Fatalf("worker_create failed: %v", err)
+	}
+	var created struct {
+		WorkerID string `json:"worker_id"`
+	}
+	if err := json.Unmarshal([]byte(createdJSON), &created); err != nil {
+		t.Fatalf("created worker should decode: %v", err)
+	}
+
+	blockedJSON, err := handleWorkerObserve(`{"worker_id":"` + created.WorkerID + `","screen_text":"Do you trust this folder? yes/no"}`)
+	if err != nil {
+		t.Fatalf("worker_observe failed: %v", err)
+	}
+	if !strings.Contains(blockedJSON, `"status":"trust_required"`) {
+		t.Fatalf("trust prompt should block worker: %s", blockedJSON)
+	}
+
+	resolvedJSON, err := handleWorkerResolveTrust(`{"worker_id":"` + created.WorkerID + `"}`)
+	if err != nil {
+		t.Fatalf("worker_resolve_trust failed: %v", err)
+	}
+	if !strings.Contains(resolvedJSON, `"status":"spawning"`) {
+		t.Fatalf("trust resolution should return to spawning: %s", resolvedJSON)
+	}
+}
+
+func TestRemoteTriggerExecutesHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %s, want POST", r.Method)
+		}
+		if r.Header.Get("X-Test") != "yes" {
+			t.Fatalf("missing forwarded header")
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("created"))
+	}))
+	defer server.Close()
+
+	out, err := handleRemoteTriggerBuiltin(`{"url":"` + server.URL + `","method":"POST","headers":{"X-Test":"yes"},"body":"hello"}`)
+	if err != nil {
+		t.Fatalf("remote_trigger failed: %v", err)
+	}
+	if !strings.Contains(out, `"status_code":201`) || !strings.Contains(out, `"success":true`) || !strings.Contains(out, `"body":"created"`) {
+		t.Fatalf("unexpected remote trigger output: %s", out)
+	}
+}
+
+func TestWebSearchBuiltinReturnsRustCompatibleEnvelope(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") != "go migration" {
+			t.Fatalf("unexpected query: %s", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`<a class="result__a" href="https://docs.example.com/go">Go docs</a>`))
+	}))
+	defer server.Close()
+	t.Setenv("TASTECODE_WEB_SEARCH_BASE_URL", server.URL+"/search")
+
+	out, err := handleWebSearchBuiltin(`{"query":"go migration","allowed_domains":["docs.example.com"]}`)
+	if err != nil {
+		t.Fatalf("web_search failed: %v", err)
+	}
+	if !strings.Contains(out, `"query":"go migration"`) ||
+		!strings.Contains(out, `"tool_use_id":"web_search_1"`) ||
+		!strings.Contains(out, `"url":"https://docs.example.com/go"`) {
+		t.Fatalf("unexpected web search output: %s", out)
+	}
+}
+
+func TestMcpBuiltinsUseRegistryState(t *testing.T) {
+	defaultMcpRegistry = NewMcpToolRegistry()
+	desc := "demo resource"
+	mime := "text/plain"
+	defaultMcpRegistry.RegisterServer(
+		"demo",
+		McpConnected,
+		[]McpToolInfo{{Name: "echo"}},
+		[]McpResourceInfo{{URI: "file://demo/readme", Name: "Readme", Description: &desc, MimeType: &mime}},
+		nil,
+	)
+
+	listed, err := handleListMcpResourcesBuiltin(`{"server":"demo"}`)
+	if err != nil {
+		t.Fatalf("list_mcp_resources failed: %v", err)
+	}
+	if !strings.Contains(listed, `"uri":"file://demo/readme"`) || !strings.Contains(listed, `"count":1`) {
+		t.Fatalf("unexpected list output: %s", listed)
+	}
+
+	read, err := handleReadMcpResourceBuiltin(`{"uri":"file://demo/readme"}`)
+	if err != nil {
+		t.Fatalf("read_mcp_resource failed: %v", err)
+	}
+	if !strings.Contains(read, `"server":"demo"`) || !strings.Contains(read, `"name":"Readme"`) {
+		t.Fatalf("unexpected read output: %s", read)
+	}
+
+	auth, err := handleMcpAuthBuiltin(`{"server":"demo"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth failed: %v", err)
+	}
+	if !strings.Contains(auth, `"status":"connected"`) {
+		t.Fatalf("unexpected auth output: %s", auth)
+	}
+
+	tool, err := handleMcpToolBuiltin(`{"server":"demo","tool":"echo","arguments":{"message":"hi"}}`)
+	if err != nil {
+		t.Fatalf("mcp tool handler should validate registered tool without fake success: %v", err)
+	}
+	if !strings.Contains(tool, `"status":"error"`) || !strings.Contains(tool, `active MCP client transport`) {
+		t.Fatalf("unexpected mcp tool output: %s", tool)
+	}
+}
+
+func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+
+	createdJSON, err := handleTaskCreateBuiltin(`{"prompt":"ship the feature","description":"implementation"}`)
+	if err != nil {
+		t.Fatalf("task_create failed: %v", err)
+	}
+	var created struct {
+		TaskID      string `json:"task_id"`
+		Status      string `json:"status"`
+		Prompt      string `json:"prompt"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal([]byte(createdJSON), &created); err != nil {
+		t.Fatalf("task create should decode: %v", err)
+	}
+	if created.TaskID == "" || created.Status != "created" || created.Prompt != "ship the feature" {
+		t.Fatalf("unexpected task create output: %s", createdJSON)
+	}
+
+	updatedJSON, err := handleTaskUpdateBuiltin(`{"task_id":"` + created.TaskID + `","message":"continue"}`)
+	if err != nil {
+		t.Fatalf("task_update failed: %v", err)
+	}
+	if !strings.Contains(updatedJSON, `"content":"continue"`) {
+		t.Fatalf("task update should append message: %s", updatedJSON)
+	}
+
+	listJSON, err := handleTaskListBuiltin()
+	if err != nil {
+		t.Fatalf("task_list failed: %v", err)
+	}
+	if !strings.Contains(listJSON, `"count":1`) || !strings.Contains(listJSON, created.TaskID) {
+		t.Fatalf("task list should include created task: %s", listJSON)
+	}
+
+	outputJSON, err := handleTaskOutputBuiltin(`{"task_id":"` + created.TaskID + `"}`)
+	if err != nil {
+		t.Fatalf("task_output failed: %v", err)
+	}
+	if !strings.Contains(outputJSON, `"output":""`) {
+		t.Fatalf("unexpected task output: %s", outputJSON)
+	}
+
+	stoppedJSON, err := handleTaskStopBuiltin(`{"task_id":"` + created.TaskID + `"}`)
+	if err != nil {
+		t.Fatalf("task_stop failed: %v", err)
+	}
+	if !strings.Contains(stoppedJSON, `"status":"stopped"`) {
+		t.Fatalf("task stop should stop task: %s", stoppedJSON)
+	}
+}
+
+func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	packetJSON, err := handleRunTaskPacketBuiltin(`{"objective":"fix bug","scope":"go/internal/runtime","repo":"taste-code","branch_policy":"none","acceptance_tests":["go test ./..."],"commit_policy":"none","reporting_contract":"summary","escalation_policy":"ask"}`)
+	if err != nil {
+		t.Fatalf("run_task_packet failed: %v", err)
+	}
+	if !strings.Contains(packetJSON, `"prompt":"fix bug"`) || !strings.Contains(packetJSON, `"description":"go/internal/runtime"`) {
+		t.Fatalf("unexpected task packet output: %s", packetJSON)
+	}
+
+	teamJSON, err := handleTeamCreateBuiltin(`{"name":"parallel","tasks":[{"prompt":"task one"},{"prompt":"task two","description":"two"}]}`)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if !strings.Contains(teamJSON, `"task_count":2`) {
+		t.Fatalf("team should create prompt-backed tasks: %s", teamJSON)
+	}
+	listJSON, err := handleTaskListBuiltin()
+	if err != nil {
+		t.Fatalf("task_list failed: %v", err)
+	}
+	if !strings.Contains(listJSON, `"count":3`) || !strings.Contains(listJSON, `"team_id"`) {
+		t.Fatalf("task list should include packet task and assigned team tasks: %s", listJSON)
+	}
+}

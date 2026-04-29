@@ -41,6 +41,10 @@ func (s WorkerStatus) String() string {
 	}
 }
 
+func (s WorkerStatus) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.String())
+}
+
 // WorkerFailureKind categorizes the type of worker failure.
 type WorkerFailureKind int
 
@@ -67,6 +71,10 @@ func (k WorkerFailureKind) String() string {
 	default:
 		return fmt.Sprintf("failure_kind(%d)", k)
 	}
+}
+
+func (k WorkerFailureKind) MarshalJSON() ([]byte, error) {
+	return json.Marshal(k.String())
 }
 
 // WorkerEventKind identifies the type of worker event.
@@ -115,6 +123,10 @@ func (k WorkerEventKind) String() string {
 	}
 }
 
+func (k WorkerEventKind) MarshalJSON() ([]byte, error) {
+	return json.Marshal(k.String())
+}
+
 // WorkerTrustResolution indicates how a trust prompt was resolved.
 type WorkerTrustResolution int
 
@@ -132,6 +144,10 @@ func (r WorkerTrustResolution) String() string {
 	default:
 		return fmt.Sprintf("trust_resolution(%d)", r)
 	}
+}
+
+func (r WorkerTrustResolution) MarshalJSON() ([]byte, error) {
+	return json.Marshal(r.String())
 }
 
 // WorkerPromptTarget indicates where a prompt was delivered.
@@ -157,6 +173,10 @@ func (t WorkerPromptTarget) String() string {
 	default:
 		return fmt.Sprintf("prompt_target(%d)", t)
 	}
+}
+
+func (t WorkerPromptTarget) MarshalJSON() ([]byte, error) {
+	return json.Marshal(t.String())
 }
 
 // StartupFailureClassification categorizes startup failures.
@@ -190,23 +210,27 @@ func (c StartupFailureClassification) String() string {
 	}
 }
 
+func (c StartupFailureClassification) MarshalJSON() ([]byte, error) {
+	return json.Marshal(c.String())
+}
+
 // WorkerFailure represents a failure that occurred on a worker.
 type WorkerFailure struct {
-	Kind       WorkerFailureKind `json:"kind"`
-	Message    string            `json:"message"`
-	CreatedAt  int64             `json:"created_at"`
+	Kind      WorkerFailureKind `json:"kind"`
+	Message   string            `json:"message"`
+	CreatedAt int64             `json:"created_at"`
 }
 
 // StartupEvidenceBundle collects evidence when worker startup times out.
 type StartupEvidenceBundle struct {
-	LastLifecycleState   WorkerStatus `json:"last_lifecycle_state"`
-	PaneCommand          string       `json:"pane_command"`
-	PromptSentAt         *int64       `json:"prompt_sent_at,omitempty"`
-	PromptAcceptance     bool         `json:"prompt_acceptance_state"`
-	TrustPromptDetected  bool         `json:"trust_prompt_detected"`
-	TransportHealthy     bool         `json:"transport_healthy"`
-	MCPHealthy           bool         `json:"mcp_healthy"`
-	ElapsedSeconds       int64        `json:"elapsed_seconds"`
+	LastLifecycleState  WorkerStatus `json:"last_lifecycle_state"`
+	PaneCommand         string       `json:"pane_command"`
+	PromptSentAt        *int64       `json:"prompt_sent_at,omitempty"`
+	PromptAcceptance    bool         `json:"prompt_acceptance_state"`
+	TrustPromptDetected bool         `json:"trust_prompt_detected"`
+	TransportHealthy    bool         `json:"transport_healthy"`
+	MCPHealthy          bool         `json:"mcp_healthy"`
+	ElapsedSeconds      int64        `json:"elapsed_seconds"`
 }
 
 // WorkerTaskReceipt carries task metadata for prompt delivery validation.
@@ -272,22 +296,22 @@ type WorkerEvent struct {
 
 // Worker represents a worker's current state and event history.
 type Worker struct {
-	WorkerID                    string            `json:"worker_id"`
-	CWD                         string            `json:"cwd"`
-	Status                      WorkerStatus      `json:"status"`
-	TrustAutoResolve            bool              `json:"trust_auto_resolve"`
-	TrustGateCleared            bool              `json:"trust_gate_cleared"`
-	AutoRecoverPromptMisdelivery bool             `json:"auto_recover_prompt_misdelivery"`
-	PromptDeliveryAttempts      uint32            `json:"prompt_delivery_attempts"`
-	PromptInFlight              bool              `json:"prompt_in_flight"`
-	LastPrompt                  *string           `json:"last_prompt,omitempty"`
-	ExpectedReceipt             *WorkerTaskReceipt `json:"expected_receipt,omitempty"`
-	ReplayPrompt                *string           `json:"replay_prompt,omitempty"`
-	LastError                   *WorkerFailure    `json:"last_error,omitempty"`
-	CreatedAt                   int64             `json:"created_at"`
-	UpdatedAt                   int64             `json:"updated_at"`
-	NextEventSeq                uint64            `json:"next_event_seq"`
-	Events                      []WorkerEvent     `json:"events"`
+	WorkerID                     string             `json:"worker_id"`
+	CWD                          string             `json:"cwd"`
+	Status                       WorkerStatus       `json:"status"`
+	TrustAutoResolve             bool               `json:"trust_auto_resolve"`
+	TrustGateCleared             bool               `json:"trust_gate_cleared"`
+	AutoRecoverPromptMisdelivery bool               `json:"auto_recover_prompt_misdelivery"`
+	PromptDeliveryAttempts       uint32             `json:"prompt_delivery_attempts"`
+	PromptInFlight               bool               `json:"prompt_in_flight"`
+	LastPrompt                   *string            `json:"last_prompt,omitempty"`
+	ExpectedReceipt              *WorkerTaskReceipt `json:"expected_receipt,omitempty"`
+	ReplayPrompt                 *string            `json:"replay_prompt,omitempty"`
+	LastError                    *WorkerFailure     `json:"last_error,omitempty"`
+	CreatedAt                    int64              `json:"created_at"`
+	UpdatedAt                    int64              `json:"updated_at"`
+	NextEventSeq                 uint64             `json:"next_event_seq"`
+	Events                       []WorkerEvent      `json:"events"`
 }
 
 // WorkerReadySnapshot captures the ready state of a worker.
@@ -302,23 +326,23 @@ type WorkerReadySnapshot struct {
 
 // StateSnapshot is written to disk for external observability.
 type StateSnapshot struct {
-	WorkerID            string        `json:"worker_id"`
-	Status              WorkerStatus  `json:"status"`
-	IsReady             bool          `json:"is_ready"`
-	TrustGateCleared    bool          `json:"trust_gate_cleared"`
-	PromptInFlight      bool          `json:"prompt_in_flight"`
-	LastEvent           *WorkerEvent  `json:"last_event,omitempty"`
-	UpdatedAt           int64         `json:"updated_at"`
-	SecondsSinceUpdate  int64         `json:"seconds_since_update"`
+	WorkerID           string       `json:"worker_id"`
+	Status             WorkerStatus `json:"status"`
+	IsReady            bool         `json:"is_ready"`
+	TrustGateCleared   bool         `json:"trust_gate_cleared"`
+	PromptInFlight     bool         `json:"prompt_in_flight"`
+	LastEvent          *WorkerEvent `json:"last_event,omitempty"`
+	UpdatedAt          int64        `json:"updated_at"`
+	SecondsSinceUpdate int64        `json:"seconds_since_update"`
 }
 
 const maxWorkerEvents = 256
 
 // WorkerRegistry manages worker lifecycle and state.
 type WorkerRegistry struct {
-	mu       sync.Mutex
-	workers  map[string]*Worker
-	counter  uint64
+	mu      sync.Mutex
+	workers map[string]*Worker
+	counter uint64
 }
 
 // NewWorkerRegistry creates a new worker registry.
@@ -327,6 +351,8 @@ func NewWorkerRegistry() *WorkerRegistry {
 		workers: make(map[string]*Worker),
 	}
 }
+
+var defaultWorkerRegistry = NewWorkerRegistry()
 
 // Create creates a new worker with the given working directory and trusted roots.
 func (r *WorkerRegistry) Create(cwd string, trustedRoots []string, autoRecoverPromptMisdelivery bool) Worker {
@@ -346,17 +372,17 @@ func (r *WorkerRegistry) Create(cwd string, trustedRoots []string, autoRecoverPr
 	}
 
 	worker := &Worker{
-		WorkerID:                   workerID,
-		CWD:                        cwd,
-		Status:                     WorkerSpawning,
-		TrustAutoResolve:           trustAutoResolve,
-		TrustGateCleared:           false,
+		WorkerID:                     workerID,
+		CWD:                          cwd,
+		Status:                       WorkerSpawning,
+		TrustAutoResolve:             trustAutoResolve,
+		TrustGateCleared:             false,
 		AutoRecoverPromptMisdelivery: autoRecoverPromptMisdelivery,
-		PromptDeliveryAttempts:     0,
-		PromptInFlight:             false,
-		CreatedAt:                  ts,
-		UpdatedAt:                  ts,
-		NextEventSeq:               1,
+		PromptDeliveryAttempts:       0,
+		PromptInFlight:               false,
+		CreatedAt:                    ts,
+		UpdatedAt:                    ts,
+		NextEventSeq:                 1,
 	}
 
 	pushEvent(worker, WorkerEventSpawning, WorkerSpawning, "worker created", nil)
@@ -443,9 +469,9 @@ func (r *WorkerRegistry) Observe(workerID string, screenText string) (*Worker, e
 			payload := &WorkerEventPayload{
 				Type: "prompt_delivery",
 				Data: map[string]interface{}{
-					"prompt_preview":          promptPreview,
-					"observed_target":         observation.target.String(),
-					"recovery_armed":          false,
+					"prompt_preview":  promptPreview,
+					"observed_target": observation.target.String(),
+					"recovery_armed":  false,
 				},
 			}
 			if observation.observedCWD != "" {
@@ -762,7 +788,7 @@ func (r *WorkerRegistry) ObserveStartupTimeout(workerID string, paneCommand stri
 	payload := &WorkerEventPayload{
 		Type: "startup_no_evidence",
 		Data: map[string]interface{}{
-			"evidence": evidence,
+			"evidence":       evidence,
 			"classification": classification.String(),
 		},
 	}

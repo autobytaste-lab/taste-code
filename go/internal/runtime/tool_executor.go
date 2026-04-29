@@ -550,7 +550,7 @@ func (t *toolExecutor) handleWebSearch(ctx context.Context, input string) (strin
 		}
 	}
 
-	results, err := tools.SearchWeb(tools.WebSearchInput{
+	output, err := tools.SearchWebOutput(tools.WebSearchInput{
 		Query:          query,
 		AllowedDomains: allowedDomains,
 		BlockedDomains: blockedDomains,
@@ -559,12 +559,7 @@ func (t *toolExecutor) handleWebSearch(ctx context.Context, input string) (strin
 		return "", fmt.Errorf("web search failed: %w", err)
 	}
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Search results for \"%s\":\n", query))
-	for _, r := range results {
-		sb.WriteString(fmt.Sprintf("- [%s](%s)\n", r.Title, r.URL))
-	}
-	return sb.String(), nil
+	return toJSON(output)
 }
 
 // handleTodoWrite dispatches a TodoWrite tool call.

@@ -5,15 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
 )
+
+var defaultTaskRegistry = taskregistry.NewTaskRegistry()
 
 // handleBashBuiltin handles bash tool calls.
 func handleBashBuiltin(input string) (string, error) {
@@ -57,14 +62,11 @@ func handleWebSearchBuiltin(input string) (string, error) {
 		AllowedDomains: normalizeDomains(params.AllowedDomains),
 		BlockedDomains: normalizeDomains(params.BlockedDomains),
 	}
-	results, err := tools.SearchWeb(searchInput)
+	output, err := tools.SearchWebOutput(searchInput)
 	if err != nil {
 		return "", err
 	}
-	// Filter results by domain constraints.
-	filtered := filterSearchResults(results, searchInput.AllowedDomains, searchInput.BlockedDomains)
-	result, _ := toJSON(filtered)
-	return result, nil
+	return toJSON(output)
 }
 
 // normalizeDomains lowercases and trims domain names for consistent matching.
@@ -376,12 +378,8 @@ func handleTaskCreateBuiltin(input string) (string, error) {
 	if params.Prompt == "" {
 		return "", fmt.Errorf("task_create requires a prompt")
 	}
-	id := "task-0"
-	result, _ := toJSON(map[string]interface{}{
-		"task_id": id,
-		"status":  "created",
-	})
-	return result, nil
+	task := defaultTaskRegistry.Create(params.Prompt, params.Description)
+	return toJSON(task)
 }
 
 // handleTaskGetBuiltin gets a task by ID.
@@ -395,19 +393,20 @@ func handleTaskGetBuiltin(input string) (string, error) {
 	if params.TaskID == "" {
 		return "", fmt.Errorf("task_get requires task_id")
 	}
-	result, _ := toJSON(map[string]interface{}{
-		"task_id": params.TaskID,
-		"status":  "pending",
-	})
-	return result, nil
+	task := defaultTaskRegistry.Get(params.TaskID)
+	if task == nil {
+		return "", fmt.Errorf("task not found: %s", params.TaskID)
+	}
+	return toJSON(task)
 }
 
 // handleTaskListBuiltin lists all tasks.
 func handleTaskListBuiltin() (string, error) {
-	result, _ := toJSON(map[string]interface{}{
-		"tasks": []interface{}{},
+	tasks := defaultTaskRegistry.List(nil)
+	return toJSON(map[string]interface{}{
+		"tasks": tasks,
+		"count": len(tasks),
 	})
-	return result, nil
 }
 
 // handleTaskStopBuiltin stops a running task.
@@ -418,8 +417,11 @@ func handleTaskStopBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
 		return "", fmt.Errorf("task_stop requires task_id")
 	}
-	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "status": "stopped"})
-	return result, nil
+	task, err := defaultTaskRegistry.Stop(params.TaskID)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(task)
 }
 
 // handleTaskUpdateBuiltin sends a message to a running task.
@@ -428,11 +430,14 @@ func handleTaskUpdateBuiltin(input string) (string, error) {
 		TaskID  string `json:"task_id"`
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" || params.Message == "" {
 		return "", fmt.Errorf("task_update requires task_id and message")
 	}
-	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "status": "updated"})
-	return result, nil
+	task, err := defaultTaskRegistry.Update(params.TaskID, params.Message)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(task)
 }
 
 // handleTaskOutputBuiltin retrieves task output.
@@ -443,19 +448,30 @@ func handleTaskOutputBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
 		return "", fmt.Errorf("task_output requires task_id")
 	}
-	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "output": ""})
-	return result, nil
+	output, err := defaultTaskRegistry.Output(params.TaskID)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(map[string]interface{}{"task_id": params.TaskID, "output": output})
 }
 
 // handleRunTaskPacketBuiltin handles structured task packet creation.
 func handleRunTaskPacketBuiltin(input string) (string, error) {
-	var params map[string]interface{}
+	var params struct {
+		Objective string `json:"objective"`
+		Scope     string `json:"scope"`
+	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid run_task_packet input: %w", err)
 	}
-	id := "task-packet-0"
-	result, _ := toJSON(map[string]interface{}{"task_id": id, "status": "created"})
-	return result, nil
+	if params.Objective == "" || params.Scope == "" {
+		return "", fmt.Errorf("run_task_packet requires objective and scope")
+	}
+	task, err := defaultTaskRegistry.CreateFromPacket(params.Objective, params.Scope)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(task)
 }
 
 // handleTeamCreateBuiltin handles team creation.
@@ -478,9 +494,26 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
 			taskIDs = append(taskIDs, taskID)
+			continue
 		}
+		prompt, _ := taskMap["prompt"].(string)
+		if prompt == "" {
+			continue
+		}
+		description, _ := taskMap["description"].(string)
+		created := defaultTaskRegistry.Create(prompt, description)
+		taskIDs = append(taskIDs, created.TaskID)
+	}
+	if len(taskIDs) == 0 {
+		return "", fmt.Errorf("team_create requires at least one task prompt or task_id")
 	}
 	team := defaultTeamRegistry.Create(params.Name, taskIDs)
+	for _, taskID := range taskIDs {
+		if err := defaultTaskRegistry.AssignTeam(taskID, team.TeamID); err != nil {
+			// Existing external task IDs may not be in the local registry yet.
+			continue
+		}
+	}
 	result, _ := toJSON(map[string]interface{}{
 		"team_id":    team.TeamID,
 		"name":       team.Name,
@@ -1012,8 +1045,43 @@ func handleListMcpResourcesBuiltin(input string) (string, error) {
 		Server string `json:"server,omitempty"`
 	}
 	_ = json.Unmarshal([]byte(input), &params)
-	result, _ := toJSON(map[string]interface{}{"resources": []interface{}{}})
-	return result, nil
+	if params.Server != "" {
+		resources, err := defaultMcpRegistry.ListResources(params.Server)
+		if err != nil {
+			return "", err
+		}
+		return toJSON(map[string]interface{}{
+			"server":    params.Server,
+			"resources": resources,
+			"count":     len(resources),
+		})
+	}
+
+	type serverResources struct {
+		Server    string            `json:"server"`
+		Resources []McpResourceInfo `json:"resources"`
+		Status    string            `json:"status"`
+	}
+	servers := defaultMcpRegistry.ListServers()
+	out := make([]serverResources, 0, len(servers))
+	count := 0
+	for _, server := range servers {
+		item := serverResources{
+			Server:    server.ServerName,
+			Resources: nil,
+			Status:    server.Status.String(),
+		}
+		if server.Status == McpConnected {
+			item.Resources = server.Resources
+			count += len(server.Resources)
+		}
+		out = append(out, item)
+	}
+	return toJSON(map[string]interface{}{
+		"servers":   out,
+		"resources": out,
+		"count":     count,
+	})
 }
 
 // handleReadMcpResourceBuiltin reads a resource from an MCP server.
@@ -1025,8 +1093,30 @@ func handleReadMcpResourceBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.URI == "" {
 		return "", fmt.Errorf("read_mcp_resource requires uri")
 	}
-	result, _ := toJSON(map[string]interface{}{"uri": params.URI, "content": ""})
-	return result, nil
+	if params.Server != "" {
+		resource, err := defaultMcpRegistry.ReadResource(params.Server, params.URI)
+		if err != nil {
+			return "", err
+		}
+		return toJSON(map[string]interface{}{
+			"server":   params.Server,
+			"resource": resource,
+		})
+	}
+	for _, server := range defaultMcpRegistry.ListServers() {
+		if server.Status != McpConnected {
+			continue
+		}
+		for _, resource := range server.Resources {
+			if resource.URI == params.URI {
+				return toJSON(map[string]interface{}{
+					"server":   server.ServerName,
+					"resource": resource,
+				})
+			}
+		}
+	}
+	return "", fmt.Errorf("resource %q not found on connected MCP servers", params.URI)
 }
 
 // handleMcpAuthBuiltin handles MCP server authentication.
@@ -1037,8 +1127,19 @@ func handleMcpAuthBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.Server == "" {
 		return "", fmt.Errorf("mcp_auth requires server")
 	}
-	result, _ := toJSON(map[string]interface{}{"server": params.Server, "status": "authenticated"})
-	return result, nil
+	server, ok := defaultMcpRegistry.GetServer(params.Server)
+	if !ok {
+		return toJSON(map[string]interface{}{
+			"server":  params.Server,
+			"status":  McpDisconnected.String(),
+			"message": "server not registered",
+		})
+	}
+	return toJSON(map[string]interface{}{
+		"server":  params.Server,
+		"status":  server.Status.String(),
+		"message": "authentication must be completed by the configured MCP transport",
+	})
 }
 
 // handleRemoteTriggerBuiltin triggers a remote action.
@@ -1052,8 +1153,62 @@ func handleRemoteTriggerBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.URL == "" {
 		return "", fmt.Errorf("remote_trigger requires url")
 	}
-	result, _ := toJSON(map[string]interface{}{"url": params.URL, "status": "triggered"})
-	return result, nil
+	method := strings.ToUpper(strings.TrimSpace(params.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodHead:
+	default:
+		return "", fmt.Errorf("unsupported HTTP method: %s", method)
+	}
+	var body io.Reader
+	if params.Body != "" {
+		body = strings.NewReader(params.Body)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, params.URL, body)
+	if err != nil {
+		return "", fmt.Errorf("create remote trigger request: %w", err)
+	}
+	req.Header.Set("User-Agent", "tastecode-go-tools/0.1")
+	for key, value := range params.Headers {
+		if strings.TrimSpace(key) != "" {
+			req.Header.Set(key, value)
+		}
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return toJSON(map[string]interface{}{
+			"url":     params.URL,
+			"method":  method,
+			"error":   err.Error(),
+			"success": false,
+		})
+	}
+	defer resp.Body.Close()
+	data, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return toJSON(map[string]interface{}{
+			"url":         params.URL,
+			"method":      method,
+			"status_code": resp.StatusCode,
+			"error":       readErr.Error(),
+			"success":     false,
+		})
+	}
+	text := string(data)
+	if len(text) > 8192 {
+		text = fmt.Sprintf("%s\n\n[response truncated - %d bytes total]", text[:8192], len(data))
+	}
+	return toJSON(map[string]interface{}{
+		"url":         params.URL,
+		"method":      method,
+		"status_code": resp.StatusCode,
+		"body":        text,
+		"success":     resp.StatusCode >= 200 && resp.StatusCode < 300,
+	})
 }
 
 // handleMcpToolBuiltin executes a tool from an MCP server.
@@ -1069,12 +1224,21 @@ func handleMcpToolBuiltin(input string) (string, error) {
 	if params.Server == "" || params.Tool == "" {
 		return "", fmt.Errorf("mcp requires server and tool")
 	}
-	result, _ := toJSON(map[string]interface{}{
-		"server": params.Server,
-		"tool":   params.Tool,
-		"status": "executed",
-	})
-	return result, nil
+	tools, err := defaultMcpRegistry.ListTools(params.Server)
+	if err != nil {
+		return "", err
+	}
+	for _, tool := range tools {
+		if tool.Name == params.Tool {
+			return toJSON(map[string]interface{}{
+				"server": params.Server,
+				"tool":   params.Tool,
+				"status": "error",
+				"error":  "tool execution requires an active MCP client transport",
+			})
+		}
+	}
+	return "", fmt.Errorf("tool %q not found on MCP server %q", params.Tool, params.Server)
 }
 
 // handleTestingPermissionBuiltin is a test-only permission verification tool.
