@@ -301,21 +301,7 @@ func handleWebFetchBuiltin(input string) (string, error) {
 
 // handleTodoWriteBuiltin handles todo write tool calls.
 func handleTodoWriteBuiltin(input string) (string, error) {
-	var params struct {
-		Todos []struct {
-			Content    string `json:"content"`
-			ActiveForm string `json:"active_form"`
-			Status     string `json:"status"`
-		} `json:"todos"`
-	}
-	if err := json.Unmarshal([]byte(input), &params); err != nil {
-		return "", fmt.Errorf("invalid todo_write input: %w", err)
-	}
-	result, _ := toJSON(map[string]interface{}{
-		"status": "updated",
-		"count":  len(params.Todos),
-	})
-	return result, nil
+	return executeTodoWrite("", input)
 }
 
 // handleSleepBuiltin handles sleep tool calls.

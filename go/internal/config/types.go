@@ -62,6 +62,31 @@ func ParseProvider(s string) (Provider, error) {
 	}
 }
 
+// ProviderBaseURLEnv returns the environment variable that overrides baseURL for a provider.
+func ProviderBaseURLEnv(provider Provider) string {
+	switch provider {
+	case ProviderAnthropic:
+		return "ANTHROPIC_BASE_URL"
+	case ProviderOpenAI:
+		return "OPENAI_BASE_URL"
+	case ProviderXAI:
+		return "XAI_BASE_URL"
+	case ProviderDashScope:
+		return "DASHSCOPE_BASE_URL"
+	default:
+		return ""
+	}
+}
+
+// ProviderBaseURLEnvValue reads the provider-specific base URL override from the process environment.
+func ProviderBaseURLEnvValue(provider Provider) string {
+	envName := ProviderBaseURLEnv(provider)
+	if envName == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(envName))
+}
+
 // PermissionMode represents the permission level.
 type PermissionMode int
 
@@ -511,6 +536,8 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 
+	applyBaseURLEnvOverride(&featureConfig)
+
 	// Parse runtime iteration cap. A missing or non-positive value means the runtime default maximum.
 	if maxIterationsRaw, ok := merged["maxIterations"]; ok {
 		if n, ok := maxIterationsRaw.(float64); ok {
@@ -879,6 +906,18 @@ func contains(slice []string, item string) bool {
 		}
 	}
 	return false
+}
+
+func applyBaseURLEnvOverride(featureConfig *RuntimeFeatureConfig) {
+	provider := ProviderAnthropic
+	if featureConfig.DefaultProvider != nil && strings.TrimSpace(*featureConfig.DefaultProvider) != "" {
+		if parsed, err := ParseProvider(*featureConfig.DefaultProvider); err == nil {
+			provider = parsed
+		}
+	}
+	if baseURL := ProviderBaseURLEnvValue(provider); baseURL != "" {
+		featureConfig.BaseURL = &baseURL
+	}
 }
 
 // LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.

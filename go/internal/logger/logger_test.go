@@ -65,3 +65,41 @@ func TestDefaultTracePathSanitizesSessionID(t *testing.T) {
 		t.Fatalf("trace path should be jsonl: %s", path)
 	}
 }
+
+func TestSessionLoggerWritesDifferentFilePerSession(t *testing.T) {
+	root := t.TempDir()
+	base, err := New(Config{Path: filepath.Join(root, "tastecode.jsonl")})
+	if err != nil {
+		t.Fatalf("New base logger: %v", err)
+	}
+	defer base.Close()
+
+	sessionA, err := base.ForSession("session/a")
+	if err != nil {
+		t.Fatalf("ForSession a: %v", err)
+	}
+	sessionB, err := base.ForSession("session/b")
+	if err != nil {
+		t.Fatalf("ForSession b: %v", err)
+	}
+	defer sessionA.Close()
+	defer sessionB.Close()
+
+	sessionA.Info("session.log", "session_id", "session/a")
+	sessionB.Info("session.log", "session_id", "session/b")
+	if sessionA.Path() == sessionB.Path() {
+		t.Fatalf("session log paths should differ: %s", sessionA.Path())
+	}
+	if filepath.Base(sessionA.Path()) != "tastecode.jsonl" || filepath.Base(sessionB.Path()) != "tastecode.jsonl" {
+		t.Fatalf("session logs should keep tastecode.jsonl filename: %s %s", sessionA.Path(), sessionB.Path())
+	}
+	if !strings.Contains(sessionA.Path(), filepath.Join("sessions", "session_a")) {
+		t.Fatalf("session A path should include sanitized session dir: %s", sessionA.Path())
+	}
+	if _, err := os.Stat(sessionA.Path()); err != nil {
+		t.Fatalf("session A log missing: %v", err)
+	}
+	if _, err := os.Stat(sessionB.Path()); err != nil {
+		t.Fatalf("session B log missing: %v", err)
+	}
+}

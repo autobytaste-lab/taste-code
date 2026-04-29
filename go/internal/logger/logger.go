@@ -23,11 +23,15 @@ type Config struct {
 
 // Logger writes structured JSONL operational events for monitoring and debugging.
 type Logger struct {
-	mu      sync.Mutex
-	logger  *slog.Logger
-	file    *os.File
-	path    string
-	enabled bool
+	mu         sync.Mutex
+	logger     *slog.Logger
+	file       *os.File
+	path       string
+	rootDir    string
+	level      string
+	alsoStderr bool
+	addSource  bool
+	enabled    bool
 }
 
 var (
@@ -62,6 +66,7 @@ func New(cfg Config) (*Logger, error) {
 	if path == "" {
 		path = DefaultLogPath()
 	}
+	rootDir := filepath.Dir(path)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, fmt.Errorf("create log dir: %w", err)
 	}
@@ -79,10 +84,14 @@ func New(cfg Config) (*Logger, error) {
 		Level:     parseLevel(cfg.Level),
 	})
 	return &Logger{
-		logger:  slog.New(handler),
-		file:    file,
-		path:    path,
-		enabled: true,
+		logger:     slog.New(handler),
+		file:       file,
+		path:       path,
+		rootDir:    rootDir,
+		level:      cfg.Level,
+		alsoStderr: cfg.AlsoStderr,
+		addSource:  cfg.AddSource,
+		enabled:    true,
 	}, nil
 }
 
@@ -126,6 +135,11 @@ func DefaultTracePath(sessionID string) string {
 	return tracePath(DefaultLogDir(), sessionID)
 }
 
+// DefaultSessionLogPath returns the default per-session operational log path.
+func DefaultSessionLogPath(sessionID string) string {
+	return sessionLogPath(DefaultLogDir(), sessionID)
+}
+
 // TracePath returns a per-session trace path next to this logger's log file.
 func (l *Logger) TracePath(sessionID string) string {
 	if l != nil && l.path != "" {
@@ -134,12 +148,41 @@ func (l *Logger) TracePath(sessionID string) string {
 	return DefaultTracePath(sessionID)
 }
 
+// SessionLogPath returns the operational log path for a session using this logger's root directory.
+func (l *Logger) SessionLogPath(sessionID string) string {
+	if l != nil && l.rootDir != "" {
+		return sessionLogPath(l.rootDir, sessionID)
+	}
+	return DefaultSessionLogPath(sessionID)
+}
+
+// ForSession creates a logger that writes to logs/sessions/<session-id>/tastecode.jsonl.
+func (l *Logger) ForSession(sessionID string) (*Logger, error) {
+	if l == nil || !l.enabled {
+		return NewNop(), nil
+	}
+	return New(Config{
+		Path:       l.SessionLogPath(sessionID),
+		Level:      l.level,
+		AlsoStderr: l.alsoStderr,
+		AddSource:  l.addSource,
+	})
+}
+
 func tracePath(baseDir, sessionID string) string {
 	name := sanitizePathComponent(sessionID)
 	if name == "" {
 		name = fmt.Sprintf("session-%d", time.Now().UnixMilli())
 	}
 	return filepath.Join(baseDir, "traces", name+".jsonl")
+}
+
+func sessionLogPath(baseDir, sessionID string) string {
+	name := sanitizePathComponent(sessionID)
+	if name == "" {
+		name = fmt.Sprintf("session-%d", time.Now().UnixMilli())
+	}
+	return filepath.Join(baseDir, "sessions", name, "tastecode.jsonl")
 }
 
 // Path returns the active log file path, if file logging is enabled.

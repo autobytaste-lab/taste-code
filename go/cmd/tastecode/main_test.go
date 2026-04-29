@@ -107,6 +107,12 @@ func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
 	}
 }
 
+func TestContextWindowMaxForUnknownModelUsesFallback(t *testing.T) {
+	if got := contextWindowMaxForModel("qwopus3.6-27B-v1-preview"); got != defaultUnknownModelContextWindowTokens {
+		t.Fatalf("contextWindowMaxForModel unknown = %d, want %d", got, defaultUnknownModelContextWindowTokens)
+	}
+}
+
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────
 
 func TestInitCommand_FreshRepo(t *testing.T) {
@@ -1510,6 +1516,7 @@ func TestHandleConfigCommand_Default(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("OPENAI_BASE_URL", "")
 	os.Chdir(tmpDir)
 	defer os.Chdir(origWd)
 
@@ -1563,6 +1570,7 @@ func TestHandleConfigCommand_WithBaseURL(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("OPENAI_BASE_URL", "")
 	os.Chdir(tmpDir)
 	defer os.Chdir(origWd)
 

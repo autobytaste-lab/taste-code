@@ -28,12 +28,14 @@ func toJSON(v interface{}) (string, error) {
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
 	fileOps         *tools.FileOps
+	baseDir         string
 	askUserQuestion AskUserQuestionHandler
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
 func NewToolExecutor(baseDir string) ToolExecutor {
 	return &toolExecutor{
+		baseDir: baseDir,
 		fileOps: tools.NewFileOps(baseDir),
 	}
 }
@@ -44,6 +46,7 @@ type AskUserQuestionHandler func(ctx context.Context, input string) (string, err
 // NewToolExecutorWithAskUserQuestion creates a tool executor with an injected ask_user_question handler.
 func NewToolExecutorWithAskUserQuestion(baseDir string, handler AskUserQuestionHandler) ToolExecutor {
 	return &toolExecutor{
+		baseDir:         baseDir,
 		fileOps:         tools.NewFileOps(baseDir),
 		askUserQuestion: handler,
 	}
@@ -582,16 +585,20 @@ type todoItem struct {
 	Content           string `json:"content"`
 	ActiveForm        string `json:"activeForm"`
 	Status            string `json:"status"`
-	VerificationNudge *bool  `json:"verification_nudge_needed,omitempty"`
+	VerificationNudge *bool  `json:"verificationNudgeNeeded,omitempty"`
 }
 
 type todoWriteOutput struct {
-	OldTodos          []todoItem `json:"old_todos,omitempty"`
-	NewTodos          []todoItem `json:"new_todos"`
-	VerificationNudge *bool      `json:"verification_nudge_needed,omitempty"`
+	OldTodos          []todoItem `json:"oldTodos"`
+	NewTodos          []todoItem `json:"newTodos"`
+	VerificationNudge *bool      `json:"verificationNudgeNeeded,omitempty"`
 }
 
 func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
+	return executeTodoWrite(t.baseDir, input)
+}
+
+func executeTodoWrite(baseDir, input string) (string, error) {
 	var params struct {
 		Todos []todoItem `json:"todos"`
 	}
@@ -612,8 +619,32 @@ func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
 		}
 	}
 
-	// Build output.
+	storePath, err := todoStorePath(baseDir)
+	if err != nil {
+		return "", err
+	}
+
+	oldTodos := readPersistedTodos(storePath)
+	completedContents := make(map[string]struct{})
+	for _, todo := range params.Todos {
+		if todo.Status == "completed" {
+			completedContents[todo.Content] = struct{}{}
+		}
+	}
+
+	persisted := append([]todoItem{}, params.Todos...)
+	for _, oldTodo := range oldTodos {
+		if _, completed := completedContents[oldTodo.Content]; !completed {
+			persisted = append(persisted, oldTodo)
+		}
+	}
+
+	if err := writePersistedTodos(storePath, persisted); err != nil {
+		return "", err
+	}
+
 	output := todoWriteOutput{
+		OldTodos: oldTodos,
 		NewTodos: params.Todos,
 	}
 
@@ -639,6 +670,48 @@ func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
 	}
 
 	return toJSON(output)
+}
+
+func todoStorePath(baseDir string) (string, error) {
+	if configured := os.Getenv("TASTECODE_TODO_STORE"); configured != "" {
+		return configured, nil
+	}
+	if baseDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		baseDir = cwd
+	}
+	return filepath.Join(baseDir, ".tastecode-todos.json"), nil
+}
+
+func readPersistedTodos(path string) []todoItem {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var todos []todoItem
+	if err := json.Unmarshal(data, &todos); err != nil {
+		return nil
+	}
+	return todos
+}
+
+func writePersistedTodos(path string, todos []todoItem) error {
+	data, err := json.MarshalIndent(todos, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 // handleSkill dispatches a Skill tool call.

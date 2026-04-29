@@ -838,13 +838,25 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	sess.Model = client.Model()
 	handle := store.CreateHandle(sess.SessionID)
 	sess.WithPersistencePath(handle.Path)
-	monitor := logger.Default()
+	processMonitor := logger.Default()
+	monitor := processMonitor
+	if sessionMonitor, logErr := processMonitor.ForSession(sess.SessionID); logErr != nil {
+		processMonitor.Error("repl.session_logger_failed", logErr, "session_id", sess.SessionID)
+	} else {
+		monitor = sessionMonitor
+	}
+	defer func() {
+		if monitor != nil && monitor != processMonitor {
+			_ = monitor.Close()
+		}
+	}()
 	monitor.Info("repl.session_started",
 		"session_id", sess.SessionID,
 		"model", client.Model(),
 		"provider", client.Provider().String(),
 		"cwd", cwd,
 		"autosave_path", handle.Path,
+		"log_path", monitor.Path(),
 	)
 
 	interactive := isInteractiveTerminal(os.Stdin)
@@ -892,7 +904,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig)); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor); handled {
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
@@ -1132,8 +1144,10 @@ func contextWindowMaxForModel(model string) uint32 {
 	if limit := api.GetModelTokenLimit(model); limit != nil {
 		return limit.ContextWindowTokens
 	}
-	return 0
+	return defaultUnknownModelContextWindowTokens
 }
+
+const defaultUnknownModelContextWindowTokens uint32 = 200_000
 
 func uint32FromNonNegativeInt(value int) uint32 {
 	if value <= 0 {
@@ -1339,6 +1353,8 @@ func handleReplSlashCommand(
 	mode config.PermissionMode,
 	allowedTools []string,
 	maxIterations int,
+	processMonitor *logger.Logger,
+	monitor **logger.Logger,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -1360,6 +1376,20 @@ func handleReplSlashCommand(
 			next.Model = client.Model()
 			nextHandle := store.CreateHandle(next.SessionID)
 			next.WithPersistencePath(nextHandle.Path)
+			nextMonitor := logger.Default()
+			if processMonitor != nil {
+				if sessionMonitor, logErr := processMonitor.ForSession(next.SessionID); logErr != nil {
+					processMonitor.Error("repl.session_logger_failed", logErr, "session_id", next.SessionID)
+				} else {
+					nextMonitor = sessionMonitor
+					if monitor != nil && *monitor != nil && *monitor != processMonitor {
+						_ = (*monitor).Close()
+					}
+					if monitor != nil {
+						*monitor = sessionMonitor
+					}
+				}
+			}
 			*sess = next
 			*handle = nextHandle
 			*rt = runtimepkg.New(
@@ -1367,8 +1397,16 @@ func handleReplSlashCommand(
 				client,
 				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
 				runtimepkg.WithAllowedTools(allowedTools),
-				runtimepkg.WithLogger(logger.Default()),
+				runtimepkg.WithLogger(nextMonitor),
 				runtimepkg.WithMaxIterations(maxIterations),
+			)
+			nextMonitor.Info("repl.session_started",
+				"session_id", next.SessionID,
+				"model", client.Model(),
+				"provider", client.Provider().String(),
+				"cwd", cwd,
+				"autosave_path", nextHandle.Path,
+				"log_path", nextMonitor.Path(),
 			)
 			return fmt.Sprintf("Started new session: %s\nAutosave: %s", next.SessionID, nextHandle.Path), true
 		case "list", "l":
