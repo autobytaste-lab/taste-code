@@ -245,6 +245,23 @@ func TestToolExecutorREPLTimeoutMatchesRustError(t *testing.T) {
 	}
 }
 
+func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
+	exec := NewToolExecutorWithAskUserQuestion(t.TempDir(), func(ctx context.Context, input string) (string, error) {
+		if input != `{"question":"Pick","options":["a","b"]}` {
+			t.Fatalf("input = %q", input)
+		}
+		return `{"question":"Pick","answer":"b","status":"answered"}`, nil
+	})
+
+	output, err := exec.Execute(context.Background(), "ask_user_question", `{"question":"Pick","options":["a","b"]}`)
+	if err != nil {
+		t.Fatalf("Execute ask_user_question: %v", err)
+	}
+	if !strings.Contains(output, `"answer":"b"`) {
+		t.Fatalf("output = %q, want injected answer", output)
+	}
+}
+
 func nonExecutingProbeInput(toolName string) string {
 	switch toolName {
 	case "bash", "web_fetch":

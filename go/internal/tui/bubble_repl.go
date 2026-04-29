@@ -32,10 +32,18 @@ type BubbleREPLStreamEvent struct {
 	Text         string
 	FinishReason string
 	Tool         *BubbleREPLToolBlock
+	Ask          *BubbleREPLAskPrompt
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
 type BubbleREPLEmit func(event BubbleREPLStreamEvent)
+
+// BubbleREPLAskPrompt lets the active TUI collect an answer for ask_user_question.
+type BubbleREPLAskPrompt struct {
+	Question string
+	Options  []string
+	Reply    chan<- string
+}
 
 // BubbleREPLContextWindow carries context-window usage for the footer.
 type BubbleREPLContextWindow struct {
@@ -93,6 +101,7 @@ type bubbleREPLModel struct {
 	scroll         int
 	followTail     bool
 	showToolOutput bool
+	askPrompt      *BubbleREPLAskPrompt
 	errText        string
 	quitting       bool
 }
@@ -126,7 +135,12 @@ type bubbleStreamFinishMsg struct {
 }
 
 type bubbleStreamToolMsg struct {
-	Tool BubbleREPLToolBlock
+	Tool     BubbleREPLToolBlock
+	Duration time.Duration
+}
+
+type bubbleAskPromptMsg struct {
+	Prompt BubbleREPLAskPrompt
 }
 
 type bubbleSubmitDoneMsg struct {
@@ -190,9 +204,6 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
-			if len(msg.Result.Tools) == 0 {
-				m.history = append(m.history, bubbleEntry{Role: "assistant", Content: "(no output)", Duration: msg.Duration})
-			}
 		}
 		m.scrollAfterHistoryChange()
 		return m, nil
@@ -223,9 +234,6 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
-			if len(msg.Result.Tools) == 0 {
-				m.history = append(m.history, bubbleEntry{Role: "assistant", Content: "(no output)", Duration: msg.Duration, Finish: finish})
-			}
 		}
 		m.finish = ""
 		m.scrollAfterHistoryChange()
@@ -243,7 +251,13 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case bubbleStreamToolMsg:
-		m.upsertToolEntry(msg.Tool, 0)
+		m.upsertToolEntry(msg.Tool, msg.Duration)
+		m.scrollAfterHistoryChange()
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleAskPromptMsg:
+		m.askPrompt = &msg.Prompt
+		m.input = nil
+		m.cursor = 0
 		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case tea.MouseMsg:
@@ -265,6 +279,20 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clampScroll()
 			return m, nil
 		case tea.KeyEnter:
+			if m.busy && m.askPrompt != nil {
+				answer := strings.TrimSpace(string(m.input))
+				if answer == "" {
+					return m, nil
+				}
+				select {
+				case m.askPrompt.Reply <- answer:
+				default:
+				}
+				m.askPrompt = nil
+				m.input = nil
+				m.cursor = 0
+				return m, nil
+			}
 			if m.busy {
 				return m, nil
 			}
@@ -288,7 +316,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollToBottom()
 			return m, tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, text, m.streamCh), waitBubbleStreamCmd(m.streamCh))
 		case tea.KeyBackspace, tea.KeyDelete:
-			if m.busy || m.cursor == 0 || len(m.input) == 0 {
+			if (m.busy && m.askPrompt == nil) || m.cursor == 0 || len(m.input) == 0 {
 				return m, nil
 			}
 			m.input = append(m.input[:m.cursor-1], m.input[m.cursor:]...)
@@ -323,13 +351,13 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollBy(1)
 			return m, nil
 		case tea.KeyRunes:
-			if m.busy {
+			if m.busy && m.askPrompt == nil {
 				return m, nil
 			}
 			m.insertRunes(msg.Runes)
 			return m, nil
 		case tea.KeySpace:
-			if m.busy {
+			if m.busy && m.askPrompt == nil {
 				return m, nil
 			}
 			m.insertRunes([]rune{' '})
@@ -368,7 +396,10 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 					streamCh <- bubbleStreamFinishMsg{Reason: event.FinishReason}
 				}
 				if event.Tool != nil {
-					streamCh <- bubbleStreamToolMsg{Tool: *event.Tool}
+					streamCh <- bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(started)}
+				}
+				if event.Ask != nil {
+					streamCh <- bubbleAskPromptMsg{Prompt: *event.Ask}
 				}
 			})
 			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
@@ -494,15 +525,18 @@ func (m bubbleREPLModel) historyLines() []string {
 
 func (m bubbleREPLModel) footer() string {
 	input := string(m.input)
-	if m.cursor >= 0 && m.cursor <= len([]rune(input)) && !m.busy {
+	if m.cursor >= 0 && m.cursor <= len([]rune(input)) && (!m.busy || m.askPrompt != nil) {
 		runes := []rune(input)
 		runes = append(runes[:m.cursor], append([]rune{'|'}, runes[m.cursor:]...)...)
 		input = string(runes)
 	}
-	if m.busy {
+	if m.busy && m.askPrompt == nil {
 		input = string(m.input)
 	}
 	prompt := "› " + input
+	if m.askPrompt != nil {
+		prompt = "? " + input
+	}
 	rule := ruleStyle.Render(strings.Repeat("─", max(1, m.width)))
 	inputLine := inputStyle.Width(max(1, m.width)).Render(prompt)
 	workspace := defaultString(m.cfg.CWD, "taste-code")
@@ -669,9 +703,6 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 	if finish != "" {
 		m.history[idx].Finish = finish
 	}
-	if strings.TrimSpace(m.history[idx].Content) == "" {
-		m.history[idx].Content = "(no output)"
-	}
 }
 
 func (m *bubbleREPLModel) scrollBy(delta int) {
@@ -762,6 +793,9 @@ func renderAssistantBlock(entry bubbleEntry, width int) []string {
 
 func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	content := normalizeAssistantDisplayContent(entry.Content)
+	if content == "" {
+		return nil
+	}
 	entry.Content = content
 	if looksLikeCodeReviewDiff(content) {
 		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
@@ -769,13 +803,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	var lines []string
 	contentWidth := max(1, width-2)
 	wrapped := wrapText(content, contentWidth)
-	if len(wrapped) == 0 {
-		wrapped = []string{"(no output)"}
-	}
 	for i, line := range wrapped {
-		if strings.TrimSpace(line) == "" && i == 0 {
-			line = "(no output)"
-		}
 		if i == 0 {
 			lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" "+line))
 			continue
@@ -800,7 +828,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 
 func normalizeAssistantDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
-		return "(no output)"
+		return ""
 	}
 	return strings.TrimLeft(content, " \t\r\n")
 }
@@ -939,7 +967,7 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
 	if !showOutput {
 		return hiddenToolDisplayLines(entry, content)
 	}
-	if content == "" || content == "(no output)" {
+	if content == "" {
 		if entry.Running && entry.ToolInput != "" {
 			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
 		}
@@ -960,6 +988,10 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
 	switch strings.ToLower(entry.ToolName) {
 	case "todowrite", "todo_write", "todos":
 		if lines := formatTodoToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "ask_user_question", "askuserquestion":
+		if lines := formatAskUserQuestionResult(parsed, entry.ToolInput); len(lines) > 0 {
 			return lines
 		}
 	case "bash":
@@ -998,12 +1030,23 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
 
 func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
 	var lines []string
-	if strings.EqualFold(entry.ToolName, "bash") {
+	switch strings.ToLower(entry.ToolName) {
+	case "bash":
 		if command := bashCommandForDisplay(nil, entry.ToolInput); command != "" {
 			lines = append(lines, "$ "+command)
 		}
-	} else if entry.Running && strings.TrimSpace(entry.ToolInput) != "" {
-		lines = append(lines, "running with "+summarizeToolInput(entry.ToolInput))
+	case "ask_user_question", "askuserquestion":
+		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
+		if !entry.Running && content != "" {
+			if answer := askUserQuestionAnswer(content); answer != "" {
+				lines = append(lines, "answer: "+answer)
+				return lines
+			}
+		}
+	default:
+		if entry.Running && strings.TrimSpace(entry.ToolInput) != "" {
+			lines = append(lines, "running with "+summarizeToolInput(entry.ToolInput))
+		}
 	}
 	if entry.Running {
 		if len(lines) == 0 {
@@ -1011,10 +1054,18 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
 		}
 		return lines
 	}
-	if content != "" && content != "(no output)" {
+	if content != "" {
 		lines = append(lines, "output hidden (ctrl+o)")
 	}
 	return lines
+}
+
+func askUserQuestionAnswer(content string) string {
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(stringField(parsed, "answer"))
 }
 
 func formatTodoToolOutput(parsed map[string]interface{}) []string {
@@ -1053,6 +1104,44 @@ func formatTodoToolOutput(parsed map[string]interface{}) []string {
 	}
 	if boolField(parsed, "verificationNudgeNeeded", "verification_nudge_needed") {
 		lines = append(lines, "verification needed before final handoff")
+	}
+	return lines
+}
+
+func formatAskUserQuestionPrompt(input string) []string {
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(input)), &parsed); err != nil {
+		if strings.TrimSpace(input) == "" {
+			return nil
+		}
+		return []string{"? " + fitLine(strings.TrimSpace(input), 120)}
+	}
+	question := strings.TrimSpace(stringField(parsed, "question"))
+	if question == "" {
+		return nil
+	}
+	lines := []string{"? " + question}
+	for i, option := range arrayField(parsed, "options") {
+		label := strings.TrimSpace(fmt.Sprint(option))
+		if label == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, label))
+	}
+	return lines
+}
+
+func formatAskUserQuestionResult(parsed map[string]interface{}, input string) []string {
+	lines := formatAskUserQuestionPrompt(input)
+	answer := strings.TrimSpace(stringField(parsed, "answer"))
+	status := strings.TrimSpace(stringField(parsed, "status"))
+	if answer != "" {
+		lines = append(lines, "answer: "+answer)
+	} else if status != "" {
+		lines = append(lines, "status: "+status)
+	}
+	if len(lines) == 0 {
+		return nil
 	}
 	return lines
 }
@@ -1229,10 +1318,16 @@ func boolField(parsed map[string]interface{}, names ...string) bool {
 }
 
 func formatCookedDuration(d time.Duration) string {
-	if d < time.Second {
-		return "0s"
+	if d <= 0 {
+		return "0ms"
 	}
-	return fmt.Sprintf("%ds", int(d.Seconds()))
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Round(time.Millisecond).Milliseconds())
+	}
+	if d < 10*time.Second {
+		return fmt.Sprintf("%.1fs", float64(d.Round(100*time.Millisecond))/float64(time.Second))
+	}
+	return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
 }
 
 func formatCompactCount(value uint64) string {

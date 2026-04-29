@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
@@ -826,12 +828,25 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	handle := store.CreateHandle(sess.SessionID)
 	sess.WithPersistencePath(handle.Path)
 
-	rt := runtimepkg.New(
-		sess,
-		client,
+	interactive := isInteractiveTerminal(os.Stdin)
+	var currentEmitMu sync.Mutex
+	var currentEmit tui.BubbleREPLEmit
+	runtimeOptions := []runtimepkg.Option{
 		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
 		runtimepkg.WithAllowedTools(allowedTools),
-	)
+	}
+	if interactive {
+		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestion(cwd, func(ctx context.Context, input string) (string, error) {
+			currentEmitMu.Lock()
+			emit := currentEmit
+			currentEmitMu.Unlock()
+			if emit == nil {
+				return "", fmt.Errorf("ask_user_question TUI prompt is not available")
+			}
+			return askUserQuestionViaTUI(ctx, input, emit)
+		})))
+	}
+	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 		PermissionMode: runtimePermissionMode(mode),
 		Config:         &cfg.FeatureConfig,
@@ -862,6 +877,14 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		if cfg.FeatureConfig.SystemPrompt != nil {
 			sysPrompt = *cfg.FeatureConfig.SystemPrompt
 		}
+		currentEmitMu.Lock()
+		currentEmit = emit
+		currentEmitMu.Unlock()
+		defer func() {
+			currentEmitMu.Lock()
+			currentEmit = nil
+			currentEmitMu.Unlock()
+		}()
 		streamedText := false
 		streamedToolResults := false
 		summary, err := rt.RunTurn(ctx, input,
@@ -918,7 +941,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		return result, nil
 	}
 
-	if isInteractiveTerminal(os.Stdin) {
+	if interactive {
 		err = tui.RunBubbleREPL(context.Background(), tui.BubbleREPLConfig{
 			Model:           client.Model(),
 			Provider:        client.Provider().String(),
@@ -1075,6 +1098,66 @@ func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
 			fmt.Println(strings.TrimRight(tool.Output, "\n"))
 		}
 	}
+}
+
+func askUserQuestionViaTUI(ctx context.Context, input string, emit tui.BubbleREPLEmit) (string, error) {
+	params, err := parseAskUserQuestionInput(input)
+	if err != nil {
+		return "", err
+	}
+	reply := make(chan string, 1)
+	emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
+		Question: params.Question,
+		Options:  params.Options,
+		Reply:    reply,
+	}})
+	var answer string
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case answer = <-reply:
+	}
+	resolved := resolveAskUserQuestionAnswer(answer, params.Options)
+	return toJSONString(map[string]interface{}{
+		"question": params.Question,
+		"answer":   resolved,
+		"status":   "answered",
+	})
+}
+
+type askUserQuestionParams struct {
+	Question string   `json:"question"`
+	Options  []string `json:"options,omitempty"`
+}
+
+func parseAskUserQuestionInput(input string) (askUserQuestionParams, error) {
+	var params askUserQuestionParams
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Question = strings.TrimSpace(input)
+	}
+	if strings.TrimSpace(params.Question) == "" {
+		return askUserQuestionParams{}, fmt.Errorf("ask_user_question requires a question")
+	}
+	return params, nil
+}
+
+func resolveAskUserQuestionAnswer(answer string, options []string) string {
+	answer = strings.TrimSpace(answer)
+	if len(options) == 0 {
+		return answer
+	}
+	if idx, err := strconv.Atoi(answer); err == nil && idx >= 1 && idx <= len(options) {
+		return options[idx-1]
+	}
+	return answer
+}
+
+func toJSONString(value interface{}) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 var directCreateFilePattern = regexp.MustCompile(`(?i)^\s*(?:create|write|make)\s+(.+?)\s+(?:with\s+content|content)\s+([\s\S]+?)\s*$`)
