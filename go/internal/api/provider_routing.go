@@ -206,6 +206,8 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
 	case "qwopus3.6-27b-v1-preview":
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case "google/gemma-4-31b":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	default:
 		return nil
 	}
