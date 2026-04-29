@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,6 +246,56 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 			sess.Messages[2].Role,
 			sess.Messages[3].Role,
 		})
+	}
+}
+
+func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_todo","name":"todo_write","input":{"todos":[{"content":"Display todos in TUI","activeForm":"Displaying todos in TUI","status":"in_progress"},{"content":"Persist todo store","active_form":"Persisting todo store","status":"pending"}]}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	baseDir := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(baseDir)
+	rt := New(sess, newConversationTestClient(t, server.URL), WithToolExecutor(NewToolExecutor(baseDir)), WithMaxIterations(3))
+	var streamedToolResults []types.AssistantEvent
+
+	summary, err := rt.RunTurn(context.Background(), "update todos", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolResults = append(streamedToolResults, event)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d, want 1", len(summary.ToolResults))
+	}
+	if len(streamedToolResults) != 1 || !strings.Contains(streamedToolResults[0].ToolOutput, `"newTodos"`) {
+		t.Fatalf("streamed todo result missing formatted output: %+v", streamedToolResults)
+	}
+
+	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
+	if err != nil {
+		t.Fatalf("expected persisted todo store: %v", err)
+	}
+	if !strings.Contains(string(data), "Display todos in TUI") || !strings.Contains(string(data), "Persist todo store") {
+		t.Fatalf("persisted todo store missing expected todos: %s", data)
 	}
 }
 
