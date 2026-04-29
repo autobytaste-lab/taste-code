@@ -90,6 +90,36 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
+func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" live"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL))
+	var streamed string
+	summary, err := rt.RunTurn(context.Background(), "say hello", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.IsText() {
+			streamed += event.TextDelta
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if streamed != "Hello live" {
+		t.Fatalf("streamed = %q, want Hello live", streamed)
+	}
+	if got := summary.AssistantMessages[0].TextContent(); got != streamed {
+		t.Fatalf("summary text = %q, streamed = %q", got, streamed)
+	}
+}
+
 func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}

@@ -47,8 +47,8 @@ type CliAction interface {
 
 // DumpManifests dumps tool/command manifests.
 type DumpManifests struct {
-	OutputFormat  OutputFormat
-	ManifestsDir  string
+	OutputFormat OutputFormat
+	ManifestsDir string
 }
 
 func (*DumpManifests) isCliAction() {}
@@ -127,16 +127,16 @@ func (*Sandbox) isCliAction() {}
 
 // Prompt sends a single prompt and exits (non-interactive).
 type Prompt struct {
-	Prompt         string
-	Model          string
-	BaseURL        string
-	OutputFormat   OutputFormat
-	AllowedTools   []string
-	PermissionMode config.PermissionMode
-	Compact        bool
-	BaseCommit     string
+	Prompt          string
+	Model           string
+	BaseURL         string
+	OutputFormat    OutputFormat
+	AllowedTools    []string
+	PermissionMode  config.PermissionMode
+	Compact         bool
+	BaseCommit      string
 	ReasoningEffort string
-	AllowBroadCwd  bool
+	AllowBroadCwd   bool
 }
 
 func (*Prompt) isCliAction() {}
@@ -180,13 +180,13 @@ func (*Export) isCliAction() {}
 
 // Repl starts the interactive REPL.
 type Repl struct {
-	Model          string
-	AllowedTools   []string
-	PermissionMode config.PermissionMode
-	BaseCommit     string
+	Model           string
+	AllowedTools    []string
+	PermissionMode  config.PermissionMode
+	BaseCommit      string
 	ReasoningEffort string
-	AllowBroadCwd  bool
-	Theme          string
+	AllowBroadCwd   bool
+	Theme           string
 }
 
 func (*Repl) isCliAction() {}
@@ -376,16 +376,16 @@ func ParseArgs(args []string) (CliAction, error) {
 			}
 			prompt := strings.Join(args[index+1:], " ")
 			return &Prompt{
-				Prompt:         prompt,
-				Model:          resolveModelAliasWithConfig(model),
-				BaseURL:        baseURL,
-				OutputFormat:   outputFormat,
-				AllowedTools:   allowedToolValues,
-				PermissionMode: permissionModeOverrideOrDefault(permissionModeOverride),
-				Compact:        compact,
-				BaseCommit:     baseCommit,
+				Prompt:          prompt,
+				Model:           resolveModelAliasWithConfig(model),
+				BaseURL:         baseURL,
+				OutputFormat:    outputFormat,
+				AllowedTools:    allowedToolValues,
+				PermissionMode:  permissionModeOverrideOrDefault(permissionModeOverride),
+				Compact:         compact,
+				BaseCommit:      baseCommit,
 				ReasoningEffort: reasoningEffort,
-				AllowBroadCwd:  allowBroadCwd,
+				AllowBroadCwd:   allowBroadCwd,
 			}, nil
 
 		case arg == "--print":
@@ -447,13 +447,13 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Default to REPL mode
 		mode := permissionModeOverrideOrDefault(permissionModeOverride)
 		return &Repl{
-			Model:          resolveModel(model),
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			BaseCommit:     baseCommit,
+			Model:           resolveModel(model),
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
-			Theme:          themeName,
+			AllowBroadCwd:   allowBroadCwd,
+			Theme:           themeName,
 		}, nil
 	}
 
@@ -502,16 +502,16 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Check if this is a skill invocation (starts with $) or local command
 		if strings.HasPrefix(args, "$") {
 			return &Prompt{
-				Prompt:         args,
-				Model:          resolveModelAliasWithConfig(model),
-				BaseURL:        baseURL,
-				OutputFormat:   outputFormat,
-				AllowedTools:   allowedToolValues,
-				PermissionMode: mode,
-				Compact:        compact,
-				BaseCommit:     baseCommit,
+				Prompt:          args,
+				Model:           resolveModelAliasWithConfig(model),
+				BaseURL:         baseURL,
+				OutputFormat:    outputFormat,
+				AllowedTools:    allowedToolValues,
+				PermissionMode:  mode,
+				Compact:         compact,
+				BaseCommit:      baseCommit,
 				ReasoningEffort: reasoningEffort,
-				AllowBroadCwd:  allowBroadCwd,
+				AllowBroadCwd:   allowBroadCwd,
 			}, nil
 		}
 		return &Skills{Args: args, OutputFormat: outputFormat}, nil
@@ -537,16 +537,16 @@ func ParseArgs(args []string) (CliAction, error) {
 		}
 		prompt := strings.Join(rest[1:], " ")
 		return &Prompt{
-			Prompt:         prompt,
-			Model:          resolveModelAliasWithConfig(model),
-			BaseURL:        baseURL,
-			OutputFormat:   outputFormat,
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			Compact:        compact,
-			BaseCommit:     baseCommit,
+			Prompt:          prompt,
+			Model:           resolveModelAliasWithConfig(model),
+			BaseURL:         baseURL,
+			OutputFormat:    outputFormat,
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			Compact:         compact,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
+			AllowBroadCwd:   allowBroadCwd,
 		}, nil
 
 	case "chat":
@@ -564,16 +564,16 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Bare prompt shorthand: treat as a one-shot prompt
 		prompt := strings.Join(rest, " ")
 		return &Prompt{
-			Prompt:         prompt,
-			Model:          resolveModelAliasWithConfig(model),
-			BaseURL:        baseURL,
-			OutputFormat:   outputFormat,
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			Compact:        compact,
-			BaseCommit:     baseCommit,
+			Prompt:          prompt,
+			Model:           resolveModelAliasWithConfig(model),
+			BaseURL:         baseURL,
+			OutputFormat:    outputFormat,
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			Compact:         compact,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
+			AllowBroadCwd:   allowBroadCwd,
 		}, nil
 	}
 }
@@ -824,15 +824,15 @@ func parseDirectSlashCLIAction(
 			args := raw[8:]
 			if strings.HasPrefix(args, "$") {
 				return &Prompt{
-					Prompt:         args,
-					Model:          resolveModelAliasWithConfig(model),
-					OutputFormat:   outputFormat,
-					AllowedTools:   allowedTools,
-					PermissionMode: mode,
-					Compact:        compact,
-					BaseCommit:     baseCommit,
+					Prompt:          args,
+					Model:           resolveModelAliasWithConfig(model),
+					OutputFormat:    outputFormat,
+					AllowedTools:    allowedTools,
+					PermissionMode:  mode,
+					Compact:         compact,
+					BaseCommit:      baseCommit,
 					ReasoningEffort: reasoningEffort,
-					AllowBroadCwd:  allowBroadCwd,
+					AllowBroadCwd:   allowBroadCwd,
 				}, nil
 			}
 			return &Skills{Args: args, OutputFormat: outputFormat}, nil
@@ -949,7 +949,7 @@ func fmtUnknownOption(option string) error {
 	}
 
 	message += "\nRun `tastecode --help` for usage."
-	return fmt.Errorf(message)
+	return fmt.Errorf("%s", message)
 }
 
 func levenshteinDistance(a, b string) int {

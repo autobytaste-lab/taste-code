@@ -140,7 +140,8 @@ type RunOption func(*RunConfig)
 
 // RunConfig holds the configuration for a single run turn.
 type RunConfig struct {
-	SystemPrompt string
+	SystemPrompt   string
+	StreamCallback func(types.AssistantEvent)
 }
 
 func applyRunOptions(opts ...RunOption) *RunConfig {
@@ -154,6 +155,11 @@ func applyRunOptions(opts ...RunOption) *RunConfig {
 // WithSystemPrompt sets the system prompt for this turn.
 func WithSystemPrompt(prompt string) RunOption {
 	return func(c *RunConfig) { c.SystemPrompt = prompt }
+}
+
+// WithStreamCallback observes assistant stream events as they arrive.
+func WithStreamCallback(callback func(types.AssistantEvent)) RunOption {
+	return func(c *RunConfig) { c.StreamCallback = callback }
 }
 
 // RunTurn executes a single conversation turn: sends user input to the LLM,
@@ -258,7 +264,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 
 		// Process streamed events
-		assistantMsg, usage, promptCacheEvents, err := r.buildAssistantMessage(eventsChan)
+		assistantMsg, usage, promptCacheEvents, err := r.buildAssistantMessage(eventsChan, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("build assistant message: %s", err)
 			r.recordTurnFailed(r.currentIteration, errMsg)
@@ -441,7 +447,7 @@ func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.Assista
 
 // buildAssistantMessage assembles a ConversationMessage from streamed events.
 // It handles text block flushing, usage tracking, and prompt cache events.
-func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.AssistantEvent) (types.ConversationMessage, *types.TokenUsage, []types.PromptCacheEvent, error) {
+func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.AssistantEvent, streamCallback func(types.AssistantEvent)) (types.ConversationMessage, *types.TokenUsage, []types.PromptCacheEvent, error) {
 	var textBuilder strings.Builder
 	var blocks []types.ContentBlock
 	var promptCacheEvents []types.PromptCacheEvent
@@ -449,6 +455,9 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	var hasStop bool
 
 	for event := range eventsChan {
+		if streamCallback != nil {
+			streamCallback(event)
+		}
 		switch event.Type {
 		case types.EventTextDelta:
 			textBuilder.WriteString(event.TextDelta)
