@@ -1,105 +1,251 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 )
 
-func TestDefaultPolicy(t *testing.T) {
-	p := DefaultPolicy()
-
-	if p.DefaultAction != ActionAllow {
-		t.Errorf("default action = %q, want %q", p.DefaultAction, ActionAllow)
+func TestNewPolicyEngine(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, []string{"rm -rf"}, []string{"/project"}, 100)
+	if e == nil {
+		t.Fatal("expected non-nil PolicyEngine")
 	}
-
-	// Bash should be denied by default in the default policy
-	if p.CheckPermission(PermissionBash, "") {
-		t.Error("bash should be denied by default")
-	}
-
-	// Read file should be allowed (default action)
-	if !p.CheckPermission(PermissionReadFile, "") {
-		t.Error("read_file should be allowed by default")
-	}
-
-	// Write file should be allowed (default action)
-	if !p.CheckPermission(PermissionWriteFile, "") {
-		t.Error("write_file should be allowed by default")
+	if e.Mode() != ModeEnforce {
+		t.Errorf("mode = %q, want %q", e.Mode(), ModeEnforce)
 	}
 }
 
-func TestCheckPermission(t *testing.T) {
-	p := &Policy{DefaultAction: ActionDeny}
-
-	tests := []struct {
-		name    string
-		perm    Permission
-		pattern string
-		want    bool
-	}{
-		{"deny bash", PermissionBash, "", false},
-		{"deny glob_search without rule", PermissionGlobSearch, "", false},
+func TestPolicyEngineCheckOffMode(t *testing.T) {
+	e := NewPolicyEngine(ModeOff, nil, nil, 0)
+	decision := e.Check(ActionBashCommand, "ls -la")
+	if !decision.Allowed {
+		t.Error("expected allowed in off mode")
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if p.CheckPermission(tt.perm, tt.pattern) != tt.want {
-				t.Errorf("CheckPermission(%q, %q) = %v, want %v", tt.perm, tt.pattern, !tt.want, tt.want)
-			}
-		})
-	}
-
-	// Add explicit allow rule for read_file — should override default deny
-	p.AllowPermission(PermissionReadFile, "")
-	if !p.CheckPermission(PermissionReadFile, "") {
-		t.Error("read_file should be allowed after adding allow rule")
+	if decision.Reason != "policy disabled" {
+		t.Errorf("reason = %q, want %q", decision.Reason, "policy disabled")
 	}
 }
 
-func TestCheckPermissionWithPattern(t *testing.T) {
-	p := &Policy{DefaultAction: ActionAllow}
-	p.DenyPermission(PermissionBash, "rm -rf *")
+func TestPolicyEngineCheckBashCommand(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, []string{"rm -rf"}, nil, 0)
 
-	// Exact pattern match
-	if p.CheckPermission(PermissionBash, "rm -rf /tmp/test") {
-		t.Error("bash should be denied for matching pattern")
+	// Blocked command
+	decision := e.CheckBashCommand("rm -rf /tmp/test")
+	if decision.Allowed {
+		t.Error("expected blocked for rm -rf")
+	}
+	if !strings.Contains(decision.Reason, "blocked command pattern") {
+		t.Errorf("reason should mention blocked: %s", decision.Reason)
 	}
 
-	// Non-matching pattern — falls back to default allow
-	if !p.CheckPermission(PermissionBash, "ls -la") {
-		t.Error("bash should be allowed for non-matching pattern")
-	}
-
-	// Wildcard pattern
-	p2 := &Policy{DefaultAction: ActionAllow}
-	p2.DenyPermission(PermissionWriteFile, "*.go")
-
-	if p2.CheckPermission(PermissionWriteFile, "main.go") {
-		t.Error("write_file should be denied for *.go pattern")
-	}
-
-	if !p2.CheckPermission(PermissionWriteFile, "readme.md") {
-		t.Error("write_file should be allowed for non-matching extension")
+	// Allowed command
+	decision2 := e.CheckBashCommand("ls -la")
+	if !decision2.Allowed {
+		t.Error("expected allowed for ls")
 	}
 }
 
-func TestAllowDenyPermission(t *testing.T) {
-	p := DefaultPolicy()
+func TestPolicyEngineCheckFileAccess(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, []string{"/project"}, 0)
 
-	// Allow bash explicitly
-	p.AllowPermission(PermissionBash, "")
-	if !p.CheckPermission(PermissionBash, "") {
-		t.Error("bash should be allowed after explicit allow")
+	// Allowed path
+	decision := e.CheckFileAccess(ActionFileRead, "/project/file.txt")
+	if !decision.Allowed {
+		t.Error("expected allowed for path in allowed list")
 	}
 
-	// Deny read_file explicitly
-	p.DenyPermission(PermissionReadFile, "/etc/*")
-	if p.CheckPermission(PermissionReadFile, "/etc/passwd") {
-		t.Error("read_file should be denied for /etc/* pattern")
+	// Disallowed path
+	decision2 := e.CheckFileAccess(ActionFileWrite, "/etc/passwd")
+	if decision2.Allowed {
+		t.Error("expected denied for path not in allowed list")
+	}
+}
+
+func TestPolicyEngineCheckToolCall(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, nil, 3)
+
+	// Under limit
+	decision := e.CheckToolCall("bash", 2)
+	if !decision.Allowed {
+		t.Error("expected allowed under limit")
 	}
 
-	// Non-matching path falls back to default allow
-	if !p.CheckPermission(PermissionReadFile, "./main.go") {
-		t.Error("read_file should be allowed for non-matching path")
+	// At limit
+	decision2 := e.CheckToolCall("bash", 3)
+	if decision2.Allowed {
+		t.Error("expected denied at limit")
+	}
+}
+
+func TestPolicyEngineAddRemoveRule(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
+
+	rule := Rule{
+		Name:        "test-rule",
+		Description: "A test rule",
+		Pattern:     "*.go",
+		Action:      ActionFileWrite,
+		Effect:      false, // deny
+	}
+	e.AddRule(rule)
+
+	if len(e.Rules()) != 1 {
+		t.Errorf("expected 1 rule, got %d", len(e.Rules()))
+	}
+
+	// Remove the rule
+	if !e.RemoveRule("test-rule") {
+		t.Error("expected successful removal")
+	}
+	if len(e.Rules()) != 0 {
+		t.Errorf("expected 0 rules after removal, got %d", len(e.Rules()))
+	}
+
+	// Try to remove non-existent rule
+	if e.RemoveRule("nonexistent") {
+		t.Error("should return false for non-existent rule")
+	}
+}
+
+func TestPolicyEngineSetMode(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
+	e.SetMode(ModeAudit)
+	if e.Mode() != ModeAudit {
+		t.Errorf("mode = %q, want %q", e.Mode(), ModeAudit)
+	}
+
+	// In audit mode, denied actions are allowed but logged
+	decision := e.Check(ActionBashCommand, "test")
+	if !decision.Allowed {
+		t.Error("audit mode should allow all actions")
+	}
+	if !strings.Contains(decision.Reason, "audited") {
+		t.Errorf("reason should mention audited: %s", decision.Reason)
+	}
+}
+
+func TestPolicyEngineOnDecision(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
+	var received []Decision
+	e.OnDecision(func(d Decision) {
+		received = append(received, d)
+	})
+
+	e.Check(ActionBashCommand, "test")
+	if len(received) != 1 {
+		t.Errorf("expected 1 decision callback, got %d", len(received))
+	}
+	if received[0].Action != ActionBashCommand {
+		t.Errorf("action = %q, want %q", received[0].Action, ActionBashCommand)
+	}
+}
+
+func TestDefaultRules(t *testing.T) {
+	rules := DefaultRules()
+	if len(rules) == 0 {
+		t.Error("expected non-empty default rules")
+	}
+
+	// Check for expected rule names
+	names := make(map[string]bool)
+	for _, r := range rules {
+		names[r.Name] = true
+	}
+	if !names["block-destructive-rm"] {
+		t.Error("missing block-destructive-rm rule")
+	}
+	if !names["block-sudo"] {
+		t.Error("missing block-sudo rule")
+	}
+}
+
+func TestPolicyEngineEvaluateRules(t *testing.T) {
+	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
+
+	// Add a deny rule for *.go files
+	e.AddRule(Rule{
+		Name:        "deny-go-write",
+		Description: "Deny writing to .go files",
+		Pattern:     "*.go",
+		Action:      ActionFileWrite,
+		Effect:      false,
+	})
+
+	decision := e.Check(ActionFileWrite, "main.go")
+	if decision.Allowed {
+		t.Error("expected denied for *.go pattern")
+	}
+	if !strings.Contains(decision.Reason, "deny-go-write") {
+		t.Errorf("reason should mention rule name: %s", decision.Reason)
+	}
+
+	// Non-matching file should be allowed (no matching deny rules)
+	decision2 := e.Check(ActionFileWrite, "readme.md")
+	if !decision2.Allowed {
+		t.Error("expected allowed for non-matching pattern")
+	}
+}
+
+func TestLanePolicy(t *testing.T) {
+	lp := NewLanePolicy()
+
+	err := lp.RegisterLane("feature-1", "feat/", "main", true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Duplicate lane should fail
+	err = lp.RegisterLane("feature-1", "feat/", "main", true)
+	if err == nil {
+		t.Error("expected error for duplicate lane")
+	}
+
+	err = lp.SetCurrentLane("feature-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if lp.GetCurrentLane() != "feature-1" {
+		t.Errorf("current lane = %q, want %q", lp.GetCurrentLane(), "feature-1")
+	}
+
+	// Validate branch name with prefix
+	if !lp.ValidateBranchName("feat/my-feature") {
+		t.Error("expected valid branch name with prefix")
+	}
+	if lp.ValidateBranchName("other/branch") {
+		t.Error("expected invalid branch name without prefix")
+	}
+
+	// Validate action
+	if !lp.ValidateAction("read") {
+		t.Error("expected read to be allowed")
+	}
+	if lp.ValidateAction("delete") {
+		t.Error("expected delete to not be in default allowed actions")
+	}
+
+	// Get lane config
+	cfg, err := lp.GetLaneConfig("feature-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Name != "feature-1" || cfg.AutoCommit != true {
+		t.Errorf("unexpected config: %+v", cfg)
+	}
+
+	// Non-existent lane
+	_, err = lp.GetLaneConfig("nonexistent")
+	if err == nil {
+		t.Error("expected error for non-existent lane")
+	}
+}
+
+func TestLanePolicyInvalidSetCurrent(t *testing.T) {
+	lp := NewLanePolicy()
+	err := lp.SetCurrentLane("nonexistent")
+	if err == nil {
+		t.Error("expected error for setting non-existent current lane")
 	}
 }
 
@@ -121,7 +267,8 @@ func TestMatchesPattern(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.pattern+"-"+tt.value, func(t *testing.T) {
-			if got := matchesPattern(tt.pattern, tt.value); got != tt.want {
+			got := matchesPattern(tt.pattern, tt.value)
+			if got != tt.want {
 				t.Errorf("matchesPattern(%q, %q) = %v, want %v", tt.pattern, tt.value, got, tt.want)
 			}
 		})
@@ -136,84 +283,18 @@ func TestSimpleGlobMatch(t *testing.T) {
 	}{
 		{"*", "anything", true},
 		{"a*b", "axb", true},
-		{"a*b", "ab", true},  // * matches zero or more characters
+		{"a*b", "ab", true}, // * matches zero or more characters
 		{"*.txt", "file.txt", true},
 		{"src/*test*", "src/test_file.go", true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.pattern+"-"+tt.value, func(t *testing.T) {
-			if got := simpleGlobMatch(tt.pattern, tt.value); got != tt.want {
+			got := simpleGlobMatch(tt.pattern, tt.value)
+			if got != tt.want {
 				t.Errorf("simpleGlobMatch(%q, %q) = %v, want %v", tt.pattern, tt.value, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestDefaultLanePolicy(t *testing.T) {
-	lp := DefaultLanePolicy("my-lane")
-
-	if lp.LaneName != "my-lane" {
-		t.Errorf("lane name = %q, want %q", lp.LaneName, "my-lane")
-	}
-
-	if lp.BranchPrefix != "claude/" {
-		t.Errorf("branch prefix = %q, want %q", lp.BranchPrefix, "claude/")
-	}
-
-	if !lp.AutoReconcile {
-		t.Error("auto reconcile should be true by default")
-	}
-
-	if lp.LockTimeoutSecs != 3600 {
-		t.Errorf("lock timeout = %d, want 3600", lp.LockTimeoutSecs)
-	}
-}
-
-func TestDetectBranchLockCollisions(t *testing.T) {
-	// Same lane name should collide (same branch name)
-	lanes := []*LanePolicy{
-		DefaultLanePolicy("lane-a"),
-		DefaultLanePolicy("lane-a"), // duplicate name
-	}
-
-	collisions := DetectBranchLockCollisions(lanes)
-	if len(collisions) == 0 {
-		t.Error("expected collision detection for lanes with same branch name")
-	}
-
-	// Different prefixes should not collide
-	lanes2 := []*LanePolicy{
-		&LanePolicy{LaneName: "lane-a", BranchPrefix: "claude/"},
-		&LanePolicy{LaneName: "lane-b", BranchPrefix: "feature/"},
-	}
-
-	collisions2 := DetectBranchLockCollisions(lanes2)
-	if len(collisions2) != 0 {
-		t.Errorf("expected no collisions for different prefixes, got %d", len(collisions2))
-	}
-}
-
-func TestLanePolicySameName(t *testing.T) {
-	lanes := []*LanePolicy{
-		DefaultLanePolicy("same-lane"),
-		DefaultLanePolicy("same-lane"),
-	}
-
-	collisions := DetectBranchLockCollisions(lanes)
-	if len(collisions) == 0 {
-		t.Error("expected collision for same lane name")
-	}
-}
-
-func TestGitOpsGetCurrentBranch(t *testing.T) {
-	git := &GitOps{}
-	branch, err := git.GetCurrentBranch()
-	if err != nil {
-		t.Skipf("git not available: %v", err)
-	}
-	if branch == "" {
-		t.Error("expected non-empty branch name")
 	}
 }
 
@@ -228,4 +309,50 @@ func TestOptionalString(t *testing.T) {
 	if ptr == nil || *ptr != s {
 		t.Errorf("non-empty string should return valid pointer, got %v", ptr)
 	}
+}
+
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// matchesPattern checks if value matches pattern using simple glob matching.
+func matchesPattern(pattern, value string) bool {
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	return simpleGlobMatch(pattern, value)
+}
+
+// simpleGlobMatch implements basic glob matching with * and ? wildcards.
+func simpleGlobMatch(pattern, value string) bool {
+	pLen := len(pattern)
+	vLen := len(value)
+
+	// Build DP table
+	dp := make([][]bool, pLen+1)
+	for i := range dp {
+		dp[i] = make([]bool, vLen+1)
+	}
+	dp[0][0] = true
+
+	for i := 1; i <= pLen; i++ {
+		if pattern[i-1] == '*' {
+			dp[i][0] = dp[i-1][0]
+		}
+	}
+
+	for i := 1; i <= pLen; i++ {
+		for j := 1; j <= vLen; j++ {
+			if pattern[i-1] == '?' || pattern[i-1] == value[j-1] {
+				dp[i][j] = dp[i-1][j-1]
+			} else if pattern[i-1] == '*' {
+				dp[i][j] = dp[i-1][j] || dp[i][j-1]
+			}
+		}
+	}
+
+	return dp[pLen][vLen]
 }

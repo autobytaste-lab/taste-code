@@ -117,6 +117,24 @@ func (m ConversationMessage) HasText() bool {
 	return false
 }
 
+// HasToolResult returns true if any block is a tool result block.
+func (m ConversationMessage) HasToolResult() bool {
+	for _, b := range m.Blocks {
+		if b.Type == "tool_result" {
+			return true
+		}
+	}
+	return false
+}
+
+// NewSystem creates a new system message with the given blocks.
+func NewSystem(blocks []ContentBlock) ConversationMessage {
+	return ConversationMessage{
+		Role:   MessageRoleSystem,
+		Blocks: blocks,
+	}
+}
+
 // TextContent returns the concatenated text from all text blocks.
 func (m ConversationMessage) TextContent() string {
 	var parts []string

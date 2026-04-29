@@ -94,11 +94,31 @@ type RegisteredPlugin struct {
 	Hooks     PluginHooks
 	Lifecycle PluginLifecycle
 	Tools     []*PluginTool
-	Enabled   bool
+	Active    bool
+}
+
+func (p *RegisteredPlugin) Name() string          { return p.Metadata.Name }
+func (p *RegisteredPlugin) Description() string   { return p.Metadata.Description }
+func (p *RegisteredPlugin) Version() string       { return p.Metadata.Version }
+func (p *RegisteredPlugin) Enabled() bool         { return p.Active }
+
+// OnHook is a no-op for registered plugins — they use hooks from the manifest instead.
+func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
+	return nil
+}
+
+// Cleanup runs shutdown lifecycle commands for this plugin.
+func (p *RegisteredPlugin) Cleanup() error {
+	for _, cmd := range p.Lifecycle.Shutdown {
+		if err := runLifecycleCommand(p.Metadata.Name, "shutdown", cmd, p.Metadata.Root); err != nil {
+			return fmt.Errorf("plugin %s cleanup failed: %w", p.Metadata.ID, err)
+		}
+	}
+	return nil
 }
 
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Enabled}
+	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active}
 }
 
 // PluginSummary is a lightweight view of a plugin.
@@ -261,7 +281,7 @@ func (r *PluginRegistry) EnabledPlugins() []*RegisteredPlugin {
 	defer r.mu.RUnlock()
 	var result []*RegisteredPlugin
 	for _, p := range r.plugins {
-		if p.Enabled {
+		if p.Active {
 			result = append(result, p)
 		}
 	}
@@ -275,12 +295,18 @@ func (r *PluginRegistry) AggregatedHooks() (*PluginHooks, error) {
 
 	hooks := &PluginHooks{}
 	for _, p := range r.plugins {
-		if !p.Enabled {
+		if !p.Active {
 			continue
 		}
-		hooks.PreToolUse = append(hooks.PreToolUse, p.Hooks.PreToolUse...)
-		hooks.PostToolUse = append(hooks.PostToolUse, p.Hooks.PostToolUse...)
-		hooks.PostToolUseFailure = append(hooks.PostToolUseFailure, p.Hooks.PostToolUseFailure...)
+		if len(p.Hooks.PreToolUse) > 0 {
+			hooks.PreToolUse = append(hooks.PreToolUse, p.Hooks.PreToolUse...)
+		}
+		if len(p.Hooks.PostToolUse) > 0 {
+			hooks.PostToolUse = append(hooks.PostToolUse, p.Hooks.PostToolUse...)
+		}
+		if len(p.Hooks.PostToolUseFailure) > 0 {
+			hooks.PostToolUseFailure = append(hooks.PostToolUseFailure, p.Hooks.PostToolUseFailure...)
+		}
 	}
 
 	return hooks, nil
@@ -293,7 +319,7 @@ func (r *PluginRegistry) AggregatedTools() ([]*PluginTool, error) {
 
 	var tools []*PluginTool
 	for _, p := range r.plugins {
-		if !p.Enabled {
+		if !p.Active {
 			continue
 		}
 		tools = append(tools, p.Tools...)
@@ -307,7 +333,7 @@ func (r *PluginRegistry) Initialize() error {
 	defer r.mu.RUnlock()
 
 	for _, p := range r.plugins {
-		if !p.Enabled || len(p.Lifecycle.Init) == 0 {
+		if !p.Active || len(p.Lifecycle.Init) == 0 {
 			continue
 		}
 		for _, cmd := range p.Lifecycle.Init {
@@ -326,7 +352,7 @@ func (r *PluginRegistry) Shutdown() error {
 
 	plugins := make([]*RegisteredPlugin, 0, len(r.plugins))
 	for _, p := range r.plugins {
-		if p.Enabled && len(p.Lifecycle.Shutdown) > 0 {
+		if p.Active && len(p.Lifecycle.Shutdown) > 0 {
 			plugins = append(plugins, p)
 		}
 	}
@@ -375,266 +401,3 @@ func NewPluginManagerConfig(configHome string) *PluginManagerConfig {
 }
 
 // PluginManager discovers and manages plugins.
-type PluginManager struct {
-	config *PluginManagerConfig
-	registry *PluginRegistry
-}
-
-func NewPluginManager(config *PluginManagerConfig) *PluginManager {
-	return &PluginManager{
-		config:   config,
-		registry: NewPluginRegistry(),
-	}
-}
-
-// DiscoverPlugins scans all plugin directories and loads manifests.
-func (m *PluginManager) DiscoverPlugins() ([]*RegisteredPlugin, []error) {
-	var plugins []*RegisteredPlugin
-	var failures []error
-
-	// Load from install root
-	if m.config.InstallRoot != "" {
-		dirPlugins, dirFailures := m.discoverDirectory(m.config.InstallRoot, External)
-		plugins = append(plugins, dirPlugins...)
-		for _, f := range dirFailures {
-			failures = append(failures, fmt.Errorf("install root: %w", f))
-		}
-	}
-
-	// Load from bundled root
-	if m.config.BundledRoot != "" {
-		dirPlugins, dirFailures := m.discoverDirectory(m.config.BundledRoot, Bundled)
-		plugins = append(plugins, dirPlugins...)
-		for _, f := range dirFailures {
-			failures = append(failures, fmt.Errorf("bundled root: %w", f))
-		}
-	}
-
-	// Load from external directories
-	for _, dir := range m.config.ExternalDirs {
-		dirPlugins, dirFailures := m.discoverDirectory(dir, External)
-		plugins = append(plugins, dirPlugins...)
-		for _, f := range dirFailures {
-			failures = append(failures, fmt.Errorf("external dir %s: %w", dir, f))
-		}
-	}
-
-	return plugins, failures
-}
-
-// discoverDirectory scans a directory for plugin manifests.
-func (m *PluginManager) discoverDirectory(dir string, kind PluginKind) ([]*RegisteredPlugin, []error) {
-	var plugins []*RegisteredPlugin
-	var failures []error
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, []error{fmt.Errorf("read dir %s: %w", dir, err)}
-	}
-
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		root := filepath.Join(dir, entry.Name())
-		manifestPath := findManifestPath(root)
-		if manifestPath == "" {
-			continue // not a plugin directory
-		}
-
-		plugin, err := m.loadPluginFromDirectory(root, kind, entry.Name(), manifestPath)
-		if err != nil {
-			failures = append(failures, &PluginLoadFailure{
-				PluginRoot: root,
-				Kind:       kind,
-				Source:     dir,
-				Err:        err,
-			})
-			continue
-		}
-
-		plugins = append(plugins, plugin)
-	}
-
-	return plugins, failures
-}
-
-// findManifestPath looks for plugin.json in a directory.
-func findManifestPath(root string) string {
-	direct := filepath.Join(root, "plugin.json")
-	if _, err := os.Stat(direct); err == nil {
-		return direct
-	}
-
-	packaged := filepath.Join(root, ".claude-plugin", "plugin.json")
-	if _, err := os.Stat(packaged); err == nil {
-		return packaged
-	}
-
-	return ""
-}
-
-// loadPluginFromDirectory loads a plugin from its root directory.
-func (m *PluginManager) loadPluginFromDirectory(
-	root string,
-	kind PluginKind,
-	source string,
-	manifestPath string,
-) (*RegisteredPlugin, error) {
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-
-	var manifest PluginManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, fmt.Errorf("parse manifest: %w", err)
-	}
-
-	// Validate required fields
-	if strings.TrimSpace(manifest.Name) == "" {
-		return nil, &PluginError{Code: "invalid_manifest", Message: "plugin name cannot be empty"}
-	}
-	if strings.TrimSpace(manifest.Version) == "" {
-		return nil, &PluginError{Code: "invalid_manifest", Message: "plugin version cannot be empty"}
-	}
-
-	id := fmt.Sprintf("%s@%s", manifest.Name, kind)
-
-	// Resolve hook paths relative to root
-	hooks := resolveHooks(root, manifest.Hooks)
-	lifecycle := resolveLifecycle(root, manifest.Lifecycle)
-
-	// Build tools
-	var tools []*PluginTool
-	for _, toolManifest := range manifest.Tools {
-		cmd := toolManifest.Command
-		if !filepath.IsAbs(cmd) && !strings.HasPrefix(cmd, "./") && !strings.HasPrefix(cmd, "../") {
-			cmd = filepath.Join(root, cmd)
-		}
-
-		tools = append(tools, &PluginTool{
-			PluginID:   id,
-			PluginName: manifest.Name,
-			Name:       toolManifest.Name,
-			Description: toolManifest.Description,
-			InputSchema: toolManifest.InputSchema,
-			Command:    cmd,
-			Args:       toolManifest.Args,
-			Permission: toolManifest.RequiredPermission,
-			Root:       root,
-		})
-	}
-
-	enabled := m.config.EnabledPlugins[id]
-	if !m.config.EnabledPlugins[id] {
-		switch kind {
-		case Builtin, Bundled:
-			enabled = manifest.DefaultEnabled
-		case External:
-			enabled = false // external plugins default to disabled
-		}
-	}
-
-	return &RegisteredPlugin{
-		Metadata: PluginMetadata{
-			ID:             id,
-			Name:           manifest.Name,
-			Version:        manifest.Version,
-			Description:    manifest.Description,
-			Kind:           kind,
-			Source:         source,
-			DefaultEnabled: manifest.DefaultEnabled,
-			Root:           root,
-		},
-		Hooks:     hooks,
-		Lifecycle: lifecycle,
-		Tools:     tools,
-		Enabled:   enabled,
-	}, nil
-}
-
-// resolveHooks resolves relative paths in hook entries.
-func resolveHooks(root string, hooks PluginHooks) PluginHooks {
-	resolved := hooks
-	for i, cmd := range resolved.PreToolUse {
-		resolved.PreToolUse[i] = resolveEntry(root, cmd)
-	}
-	for i, cmd := range resolved.PostToolUse {
-		resolved.PostToolUse[i] = resolveEntry(root, cmd)
-	}
-	for i, cmd := range resolved.PostToolUseFailure {
-		resolved.PostToolUseFailure[i] = resolveEntry(root, cmd)
-	}
-	return resolved
-}
-
-// resolveLifecycle resolves relative paths in lifecycle entries.
-func resolveLifecycle(root string, lifecycle PluginLifecycle) PluginLifecycle {
-	resolved := lifecycle
-	for i, cmd := range resolved.Init {
-		resolved.Init[i] = resolveEntry(root, cmd)
-	}
-	for i, cmd := range resolved.Shutdown {
-		resolved.Shutdown[i] = resolveEntry(root, cmd)
-	}
-	return resolved
-}
-
-// resolveEntry resolves a command entry to an absolute path if it's relative.
-func resolveEntry(root, entry string) string {
-	if filepath.IsAbs(entry) || strings.HasPrefix(entry, "./") || strings.HasPrefix(entry, "../") {
-		return entry
-	}
-	return filepath.Join(root, entry)
-}
-
-// runLifecycleCommand executes a single lifecycle command.
-func runLifecycleCommand(pluginName, phase, cmd, root string) error {
-	var execCmd *exec.Cmd
-	if _, err := os.Stat(cmd); err == nil {
-		// It's a file path — execute directly
-		execCmd = exec.Command("sh", "-c", cmd)
-	} else {
-		// Treat as shell command
-		execCmd = exec.Command("sh", "-lc", cmd)
-	}
-
-	if root != "" {
-		execCmd.Dir = root
-	}
-	execCmd.Env = append(os.Environ(), fmt.Sprintf("TASTECODE_PLUGIN_PHASE=%s", phase))
-
-	output, err := execCmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf(
-			"plugin `%s` %s failed for `%s`: exit status %v (output: %s)",
-			pluginName, phase, cmd, err, strings.TrimSpace(string(output)),
-		)
-	}
-	return nil
-}
-
-// ListPlugins returns all discovered plugins with their summaries.
-func (m *PluginManager) ListPlugins() ([]PluginSummary, []error) {
-	plugins, failures := m.DiscoverPlugins()
-
-	for _, p := range plugins {
-		if err := m.registry.Add(p); err != nil {
-			failures = append(failures, fmt.Errorf("add plugin %s: %w", p.Metadata.ID, err))
-		}
-	}
-
-	summaries := make([]PluginSummary, 0, len(plugins))
-	for _, p := range plugins {
-		summaries = append(summaries, p.Summary())
-	}
-
-	return summaries, failures
-}
-
-// GetRegistry returns the current plugin registry.
-func (m *PluginManager) GetRegistry() *PluginRegistry {
-	return m.registry
-}

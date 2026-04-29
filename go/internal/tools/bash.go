@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -302,504 +301,22 @@ func formatBashOutput(output BashCommandOutput) string {
 	return buf.String()
 }
 
-// ReadFileOutput is the output envelope for read_file tool.
-type ReadFileOutput struct {
-	Type string          `json:"type"`
-	File TextFilePayload `json:"file"`
-}
-
-// TextFilePayload is the text payload returned by file-reading operations.
-type TextFilePayload struct {
-	FilePath   string `json:"filePath"`
-	Content    string `json:"content"`
-	NumLines   int    `json:"numLines"`
-	StartLine  int    `json:"startLine"`
-	TotalLines int    `json:"totalLines"`
-}
-
-// ReadFile reads a text file and returns a line-windowed payload.
-func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ReadFileOutput{}, fmt.Errorf("read file %s: %w", path, err)
-	}
-
-	content := string(data)
-	lines := strings.Split(content, "\n")
-	totalLines := len(lines)
-	if content == "" || (len(lines) == 1 && lines[0] == "") {
-		totalLines = 0
-	}
-
-	startLine := 0
-	endLine := totalLines
-	if offset != nil {
-		startLine = *offset
-		if startLine > totalLines {
-			startLine = totalLines
-		}
-	}
-	if limit != nil {
-		endLine = startLine + *limit
-		if endLine > totalLines {
-			endLine = totalLines
-		}
-	}
-
-	windowedContent := strings.Join(lines[startLine:endLine], "\n")
-
-	return ReadFileOutput{
-		Type: "text",
-		File: TextFilePayload{
-			FilePath:   path,
-			Content:    windowedContent,
-			NumLines:   endLine - startLine,
-			StartLine:  startLine + 1, // 1-indexed for display
-			TotalLines: totalLines,
-		},
-	}, nil
-}
-
-// StructuredPatchHunk is a structured patch hunk emitted by write and edit operations.
-type StructuredPatchHunk struct {
-	OldStart int      `json:"oldStart"`
-	OldLines int      `json:"oldLines"`
-	NewStart int      `json:"newStart"`
-	NewLines int      `json:"newLines"`
-	Lines    []string `json:"lines"`
-}
-
-// WriteFileOutput is the output envelope for full-file write operations.
-type WriteFileOutput struct {
-	Type             string               `json:"type"`
-	FilePath         string               `json:"filePath"`
-	Content          string               `json:"content"`
-	StructuredPatch  []StructuredPatchHunk `json:"structuredPatch"`
-	OriginalFile     *string              `json:"original_file,omitempty"`
-	GitDiff          interface{}          `json:"git_diff,omitempty"`
-}
-
-// WriteFile writes content to a file, optionally computing a diff.
-func WriteFile(path string, content string) (WriteFileOutput, error) {
-	var originalContent *string
-
-	// Read existing content for diff tracking
-	if data, err := os.ReadFile(path); err == nil {
-		s := string(data)
-		originalContent = &s
-	}
-
-	// Write the new content
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		return WriteFileOutput{}, fmt.Errorf("write file %s: %w", path, err)
-	}
-
-	patch := computePatch(originalContent, &content, path)
-
-	return WriteFileOutput{
-		Type:             "text",
-		FilePath:         path,
-		Content:          content,
-		StructuredPatch:  patch,
-		OriginalFile:     originalContent,
-		GitDiff:          nil, // Would need git to compute actual diff
-	}, nil
-}
-
-// EditFileOutput is the output envelope for targeted string-replacement edits.
-type EditFileOutput struct {
-	FilePath        string               `json:"filePath"`
-	OldString       string               `json:"oldString"`
-	NewString       string               `json:"newString"`
-	OriginalFile    string               `json:"originalFile"`
-	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	UserModified    bool                 `json:"userModified"`
-	ReplaceAll      bool                 `json:"replaceAll"`
-	GitDiff         interface{}          `json:"git_diff,omitempty"`
-}
-
-// EditFile performs a targeted string replacement in a file.
-func EditFile(path, oldString, newString string, replaceAll bool) (EditFileOutput, error) {
-	originalContent, err := os.ReadFile(path)
-	if err != nil {
-		return EditFileOutput{}, fmt.Errorf("read file %s: %w", path, err)
-	}
-
-	content := string(originalContent)
-
-	var result string
-	if replaceAll {
-		result = strings.ReplaceAll(content, oldString, newString)
-	} else {
-		idx := strings.Index(content, oldString)
-		if idx == -1 {
-			return EditFileOutput{}, fmt.Errorf("string not found in file: %s", path)
-		}
-		result = content[:idx] + newString + content[idx+len(oldString):]
-	}
-
-	if err := os.WriteFile(path, []byte(result), 0644); err != nil {
-		return EditFileOutput{}, fmt.Errorf("write file %s: %w", path, err)
-	}
-
-	patch := computePatch(&content, &result, path)
-
-	return EditFileOutput{
-		FilePath:        path,
-		OldString:       oldString,
-		NewString:       newString,
-		OriginalFile:    string(originalContent),
-		StructuredPatch: patch,
-		UserModified:    false,
-		ReplaceAll:      replaceAll,
-	}, nil
-}
-
-// computePatch generates a simple unified diff between old and new content.
-func computePatch(oldContent, newContent *string, path string) []StructuredPatchHunk {
-	oldLines := splitLines(*oldContent)
-	newLines := splitLines(*newContent)
-
-	var hunks []StructuredPatchHunk
-	if len(oldLines) == 0 && len(newLines) == 0 {
-		return hunks
-	}
-
-	type change struct {
-		oldStart, oldEnd int
-		newStart, newEnd int
-	}
-
-	var changes []change
-	i, j := 0, 0
-	for i < len(oldLines) && j < len(newLines) {
-		if oldLines[i] == newLines[j] {
-			i++
-			j++
-		} else {
-			startOld, startNew := i, j
-			for i < len(oldLines) && j < len(newLines) && oldLines[i] != newLines[j] {
-				if len(oldLines) > 0 {
-					i++
-				} else {
-					break
-				}
-				j++
-				if j >= len(newLines) {
-					break
-				}
-			}
-			changes = append(changes, change{startOld, i, startNew, j})
-		}
-	}
-
-	for _, c := range changes {
-		hunk := StructuredPatchHunk{
-			OldStart: c.oldStart + 1, // 1-indexed
-			OldLines: c.oldEnd - c.oldStart,
-			NewStart: c.newStart + 1,
-			NewLines: c.newEnd - c.newStart,
-		}
-
-		for k := c.oldStart; k < c.oldEnd; k++ {
-			hunk.Lines = append(hunk.Lines, "-"+oldLines[k])
-		}
-		for k := c.newStart; k < c.newEnd; k++ {
-			hunk.Lines = append(hunk.Lines, "+"+newLines[k])
-		}
-
-		hunks = append(hunks, hunk)
-	}
-
-	return hunks
-}
-
-// GlobSearchOutput is the result of a glob-based filename search.
-type GlobSearchOutput struct {
-	DurationMs  int64    `json:"durationMs"`
-	NumFiles    int      `json:"numFiles"`
-	Filenames   []string `json:"filenames"`
-	Truncated   bool     `json:"truncated"`
-	Note        *string  `json:"note,omitempty"`
-}
-
-// GlobSearch performs a glob-based filename search.
-func GlobSearch(pattern, rootPath string) (GlobSearchOutput, error) {
-	start := time.Now()
-
-	var results []string
-	maxResults := 500
-
-	err := walkDir(rootPath, pattern, func(path string) bool {
-		results = append(results, path)
-		return len(results) < maxResults
-	})
-	if err != nil {
-		return GlobSearchOutput{}, fmt.Errorf("glob search: %w", err)
-	}
-
-	truncated := len(results) >= maxResults
-	durationMs := time.Since(start).Milliseconds()
-
-	var note *string
-	if truncated {
-		n := fmt.Sprintf("Results truncated at %d files. Use more specific patterns to narrow the search.", maxResults)
-		note = &n
-	}
-
-	return GlobSearchOutput{
-		DurationMs: durationMs,
-		NumFiles:   len(results),
-		Filenames:  results,
-		Truncated:  truncated,
-		Note:       note,
-	}, nil
-}
-
-// walkDir walks the directory tree and matches files against the glob pattern.
-func walkDir(rootPath, pattern string, visit func(path string) bool) error {
-	p, err := parseGlobPattern(pattern)
-	if err != nil {
-		return fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
-	}
-
-	return filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil // Skip errors to continue walking
-		}
-		if info.IsDir() {
-			return nil
-		}
-		name := path
-		if p.Match(name) {
-			if !visit(path) {
-				return filepath.SkipDir
-			}
-		}
-		return nil
-	})
-}
-
-// GrepSearchInput is the parameters accepted by the grep-style search tool.
-type GrepSearchInput struct {
-	Pattern         string  `json:"pattern"`
-	Path            *string `json:"path,omitempty"`
-	Glob            *string `json:"glob,omitempty"`
-	OutputMode      *string `json:"output_mode,omitempty"`
-	Before          *int    `json:"-B,omitempty"`
-	After           *int    `json:"-A,omitempty"`
-	Context         *int    `json:"-C,omitempty"`
-	ContextShort    *int    `json:"context,omitempty"`
-	LineNumbers     *bool   `json:"-n,omitempty"`
-	CaseInsensitive *bool   `json:"-i,omitempty"`
-	FileType        *string `json:"type,omitempty"`
-	HeadLimit       *int    `json:"head_limit,omitempty"`
-	Offset          *int    `json:"offset,omitempty"`
-	Multiline       *bool   `json:"multiline,omitempty"`
-}
-
-// GrepSearchOutput is the result payload returned by the grep-style search tool.
-type GrepSearchOutput struct {
-	Mode          *string  `json:"mode,omitempty"`
-	NumFiles      int      `json:"numFiles"`
-	Filenames     []string `json:"filenames"`
-	Content       *string  `json:"content,omitempty"`
-	NumLines      *int     `json:"numLines,omitempty"`
-	NumMatches    *int     `json:"numMatches,omitempty"`
-	AppliedLimit  *int     `json:"applied_limit,omitempty"`
-	AppliedOffset *int     `json:"applied_offset,omitempty"`
-}
-
-// GrepSearch performs a grep-style search over files.
-func GrepSearch(input GrepSearchInput) (GrepSearchOutput, error) {
-	searchDir := "."
-	if input.Path != nil && *input.Path != "" {
-		searchDir = *input.Path
-	}
-
-	var globPattern string
-	if input.Glob != nil {
-		globPattern = *input.Glob
-	}
-
-	caseInsensitive := input.CaseInsensitive != nil && *input.CaseInsensitive
-	lineNumbers := input.LineNumbers != nil && *input.LineNumbers
-	before := 0
-	after := 0
-	contextLines := 0
-
-	if input.Before != nil {
-		before = *input.Before
-	} else if input.Context != nil {
-		contextLines = *input.Context
-	} else if input.ContextShort != nil {
-		contextLines = *input.ContextShort
-	}
-	if input.After != nil {
-		after = *input.After
-	}
-
-	var regexStr string
-	if caseInsensitive {
-		regexStr = "(?i)" + input.Pattern
-	} else {
-		regexStr = input.Pattern
-	}
-
-	re, err := compileRegex(regexStr, input.Multiline != nil && *input.Multiline)
-	if err != nil {
-		return GrepSearchOutput{}, fmt.Errorf("invalid regex pattern %q: %w", input.Pattern, err)
-	}
-
-	var matches []string
-	var filenames []string
-	totalMatches := 0
-	offset := 0
-	if input.Offset != nil {
-		offset = *input.Offset
-	}
-	limit := -1
-	if input.HeadLimit != nil {
-		limit = *input.HeadLimit
-	}
-
-	err = grepWalkDir(searchDir, globPattern, func(path string) error {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil // Skip unreadable files
-		}
-
-		fileMatches := findRegexMatches(string(data), re, before, after, contextLines, lineNumbers)
-		if len(fileMatches) == 0 {
-			return nil
-		}
-
-		filenames = append(filenames, path)
-		for _, m := range fileMatches {
-			totalMatches++
-			if offset > 0 {
-				offset--
-				continue
-			}
-			if limit >= 0 && totalMatches-limit <= 0 {
-				matches = append(matches, m)
-			} else if limit < 0 || totalMatches <= limit {
-				matches = append(matches, m)
-			}
-		}
-
-		return nil
-	})
-	if err != nil {
-		return GrepSearchOutput{}, fmt.Errorf("grep search: %w", err)
-	}
-
-	content := ""
-	if len(matches) > 0 {
-		content = strings.Join(matches, "\n") + "\n"
-	}
-
-	appliedLimit := limit
-	if appliedLimit == -1 {
-		appliedLimit = 0 // No limit applied
-	}
-
-	return GrepSearchOutput{
-		Mode:          stringPtr("text"),
-		NumFiles:      len(filenames),
-		Filenames:     filenames,
-		Content:       &content,
-		NumLines:      intPtr(len(matches)),
-		NumMatches:    intPtr(totalMatches),
-		AppliedLimit:  intPtr(appliedLimit),
-		AppliedOffset: intPtr(offset),
-	}, nil
-}
-
-// findRegexMatches finds all regex matches in content with context lines.
-func findRegexMatches(content string, re *regexp.Regexp, before, after, contextLines int, lineNumbers bool) []string {
-	var results []string
-	lines := strings.Split(content, "\n")
-
-	for i, line := range lines {
-		if re.MatchString(line) {
-			var matchStr strings.Builder
-
-			start := i - before
-			if start < 0 {
-				start = 0
-			}
-			end := i + after
-			if end >= len(lines) {
-				end = len(lines) - 1
-			}
-
-			for j := start; j <= end; j++ {
-				lineNum := j + 1
-				prefix := ""
-				if lineNumbers {
-					prefix = fmt.Sprintf("%d: ", lineNum)
-				}
-
-				if j == i && contextLines > 0 || (before > 0 || after > 0) {
-					matchStr.WriteString(prefix + highlightMatch(line, re))
-				} else if before > 0 || after > 0 {
-					matchStr.WriteString(prefix + line)
-				}
-
-				if j < end {
-					matchStr.WriteString("\n")
-				}
-			}
-
-			results = append(results, matchStr.String())
-		}
-	}
-
-	return results
-}
-
-// highlightMatch wraps matched text with markers.
-func highlightMatch(line string, re *regexp.Regexp) string {
-	locs := re.FindStringIndex(line)
-	if len(locs) < 2 {
-		return line
-	}
-	return line[:locs[0]] + "[" + line[locs[0]:locs[1]] + "]" + line[locs[1]:]
-}
-
-// grepWalkDir walks the directory tree and searches files matching the pattern.
-func grepWalkDir(rootPath, globPattern string, visit func(path string) error) error {
-	var p glob.Glob
-	if globPattern != "" {
-		pp, err := parseGlobPattern(globPattern)
-		if err != nil {
-			return fmt.Errorf("invalid glob pattern %q: %w", globPattern, err)
-		}
-		p = pp
-	}
-
-	return filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-		if p != nil && !p.Match(info.Name()) {
-			return nil
-		}
-		return visit(path)
-	})
-}
-
 // FileExecutor implements the ToolExecutor interface for file operations.
 type FileExecutor struct {
 	Cwd string
+	fileOps *FileOps
 }
 
 // Execute handles "read_file", "write_file", and "edit_file" tool invocations.
 func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error) {
+	if e.fileOps == nil {
+		baseDir := "."
+		if e.Cwd != "" {
+			baseDir = e.Cwd
+		}
+		e.fileOps = NewFileOps(baseDir)
+	}
+
 	var params map[string]interface{}
 	if err := parseJSON(input, &params); err != nil {
 		return "", fmt.Errorf("invalid file input: %w", err)
@@ -810,11 +327,6 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 		return "", fmt.Errorf("missing required field: path")
 	}
 
-	// Resolve relative paths against cwd
-	if !filepath.IsAbs(path) && e.Cwd != "" {
-		path = filepath.Join(e.Cwd, path)
-	}
-
 	switch params["type"] {
 	case "read_file", "":
 		offset := 0
@@ -823,10 +335,11 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 			offset = int(o)
 		}
 		if l, ok := params["limit"].(float64); ok {
-			limit = int(l)
+			v := int(l)
+			limit = v
 		}
 
-		output, err := ReadFile(path, &offset, &limit)
+		output, err := e.fileOps.ReadFile(path, &offset, &limit)
 		if err != nil {
 			return "", fmt.Errorf("read_file: %w", err)
 		}
@@ -835,7 +348,7 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 
 	case "write_file":
 		content, _ := params["content"].(string)
-		output, err := WriteFile(path, content)
+		output, err := e.fileOps.WriteFile(path, content)
 		if err != nil {
 			return "", fmt.Errorf("write_file: %w", err)
 		}
@@ -849,7 +362,7 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 		if r, ok := params["replace_all"].(bool); ok {
 			replaceAll = r
 		}
-		output, err := EditFile(path, oldString, newString, replaceAll)
+		output, err := e.fileOps.EditFile(path, oldString, newString, replaceAll)
 		if err != nil {
 			return "", fmt.Errorf("edit_file: %w", err)
 		}
@@ -864,20 +377,22 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 // SearchExecutor implements the ToolExecutor interface for search operations.
 type SearchExecutor struct {
 	Cwd string
+	fileOps *FileOps
 }
 
 // Execute handles "glob_search" and "grep_search" tool invocations.
 func (e *SearchExecutor) Execute(ctx context.Context, input string) (string, error) {
+	if e.fileOps == nil {
+		baseDir := "."
+		if e.Cwd != "" {
+			baseDir = e.Cwd
+		}
+		e.fileOps = NewFileOps(baseDir)
+	}
+
 	var params map[string]interface{}
 	if err := parseJSON(input, &params); err != nil {
 		return "", fmt.Errorf("invalid search input: %w", err)
-	}
-
-	rootPath := "."
-	if r, ok := params["path"].(string); ok && r != "" {
-		rootPath = r
-	} else if e.Cwd != "" {
-		rootPath = e.Cwd
 	}
 
 	switch params["type"] {
@@ -886,7 +401,11 @@ func (e *SearchExecutor) Execute(ctx context.Context, input string) (string, err
 		if pattern == "" {
 			return "", fmt.Errorf("missing required field: pattern")
 		}
-		output, err := GlobSearch(pattern, rootPath)
+		var path *string
+		if p, ok := params["path"].(string); ok && p != "" {
+			path = &p
+		}
+		output, err := e.fileOps.GlobFiles(pattern, path)
 		if err != nil {
 			return "", fmt.Errorf("glob_search: %w", err)
 		}
@@ -911,15 +430,15 @@ func (e *SearchExecutor) Execute(ctx context.Context, input string) (string, err
 			grepInput.OutputMode = &o
 		}
 		if b, ok := params["before"].(float64); ok {
-			v := int(b)
+			v := uint(b)
 			grepInput.Before = &v
 		}
 		if a, ok := params["after"].(float64); ok {
-			v := int(a)
+			v := uint(a)
 			grepInput.After = &v
 		}
 		if c, ok := params["context"].(float64); ok {
-			v := int(c)
+			v := uint(c)
 			grepInput.ContextShort = &v
 		}
 		if n, ok := params["line_numbers"].(bool); ok {
@@ -932,15 +451,15 @@ func (e *SearchExecutor) Execute(ctx context.Context, input string) (string, err
 			grepInput.FileType = &t
 		}
 		if h, ok := params["head_limit"].(float64); ok {
-			v := int(h)
+			v := uint(h)
 			grepInput.HeadLimit = &v
 		}
 		if off, ok := params["offset"].(float64); ok {
-			v := int(off)
+			v := uint(off)
 			grepInput.Offset = &v
 		}
 
-		output, err := GrepSearch(grepInput)
+		output, err := e.fileOps.GrepSearch(&grepInput)
 		if err != nil {
 			return "", fmt.Errorf("grep_search: %w", err)
 		}

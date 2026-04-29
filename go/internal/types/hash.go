@@ -1,0 +1,17 @@
+package types
+
+// FNV-1a 64-bit hash constants.
+const (
+	fnvOffsetBasis uint64 = 0xcbf29ce484222325
+	fnvPrime       uint64 = 0x00000100000001b3
+)
+
+// stableHashBytes computes a deterministic FNV-1a 64-bit hash of the given bytes.
+func stableHashBytes(b []byte) uint64 {
+	hash := fnvOffsetBasis
+	for _, c := range b {
+		hash ^= uint64(c)
+		hash *= fnvPrime
+	}
+	return hash
+}

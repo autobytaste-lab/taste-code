@@ -1,0 +1,139 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+)
+
+// RenderHelp renders the full CLI help text, mirroring Rust's print_help_to.
+func RenderHelp() string {
+	var b strings.Builder
+
+	b.WriteString("tastecode\n")
+	b.WriteString("\n")
+	b.WriteString("Usage:\n")
+	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
+	b.WriteString("      Start the interactive REPL\n")
+	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
+	b.WriteString("      Send one prompt and exit\n")
+	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT\n")
+	b.WriteString("      Shorthand non-interactive prompt mode\n")
+	b.WriteString("  tastecode --resume [SESSION.jsonl|session-id|latest] [/status] [/compact] [...]\n")
+	b.WriteString("      Inspect or maintain a saved session without entering the REPL\n")
+	b.WriteString("  tastecode help\n")
+	b.WriteString("      Alias for --help\n")
+	b.WriteString("  tastecode version\n")
+	b.WriteString("      Alias for --version\n")
+	b.WriteString("  tastecode status\n")
+	b.WriteString("      Show the current local workspace status snapshot\n")
+	b.WriteString("  tastecode sandbox\n")
+	b.WriteString("      Show the current sandbox isolation snapshot\n")
+	b.WriteString("  tastecode doctor\n")
+	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
+	b.WriteString("  tastecode acp [serve]\n")
+	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
+	b.WriteString("\n")
+	b.WriteString("Flags:\n")
+	b.WriteString("  --model MODEL              Override the active model\n")
+	b.WriteString("  --output-format FORMAT     Non-interactive output format: text or json\n")
+	b.WriteString("  --compact                  Strip tool call details; print only final assistant text (text mode)\n")
+	b.WriteString("  --permission-mode MODE     Set read-only, workspace-write, or danger-full-access\n")
+	b.WriteString("  --dangerously-skip-permissions  Skip all permission checks\n")
+	b.WriteString("  --allowedTools TOOLS       Restrict enabled tools (repeatable; comma-separated aliases supported)\n")
+	b.WriteString("  --base-commit COMMIT       Set the expected base commit for stale branch detection\n")
+	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: low, medium, or high\n")
+	b.WriteString("  --allow-broad-cwd          Allow running from home directory or filesystem root\n")
+	b.WriteString("  --theme THEME              Set the UI theme (e.g., dark, light)\n")
+	b.WriteString("  --version, -V              Print version and build information locally\n")
+	b.WriteString("\n")
+	b.WriteString("Interactive slash commands:\n")
+	b.WriteString(renderSlashCommandHelp())
+	b.WriteString("\n")
+	b.WriteString("Session shortcuts:\n")
+	b.WriteString("  REPL turns auto-save to .tastecode/sessions/<session-id>.jsonl\n")
+	b.WriteString("  Use `latest` with --resume, /resume, or /session switch to target the newest saved session\n")
+	b.WriteString("  Use /session list in the REPL to browse managed sessions\n")
+	b.WriteString("\n")
+	b.WriteString("Examples:\n")
+	b.WriteString("  tastecode --model claude-opus \"summarize this repo\"\n")
+	b.WriteString("  tastecode --output-format json prompt \"explain src/main.rs\"\n")
+	b.WriteString("  tastecode --compact \"summarize Cargo.toml\" | wc -l\n")
+	b.WriteString("  tastecode --allowedTools read,glob \"summarize Cargo.toml\"\n")
+	b.WriteString("  tastecode --resume latest\n")
+	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
+	b.WriteString("  tastecode agents\n")
+	b.WriteString("  tastecode mcp show my-server\n")
+	b.WriteString("  tastecode doctor\n")
+
+	return b.String()
+}
+
+// RenderHelpTopic renders help for a specific topic.
+func RenderHelpTopic(topic string) string {
+	switch topic {
+	case "status":
+		return `Status
+  Usage            tastecode status
+  Purpose          show the local workspace snapshot without entering the REPL
+  Output           model, permissions, git state, config files, and sandbox status
+  Related          /status · tastecode --resume latest /status`
+
+	case "sandbox":
+		return `Sandbox
+  Usage            tastecode sandbox
+  Purpose          inspect the resolved sandbox and isolation state for the current directory
+  Output           namespace, network, filesystem, and fallback details
+  Related          /sandbox · tastecode status`
+
+	case "doctor":
+		return `Doctor
+  Usage            tastecode doctor
+  Purpose          diagnose local auth, config, workspace, sandbox, and build metadata
+  Output           local-only health report; no provider request or session resume required
+  Related          /doctor · tastecode --resume latest /doctor`
+
+	case "acp":
+		return `ACP / Zed
+  Usage            tastecode acp [serve]
+  Aliases          tastecode --acp · tastecode -acp
+  Purpose          explain the current editor-facing ACP/Zed launch contract without starting the runtime
+  Status           discoverability only; serve is a status alias and does not launch a daemon yet
+  Related          Track ROADMAP for real ACP support`
+
+	default:
+		return fmt.Sprintf("Unknown help topic: %s", topic)
+	}
+}
+
+// renderSlashCommandHelp renders the shared slash command help text.
+func renderSlashCommandHelp() string {
+	var b strings.Builder
+	b.WriteString("  /help                List available slash commands\n")
+	b.WriteString("  /status              Show current session status (model, usage, workspace)\n")
+	b.WriteString("  /sandbox             Show sandbox isolation status\n")
+	b.WriteString("  /compact             Compact the conversation to reduce context window usage\n")
+	b.WriteString("  /clear [--confirm]   Start a fresh session\n")
+	b.WriteString("  /cost                Show token usage and estimated cost for current session\n")
+	b.WriteString("  /resume <session>    Resume a saved session\n")
+	b.WriteString("  /config [section]    Show config (env, hooks, model, plugins)\n")
+	b.WriteString("  /mcp [list|show <server>|help]\n")
+	b.WriteString("                       Manage MCP servers\n")
+	b.WriteString("  /memory              Show discovered instruction files (CLAUDE.md, etc.)\n")
+	b.WriteString("  /init                Initialize tastecode in the current directory\n")
+	b.WriteString("  /diff                Show git diff of staged and unstaged changes\n")
+	b.WriteString("  /version             Print version information\n")
+	b.WriteString("  /export [file]       Export session as markdown transcript\n")
+	b.WriteString("  /session [list|switch <id>|fork [branch]|delete <id>]\n")
+	b.WriteString("                       Manage sessions\n")
+	b.WriteString("  /plugin [list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]\n")
+	b.WriteString("                       Manage plugins (aliases: /plugins, /marketplace)\n")
+	b.WriteString("  /agents              List or manage agent configurations\n")
+	b.WriteString("  /skills [help|list|install <path>]\n")
+	b.WriteString("                       Manage and invoke skills\n")
+	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
+	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")
+	b.WriteString("  /history [count]     Show prompt history\n")
+	b.WriteString("  /doctor              Run diagnostics on local setup\n")
+
+	return b.String()
+}

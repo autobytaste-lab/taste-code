@@ -15,11 +15,17 @@ import (
 // newTestClient creates a minimal client for testing without full config validation.
 func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Client {
 	t.Helper()
-	apiKey := "test-key"
+	model := "claude-sonnet-4-20250514"
+	featureCfg := config.RuntimeFeatureConfig{
+		Model:           &model,
+		DefaultProvider: ptrString(provider.String()),
+	}
+	if baseURL != "" {
+		featureCfg.BaseURL = &baseURL
+	}
 	cfg := &config.RuntimeConfig{
-		APIKey:          apiKey,
-		DefaultProvider: provider,
-		BaseURL:         &baseURL,
+		Merged:        make(map[string]interface{}),
+		FeatureConfig: featureCfg,
 	}
 	client, err := NewClient(cfg)
 	if err != nil {
@@ -30,12 +36,16 @@ func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Clie
 
 func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL string, model string) *Client {
 	t.Helper()
-	apiKey := "test-key"
+	featureCfg := config.RuntimeFeatureConfig{
+		Model:           &model,
+		DefaultProvider: ptrString(provider.String()),
+	}
+	if baseURL != "" {
+		featureCfg.BaseURL = &baseURL
+	}
 	cfg := &config.RuntimeConfig{
-		APIKey:          apiKey,
-		DefaultProvider: provider,
-		BaseURL:         &baseURL,
-		Model:           &config.Model{Name: model},
+		Merged:        make(map[string]interface{}),
+		FeatureConfig: featureCfg,
 	}
 	client, err := NewClient(cfg)
 	if err != nil {
@@ -65,7 +75,7 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 
 	// Unknown provider falls back to Anthropic
-	if got := defaultBaseURL(config.Provider("unknown")); got != "https://api.anthropic.com" {
+	if got := defaultBaseURL(config.Provider(99)); got != "https://api.anthropic.com" {
 		t.Errorf("defaultBaseURL(unknown) = %q, want https://api.anthropic.com", got)
 	}
 }
@@ -368,15 +378,21 @@ func TestClientBaseURLFromConfig(t *testing.T) {
 	}
 }
 
-func TestNewClientInvalidConfig(t *testing.T) {
-	// Empty API key should fail validation
+func TestNewClientValidConfig(t *testing.T) {
+	model := "claude-sonnet-4"
 	cfg := &config.RuntimeConfig{
-		DefaultProvider: config.ProviderAnthropic,
-		BaseURL:         strPtr(""),
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("anthropic"),
+		},
 	}
-	_, err := NewClient(cfg)
-	if err == nil {
-		t.Error("expected error for invalid config")
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if client == nil {
+		t.Fatal("expected non-nil client")
 	}
 }
 
@@ -428,6 +444,3 @@ func TestNewMessageStopEvent(t *testing.T) {
 		t.Errorf("type = %q, want message_stop", evt.Type)
 	}
 }
-
-// Helper to create string pointers for config fields.
-func strPtr(s string) *string { return &s }

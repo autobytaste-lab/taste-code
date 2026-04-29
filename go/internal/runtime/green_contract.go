@@ -1,0 +1,78 @@
+package runtime
+
+import "fmt"
+
+// GreenLevel represents the depth of test coverage required before merge.
+type GreenLevel int
+
+const (
+	GreenTargetedTests GreenLevel = iota
+	GreenPackage
+	GreenWorkspace
+	GreenMergeReady
+)
+
+func (g GreenLevel) String() string {
+	switch g {
+	case GreenTargetedTests:
+		return "targeted_tests"
+	case GreenPackage:
+		return "package"
+	case GreenWorkspace:
+		return "workspace"
+	case GreenMergeReady:
+		return "merge_ready"
+	default:
+		return fmt.Sprintf("green_level(%d)", g)
+	}
+}
+
+// GreenContract defines the minimum test coverage level required.
+type GreenContract struct {
+	RequiredLevel GreenLevel
+}
+
+// NewGreenContract creates a contract requiring the given green level.
+func NewGreenContract(level GreenLevel) GreenContract {
+	return GreenContract{RequiredLevel: level}
+}
+
+// Evaluate checks if the observed level satisfies the contract.
+func (c GreenContract) Evaluate(observed GreenLevel) GreenContractOutcome {
+	if observed >= c.RequiredLevel {
+		return GreenContractOutcomeSatisfied{
+			RequiredLevel: c.RequiredLevel,
+			ObservedLevel: observed,
+		}
+	}
+	return GreenContractOutcomeUnsatisfied{
+		RequiredLevel: c.RequiredLevel,
+		ObservedLevel: &observed,
+	}
+}
+
+// IsSatisfiedBy checks if a specific level satisfies the contract.
+func (c GreenContract) IsSatisfiedBy(observed GreenLevel) bool {
+	return observed >= c.RequiredLevel
+}
+
+// GreenContractOutcome is the result of evaluating a green contract.
+type GreenContractOutcome interface {
+	IsSatisfied() bool
+}
+
+// GreenContractOutcomeSatisfied means the required level was met or exceeded.
+type GreenContractOutcomeSatisfied struct {
+	RequiredLevel GreenLevel
+	ObservedLevel GreenLevel
+}
+
+func (o GreenContractOutcomeSatisfied) IsSatisfied() bool { return true }
+
+// GreenContractOutcomeUnsatisfied means the required level was not met.
+type GreenContractOutcomeUnsatisfied struct {
+	RequiredLevel GreenLevel
+	ObservedLevel *GreenLevel
+}
+
+func (o GreenContractOutcomeUnsatisfied) IsSatisfied() bool { return false }

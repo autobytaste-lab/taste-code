@@ -32,22 +32,30 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
-	baseURL := defaultBaseURL(cfg.DefaultProvider)
-	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
-		baseURL = *cfg.BaseURL
+	model := "claude-sonnet-4-20250514" // default
+	if cfg.FeatureConfig.Model != nil && *cfg.FeatureConfig.Model != "" {
+		model = *cfg.FeatureConfig.Model
 	}
 
-	model := "claude-sonnet-4-20250514" // default
-	if cfg.Model != nil && cfg.Model.Name != "" {
-		model = cfg.Model.Name
+	baseURL := "https://api.anthropic.com"
+	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
+		baseURL = *cfg.FeatureConfig.BaseURL
+	}
+
+	provider := config.ProviderAnthropic
+	if cfg.FeatureConfig.DefaultProvider != nil && *cfg.FeatureConfig.DefaultProvider != "" {
+		p, err := config.ParseProvider(*cfg.FeatureConfig.DefaultProvider)
+		if err == nil {
+			provider = p
+		}
 	}
 
 	return &Client{
 		httpClient: newSharedHTTPClient(),
 		cfg:        cfg,
-		provider:   cfg.DefaultProvider,
+		provider:   provider,
 		baseURL:    baseURL,
-		apiKey:     cfg.APIKey,
+		apiKey:     "", // set via env or config
 		model:      model,
 	}, nil
 }
@@ -69,9 +77,50 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 	go func() {
 		defer close(events)
 
+		model := c.model
+		if opts.Model != "" {
+			model = opts.Model
+		}
+
 		reqBody, err := c.buildRequest(messages, opts)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
+			return
+		}
+
+		// Preflight check: estimate input tokens and reject if context window would be exceeded.
+		// This mirrors Rust's provider-level preflight_message_request() call inside
+		// AnthropicClient::send_message / stream_message before the HTTP request.
+		preflightReq := &MessageRequest{
+			Model:     model,
+			MaxTokens: uint32(opts.MaxTokens),
+		}
+		switch c.provider {
+		case config.ProviderAnthropic:
+			if opts.SystemPrompt != "" {
+				preflightReq.System = &opts.SystemPrompt
+			}
+			preflightReq.Messages = messagesToInputMessages(messages)
+		default:
+			// For OpenAI-compatible providers, prepend system message if present.
+			if opts.SystemPrompt != "" {
+				sysMsg := InputMessage{
+					Role:    "system",
+					Content: []InputContentBlock{{Type: "text", Text: &opts.SystemPrompt}},
+				}
+				inputMessages := make([]InputMessage, 0, len(messages)+1)
+				inputMessages = append(inputMessages, sysMsg)
+				for _, msg := range messages {
+					inputMessages = append(inputMessages, conversationToInputMessage(msg))
+				}
+				preflightReq.Messages = inputMessages
+			} else {
+				preflightReq.Messages = messagesToInputMessages(messages)
+			}
+		}
+
+		if err := PreflightMessageRequest(preflightReq); err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
 			return
 		}
 
@@ -110,8 +159,12 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 
 // buildRequest constructs the JSON request body for the configured provider.
 func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+	model := c.model
+	if opts.Model != "" {
+		model = opts.Model
+	}
 	reqBody := map[string]interface{}{
-		"model":    c.model,
+		"model":    model,
 		"max_tokens": opts.MaxTokens,
 		"stream":   true,
 	}
@@ -141,6 +194,54 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	}
 
 	return json.Marshal(reqBody)
+}
+
+// --- Conversation-to-InputMessage conversion helpers for preflight ---
+
+// messagesToInputMessages converts types.ConversationMessage to api.InputMessage,
+// used by the preflight check so PreflightMessageRequest can estimate serialized tokens.
+func messagesToInputMessages(messages []types.ConversationMessage) []InputMessage {
+	if len(messages) == 0 {
+		return nil
+	}
+	result := make([]InputMessage, len(messages))
+	for i, m := range messages {
+		result[i] = conversationToInputMessage(m)
+	}
+	return result
+}
+
+// conversationToInputMessage converts a single types.ConversationMessage to an api.InputMessage.
+func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
+	blocks := make([]InputContentBlock, 0, len(msg.Blocks))
+	for _, b := range msg.Blocks {
+		switch b.Type {
+		case "text":
+			t := b.Text
+			blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
+		case "tool_use":
+			var input *json.RawMessage
+			if b.ToolInput != "" {
+				rj := json.RawMessage(b.ToolInput)
+				input = &rj
+			}
+			blocks = append(blocks, InputContentBlock{
+				Type: "tool_use", ID: &b.ToolUseID, Name: &b.ToolName, Input: input,
+			})
+		case "tool_result":
+			content := []ToolResultContent{{Type: "text", Text: b.Output}}
+			blocks = append(blocks, InputContentBlock{
+				Type:      "tool_result",
+				ToolUseID: &b.ToolUseID,
+				ToolResult: &content,
+				IsError:   &b.IsError,
+			})
+		}
+	}
+	return InputMessage{
+		Role:    string(msg.Role),
+		Content: blocks,
+	}
 }
 
 // EstimateTokens estimates the number of tokens in a set of messages using a simple heuristic.
@@ -413,6 +514,7 @@ func defaultBaseURL(p config.Provider) string {
 
 // SendOptions holds optional parameters for API calls.
 type SendOptions struct {
+	Model         string
 	SystemPrompt  string
 	Temperature   *float64
 	MaxTokens     int

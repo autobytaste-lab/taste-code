@@ -5,130 +5,203 @@ import (
 	"strings"
 )
 
-// ComponentState tracks dirty state for a layout component.
-type ComponentState struct {
-	dirty         bool
-	lastCols      int
-	lastRows      int
+// ── Component state ──────────────────────────────────────────────────────────
+
+// ComponentStateImpl tracks dirty state and render sizes for a layout section.
+type ComponentStateImpl struct {
+	Dirty    bool
+	LastCols *int
+	LastRows *int
 }
 
-func NewComponentState() *ComponentState {
-	return &ComponentState{dirty: true}
+// NewComponentStateImpl creates a new component state (starts dirty).
+func NewComponentStateImpl() *ComponentStateImpl {
+	return &ComponentStateImpl{Dirty: true}
 }
 
-func (s *ComponentState) IsDirty() bool          { return s.dirty }
-func (s *ComponentState) MarkClean()             { s.dirty = false }
-func (s *ComponentState) MarkDirty()             { s.dirty = true }
-func (s *ComponentState) LastRenderSize() (int, int) {
-	return s.lastCols, s.lastRows
-}
-func (s *ComponentState) SetLastRenderSize(cols, rows int) {
-	s.lastCols, s.lastRows = cols, rows
+// IsDirty returns true if this component needs redrawing.
+func (c *ComponentStateImpl) IsDirty() bool {
+	return c.Dirty
 }
 
-// ComponentRegistry tracks dirty flags for all layout sections.
+// MarkClean marks the component as clean.
+func (c *ComponentStateImpl) MarkClean() {
+	c.Dirty = false
+}
+
+// MarkDirty marks the component as dirty.
+func (c *ComponentStateImpl) MarkDirty() {
+	c.Dirty = true
+}
+
+// LastRenderSize returns the last terminal size this component was rendered at.
+func (c *ComponentStateImpl) LastRenderSize() (cols, rows int, ok bool) {
+	if c.LastCols == nil || c.LastRows == nil {
+		return 0, 0, false
+	}
+	return *c.LastCols, *c.LastRows, true
+}
+
+// SetLastRenderSize updates the cached render size.
+func (c *ComponentStateImpl) SetLastRenderSize(cols, rows int) {
+	c.LastCols = &cols
+	c.LastRows = &rows
+}
+
+// ComponentRegistry tracks dirty flags and render sizes for all layout sections.
 type ComponentRegistry struct {
-	states map[string]*ComponentState
+	States map[string]*ComponentStateImpl
 }
 
+// NewComponentRegistry creates a new component registry.
 func NewComponentRegistry() *ComponentRegistry {
-	return &ComponentRegistry{states: make(map[string]*ComponentState)}
+	return &ComponentRegistry{States: make(map[string]*ComponentStateImpl)}
 }
 
-func (r *ComponentRegistry) Get(name string) *ComponentState {
-	if _, ok := r.states[name]; !ok {
-		r.states[name] = NewComponentState()
+// Get gets a mutable reference to a component's state by name.
+func (r *ComponentRegistry) Get(name string) *ComponentStateImpl {
+	if _, ok := r.States[name]; !ok {
+		r.States[name] = NewComponentStateImpl()
 	}
-	return r.states[name]
+	return r.States[name]
 }
 
+// MarkAllDirty marks all components as dirty.
 func (r *ComponentRegistry) MarkAllDirty() {
-	for _, s := range r.states {
-		s.MarkDirty()
+	for _, state := range r.States {
+		state.MarkDirty()
 	}
 }
 
+// HasDirty returns true if any component is dirty.
 func (r *ComponentRegistry) HasDirty() bool {
-	for _, s := range r.states {
-		if s.IsDirty() {
+	for _, state := range r.States {
+		if state.IsDirty() {
 			return true
 		}
 	}
 	return false
 }
 
-// HeaderInfo contains data displayed in the header section.
+// ── Header ───────────────────────────────────────────────────────────────────
+
+// HeaderInfo holds information displayed in the header section.
 type HeaderInfo struct {
-	Model         string
+	Model          string
 	PermissionMode string
-	Branch        *string
-	Workspace     string
-	Directory     string
-	SessionID     string
-	AutoSavePath  string
-	Theme         string
+	Branch         *string
+	Workspace      string
+	Directory      string
+	SessionID      string
+	AutoSavePath   string
+	Theme          string
 }
 
+// DefaultHeaderInfo returns a zero-value HeaderInfo.
 func DefaultHeaderInfo() HeaderInfo {
 	return HeaderInfo{
 		Model:          "unknown",
 		PermissionMode: "danger-full-access",
 		Workspace:      "unknown",
 		Directory:      ".",
-		Theme:          "dark",
+		SessionID:      "",
 		AutoSavePath:   ".tastecode/sessions/<session-id>.jsonl",
+		Theme:          "dark",
 	}
 }
 
-// ComputedHeight returns the number of lines this header will render.
+// ComputedHeight computes the actual number of lines this header will render.
 func (h *HeaderInfo) ComputedHeight() int {
-	leftItems := []struct{ label, value string }{
+	branchDisplay := "unknown"
+	if h.Branch != nil && *h.Branch != "" {
+		branchDisplay = *h.Branch
+	}
+
+	leftItems := [][]string{
 		{"Model", h.Model},
 		{"Permission", h.PermissionMode},
-		{"Branch", branchDisplay(h.Branch)},
+		{"Branch", branchDisplay},
 		{"Workspace", h.Workspace},
 	}
-	rightItems := []struct{ label, value string }{
+	rightItems := [][]string{
 		{"Directory", h.Directory},
 		{"Session", h.SessionID},
 		{"Auto-save", h.AutoSavePath},
 		{"Theme", h.Theme},
 	}
 
-	// Estimate: top border + title + separator + rows + bottom border
-	return 1 + 1 + 1 + len(leftItems) + len(rightItems) + 1
-}
+	cols := 80
+	width := cols - 2
+	halfCols := (width - 4) / 2
 
-func branchDisplay(b *string) string {
-	if b == nil || *b == "" {
-		return "unknown"
+	maxLeftLabel := 0
+	for _, item := range leftItems {
+		l := len([]rune(item[0]))
+		if l > maxLeftLabel {
+			maxLeftLabel = l
+		}
 	}
-	return *b
+
+	totalLeftWidth := 0
+	for _, item := range leftItems {
+		totalLeftWidth += maxLeftLabel + 2 + len([]rune(item[1]))
+	}
+	avgLeftWidth := totalLeftWidth / len(leftItems)
+
+	isSingleColumn := avgLeftWidth > halfCols && len(rightItems) > 0
+
+	if isSingleColumn {
+		return 1 + 1 + 1 + len(leftItems) + len(rightItems) + 1
+	}
+	// Two-column layout
+	maxRows := len(leftItems)
+	if len(rightItems) > maxRows {
+		maxRows = len(rightItems)
+	}
+	return 1 + 1 + 1 + maxRows + 1
 }
 
-// Render renders the header as a bordered banner.
-func (h *HeaderInfo) Render(cols int) string {
-	width := cols - 2 // margin on each side
-	var sb strings.Builder
+// Render produces the header as a multi-line banner with borders (plain-text, ANSI-colored).
+func (h *HeaderInfo) Render() string {
+	cols := 80
+	width := cols - 2
+
+	var out strings.Builder
 
 	// Top border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╭%s╮\n", strings.Repeat("━", width)))
+	out.WriteString("\x1b[90m╭")
+	out.WriteString(strings.Repeat("━", width))
+	out.WriteString("╮\n\x1b[0m")
 
-	// Title line
+	// Title line — centered with emoji branding
 	title := " TasteCode 🦞"
-	padding := max(0, width-len(title))
-	sb.WriteString(fmt.Sprintf("\x1b[31m│ %s%s\x1b[0m\n", title, strings.Repeat(" ", padding)))
+	padding := width - len([]rune(title))
+	if padding < 0 {
+		padding = 0
+	}
+	out.WriteString("\x1b[31m│ ")
+	out.WriteString(title)
+	out.WriteString(strings.Repeat(" ", padding))
+	out.WriteString("\x1b[0m\n")
 
 	// Separator
-	sb.WriteString(fmt.Sprintf("\x1b[90m│%s│\n", strings.Repeat("─", width)))
+	out.WriteString("\x1b[90m│")
+	out.WriteString(strings.Repeat("─", width))
+	out.WriteString("│\n\x1b[0m")
 
-	leftItems := []struct{ label, value string }{
+	// Info rows
+	branchDisplay := "unknown"
+	if h.Branch != nil && *h.Branch != "" {
+		branchDisplay = *h.Branch
+	}
+
+	leftItems := [][]string{
 		{"Model", h.Model},
 		{"Permission", h.PermissionMode},
-		{"Branch", branchDisplay(h.Branch)},
+		{"Branch", branchDisplay},
 		{"Workspace", h.Workspace},
 	}
-	rightItems := []struct{ label, value string }{
+	rightItems := [][]string{
 		{"Directory", h.Directory},
 		{"Session", h.SessionID},
 		{"Auto-save", h.AutoSavePath},
@@ -137,49 +210,48 @@ func (h *HeaderInfo) Render(cols int) string {
 
 	maxLeftLabel := 0
 	for _, item := range leftItems {
-		if len(item.label) > maxLeftLabel {
-			maxLeftLabel = len(item.label)
+		l := len([]rune(item[0]))
+		if l > maxLeftLabel {
+			maxLeftLabel = l
 		}
 	}
 	maxRightLabel := 0
 	for _, item := range rightItems {
-		if len(item.label) > maxRightLabel {
-			maxRightLabel = len(item.label)
+		l := len([]rune(item[0]))
+		if l > maxRightLabel {
+			maxRightLabel = l
 		}
 	}
 
 	leftColWidths := make([]int, len(leftItems))
 	for i, item := range leftItems {
-		leftColWidths[i] = maxLeftLabel + 2 + len(item.value)
+		leftColWidths[i] = maxLeftLabel + 2 + len([]rune(item[1]))
 	}
 	rightColWidths := make([]int, len(rightItems))
 	for i, item := range rightItems {
-		rightColWidths[i] = maxRightLabel + 2 + len(item.value)
+		rightColWidths[i] = maxRightLabel + 2 + len([]rune(item[1]))
 	}
 
-	halfCols := (width - 4) / 2
 	avgLeftWidth := 0
-	if len(leftColWidths) > 0 {
-		sum := 0
-		for _, w := range leftColWidths {
-			sum += w
-		}
-		avgLeftWidth = sum / len(leftColWidths)
+	for _, w := range leftColWidths {
+		avgLeftWidth += w
 	}
+	avgLeftWidth = avgLeftWidth / len(leftColWidths)
+	halfCols := (width - 4) / 2
 
-	isSingleColumn := avgLeftWidth > halfCols && len(rightItems) > 0
-
-	if isSingleColumn {
+	if avgLeftWidth > halfCols && len(rightItems) > 0 {
 		// Single column layout
 		for i, item := range leftItems {
-			sb.WriteString(h.renderHeaderRow(item.label, item.value, leftColWidths[i], width))
+			out.WriteString(h.renderHeaderRow(item[0], item[1], width))
 			if i < len(leftItems)-1 {
-				sb.WriteString("\n")
+				out.WriteString("\n")
 			}
 		}
-		for _, item := range rightItems {
-			sb.WriteString("\n")
-			sb.WriteString(h.renderHeaderRow(item.label, item.value, 0, width))
+		for i, item := range rightItems {
+			if i > 0 {
+				out.WriteString("\n")
+			}
+			out.WriteString(h.renderHeaderRow(item[0], item[1], width))
 		}
 	} else {
 		// Two-column layout
@@ -188,164 +260,219 @@ func (h *HeaderInfo) Render(cols int) string {
 			maxRows = len(rightItems)
 		}
 		for i := 0; i < maxRows; i++ {
-			sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m"))
-
+			out.WriteString("\x1b[90m│ \x1b[0m")
 			if i < len(leftItems) {
-				h.renderHeaderCol(&sb, leftItems[i].label, leftItems[i].value, leftColWidths[i], true)
-			} else if len(leftColWidths) > 0 {
-				sb.WriteString(strings.Repeat(" ", leftColWidths[0]))
+				out.WriteString(h.renderHeaderCol(leftItems[i][0], leftItems[i][1], leftColWidths[i], true))
+			} else {
+				out.WriteString(strings.Repeat(" ", leftColWidths[0]))
 			}
-
-			sb.WriteString("  ") // gutter
-
+			out.WriteString("  ")
 			if i < len(rightItems) {
-				h.renderHeaderCol(&sb, rightItems[i].label, rightItems[i].value, rightColWidths[i], false)
-			} else if len(rightColWidths) > 0 {
-				sb.WriteString(strings.Repeat(" ", rightColWidths[0]))
+				out.WriteString(h.renderHeaderCol(rightItems[i][0], rightItems[i][1], rightColWidths[i], false))
+			} else {
+				out.WriteString(strings.Repeat(" ", rightColWidths[0]))
 			}
-
-			sb.WriteString(fmt.Sprintf("\x1b[90m │\x1b[0m\n"))
+			out.WriteString("\x1b[90m │\x1b[0m\n")
 		}
 	}
 
 	// Bottom border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╰%s╯\n", strings.Repeat("━", width)))
+	out.WriteString("\x1b[90m╰")
+	out.WriteString(strings.Repeat("━", width))
+	out.WriteString("╯\n\x1b[0m")
 
-	return sb.String()
+	return out.String()
 }
 
-func (h *HeaderInfo) renderHeaderRow(label, value string, _ int, maxWidth int) string {
+func (h *HeaderInfo) renderHeaderRow(label, value string, maxWidth int) string {
 	line := fmt.Sprintf("  %s  %s", label, value)
-	if len(line) > maxWidth-4 {
-		truncated := line[:max(max(0, maxWidth-7), 0)]
-		return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s…\x1b[0m\x1b[90m │\x1b[0m\n", truncated)
+	display := line
+	if len([]rune(line)) > maxWidth-4 {
+		take := maxWidth - 7
+		if take < 0 {
+			take = 0
+		}
+		runes := []rune(line)
+		display = string(runes[:take]) + "…"
 	}
-	return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m\n", line)
+	return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m\n", display)
 }
 
-func (h *HeaderInfo) renderHeaderCol(sb *strings.Builder, label, value string, colWidth int, isLeft bool) {
-	paddedLabel := fmt.Sprintf("%-*s", max(0, colWidth-len(value)), label)
+func (h *HeaderInfo) renderHeaderCol(label, value string, colWidth int, isLeft bool) string {
+	paddedLabel := fmt.Sprintf("%-*s", colWidth-len([]rune(value)), label)
 	if isLeft {
-		sb.WriteString(fmt.Sprintf("\x1b[90m%s\x1b[0m\x1b[36m%s\x1b[0m", paddedLabel, value))
-	} else {
-		sb.WriteString(fmt.Sprintf("\x1b[90m%s\x1b[0m\x1b[33m%s\x1b[0m", paddedLabel, value))
+		return fmt.Sprintf("\x1b[90m%s\x1b[0m\x1b[36m%s\x1b[0m", paddedLabel, value)
 	}
+	return fmt.Sprintf("\x1b[90m%s\x1b[0m\x1b[33m%s\x1b[0m", paddedLabel, value)
 }
 
-// BodyState tracks the scrollable body area.
+// ── Body (scrollable task area) ──────────────────────────────────────────────
+
+// BodyState holds state for the scrollable body area.
 type BodyState struct {
-	Lines         []string
-	ViewHeight    int
-	ScrollOffset  int
-	IsScrolledUp  bool
+	Lines          []string
+	ViewportHeight int
+	ScrollOffset   int
+	IsScrolledUp   bool
 }
 
+// NewBodyState creates a new body state.
 func NewBodyState() *BodyState {
-	return &BodyState{Lines: make([]string, 0), ViewHeight: 20}
-}
-
-func (s *BodyState) PushLine(line string) {
-	s.Lines = append(s.Lines, line)
-}
-
-func (s *BodyState) Clear() {
-	s.Lines = s.Lines[:0]
-	s.ScrollOffset = 0
-	s.IsScrolledUp = false
-}
-
-func (s *BodyState) MarkScrolledUp(linesAbove int) {
-	s.IsScrolledUp = true
-	if linesAbove > 0 && linesAbove > s.ScrollOffset {
-		s.ScrollOffset = linesAbove
+	return &BodyState{
+		Lines:          make([]string, 0),
+		ViewportHeight: 20,
 	}
 }
 
-func (s *BodyState) MarkAtBottom() {
-	s.IsScrolledUp = false
-	s.ScrollOffset = 0
+// PushLine adds a line to the body content.
+func (b *BodyState) PushLine(line string) {
+	b.Lines = append(b.Lines, line)
 }
 
-// Render renders the visible portion of the body inside a bordered box.
-func (s *BodyState) Render(cols, rows int) string {
+// Clear clears all body content.
+func (b *BodyState) Clear() {
+	b.Lines = make([]string, 0)
+	b.ScrollOffset = 0
+	b.IsScrolledUp = false
+}
+
+// MarkScrolledUp marks that the user has scrolled up.
+func (b *BodyState) MarkScrolledUp(linesAbove int) {
+	b.IsScrolledUp = true
+	if linesAbove > 0 && linesAbove > b.ScrollOffset {
+		b.ScrollOffset = linesAbove
+	}
+}
+
+// MarkAtBottom marks that the user has scrolled back to bottom.
+func (b *BodyState) MarkAtBottom() {
+	b.IsScrolledUp = false
+	b.ScrollOffset = 0
+}
+
+// Render produces the visible portion of the body inside a bordered box.
+func (b *BodyState) Render() string {
+	cols := 80
 	width := cols - 2
+
 	estimatedHeaderLines := 12
 	footerLines := 3
-	availableHeight := max(0, rows-estimatedHeaderLines-footerLines)
-
-	if availableHeight == 0 {
+	rows := 24
+	availableHeight := rows - estimatedHeaderLines - footerLines
+	if availableHeight <= 0 {
 		return ""
 	}
 
 	bodyHeight := availableHeight
-	s.ViewHeight = bodyHeight
+	b.ViewportHeight = bodyHeight
 
-	var sb strings.Builder
+	var out strings.Builder
 
 	// Top border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╭%s╮\n", strings.Repeat("─", width)))
+	out.WriteString("\x1b[90m╭")
+	out.WriteString(strings.Repeat("─", width))
+	out.WriteString("╮\n\x1b[0m")
 
-	totalLines := len(s.Lines)
+	// Determine visible range
+	totalLines := len(b.Lines)
 	endLine := 0
 	if totalLines > 0 {
-		endLine = max(0, totalLines-s.ScrollOffset)
+		endLine = totalLines - b.ScrollOffset
+		if endLine < 0 {
+			endLine = 0
+		}
 	}
 	startLine := 0
 	if totalLines > 0 {
-		startLine = max(0, endLine-bodyHeight)
+		startLine = endLine - bodyHeight
+		if startLine < 0 {
+			startLine = 0
+		}
 	}
 
-	// Scroll-back indicator
-	if s.IsScrolledUp && startLine > 0 {
+	// Render scroll-back indicator when user has scrolled up
+	if b.IsScrolledUp && startLine > 0 {
 		linesAbove := totalLines - endLine
-		indicator := fmt.Sprintf(" ▲ %d line%s above", linesAbove, pluralize(linesAbove))
-		sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[33m%s\x1b[0m", indicator))
-		padding := max(0, width-2-len(indicator))
-		sb.WriteString(strings.Repeat(" ", padding))
-		sb.WriteString(fmt.Sprintf("\x1b[90m │\x1b[0m\n"))
+		if linesAbove < 0 {
+			linesAbove = 0
+		}
+		indicator := fmt.Sprintf(" ▲ %d line%s above", linesAbove, plural(linesAbove))
+		out.WriteString("\x1b[90m│ \x1b[0m\x1b[33m")
+		out.WriteString(indicator)
+		out.WriteString("\x1b[0m")
+		used := 2 + len([]rune(indicator))
+		padding := width - used
+		if padding < 0 {
+			padding = 0
+		}
+		out.WriteString(strings.Repeat(" ", padding))
+		out.WriteString("\x1b[90m │\x1b[0m\n")
 	}
 
-	maxContentWidth := max(0, width-10) // line number + borders
-
+	// Render visible lines with line numbers
 	for i := startLine; i < endLine; i++ {
-		sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m"))
-
-		// Line number
+		out.WriteString("\x1b[90m│ \x1b[0m")
 		lineNum := fmt.Sprintf("%4d", i+1)
-		sb.WriteString(fmt.Sprintf("\x1b[90m%s │\x1b[0m", lineNum))
+		out.WriteString("\x1b[90m")
+		out.WriteString(lineNum)
+		out.WriteString(" │\x1b[0m")
 
-		content := s.Lines[i]
-		if len(content) > maxContentWidth {
-			truncated := content[:max(0, maxContentWidth)]
-			sb.WriteString(truncated)
-			extra := len(content) - maxContentWidth
-			sb.WriteString(fmt.Sprintf("\x1b[90m…\x1b[0m\x1b[33m (+%d)\x1b[0m", extra))
+		content := b.Lines[i]
+		maxContentWidth := width - 10
+		contentLen := len([]rune(content))
+		if contentLen > maxContentWidth {
+			runes := []rune(content)
+			truncated := string(runes[:maxContentWidth])
+			out.WriteString(truncated)
+			out.WriteString("\x1b[90m…\x1b[0m")
+			out.WriteString(fmt.Sprintf("\x1b[33m (+%d)\x1b[0m", contentLen-maxContentWidth))
 		} else {
-			sb.WriteString(fmt.Sprintf("\x1b[37m%s\x1b[0m", content))
+			out.WriteString("\x1b[37m")
+			out.WriteString(content)
+			out.WriteString("\x1b[0m")
 		}
 
-		used := 10 + maxContentWidth
-		if len(content) <= maxContentWidth {
-			used = 10 + len(content)
+		used := 10 + contentLen
+		if contentLen > maxContentWidth {
+			used = 10 + maxContentWidth
 		}
-		padding := max(0, width-used)
-		sb.WriteString(strings.Repeat(" ", padding))
-		sb.WriteString(fmt.Sprintf("\x1b[90m │\x1b[0m\n"))
+		padding := width - used
+		if padding < 0 {
+			padding = 0
+		}
+		out.WriteString(strings.Repeat(" ", padding))
+		out.WriteString("\x1b[90m │\x1b[0m\n")
 	}
 
-	// Fill remaining lines
+	// Fill remaining body lines with empty rows
 	renderedCount := endLine - startLine
-	for i := 0; i < bodyHeight-renderedCount; i++ {
-		sb.WriteString(fmt.Sprintf("\x1b[90m│%s│\x1b[0m\n", strings.Repeat(" ", width)))
+	if renderedCount < 0 {
+		renderedCount = 0
+	}
+	for range bodyHeight - renderedCount {
+		out.WriteString("\x1b[90m│")
+		out.WriteString(strings.Repeat(" ", width))
+		out.WriteString(" │\x1b[0m\n")
 	}
 
 	// Bottom border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╰%s╯\n", strings.Repeat("─", width)))
+	out.WriteString("\x1b[90m╰")
+	out.WriteString(strings.Repeat("─", width))
+	out.WriteString("╯\n\x1b[0m")
 
-	return sb.String()
+	return out.String()
 }
 
-// FooterInfo contains data displayed in the footer section.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// ── Footer ───────────────────────────────────────────────────────────────────
+
+// FooterInfo holds status information displayed in the footer section.
 type FooterInfo struct {
 	InputTokens  uint32
 	OutputTokens uint32
@@ -356,92 +483,132 @@ type FooterInfo struct {
 	Warning      *string
 }
 
+// DefaultFooterInfo returns a zero-value FooterInfo.
 func DefaultFooterInfo() FooterInfo {
 	return FooterInfo{}
 }
 
+// TotalTokens returns the sum of input and output tokens.
 func (f *FooterInfo) TotalTokens() uint32 {
 	return f.InputTokens + f.OutputTokens
 }
 
-// ComputedHeight returns the number of lines this footer will render.
+// ComputedHeight computes the actual number of lines this footer will render.
 func (f *FooterInfo) ComputedHeight() int {
-	height := 4 // top border + progress bar + info line + bottom border
+	height := 4 // base: borders + progress + info
 	if f.Warning != nil && *f.Warning != "" {
 		height++
 	}
 	return height
 }
 
-// Render renders the footer with context window progress bar and info.
-func (f *FooterInfo) Render(cols int) string {
+// Render produces the footer with context window progress bar, cost, session info.
+func (f *FooterInfo) Render() string {
+	cols := 80
 	width := cols - 2
-	var sb strings.Builder
+
+	var out strings.Builder
 
 	// Top border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╭%s╮\n", strings.Repeat("─", width)))
+	out.WriteString("\x1b[90m╭")
+	out.WriteString(strings.Repeat("─", width))
+	out.WriteString("╮\n\x1b[0m")
 
-	// Progress bar
-	if f.TokenBudget != nil && *f.TokenBudget > 0 {
-		barWidth := min(40, max(0, width-20))
-		budget := *f.TokenBudget
-		total := f.TotalTokens()
-		ratio := float64(total) / float64(budget)
-		if ratio > 1.0 {
-			ratio = 1.0
-		}
-		filled := int(float64(barWidth) * ratio)
-		empty := max(0, barWidth-filled)
-
-		barColor := "\x1b[32m" // green
-		if ratio >= 0.8 {
-			barColor = "\x1b[31m" // red
-		} else if ratio >= 0.5 {
-			barColor = "\x1b[33m" // yellow
-		}
-
-		sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[90mContext: \x1b[0m"))
-		sb.WriteString(fmt.Sprintf("%s%s\x1b[0m", barColor, strings.Repeat("█", filled)))
-		sb.WriteString(fmt.Sprintf("\x1b[90m%s\x1b[0m", strings.Repeat("░", empty)))
-		sb.WriteString(fmt.Sprintf("\x1b[37m %s/%s\x1b[0m", formatNumber(total), formatBudget(budget)))
-		sb.WriteString(fmt.Sprintf("\x1b[90m │\x1b[0m\n"))
-	} else {
-		sb.WriteString(fmt.Sprintf("\x1b[90m│%s│\x1b[0m\n", strings.Repeat(" ", width)))
-	}
+	// Context window progress bar
+	out.WriteString(f.renderProgressBarInline(width))
 
 	// Info line
 	infoLine := f.composeInfoLine(width)
-	sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m\n", infoLine))
+	out.WriteString("\x1b[90m│ \x1b[0m\x1b[37m")
+	out.WriteString(infoLine)
+	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
 
-	// Warning line
+	// Warning/error line if present
 	if f.Warning != nil && *f.Warning != "" {
+		out.WriteString("\x1b[90m│ \x1b[0m\x1b[31m")
 		warning := *f.Warning
-		maxWarnWidth := max(0, width-4)
-		displayWarning := warning
-		if len(warning) > maxWarnWidth {
-			truncated := warning[:max(0, maxWarnWidth-3)]
-			extra := len(warning) - maxWarnWidth + 3
-			displayWarning = fmt.Sprintf("%s… (+%d)", truncated, extra)
+		warningLen := len([]rune(warning))
+		maxWarningWidth := width - 4
+		if warningLen > maxWarningWidth {
+			take := width - 7
+			if take < 0 {
+				take = 0
+			}
+			runes := []rune(warning)
+			out.WriteString(string(runes[:take]))
+			out.WriteString("\x1b[0m\x1b[33m")
+			out.WriteString(fmt.Sprintf("… (+%d)", warningLen-maxWarningWidth))
+		} else {
+			out.WriteString(warning)
 		}
-		sb.WriteString(fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[31m%s\x1b[0m\x1b[90m │\x1b[0m\n", displayWarning))
+		out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
 	}
 
 	// Bottom border
-	sb.WriteString(fmt.Sprintf("\x1b[90m╰%s╯\n", strings.Repeat("─", width)))
+	out.WriteString("\x1b[90m╰")
+	out.WriteString(strings.Repeat("─", width))
+	out.WriteString("╯\n\x1b[0m")
 
-	return sb.String()
+	return out.String()
+}
+
+func (f *FooterInfo) renderProgressBarInline(width int) string {
+	if f.TokenBudget == nil {
+		return ""
+	}
+
+	barWidth := width - 20
+	if barWidth > 40 {
+		barWidth = 40
+	}
+	if barWidth <= 0 {
+		return ""
+	}
+
+	budget := *f.TokenBudget
+	total := f.TotalTokens()
+	ratio := float64(total) / float64(budget)
+	if ratio > 1.0 {
+		ratio = 1.0
+	}
+	filled := int(ratio * float64(barWidth))
+	empty := barWidth - filled
+	if empty < 0 {
+		empty = 0
+	}
+
+	barColor := "\x1b[32m" // Green default
+	if ratio >= 0.8 {
+		barColor = "\x1b[31m" // Red
+	} else if ratio >= 0.5 {
+		barColor = "\x1b[33m" // Yellow
+	}
+
+	var out strings.Builder
+	out.WriteString("\x1b[90m│ \x1b[0m\x1b[90mContext: \x1b[0m")
+	out.WriteString(barColor)
+	out.WriteString(strings.Repeat("█", filled))
+	out.WriteString("\x1b[0m\x1b[90m")
+	out.WriteString(strings.Repeat("░", empty))
+	out.WriteString("\x1b[0m\x1b[37m ")
+	out.WriteString(formatNumber(total))
+	out.WriteString("/")
+	out.WriteString(formatBudget(budget))
+	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
+
+	return out.String()
 }
 
 func (f *FooterInfo) composeInfoLine(maxWidth int) string {
 	total := f.TotalTokens()
-	costStr := formatUSD(f.CostUSD)
+	costStr := formatUSDShort(f.CostUSD)
 
 	sessionDisplay := "—"
-	if f.SessionID != "" {
-		if len(f.SessionID) > 12 {
-			sessionDisplay = f.SessionID[:8] + "…"
-		} else {
-			sessionDisplay = f.SessionID
+	if strings.TrimSpace(f.SessionID) != "" {
+		sessionDisplay = f.SessionID
+		if len([]rune(f.SessionID)) > 12 {
+			runes := []rune(f.SessionID)
+			sessionDisplay = string(runes[:8]) + "…"
 		}
 	}
 
@@ -455,237 +622,56 @@ func (f *FooterInfo) composeInfoLine(maxWidth int) string {
 	}
 
 	line := strings.Join(parts, "  ")
-	for len(line) > maxWidth-4 && len(parts) > 2 {
+	// Truncate from the right if needed, but always keep at least tokens and cost
+	for len([]rune(line)) > maxWidth-4 && len(parts) > 2 {
 		parts = parts[:len(parts)-1]
 		line = strings.Join(parts, "  ")
 	}
+
 	return line
 }
 
-// IncrementalMarkdownStream handles incremental streaming of assistant responses.
-type IncrementalMarkdownStream struct {
-	committed  string
-	pending    string
-	tailLines  int
-	tailSaved  bool
-}
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
-func NewIncrementalMarkdownStream() *IncrementalMarkdownStream {
-	return &IncrementalMarkdownStream{}
-}
-
-// PushText adds text to the stream and returns any committed output.
-func (s *IncrementalMarkdownStream) PushText(delta string, renderer MarkdownRenderer) string {
-	s.pending += delta
-
-	// Simple markdown rendering: convert basic markdown to ANSI
-	rendered := renderer.RenderMarkdown(s.pending)
-
-	// Commit everything up to newline boundaries for stream-safety
-	lastNewline := strings.LastIndex(rendered, "\n")
-	if lastNewline >= 0 && len(rendered)-lastNewline <= 80 {
-		// Flush at newline boundary if tail is short enough
-		s.committed += rendered[:lastNewline+1]
-		s.pending = rendered[lastNewline+1:]
-	} else {
-		s.committed += rendered
-		s.pending = ""
-	}
-
-	return s.committed
-}
-
-// Flush returns any remaining pending content.
-func (s *IncrementalMarkdownStream) Flush(renderer MarkdownRenderer) string {
-	if s.pending != "" {
-		rendered := renderer.RenderMarkdown(s.pending)
-		s.committed += rendered
-		s.pending = ""
-	}
-	return s.committed
-}
-
-// Committed returns the committed portion.
-func (s *IncrementalMarkdownStream) Committed() string {
-	return s.committed
-}
-
-// Pending returns any uncommitted text.
-func (s *IncrementalMarkdownStream) Pending() string {
-	return s.pending
-}
-
-// MarkdownRenderer renders markdown to ANSI terminal output.
-type MarkdownRenderer interface {
-	RenderMarkdown(text string) string
-}
-
-// SimpleMarkdownRenderer provides basic markdown-to-ANSI rendering.
-type SimpleMarkdownRenderer struct{}
-
-func (r *SimpleMarkdownRenderer) RenderMarkdown(text string) string {
-	var sb strings.Builder
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if i > 0 {
-			sb.WriteString("\n")
-		}
-		sb.WriteString(r.renderLine(line))
-	}
-	return sb.String()
-}
-
-func (r *SimpleMarkdownRenderer) renderLine(line string) string {
-	// Code blocks
-	if strings.HasPrefix(line, "```") {
-		return fmt.Sprintf("\x1b[90m%s\x1b[0m", line)
-	}
-
-	// Inline code
-	result := ""
-	inCode := false
-	for _, ch := range line {
-		if ch == '`' {
-			if inCode {
-				result += "\x1b[0m"
-				inCode = false
-			} else {
-				result += "\x1b[38;5;246m" // gray for inline code
-				inCode = true
-			}
-		} else if ch == '*' && !inCode {
-			// Bold
-			if len(result) > 0 && result[len(result)-2:] == "**" {
-				result += "\x1b[1m"
-			} else {
-				result += "*"
-			}
-		} else if ch == '_' && !inCode {
-			// Italic
-			if len(result) > 0 && result[len(result)-2:] == "__" {
-				result += "\x1b[3m"
-			} else {
-				result += "_"
-			}
-		} else {
-			result += string(ch)
-		}
-	}
-
-	if inCode {
-		result += "\x1b[0m"
-	}
-
-	return result
-}
-
-// Helpers
-
+// formatNumber formats a number with commas (e.g., 1,234).
 func formatNumber(n uint32) string {
 	s := fmt.Sprintf("%d", n)
+	if len(s) <= 3 {
+		return s
+	}
 	var out strings.Builder
 	for i, c := range s {
 		if i > 0 && (len(s)-i)%3 == 0 {
-			out.WriteString(",")
+			out.WriteRune(',')
 		}
 		out.WriteRune(c)
 	}
 	return out.String()
 }
 
+// formatBudget formats a budget number with shorthand (e.g., 200k, 1M).
 func formatBudget(n uint32) string {
 	if n >= 1_000_000 {
 		return fmt.Sprintf("%dM", n/1_000_000)
-	} else if n >= 1_000 {
+	}
+	if n >= 1_000 {
 		return fmt.Sprintf("%dk", n/1_000)
 	}
 	return fmt.Sprintf("%d", n)
 }
 
-func formatUSD(cost float64) string {
-	if cost < 0.0005 {
-		return "$0.00"
+// maxInt returns the maximum of two ints.
+func maxInt(a, b int) int {
+	if a > b {
+		return a
 	}
-	return fmt.Sprintf("$%.3f", cost)
+	return b
 }
 
-func pluralize(n int) string {
-	if n == 1 {
-		return ""
+// minInt returns the minimum of two ints.
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
-	return "s"
-}
-
-// Tests
-func TestHeaderInfoDefaultHasExpectedFields() bool {
-	info := DefaultHeaderInfo()
-	return info.Model == "unknown" && info.PermissionMode == "danger-full-access" && info.Theme == "dark"
-}
-
-func TestFooterInfoComputesTotalTokens() bool {
-	info := FooterInfo{InputTokens: 12000, OutputTokens: 847}
-	return info.TotalTokens() == 12847
-}
-
-func TestFormatNumberAddsCommas() bool {
-	return formatNumber(1234) == "1,234" && formatNumber(1_000_000) == "1,000,000" && formatNumber(0) == "0"
-}
-
-func TestFormatBudgetShorthand() bool {
-	return formatBudget(200_000) == "200k" && formatBudget(1_500_000) == "1M" && formatBudget(999) == "999"
-}
-
-func TestFormatUSDShortRounds() bool {
-	return formatUSD(0.0001) == "$0.00" && formatUSD(0.042) == "$0.042" && formatUSD(1.5) == "$1.500"
-}
-
-func TestBodyStatePushAndClear() bool {
-	state := NewBodyState()
-	state.PushLine("Hello")
-	state.PushLine("World")
-	if len(state.Lines) != 2 {
-		return false
-	}
-	state.Clear()
-	return len(state.Lines) == 0
-}
-
-func TestBodyStateScrolledUpFlag() bool {
-	state := NewBodyState()
-	if state.IsScrolledUp {
-		return false
-	}
-	state.MarkScrolledUp(5)
-	if !state.IsScrolledUp || state.ScrollOffset != 5 {
-		return false
-	}
-	state.MarkAtBottom()
-	return !state.IsScrolledUp && state.ScrollOffset == 0
-}
-
-func TestComponentRegistryTracksDirtyState() bool {
-	reg := NewComponentRegistry()
-	body := reg.Get("body")
-	if !body.IsDirty() {
-		return false
-	}
-	body.MarkClean()
-	if body.IsDirty() {
-		return false
-	}
-	body.MarkDirty()
-	return body.IsDirty()
-}
-
-func TestIncrementalMarkdownStreamCommitsAndFlushes() bool {
-	stream := NewIncrementalMarkdownStream()
-	renderer := &SimpleMarkdownRenderer{}
-
-	var out strings.Builder
-	out.WriteString(stream.PushText("Hello", renderer))
-	out.WriteString(stream.PushText("\n\nWorld", renderer))
-	out.WriteString(stream.Flush(renderer))
-
-	result := stream.Committed()
-	return strings.Contains(result, "Hello") && strings.Contains(result, "World")
+	return b
 }
