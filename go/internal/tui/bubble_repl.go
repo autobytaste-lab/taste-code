@@ -29,10 +29,11 @@ type BubbleREPLConfig struct {
 
 // BubbleREPLStreamEvent streams assistant deltas and finish state into the active TUI response.
 type BubbleREPLStreamEvent struct {
-	Text         string
-	FinishReason string
-	Tool         *BubbleREPLToolBlock
-	Ask          *BubbleREPLAskPrompt
+	Text          string
+	FinishReason  string
+	Tool          *BubbleREPLToolBlock
+	Ask           *BubbleREPLAskPrompt
+	ContextWindow *BubbleREPLContextWindow
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -141,6 +142,10 @@ type bubbleStreamToolMsg struct {
 
 type bubbleAskPromptMsg struct {
 	Prompt BubbleREPLAskPrompt
+}
+
+type bubbleContextWindowMsg struct {
+	ContextWindow BubbleREPLContextWindow
 }
 
 type bubbleSubmitDoneMsg struct {
@@ -259,6 +264,9 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input = nil
 		m.cursor = 0
 		m.scrollAfterHistoryChange()
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleContextWindowMsg:
+		m.updateContextWindow(msg.ContextWindow)
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case tea.MouseMsg:
 		switch msg.Type {
@@ -401,6 +409,9 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 				if event.Ask != nil {
 					streamCh <- bubbleAskPromptMsg{Prompt: *event.Ask}
 				}
+				if event.ContextWindow != nil {
+					streamCh <- bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}
+				}
 			})
 			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
 			close(streamCh)
@@ -450,14 +461,12 @@ func (m bubbleREPLModel) header() string {
 func pixelRobotTigerLogo() string {
 	pattern := []string{
 		"         ",
-		" ooooooo ",
-		" ooooooo ",
-		"ooboooboo",
-		"ooooooooo",
-		"oobbbbboo",
-		" ooooooo ",
-		"  o   o  ",
-		"         ",
+		"  ooooooo ",
+		" ooboooboo",
+		"ooooooooooo ",
+		" oobbbbboo",
+		"  ooooooo ",
+		"   o   o  ",
 	}
 	var lines []string
 	for _, row := range pattern {
@@ -507,7 +516,7 @@ func (m bubbleREPLModel) historyLines() []string {
 		case "assistant":
 			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
 		case "tool":
-			lines = append(lines, renderToolBlock(entry, max(20, m.width-4), m.showToolOutput)...)
+			lines = append(lines, renderToolBlockWithFrame(entry, max(20, m.width-4), m.showToolOutput, m.frame)...)
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
 		case "system":
@@ -545,9 +554,6 @@ func (m bubbleREPLModel) footer() string {
 		accentStyle.Render("AutoByTaste") + mutedStyle.Render(" | ") +
 		mutedStyle.Render(model) + mutedStyle.Render(" | ") +
 		mutedStyle.Render(workspace)
-	if contextStatus := m.contextWindowFooter(); contextStatus != "" {
-		topStatus += mutedStyle.Render(" | ") + contextStatus
-	}
 	provider := m.providerStatusRenderStyle().Render(">> " + m.providerStatus())
 	help := mutedStyle.Render(" (connected)")
 	if m.errText != "" {
@@ -556,7 +562,17 @@ func (m bubbleREPLModel) footer() string {
 	} else if m.busy {
 		help = mutedStyle.Render(" (working)")
 	}
-	return rule + "\n" + inputLine + "\n" + rule + "\n" + fitLine("  "+topStatus, m.width) + "\n" + fitLine("  "+provider+help, m.width)
+	lines := []string{
+		rule,
+		inputLine,
+		rule,
+		fitLine("  "+topStatus, m.width),
+	}
+	for _, contextStatus := range m.contextWindowFooterLines() {
+		lines = append(lines, fitLine("  "+contextStatus, m.width))
+	}
+	lines = append(lines, fitLine("  "+provider+help, m.width))
+	return strings.Join(lines, "\n")
 }
 
 func (m bubbleREPLModel) providerStatus() string {
@@ -577,34 +593,55 @@ func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	return providerStatusStyle
 }
 
-func (m bubbleREPLModel) contextWindowFooter() string {
+func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	if m.ctxUsed == 0 && m.ctxMax == 0 {
-		return ""
+		return nil
 	}
 	if m.ctxMax == 0 {
-		return contextOKStyle.Render("ctx " + formatCompactCount(uint64(m.ctxUsed)))
+		return []string{contextOKStyle.Render("ctx " + formatCompactCount(uint64(m.ctxUsed)))}
 	}
-	percent := uint32(0)
-	if m.ctxMax > 0 {
-		calculated := (uint64(m.ctxUsed) * 100) / uint64(m.ctxMax)
-		if calculated > 100 {
-			calculated = 100
-		}
-		percent = uint32(calculated)
+	percent := contextWindowPercent(m.ctxUsed, m.ctxMax)
+	style := contextWindowStyle(percent)
+	icon := "ctx"
+	if percent >= 75 {
+		icon = "⚠ ctx"
 	}
-	style := contextOKStyle
-	if percent >= 90 {
-		style = contextDangerStyle
-	} else if percent >= 75 {
-		style = contextWarnStyle
-	}
-	label := fmt.Sprintf("ctx %s %s/%s %d%%",
-		contextProgressBar(m.ctxUsed, m.ctxMax, 10),
+	label := fmt.Sprintf("%s %s/%s %d%%",
+		icon,
 		formatCompactCount(uint64(m.ctxUsed)),
 		formatCompactCount(uint64(m.ctxMax)),
 		percent,
 	)
-	return style.Render(label)
+	progress := style.Render(fmt.Sprintf("ctx progress %s 1%%-100%%", contextProgressBar(m.ctxUsed, m.ctxMax, 24)))
+	lines := []string{style.Render(label), progress}
+	if percent >= 75 {
+		lines = append(lines, style.Render("tip: run /compact or /clear; autocompact can reduce context near the limit"))
+	}
+	return lines
+}
+
+func contextWindowPercent(used, maxTokens uint32) uint32 {
+	if maxTokens == 0 {
+		return 0
+	}
+	calculated := (uint64(used) * 100) / uint64(maxTokens)
+	if used > 0 && calculated == 0 {
+		calculated = 1
+	}
+	if calculated > 100 {
+		calculated = 100
+	}
+	return uint32(calculated)
+}
+
+func contextWindowStyle(percent uint32) lipgloss.Style {
+	if percent >= 90 {
+		return contextDangerStyle
+	}
+	if percent >= 75 {
+		return contextWarnStyle
+	}
+	return contextOKStyle
 }
 
 func contextProgressBar(used, maxTokens uint32, width int) string {
@@ -615,6 +652,9 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 		return strings.Repeat("░", width)
 	}
 	filled := int((uint64(used) * uint64(width)) / uint64(maxTokens))
+	if used > 0 && filled == 0 {
+		filled = 1
+	}
 	if filled > width {
 		filled = width
 	}
@@ -755,7 +795,7 @@ func (m bubbleREPLModel) isScrolledToBottom() bool {
 }
 
 func visibleHistoryLines(height int) int {
-	return height - 9
+	return height - 10
 }
 
 var (
@@ -780,6 +820,7 @@ var (
 	contextDangerStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	toolStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	toolHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	toolDoneHeaderStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
 	toolErrorHeaderStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	diffAddStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
 	diffRemoveStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
@@ -936,14 +977,21 @@ func renderErrorBlock(entry bubbleEntry, width int) []string {
 }
 
 func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
+	return renderToolBlockWithFrame(entry, width, showOutput, 0)
+}
+
+func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
 	name := defaultString(entry.ToolName, "tool")
-	header := "◆ tool: " + name
-	headerStyle := toolHeaderStyle
+	glyph := "◆"
+	header := glyph + " tool: " + name
+	headerStyle := toolDoneHeaderStyle
 	if entry.IsError {
 		header = "◆ tool error: " + name
 		headerStyle = toolErrorHeaderStyle
 	} else if entry.Running {
-		header = "◆ tool running: " + name
+		glyph = runningToolGlyph(frame)
+		header = glyph + " tool running: " + name
+		headerStyle = toolHeaderStyle
 	}
 	lines := []string{headerStyle.Render(header)}
 	contentWidth := max(1, width-2)
@@ -960,6 +1008,13 @@ func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+func runningToolGlyph(frame int) string {
+	if positiveMod(frame, 2) == 0 {
+		return "◆"
+	}
+	return "◇"
 }
 
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {

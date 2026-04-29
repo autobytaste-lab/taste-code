@@ -47,11 +47,11 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	logo := pixelRobotTigerLogo()
 	lines := strings.Split(logo, "\n")
-	if len(lines) != 9 {
-		t.Fatalf("logo lines = %d, want 9", len(lines))
+	if len(lines) != 7 {
+		t.Fatalf("logo lines = %d, want 7", len(lines))
 	}
-	if width := lipgloss.Width(logo); width != 9 {
-		t.Fatalf("logo width = %d, want 9", width)
+	if width := lipgloss.Width(logo); width != 12 {
+		t.Fatalf("logo width = %d, want 12", width)
 	}
 }
 
@@ -351,8 +351,81 @@ func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	})
 
 	view := model.View()
-	if !strings.Contains(view, "ctx") || !strings.Contains(view, "50k/200k") || !strings.Contains(view, "25%") {
+	if !strings.Contains(view, "ctx") ||
+		!strings.Contains(view, "50k/200k") ||
+		!strings.Contains(view, "25%") ||
+		!strings.Contains(view, "ctx progress") ||
+		!strings.Contains(view, "1%-100%") {
 		t.Fatalf("footer should include context progress:\n%s", view)
+	}
+}
+
+func TestBubbleREPLContextWindowProgressSurvivesLongFooterMetadata(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:       "very-long-model-name-that-would-push-context-offscreen",
+		CWD:         "/Users/dev/autobytaste/taste-code/go/cmd/tastecode",
+		ContextUsed: 50_000,
+		ContextMax:  200_000,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 72
+
+	footer := model.footer()
+	if !strings.Contains(footer, "ctx") || !strings.Contains(footer, "50k/200k") || !strings.Contains(footer, "25%") {
+		t.Fatalf("footer should keep context progress visible with long metadata:\n%s", footer)
+	}
+}
+
+func TestBubbleREPLContextWindowWarnsAndShowsCompactionTip(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		ContextUsed: 170_000,
+		ContextMax:  200_000,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	footer := model.footer()
+	if !strings.Contains(footer, "⚠ ctx") ||
+		!strings.Contains(footer, "170k/200k") ||
+		!strings.Contains(footer, "85%") ||
+		!strings.Contains(footer, "tip: run /compact or /clear") ||
+		!strings.Contains(footer, "autocompact") {
+		t.Fatalf("footer should warn and show compaction tip at high context usage:\n%s", footer)
+	}
+}
+
+func TestContextWindowPercentStartsAtOneForNonZeroUsage(t *testing.T) {
+	if got := contextWindowPercent(1, 200_000); got != 1 {
+		t.Fatalf("percent = %d, want 1", got)
+	}
+	if got := contextWindowPercent(300_000, 200_000); got != 100 {
+		t.Fatalf("percent = %d, want 100", got)
+	}
+}
+
+func TestBubbleREPLUpdatesContextWindowProgressFromStream(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		ContextUsed: 10,
+		ContextMax:  100,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 1)
+
+	next, cmd := model.Update(bubbleContextWindowMsg{ContextWindow: BubbleREPLContextWindow{
+		Used: 75,
+		Max:  100,
+	}})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("stream context update should keep waiting for stream messages")
+	}
+
+	view := model.View()
+	if !strings.Contains(view, "75/100") || !strings.Contains(view, "75%") {
+		t.Fatalf("footer should update context progress live:\n%s", view)
 	}
 }
 
@@ -490,6 +563,31 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	view = model.View()
 	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
 		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
+	running := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "bash",
+		ToolInput: `{"command":"ls"}`,
+		Running:   true,
+	}
+	frame0 := strings.Join(renderToolBlockWithFrame(running, 80, false, 0), "\n")
+	frame1 := strings.Join(renderToolBlockWithFrame(running, 80, false, 1), "\n")
+	if !strings.Contains(frame0, "◆ tool running: bash") {
+		t.Fatalf("running frame 0 should use filled diamond:\n%s", frame0)
+	}
+	if !strings.Contains(frame1, "◇ tool running: bash") {
+		t.Fatalf("running frame 1 should animate diamond:\n%s", frame1)
+	}
+
+	done := running
+	done.Running = false
+	done.Content = `{"exitCode":0,"stdout":""}`
+	doneFrame := strings.Join(renderToolBlockWithFrame(done, 80, false, 1), "\n")
+	if !strings.Contains(doneFrame, "◆ tool: bash") || strings.Contains(doneFrame, "◇ tool: bash") || strings.Contains(doneFrame, "tool running") {
+		t.Fatalf("completed tool should stop animation and use fixed done header:\n%s", doneFrame)
 	}
 }
 

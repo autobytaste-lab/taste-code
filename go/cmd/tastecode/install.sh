@@ -1,3 +1,4 @@
+
 #!/usr/bin/env bash
 # TasteCode Go installer
 #
@@ -58,14 +59,6 @@ warn()  { printf '%s  warn%s %s\n' "${COLOR_YELLOW}" "${COLOR_RESET}" "$1"; }
 error() { printf '%s  error%s %s\n' "${COLOR_RED}" "${COLOR_RESET}" "$1" 1>&2; }
 
 print_banner() {
-    printf '%s' "${COLOR_BOLD}"
-    cat <<'EOF'
-   ____  _                   ____          _
-  / ___|| |  __ _ __      __ / ___|___   __| | ___
- | |    | | / _` |\ \ /\ / /| |   / _ \ / _` |/ _ \
- | |___ | || (_| | \ V  V / | |__| (_) | (_| |  __/
-  \____||_| \__,_|  \_/\_/   \____\___/ \__,_|\___|
-EOF
     printf '%s\n' "${COLOR_RESET}"
     printf '%sTasteCode Go installer%s\n' "${COLOR_DIM}" "${COLOR_RESET}"
 }

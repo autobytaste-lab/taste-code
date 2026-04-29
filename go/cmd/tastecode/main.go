@@ -17,6 +17,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -24,6 +25,14 @@ import (
 )
 
 func main() {
+	monitor, logErr := logger.InitFromEnv()
+	if logErr != nil {
+		fmt.Fprintf(os.Stderr, "logger warning: %v\n", logErr)
+	} else {
+		defer monitor.Close()
+		monitor.Info("process.started", "arg_count", max(0, len(os.Args)-1))
+	}
+
 	if len(os.Args) < 2 {
 		fmt.Println(cli.RenderHelp())
 		os.Exit(1)
@@ -31,9 +40,11 @@ func main() {
 
 	action, err := cli.ParseArgs(os.Args[1:])
 	if err != nil {
+		logger.Default().Error("cli.parse_failed", err)
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
+	logger.Default().Info("cli.action", "action", fmt.Sprintf("%T", action))
 
 	switch a := action.(type) {
 	case *cli.Help:
@@ -827,6 +838,14 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	sess.Model = client.Model()
 	handle := store.CreateHandle(sess.SessionID)
 	sess.WithPersistencePath(handle.Path)
+	monitor := logger.Default()
+	monitor.Info("repl.session_started",
+		"session_id", sess.SessionID,
+		"model", client.Model(),
+		"provider", client.Provider().String(),
+		"cwd", cwd,
+		"autosave_path", handle.Path,
+	)
 
 	interactive := isInteractiveTerminal(os.Stdin)
 	var currentEmitMu sync.Mutex
@@ -834,6 +853,19 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	runtimeOptions := []runtimepkg.Option{
 		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
 		runtimepkg.WithAllowedTools(allowedTools),
+		runtimepkg.WithLogger(monitor),
+		runtimepkg.WithMaxIterations(runtimeMaxIterations(&cfg.FeatureConfig)),
+	}
+	if monitor.Enabled() {
+		tracePath := monitor.TracePath(sess.SessionID)
+		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
+		if traceErr != nil {
+			monitor.Error("repl.trace_sink_failed", traceErr, "session_id", sess.SessionID, "trace_path", tracePath)
+		} else {
+			defer traceSink.Close()
+			runtimeOptions = append(runtimeOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, traceSink)))
+			monitor.Info("repl.trace_enabled", "session_id", sess.SessionID, "trace_path", tracePath)
+		}
 	}
 	if interactive {
 		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestion(cwd, func(ctx context.Context, input string) (string, error) {
@@ -860,7 +892,8 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig)); handled {
+				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
 					ContextWindow: tuiContextWindow(rt, client.Model()),
@@ -868,6 +901,11 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			}
 		}
 		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
+			if err != nil {
+				monitor.Error("repl.direct_file_request_failed", err, "session_id", sess.SessionID)
+			} else {
+				monitor.Info("repl.direct_file_request_completed", "session_id", sess.SessionID)
+			}
 			return tui.BubbleREPLSubmitResult{
 				Output:        message,
 				ContextWindow: tuiContextWindow(rt, client.Model()),
@@ -887,29 +925,58 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}()
 		streamedText := false
 		streamedToolResults := false
+		liveGeneratedChars := 0
+		emitContextWindow := func(used uint32) {
+			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{
+				Used: used,
+				Max:  contextWindowMaxForModel(client.Model()),
+			}})
+		}
+		liveContextUsed := func() uint32 {
+			base := uint32FromNonNegativeInt(rt.EstimatedTokens())
+			generated := uint32FromNonNegativeInt(estimateTextTokens(liveGeneratedChars))
+			return saturatingAddUint32(base, generated)
+		}
+		emitContextWindow(saturatingAddUint32(
+			uint32FromNonNegativeInt(rt.EstimatedTokens()),
+			uint32FromNonNegativeInt(estimateTextTokens(len(input))),
+		))
 		summary, err := rt.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 				if event.IsText() && event.TextDelta != "" {
 					streamedText = true
+					liveGeneratedChars += len(event.TextDelta)
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
+					emitContextWindow(liveContextUsed())
 				}
 				if event.Type == types.EventToolUse {
+					liveGeneratedChars += len(event.ToolInput)
 					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 						ToolUseID: event.ToolUseID,
 						Name:      event.ToolName,
 						Input:     event.ToolInput,
 						Running:   true,
 					}})
+					emitContextWindow(liveContextUsed())
 				}
 				if event.Type == types.EventToolResult {
 					streamedToolResults = true
+					liveGeneratedChars += len(event.ToolOutput)
 					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 						ToolUseID: event.ToolUseID,
 						Name:      event.ToolName,
 						Output:    event.ToolOutput,
 						IsError:   event.IsError,
 					}})
+					emitContextWindow(liveContextUsed())
+				}
+				if event.Type == types.EventUsage && event.Usage != nil {
+					usageUsed := event.Usage.TotalTokens
+					if usageUsed == 0 {
+						usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
+					}
+					emitContextWindow(maxUint32(liveContextUsed(), usageUsed))
 				}
 				if event.Type == types.EventMessageDelta && event.StopReason != "" {
 					emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
@@ -917,6 +984,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			}),
 		)
 		if err != nil {
+			monitor.Error("repl.turn_failed", err, "session_id", sess.SessionID)
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
 		}
 		result := tui.BubbleREPLSubmitResult{
@@ -964,7 +1032,10 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		runLegacyReplLoop(context.Background(), submit)
 	}
 	if saveErr := sess.SaveToPath(handle.Path); saveErr != nil {
+		monitor.Error("repl.session_save_failed", saveErr, "session_id", sess.SessionID, "path", handle.Path)
 		fmt.Fprintf(os.Stderr, "error saving session: %v\n", saveErr)
+	} else {
+		monitor.Info("repl.session_saved", "session_id", sess.SessionID, "path", handle.Path)
 	}
 }
 
@@ -974,6 +1045,14 @@ func isInteractiveTerminal(f *os.File) bool {
 		return false
 	}
 	return info.Mode()&os.ModeCharDevice != 0
+}
+
+func slashCommandName(input string) string {
+	fields := strings.Fields(strings.TrimSpace(input))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
@@ -1066,6 +1145,28 @@ func uint32FromNonNegativeInt(value int) uint32 {
 		return ^uint32(0)
 	}
 	return uint32(asUint)
+}
+
+func estimateTextTokens(charCount int) int {
+	if charCount <= 0 {
+		return 0
+	}
+	return charCount/4 + 1
+}
+
+func saturatingAddUint32(a, b uint32) uint32 {
+	sum := uint64(a) + uint64(b)
+	if sum > uint64(^uint32(0)) {
+		return ^uint32(0)
+	}
+	return uint32(sum)
+}
+
+func maxUint32(a, b uint32) uint32 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlock {
@@ -1220,6 +1321,13 @@ func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode
 	}
 }
 
+func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
+	if cfg != nil && cfg.MaxIterations > 0 {
+		return cfg.MaxIterations
+	}
+	return runtimepkg.DefaultMaxIterations()
+}
+
 func handleReplSlashCommand(
 	input string,
 	store *session.SessionStore,
@@ -1230,6 +1338,7 @@ func handleReplSlashCommand(
 	registry *commandspkg.CommandRegistry,
 	mode config.PermissionMode,
 	allowedTools []string,
+	maxIterations int,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -1258,6 +1367,8 @@ func handleReplSlashCommand(
 				client,
 				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
 				runtimepkg.WithAllowedTools(allowedTools),
+				runtimepkg.WithLogger(logger.Default()),
+				runtimepkg.WithMaxIterations(maxIterations),
 			)
 			return fmt.Sprintf("Started new session: %s\nAutosave: %s", next.SessionID, nextHandle.Path), true
 		case "list", "l":
@@ -1312,20 +1423,29 @@ func runPrompt(a *cli.Prompt) {
 	configDir := findConfigDir()
 	cwd, err := os.Getwd()
 	if err != nil {
+		logger.Default().Error("prompt.cwd_failed", err)
 		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
 		os.Exit(1)
 	}
 	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
+		logger.Default().Error("prompt.config_failed", err, "cwd", cwd)
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
 
 	client, err := api.NewClient(cfg)
 	if err != nil {
+		logger.Default().Error("prompt.api_client_failed", err, "cwd", cwd)
 		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
 		os.Exit(1)
 	}
+	logger.Default().Info("prompt.started",
+		"model", client.Model(),
+		"provider", client.Provider().String(),
+		"prompt_chars", len(a.Prompt),
+		"cwd", cwd,
+	)
 
 	sessDir := configDir
 	sessionPath := filepath.Join(sessDir, "session.jsonl")
@@ -1339,6 +1459,7 @@ func runPrompt(a *cli.Prompt) {
 	sess.WithPersistencePath(sessionPath)
 
 	if err := sess.PushUserText(a.Prompt); err != nil {
+		logger.Default().Error("prompt.session_push_failed", err, "session_path", sessionPath)
 		fmt.Fprintf(os.Stderr, "error saving message: %v\n", err)
 		os.Exit(1)
 	}
@@ -1358,6 +1479,7 @@ func runPrompt(a *cli.Prompt) {
 		MaxTokens:    4096,
 	})
 	if err != nil {
+		logger.Default().Error("prompt.send_failed", err, "model", client.Model(), "provider", client.Provider().String())
 		fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)
 		os.Exit(1)
 	}
@@ -1379,7 +1501,10 @@ func runPrompt(a *cli.Prompt) {
 	}
 
 	if err := sess.SaveToPath(sessionPath); err != nil {
+		logger.Default().Error("prompt.session_save_failed", err, "session_path", sessionPath)
 		fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+	} else {
+		logger.Default().Info("prompt.completed", "model", client.Model(), "response_chars", len(fullText), "session_path", sessionPath)
 	}
 }
 

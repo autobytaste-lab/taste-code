@@ -54,8 +54,8 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request body: %v", err)
 		}
-		if body["max_tokens"] != float64(4096) {
-			t.Fatalf("max_tokens = %v, want 4096", body["max_tokens"])
+		if body["max_tokens"] != float64(defaultMaxOutputTokens) {
+			t.Fatalf("max_tokens = %v, want %d", body["max_tokens"], defaultMaxOutputTokens)
 		}
 		writeSSE(t, w,
 			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
@@ -244,5 +244,18 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 			sess.Messages[2].Role,
 			sess.Messages[3].Role,
 		})
+	}
+}
+
+func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+	if rt.maxIterations != DefaultMaxIterations() {
+		t.Fatalf("maxIterations = %d, want %d", rt.maxIterations, DefaultMaxIterations())
+	}
+
+	rt = New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithMaxIterations(0))
+	if rt.maxIterations != DefaultMaxIterations() {
+		t.Fatalf("zero maxIterations = %d, want %d", rt.maxIterations, DefaultMaxIterations())
 	}
 }

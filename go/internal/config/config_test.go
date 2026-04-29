@@ -332,6 +332,7 @@ func TestLoadFromDir(t *testing.T) {
 		"defaultProvider": "openai",
 		"model": "gpt-4o",
 		"compaction": {"input_token_threshold": 100000},
+		"maxIterations": 7,
 		"systemPrompt": "You are helpful."
 	}`
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
@@ -352,6 +353,9 @@ func TestLoadFromDir(t *testing.T) {
 	}
 	if cfg.FeatureConfig.Compaction.InputTokenThreshold != 100000 {
 		t.Errorf("expected threshold 100000, got %d", cfg.FeatureConfig.Compaction.InputTokenThreshold)
+	}
+	if cfg.FeatureConfig.MaxIterations != 7 {
+		t.Errorf("expected maxIterations 7, got %d", cfg.FeatureConfig.MaxIterations)
 	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
@@ -375,6 +379,9 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 	if string(data) != DefaultSettingsJSON {
 		t.Errorf("unexpected default settings content:\n%s", data)
+	}
+	if cfg.FeatureConfig.MaxIterations != 2147483647 {
+		t.Errorf("default maxIterations = %d, want 2147483647", cfg.FeatureConfig.MaxIterations)
 	}
 }
 

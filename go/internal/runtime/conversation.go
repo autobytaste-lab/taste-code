@@ -11,17 +11,23 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 const (
 	defaultAutoCompactionInputTokensThreshold = 100_000
-	defaultMaxOutputTokens                    = 4096
+	defaultMaxOutputTokens                    = 8192
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
-	maxEmptyStreamRetries                     = 3
+	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
 )
+
+// DefaultMaxIterations returns the unbounded-by-policy runtime iteration cap.
+func DefaultMaxIterations() int {
+	return int(^uint(0) >> 1)
+}
 
 // ConversationRuntime is the core engine that manages conversation turns,
 // tool execution, streaming responses, and automatic compaction.
@@ -48,6 +54,7 @@ type ConversationRuntime struct {
 	emptyStreamRetries      int
 	currentIteration        int
 	sessionTracer           *SessionTracer // optional telemetry tracer
+	logger                  *logger.Logger
 }
 
 // Option configures a ConversationRuntime.
@@ -55,7 +62,13 @@ type Option func(*ConversationRuntime)
 
 // WithMaxIterations sets the maximum number of tool-use iterations per turn.
 func WithMaxIterations(n int) Option {
-	return func(r *ConversationRuntime) { r.maxIterations = n }
+	return func(r *ConversationRuntime) {
+		if n <= 0 {
+			r.maxIterations = DefaultMaxIterations()
+			return
+		}
+		r.maxIterations = n
+	}
 }
 
 // WithAutoCompactionThreshold sets the input token threshold for auto-compaction.
@@ -93,6 +106,11 @@ func WithSessionTracer(t *SessionTracer) Option {
 	return func(r *ConversationRuntime) { r.sessionTracer = t }
 }
 
+// WithLogger sets an optional operational logger for monitoring and tracing.
+func WithLogger(l *logger.Logger) Option {
+	return func(r *ConversationRuntime) { r.logger = l }
+}
+
 // WithToolExecutor overrides the default tool executor.
 func WithToolExecutor(exec ToolExecutor) Option {
 	return func(r *ConversationRuntime) { r.toolExecutor = exec }
@@ -121,11 +139,12 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		session:                 sess,
 		apiClient:               apiClient,
 		toolExecutor:            NewToolExecutor(cwd),
-		maxIterations:           20, // default max iterations per turn
+		maxIterations:           DefaultMaxIterations(),
 		maxTokens:               defaultMaxOutputTokens,
 		autoCompactionThreshold: threshold,
 		emptyStreamRetries:      maxEmptyStreamRetries,
 		usageTracker:            *reconstructUsageTracker(sess),
+		logger:                  logger.Default(),
 	}
 
 	for _, opt := range opts {
@@ -171,6 +190,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordTurnStarted(userInput)
 	}
+	r.logInfo("turn.started",
+		"session_id", r.session.SessionID,
+		"input_chars", len(userInput),
+		"estimated_tokens", r.EstimatedTokens(),
+		"message_count", len(r.session.Messages),
+	)
 
 	// Session-health canary: probe if context was compacted
 	if r.session.Compaction != nil {
@@ -260,6 +285,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
 			r.recordTurnFailed(r.currentIteration, errMsg)
+			r.logError("turn.send_stream_failed", err,
+				"session_id", r.session.SessionID,
+				"iteration", r.currentIteration,
+			)
 			return &summary, fmt.Errorf("send stream message: %w", err)
 		}
 
@@ -268,6 +297,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if err != nil {
 			errMsg := fmt.Sprintf("build assistant message: %s", err)
 			r.recordTurnFailed(r.currentIteration, errMsg)
+			r.logError("turn.build_assistant_failed", err,
+				"session_id", r.session.SessionID,
+				"iteration", r.currentIteration,
+			)
 			return &summary, fmt.Errorf("build assistant message: %w", err)
 		}
 
@@ -353,6 +386,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			len(summary.PromptCacheEvents),
 		)
 	}
+	r.logInfo("turn.completed",
+		"session_id", r.session.SessionID,
+		"iterations", summary.Iterations,
+		"assistant_messages", len(summary.AssistantMessages),
+		"tool_results", len(summary.ToolResults),
+		"estimated_tokens", r.EstimatedTokens(),
+		"usage_total_tokens", summary.Usage.TotalTokens,
+	)
 
 	return &summary, nil
 }
@@ -531,10 +572,17 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 
 // executeTool executes a single tool use event and returns the result message.
 func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.AssistantEvent, abortSignal *HookAbortSignal) (types.ConversationMessage, error) {
+	started := time.Now()
 	// Record tool started telemetry
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordToolStarted(r.currentIteration, tu.ToolName)
 	}
+	r.logInfo("tool.started",
+		"session_id", r.session.SessionID,
+		"iteration", r.currentIteration,
+		"tool_name", tu.ToolName,
+		"input_bytes", len(tu.ToolInput),
+	)
 
 	// Pre-tool hook
 	var preHookMessages []string
@@ -601,10 +649,22 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		if r.prompter != nil && r.prompter.ShouldAsk() {
 			approved := r.prompter.Prompt(fmt.Sprintf("Tool %s requires permission: %s", tu.ToolName, permissionOutcome.Reason))
 			if !approved {
+				r.logInfo("tool.permission_denied",
+					"session_id", r.session.SessionID,
+					"iteration", r.currentIteration,
+					"tool_name", tu.ToolName,
+					"reason", "rejected_by_user",
+				)
 				return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Permission denied", true), true), nil
 			}
 			permissionOutcome = AllowOutcome("approved by user")
 		} else {
+			r.logInfo("tool.permission_denied",
+				"session_id", r.session.SessionID,
+				"iteration", r.currentIteration,
+				"tool_name", tu.ToolName,
+				"reason", permissionOutcome.Reason,
+			)
 			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, permissionOutcome.Reason, true), true), nil
 		}
 	}
@@ -616,6 +676,12 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		if r.sessionTracer != nil {
 			r.sessionTracer.RecordToolFinished(r.currentIteration, tu.ToolName, true)
 		}
+		r.logError("tool.failed", err,
+			"session_id", r.session.SessionID,
+			"iteration", r.currentIteration,
+			"tool_name", tu.ToolName,
+			"duration_ms", time.Since(started).Milliseconds(),
+		)
 
 		// Post-failure hook: notify hooks about the error
 		if r.hookRunner != nil {
@@ -655,6 +721,13 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordToolFinished(r.currentIteration, tu.ToolName, false)
 	}
+	r.logInfo("tool.completed",
+		"session_id", r.session.SessionID,
+		"iteration", r.currentIteration,
+		"tool_name", tu.ToolName,
+		"duration_ms", time.Since(started).Milliseconds(),
+		"output_bytes", len(output),
+	)
 
 	return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, false), nil
 }
@@ -775,10 +848,27 @@ func (r *ConversationRuntime) IntoSession() *session.Session {
 
 // recordTurnFailed records a turn failure event for telemetry.
 func (r *ConversationRuntime) recordTurnFailed(iteration int, errMsg string) {
-	if r.sessionTracer == nil {
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordTurnFailed(iteration, errMsg)
+	}
+	r.logError("turn.failed", fmt.Errorf("%s", errMsg),
+		"session_id", r.session.SessionID,
+		"iteration", iteration,
+	)
+}
+
+func (r *ConversationRuntime) logInfo(msg string, args ...any) {
+	if r == nil || r.logger == nil {
 		return
 	}
-	r.sessionTracer.RecordTurnFailed(iteration, errMsg)
+	r.logger.Info(msg, args...)
+}
+
+func (r *ConversationRuntime) logError(msg string, err error, args ...any) {
+	if r == nil || r.logger == nil {
+		return
+	}
+	r.logger.Error(msg, err, args...)
 }
 
 // autoCompactionThresholdFromEnv reads the auto-compaction threshold from the environment.
