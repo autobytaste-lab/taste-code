@@ -1,8 +1,6 @@
 package runtime
 
-import (
-	"fmt"
-)
+import "github.com/autobytaste-lab/tastecode-go/internal/logger"
 
 // SessionTracer records telemetry events during conversation turns.
 type SessionTracer struct {
@@ -40,8 +38,8 @@ func (t *SessionTracer) RecordAssistantIteration(iteration int, blockCount int, 
 		return
 	}
 	attrs := map[string]interface{}{
-		"iteration":            iteration,
-		"assistant_blocks":     blockCount,
+		"iteration":              iteration,
+		"assistant_blocks":       blockCount,
 		"pending_tool_use_count": pendingToolUseCount,
 	}
 	t.record("assistant_iteration_completed", attrs)
@@ -78,10 +76,10 @@ func (t *SessionTracer) RecordTurnCompleted(iterations int, assistantMsgCount in
 		return
 	}
 	attrs := map[string]interface{}{
-		"iterations":            iterations,
-		"assistant_messages":    assistantMsgCount,
-		"tool_results":          toolResultCount,
-		"prompt_cache_events":   promptCacheEventCount,
+		"iterations":          iterations,
+		"assistant_messages":  assistantMsgCount,
+		"tool_results":        toolResultCount,
+		"prompt_cache_events": promptCacheEventCount,
 	}
 	t.record("turn_completed", attrs)
 }
@@ -111,7 +109,7 @@ func (t *SessionTracer) record(name string, attributes map[string]interface{}) {
 	}
 	event := NewSessionTraceTelemetryEvent(record)
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record event %s: %v\n", name, err)
+		logger.Default().Error("telemetry.record_failed", err, "event_name", name, "session_id", t.sessionID)
 	}
 }
 
@@ -123,7 +121,7 @@ func (t *SessionTracer) RecordHTTPRequestStarted(attempt uint32, method, path st
 	event := NewHTTPRequestStartedEvent(t.sessionID, attempt, method, path, attributes)
 	t.record("http_request_started", mergeTraceFields(method, path, attempt, attributes))
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request started: %v\n", err)
+		logger.Default().Error("telemetry.http_request_started_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -142,7 +140,7 @@ func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method, path 
 	t.record("http_request_succeeded", traceAttrs)
 
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request succeeded: %v\n", err)
+		logger.Default().Error("telemetry.http_request_succeeded_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -159,7 +157,7 @@ func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method, path, er
 	t.record("http_request_failed", traceAttrs)
 
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request failed: %v\n", err)
+		logger.Default().Error("telemetry.http_request_failed_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -183,7 +181,7 @@ func (t *SessionTracer) RecordAnalytics(namespace, action string, properties map
 	t.record("analytics", attrs)
 
 	if err := t.sink.Record(NewAnalyticsTelemetryEvent(event)); err != nil {
-		fmt.Printf("[telemetry] failed to record analytics: %v\n", err)
+		logger.Default().Error("telemetry.analytics_failed", err, "session_id", t.sessionID)
 	}
 }
 

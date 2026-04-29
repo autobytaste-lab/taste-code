@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 )
 
 // validLegacySessionJSONL returns a minimal legacy-format JSON session file
@@ -93,6 +94,16 @@ func TestParseAskUserQuestionInput(t *testing.T) {
 	}
 	if params.Question != "plain question" {
 		t.Fatalf("question = %q, want plain question", params.Question)
+	}
+}
+
+func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{MaxIterations: 12}
+	if got := runtimeMaxIterations(cfg); got != 12 {
+		t.Fatalf("runtimeMaxIterations = %d, want 12", got)
+	}
+	if got := runtimeMaxIterations(&config.RuntimeFeatureConfig{}); got != runtimepkg.DefaultMaxIterations() {
+		t.Fatalf("runtimeMaxIterations default = %d, want %d", got, runtimepkg.DefaultMaxIterations())
 	}
 }
 

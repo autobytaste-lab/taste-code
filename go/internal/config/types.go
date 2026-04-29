@@ -17,6 +17,7 @@ const DefaultSettingsJSON = `{
     "output_token_threshold": 32768,
     "max_tokens": 4096
   },
+  "maxIterations": 2147483647,
   "permissionMode": "workspace-write"
 }`
 
@@ -330,6 +331,7 @@ type RuntimeFeatureConfig struct {
 	BaseURL           *string
 	DefaultProvider   *string
 	Compaction        CompactionConfig
+	MaxIterations     int
 	Aliases           map[string]string
 	PermissionMode    *PermissionMode
 	PermissionRules   RuntimePermissionRuleConfig
@@ -506,6 +508,13 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	if dpRaw, ok := merged["defaultProvider"]; ok {
 		if s, ok := dpRaw.(string); ok && s != "" {
 			featureConfig.DefaultProvider = &s
+		}
+	}
+
+	// Parse runtime iteration cap. A missing or non-positive value means the runtime default maximum.
+	if maxIterationsRaw, ok := merged["maxIterations"]; ok {
+		if n, ok := maxIterationsRaw.(float64); ok {
+			featureConfig.MaxIterations = int(n)
 		}
 	}
 

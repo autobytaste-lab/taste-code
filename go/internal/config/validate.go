@@ -31,14 +31,14 @@ func (k DiagnosticKind) String() string {
 
 // ConfigDiagnostic emitted when a config file contains a suspect field.
 type ConfigDiagnostic struct {
-	Path     string            // file path
-	Field    string            // dotted field path (e.g., "hooks.PreToolUse")
-	Line     int               // 1-based line number in the file (0 if unknown)
+	Path     string // file path
+	Field    string // dotted field path (e.g., "hooks.PreToolUse")
+	Line     int    // 1-based line number in the file (0 if unknown)
 	Kind     DiagnosticKind
-	Suggest  *string           // suggestion for unknown keys
-	Expected string            // expected type for wrong-type errors
-	Got      string            // actual type for wrong-type errors
-	Repl     string            // replacement for deprecated fields
+	Suggest  *string // suggestion for unknown keys
+	Expected string  // expected type for wrong-type errors
+	Got      string  // actual type for wrong-type errors
+	Repl     string  // replacement for deprecated fields
 }
 
 func (d ConfigDiagnostic) String() string {
@@ -158,13 +158,19 @@ type fieldSpec struct {
 }
 
 type deprecatedField struct {
-	name      string
+	name        string
 	replacement string
 }
 
 var topLevelFields = []fieldSpec{
 	{"$schema", FieldTypeString},
 	{"model", FieldTypeString},
+	{"defaultProvider", FieldTypeString},
+	{"baseURL", FieldTypeString},
+	{"systemPrompt", FieldTypeString},
+	{"temperature", FieldTypeNumber},
+	{"compaction", FieldTypeObject},
+	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
 	{"permissions", FieldTypeObject},
 	{"permissionMode", FieldTypeString},
@@ -388,11 +394,11 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	for _, dep := range deprecatedFields {
 		if val, ok := object[dep.name]; ok {
 			result.Warnings = append(result.Warnings, ConfigDiagnostic{
-				Path:     pathDisplay,
-				Field:    dep.name,
-				Line:     FindKeyLine(source, dep.name),
-				Kind:     DiagDeprecated,
-				Repl:     dep.replacement,
+				Path:  pathDisplay,
+				Field: dep.name,
+				Line:  FindKeyLine(source, dep.name),
+				Kind:  DiagDeprecated,
+				Repl:  dep.replacement,
 			})
 			_ = val // suppress unused
 		}
