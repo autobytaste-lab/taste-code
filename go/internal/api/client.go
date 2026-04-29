@@ -531,6 +531,9 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 				currentToolUseID = event.ContentBlock.ID
 				currentToolName = event.ContentBlock.Name
 				currentToolInput.Reset()
+				if initialInput := initialToolInputJSON(event.ContentBlock.Input); initialInput != "" {
+					currentToolInput.WriteString(initialInput)
+				}
 			}
 
 		case "content_block_delta":
@@ -583,6 +586,20 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 	if err := scanner.Err(); err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
 	}
+}
+
+func initialToolInputJSON(input any) string {
+	if input == nil {
+		return ""
+	}
+	if object, ok := input.(map[string]interface{}); ok && len(object) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(input)
+	if err != nil || string(data) == "null" || string(data) == "{}" {
+		return ""
+	}
+	return string(data)
 }
 
 // --- SSE Streaming: OpenAI-compatible ---

@@ -588,6 +588,31 @@ type todoItem struct {
 	VerificationNudge *bool  `json:"verificationNudgeNeeded,omitempty"`
 }
 
+func (t *todoItem) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Content           string `json:"content"`
+		ActiveForm        string `json:"activeForm"`
+		ActiveFormSnake   string `json:"active_form"`
+		Status            string `json:"status"`
+		VerificationNudge *bool  `json:"verificationNudgeNeeded"`
+		VerificationSnake *bool  `json:"verification_nudge_needed"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	t.Content = raw.Content
+	t.ActiveForm = raw.ActiveForm
+	if t.ActiveForm == "" {
+		t.ActiveForm = raw.ActiveFormSnake
+	}
+	t.Status = strings.ReplaceAll(raw.Status, "-", "_")
+	t.VerificationNudge = raw.VerificationNudge
+	if t.VerificationNudge == nil {
+		t.VerificationNudge = raw.VerificationSnake
+	}
+	return nil
+}
+
 type todoWriteOutput struct {
 	OldTodos          []todoItem `json:"oldTodos"`
 	NewTodos          []todoItem `json:"newTodos"`

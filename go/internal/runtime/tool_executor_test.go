@@ -214,6 +214,22 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	}
 }
 
+func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+
+	output, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Port todos","active_form":"Porting todos","status":"in-progress"}]}`)
+	if err != nil {
+		t.Fatalf("todo_write with active_form failed: %v", err)
+	}
+	if !strings.Contains(output, `"activeForm":"Porting todos"`) || !strings.Contains(output, `"status":"in_progress"`) {
+		t.Fatalf("output should normalize active_form and in-progress status: %s", output)
+	}
+	if _, err := os.Stat(filepath.Join(baseDir, ".tastecode-todos.json")); err != nil {
+		t.Fatalf("expected persisted todo store: %v", err)
+	}
+}
+
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()

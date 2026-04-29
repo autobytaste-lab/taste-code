@@ -542,6 +542,20 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 		!strings.Contains(view, "○ Run tests") {
 		t.Fatalf("running todo state should be visible and formatted:\n%s", view)
 	}
+
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "todo-1",
+		Name:      "todo_write",
+		Output:    `{"oldTodos":[],"newTodos":[{"content":"Implement TUI todo list","activeForm":"Implementing TUI todo list","status":"completed"},{"content":"Run tests","activeForm":"Running tests","status":"completed"}]}`,
+	}})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "tool: todo_write") ||
+		!strings.Contains(view, "todos updated  2 tasks") ||
+		!strings.Contains(view, "✓ Implement TUI todo list") ||
+		!strings.Contains(view, "✓ Run tests") {
+		t.Fatalf("completed todo state should remain visible and formatted:\n%s", view)
+	}
 }
 
 func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
