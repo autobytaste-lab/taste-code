@@ -1,0 +1,161 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
+	t.Helper()
+
+	model := "claude-sonnet-4-20250514"
+	provider := config.ProviderAnthropic.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
+func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
+	t.Helper()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, event := range events {
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", event); err != nil {
+			t.Fatalf("write SSE event: %v", err)
+		}
+	}
+}
+
+func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL))
+
+	summary, err := rt.RunTurn(context.Background(), "say hello")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if summary.Iterations != 1 {
+		t.Fatalf("iterations = %d; want 1", summary.Iterations)
+	}
+	if len(summary.AssistantMessages) != 1 {
+		t.Fatalf("assistant messages = %d; want 1", len(summary.AssistantMessages))
+	}
+	if got := summary.AssistantMessages[0].TextContent(); got != "Hello world" {
+		t.Fatalf("assistant text = %q; want first delta preserved", got)
+	}
+	if len(sess.Messages) != 2 {
+		t.Fatalf("session messages = %d; want user + assistant", len(sess.Messages))
+	}
+	if got := sess.Messages[1].TextContent(); got != "Hello world" {
+		t.Fatalf("persisted assistant text = %q; want Hello world", got)
+	}
+}
+
+func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"StructuredOutput","input":{}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\u0022answer\u0022:\u0022ok\u0022}"}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithMaxIterations(3))
+
+	summary, err := rt.RunTurn(context.Background(), "use a tool")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if summary.Iterations != 2 {
+		t.Fatalf("iterations = %d; want tool iteration + final assistant iteration", summary.Iterations)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d; want 1", len(summary.ToolResults))
+	}
+	if len(summary.AssistantMessages) != 2 {
+		t.Fatalf("assistant messages = %d; want 2", len(summary.AssistantMessages))
+	}
+
+	firstAssistant := summary.AssistantMessages[0]
+	toolUses := firstAssistant.ToolUses()
+	if len(toolUses) != 1 {
+		t.Fatalf("first assistant tool uses = %d; want 1", len(toolUses))
+	}
+	if toolUses[0].ToolUseID != "toolu_1" || toolUses[0].ToolName != "StructuredOutput" {
+		t.Fatalf("unexpected tool use: %+v", toolUses[0])
+	}
+
+	resultBlocks := summary.ToolResults[0].ToolResults()
+	if len(resultBlocks) != 1 {
+		t.Fatalf("tool result blocks = %d; want 1", len(resultBlocks))
+	}
+	if resultBlocks[0].IsError {
+		t.Fatalf("tool result unexpectedly marked error: %+v", resultBlocks[0])
+	}
+	if got := summary.AssistantMessages[1].TextContent(); got != "done" {
+		t.Fatalf("final assistant text = %q; want done", got)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d; want 2", got)
+	}
+	if len(sess.Messages) != 4 {
+		t.Fatalf("session messages = %d; want user, assistant tool use, tool result, assistant text", len(sess.Messages))
+	}
+	if sess.Messages[0].Role != types.MessageRoleUser ||
+		sess.Messages[1].Role != types.MessageRoleAssistant ||
+		sess.Messages[2].Role != types.MessageRoleTool ||
+		sess.Messages[3].Role != types.MessageRoleAssistant {
+		t.Fatalf("unexpected session roles: %+v", []types.MessageRole{
+			sess.Messages[0].Role,
+			sess.Messages[1].Role,
+			sess.Messages[2].Role,
+			sess.Messages[3].Role,
+		})
+	}
+}

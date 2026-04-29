@@ -25,27 +25,27 @@ const (
 // ConversationRuntime is the core engine that manages conversation turns,
 // tool execution, streaming responses, and automatic compaction.
 type ConversationRuntime struct {
-	session                  *session.Session
-	apiClient                *api.Client
-	toolExecutor             ToolExecutor
-	permissionPolicy         PermissionPolicy
-	prompter                 Prompter
-	permissionPrompter       PermissionPrompter // structured permission prompter (optional)
-	maxIterations            int
-	autoCompactionThreshold  uint32
-	systemPrompt             string
-	temperature              *float64
-	maxTokens                int
-	stopSequences            []string
-	hookRunner               HookRunner
-	hookProgressReporter     HookProgressReporter // optional progress reporter for long-running hooks
-	hookAbortSignal          *HookAbortSignal     // created once per runtime, shared across turns
-	usageTracker             UsageTracker
-	cumulativeUsage          types.CumulativeUsage
-	mu                       sync.Mutex
-	emptyStreamRetries       int
-	currentIteration         int
-	sessionTracer            *SessionTracer // optional telemetry tracer
+	session                 *session.Session
+	apiClient               *api.Client
+	toolExecutor            ToolExecutor
+	permissionPolicy        PermissionPolicy
+	prompter                Prompter
+	permissionPrompter      PermissionPrompter // structured permission prompter (optional)
+	maxIterations           int
+	autoCompactionThreshold uint32
+	systemPrompt            string
+	temperature             *float64
+	maxTokens               int
+	stopSequences           []string
+	hookRunner              HookRunner
+	hookProgressReporter    HookProgressReporter // optional progress reporter for long-running hooks
+	hookAbortSignal         *HookAbortSignal     // created once per runtime, shared across turns
+	usageTracker            UsageTracker
+	cumulativeUsage         types.CumulativeUsage
+	mu                      sync.Mutex
+	emptyStreamRetries      int
+	currentIteration        int
+	sessionTracer           *SessionTracer // optional telemetry tracer
 }
 
 // Option configures a ConversationRuntime.
@@ -91,17 +91,27 @@ func WithSessionTracer(t *SessionTracer) Option {
 	return func(r *ConversationRuntime) { r.sessionTracer = t }
 }
 
+// WithToolExecutor overrides the default tool executor.
+func WithToolExecutor(exec ToolExecutor) Option {
+	return func(r *ConversationRuntime) { r.toolExecutor = exec }
+}
+
 // New creates a new ConversationRuntime with the given session and API client.
 func New(sess *session.Session, apiClient *api.Client, opts ...Option) *ConversationRuntime {
 	threshold := autoCompactionThresholdFromEnv()
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
 
 	r := &ConversationRuntime{
-		session:                   sess,
-		apiClient:                 apiClient,
-		maxIterations:             20, // default max iterations per turn
-		autoCompactionThreshold:   threshold,
-		emptyStreamRetries:        maxEmptyStreamRetries,
-		usageTracker:              *reconstructUsageTracker(sess),
+		session:                 sess,
+		apiClient:               apiClient,
+		toolExecutor:            NewToolExecutor(cwd),
+		maxIterations:           20, // default max iterations per turn
+		autoCompactionThreshold: threshold,
+		emptyStreamRetries:      maxEmptyStreamRetries,
+		usageTracker:            *reconstructUsageTracker(sess),
 	}
 
 	for _, opt := range opts {
@@ -378,7 +388,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			}
 
 			if hasContent {
-				return eventsChan, nil // Re-open channel with buffered content
+				return prependAssistantEvent(event, eventsChan), nil
 			}
 		}
 
@@ -389,6 +399,18 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	}
 
 	return nil, lastErr
+}
+
+func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.AssistantEvent) <-chan types.AssistantEvent {
+	out := make(chan types.AssistantEvent, 64)
+	go func() {
+		defer close(out)
+		out <- first
+		for event := range rest {
+			out <- event
+		}
+	}()
+	return out
 }
 
 // buildAssistantMessage assembles a ConversationMessage from streamed events.
@@ -476,7 +498,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 
 	// Pre-tool hook
 	var preHookMessages []string
-	var effectiveInput string
+	effectiveInput := tu.ToolInput
 	var permissionCtx *PermissionContext
 
 	if r.hookRunner != nil {

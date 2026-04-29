@@ -1,74 +1,134 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/gobwas/glob"
 )
 
 // BashCommandInput is the input schema for bash execution.
 type BashCommandInput struct {
-	Command                 string            `json:"command"`
-	Timeout                 *uint64           `json:"timeout,omitempty"`
-	IdleTimeoutMs           *uint64           `json:"idleTimeoutMs,omitempty"`
-	RunInBackground         *bool             `json:"run_in_background,omitempty"`
-	DangerouslyDisableSandbox *bool          `json:"dangerously_disable_sandbox,omitempty"`
-	NamespaceRestrictions   *bool             `json:"namespaceRestrictions,omitempty"`
-	IsolateNetwork          *bool             `json:"isolateNetwork,omitempty"`
-	FilesystemMode          string            `json:"filesystemMode,omitempty"`
-	AllowedMounts           []string          `json:"allowedMounts,omitempty"`
+	Command                   string   `json:"command"`
+	Timeout                   *uint64  `json:"timeout,omitempty"`
+	IdleTimeoutMs             *uint64  `json:"idleTimeoutMs,omitempty"`
+	Description               *string  `json:"description,omitempty"`
+	RunInBackground           *bool    `json:"run_in_background,omitempty"`
+	DangerouslyDisableSandbox *bool    `json:"dangerously_disable_sandbox,omitempty"`
+	NamespaceRestrictions     *bool    `json:"namespaceRestrictions,omitempty"`
+	IsolateNetwork            *bool    `json:"isolateNetwork,omitempty"`
+	FilesystemMode            string   `json:"filesystemMode,omitempty"`
+	AllowedMounts             []string `json:"allowedMounts,omitempty"`
 }
 
 // BashCommandOutput is the output returned from a bash tool invocation.
 type BashCommandOutput struct {
-	Stdout                    string         `json:"stdout"`
-	Stderr                    string         `json:"stderr"`
-	RawOutputPath             *string        `json:"raw_output_path,omitempty"`
-	Interrupted               bool           `json:"interrupted"`
-	IsImage                   *bool          `json:"is_image,omitempty"`
-	BackgroundTaskID          *string        `json:"background_task_id,omitempty"`
-	BackgroundedByUser        *bool          `json:"backgrounded_by_user,omitempty"`
-	AssistantAutoBackgrounded *bool          `json:"assistant_auto_backgrounded,omitempty"`
-	DangerouslyDisableSandbox *bool          `json:"dangerously_disable_sandbox,omitempty"`
-	ReturnCodeInterpretation  *string        `json:"return_code_interpretation,omitempty"`
-	NoOutputExpected          *bool          `json:"no_output_expected,omitempty"`
-	StructuredContent         []interface{}  `json:"structured_content,omitempty"`
-	PersistedOutputPath       *string        `json:"persisted_output_path,omitempty"`
-	PersistedOutputSize       *uint64        `json:"persisted_output_size,omitempty"`
+	Stdout                    string        `json:"stdout"`
+	Stderr                    string        `json:"stderr"`
+	RawOutputPath             *string       `json:"raw_output_path,omitempty"`
+	Interrupted               bool          `json:"interrupted"`
+	IsImage                   *bool         `json:"is_image,omitempty"`
+	BackgroundTaskID          *string       `json:"background_task_id,omitempty"`
+	BackgroundedByUser        *bool         `json:"backgrounded_by_user,omitempty"`
+	AssistantAutoBackgrounded *bool         `json:"assistant_auto_backgrounded,omitempty"`
+	DangerouslyDisableSandbox *bool         `json:"dangerously_disable_sandbox,omitempty"`
+	ReturnCodeInterpretation  *string       `json:"return_code_interpretation,omitempty"`
+	NoOutputExpected          *bool         `json:"no_output_expected,omitempty"`
+	StructuredContent         []interface{} `json:"structured_content,omitempty"`
+	PersistedOutputPath       *string       `json:"persisted_output_path,omitempty"`
+	PersistedOutputSize       *uint64       `json:"persisted_output_size,omitempty"`
 }
 
-// truncateOutput limits output to a reasonable size (10 MB).
-const maxOutputSize = 10 * 1024 * 1024
+// maxOutputBytes is the maximum output bytes before truncation (16 KiB, matching upstream Rust).
+const maxOutputBytes = 16_384
 
+// truncateOutput limits output to a reasonable size (16 KiB), appending a marker when trimmed.
 func truncateOutput(s string) string {
-	if len(s) > maxOutputSize {
-		return s[:maxOutputSize] + "\n... [truncated]"
+	if len(s) <= maxOutputBytes {
+		return s
 	}
-	return s
+	// Find the last valid UTF-8 boundary at or before maxOutputBytes
+	end := maxOutputBytes
+	for end > 0 && !isCharBoundary(s, end) {
+		end--
+	}
+	truncated := s[:end]
+	return truncated + "\n\n[output truncated — exceeded 16384 bytes]"
+}
+
+// isCharBoundary returns true if the byte offset is a valid UTF-8 character boundary.
+func isCharBoundary(s string, i int) bool {
+	if i == 0 || i >= len(s) {
+		return true
+	}
+	return (s[i] & 0xc0) != 0x80
 }
 
 // ExecuteBash runs a shell command with optional timeout and idle detection.
 func ExecuteBash(ctx context.Context, input BashCommandInput) (BashCommandOutput, error) {
+	cwd, _ := os.Getwd()
+	sandboxStatus := resolveSandboxForInput(&input, cwd)
+
 	if input.RunInBackground != nil && *input.RunInBackground {
-		return executeBackground(input)
+		return executeBackground(input, sandboxStatus, cwd)
 	}
-	return executeForeground(ctx, input)
+	return executeForeground(ctx, input, sandboxStatus, cwd)
+}
+
+// resolveSandboxForInput computes the sandbox status for a bash input.
+func resolveSandboxForInput(input *BashCommandInput, cwd string) SandboxStatus {
+	enabledOverride := func() *bool {
+		if input.DangerouslyDisableSandbox != nil {
+			v := !*input.DangerouslyDisableSandbox
+			return &v
+		}
+		return nil
+	}()
+
+	var fsMode *FilesystemIsolationMode
+	if input.FilesystemMode != "" {
+		m := FilesystemIsolationModeFromString(input.FilesystemMode)
+		fsMode = &m
+	}
+
+	req := (&SandboxConfig{}).ResolveRequest(
+		enabledOverride,
+		input.NamespaceRestrictions,
+		input.IsolateNetwork,
+		fsMode,
+		input.AllowedMounts,
+	)
+	return ResolveSandboxStatusForRequest(&req, cwd)
 }
 
 // executeBackground runs a command in the background and returns immediately.
-func executeBackground(input BashCommandInput) (BashCommandOutput, error) {
-	cmd := exec.CommandContext(context.Background(), "bash", "-c", input.Command)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
+	cmd := buildCmdForExecution(context.Background(), input.Command, cwd, &sandboxStatus)
+
+	// Redirect output to temp files so the caller can inspect them later.
+	outPath := fmt.Sprintf("/tmp/bg_task_%d.stdout", os.Getpid())
+	errPath := fmt.Sprintf("/tmp/bg_task_%d.stderr", os.Getpid())
+
+	outFile, err := os.Create(outPath)
+	if err != nil {
+		outFile = os.Stdout
+	}
+	errFile, err2 := os.Create(errPath)
+	if err2 != nil {
+		errFile = os.Stderr
+	}
+
 	cmd.Stdin = nil
+	cmd.Stdout = outFile
+	cmd.Stderr = errFile
+
+	bgReaperTrack(cmd)
 
 	if err := cmd.Start(); err != nil {
 		return BashCommandOutput{}, fmt.Errorf("failed to start background command: %w", err)
@@ -77,10 +137,14 @@ func executeBackground(input BashCommandInput) (BashCommandOutput, error) {
 	pid := fmt.Sprintf("%d", cmd.Process.Pid)
 	autoBg := false
 
+	// Register orphaned output files for cleanup.
+	bgReaperRegisterOrphan(outPath)
+	bgReaperRegisterOrphan(errPath)
+
 	return BashCommandOutput{
 		Stdout:                    "",
 		Stderr:                    "",
-		RawOutputPath:             nil,
+		RawOutputPath:             &outPath,
 		Interrupted:               false,
 		IsImage:                   nil,
 		BackgroundTaskID:          &pid,
@@ -93,115 +157,217 @@ func executeBackground(input BashCommandInput) (BashCommandOutput, error) {
 }
 
 // executeForeground runs a command with optional timeout and idle detection.
-func executeForeground(ctx context.Context, input BashCommandInput) (BashCommandOutput, error) {
-	cmd := exec.CommandContext(ctx, "bash", "-c", input.Command)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-	cmd.Stdin = nil
-
-	startTime := time.Now()
-	idleTimeoutMs := uint64(30000) // default 30 seconds
-	if input.IdleTimeoutMs != nil {
-		idleTimeoutMs = *input.IdleTimeoutMs
-	}
-
-	err := cmd.Start()
-	if err != nil {
-		return BashCommandOutput{}, fmt.Errorf("failed to start command: %w", err)
-	}
-
-	// Handle timeout/idle detection via goroutine
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-
-	var finalErr error
-	idleStart := time.Now()
-	hardTimeout := time.Duration(0)
-	if input.Timeout != nil {
-		hardTimeout = time.Duration(*input.Timeout) * time.Millisecond
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			cmd.Process.Kill()
-			return BashCommandOutput{
-				Stdout:                    truncateOutput(stdoutBuf.String()),
-				Stderr:                    truncateOutput(stderrBuf.String()),
-				Interrupted:               true,
-				ReturnCodeInterpretation:  stringPtr("cancelled"),
-				DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
-			}, nil
-
-		case err := <-done:
-			finalErr = err
-			goto doneWaiting
-
-		default:
-			if hardTimeout > 0 && time.Since(startTime) >= hardTimeout {
-				cmd.Process.Kill()
-				return BashCommandOutput{
-					Stdout:                    truncateOutput(stdoutBuf.String()),
-					Stderr:                    truncateOutput(stderrBuf.String()),
-					Interrupted:               true,
-					ReturnCodeInterpretation:  stringPtr("timeout"),
-					DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
-				}, nil
-			}
-
-			idleElapsed := time.Since(idleStart).Milliseconds()
-			if idleElapsed >= int64(idleTimeoutMs) {
-				cmd.Process.Kill()
-				return BashCommandOutput{
-					Stdout:                    truncateOutput(stdoutBuf.String()),
-					Stderr:                    truncateOutput(stderrBuf.String()),
-					Interrupted:               true,
-					ReturnCodeInterpretation:  stringPtr("idle_timeout"),
-					DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
-				}, nil
-			}
-
-			time.Sleep(100 * time.Millisecond)
+func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
+	// When no timeouts are set, run to natural completion (simple path).
+	if input.Timeout == nil && input.IdleTimeoutMs == nil {
+		cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
 		}
-	}
+		split := splitStdoutStderr(output)
+		stdout := truncateOutput(split.stdout)
+		stderr := truncateOutput(split.stderr)
 
-doneWaiting:
-
-	stdout := truncateOutput(stdoutBuf.String())
-	stderr := truncateOutput(stderrBuf.String())
-
-	var returnCodeInterp *string
-	if finalErr != nil {
-		exitErr, isExit := finalErr.(*exec.ExitError)
+		var returnCodeInterp *string
+		exitErr, isExit := (err).(*exec.ExitError)
 		if isExit {
 			code := exitErr.ExitCode()
 			s := fmt.Sprintf("exit_code:%d", code)
 			returnCodeInterp = &s
-		} else {
-			returnCodeInterp = stringPtr(fmt.Sprintf("error:%v", finalErr))
+		}
+
+		noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
+
+		return BashCommandOutput{
+			Stdout:                    stdout,
+			Stderr:                    stderr,
+			Interrupted:               false,
+			ReturnCodeInterpretation:  returnCodeInterp,
+			NoOutputExpected:          &noOutputExpected,
+			DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
+		}, nil
+	}
+
+	deadline := time.Duration(0)
+	deadlineReason := "timeout"
+	if input.Timeout != nil && *input.Timeout > 0 {
+		deadline = time.Duration(*input.Timeout) * time.Millisecond
+	}
+	if input.IdleTimeoutMs != nil && *input.IdleTimeoutMs > 0 {
+		idleDeadline := time.Duration(*input.IdleTimeoutMs) * time.Millisecond
+		if deadline == 0 || idleDeadline < deadline {
+			deadline = idleDeadline
+			deadlineReason = "idle_timeout"
 		}
 	}
 
-	noOutputExpected := stdout == "" && stderr == ""
+	runCtx := ctx
+	cancel := func() {}
+	if deadline > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, deadline)
+	}
+	defer cancel()
+
+	cmd := buildCmdForExecution(runCtx, input.Command, cwd, &sandboxStatus)
+	output, err := cmd.CombinedOutput()
+
+	stdout := truncateOutput(string(output))
+	stderr := ""
+	interrupted := false
+	var returnCodeInterp string
+
+	if runCtx.Err() == context.DeadlineExceeded {
+		interrupted = true
+		returnCodeInterp = deadlineReason
+		stderr = fmt.Sprintf("Command interrupted: %s", deadlineReason)
+	} else if err != nil {
+		if exitErr, isExit := err.(*exec.ExitError); isExit {
+			returnCodeInterp = fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
+		} else {
+			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
+		}
+	}
+
+	noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
+
+	var returnCodeInterpPtr *string
+	if returnCodeInterp != "" {
+		returnCodeInterpPtr = &returnCodeInterp
+	}
 
 	return BashCommandOutput{
 		Stdout:                    stdout,
 		Stderr:                    stderr,
-		Interrupted:               false,
-		ReturnCodeInterpretation:  returnCodeInterp,
+		Interrupted:               interrupted,
+		ReturnCodeInterpretation:  returnCodeInterpPtr,
 		NoOutputExpected:          &noOutputExpected,
 		DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
 	}, nil
 }
 
+// buildCmdForExecution builds an exec.Cmd with proper sandbox handling.
+func buildCmdForExecution(ctx context.Context, command string, cwd string, status *SandboxStatus) *exec.Cmd {
+	launcher := BuildLinuxSandboxCommand(command, cwd, status)
+	if launcher != nil {
+		cmdArgs := append([]string{}, launcher.Args...)
+		cmd := exec.CommandContext(ctx, launcher.Program, cmdArgs...)
+		cmd.Dir = cwd
+		for _, kv := range launcher.Env {
+			cmd.Env = append(cmd.Environ(), fmt.Sprintf("%s=%s", kv.Key, kv.Value))
+		}
+		return cmd
+	}
+
+	// Plain shell execution — use -c (not -lc) to avoid sourcing login profiles.
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Dir = cwd
+	if path := os.Getenv("PATH"); path != "" {
+		cmd.Env = append(cmd.Environ(), "PATH="+path)
+	}
+	if status.FilesystemActive {
+		sandboxDir := ProjectSandboxDir(cwd)
+		os.MkdirAll(sandboxDir, 0755)
+		os.MkdirAll(filepath.Join(sandboxDir, "sandbox-home"), 0755)
+		os.MkdirAll(filepath.Join(sandboxDir, "sandbox-tmp"), 0755)
+		cmd.Env = append(cmd.Environ(),
+			"HOME="+filepath.Join(sandboxDir, "sandbox-home"),
+			"TMPDIR="+filepath.Join(sandboxDir, "sandbox-tmp"))
+	}
+
+	return cmd
+}
+
+// splitStdoutStderr splits combined output into stdout and stderr portions.
+// For the simple path where we use CombinedOutput, all goes to stdout.
+type stdoutStderrSplit struct {
+	stdout string
+	stderr string
+}
+
+func splitStdoutStderr(output []byte) stdoutStderrSplit {
+	return stdoutStderrSplit{stdout: string(output)}
+}
+
+// --- Background reaper for zombie process cleanup ---
+
+type bgChildInfo struct {
+	cmd   *exec.Cmd
+	child *os.Process
+}
+
+var (
+	bgReaperMu      sync.Mutex
+	bgTracked       = make(map[int64]*bgChildInfo)
+	bgOrphanedFiles = make(map[string]time.Time)
+	bgReaperStarted = false
+)
+
+// bgReaperTrack adds a child process to the background reaper.
+func bgReaperTrack(cmd *exec.Cmd) {
+	go func() {
+		eventually := time.After(24 * time.Hour) // safety timeout
+		select {
+		case <-eventually:
+			cmd.Process.Kill()
+		case <-time.After(time.Second):
+			// Give it a moment to actually start, then track the PID.
+			pid := cmd.Process.Pid
+			bgReaperMu.Lock()
+			if _, exists := bgTracked[int64(pid)]; !exists {
+				bgTracked[int64(pid)] = &bgChildInfo{cmd: cmd, child: cmd.Process}
+			}
+			bgReaperMu.Unlock()
+		}
+	}()
+}
+
+// bgReaperRegisterOrphan registers a temp file for eventual cleanup.
+func bgReaperRegisterOrphan(path string) {
+	bgReaperMu.Lock()
+	bgOrphanedFiles[path] = time.Now()
+	bgReaperMu.Unlock()
+
+	if !bgReaperStarted {
+		bgReaperStarted = true
+		go startBgReaper()
+	}
+}
+
+// startBgReaper starts a background goroutine that periodically reaps zombie processes and cleans up orphaned files.
+func startBgReaper() {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		bgReaperMu.Lock()
+
+		// Reap finished children.
+		for pid, info := range bgTracked {
+			err := info.child.Signal(os.Kill) // harmless if already dead
+			if err == nil {
+				info.child.Wait() // reap it
+			}
+			delete(bgTracked, pid)
+		}
+
+		// Clean up orphaned output files older than 1 hour.
+		now := time.Now()
+		for path, createdAt := range bgOrphanedFiles {
+			if now.Sub(createdAt) > time.Hour {
+				os.Remove(path)
+				delete(bgOrphanedFiles, path)
+			}
+		}
+
+		bgReaperMu.Unlock()
+	}
+}
+
 // Helper functions
-func boolPtr(b bool) *bool { return &b }
+func boolPtr(b bool) *bool       { return &b }
 func stringPtr(s string) *string { return &s }
-func intPtr(i int) *int { return &i }
+func intPtr(i int) *int          { return &i }
 
 // parseJSON unmarshals JSON from a string.
 func parseJSON(s string, v interface{}) error {
@@ -220,16 +386,10 @@ func toJSON(v interface{}) (string, error) {
 // splitLines splits content into lines, handling both \n and \r\n.
 func splitLines(content string) []string {
 	lines := strings.Split(content, "\n")
-	// Remove trailing empty element from final newline
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
 	return lines
-}
-
-// parseGlobPattern parses a glob pattern string into a glob.Glob.
-func parseGlobPattern(pattern string) (glob.Glob, error) {
-	return glob.Compile(pattern)
 }
 
 // compileRegex compiles a regex pattern with optional multiline flag.
@@ -303,7 +463,7 @@ func formatBashOutput(output BashCommandOutput) string {
 
 // FileExecutor implements the ToolExecutor interface for file operations.
 type FileExecutor struct {
-	Cwd string
+	Cwd     string
 	fileOps *FileOps
 }
 
@@ -376,7 +536,7 @@ func (e *FileExecutor) Execute(ctx context.Context, input string) (string, error
 
 // SearchExecutor implements the ToolExecutor interface for search operations.
 type SearchExecutor struct {
-	Cwd string
+	Cwd     string
 	fileOps *FileOps
 }
 
