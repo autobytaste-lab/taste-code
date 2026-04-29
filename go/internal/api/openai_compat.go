@@ -318,6 +318,9 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		"messages":   msgArray,
 		"stream":     stream,
 	}
+	if len(opts.Tools) > 0 {
+		payload["tools"] = openAICompatibleTools(opts.Tools)
+	}
 
 	// Add tuning parameters only for non-reasoning models
 	if !isReasoningModel(wireModel) {

@@ -342,6 +342,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 
 	opts := api.SendOptions{
 		SystemPrompt:  systemPrompt,
+		Tools:         apiToolDefinitions(NewGlobalToolRegistry().Definitions(nil)),
 		Temperature:   r.temperature,
 		MaxTokens:     r.maxTokens,
 		StopSequences: r.stopSequences,

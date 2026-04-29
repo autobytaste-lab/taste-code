@@ -60,9 +60,9 @@ func TestDefaultBaseURL(t *testing.T) {
 		want     string
 	}{
 		{config.ProviderAnthropic, "https://api.anthropic.com"},
-		{config.ProviderOpenAI, "https://api.openai.com"},
-		{config.ProviderXAI, "https://api.x.ai"},
-		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode"},
+		{config.ProviderOpenAI, "https://api.openai.com/v1"},
+		{config.ProviderXAI, "https://api.x.ai/v1"},
+		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode/v1"},
 	}
 
 	for _, tt := range tests {
@@ -184,6 +184,184 @@ func TestBuildRequestOpenAI(t *testing.T) {
 	}
 	if _, ok := userMsg["blocks"]; ok {
 		t.Fatalf("OpenAI wire message must not include internal blocks field: %+v", userMsg)
+	}
+}
+
+func TestBuildRequestAnthropicIncludesTools(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
+	desc := "Write a file"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "write_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}}}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "write a file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tools, ok := req["tools"].([]interface{})
+	if !ok || len(tools) != 1 {
+		t.Fatalf("expected one Anthropic tool definition, got: %s", body)
+	}
+	tool := tools[0].(map[string]interface{})
+	if tool["name"] != "write_file" {
+		t.Fatalf("tool name = %v; want write_file", tool["name"])
+	}
+	if _, ok := tool["input_schema"]; !ok {
+		t.Fatalf("tool missing input_schema: %v", tool)
+	}
+}
+
+func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Edit a file"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "edit_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","required":["path","old_string","new_string"],"properties":{"path":{"type":"string"}}}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "edit a file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tools, ok := req["tools"].([]interface{})
+	if !ok || len(tools) != 1 {
+		t.Fatalf("expected one OpenAI tool definition, got: %s", body)
+	}
+	tool := tools[0].(map[string]interface{})
+	if tool["type"] != "function" {
+		t.Fatalf("tool type = %v; want function", tool["type"])
+	}
+	function := tool["function"].(map[string]interface{})
+	if function["name"] != "edit_file" {
+		t.Fatalf("function name = %v; want edit_file", function["name"])
+	}
+	if _, ok := function["parameters"]; !ok {
+		t.Fatalf("function missing parameters: %v", function)
+	}
+}
+
+func TestBuildRequestOpenAINormalizesToolParametersProperties(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Return structured output"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "structured_output",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "return json"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tool := req["tools"].([]interface{})[0].(map[string]interface{})
+	function := tool["function"].(map[string]interface{})
+	parameters := function["parameters"].(map[string]interface{})
+	if parameters["type"] != "object" {
+		t.Fatalf("parameters.type = %v; want object", parameters["type"])
+	}
+	if _, ok := parameters["properties"].(map[string]interface{}); !ok {
+		t.Fatalf("parameters.properties missing or wrong type: %v", parameters)
+	}
+}
+
+func TestBuildRequestOpenAINormalizesNestedObjectSchemas(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Update todos"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "todo_write",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"properties":{
+					"todos":{
+						"type":"array",
+						"items":{
+							"type":"object",
+							"properties":{"content":{"type":"string"}}
+						}
+					}
+				}
+			}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "update todos"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tool := req["tools"].([]interface{})[0].(map[string]interface{})
+	function := tool["function"].(map[string]interface{})
+	parameters := function["parameters"].(map[string]interface{})
+	todos := parameters["properties"].(map[string]interface{})["todos"].(map[string]interface{})
+	itemSchema := todos["items"].(map[string]interface{})
+	if _, ok := itemSchema["properties"].(map[string]interface{}); !ok {
+		t.Fatalf("nested item properties missing: %v", itemSchema)
+	}
+	if itemSchema["additionalProperties"] != false {
+		t.Fatalf("nested item additionalProperties = %v; want false", itemSchema["additionalProperties"])
+	}
+}
+
+func TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	client := newTestClientWithModel(t, config.ProviderOpenAI, server.URL+"/v1/chat/completions", "gpt-4o")
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	for range eventsCh {
+	}
+
+	if gotPath != "/v1/chat/completions" {
+		t.Fatalf("request path = %q; want /v1/chat/completions", gotPath)
 	}
 }
 
@@ -400,6 +578,98 @@ func TestClientStreamingOpenAI(t *testing.T) {
 				t.Errorf("delta[%d] = %q, want %q", i, got, expected[i])
 			}
 		}
+	}
+}
+
+func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) {
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		var req map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		tools, _ := req["tools"].([]interface{})
+		stream, _ := req["stream"].(bool)
+		if requestCount == 1 {
+			if len(tools) <= 7 {
+				t.Fatalf("first request should contain the full tool list, got %d", len(tools))
+			}
+			if !stream {
+				t.Fatal("first request should be streamed")
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("<html>Internal Server Error</html>"))
+			return
+		}
+
+		if len(tools) != 7 {
+			t.Fatalf("fallback request should contain 7 base tools, got %d", len(tools))
+		}
+		if requestCount == 2 {
+			if !stream {
+				t.Fatal("first fallback request should still be streamed")
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("<html>Internal Server Error</html>"))
+			return
+		}
+		if stream {
+			t.Fatal("second fallback request should disable streaming")
+		}
+		names := map[string]bool{}
+		for _, rawTool := range tools {
+			tool := rawTool.(map[string]interface{})
+			function := tool["function"].(map[string]interface{})
+			names[function["name"].(string)] = true
+		}
+		for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "tool_search"} {
+			if !names[expected] {
+				t.Fatalf("fallback tools missing %s: %v", expected, names)
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"chatcmpl_retry","choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_write","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"readme.txt\",\"content\":\"hello\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	desc := "tool"
+	opts := SendOptions{
+		Tools: []ToolDef{
+			{Name: "bash", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}}}`)},
+			{Name: "read_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
+			{Name: "write_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}`)},
+			{Name: "edit_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"}}}`)},
+			{Name: "glob_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"}}}`)},
+			{Name: "grep_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"}}}`)},
+			{Name: "tool_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`)},
+			{Name: "structured_output", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`)},
+		},
+	}
+
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "create file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if requestCount != 3 {
+		t.Fatalf("request count = %d; want streamed and non-stream fallback retries", requestCount)
+	}
+	if got.String() != "" {
+		t.Fatalf("streamed text = %q; want empty text for tool call response", got.String())
 	}
 }
 

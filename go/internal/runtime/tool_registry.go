@@ -1,8 +1,11 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 )
 
 // SearchableToolSpec is a lightweight spec for tool search indexing.
@@ -13,7 +16,7 @@ type SearchableToolSpec struct {
 
 // ToolManifestEntry describes a single tool in the registry manifest.
 type ToolManifestEntry struct {
-	Name   string    `json:"name"`
+	Name   string     `json:"name"`
 	Source ToolSource `json:"source"`
 }
 
@@ -247,6 +250,22 @@ func (r *GlobalToolRegistry) Definitions(allowedTools *map[string]struct{}) []To
 		})
 	}
 
+	return result
+}
+
+func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
+	result := make([]api.ToolDef, 0, len(defs))
+	for _, def := range defs {
+		schema, err := json.Marshal(def.InputSchema)
+		if err != nil {
+			continue
+		}
+		result = append(result, api.ToolDef{
+			Name:        def.Name,
+			Description: def.Description,
+			InputSchema: json.RawMessage(schema),
+		})
+	}
 	return result
 }
 
@@ -560,4 +579,3 @@ func executeToolWithEnforcer(enforcer *PermissionEnforcer, name string, input st
 	}
 	return executeBuiltinTool(name, input)
 }
-

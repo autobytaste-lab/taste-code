@@ -24,6 +24,30 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	}
 }
 
+func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
+	reg := NewGlobalToolRegistry()
+	defs := reg.Definitions(nil)
+	apiDefs := apiToolDefinitions(defs)
+
+	if len(apiDefs) != len(mvpToolSpecs()) {
+		t.Fatalf("API tool definition count = %d; want all %d built-ins", len(apiDefs), len(mvpToolSpecs()))
+	}
+
+	apiNames := make(map[string]struct{}, len(apiDefs))
+	for _, def := range apiDefs {
+		apiNames[def.Name] = struct{}{}
+		if len(def.InputSchema) == 0 {
+			t.Fatalf("API tool %q has empty input schema", def.Name)
+		}
+	}
+
+	for _, spec := range mvpToolSpecs() {
+		if _, ok := apiNames[spec.Name]; !ok {
+			t.Fatalf("built-in tool %q is missing from API tool definitions", spec.Name)
+		}
+	}
+}
+
 func TestGlobalToolRegistryWithPluginToolsConflict(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	// Adding a plugin tool with a builtin name should fail
@@ -304,4 +328,4 @@ func (f *fakePluginTool) Definition() ToolDefinition {
 	return ToolDefinition{Name: f.name, InputSchema: map[string]interface{}{"type": "object"}}
 }
 func (f *fakePluginTool) Execute(_ string) (string, error) { return "", nil }
-func (f *fakePluginTool) RequiredPermission() string        { return "read-only" }
+func (f *fakePluginTool) RequiredPermission() string       { return "read-only" }
