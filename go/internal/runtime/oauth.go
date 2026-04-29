@@ -1,3 +1,4 @@
+// OAuthConfig and login flow helpers used at runtime bootstrap to initiate OAuth PKCE authentication with configured providers when API keys are not set via environment variables.
 package runtime
 
 import (

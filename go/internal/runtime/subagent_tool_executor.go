@@ -1,3 +1,4 @@
+// SubagentToolExecutor: restricted allowlist executor that only permits a subset of tools (file read/write/edit, glob/grep) for spawned sub-agents, preventing privilege escalation beyond what the parent task grants.
 package runtime
 
 import (

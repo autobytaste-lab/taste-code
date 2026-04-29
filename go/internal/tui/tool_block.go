@@ -1,3 +1,4 @@
+// ToolBlockView renders tool-use and tool-result blocks with syntax-highlighted input/output, status indicators (running/success/error), and collapsible sections using Lip Gloss borders and padding.
 package tui
 
 import (

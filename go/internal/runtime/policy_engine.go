@@ -1,3 +1,4 @@
+// Policy integration point wrapping internal/policy Engine for runtime-level action authorization with enforce/audit/off modes and per-action allow/deny decisions.
 package runtime
 
 import (

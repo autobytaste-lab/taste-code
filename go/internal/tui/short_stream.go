@@ -1,3 +1,4 @@
+// ShortStream renderer for single-turn non-interactive prompts with streaming output — renders text deltas inline without full REPL frame overhead.
 package tui
 
 import (

@@ -1,3 +1,4 @@
+// FileOps provides read_file, write_file, edit_file, glob_search, grep_search with 10MB size caps, binary file detection, path safety (workspace root anchoring), and doublestar/glob pattern support.
 package tools
 
 import (

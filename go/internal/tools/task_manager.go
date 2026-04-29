@@ -1,3 +1,4 @@
+// TaskPacket / TaskStatus enums create, track, and persist structured background tasks with acceptance tests, branch/commit policies, scope definition, and reporting contract for worker dispatch.
 package tools
 
 import (

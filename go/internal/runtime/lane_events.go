@@ -1,3 +1,4 @@
+// LaneEventName enum defines the typed event stream for lane lifecycle (Started → Ready → Blocked → Red → Green → CommitCreated → PrOpened → MergeReady → Finished/Failed → Merged). Each event carries timestamp and payload for audit trails.
 package runtime
 
 import (

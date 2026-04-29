@@ -1,3 +1,4 @@
+// CronEntry / CronRegistry manages scheduled recurring tasks with ticker-driven execution within the runtime context, supporting enable/disable and interval-based scheduling.
 package runtime
 
 import (

@@ -1,3 +1,4 @@
+// BranchFreshness enum (Unknown/Fresh/Stale/Diverged) and StaleBranchInfo for detecting when a feature branch has fallen behind its base, computing commits-behind/ahead metrics used by the green contract system.
 package runtime
 
 import (

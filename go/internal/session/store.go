@@ -1,3 +1,4 @@
+// Store legacy: simpler workspace-scoped session directory helpers with path validation and traversal protection (rejects .. in raw input before normalization as primary attack vector).
 package session
 
 import (

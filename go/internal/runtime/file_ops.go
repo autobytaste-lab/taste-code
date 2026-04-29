@@ -1,3 +1,4 @@
+// isBinaryFile / readWithLimit / writeWithLimit: safe file I/O wrappers with 10MB size caps and binary detection (null byte scan) to prevent corrupting non-text files.
 package runtime
 
 import (

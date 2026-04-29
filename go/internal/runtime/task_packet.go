@@ -1,3 +1,4 @@
+// TaskPacket struct defines structured task specifications with acceptance tests, branch/commit policies, escalation policy, objective, repo path, scope, and reporting contract for background worker dispatch.
 package runtime
 
 import (

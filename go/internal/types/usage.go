@@ -1,3 +1,4 @@
+// TokenUsage / CostEstimate: per-request token breakdown (input tokens, output tokens, cache creation/read hits) with cost estimation using ModelPricing for Anthropic models.
 package types
 
 // TokenUsage tracks token consumption for a single API call or turn.

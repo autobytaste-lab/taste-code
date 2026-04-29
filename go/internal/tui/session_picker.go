@@ -1,3 +1,4 @@
+// SessionPicker: interactive list view for selecting/creating sessions from the TUI, supporting key-based selection, filtering by session ID/metadata, and new-session creation.
 package tui
 
 import (

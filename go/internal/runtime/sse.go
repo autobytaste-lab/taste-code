@@ -1,3 +1,4 @@
+// IncrementalSseParser re-exports the API-layer SSE parser for runtime use during LLM response streaming. Buffers bytes and splits frames into typed StreamEvents.
 package runtime
 
 import (

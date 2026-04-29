@@ -1,3 +1,4 @@
+// CompactionConfig and CompactSession: LLM-driven summarization preserving recent messages (default 8) while compressing older turns to a summary within max_estimated_tokens budget. Generates continuation preamble for seamless resumption.
 package session
 
 import (

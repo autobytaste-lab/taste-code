@@ -1,3 +1,4 @@
+// SummaryCompressionBudget controls how aggressively compaction summaries are compressed by token budget. DefaultSummaryCompressionBudget targets 6000 tokens with configurable preservation ratios.
 package runtime
 
 import (

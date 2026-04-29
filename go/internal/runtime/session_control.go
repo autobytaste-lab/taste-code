@@ -1,3 +1,4 @@
+// SessionControl helpers for runtime-level session management including compaction trigger, message count queries, and autosave path resolution within the conversation loop.
 package runtime
 
 import (

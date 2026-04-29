@@ -1,3 +1,4 @@
+// Plugin struct with metadata (name, version, hooks) and hook registration. Defines PluginKind enum identifying the source of a plugin (builtin vs external).
 package plugin
 
 import (

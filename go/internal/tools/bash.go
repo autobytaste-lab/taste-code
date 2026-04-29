@@ -1,3 +1,4 @@
+// BashCommandInput/BashCommandOutput executes shell commands via os/exec with configurable timeout, idleTimeoutMs, background mode, sandbox flags (namespaceRestrictions, isolateNetwork), and filesystem isolation modes.
 package tools
 
 import (

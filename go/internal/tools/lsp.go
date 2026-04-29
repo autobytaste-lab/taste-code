@@ -1,3 +1,4 @@
+// LSPClient dispatches requests to a language server via stdio JSON-RPC for symbols/references/diagnostics/hover/definition queries, enabling IDE-level code intelligence during tool execution.
 package tools
 
 import (

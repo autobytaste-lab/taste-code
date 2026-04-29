@@ -1,3 +1,4 @@
+// FailureScenario, RecoveryStep, EscalationPolicy: declarative recovery procedures for known failure modes (network timeout, context window exceeded, auth failure) with max retries and notification channels.
 package policy
 
 import (

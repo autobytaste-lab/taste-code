@@ -1,3 +1,4 @@
+// Remote proxy integration wrapping internal/remote RemoteProxy for forwarding API requests to upstream servers with session token management and private-host bypass rules.
 package runtime
 
 import (

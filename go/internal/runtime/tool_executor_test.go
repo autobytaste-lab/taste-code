@@ -214,6 +214,36 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	}
 }
 
+func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+
+	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"pending"}]}`); err != nil {
+		t.Fatalf("initial todo_write failed: %v", err)
+	}
+	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"in_progress"}]}`); err != nil {
+		t.Fatalf("in_progress todo_write failed: %v", err)
+	}
+	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"completed"}]}`); err != nil {
+		t.Fatalf("completed todo_write failed: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
+	if err != nil {
+		t.Fatalf("read persisted todo store: %v", err)
+	}
+	var persisted []todoItem
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
+	}
+	if len(persisted) != 1 {
+		t.Fatalf("persisted todos len = %d, want 1; todos=%+v", len(persisted), persisted)
+	}
+	if persisted[0].Status != "completed" {
+		t.Fatalf("persisted status = %q, want completed; todos=%+v", persisted[0].Status, persisted)
+	}
+}
+
 func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)

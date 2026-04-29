@@ -1,3 +1,4 @@
+// BashValidationResult enum (Allow/Block/Warn) validates shell commands against permission mode before execution, checking for dangerous patterns and workspace boundaries.
 package runtime
 
 import (

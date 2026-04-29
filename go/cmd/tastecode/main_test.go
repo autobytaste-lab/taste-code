@@ -110,9 +110,15 @@ func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
 	}
 }
 
-func TestContextWindowMaxForUnknownModelUsesFallback(t *testing.T) {
-	if got := contextWindowMaxForModel("qwopus3.6-27B-v1-preview"); got != defaultUnknownModelContextWindowTokens {
-		t.Fatalf("contextWindowMaxForModel unknown = %d, want %d", got, defaultUnknownModelContextWindowTokens)
+func TestContextWindowMaxForRegisteredQwopusModel(t *testing.T) {
+	if got := contextWindowMaxForModel("qwopus3.6-27B-v1-preview"); got != 256_000 {
+		t.Fatalf("contextWindowMaxForModel qwopus = %d, want 256000", got)
+	}
+}
+
+func TestContextWindowMaxForUnknownModelDefaultsTo256K(t *testing.T) {
+	if got := contextWindowMaxForModel("custom-openai-model"); got != 256_000 {
+		t.Fatalf("contextWindowMaxForModel unknown = %d, want 256000", got)
 	}
 }
 

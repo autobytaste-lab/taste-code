@@ -1,3 +1,4 @@
+// ThresholdConfig / DynamicThreshold computes adaptive compaction thresholds based on session size tier (small/medium/large) with env var overrides and settings.json support for per-project tuning.
 package runtime
 
 // ThresholdConfig controls dynamic compaction threshold calculation.

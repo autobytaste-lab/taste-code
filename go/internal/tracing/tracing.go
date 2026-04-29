@@ -1,3 +1,4 @@
+// EventType enum (session_start/end, message_sent/received, tool_use, compaction, error) and TelemetryEvent struct with TraceStore providing per-session JSONL trace file management with rotation.
 package tracing
 
 import (

@@ -1,3 +1,4 @@
+// PrompterAdapter bridges the legacy Prompter interface to structured PermissionPromptDecision, formatting denial reasons (hook denied, escalation required, default denied) for user-facing output.
 package runtime
 
 // prompterAdapter bridges the legacy Prompter interface to PermissionPrompter.

@@ -1,3 +1,4 @@
+// WorkerStatus enum and WorkerBootState manage boot lifecycle: trust gate verification → ready handshake detection → prompt misdelivery recovery → task delivery to spawned coding worker subprocesses.
 package runtime
 
 import (

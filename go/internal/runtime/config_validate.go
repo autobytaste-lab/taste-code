@@ -1,3 +1,4 @@
+// ConfigDiagnostic detects unknown/wrong-type/deprecated fields in settings.json with actionable suggestions for each diagnostic kind.
 package runtime
 
 import (

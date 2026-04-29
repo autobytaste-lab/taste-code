@@ -1,3 +1,4 @@
+// GlobalToolRegistry with SearchableToolSpec and ToolManifestEntry: declarative tool catalog supporting search indexing by name/alias/description for dynamic tool discovery and /tools help output.
 package runtime
 
 import (

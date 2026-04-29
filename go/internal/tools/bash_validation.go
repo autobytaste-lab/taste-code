@@ -1,3 +1,4 @@
+// PermissionMode enum (ReadOnly/WorkspaceWrite/DangerFull) and ValidationResult validates bash commands against active permission policy, checking for path traversal, dangerous patterns, and workspace boundary violations.
 package tools
 
 import (

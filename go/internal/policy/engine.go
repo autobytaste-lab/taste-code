@@ -1,3 +1,4 @@
+// Mode enum (Enforce/Audit/Off) and Action enum (BashCommand/FileRead/FileWrite/FileDelete/ToolCall/GitOperation). Engine checks whether a given action is permitted under the active policy with configurable enforcement.
 package policy
 
 import (

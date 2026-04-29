@@ -1,3 +1,4 @@
+// TaskStatus enum (Created/Running/Completed/Failed/Stopped) and TaskRegistry for create/update/delete/evict operations on background tasks with lifecycle state tracking.
 package registry
 
 import (

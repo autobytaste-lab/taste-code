@@ -1,3 +1,4 @@
+// PromptBuilder assembles system prompts from a base template plus contextual information via ContextProvider interface (git branch, status, file tree, workspace info). Configurable max token budget for prompt length control.
 package prompt
 
 import (

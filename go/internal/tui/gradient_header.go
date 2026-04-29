@@ -1,3 +1,4 @@
+// Gradient-colored header bar rendering displaying session ID, model name, provider, and permission mode with gradient text effects using Lip Gloss color functions.
 package tui
 
 import (

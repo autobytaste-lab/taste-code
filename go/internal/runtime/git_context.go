@@ -1,3 +1,4 @@
+// GitContext gathers branch, upstream branch, recent commits (last 5), and staged files from the current working directory for injection into system prompts. Returns nil when not in a git repo.
 package runtime
 
 import (

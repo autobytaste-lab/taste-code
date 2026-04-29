@@ -1,3 +1,4 @@
+// SessionStore / SessionHandle manages workspace-isolated session files using per-worktree fingerprinting (16-char hex digest of canonical root). Provides CreateHandle, ListSessions, and ManagedSessionSummary for listing/cleanup.
 package session
 
 import (

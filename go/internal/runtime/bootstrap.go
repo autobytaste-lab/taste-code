@@ -1,3 +1,4 @@
+// BootstrapPhase enum (ConfigLoaded → SessionCreated → MCPInitialized → RuntimeReady) and BootstrapPlan / BootstrapResult track phased startup diagnostics with per-phase status reporting.
 package runtime
 
 import (

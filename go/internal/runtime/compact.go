@@ -1,3 +1,4 @@
+// CompactionConfig controls when/how a session is compacted via LLM summarization with message pruning and continuation preamble to resume seamlessly after compaction.
 package runtime
 
 import (
