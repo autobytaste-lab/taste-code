@@ -2,10 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 // validLegacySessionJSONL returns a minimal legacy-format JSON session file
@@ -42,7 +48,7 @@ func TestInitCommand_FreshRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = f
-	defer func() { os.Stdout = oldStdout; f.Close(); }()
+	defer func() { os.Stdout = oldStdout; f.Close() }()
 
 	handleInitCommand()
 	f.Close()
@@ -479,8 +485,16 @@ func TestFindConfigDir_WithTastecodeDir(t *testing.T) {
 	os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755)
 
 	dir := findConfigDir()
-	if dir != filepath.Join(tmpDir, ".tastecode") {
-		t.Errorf("expected %q, got %q", filepath.Join(tmpDir, ".tastecode"), dir)
+	expected, err := filepath.EvalSymlinks(filepath.Join(tmpDir, ".tastecode"))
+	if err != nil {
+		t.Fatalf("eval expected config dir: %v", err)
+	}
+	got, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatalf("eval config dir: %v", err)
+	}
+	if got != expected {
+		t.Errorf("expected %q, got %q", expected, got)
 	}
 }
 
@@ -850,6 +864,147 @@ func TestHandleInitCommand_GoProject(t *testing.T) {
 
 	if !strings.Contains(output, "Go") {
 		t.Errorf("expected project type 'Go' in output, got: %s", output)
+	}
+}
+
+// ─── runRepl ────────────────────────────
+
+func writeReplConfig(t *testing.T, dir string, baseURL string) {
+	t.Helper()
+	tasteDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(tasteDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","baseURL":%q}`, baseURL)
+	if err := os.WriteFile(filepath.Join(tasteDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func withStdin(t *testing.T, input string, fn func()) {
+	t.Helper()
+	oldStdin := os.Stdin
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.WriteString(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdin = r
+	defer func() {
+		os.Stdin = oldStdin
+		r.Close()
+	}()
+	fn()
+}
+
+func replSessionFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, ".tastecode", "sessions", "*", "*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return matches
+}
+
+func TestRunRepl_ExitPersistsManagedSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	writeReplConfig(t, tmpDir, "http://127.0.0.1:1")
+
+	output := captureStdout(func() {
+		withStdin(t, "/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if !strings.Contains(output, "Connected: claude-sonnet-4-20250514 via anthropic") {
+		t.Fatalf("expected connected line, got: %s", output)
+	}
+	if !strings.Contains(output, "Autosave:") {
+		t.Fatalf("expected autosave path, got: %s", output)
+	}
+	files := replSessionFiles(t, tmpDir)
+	if len(files) != 1 {
+		t.Fatalf("expected one managed session file, got %d: %v", len(files), files)
+	}
+}
+
+func TestRunRepl_HelpSlashCommandDoesNotCallProvider(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		t.Fatalf("provider should not be called for /help")
+	}))
+	defer server.Close()
+	writeReplConfig(t, tmpDir, server.URL)
+
+	output := captureStdout(func() {
+		withStdin(t, "/help\n/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if calls != 0 {
+		t.Fatalf("provider calls = %d; want 0", calls)
+	}
+	if !strings.Contains(output, "Available commands:") {
+		t.Fatalf("expected help output, got: %s", output)
+	}
+}
+
+func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	var requestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		requestBody = string(data)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-20250514\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"assistant reply\"}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+	}))
+	defer server.Close()
+	writeReplConfig(t, tmpDir, server.URL)
+
+	output := captureStdout(func() {
+		withStdin(t, "hello world from repl\n/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if !strings.Contains(requestBody, "hello world from repl") {
+		t.Fatalf("provider request did not preserve full prompt: %s", requestBody)
+	}
+	if !strings.Contains(output, "assistant reply") {
+		t.Fatalf("expected assistant reply in output, got: %s", output)
+	}
+	files := replSessionFiles(t, tmpDir)
+	if len(files) != 1 {
+		t.Fatalf("expected one managed session file, got %d: %v", len(files), files)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "hello world from repl") || !strings.Contains(string(data), "assistant reply") {
+		t.Fatalf("session did not persist prompt and reply:\n%s", string(data))
 	}
 }
 
