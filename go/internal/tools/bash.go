@@ -178,6 +178,10 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 			returnCodeInterp = &s
 		}
 
+		stdout, stderr, suppressedExcluded := filterBashExcludedOutput(input.Command, stdout, stderr)
+		if suppressedExcluded > 0 {
+			stderr = appendSuppressedExcludedNotice(stderr, suppressedExcluded)
+		}
 		noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
 
 		return BashCommandOutput{
@@ -230,6 +234,10 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 		}
 	}
 
+	stdout, stderr, suppressedExcluded := filterBashExcludedOutput(input.Command, stdout, stderr)
+	if suppressedExcluded > 0 {
+		stderr = appendSuppressedExcludedNotice(stderr, suppressedExcluded)
+	}
 	noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
 
 	var returnCodeInterpPtr *string
@@ -277,6 +285,72 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 	}
 
 	return cmd
+}
+
+var bashOutputExcludedPathFragments = []string{
+	"/.git/",
+	"./.git/",
+}
+
+func appendSuppressedExcludedNotice(stderr string, count int) string {
+	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
+		stderr += "\n"
+	}
+	return stderr + fmt.Sprintf("[tastecode] suppressed %d excluded-path output lines", count)
+}
+
+func filterBashExcludedOutput(command, stdout, stderr string) (string, string, int) {
+	if !shouldFilterExcludedOutput(command) {
+		return stdout, stderr, 0
+	}
+	filteredStdout, suppressedStdout := filterExcludedPathLines(stdout)
+	filteredStderr, suppressedStderr := filterExcludedPathLines(stderr)
+	return filteredStdout, filteredStderr, suppressedStdout + suppressedStderr
+}
+
+func shouldFilterExcludedOutput(command string) bool {
+	lower := strings.ToLower(command)
+	if strings.Contains(lower, ".git") {
+		return false
+	}
+	for _, field := range strings.Fields(lower) {
+		trimmed := strings.Trim(field, "'\"`();|&")
+		if trimmed == "find" || strings.HasSuffix(trimmed, "/find") {
+			return true
+		}
+	}
+	return false
+}
+
+func filterExcludedPathLines(output string) (string, int) {
+	if strings.TrimSpace(output) == "" {
+		return output, 0
+	}
+	parts := strings.SplitAfter(output, "\n")
+	filtered := make([]string, 0, len(parts))
+	suppressed := 0
+	for _, part := range parts {
+		line := strings.TrimSuffix(part, "\n")
+		if isExcludedPathOutputLine(line) {
+			suppressed++
+			continue
+		}
+		filtered = append(filtered, part)
+	}
+	return strings.Join(filtered, ""), suppressed
+}
+
+func isExcludedPathOutputLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == ".git" || trimmed == "./.git" || strings.HasPrefix(trimmed, ".git/") {
+		return true
+	}
+	for _, fragment := range bashOutputExcludedPathFragments {
+		if strings.Contains(trimmed, fragment) {
+			return true
+		}
+	}
+	return false
 }
 
 // splitStdoutStderr splits combined output into stdout and stderr portions.
