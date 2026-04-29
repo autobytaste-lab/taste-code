@@ -863,12 +863,30 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			sysPrompt = *cfg.FeatureConfig.SystemPrompt
 		}
 		streamedText := false
+		streamedToolResults := false
 		summary, err := rt.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 				if event.IsText() && event.TextDelta != "" {
 					streamedText = true
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
+				}
+				if event.Type == types.EventToolUse {
+					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+						ToolUseID: event.ToolUseID,
+						Name:      event.ToolName,
+						Input:     event.ToolInput,
+						Running:   true,
+					}})
+				}
+				if event.Type == types.EventToolResult {
+					streamedToolResults = true
+					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+						ToolUseID: event.ToolUseID,
+						Name:      event.ToolName,
+						Output:    event.ToolOutput,
+						IsError:   event.IsError,
+					}})
 				}
 				if event.Type == types.EventMessageDelta && event.StopReason != "" {
 					emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
@@ -879,8 +897,10 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
 		}
 		result := tui.BubbleREPLSubmitResult{
-			Tools:         tuiToolBlocks(summary.ToolResults),
 			ContextWindow: tuiContextWindow(rt, client.Model()),
+		}
+		if !streamedToolResults {
+			result.Tools = tuiToolBlocks(summary.ToolResults)
 		}
 		if streamedText {
 			return result, nil
@@ -1030,9 +1050,10 @@ func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlo
 	for _, msg := range messages {
 		for _, block := range msg.ToolResults() {
 			blocks = append(blocks, tui.BubbleREPLToolBlock{
-				Name:    block.ToolName,
-				Output:  block.Output,
-				IsError: block.IsError,
+				ToolUseID: block.ToolUseID,
+				Name:      block.ToolName,
+				Output:    block.Output,
+				IsError:   block.IsError,
 			})
 		}
 	}

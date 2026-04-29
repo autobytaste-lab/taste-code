@@ -251,8 +251,8 @@ func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 		return BubbleREPLSubmitResult{Output: "ok"}, nil
 	})
 
-	if initCmd := model.Init(); initCmd != nil {
-		t.Fatal("init should not start logo animation")
+	if initCmd := model.Init(); initCmd == nil {
+		t.Fatal("init should start provider status animation")
 	}
 	if status := model.providerStatus(); !strings.Contains(status, "openai connected") {
 		t.Fatalf("idle status = %q, want provider connected", status)
@@ -273,6 +273,40 @@ func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 	}
 	if status := model.providerStatus(); !strings.Contains(status, "openai") || strings.Contains(status, "Searching") {
 		t.Fatalf("busy status = %q, want provider without phase text", status)
+	}
+}
+
+func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "ok"}, nil
+	})
+	firstColor := fmt.Sprint(model.providerStatusRenderStyle().GetForeground())
+
+	next, cmd := model.Update(bubbleAnimationTickMsg{})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("animation tick should schedule the next tick")
+	}
+	secondColor := fmt.Sprint(model.providerStatusRenderStyle().GetForeground())
+	if firstColor != secondColor {
+		t.Fatalf("provider status footer color should stay static, got %s then %s", firstColor, secondColor)
+	}
+
+	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 0)
+	if !strings.Contains(strings.Join(lines, "\n"), "* Streaming") {
+		t.Fatalf("even frame should show * marker, got %#v", lines)
+	}
+	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
+	if !strings.Contains(strings.Join(lines, "\n"), "✱ Streaming") {
+		t.Fatalf("odd frame should show toggled marker, got %#v", lines)
+	}
+	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
+	if strings.Contains(strings.Join(lines, "\n"), "✱ Cooked") {
+		t.Fatalf("completed response should stop marker animation, got %#v", lines)
+	}
+	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true, Finish: "stop"}, 80, 1)
+	if strings.Contains(strings.Join(lines, "\n"), "✱ Done") {
+		t.Fatalf("streaming response with finish reason should stop marker animation, got %#v", lines)
 	}
 }
 
@@ -312,8 +346,188 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := model.View()
-	if !strings.Contains(view, "tool: bash") || !strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
-		t.Fatalf("view should include tool block and assistant response:\n%s", view)
+	if !strings.Contains(view, "tool: bash") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
+		t.Fatalf("view should include hidden tool block and assistant response:\n%s", view)
+	}
+	if strings.Index(view, "● done") > strings.Index(view, "tool: bash") {
+		t.Fatalf("tool block should render below assistant response:\n%s", view)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "created readme.md") {
+		t.Fatalf("ctrl+o should show detailed tool output:\n%s", view)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if strings.Contains(view, "created readme.md") {
+		t.Fatalf("second ctrl+o should hide detailed tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		emit(BubbleREPLStreamEvent{Text: "done"})
+		return BubbleREPLSubmitResult{
+			Tools: []BubbleREPLToolBlock{{
+				Name:   "todo_write",
+				Output: `{"newTodos":[{"content":"Write tests","activeForm":"Writing tests","status":"completed"}],"verificationNudgeNeeded":false}`,
+			}},
+		}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("update todos")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok || len(batch) < 2 {
+		t.Fatalf("submit command should be batched, got %#v", msg)
+	}
+	if startMsg := batch[0](); startMsg != nil {
+		t.Fatalf("start command returned message %#v, want nil", startMsg)
+	}
+	next, cmd = model.Update(batch[1]())
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("stream delta should schedule submit done wait")
+	}
+	next, _ = model.Update(cmd())
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if strings.Index(view, "● done") > strings.Index(view, "tool: todo_write") {
+		t.Fatalf("streamed tool block should render below assistant response:\n%s", view)
+	}
+	if strings.Contains(view, "✓ Write tests") {
+		t.Fatalf("tool output should be hidden by default:\n%s", view)
+	}
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "1 tasks") || !strings.Contains(view, "✓ Write tests") {
+		t.Fatalf("todo tool JSON should be formatted for display:\n%s", view)
+	}
+}
+
+func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "I will inspect the workspace."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "bash",
+		Input:     `{"command":"ls -la"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "tool running: bash") || !strings.Contains(view, "$ ls -la") {
+		t.Fatalf("running tool block should be visible and non-empty:\n%s", view)
+	}
+	if !strings.Contains(view, "● I will inspect the workspace.") {
+		t.Fatalf("tool use should keep assistant text above it:\n%s", view)
+	}
+
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "bash",
+		Output:    `{"exitCode":0,"durationMs":12,"stdout":"ok\n"}`,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view = model.View()
+	if strings.Contains(view, "tool running: bash") || strings.Contains(view, "command=ls -la") {
+		t.Fatalf("tool result should replace running placeholder:\n%s", view)
+	}
+	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "ok") {
+		t.Fatalf("tool result should render command and hide output by default:\n%s", view)
+	}
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
+		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLToolBlockOmitsNoOutputPlaceholder(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{
+			Tools: []BubbleREPLToolBlock{{Name: "bash"}},
+		}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("run empty tool")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := model.View()
+	if strings.Contains(view, "(no output)") {
+		t.Fatalf("empty tool output should not render no-output placeholder:\n%s", view)
+	}
+	if !strings.Contains(view, "tool: bash") {
+		t.Fatalf("tool header should still render:\n%s", view)
+	}
+}
+
+func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.height = 14
+	for i := 0; i < 12; i++ {
+		model.history = append(model.history, bubbleEntry{Role: "assistant", Content: fmt.Sprintf("message %02d", i)})
+	}
+	model.scrollToBottom()
+	bottom := model.scroll
+	if bottom <= 0 {
+		t.Fatalf("test setup should require scrolling, bottom=%d", bottom)
+	}
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	model = next.(bubbleREPLModel)
+	if model.scroll >= bottom {
+		t.Fatalf("PageUp should scroll away from bottom: got %d, bottom %d", model.scroll, bottom)
+	}
+	if model.followTail {
+		t.Fatal("scrolling up should stop following the tail")
+	}
+	scrolled := model.scroll
+
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "new streamed text"})
+	model = next.(bubbleREPLModel)
+	if model.scroll != scrolled {
+		t.Fatalf("new streamed output should not snap to bottom while user is scrolled up: got %d want %d", model.scroll, scrolled)
+	}
+
+	next, _ = model.Update(tea.MouseMsg{Type: tea.MouseWheelDown})
+	model = next.(bubbleREPLModel)
+	if model.scroll <= scrolled {
+		t.Fatalf("mouse wheel down should scroll toward bottom: got %d, previous %d", model.scroll, scrolled)
+	}
+	for !model.isScrolledToBottom() {
+		next, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+		model = next.(bubbleREPLModel)
+	}
+	if !model.followTail {
+		t.Fatal("scrolling back to bottom should resume following the tail")
 	}
 }
 

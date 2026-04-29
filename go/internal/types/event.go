@@ -9,6 +9,9 @@ type AssistantEvent struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
+	// For ToolResult events
+	ToolOutput string `json:"tool_output,omitempty"`
+	IsError    bool   `json:"is_error,omitempty"`
 	// For Usage events
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
@@ -25,6 +28,7 @@ type EventType string
 const (
 	EventTextDelta            EventType = "text_delta"
 	EventToolUse              EventType = "tool_use"
+	EventToolResult           EventType = "tool_result"
 	EventUsage                EventType = "usage"
 	EventPromptCache          EventType = "prompt_cache"
 	EventMessageStop          EventType = "message_stop"
@@ -46,6 +50,11 @@ func NewTextDeltaEvent(text string) AssistantEvent {
 // NewToolUseEvent creates a tool use event.
 func NewToolUseEvent(id, name, input string) AssistantEvent {
 	return AssistantEvent{Type: EventToolUse, ToolUseID: id, ToolName: name, ToolInput: input}
+}
+
+// NewToolResultEvent creates a tool result event.
+func NewToolResultEvent(id, name, output string, isError bool) AssistantEvent {
+	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError}
 }
 
 // NewUsageEvent creates a usage event.

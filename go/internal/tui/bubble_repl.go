@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type BubbleREPLConfig struct {
 type BubbleREPLStreamEvent struct {
 	Text         string
 	FinishReason string
+	Tool         *BubbleREPLToolBlock
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -43,9 +45,12 @@ type BubbleREPLContextWindow struct {
 
 // BubbleREPLToolBlock carries one tool execution result for the conversation view.
 type BubbleREPLToolBlock struct {
-	Name    string
-	Output  string
-	IsError bool
+	ToolUseID string
+	Name      string
+	Input     string
+	Output    string
+	IsError   bool
+	Running   bool
 }
 
 // BubbleREPLSubmitResult is the complete result of one submitted prompt.
@@ -64,36 +69,42 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 		return fmt.Errorf("bubble repl requires submit handler")
 	}
 	model := newBubbleREPLModel(ctx, cfg, submit)
-	program := tea.NewProgram(model, tea.WithAltScreen())
+	program := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := program.Run()
 	return err
 }
 
 type bubbleREPLModel struct {
-	ctx      context.Context
-	cfg      BubbleREPLConfig
-	submit   BubbleREPLSubmit
-	width    int
-	height   int
-	input    []rune
-	cursor   int
-	history  []bubbleEntry
-	status   string
-	busy     bool
-	finish   string
-	streamCh chan tea.Msg
-	ctxUsed  uint32
-	ctxMax   uint32
-	scroll   int
-	errText  string
-	quitting bool
+	ctx            context.Context
+	cfg            BubbleREPLConfig
+	submit         BubbleREPLSubmit
+	width          int
+	height         int
+	input          []rune
+	cursor         int
+	history        []bubbleEntry
+	status         string
+	busy           bool
+	frame          int
+	finish         string
+	streamCh       chan tea.Msg
+	ctxUsed        uint32
+	ctxMax         uint32
+	scroll         int
+	followTail     bool
+	showToolOutput bool
+	errText        string
+	quitting       bool
 }
 
 type bubbleEntry struct {
 	Role      string
 	Content   string
+	ToolUseID string
 	ToolName  string
+	ToolInput string
 	IsError   bool
+	Running   bool
 	Duration  time.Duration
 	Streaming bool
 	Finish    string
@@ -114,32 +125,45 @@ type bubbleStreamFinishMsg struct {
 	Reason string
 }
 
+type bubbleStreamToolMsg struct {
+	Tool BubbleREPLToolBlock
+}
+
 type bubbleSubmitDoneMsg struct {
 	Result   BubbleREPLSubmitResult
 	Err      error
 	Duration time.Duration
 }
 
+type bubbleAnimationTickMsg time.Time
+
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
 	return bubbleREPLModel{
-		ctx:     ctx,
-		cfg:     cfg,
-		submit:  submit,
-		width:   80,
-		height:  24,
-		status:  "ready",
-		ctxUsed: cfg.ContextUsed,
-		ctxMax:  cfg.ContextMax,
-		history: nil,
+		ctx:        ctx,
+		cfg:        cfg,
+		submit:     submit,
+		width:      80,
+		height:     24,
+		status:     "ready",
+		ctxUsed:    cfg.ContextUsed,
+		ctxMax:     cfg.ContextMax,
+		followTail: true,
+		history:    nil,
 	}
 }
 
 func (m bubbleREPLModel) Init() tea.Cmd {
-	return nil
+	return bubbleAnimationTickCmd()
 }
 
 func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case bubbleAnimationTickMsg:
+		if m.quitting {
+			return m, nil
+		}
+		m.frame++
+		return m, bubbleAnimationTickCmd()
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -149,6 +173,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.height <= 0 {
 			m.height = 24
 		}
+		m.scrollAfterHistoryChange()
 		return m, nil
 	case bubbleResponseMsg:
 		m.busy = false
@@ -160,8 +185,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history = append(m.history, bubbleEntry{Role: "error", Content: msg.Err.Error(), Duration: msg.Duration})
 		} else if strings.TrimSpace(msg.Result.Output) != "" {
 			m.errText = ""
-			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "\n"), Duration: msg.Duration})
+			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
@@ -169,14 +194,14 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.history = append(m.history, bubbleEntry{Role: "assistant", Content: "(no output)", Duration: msg.Duration})
 			}
 		}
-		m.scrollToBottom()
+		m.scrollAfterHistoryChange()
 		return m, nil
 	case bubbleStreamDeltaMsg:
 		if msg.Text == "" {
 			return m, waitBubbleStreamCmd(m.streamCh)
 		}
 		m.appendStreamingAssistant(msg.Text)
-		m.scrollToBottom()
+		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case bubbleSubmitDoneMsg:
 		m.busy = false
@@ -189,15 +214,12 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history = append(m.history, bubbleEntry{Role: "error", Content: msg.Err.Error(), Duration: msg.Duration})
 		} else if m.hasStreamingAssistant() {
 			m.errText = ""
-			streaming := m.history[len(m.history)-1]
-			m.history = m.history[:len(m.history)-1]
-			m.appendToolEntries(msg.Result.Tools, msg.Duration)
-			m.history = append(m.history, streaming)
 			m.finishStreamingAssistant(msg.Duration, finish)
+			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else if strings.TrimSpace(msg.Result.Output) != "" {
 			m.errText = ""
-			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "\n"), Duration: msg.Duration, Finish: finish})
+			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
@@ -206,7 +228,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.finish = ""
-		m.scrollToBottom()
+		m.scrollAfterHistoryChange()
 		return m, nil
 	case bubbleStreamFinishMsg:
 		reason := strings.TrimSpace(msg.Reason)
@@ -218,13 +240,30 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.hasStreamingAssistant() {
 			m.history[len(m.history)-1].Finish = reason
 		}
-		m.scrollToBottom()
+		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleStreamToolMsg:
+		m.upsertToolEntry(msg.Tool, 0)
+		m.scrollAfterHistoryChange()
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case tea.MouseMsg:
+		switch msg.Type {
+		case tea.MouseWheelUp:
+			m.scrollBy(-3)
+			return m, nil
+		case tea.MouseWheelDown:
+			m.scrollBy(3)
+			return m, nil
+		}
 	case tea.KeyMsg:
 		switch msg.Type {
 		case tea.KeyCtrlC, tea.KeyEsc:
 			m.quitting = true
 			return m, tea.Quit
+		case tea.KeyCtrlO:
+			m.showToolOutput = !m.showToolOutput
+			m.clampScroll()
+			return m, nil
 		case tea.KeyEnter:
 			if m.busy {
 				return m, nil
@@ -272,14 +311,16 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = len(m.input)
 			return m, nil
 		case tea.KeyPgUp:
-			m.scroll -= visibleHistoryLines(m.height)
-			if m.scroll < 0 {
-				m.scroll = 0
-			}
+			m.scrollBy(-visibleHistoryLines(m.height))
 			return m, nil
 		case tea.KeyPgDown:
-			m.scroll += visibleHistoryLines(m.height)
-			m.clampScroll()
+			m.scrollBy(visibleHistoryLines(m.height))
+			return m, nil
+		case tea.KeyUp:
+			m.scrollBy(-1)
+			return m, nil
+		case tea.KeyDown:
+			m.scrollBy(1)
 			return m, nil
 		case tea.KeyRunes:
 			if m.busy {
@@ -326,6 +367,9 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 				if event.FinishReason != "" {
 					streamCh <- bubbleStreamFinishMsg{Reason: event.FinishReason}
 				}
+				if event.Tool != nil {
+					streamCh <- bubbleStreamToolMsg{Tool: *event.Tool}
+				}
 			})
 			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
 			close(streamCh)
@@ -345,6 +389,12 @@ func waitBubbleStreamCmd(streamCh <-chan tea.Msg) tea.Cmd {
 		}
 		return msg
 	}
+}
+
+func bubbleAnimationTickCmd() tea.Cmd {
+	return tea.Tick(220*time.Millisecond, func(t time.Time) tea.Msg {
+		return bubbleAnimationTickMsg(t)
+	})
 }
 
 func (m bubbleREPLModel) View() string {
@@ -424,9 +474,9 @@ func (m bubbleREPLModel) historyLines() []string {
 			line := promptBandStyle.Width(max(1, m.width)).Render("› " + entry.Content)
 			lines = append(lines, line, "")
 		case "assistant":
-			lines = append(lines, renderAssistantBlock(entry, max(20, m.width-4))...)
+			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
 		case "tool":
-			lines = append(lines, renderToolBlock(entry, max(20, m.width-4))...)
+			lines = append(lines, renderToolBlock(entry, max(20, m.width-4), m.showToolOutput)...)
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
 		case "system":
@@ -549,22 +599,51 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
 	for _, tool := range tools {
-		name := strings.TrimSpace(tool.Name)
-		if name == "" {
-			name = "tool"
-		}
-		content := strings.TrimRight(tool.Output, "\n")
-		if strings.TrimSpace(content) == "" {
-			content = "(no output)"
-		}
-		m.history = append(m.history, bubbleEntry{
-			Role:     "tool",
-			Content:  content,
-			ToolName: name,
-			IsError:  tool.IsError,
-			Duration: duration,
-		})
+		m.upsertToolEntry(tool, duration)
 	}
+}
+
+func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration time.Duration) {
+	if m.hasStreamingAssistant() {
+		m.finishStreamingAssistant(duration, "")
+	}
+	name := strings.TrimSpace(tool.Name)
+	if name == "" {
+		name = "tool"
+	}
+	content := strings.TrimRight(tool.Output, "\n")
+	running := tool.Running
+	if strings.TrimSpace(content) == "" {
+		if strings.TrimSpace(tool.Input) != "" {
+			content = "running with " + summarizeToolInput(tool.Input)
+		} else if running {
+			content = "running..."
+		} else {
+			content = ""
+		}
+	}
+	entry := bubbleEntry{
+		Role:      "tool",
+		Content:   content,
+		ToolUseID: tool.ToolUseID,
+		ToolName:  name,
+		ToolInput: tool.Input,
+		IsError:   tool.IsError,
+		Running:   running,
+		Duration:  duration,
+	}
+	if tool.ToolUseID != "" {
+		for i := len(m.history) - 1; i >= 0; i-- {
+			if m.history[i].Role == "tool" && m.history[i].ToolUseID == tool.ToolUseID {
+				if entry.ToolInput == "" {
+					entry.ToolInput = m.history[i].ToolInput
+				}
+				m.history[i] = entry
+				return
+			}
+		}
+	}
+	m.history = append(m.history, entry)
 }
 
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
@@ -595,6 +674,20 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 	}
 }
 
+func (m *bubbleREPLModel) scrollBy(delta int) {
+	m.scroll += delta
+	m.clampScroll()
+	m.followTail = m.isScrolledToBottom()
+}
+
+func (m *bubbleREPLModel) scrollAfterHistoryChange() {
+	if m.followTail {
+		m.scrollToBottom()
+		return
+	}
+	m.clampScroll()
+}
+
 func (m *bubbleREPLModel) scrollToBottom() {
 	lines := len(m.historyLines())
 	visible := visibleHistoryLines(m.height)
@@ -602,6 +695,7 @@ func (m *bubbleREPLModel) scrollToBottom() {
 	if m.scroll < 0 {
 		m.scroll = 0
 	}
+	m.followTail = true
 }
 
 func (m *bubbleREPLModel) clampScroll() {
@@ -617,6 +711,16 @@ func (m *bubbleREPLModel) clampScroll() {
 	if m.scroll < 0 {
 		m.scroll = 0
 	}
+}
+
+func (m bubbleREPLModel) isScrolledToBottom() bool {
+	lines := len(m.historyLines())
+	visible := visibleHistoryLines(m.height)
+	maxScroll := lines - visible
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	return m.scroll >= maxScroll
 }
 
 func visibleHistoryLines(height int) int {
@@ -651,10 +755,14 @@ var (
 )
 
 func renderAssistantBlock(entry bubbleEntry, width int) []string {
+	return renderAssistantBlockWithFrame(entry, width, 0)
+}
+
+func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	content := normalizeAssistantDisplayContent(entry.Content)
 	entry.Content = content
 	if looksLikeCodeReviewDiff(content) {
-		return renderCodeReviewDiffBlock(entry, width)
+		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
 	}
 	var lines []string
 	contentWidth := max(1, width-2)
@@ -677,7 +785,7 @@ func renderAssistantBlock(entry bubbleEntry, width int) []string {
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
 		} else {
-			lines = append(lines, providerStatusStyle.Render("* Streaming"))
+			lines = append(lines, providerStatusStyle.Render(statusMarker(frame)+" Streaming"))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
@@ -696,6 +804,10 @@ func normalizeAssistantDisplayContent(content string) string {
 }
 
 func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
+	return renderCodeReviewDiffBlockWithFrame(entry, width, 0)
+}
+
+func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	var lines []string
 	lines = append(lines, responseStyle.Render("● Code changes"))
 	for _, raw := range strings.Split(entry.Content, "\n") {
@@ -713,7 +825,7 @@ func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
 		} else {
-			lines = append(lines, providerStatusStyle.Render("* Streaming"))
+			lines = append(lines, providerStatusStyle.Render(statusMarker(frame)+" Streaming"))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
@@ -781,19 +893,21 @@ func renderErrorBlock(entry bubbleEntry, width int) []string {
 	return lines
 }
 
-func renderToolBlock(entry bubbleEntry, width int) []string {
+func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
 	name := defaultString(entry.ToolName, "tool")
 	header := "◆ tool: " + name
 	headerStyle := toolHeaderStyle
 	if entry.IsError {
 		header = "◆ tool error: " + name
 		headerStyle = toolErrorHeaderStyle
+	} else if entry.Running {
+		header = "◆ tool running: " + name
 	}
 	lines := []string{headerStyle.Render(header)}
 	contentWidth := max(1, width-2)
-	for _, line := range wrapText(entry.Content, contentWidth) {
+	for _, line := range toolOutputDisplayLines(entry, showOutput) {
 		if strings.TrimSpace(line) == "" {
-			line = "(no output)"
+			continue
 		}
 		rendered := "  " + fitLine(line, contentWidth)
 		if entry.IsError {
@@ -804,6 +918,300 @@ func renderToolBlock(entry bubbleEntry, width int) []string {
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+func toolOutputDisplayLines(entry bubbleEntry, showOutput bool) []string {
+	content := strings.TrimSpace(entry.Content)
+	if !showOutput {
+		return hiddenToolDisplayLines(entry, content)
+	}
+	if content == "" || content == "(no output)" {
+		if entry.Running && entry.ToolInput != "" {
+			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
+		}
+		if entry.Running {
+			return []string{"running..."}
+		}
+		return nil
+	}
+	if entry.IsError {
+		return strings.Split(content, "\n")
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		return strings.Split(content, "\n")
+	}
+
+	switch strings.ToLower(entry.ToolName) {
+	case "todowrite", "todo_write", "todos":
+		if lines := formatTodoToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "bash":
+		if lines := formatBashToolOutput(parsed, entry.ToolInput); len(lines) > 0 {
+			return lines
+		}
+	case "write_file", "write":
+		if lines := formatWriteToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "edit_file", "edit":
+		if lines := formatEditToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "read_file", "read":
+		if lines := formatReadToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "glob_search", "glob":
+		if lines := formatCountToolOutput(parsed, "numFiles", "files"); len(lines) > 0 {
+			return lines
+		}
+	case "grep_search", "grep":
+		matches := intField(parsed, "numMatches", "num_matches")
+		files := intField(parsed, "numFiles", "num_files")
+		if matches > 0 || files > 0 {
+			return []string{fmt.Sprintf("%d matches in %d files", matches, files)}
+		}
+	}
+
+	if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
+		return strings.Split(string(pretty), "\n")
+	}
+	return strings.Split(content, "\n")
+}
+
+func hiddenToolDisplayLines(entry bubbleEntry, content string) []string {
+	var lines []string
+	if strings.EqualFold(entry.ToolName, "bash") {
+		if command := bashCommandForDisplay(nil, entry.ToolInput); command != "" {
+			lines = append(lines, "$ "+command)
+		}
+	} else if entry.Running && strings.TrimSpace(entry.ToolInput) != "" {
+		lines = append(lines, "running with "+summarizeToolInput(entry.ToolInput))
+	}
+	if entry.Running {
+		if len(lines) == 0 {
+			lines = append(lines, "running...")
+		}
+		return lines
+	}
+	if content != "" && content != "(no output)" {
+		lines = append(lines, "output hidden (ctrl+o)")
+	}
+	return lines
+}
+
+func formatTodoToolOutput(parsed map[string]interface{}) []string {
+	todos := arrayField(parsed, "newTodos", "new_todos")
+	oldTodos := arrayField(parsed, "oldTodos", "old_todos")
+	if todos == nil {
+		return nil
+	}
+	done, inProgress, pending := 0, 0, 0
+	for _, todo := range todos {
+		item, _ := todo.(map[string]interface{})
+		switch stringField(item, "status") {
+		case "completed":
+			done++
+		case "in_progress":
+			inProgress++
+		default:
+			pending++
+		}
+	}
+	lines := []string{fmt.Sprintf("%d tasks  ○%d →%d ✓%d", len(todos), pending, inProgress, done)}
+	if len(oldTodos) > 0 {
+		lines = append(lines, fmt.Sprintf("previous: %d items", len(oldTodos)))
+	}
+	for _, todo := range todos {
+		item, _ := todo.(map[string]interface{})
+		content := defaultString(stringField(item, "content"), "?")
+		icon := "○"
+		switch stringField(item, "status") {
+		case "completed":
+			icon = "✓"
+		case "in_progress":
+			icon = "→"
+		}
+		lines = append(lines, icon+" "+content)
+	}
+	if boolField(parsed, "verificationNudgeNeeded", "verification_nudge_needed") {
+		lines = append(lines, "verification needed before final handoff")
+	}
+	return lines
+}
+
+func formatBashToolOutput(parsed map[string]interface{}, input string) []string {
+	var lines []string
+	if command := bashCommandForDisplay(parsed, input); command != "" {
+		lines = append(lines, "$ "+command)
+	}
+	exitCode := intField(parsed, "exitCode", "exit_code")
+	duration := intField(parsed, "durationMs", "duration_ms")
+	if duration > 0 {
+		lines = append(lines, fmt.Sprintf("exit %d  %.3fs", exitCode, float64(duration)/1000))
+	} else if _, ok := parsed["exitCode"]; ok {
+		lines = append(lines, fmt.Sprintf("exit %d", exitCode))
+	}
+	stdout := strings.TrimSpace(stringField(parsed, "stdout"))
+	stderr := strings.TrimSpace(stringField(parsed, "stderr"))
+	if stdout != "" {
+		lines = append(lines, strings.Split(stdout, "\n")...)
+	}
+	if stderr != "" {
+		lines = append(lines, strings.Split(stderr, "\n")...)
+	}
+	return lines
+}
+
+func bashCommandForDisplay(output map[string]interface{}, input string) string {
+	if output != nil {
+		for _, key := range []string{"command", "cmd"} {
+			if command := strings.TrimSpace(stringField(output, key)); command != "" {
+				return command
+			}
+		}
+	}
+	if strings.TrimSpace(input) == "" {
+		return ""
+	}
+	var parsedInput map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &parsedInput); err != nil {
+		return ""
+	}
+	for _, key := range []string{"command", "cmd"} {
+		if command := strings.TrimSpace(stringField(parsedInput, key)); command != "" {
+			return command
+		}
+	}
+	return ""
+}
+
+func formatWriteToolOutput(parsed map[string]interface{}) []string {
+	path := firstStringField(parsed, "path", "filePath", "file_path")
+	if path == "" {
+		return nil
+	}
+	lineCount := 0
+	if content := stringField(parsed, "content"); content != "" {
+		lineCount = len(strings.Split(strings.TrimRight(content, "\n"), "\n"))
+	}
+	if lineCount > 0 {
+		return []string{fmt.Sprintf("%s  wrote %d lines", path, lineCount)}
+	}
+	return []string{path + "  written"}
+}
+
+func formatEditToolOutput(parsed map[string]interface{}) []string {
+	path := firstStringField(parsed, "path", "filePath", "file_path")
+	if path == "" {
+		path = "file"
+	}
+	if patch, ok := parsed["structuredPatch"].([]interface{}); ok && len(patch) > 0 {
+		return []string{fmt.Sprintf("%s  updated with %d hunks", path, len(patch))}
+	}
+	return []string{path + "  updated"}
+}
+
+func formatReadToolOutput(parsed map[string]interface{}) []string {
+	path := firstStringField(parsed, "path", "filePath", "file_path")
+	if file, ok := parsed["file"].(map[string]interface{}); ok {
+		path = firstStringField(file, "path", "filePath", "file_path")
+	}
+	if path == "" {
+		return nil
+	}
+	start := intField(parsed, "startLine", "start_line")
+	count := intField(parsed, "numLines", "num_lines")
+	if file, ok := parsed["file"].(map[string]interface{}); ok {
+		start = intField(file, "startLine", "start_line")
+		count = intField(file, "numLines", "num_lines")
+	}
+	if count > 0 {
+		end := start + count - 1
+		if start <= 0 {
+			start = 1
+			end = count
+		}
+		return []string{fmt.Sprintf("%s  lines %d-%d", path, start, end)}
+	}
+	return []string{path}
+}
+
+func formatCountToolOutput(parsed map[string]interface{}, field string, label string) []string {
+	count := intField(parsed, field)
+	if count == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%d %s", count, label)}
+}
+
+func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
+	for _, name := range names {
+		if values, ok := parsed[name].([]interface{}); ok {
+			return values
+		}
+	}
+	return nil
+}
+
+func firstStringField(parsed map[string]interface{}, names ...string) string {
+	for _, name := range names {
+		if value := stringField(parsed, name); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func stringField(parsed map[string]interface{}, name string) string {
+	if parsed == nil {
+		return ""
+	}
+	value, ok := parsed[name]
+	if !ok {
+		return ""
+	}
+	switch typed := value.(type) {
+	case string:
+		return typed
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+func intField(parsed map[string]interface{}, names ...string) int {
+	for _, name := range names {
+		value, ok := parsed[name]
+		if !ok {
+			continue
+		}
+		switch typed := value.(type) {
+		case float64:
+			return int(typed)
+		case int:
+			return typed
+		case json.Number:
+			n, _ := typed.Int64()
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func boolField(parsed map[string]interface{}, names ...string) bool {
+	for _, name := range names {
+		value, ok := parsed[name]
+		if !ok {
+			continue
+		}
+		if typed, ok := value.(bool); ok {
+			return typed
+		}
+	}
+	return false
 }
 
 func formatCookedDuration(d time.Duration) string {
@@ -822,6 +1230,44 @@ func formatCompactCount(value uint64) string {
 	default:
 		return fmt.Sprintf("%d", value)
 	}
+}
+
+func summarizeToolInput(input string) string {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" {
+		return "{}"
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return fitLine(trimmed, 120)
+	}
+	for _, key := range []string{"command", "path", "filePath", "file_path", "pattern", "query", "url"} {
+		if value := stringField(parsed, key); strings.TrimSpace(value) != "" {
+			return key + "=" + fitLine(value, 100)
+		}
+	}
+	if pretty, err := json.Marshal(parsed); err == nil {
+		return fitLine(string(pretty), 120)
+	}
+	return fitLine(trimmed, 120)
+}
+
+func statusMarker(frame int) string {
+	if positiveMod(frame, 2) == 0 {
+		return "*"
+	}
+	return "✱"
+}
+
+func positiveMod(value int, divisor int) int {
+	if divisor <= 0 {
+		return 0
+	}
+	result := value % divisor
+	if result < 0 {
+		result += divisor
+	}
+	return result
 }
 
 func permissionFooterText(mode string) string {
