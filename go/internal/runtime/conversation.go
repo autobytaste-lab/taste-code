@@ -38,6 +38,7 @@ type ConversationRuntime struct {
 	temperature             *float64
 	maxTokens               int
 	stopSequences           []string
+	allowedTools            []string
 	hookRunner              HookRunner
 	hookProgressReporter    HookProgressReporter // optional progress reporter for long-running hooks
 	hookAbortSignal         *HookAbortSignal     // created once per runtime, shared across turns
@@ -95,6 +96,17 @@ func WithSessionTracer(t *SessionTracer) Option {
 // WithToolExecutor overrides the default tool executor.
 func WithToolExecutor(exec ToolExecutor) Option {
 	return func(r *ConversationRuntime) { r.toolExecutor = exec }
+}
+
+// WithAllowedTools restricts which tools are advertised to the model.
+func WithAllowedTools(tools []string) Option {
+	return func(r *ConversationRuntime) {
+		if len(tools) == 0 {
+			r.allowedTools = nil
+			return
+		}
+		r.allowedTools = append([]string(nil), tools...)
+	}
 }
 
 // New creates a new ConversationRuntime with the given session and API client.
@@ -339,13 +351,22 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 // because the user message is already pushed to the session in RunTurn.
 func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string) (<-chan types.AssistantEvent, error) {
 	messages := r.session.Messages
+	registry := NewGlobalToolRegistry()
+	allowedTools, err := registry.NormalizeAllowedTools(r.allowedTools)
+	if err != nil {
+		return nil, err
+	}
+	tools := apiToolDefinitions(registry.Definitions(allowedTools))
 
 	opts := api.SendOptions{
 		SystemPrompt:  systemPrompt,
-		Tools:         apiToolDefinitions(NewGlobalToolRegistry().Definitions(nil)),
+		Tools:         tools,
 		Temperature:   r.temperature,
 		MaxTokens:     r.maxTokens,
 		StopSequences: r.stopSequences,
+	}
+	if len(tools) > 0 {
+		opts.ToolChoice = &api.ToolChoice{Type: "auto"}
 	}
 
 	var lastErr error

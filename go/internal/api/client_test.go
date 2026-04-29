@@ -226,6 +226,7 @@ func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 	desc := "Edit a file"
 	opts := SendOptions{
+		ToolChoice: &ToolChoice{Type: "auto"},
 		Tools: []ToolDef{{
 			Name:        "edit_file",
 			Description: &desc,
@@ -258,6 +259,9 @@ func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
 	}
 	if _, ok := function["parameters"]; !ok {
 		t.Fatalf("function missing parameters: %v", function)
+	}
+	if req["tool_choice"] != "auto" {
+		t.Fatalf("tool_choice = %v; want auto", req["tool_choice"])
 	}
 }
 
@@ -603,8 +607,13 @@ func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) 
 			return
 		}
 
-		if len(tools) != 7 {
-			t.Fatalf("fallback request should contain 7 base tools, got %d", len(tools))
+		if len(tools) != 1 {
+			t.Fatalf("adaptive fallback request should contain only inferred write_file tool, got %d", len(tools))
+		}
+		tool := tools[0].(map[string]interface{})
+		function := tool["function"].(map[string]interface{})
+		if function["name"] != "write_file" {
+			t.Fatalf("adaptive fallback tool = %v; want write_file", function["name"])
 		}
 		if requestCount == 2 {
 			if !stream {
@@ -616,17 +625,6 @@ func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) 
 		}
 		if stream {
 			t.Fatal("second fallback request should disable streaming")
-		}
-		names := map[string]bool{}
-		for _, rawTool := range tools {
-			tool := rawTool.(map[string]interface{})
-			function := tool["function"].(map[string]interface{})
-			names[function["name"].(string)] = true
-		}
-		for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "tool_search"} {
-			if !names[expected] {
-				t.Fatalf("fallback tools missing %s: %v", expected, names)
-			}
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -703,6 +701,80 @@ func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 	}
 	if got.String() != "Hi there" {
 		t.Fatalf("streamed text = %q, want Hi there", got.String())
+	}
+}
+
+func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":""}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\""}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"command"}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\":\"ls -la\"}"}}]},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		}
+		for _, event := range events {
+			w.Write([]byte(event + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "list files"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var toolEvents []types.AssistantEvent
+	for evt := range eventsCh {
+		if evt.Type == types.EventToolUse {
+			toolEvents = append(toolEvents, evt)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if len(toolEvents) != 1 {
+		t.Fatalf("tool events = %#v; want one accumulated tool call", toolEvents)
+	}
+	got := toolEvents[0]
+	if got.ToolUseID != "call_1" || got.ToolName != "bash" || got.ToolInput != `{"command":"ls -la"}` {
+		t.Fatalf("tool event = %+v; want accumulated bash call", got)
+	}
+}
+
+func TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "create file"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{
+			{Type: "tool_use", ToolUseID: "828590822", ToolName: "bash", ToolInput: ""},
+			{Type: "tool_use", ToolInput: `{"`},
+			{Type: "tool_use", ToolInput: `command`},
+		}},
+		types.NewToolResult("828590822", "bash", "Error: bash requires a command", true),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal request: %v", err)
+	}
+	messages := req["messages"].([]interface{})
+	assistant := messages[1].(map[string]interface{})
+	toolCalls := assistant["tool_calls"].([]interface{})
+	if len(toolCalls) != 1 {
+		t.Fatalf("tool_calls = %#v; want only valid original call", toolCalls)
+	}
+	call := toolCalls[0].(map[string]interface{})
+	function := call["function"].(map[string]interface{})
+	if call["id"] != "828590822" || function["name"] != "bash" || function["arguments"] != "{}" {
+		t.Fatalf("sanitized call = %#v", call)
 	}
 }
 

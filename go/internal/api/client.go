@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -142,22 +143,17 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			originalStatus := resp.StatusCode
 			bodyBytes, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			fallbackOpts := opts
-			fallbackOpts.Tools = openAICompatibleFallbackTools(opts.Tools)
-			if len(fallbackOpts.Tools) < len(opts.Tools) {
-				reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, true)
-				if err == nil {
-					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
-					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
-						resp = fallbackResp
-						goto handleResponse
-					}
-					if fallbackResp != nil {
-						fallbackResp.Body.Close()
-					}
+			for _, fallbackTools := range openAICompatibleFallbackToolSets(messages, opts.Tools) {
+				if len(fallbackTools) == 0 || len(fallbackTools) >= len(opts.Tools) {
+					continue
 				}
-				reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, false)
-				if err == nil {
+				fallbackOpts := opts
+				fallbackOpts.Tools = fallbackTools
+				for _, fallbackStream := range []bool{true, false} {
+					reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, fallbackStream)
+					if err != nil {
+						continue
+					}
 					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
 					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
 						resp = fallbackResp
@@ -225,6 +221,9 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if len(opts.Tools) > 0 {
 			reqBody["tools"] = opts.Tools
 		}
+		if opts.ToolChoice != nil {
+			reqBody["tool_choice"] = opts.ToolChoice
+		}
 	default:
 		// OpenAI-compatible APIs expect chat-completions messages, not the
 		// internal session shape.
@@ -249,6 +248,9 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
 		if len(opts.Tools) > 0 {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
+		}
+		if opts.ToolChoice != nil {
+			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
 		if stream && c.provider == config.ProviderOpenAI {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
@@ -296,6 +298,84 @@ func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
 		return tools
 	}
 	return filtered
+}
+
+func openAICompatibleFallbackToolSets(messages []types.ConversationMessage, tools []ToolDef) [][]ToolDef {
+	var result [][]ToolDef
+	if inferred := inferOpenAICompatibleTools(messages, tools); len(inferred) > 0 {
+		result = append(result, inferred)
+	}
+	result = append(result, openAICompatibleFallbackTools(tools))
+	return result
+}
+
+func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []ToolDef) []ToolDef {
+	text := latestUserText(messages)
+	if text == "" {
+		return nil
+	}
+	lower := strings.ToLower(text)
+	var wanted []string
+	switch {
+	case strings.Contains(lower, "create") && strings.Contains(lower, "file"),
+		strings.Contains(lower, "write") && strings.Contains(lower, "file"):
+		wanted = []string{"write_file"}
+	case strings.Contains(lower, "edit") && strings.Contains(lower, "file"):
+		wanted = []string{"edit_file", "read_file"}
+	case strings.Contains(lower, "read") && strings.Contains(lower, "file"):
+		wanted = []string{"read_file"}
+	case strings.Contains(lower, "grep") || strings.Contains(lower, "search"):
+		wanted = []string{"grep_search", "glob_search", "read_file"}
+	case strings.Contains(lower, "run") || strings.Contains(lower, "command") || strings.Contains(lower, "shell"):
+		wanted = []string{"bash"}
+	default:
+		return nil
+	}
+	return filterToolsByName(tools, wanted)
+}
+
+func latestUserText(messages []types.ConversationMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return messages[i].TextContent()
+		}
+	}
+	return ""
+}
+
+func filterToolsByName(tools []ToolDef, names []string) []ToolDef {
+	wanted := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		wanted[name] = struct{}{}
+	}
+	filtered := make([]ToolDef, 0, len(names))
+	for _, tool := range tools {
+		if _, ok := wanted[tool.Name]; ok {
+			filtered = append(filtered, tool)
+		}
+	}
+	return filtered
+}
+
+func openAICompatibleToolChoice(choice *ToolChoice) interface{} {
+	if choice == nil {
+		return nil
+	}
+	switch choice.Type {
+	case "auto":
+		return "auto"
+	case "any", "required":
+		return "required"
+	case "tool":
+		return map[string]interface{}{
+			"type": "function",
+			"function": map[string]interface{}{
+				"name": choice.Name,
+			},
+		}
+	default:
+		return choice.Type
+	}
 }
 
 func normalizeOpenAIParameters(schema json.RawMessage) map[string]interface{} {
@@ -513,6 +593,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var totalPromptTokens int
 	var totalCompletionTokens int
 	var sawDataFrame bool
+	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -535,7 +616,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			break
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			continue
 		}
@@ -558,7 +639,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	}
 }
 
-func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) error {
 	var event openAICompatibleStreamChunk
 	if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
 		return err
@@ -576,13 +657,24 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 
 		// Handle tool calls (OpenAI function calling format)
 		for _, tc := range choice.Delta.ToolCalls {
-			if tc.Function.Name != "" {
-				inputStr := tc.Function.Arguments
-				events <- types.NewToolUseEvent(tc.ID, tc.Function.Name, inputStr)
-			} else if tc.Function.Arguments != "" {
-				// Append partial JSON to existing tool use
-				events <- types.AssistantEvent{Type: "tool_use", ToolInput: tc.Function.Arguments}
+			state := toolCalls[tc.Index]
+			if state == nil {
+				state = &openAICompatibleToolCallState{}
+				toolCalls[tc.Index] = state
 			}
+			if tc.ID != "" {
+				state.id = tc.ID
+			}
+			if tc.Function.Name != "" {
+				state.name = tc.Function.Name
+			}
+			if tc.Function.Arguments != "" {
+				state.arguments.WriteString(tc.Function.Arguments)
+			}
+		}
+
+		if choice.FinishReason == "tool_calls" {
+			flushOpenAICompatibleToolCalls(events, toolCalls)
 		}
 	}
 
@@ -599,12 +691,37 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 	return nil
 }
 
+type openAICompatibleToolCallState struct {
+	id        string
+	name      string
+	arguments strings.Builder
+}
+
+func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState) {
+	indices := make([]int, 0, len(toolCalls))
+	for index := range toolCalls {
+		indices = append(indices, int(index))
+	}
+	sort.Ints(indices)
+	for _, rawIndex := range indices {
+		index := uint32(rawIndex)
+		state := toolCalls[index]
+		if state == nil || state.id == "" || state.name == "" {
+			delete(toolCalls, index)
+			continue
+		}
+		events <- types.NewToolUseEvent(state.id, state.name, state.arguments.String())
+		delete(toolCalls, index)
+	}
+}
+
 type openAICompatibleStreamChunk struct {
 	Choices []struct {
 		Delta struct {
 			Role      string          `json:"role,omitempty"`
 			Content   json.RawMessage `json:"content,omitempty"`
 			ToolCalls []struct {
+				Index    uint32 `json:"index,omitempty"`
 				ID       string `json:"id,omitempty"`
 				Type     string `json:"type,omitempty"`
 				Function struct {
@@ -710,6 +827,7 @@ type SendOptions struct {
 	Model         string
 	SystemPrompt  string
 	Tools         []ToolDef
+	ToolChoice    *ToolChoice
 	Temperature   *float64
 	MaxTokens     int
 	StopSequences []string
