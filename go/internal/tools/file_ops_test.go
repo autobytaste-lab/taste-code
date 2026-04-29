@@ -162,7 +162,11 @@ func TestDetectsSymlinkEscape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("eval symlinks: %v", err)
 	}
-	if resolved != outsideFile {
+	expectedOutside, err := filepath.EvalSymlinks(outsideFile)
+	if err != nil {
+		t.Fatalf("eval outside file: %v", err)
+	}
+	if resolved != expectedOutside {
 		t.Errorf("symlink should resolve to %q, got %q", outsideFile, resolved)
 	}
 
@@ -172,7 +176,11 @@ func TestDetectsSymlinkEscape(t *testing.T) {
 		t.Fatalf("write normal: %v", err)
 	}
 	resolvedNormal, _ := filepath.EvalSymlinks(normal)
-	if !strings.Contains(resolvedNormal, workspace) {
+	resolvedWorkspace, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatalf("eval workspace: %v", err)
+	}
+	if !strings.Contains(resolvedNormal, resolvedWorkspace) {
 		t.Errorf("normal file should resolve within workspace")
 	}
 }
@@ -354,5 +362,3 @@ func TestSplitAlternatives(t *testing.T) {
 		})
 	}
 }
-
-
