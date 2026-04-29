@@ -727,7 +727,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "mcp",
-			Description:        "Execute a tool provided by a connected MCP server.",
+			Description:        "Execute a tool provided by a connected MCP server. Use tool \"__list_tools\" to discover a server's tools.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",

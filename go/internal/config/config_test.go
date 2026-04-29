@@ -390,6 +390,20 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
 		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
 	}
+	githubServer := cfg.FeatureConfig.Mcp.Get("github")
+	if githubServer == nil {
+		t.Fatal("default settings should configure github MCP server")
+	}
+	stdio, ok := githubServer.Config.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("github MCP config type = %T, want McpStdioServerConfig", githubServer.Config)
+	}
+	if stdio.Command != "docker" {
+		t.Fatalf("github MCP command = %q, want docker", stdio.Command)
+	}
+	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
+		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
+	}
 }
 
 func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {

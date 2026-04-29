@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
@@ -21,8 +22,8 @@ import (
 
 // McpInitializeParams holds initialization parameters.
 type McpInitializeParams struct {
-	ProtocolVersion string                 `json:"protocolVersion"`
-	Capabilities    map[string]interface{} `json:"capabilities"`
+	ProtocolVersion string                  `json:"protocolVersion"`
+	Capabilities    map[string]interface{}  `json:"capabilities"`
 	ClientInfo      McpInitializeClientInfo `json:"clientInfo"`
 }
 
@@ -843,7 +844,6 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 		return err
 	}
 
-
 	// Parse initialization result
 	var initResult McpInitializeResult
 	if response.Result != nil {
@@ -926,9 +926,12 @@ type McpStdioProcess struct {
 
 // McpStdioProcessSpawn creates a new MCP stdio process from the given config.
 func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
-	args := append(config.Args, "--stdio")
+	args := stdioCommandArgs(config.Args)
 	cmd := exec.Command(config.Command, args...)
 
+	if len(config.Env) > 0 {
+		cmd.Env = os.Environ()
+	}
 	for k, v := range config.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 	}
@@ -953,11 +956,11 @@ func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
 	}
 
 	return &McpStdioProcess{
-		cmd:  cmd,
-		stdin: stdin,
+		cmd:    cmd,
+		stdin:  stdin,
 		stdout: stdout,
 		stderr: stderr,
-		pid:  uint32(cmd.Process.Pid),
+		pid:    uint32(cmd.Process.Pid),
 	}, nil
 }
 
@@ -1217,10 +1220,10 @@ func failedServersToFailedServers(failed []McpDiscoveryFailure) []McpFailedServe
 			ServerName: f.ServerName,
 			Phase:      lifecyclePhaseFromString(f.Phase),
 			Error: McpErrorSurface{
-				Phase:     lifecyclePhaseFromString(f.Phase),
-				Message:   f.Error,
+				Phase:       lifecyclePhaseFromString(f.Phase),
+				Message:     f.Error,
 				Recoverable: f.Recoverable,
-				Context:   f.Context,
+				Context:     f.Context,
 			},
 		}
 	}
