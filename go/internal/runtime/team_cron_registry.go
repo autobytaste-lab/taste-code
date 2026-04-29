@@ -141,6 +141,11 @@ type CronScheduleEntry struct {
 	RunCount    uint64
 }
 
+var (
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultCronRegistry = NewCronScheduleRegistry()
+)
+
 // CronScheduleRegistry provides thread-safe in-memory cron lifecycle management for teams.
 type CronScheduleRegistry struct {
 	mu      sync.Mutex

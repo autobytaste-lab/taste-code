@@ -57,24 +57,24 @@ type StructuredPatchHunk struct {
 
 // WriteFileOutput is the output envelope for full-file write operations.
 type WriteFileOutput struct {
-	Type            string               `json:"type"`
-	FilePath        string               `json:"filePath"`
-	Content         string               `json:"content"`
+	Type            string                `json:"type"`
+	FilePath        string                `json:"filePath"`
+	Content         string                `json:"content"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	OriginalFile    *string              `json:"originalFile,omitempty"`
-	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+	OriginalFile    *string               `json:"originalFile,omitempty"`
+	GitDiff         interface{}           `json:"gitDiff,omitempty"`
 }
 
 // EditFileOutput is the output envelope for targeted string-replacement edits.
 type EditFileOutput struct {
-	FilePath        string               `json:"filePath"`
-	OldString       string               `json:"oldString"`
-	NewString       string               `json:"newString"`
-	OriginalFile    string               `json:"originalFile"`
+	FilePath        string                `json:"filePath"`
+	OldString       string                `json:"oldString"`
+	NewString       string                `json:"newString"`
+	OriginalFile    string                `json:"originalFile"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	UserModified    bool                 `json:"userModified"`
-	ReplaceAll      bool                 `json:"replaceAll"`
-	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+	UserModified    bool                  `json:"userModified"`
+	ReplaceAll      bool                  `json:"replaceAll"`
+	GitDiff         interface{}           `json:"gitDiff,omitempty"`
 }
 
 // GlobSearchOutput is the result of a glob-based filename search.
@@ -252,6 +252,9 @@ func (f *FileOps) EditFile(path string, oldStr string, newStr string, replaceAll
 	}
 
 	patch := makePatch(&content, newContent)
+	if err := os.WriteFile(absPath, []byte(newContent), 0o644); err != nil {
+		return nil, fmt.Errorf("write edited file: %w", err)
+	}
 
 	return &EditFileOutput{
 		FilePath:        absPath,
@@ -798,14 +801,23 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 	i, j := m, n
 	for i > 0 || j > 0 {
 		if i > 0 && j > 0 && orig[i-1] == new[j-1] {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignMatch, i - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignMatch, i - 1})
 			i--
 			j--
 		} else if j > 0 && (i == 0 || lcs[i][j-1] >= lcs[i-1][j]) {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignNewAdd, j - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignNewAdd, j - 1})
 			j--
 		} else {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignOrigDel, i - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignOrigDel, i - 1})
 			i--
 		}
 	}
@@ -855,7 +867,7 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 					newEnd:    endOffset,
 				}
 			} else {
-			_ = idx + 1 // end position in alignment array
+				_ = idx + 1 // end position in alignment array
 				if a.typ == alignOrigDel && a.idx+1 > curChange.origEnd {
 					curChange.origEnd = a.idx + 1
 				}
@@ -962,8 +974,18 @@ func splitAlternatives(s string) []string {
 
 // --- Helper functions ---
 
-func ptrInt(v int) *int    { return &v }
-func ptrUint(v uint) *uint { return &v }
+func ptrInt(v int) *int          { return &v }
+func ptrUint(v uint) *uint       { return &v }
 func ptrString(v string) *string { return &v }
-func minInt(a, b int) int  { if a < b { return a }; return b }
-func maxInt(a, b int) int  { if a > b { return a }; return b }
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

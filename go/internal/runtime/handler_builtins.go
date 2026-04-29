@@ -310,8 +310,8 @@ func handleTodoWriteBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("invalid todo_write input: %w", err)
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"status":  "updated",
-		"count":   len(params.Todos),
+		"status": "updated",
+		"count":  len(params.Todos),
 	})
 	return result, nil
 }
@@ -332,8 +332,8 @@ func handleSleepBuiltin(input string) (string, error) {
 	duration := time.Duration(params.DurationMs) * time.Millisecond
 	time.Sleep(duration)
 	result, _ := toJSON(map[string]interface{}{
-		"status":       "slept",
-		"duration_ms":  params.DurationMs,
+		"status":      "slept",
+		"duration_ms": params.DurationMs,
 	})
 	return result, nil
 }
@@ -341,7 +341,7 @@ func handleSleepBuiltin(input string) (string, error) {
 // handleEnterPlanModeBuiltin enables planning mode.
 func handleEnterPlanModeBuiltin(_ string) (string, error) {
 	result, _ := toJSON(map[string]interface{}{
-		"status":  "plan_mode_enabled",
+		"status": "plan_mode_enabled",
 	})
 	return result, nil
 }
@@ -349,7 +349,7 @@ func handleEnterPlanModeBuiltin(_ string) (string, error) {
 // handleExitPlanModeBuiltin disables planning mode.
 func handleExitPlanModeBuiltin(_ string) (string, error) {
 	result, _ := toJSON(map[string]interface{}{
-		"status":  "plan_mode_disabled",
+		"status": "plan_mode_disabled",
 	})
 	return result, nil
 }
@@ -378,8 +378,8 @@ func handleTaskCreateBuiltin(input string) (string, error) {
 	}
 	id := "task-0"
 	result, _ := toJSON(map[string]interface{}{
-		"task_id":     id,
-		"status":      "created",
+		"task_id": id,
+		"status":  "created",
 	})
 	return result, nil
 }
@@ -396,8 +396,8 @@ func handleTaskGetBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("task_get requires task_id")
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"task_id":   params.TaskID,
-		"status":    "pending",
+		"task_id": params.TaskID,
+		"status":  "pending",
 	})
 	return result, nil
 }
@@ -470,7 +470,25 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	if params.Name == "" {
 		return "", fmt.Errorf("team_create requires name")
 	}
-	result, _ := toJSON(map[string]interface{}{"team_id": "team-0", "status": "created"})
+	taskIDs := make([]string, 0, len(params.Tasks))
+	for _, task := range params.Tasks {
+		taskMap, ok := task.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
+			taskIDs = append(taskIDs, taskID)
+		}
+	}
+	team := defaultTeamRegistry.Create(params.Name, taskIDs)
+	result, _ := toJSON(map[string]interface{}{
+		"team_id":    team.TeamID,
+		"name":       team.Name,
+		"task_count": len(team.TaskIDs),
+		"task_ids":   team.TaskIDs,
+		"status":     team.Status.String(),
+		"created_at": team.CreatedAt,
+	})
 	return result, nil
 }
 
@@ -482,7 +500,16 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TeamID == "" {
 		return "", fmt.Errorf("team_delete requires team_id")
 	}
-	result, _ := toJSON(map[string]interface{}{"team_id": params.TeamID, "status": "deleted"})
+	team, err := defaultTeamRegistry.Delete(params.TeamID)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"team_id": team.TeamID,
+		"name":    team.Name,
+		"status":  "deleted",
+		"message": "Team deleted",
+	})
 	return result, nil
 }
 
@@ -499,7 +526,19 @@ func handleCronCreateBuiltin(input string) (string, error) {
 	if params.Schedule == "" || params.Prompt == "" {
 		return "", fmt.Errorf("cron_create requires schedule and prompt")
 	}
-	result, _ := toJSON(map[string]interface{}{"cron_id": "cron-0", "status": "created"})
+	var description *string
+	if params.Description != "" {
+		description = &params.Description
+	}
+	entry := defaultCronRegistry.Create(params.Schedule, params.Prompt, description)
+	result, _ := toJSON(map[string]interface{}{
+		"cron_id":     entry.CronID,
+		"schedule":    entry.Schedule,
+		"prompt":      entry.Prompt,
+		"description": entry.Description,
+		"enabled":     entry.Enabled,
+		"created_at":  entry.CreatedAt,
+	})
 	return result, nil
 }
 
@@ -511,13 +550,39 @@ func handleCronDeleteBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.CronID == "" {
 		return "", fmt.Errorf("cron_delete requires cron_id")
 	}
-	result, _ := toJSON(map[string]interface{}{"cron_id": params.CronID, "status": "deleted"})
+	entry, err := defaultCronRegistry.Delete(params.CronID)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"cron_id":  entry.CronID,
+		"schedule": entry.Schedule,
+		"status":   "deleted",
+		"message":  "Cron entry removed",
+	})
 	return result, nil
 }
 
 // handleCronListBuiltin lists all cron jobs.
 func handleCronListBuiltin() (string, error) {
-	result, _ := toJSON(map[string]interface{}{"crons": []interface{}{}})
+	entries := defaultCronRegistry.List(false)
+	crons := make([]map[string]interface{}, 0, len(entries))
+	for _, entry := range entries {
+		crons = append(crons, map[string]interface{}{
+			"cron_id":     entry.CronID,
+			"schedule":    entry.Schedule,
+			"prompt":      entry.Prompt,
+			"description": entry.Description,
+			"enabled":     entry.Enabled,
+			"run_count":   entry.RunCount,
+			"last_run_at": entry.LastRunAt,
+			"created_at":  entry.CreatedAt,
+		})
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"crons": crons,
+		"count": len(crons),
+	})
 	return result, nil
 }
 
@@ -621,9 +686,9 @@ func handleSendUserMessageBuiltin(input string) (string, error) {
 
 	// Resolve attachments: canonicalize paths and check for image types.
 	type resolvedAttachment struct {
-		Path   string `json:"path"`
-		Size   int64  `json:"size"`
-		IsImage bool  `json:"is_image"`
+		Path    string `json:"path"`
+		Size    int64  `json:"size"`
+		IsImage bool   `json:"is_image"`
 	}
 
 	var attachments []resolvedAttachment
