@@ -65,6 +65,37 @@ func TestHandleDirectFileRequestRejectsReadOnly(t *testing.T) {
 	}
 }
 
+func TestResolveAskUserQuestionAnswerMapsNumericOption(t *testing.T) {
+	options := []string{"local", "global"}
+	if got := resolveAskUserQuestionAnswer("2", options); got != "global" {
+		t.Fatalf("answer = %q, want global", got)
+	}
+	if got := resolveAskUserQuestionAnswer("custom", options); got != "custom" {
+		t.Fatalf("answer = %q, want custom", got)
+	}
+	if got := resolveAskUserQuestionAnswer("1", nil); got != "1" {
+		t.Fatalf("answer = %q, want raw numeric answer without options", got)
+	}
+}
+
+func TestParseAskUserQuestionInput(t *testing.T) {
+	params, err := parseAskUserQuestionInput(`{"question":"Pick one","options":["a","b"]}`)
+	if err != nil {
+		t.Fatalf("parseAskUserQuestionInput: %v", err)
+	}
+	if params.Question != "Pick one" || len(params.Options) != 2 || params.Options[1] != "b" {
+		t.Fatalf("params = %#v", params)
+	}
+
+	params, err = parseAskUserQuestionInput("plain question")
+	if err != nil {
+		t.Fatalf("parseAskUserQuestionInput plain: %v", err)
+	}
+	if params.Question != "plain question" {
+		t.Fatalf("question = %q, want plain question", params.Question)
+	}
+}
+
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────
 
 func TestInitCommand_FreshRepo(t *testing.T) {

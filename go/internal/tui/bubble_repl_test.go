@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -51,6 +52,15 @@ func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	}
 	if width := lipgloss.Width(logo); width != 9 {
 		t.Fatalf("logo width = %d, want 9", width)
+	}
+}
+
+func TestBubbleREPLFormatsSubsecondCookedDuration(t *testing.T) {
+	if got := formatCookedDuration(350 * time.Millisecond); got != "350ms" {
+		t.Fatalf("duration = %q, want 350ms", got)
+	}
+	if got := formatCookedDuration(1500 * time.Millisecond); got != "1.5s" {
+		t.Fatalf("duration = %q, want 1.5s", got)
 	}
 }
 
@@ -206,8 +216,8 @@ func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 
 func TestBubbleREPLBulletStaysWithFirstResponseLine(t *testing.T) {
 	lines := renderAssistantBlock(bubbleEntry{Role: "assistant", Content: ""}, 40)
-	if len(lines) == 0 || !strings.Contains(lines[0], "● (no output)") {
-		t.Fatalf("bullet should stay with fallback content, got %#v", lines)
+	if len(lines) != 0 {
+		t.Fatalf("empty assistant content should not render placeholder text, got %#v", lines)
 	}
 
 	lines = renderAssistantBlock(bubbleEntry{Role: "assistant", Content: "hello"}, 40)
@@ -480,6 +490,82 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	view = model.View()
 	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
 		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "question-1",
+		Name:      "ask_user_question",
+		Input:     `{"question":"Which install target should I use?","options":["local","global"]}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "tool running: ask_user_question") ||
+		!strings.Contains(view, "? Which install target should I use?") ||
+		!strings.Contains(view, "1. local") ||
+		!strings.Contains(view, "2. global") {
+		t.Fatalf("ask_user_question running block should show question and options:\n%s", view)
+	}
+
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "question-1",
+		Name:      "ask_user_question",
+		Input:     `{"question":"Which install target should I use?","options":["local","global"]}`,
+		Output:    `{"question":"Which install target should I use?","answer":"local","status":"answered"}`,
+	}})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "tool: ask_user_question") ||
+		!strings.Contains(view, "? Which install target should I use?") ||
+		!strings.Contains(view, "answer: local") {
+		t.Fatalf("ask_user_question result should show prompt and answer:\n%s", view)
+	}
+}
+
+func TestBubbleREPLAllowsTypingAskUserQuestionAnswerWhileBusy(t *testing.T) {
+	reply := make(chan string, 1)
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		t.Fatalf("submit should not run while answering ask_user_question")
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 1)
+
+	next, _ := model.Update(bubbleAskPromptMsg{Prompt: BubbleREPLAskPrompt{
+		Question: "Which install target should I use?",
+		Options:  []string{"local", "global"},
+		Reply:    reply,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	model = next.(bubbleREPLModel)
+
+	if got := model.footer(); !strings.Contains(got, "? 2|") {
+		t.Fatalf("footer should show ask prompt input with cursor:\n%s", got)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if model.askPrompt != nil {
+		t.Fatal("ask prompt should clear after submitting answer")
+	}
+	if string(model.input) != "" {
+		t.Fatalf("input = %q, want empty after answer", string(model.input))
+	}
+	select {
+	case got := <-reply:
+		if got != "2" {
+			t.Fatalf("reply = %q, want 2", got)
+		}
+	default:
+		t.Fatal("expected answer to be sent to ask_user_question handler")
 	}
 }
 

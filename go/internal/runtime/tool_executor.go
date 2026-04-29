@@ -27,13 +27,25 @@ func toJSON(v interface{}) (string, error) {
 
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
-	fileOps *tools.FileOps
+	fileOps         *tools.FileOps
+	askUserQuestion AskUserQuestionHandler
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
 func NewToolExecutor(baseDir string) ToolExecutor {
 	return &toolExecutor{
 		fileOps: tools.NewFileOps(baseDir),
+	}
+}
+
+// AskUserQuestionHandler handles ask_user_question without directly reading process stdin.
+type AskUserQuestionHandler func(ctx context.Context, input string) (string, error)
+
+// NewToolExecutorWithAskUserQuestion creates a tool executor with an injected ask_user_question handler.
+func NewToolExecutorWithAskUserQuestion(baseDir string, handler AskUserQuestionHandler) ToolExecutor {
+	return &toolExecutor{
+		fileOps:         tools.NewFileOps(baseDir),
+		askUserQuestion: handler,
 	}
 }
 
@@ -86,6 +98,9 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	case "powershell":
 		return t.handlePowerShell(ctx, input)
 	case "ask_user_question":
+		if t.askUserQuestion != nil {
+			return t.askUserQuestion(ctx, input)
+		}
 		return handleAskUserQuestionBuiltin(input)
 	case "agent":
 		return t.handleAgent(input)
