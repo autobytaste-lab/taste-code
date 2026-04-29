@@ -149,6 +149,8 @@ while True:
                 'serverInfo': {'name': 'fake-mcp', 'version': '0.2.0'}
             }
         })
+    elif method == 'notifications/initialized':
+        continue
     elif method == 'tools/list':
         send_message({
             'jsonrpc': '2.0',
@@ -222,6 +224,96 @@ while True:
             'id': request['id'],
             'error': {'code': -32601, 'message': f'unknown method: {method}'},
         })
+`
+
+var strictMcpServerScript = `#!/usr/bin/env python3
+import json, sys
+
+initialized = False
+
+def read_message():
+    header = b''
+    while not header.endswith(b'\r\n\r\n'):
+        chunk = sys.stdin.buffer.read(1)
+        if not chunk:
+            return None
+        header += chunk
+    length = 0
+    for line in header.decode().split('\r\n'):
+        if line.lower().startswith('content-length:'):
+            length = int(line.split(':', 1)[1].strip())
+    payload = sys.stdin.buffer.read(length)
+    return json.loads(payload.decode())
+
+def send_message(message):
+    payload = json.dumps(message).encode()
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.flush()
+
+def send_error(request, code, message):
+    send_message({
+        'jsonrpc': '2.0',
+        'id': request.get('id'),
+        'error': {'code': code, 'message': message},
+    })
+
+while True:
+    request = read_message()
+    if request is None:
+        break
+    method = request.get('method')
+    if method == 'notifications/initialized':
+        initialized = True
+        continue
+    if method == 'initialize':
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'protocolVersion': request['params']['protocolVersion'],
+                'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'strict-mcp', 'version': '1.0.0'}
+            }
+        })
+    elif method == 'tools/list':
+        if not initialized:
+            send_error(request, -32002, 'missing initialized notification')
+            continue
+        if request.get('params') not in (None, {}):
+            send_error(request, -32602, 'tools/list params must be empty')
+            continue
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'tools': [{
+                    'name': 'echo',
+                    'description': 'Echoes text',
+                    'inputSchema': {
+                        'type': 'object',
+                        'properties': {'text': {'type': 'string'}},
+                        'required': ['text']
+                    }
+                }]
+            }
+        })
+    elif method == 'tools/call':
+        if not initialized:
+            send_error(request, -32002, 'missing initialized notification')
+            continue
+        text = (request.get('params', {}).get('arguments') or {}).get('text', '')
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'content': [{'type': 'text', 'text': f'echo:{text}'}],
+                'isError': False
+            }
+        })
+    elif method == 'resources/list':
+        send_error(request, -32601, 'method not found: resources/list')
+    else:
+        send_error(request, -32601, f'unknown method: {method}')
 `
 
 func writeMcpServerScript(t *testing.T) string {
@@ -758,6 +850,38 @@ func TestManagerRoutesToolCalls(t *testing.T) {
 	// Check result contains the echoed text
 	if !hasTextContent(result, "echo:hello") {
 		t.Errorf("expected 'echo:hello' in result content")
+	}
+
+	manager.Shutdown(ctx)
+}
+
+func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "strict-mcp.py", strictMcpServerScript)
+	config := ServerConfig{
+		Name:    "strict-server",
+		Command: "python3",
+		Args:    []string{script},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 5000, 5000)
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("discover tools against strict server: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "strict-server::echo" {
+		t.Fatalf("strict server tools = %#v", tools)
+	}
+
+	result, err := manager.CallTool(ctx, "strict-server/echo", map[string]interface{}{"text": "hello"})
+	if err != nil {
+		t.Fatalf("call slash-qualified strict server tool: %v", err)
+	}
+	if !hasTextContent(result, "echo:hello") {
+		t.Fatalf("expected echo result, got %#v", result)
 	}
 
 	manager.Shutdown(ctx)

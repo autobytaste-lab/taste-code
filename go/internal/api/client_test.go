@@ -108,6 +108,43 @@ func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
 	}
 }
 
+func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	var gotPath string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if gotPath != "/models" {
+		t.Fatalf("health path = %q, want /models", gotPath)
+	}
+	if gotAuth != "Bearer sk-test" {
+		t.Fatalf("Authorization = %q, want Bearer sk-test", gotAuth)
+	}
+}
+
+func TestClientCheckHealthReportsHTTPFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad auth", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	err := client.CheckHealth(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("CheckHealth error = %v, want HTTP 401", err)
+	}
+}
+
 func TestEstimateTokens(t *testing.T) {
 	client := newTestClient(t, config.ProviderAnthropic, "")
 

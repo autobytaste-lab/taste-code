@@ -296,7 +296,7 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 }
 
 func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
-	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai", SessionID: "session-abc"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "ok"}, nil
 	})
 
@@ -306,8 +306,10 @@ func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 	if status := model.providerStatus(); !strings.Contains(status, "openai connected") {
 		t.Fatalf("idle status = %q, want provider connected", status)
 	}
-	if view := model.View(); !strings.Contains(view, "openai connected") {
-		t.Fatalf("footer should show provider immediately:\n%s", view)
+	if view := model.View(); !strings.Contains(view, "session session-abc") {
+		t.Fatalf("footer should show session id:\n%s", view)
+	} else if strings.Contains(view, ">> openai connected") {
+		t.Fatalf("footer should not show provider status:\n%s", view)
 	}
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("search files")})
