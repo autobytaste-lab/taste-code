@@ -56,8 +56,9 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request body: %v", err)
 		}
-		if body["max_tokens"] != float64(defaultMaxOutputTokens) {
-			t.Fatalf("max_tokens = %v, want %d", body["max_tokens"], defaultMaxOutputTokens)
+		wantMaxTokens := float64(api.MaxTokensForModel("claude-sonnet-4-20250514"))
+		if body["max_tokens"] != wantMaxTokens {
+			t.Fatalf("max_tokens = %v, want %.0f", body["max_tokens"], wantMaxTokens)
 		}
 		writeSSE(t, w,
 			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
@@ -309,5 +310,51 @@ func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
 	rt = New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithMaxIterations(0))
 	if rt.maxIterations != DefaultMaxIterations() {
 		t.Fatalf("zero maxIterations = %d, want %d", rt.maxIterations, DefaultMaxIterations())
+	}
+}
+
+func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
+	qwopus := "qwopus3.6-27b-v1-preview"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &qwopus,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != 16_000 {
+		t.Fatalf("maxTokens = %d, want 16000 for qwopus", rt.maxTokens)
+	}
+}
+
+func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != int(api.MaxTokensForModel(model)) {
+		t.Fatalf("maxTokens = %d, want provider fallback %d", rt.maxTokens, api.MaxTokensForModel(model))
 	}
 }

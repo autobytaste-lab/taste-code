@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultAutoCompactionInputTokensThreshold = 100_000
-	defaultMaxOutputTokens                    = 16384
+	defaultMaxOutputTokens                    = 64000
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
@@ -141,7 +141,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		apiClient:               apiClient,
 		toolExecutor:            NewToolExecutor(cwd),
 		maxIterations:           DefaultMaxIterations(),
-		maxTokens:               defaultMaxOutputTokens,
+		maxTokens:               runtimeMaxTokensForClient(apiClient),
 		autoCompactionThreshold: threshold,
 		emptyStreamRetries:      maxEmptyStreamRetries,
 		usageTracker:            *reconstructUsageTracker(sess),
@@ -153,6 +153,17 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 	}
 
 	return r
+}
+
+func runtimeMaxTokensForClient(apiClient *api.Client) int {
+	if apiClient == nil {
+		return defaultMaxOutputTokens
+	}
+	maxTokens := api.MaxTokensForModel(apiClient.Model())
+	if maxTokens == 0 {
+		return defaultMaxOutputTokens
+	}
+	return int(maxTokens)
 }
 
 // RunOption holds options for a single run turn.
