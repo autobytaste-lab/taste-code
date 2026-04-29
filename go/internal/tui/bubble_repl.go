@@ -736,6 +736,8 @@ var (
 	robotDarkPixelStyle     = lipgloss.NewStyle().Background(lipgloss.Color("#050505"))
 	promptBandStyle         = lipgloss.NewStyle().Background(lipgloss.Color("#383836")).Foreground(lipgloss.Color("#F6F6F6")).Bold(true)
 	responseStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8")).Bold(true)
+	streamBulletStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	doneBulletStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Bold(true)
 	errorStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	ruleStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
 	inputStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8")).Bold(true)
@@ -775,7 +777,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 			line = "(no output)"
 		}
 		if i == 0 {
-			lines = append(lines, responseStyle.Render("● "+line))
+			lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" "+line))
 			continue
 		}
 		lines = append(lines, responseStyle.Render("  "+line))
@@ -803,13 +805,25 @@ func normalizeAssistantDisplayContent(content string) string {
 	return strings.TrimLeft(content, " \t\r\n")
 }
 
+func assistantBullet(entry bubbleEntry, frame int) string {
+	if entry.Streaming && entry.Finish == "" {
+		return streamBulletStyle.Render(assistantBulletFrame(frame))
+	}
+	return doneBulletStyle.Render("●")
+}
+
+func assistantBulletFrame(frame int) string {
+	frames := []string{"●", "◐", "◓", "◑", "◒"}
+	return frames[positiveMod(frame, len(frames))]
+}
+
 func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
 	return renderCodeReviewDiffBlockWithFrame(entry, width, 0)
 }
 
 func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	var lines []string
-	lines = append(lines, responseStyle.Render("● Code changes"))
+	lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
 	for _, raw := range strings.Split(entry.Content, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
 			continue
