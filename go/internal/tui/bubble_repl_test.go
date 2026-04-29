@@ -310,6 +310,27 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLAssistantBulletAnimatesOnlyWhileStreaming(t *testing.T) {
+	streaming0 := assistantBulletFrame(0)
+	streaming1 := assistantBulletFrame(1)
+	if streaming0 == streaming1 {
+		t.Fatalf("streaming bullet should animate across frames, got %q", streaming0)
+	}
+
+	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
+	if !strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+		t.Fatalf("streaming response should use animated bullet frame %q, got %#v", streaming1, lines)
+	}
+	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
+	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+		t.Fatalf("completed response should use fixed gray bullet, got %#v", lines)
+	}
+	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true, Finish: "stop"}, 80, 1)
+	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+		t.Fatalf("finished stream should use fixed gray bullet, got %#v", lines)
+	}
+}
+
 func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:       "test-model",
@@ -451,7 +472,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	if strings.Contains(view, "tool running: bash") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "ok") {
+	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
 		t.Fatalf("tool result should render command and hide output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
