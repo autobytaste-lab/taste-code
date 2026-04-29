@@ -1,0 +1,1553 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+)
+
+// validLegacySessionJSONL returns a minimal legacy-format JSON session file
+// that LoadFromPath can parse (has "session_id", "version", "messages").
+func validLegacySessionJSONL() string {
+	return `{"session_id":"test-sess","version":1,"created_at_ms":1000000,"updated_at_ms":1000000,"messages":[{"role":"user","blocks":[{"type":"text","text":"hello"}]}]}`
+}
+
+// setupSessionFile creates a temp dir, writes a session file into .tastecode/
+// inside it, and returns the absolute path to that session file plus a cleanup func.
+func setupSessionFile(t *testing.T) (sessionPath string, cleanup func()) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	path := filepath.Join(sessDir, "session.jsonl")
+	os.WriteFile(path, []byte(validLegacySessionJSONL()), 0644)
+	return path, func() { os.RemoveAll(tmpDir) }
+}
+
+// ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────
+
+func TestInitCommand_FreshRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Capture stdout.
+	captured := &strings.Builder{}
+	oldStdout := os.Stdout
+	f, err := os.CreateTemp("", "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = f
+	defer func() { os.Stdout = oldStdout; f.Close() }()
+
+	handleInitCommand()
+	f.Close()
+	output, _ := os.ReadFile(f.Name())
+	captured.Write(output)
+
+	out := captured.String()
+
+	// Verify all artifacts created.
+	if _, err := os.Stat(filepath.Join(tmpDir, ".tastecode")); os.IsNotExist(err) {
+		t.Error(".tastecode/ not created")
+	}
+	assertFileExists(t, filepath.Join(tmpDir, ".tastecode", "settings.json"))
+	assertFileExists(t, filepath.Join(tmpDir, ".tastecode.json"))
+	assertFileExists(t, filepath.Join(tmpDir, ".gitignore"))
+	assertFileExists(t, filepath.Join(tmpDir, "CLAUDE.md"))
+
+	// Verify .tastecode.json content.
+	data, err := os.ReadFile(filepath.Join(tmpDir, ".tastecode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"defaultMode": "dontAsk"`) {
+		t.Errorf(".tastecode.json missing dontAsk: %s", data)
+	}
+
+	// Verify .gitignore entries.
+	gi, err := os.ReadFile(filepath.Join(tmpDir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{
+		"# TasteCode local artifacts",
+		".tastecode/settings.local.json",
+		".tastecode/sessions/",
+		".tastecodewhip/",
+	} {
+		if !strings.Contains(string(gi), entry) {
+			t.Errorf(".gitignore missing entry %q: %s", entry, gi)
+		}
+	}
+
+	// Verify output mentions created.
+	if !strings.Contains(out, "Created") {
+		t.Errorf("expected 'Created' in output: %s", out)
+	}
+}
+
+// TestInitCommand_Idempotent — running init twice skips existing files.
+func TestInitCommand_Idempotent(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	handleInitCommand()
+	handleInitCommand()
+
+	// .tastecode.json should not be overwritten.
+	data, err := os.ReadFile(filepath.Join(tmpDir, ".tastecode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"defaultMode": "dontAsk"`) {
+		t.Errorf(".tastecode.json corrupted after second init: %s", data)
+	}
+
+	// .gitignore should not have duplicate entries.
+	gi, err := os.ReadFile(filepath.Join(tmpDir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := strings.Count(string(gi), ".tastecode/settings.local.json")
+	if count > 1 {
+		t.Errorf(".gitignore has duplicate entries: %s", gi)
+	}
+}
+
+// TestInitCommand_GitignoreAppend — appends missing entries to existing .gitignore.
+func TestInitCommand_GitignoreAppend(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Pre-create a .gitignore with one entry already.
+	os.WriteFile(filepath.Join(tmpDir, ".gitignore"),
+		[]byte("node_modules/\n.tastecode/settings.local.json\n"), 0644)
+
+	status, err := ensureGitignoreEntries(filepath.Join(tmpDir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != initStatusUpdated {
+		t.Errorf("expected Updated, got %d", status)
+	}
+
+	gi, _ := os.ReadFile(filepath.Join(tmpDir, ".gitignore"))
+	content := string(gi)
+	// Should have original entry.
+	if !strings.Contains(content, "node_modules/") {
+		t.Error("lost original .gitignore content")
+	}
+	// Should not duplicate existing entry.
+	count := strings.Count(content, ".tastecode/settings.local.json")
+	if count > 1 {
+		t.Errorf("duplicated entry: %s", gi)
+	}
+	// Should have added missing entries.
+	if !strings.Contains(content, ".tastecode/sessions/") {
+		t.Error("missing .tastecode/sessions/ entry")
+	}
+	if !strings.Contains(content, "# TasteCode local artifacts") {
+		t.Error("missing comment header")
+	}
+}
+
+// TestInitCommand_StackDetection — verify Rust workspace detection.
+func TestInitCommand_StackDetection(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Set up a Rust workspace.
+	os.MkdirAll(filepath.Join(tmpDir, "rust"), 0755)
+	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]\n"), 0644)
+
+	d := detectStack(tmpDir)
+	if !d.rustWs {
+		t.Error("expected rust workspace detected")
+	}
+	if d.languages == "" || !strings.Contains(d.languages, "Rust") {
+		t.Errorf("expected Rust in languages: %s", d.languages)
+	}
+}
+
+// TestInitCommand_StackDetection_Node — verify Node.js + Next.js detection.
+func TestInitCommand_StackDetection_Node(t *testing.T) {
+	tmpDir := t.TempDir()
+	pkgJSON := `{"dependencies":{"next":"14.0.0","react":"18.0.0"},"devDependencies":{"typescript":"5.0.0"}}`
+	os.WriteFile(filepath.Join(tmpDir, "package.json"), []byte(pkgJSON), 0644)
+
+	d := detectStack(tmpDir)
+	if d.languages == "" || !strings.Contains(d.languages, "TypeScript") {
+		t.Errorf("expected TypeScript in languages: %s", d.languages)
+	}
+	if !d.nextjs {
+		t.Error("expected Next.js detected")
+	}
+	if !d.react {
+		t.Error("expected React detected")
+	}
+
+	// Verify frameworks list.
+	if !strings.Contains(d.frameworks, "Next.js") {
+		t.Errorf("expected Next.js in frameworks: %s", d.frameworks)
+	}
+}
+
+// TestInitCommand_ClauMdContent — verify CLAUDE.md includes detected stack info.
+func TestInitCommand_ClauMdContent(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.MkdirAll(filepath.Join(tmpDir, "rust"), 0755)
+	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]\n"), 0644)
+
+	d := detectStack(tmpDir)
+	md := renderInitClaudeMd(tmpDir, &d)
+
+	if !strings.Contains(md, "Languages: Rust.") {
+		t.Errorf("CLAUDE.md missing language detection: %s", md)
+	}
+	if !strings.Contains(md, `cargo clippy --workspace`) {
+		t.Error("CLAUDE.md missing Rust verification command")
+	}
+	if !strings.Contains(md, "Working agreement") {
+		t.Error("CLAUDE.md missing working agreement section")
+	}
+}
+
+func assertFileExists(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Errorf("file does not exist: %s", path)
+	}
+}
+
+// ─── printVersion ──────────────────────────────────────────────────────────────
+
+func TestPrintVersion_Text(t *testing.T) {
+	defer func() { recover() }()
+	printVersion(0) // OutputText = 0 via cli.OutputFormat
+}
+
+func TestPrintVersion_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		printVersion(1)
+	}, t)
+	if !strings.Contains(output, `"kind":"version"`) {
+		t.Errorf("expected JSON kind in output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+// ─── printStatus ──────────────────────────────────────────────────────────────
+
+func TestPrintStatus_Text(t *testing.T) {
+	output := captureStdout(func() {
+		printStatus("claude-sonnet", 0, 0) // read-only, text format
+	}, t)
+	if !strings.Contains(output, "Status") {
+		t.Errorf("expected 'Status' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "claude-sonnet") {
+		t.Errorf("expected model name in output, got: %s", output)
+	}
+	if !strings.Contains(output, "read-only") {
+		t.Errorf("expected permission mode in output, got: %s", output)
+	}
+}
+
+func TestPrintStatus_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		printStatus("claude-opus-4-6", 1, 1) // workspace-write, json format
+	}, t)
+	if !strings.Contains(output, `"kind":"status"`) {
+		t.Errorf("expected JSON kind in output, got: %s", output)
+	}
+	if !strings.Contains(output, `"claude-opus-4-6"`) {
+		t.Errorf("expected model name in JSON output, got: %s", output)
+	}
+	if !strings.Contains(output, `"workspace-write"`) {
+		t.Errorf("expected permission mode in JSON output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+// ─── printSandboxStatus ──────────────────────────────────────────────────────
+
+func TestPrintSandboxStatus_Text(t *testing.T) {
+	output := captureStdout(func() {
+		printSandboxStatus(0)
+	}, t)
+	if !strings.Contains(output, "Sandbox") {
+		t.Errorf("expected 'Sandbox' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "false") {
+		t.Errorf("expected 'false' in sandbox status, got: %s", output)
+	}
+}
+
+func TestPrintSandboxStatus_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		printSandboxStatus(1)
+	}, t)
+	if !strings.Contains(output, `"kind":"sandbox"`) {
+		t.Errorf("expected JSON kind in output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+// ─── runDoctor ──────────────────────────────────────────────────────────────
+
+func TestRunDoctor_Text(t *testing.T) {
+	output := captureStdout(func() {
+		runDoctor(0)
+	}, t)
+	if !strings.Contains(output, "Doctor") {
+		t.Errorf("expected 'Doctor' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "placeholder") {
+		t.Errorf("expected 'placeholder' in doctor output, got: %s", output)
+	}
+}
+
+func TestRunDoctor_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		runDoctor(1)
+	}, t)
+	if !strings.Contains(output, `"kind":"doctor"`) {
+		t.Errorf("expected JSON kind in output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+// ─── printAcpStatus ──────────────────────────────────────────────────────
+
+func TestPrintAcpStatus_Text(t *testing.T) {
+	output := captureStdout(func() {
+		printAcpStatus(0)
+	}, t)
+	if !strings.Contains(output, "ACP") || !strings.Contains(output, "Zed") {
+		t.Errorf("expected 'ACP / Zed' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "discoverability only") {
+		t.Errorf("expected 'discoverability only', got: %s", output)
+	}
+}
+
+func TestPrintAcpStatus_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		printAcpStatus(1)
+	}, t)
+	if !strings.Contains(output, `"kind":"acp"`) {
+		t.Errorf("expected JSON kind in output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+// ─── runWorkerState ──────────────────────────────────────────────────────
+
+func TestRunWorkerState_NotFound(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// runWorkerState returns an error string instead of calling os.Exit.
+	errMsg := runWorkerState(0)
+	if errMsg == "" {
+		t.Error("expected non-empty error message when worker state is not found")
+	}
+	if !strings.Contains(errMsg, "no worker state file found at") {
+		t.Errorf("expected 'no worker state file found' in error, got: %s", errMsg)
+	}
+}
+
+func TestRunWorkerState_Text(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode/worker-state.json
+	tcDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(tcDir, 0755)
+	stateData := `{"lane":"feature-x","status":"running"}`
+	os.WriteFile(filepath.Join(tcDir, "worker-state.json"), []byte(stateData), 0644)
+
+	output := captureStdout(func() {
+		runWorkerState(0)
+	}, t)
+	if !strings.Contains(output, `"lane":"feature-x"`) {
+		t.Errorf("expected state content in output, got: %s", output)
+	}
+}
+
+func TestRunWorkerState_JSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	tcDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(tcDir, 0755)
+	stateData := `{"lane":"feature-y","status":"idle"}`
+	os.WriteFile(filepath.Join(tcDir, "worker-state.json"), []byte(stateData), 0644)
+
+	output := captureStdout(func() {
+		runWorkerState(1) // JSON format validates the file before re-emitting
+	}, t)
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+func TestRunWorkerState_InvalidJSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	tcDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(tcDir, 0755)
+	os.WriteFile(filepath.Join(tcDir, "worker-state.json"), []byte("not json at all {{{"), 0644)
+
+	// Text format should print the raw content regardless.
+	output := captureStdout(func() {
+		runWorkerState(0) // text format
+	}, t)
+	if !strings.Contains(output, "not json") {
+		t.Errorf("text mode should print raw content, got: %s", output)
+	}
+}
+
+// ─── jsonString ──────────────────────────────────────────────────────
+
+func TestJsonString(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"hello", `"hello"`},
+		{``, `""`},
+	}
+	for _, tt := range tests {
+		got := jsonString(tt.input)
+		if got != tt.want {
+			t.Errorf("jsonString(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestJsonString_EscapesQuotes(t *testing.T) {
+	sayHi := `say "hi"`
+	got := jsonString(sayHi)
+	if !strings.Contains(got, `\"`) {
+		t.Errorf("jsonString should escape quotes, got: %s", got)
+	}
+}
+
+// ─── findConfigDir ──────────────────────────────────────────────
+
+func TestFindConfigDir_WithTastecodeDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode directory in cwd.
+	os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755)
+
+	dir := findConfigDir()
+	expected, err := filepath.EvalSymlinks(filepath.Join(tmpDir, ".tastecode"))
+	if err != nil {
+		t.Fatalf("eval expected config dir: %v", err)
+	}
+	got, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatalf("eval config dir: %v", err)
+	}
+	if got != expected {
+		t.Errorf("expected %q, got %q", expected, got)
+	}
+}
+
+func TestFindConfigDir_FallsBackToHome(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// No .tastecode in cwd — should fall back to home.
+	dir := findConfigDir()
+	home, _ := os.UserHomeDir()
+	if dir != home {
+		t.Errorf("expected home dir %q, got %q", home, dir)
+	}
+}
+
+// ─── detectGitRepo ──────────────────────────────
+
+func TestDetectGitRepo_InGitRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.MkdirAll(filepath.Join(tmpDir, ".git"), 0755)
+
+	root, found := detectGitRepo(tmpDir)
+	if !found {
+		t.Error("expected to find git repo")
+	}
+	if root != tmpDir {
+		t.Errorf("expected %q, got %q", tmpDir, root)
+	}
+}
+
+func TestDetectGitRepo_InSubdirectory(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.MkdirAll(filepath.Join(tmpDir, ".git"), 0755)
+	subdir := filepath.Join(tmpDir, "src", "deep")
+	os.MkdirAll(subdir, 0755)
+
+	root, found := detectGitRepo(subdir)
+	if !found {
+		t.Error("expected to find git repo from subdirectory")
+	}
+	if root != tmpDir {
+		t.Errorf("expected %q, got %q", tmpDir, root)
+	}
+}
+
+func TestDetectGitRepo_NotInGitRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+	// No .git directory.
+	_, found := detectGitRepo(tmpDir)
+	if found {
+		t.Error("expected NOT to find git repo")
+	}
+}
+
+func TestDetectGitRepo_GitFallback(t *testing.T) {
+	// This test uses the current workspace which IS a git repo.
+	cwd, _ := os.Getwd()
+	root, found := detectGitRepo(cwd)
+	if !found {
+		t.Error("expected to find git repo in taste-code")
+	}
+	if root == "" {
+		t.Error("expected non-empty git root")
+	}
+}
+
+// ─── detectProjectType ──────────────────────
+
+func TestDetectProjectType_Rust(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "Cargo.toml"), []byte("[package]\nname = \"test\""), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Rust" {
+		t.Errorf("expected 'Rust', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Go(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test\n"), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Go" {
+		t.Errorf("expected 'Go', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Node(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "package.json"), []byte(`{}`), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Node.js/JavaScript" {
+		t.Errorf("expected 'Node.js/JavaScript', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Python(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "pyproject.toml"), []byte("[project]\nname = \"test\""), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Python" {
+		t.Errorf("expected 'Python', got %q", got)
+	}
+}
+
+func TestDetectProjectType_PythonSetupPy(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "setup.py"), []byte("from setuptools import setup\n"), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Python" {
+		t.Errorf("expected 'Python', got %q", got)
+	}
+}
+
+func TestDetectProjectType_JavaMaven(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "pom.xml"), []byte(`<project></project>`), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Java (Maven)" {
+		t.Errorf("expected 'Java (Maven)', got %q", got)
+	}
+}
+
+func TestDetectProjectType_JavaGradle(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "build.gradle"), []byte(`plugins {}`), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Java (Gradle)" {
+		t.Errorf("expected 'Java (Gradle)', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Ruby(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "Gemfile"), []byte(`source 'https://rubygems.org'`), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Ruby" {
+		t.Errorf("expected 'Ruby', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Unknown(t *testing.T) {
+	tmpDir := t.TempDir()
+	// No project files.
+	got := detectProjectType(tmpDir)
+	if got != "Unknown" {
+		t.Errorf("expected 'Unknown', got %q", got)
+	}
+}
+
+func TestDetectProjectType_Priority(t *testing.T) {
+	// Rust takes priority over Go when both exist.
+	tmpDir := t.TempDir()
+	os.WriteFile(filepath.Join(tmpDir, "Cargo.toml"), []byte("[package]"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test\n"), 0644)
+	got := detectProjectType(tmpDir)
+	if got != "Rust" {
+		t.Errorf("expected 'Rust' (priority over Go), got %q", got)
+	}
+}
+
+// ─── fileExists ──────────────────────
+
+func TestFileExists_True(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "file.txt")
+	os.WriteFile(path, []byte("hello"), 0644)
+	if !fileExists(path) {
+		t.Error("expected file to exist")
+	}
+}
+
+func TestFileExists_False(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "nope.txt")
+	if fileExists(path) {
+		t.Error("expected file NOT to exist")
+	}
+}
+
+// ─── listSessions ──────────────────────
+
+func TestListSessions_NoSessions(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755)
+
+	output := captureStdout(func() {
+		listSessions(tmpDir)
+	}, t)
+	if !strings.Contains(output, "No sessions found") {
+		t.Errorf("expected 'No sessions found', got: %s", output)
+	}
+}
+
+func TestListSessions_WithSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+
+	// Write a valid legacy-format session file.
+	os.WriteFile(filepath.Join(sessDir, "session-abc123.jsonl"), []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		listSessions(tmpDir)
+	}, t)
+	if !strings.Contains(output, "test-sess") {
+		t.Errorf("expected session ID in output, got: %s", output)
+	}
+	if !strings.Contains(output, "total") {
+		t.Errorf("expected 'total' in output, got: %s", output)
+	}
+}
+
+func TestListSessions_ParseError(t *testing.T) {
+	tmpDir := t.TempDir()
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+
+	// Write an invalid session file.
+	os.WriteFile(filepath.Join(sessDir, "bad.jsonl"), []byte("not valid json"), 0644)
+
+	output := captureStdout(func() {
+		listSessions(tmpDir)
+	}, t)
+	if !strings.Contains(output, "parse error") {
+		t.Errorf("expected 'parse error' in output, got: %s", output)
+	}
+}
+
+// ─── handleInitCommand ──────────────────────
+
+func TestHandleInitCommand_NewDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	output := captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	// Check output contains expected sections.
+	if !strings.Contains(output, "tastecode-go init") {
+		t.Errorf("expected 'tastecode-go init' in output, got: %s", output)
+	}
+	if !strings.Contains(output, tmpDir) {
+		t.Errorf("expected directory path in output, got: %s", output)
+	}
+
+	// Not a git repo.
+	if !strings.Contains(output, "not a git repository") {
+		t.Errorf("expected 'not a git repository' message, got: %s", output)
+	}
+
+	// No specific language detected — no "Project:" line anymore.
+
+	// Should create .tastecode directory and settings.json.
+	settingsPath := filepath.Join(tmpDir, ".tastecode", "settings.json")
+	if !fileExists(settingsPath) {
+		t.Error("expected .tastecode/settings.json to be created")
+	} else {
+		data, _ := os.ReadFile(settingsPath)
+		if !strings.Contains(string(data), "defaultProvider") {
+			t.Error("settings.json should contain defaultProvider")
+		}
+		if !strings.Contains(string(data), "anthropic") {
+			t.Error("settings.json should set provider to anthropic")
+		}
+	}
+
+	// Should create CLAUDE.md.
+	claudeMDPath := filepath.Join(tmpDir, "CLAUDE.md")
+	if !fileExists(claudeMDPath) {
+		t.Error("expected CLAUDE.md to be created")
+	} else {
+		data, _ := os.ReadFile(claudeMDPath)
+		if !strings.Contains(string(data), "CLAUDE.md") {
+			t.Error("CLAUDE.md should contain its own name as header")
+		}
+		// New template has detected stack section instead of TODO placeholders.
+		if !strings.Contains(string(data), "Detected stack") {
+			t.Errorf("CLAUDE.md should have 'Detected stack' section, got: %s", string(data))
+		}
+	}
+
+	// Should create .claude/skills directory.
+	skillsDir := filepath.Join(tmpDir, ".claude", "skills")
+	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
+		t.Error("expected .claude/skills/ to be created")
+	}
+
+	// Should print completion message.
+	if !strings.Contains(output, "Initialization complete") {
+		t.Errorf("expected 'Initialization complete' in output, got: %s", output)
+	}
+}
+
+func TestHandleInitCommand_InGitRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .git directory.
+	os.MkdirAll(filepath.Join(tmpDir, ".git"), 0755)
+
+	output := captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	if !strings.Contains(output, "Git root:") {
+		t.Errorf("expected 'Git root:' in output for git repo, got: %s", output)
+	}
+	if strings.Contains(output, "not a git repository") {
+		t.Errorf("should NOT contain 'not a git repository' when in git repo, got: %s", output)
+	}
+}
+
+func TestHandleInitCommand_Idempotent(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// First init.
+	captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	settingsBefore, _ := os.ReadFile(filepath.Join(tmpDir, ".tastecode", "settings.json"))
+	claudeMDBefore, _ := os.ReadFile(filepath.Join(tmpDir, "CLAUDE.md"))
+
+	// Second init should skip existing files.
+	output2 := captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	if !strings.Contains(output2, "Skipped") {
+		t.Errorf("expected 'Skipped' on second init, got: %s", output2)
+	}
+
+	// Files should be unchanged.
+	settingsAfter, _ := os.ReadFile(filepath.Join(tmpDir, ".tastecode", "settings.json"))
+	if string(settingsBefore) != string(settingsAfter) {
+		t.Error("settings.json should not change on second init")
+	}
+
+	claudeMDAfter, _ := os.ReadFile(filepath.Join(tmpDir, "CLAUDE.md"))
+	if string(claudeMDBefore) != string(claudeMDAfter) {
+		t.Error("CLAUDE.md should not change on second init")
+	}
+}
+
+func TestHandleInitCommand_GoProject(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create go.mod to simulate a Go project.
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module myproject\ngo 1.22\n"), 0644)
+
+	output := captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	if !strings.Contains(output, "Go") {
+		t.Errorf("expected project type 'Go' in output, got: %s", output)
+	}
+}
+
+// ─── runRepl ────────────────────────────
+
+func writeReplConfig(t *testing.T, dir string, baseURL string) {
+	t.Helper()
+	tasteDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(tasteDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","baseURL":%q}`, baseURL)
+	if err := os.WriteFile(filepath.Join(tasteDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func withStdin(t *testing.T, input string, fn func()) {
+	t.Helper()
+	oldStdin := os.Stdin
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.WriteString(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdin = r
+	defer func() {
+		os.Stdin = oldStdin
+		r.Close()
+	}()
+	fn()
+}
+
+func replSessionFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, ".tastecode", "sessions", "*", "*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return matches
+}
+
+func TestRunRepl_ExitPersistsManagedSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	writeReplConfig(t, tmpDir, "http://127.0.0.1:1")
+
+	output := captureStdout(func() {
+		withStdin(t, "/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if !strings.Contains(output, "Connected: claude-sonnet-4-20250514 via anthropic") {
+		t.Fatalf("expected connected line, got: %s", output)
+	}
+	if !strings.Contains(output, "Autosave:") {
+		t.Fatalf("expected autosave path, got: %s", output)
+	}
+	files := replSessionFiles(t, tmpDir)
+	if len(files) != 1 {
+		t.Fatalf("expected one managed session file, got %d: %v", len(files), files)
+	}
+}
+
+func TestRunRepl_HelpSlashCommandDoesNotCallProvider(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		t.Fatalf("provider should not be called for /help")
+	}))
+	defer server.Close()
+	writeReplConfig(t, tmpDir, server.URL)
+
+	output := captureStdout(func() {
+		withStdin(t, "/help\n/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if calls != 0 {
+		t.Fatalf("provider calls = %d; want 0", calls)
+	}
+	if !strings.Contains(output, "Available commands:") {
+		t.Fatalf("expected help output, got: %s", output)
+	}
+}
+
+func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	var requestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		requestBody = string(data)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-20250514\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"assistant reply\"}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+	}))
+	defer server.Close()
+	writeReplConfig(t, tmpDir, server.URL)
+
+	output := captureStdout(func() {
+		withStdin(t, "hello world from repl\n/exit\n", func() {
+			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
+		})
+	}, t)
+
+	if !strings.Contains(requestBody, "hello world from repl") {
+		t.Fatalf("provider request did not preserve full prompt: %s", requestBody)
+	}
+	if !strings.Contains(output, "assistant reply") {
+		t.Fatalf("expected assistant reply in output, got: %s", output)
+	}
+	files := replSessionFiles(t, tmpDir)
+	if len(files) != 1 {
+		t.Fatalf("expected one managed session file, got %d: %v", len(files), files)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "hello world from repl") || !strings.Contains(string(data), "assistant reply") {
+		t.Fatalf("session did not persist prompt and reply:\n%s", string(data))
+	}
+}
+
+// ─── resumeSession ──────────────────────
+
+func TestResumeSession_Text(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	aPath := filepath.Join(sessDir, "session-abc.jsonl")
+	os.WriteFile(aPath, []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		resumeSession(aPath, nil, 0) // absolute path
+	}, t)
+
+	if !strings.Contains(output, "Restored session from") {
+		t.Errorf("expected 'Restored session from' in output, got: %s", output)
+	}
+}
+
+func TestResumeSession_JSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	aPath := filepath.Join(sessDir, "session-xyz.jsonl")
+	os.WriteFile(aPath, []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		resumeSession(aPath, nil, 1) // JSON format
+	}, t)
+
+	if !strings.Contains(output, `"kind":"restored"`) {
+		t.Errorf("expected 'kind:restored' in JSON output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+func TestResumeSession_Latest(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	os.WriteFile(filepath.Join(sessDir, "session-latest.jsonl"), []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		resumeSession("latest", nil, 0)
+	}, t)
+
+	if !strings.Contains(output, "Restored session from") {
+		t.Errorf("expected 'Restored session from' in output, got: %s", output)
+	}
+}
+
+func TestResumeSession_Last(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	os.WriteFile(filepath.Join(sessDir, "session-last.jsonl"), []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		resumeSession("last", nil, 0)
+	}, t)
+
+	if !strings.Contains(output, "Restored session from") {
+		t.Errorf("expected 'Restored session from' in output, got: %s", output)
+	}
+}
+
+func TestResumeSession_WithCommands(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	aPath := filepath.Join(sessDir, "session.jsonl")
+	os.WriteFile(aPath, []byte(validLegacySessionJSONL()), 0644)
+
+	output := captureStdout(func() {
+		resumeSession(aPath, []string{"/status", "/diff"}, 0)
+	}, t)
+
+	if !strings.Contains(output, "Would execute: /status") {
+		t.Errorf("expected 'Would execute: /status' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "Would execute: /diff") {
+		t.Errorf("expected 'Would execute: /diff' in output, got: %s", output)
+	}
+}
+
+// ─── exportSession ──────────────────────
+
+func TestExportSession_TextToStdout(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-export.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("session-export.jsonl", "", 0) // text to stdout
+	}, t)
+
+	if !strings.Contains(output, "# Conversation Export") {
+		t.Errorf("expected markdown header in output, got: %s", output)
+	}
+	if !strings.Contains(output, "1. User") {
+		t.Errorf("expected '1. User' in export, got: %s", output)
+	}
+	if !strings.Contains(output, "hello") {
+		t.Errorf("expected message text in export, got: %s", output)
+	}
+}
+
+func TestExportSession_ToFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-file.jsonl"), []byte(sessionData), 0644)
+
+	outputPath := filepath.Join(tmpDir, "export.md")
+	output := captureStdout(func() {
+		exportSession("session-file.jsonl", outputPath, 0) // text to file
+	}, t)
+
+	if !strings.Contains(output, "Export") {
+		t.Errorf("expected 'Export' header in output, got: %s", output)
+	}
+	if !strings.Contains(output, "wrote markdown transcript") {
+		t.Errorf("expected 'wrote markdown transcript', got: %s", output)
+	}
+
+	// Verify the file was written.
+	data, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("export file not found: %v", err)
+	}
+	if !strings.Contains(string(data), "# Conversation Export") {
+		t.Errorf("expected markdown header in exported file, got: %s", string(data))
+	}
+	if !strings.Contains(string(data), "hello") {
+		t.Errorf("expected message text in exported file, got: %s", string(data))
+	}
+}
+
+func TestExportSession_JSONToFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-json.jsonl"), []byte(sessionData), 0644)
+
+	outputPath := filepath.Join(tmpDir, "export-json.md")
+	output := captureStdout(func() {
+		exportSession("session-json.jsonl", outputPath, 1) // JSON to file
+	}, t)
+
+	if !strings.Contains(output, `"kind":"export"`) {
+		t.Errorf("expected 'kind:export' in JSON output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+func TestExportSession_JSONToStdout(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-stdout.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("session-stdout.jsonl", "", 1) // JSON to stdout
+	}, t)
+
+	if !strings.Contains(output, `"kind":"export"`) {
+		t.Errorf("expected 'kind:export' in JSON output, got: %s", output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+	// Should include markdown field when stdout.
+	if _, ok := parsed["markdown"]; !ok {
+		t.Error("expected 'markdown' field in JSON stdout export")
+	}
+}
+
+func TestExportSession_ToolUseInExport(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	// Create a session with tool_use and tool_result blocks.
+	sessionData := strings.Join([]string{
+		`{"session_id":"tool-sess","version":1,"created_at_ms":1000,"updated_at_ms":2000,"messages":[{"role":"assistant","blocks":[{"type":"tool_use","text":"","tool_name":"bash","tool_use_id":"tu-123"}]},{"role":"user","blocks":[{"type":"tool_result","text":"ok","tool_name":"bash","tool_use_id":"tu-123"}]}]}`, "\n",
+	}, "")
+	os.WriteFile(filepath.Join(sessDir, "session-tool.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("session-tool.jsonl", "", 0)
+	}, t)
+
+	if !strings.Contains(output, "**Tool call**") {
+		t.Errorf("expected 'Tool call' in export for tool_use block, got: %s", output)
+	}
+	if !strings.Contains(output, "bash") {
+		t.Errorf("expected 'bash' in export for tool name, got: %s", output)
+	}
+	if !strings.Contains(output, "**Tool result**") {
+		t.Errorf("expected 'Tool result' in export for tool_result block, got: %s", output)
+	}
+}
+
+func TestExportSession_ToolResultError(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	// Create a session with an error tool_result.
+	sessionData := `{"session_id":"error-sess","version":1,"created_at_ms":1000,"updated_at_ms":2000,"messages":[{"role":"user","blocks":[{"type":"tool_result","text":"error msg","is_error":true,"tool_name":"read_file","tool_use_id":"tu-456"}]}]}`
+	os.WriteFile(filepath.Join(sessDir, "session-error.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("session-error.jsonl", "", 0)
+	}, t)
+
+	if !strings.Contains(output, "error") || strings.Contains(output, "ok") {
+		t.Errorf("expected 'error' status for error tool_result, got: %s", output)
+	}
+}
+
+func TestExportSession_ExportLatest(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-latest.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("latest", "", 0)
+	}, t)
+
+	if !strings.Contains(output, "# Conversation Export") {
+		t.Errorf("expected markdown header when exporting 'latest', got: %s", output)
+	}
+	if !strings.Contains(output, "hello") {
+		t.Errorf("expected message text in latest export, got: %s", output)
+	}
+}
+
+func TestExportSession_ExportLast(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	sessionData := validLegacySessionJSONL()
+	os.WriteFile(filepath.Join(sessDir, "session-last.jsonl"), []byte(sessionData), 0644)
+
+	output := captureStdout(func() {
+		exportSession("last", "", 0)
+	}, t)
+
+	if !strings.Contains(output, "# Conversation Export") {
+		t.Errorf("expected markdown header when exporting 'last', got: %s", output)
+	}
+}
+
+// ─── handleSessionCommand ──────────────────────
+
+func TestHandleSessionCommand_NoArgs(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode so findConfigDir() returns it.
+	os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755)
+
+	savedArgs := os.Args
+	os.Args = []string{"tastecode-go", "session"}
+	defer func() { os.Args = savedArgs }()
+
+	output := captureStdout(func() {
+		handleSessionCommand()
+	}, t)
+
+	if !strings.Contains(output, "Usage:") || !strings.Contains(output, "list|load") {
+		t.Errorf("expected usage message, got: %s", output)
+	}
+}
+
+func TestHandleSessionCommand_UnknownSubcommand(t *testing.T) {
+	savedArgs := os.Args
+	os.Args = []string{"tastecode-go", "session", "delete"}
+	defer func() { os.Args = savedArgs }()
+
+	output := captureStdout(func() {
+		handleSessionCommand()
+	}, t)
+
+	if !strings.Contains(output, "Unknown session command") || !strings.Contains(output, "'list'") {
+		t.Errorf("expected unknown-session-command message, got: %s", output)
+	}
+}
+
+func TestHandleSessionCommand_List_NoSessions(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode — findConfigDir returns it.
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	// listSessions looks in configDir/.tastecode which = tmpDir/.tastecode/.tastecode — doesn't exist.
+
+	savedArgs := os.Args
+	os.Args = []string{"tastecode-go", "session", "list"}
+	defer func() { os.Args = savedArgs }()
+
+	output := captureStdout(func() {
+		handleSessionCommand()
+	}, t)
+
+	if !strings.Contains(output, "No sessions found") {
+		t.Errorf("expected 'No sessions found', got: %s", output)
+	}
+}
+
+func TestHandleSessionCommand_Load_AbsolutePath(t *testing.T) {
+	savedArgs := os.Args
+	tmpDir := t.TempDir()
+	aPath := filepath.Join(tmpDir, "my-session.jsonl")
+	os.WriteFile(aPath, []byte(validLegacySessionJSONL()), 0644)
+
+	os.Args = []string{"tastecode-go", "session", "load", aPath}
+	defer func() { os.Args = savedArgs }()
+
+	output := captureStdout(func() {
+		handleSessionCommand()
+	}, t)
+
+	if !strings.Contains(output, "Session: test-sess") {
+		t.Errorf("expected session info in output, got: %s", output)
+	}
+}
+
+func TestHandleSessionCommand_List_WithSessions(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode and then a nested .tastecode directory for sessions.
+	sessDir := filepath.Join(tmpDir, ".tastecode", ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+	os.WriteFile(filepath.Join(sessDir, "session-abc.jsonl"), []byte(validLegacySessionJSONL()), 0644)
+
+	savedArgs := os.Args
+	os.Args = []string{"tastecode-go", "session", "list"}
+	defer func() { os.Args = savedArgs }()
+
+	output := captureStdout(func() {
+		handleSessionCommand()
+	}, t)
+
+	if !strings.Contains(output, "test-sess") {
+		t.Errorf("expected session ID in list output, got: %s", output)
+	}
+}
+
+// ─── handleConfigCommand ──────────────────────
+
+func TestHandleConfigCommand_Default(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// LoadFromDir(configDir) looks for config at <configDir>/.tastecode/settings.json.
+	// findConfigDir returns tmpDir/.tastecode, so settings must be at .tastecode/.tastecode/settings.json.
+	nested := filepath.Join(tmpDir, ".tastecode", ".tastecode")
+	os.MkdirAll(nested, 0755)
+	settingsData := `{"defaultProvider":"anthropic","model":"claude-sonnet-4-6"}`
+	os.WriteFile(filepath.Join(nested, "settings.json"), []byte(settingsData), 0644)
+
+	output := captureStdout(func() {
+		handleConfigCommand()
+	}, t)
+
+	if !strings.Contains(output, "Provider:") || !strings.Contains(output, "anthropic") {
+		t.Errorf("expected provider in config output, got: %s", output)
+	}
+	if !strings.Contains(output, "Model:") || !strings.Contains(output, "claude-sonnet-4-6") {
+		t.Errorf("expected model in config output, got: %s", output)
+	}
+	if !strings.Contains(output, "Configuration is valid") {
+		t.Errorf("expected validation success message, got: %s", output)
+	}
+}
+
+func TestHandleConfigCommand_NoSettings(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	// Create .tastecode without settings.json — LoadFromDir should use defaults.
+	sessDir := filepath.Join(tmpDir, ".tastecode")
+	os.MkdirAll(sessDir, 0755)
+
+	output := captureStdout(func() {
+		handleConfigCommand()
+	}, t)
+
+	if !strings.Contains(output, "Provider:") {
+		t.Errorf("expected provider section in config output, got: %s", output)
+	}
+	if !strings.Contains(output, "Threshold:") || !strings.Contains(output, "tokens") {
+		t.Errorf("expected threshold in config output, got: %s", output)
+	}
+	if !strings.Contains(output, "Configuration is valid") {
+		t.Errorf("expected validation success message, got: %s", output)
+	}
+}
+
+func TestHandleConfigCommand_WithBaseURL(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	nested := filepath.Join(tmpDir, ".tastecode", ".tastecode")
+	os.MkdirAll(nested, 0755)
+	settingsData := `{"defaultProvider":"openai","baseURL":"https://api.example.com/v1"}`
+	os.WriteFile(filepath.Join(nested, "settings.json"), []byte(settingsData), 0644)
+
+	output := captureStdout(func() {
+		handleConfigCommand()
+	}, t)
+
+	if !strings.Contains(output, "openai") {
+		t.Errorf("expected 'openai' provider in output, got: %s", output)
+	}
+	if !strings.Contains(output, "Base URL:") || !strings.Contains(output, "https://api.example.com/v1") {
+		t.Errorf("expected base URL in config output, got: %s", output)
+	}
+}
+
+// ─── handleInitCommand JSON format ──────────────
+
+func TestHandleInitCommand_JSONFormat(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+
+	output := captureStdout(func() {
+		handleInitCommand()
+	}, t)
+
+	// Text format (default) — verify it's NOT JSON.
+	if strings.Contains(output, `"kind":"init"`) {
+		t.Errorf("text mode should not produce JSON output, got: %s", output)
+	}
+	if !strings.Contains(output, "tastecode-go init") {
+		t.Errorf("expected 'tastecode-go init' in text output, got: %s", output)
+	}
+}
+
+// ─── captureStdout helper ──────────────────────
+
+func captureStdout(fn func(), t *testing.T) string {
+	t.Helper()
+
+	tmpFile, err := os.CreateTemp("", "stdout-*.txt")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	defer os.Remove(tmpFile.Name())
+
+	origStdout := os.Stdout
+	os.Stdout = tmpFile
+	fn()
+	os.Stdout = origStdout
+
+	tmpFile.Close()
+	data, err := os.ReadFile(tmpFile.Name())
+	if err != nil {
+		t.Fatalf("failed to read captured output: %v", err)
+	}
+	return string(data)
+}

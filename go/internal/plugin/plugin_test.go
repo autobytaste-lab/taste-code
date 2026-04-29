@@ -12,7 +12,7 @@ func TestPluginRegistry_AddAndGet(t *testing.T) {
 
 	p := &RegisteredPlugin{
 		Metadata: PluginMetadata{ID: "test@builtin", Name: "Test"},
-		Enabled:  true,
+		Active:   true,
 	}
 
 	if err := reg.Add(p); err != nil {
@@ -48,9 +48,9 @@ func TestPluginRegistry_Remove(t *testing.T) {
 
 func TestPluginRegistry_EnabledPlugins(t *testing.T) {
 	reg := NewPluginRegistry()
-	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Enabled: true})
-	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Enabled: false})
-	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "c"}, Enabled: true})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Active: true})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Active: false})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "c"}, Active: true})
 
 	enabled := reg.EnabledPlugins()
 	if len(enabled) != 2 {
@@ -61,11 +61,11 @@ func TestPluginRegistry_EnabledPlugins(t *testing.T) {
 func TestPluginRegistry_AggregatedHooks(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Metadata: PluginMetadata{ID: "p1"}, Active: true,
 		Hooks: PluginHooks{PreToolUse: []string{"hook1"}},
 	})
 	reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p2"}, Enabled: false,
+		Metadata: PluginMetadata{ID: "p2"}, Active:  false,
 		Hooks: PluginHooks{PostToolUse: []string{"hook2"}},
 	})
 
@@ -81,12 +81,12 @@ func TestPluginRegistry_AggregatedHooks(t *testing.T) {
 func TestPluginRegistry_ToolConflict(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Metadata: PluginMetadata{ID: "p1"}, Active: true,
 		Tools: []*PluginTool{{Name: "tool-a", PluginID: "p1"}},
 	})
 
 	err := reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p2"}, Enabled: true,
+		Metadata: PluginMetadata{ID: "p2"}, Active: true,
 		Tools: []*PluginTool{{Name: "tool-a", PluginID: "p2"}},
 	})
 	if err == nil {
@@ -155,7 +155,7 @@ func TestPluginLoadFailure_Error(t *testing.T) {
 }
 
 func TestPluginManifest_Validation(t *testing.T) {
-	cfg := NewPluginManagerConfig("")
+	cfg := NewManagerConfig("")
 
 	// Empty name should fail — write into a subdirectory
 	dir1 := t.TempDir()
@@ -163,7 +163,7 @@ func TestPluginManifest_Validation(t *testing.T) {
 	os.MkdirAll(subdir1, 0755)
 	manifestPath := filepath.Join(subdir1, "plugin.json")
 	os.WriteFile(manifestPath, []byte(`{"version":"1.0"}`), 0644)
-	mgr := NewPluginManager(cfg)
+	mgr := NewPluginManagerWithConfig(cfg)
 	plugins, failures := mgr.discoverDirectory(dir1, Builtin)
 	if len(plugins) != 0 || len(failures) == 0 {
 		t.Error("empty name should cause failure")
@@ -175,7 +175,7 @@ func TestPluginManifest_Validation(t *testing.T) {
 	os.MkdirAll(subdir2, 0755)
 	manifestPath = filepath.Join(subdir2, "plugin.json")
 	os.WriteFile(manifestPath, []byte(`{"name":"valid","version":"1.0"}`), 0644)
-	mgr2 := NewPluginManager(cfg)
+	mgr2 := NewPluginManagerWithConfig(cfg)
 	plugins, failures = mgr2.discoverDirectory(dir2, Builtin)
 	if len(plugins) != 1 {
 		t.Errorf("expected 1 plugin, got %d (failures: %v)", len(plugins), failures)
@@ -190,7 +190,7 @@ func TestPluginManifest_Validation(t *testing.T) {
 	os.MkdirAll(subdir3, 0755)
 	manifestPath = filepath.Join(subdir3, "plugin.json")
 	os.WriteFile(manifestPath, []byte(`{invalid}`), 0644)
-	mgr3 := NewPluginManager(cfg)
+	mgr3 := NewPluginManagerWithConfig(cfg)
 	plugins, failures = mgr3.discoverDirectory(dir3, Builtin)
 	if len(plugins) != 0 || len(failures) == 0 {
 		t.Error("invalid JSON should cause failure")
@@ -200,7 +200,7 @@ func TestPluginManifest_Validation(t *testing.T) {
 func TestPluginSummary(t *testing.T) {
 	p := &RegisteredPlugin{
 		Metadata: PluginMetadata{Name: "Test", Version: "1.0"},
-		Enabled:  true,
+		Active:   true,
 	}
 	s := p.Summary()
 	if s.Metadata.Name != "Test" || !s.Enabled {
@@ -261,8 +261,8 @@ func TestResolveEntry(t *testing.T) {
 
 func TestPluginRegistry_Summaries(t *testing.T) {
 	reg := NewPluginRegistry()
-	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Enabled: true})
-	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Enabled: false})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Active: true})
+	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "b"}, Active:  false})
 
 	summaries := reg.Summaries()
 	if len(summaries) != 2 {
@@ -296,11 +296,11 @@ func TestPluginRegistry_Contains(t *testing.T) {
 func TestAggregatedTools(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p1"}, Enabled: true,
+		Metadata: PluginMetadata{ID: "p1"}, Active: true,
 		Tools: []*PluginTool{{Name: "tool-a"}},
 	})
 	reg.Add(&RegisteredPlugin{
-		Metadata: PluginMetadata{ID: "p2"}, Enabled: false,
+		Metadata: PluginMetadata{ID: "p2"}, Active:  false,
 		Tools: []*PluginTool{{Name: "tool-b"}},
 	})
 

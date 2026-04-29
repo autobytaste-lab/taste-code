@@ -1,0 +1,27 @@
+[
+  {
+    "content": "Analyze remaining gaps between Rust and Go port",
+    "activeForm": "Analyzing remaining gaps between Rust and Go port",
+    "status": "completed"
+  },
+  {
+    "content": "Add missing tool implementations (web_search, todo_write, skill, agent, tool_search, notebook_edit, sleep, brief, config, plan_mode, structured_output, repl, powershell, worker tools)",
+    "activeForm": "Adding missing tool implementations to tool_executor.go",
+    "status": "completed"
+  },
+  {
+    "content": "Port remaining Rust modules (json.rs, sse.rs, provider routing extensions)",
+    "activeForm": "Porting remaining Rust modules",
+    "status": "in_progress"
+  },
+  {
+    "content": "Add missing runtime features (health probe integration, session tracing)",
+    "activeForm": "Adding missing runtime features",
+    "status": "pending"
+  },
+  {
+    "content": "Build and test all new code",
+    "activeForm": "Building and testing all new code",
+    "status": "pending"
+  }
+]

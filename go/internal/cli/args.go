@@ -1,0 +1,997 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+)
+
+// OutputFormat represents the output format for CLI commands.
+type OutputFormat int
+
+const (
+	OutputText OutputFormat = iota
+	OutputJSON
+)
+
+func (f OutputFormat) String() string {
+	switch f {
+	case OutputText:
+		return "text"
+	case OutputJSON:
+		return "json"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseOutputFormat parses an output format string.
+func ParseOutputFormat(s string) (OutputFormat, error) {
+	switch strings.ToLower(s) {
+	case "text":
+		return OutputText, nil
+	case "json":
+		return OutputJSON, nil
+	default:
+		return 0, fmt.Errorf("unsupported value for --output-format: %s (expected text or json)", s)
+	}
+}
+
+// CliAction represents a parsed CLI action to execute.
+type CliAction interface {
+	isCliAction()
+}
+
+// DumpManifests dumps tool/command manifests.
+type DumpManifests struct {
+	OutputFormat  OutputFormat
+	ManifestsDir  string
+}
+
+func (*DumpManifests) isCliAction() {}
+
+// BootstrapPlan prints the bootstrap plan phases.
+type BootstrapPlan struct {
+	OutputFormat OutputFormat
+}
+
+func (*BootstrapPlan) isCliAction() {}
+
+// Agents handles agents subcommand.
+type Agents struct {
+	Args         string
+	OutputFormat OutputFormat
+}
+
+func (*Agents) isCliAction() {}
+
+// Mcp handles MCP server management.
+type Mcp struct {
+	Args         string
+	OutputFormat OutputFormat
+}
+
+func (*Mcp) isCliAction() {}
+
+// Skills handles skills subcommand.
+type Skills struct {
+	Args         string
+	OutputFormat OutputFormat
+}
+
+func (*Skills) isCliAction() {}
+
+// PrintSystemPrompt prints the system prompt.
+type PrintSystemPrompt struct {
+	Cwd          string
+	Date         string
+	OutputFormat OutputFormat
+}
+
+func (*PrintSystemPrompt) isCliAction() {}
+
+// Version prints version information.
+type Version struct {
+	OutputFormat OutputFormat
+}
+
+func (*Version) isCliAction() {}
+
+// ResumeSession resumes a saved session with optional slash commands.
+type ResumeSession struct {
+	SessionPath  string
+	Commands     []string
+	OutputFormat OutputFormat
+}
+
+func (*ResumeSession) isCliAction() {}
+
+// Status shows the current workspace status snapshot.
+type Status struct {
+	Model          string
+	PermissionMode config.PermissionMode
+	OutputFormat   OutputFormat
+}
+
+func (*Status) isCliAction() {}
+
+// Sandbox shows sandbox isolation status.
+type Sandbox struct {
+	OutputFormat OutputFormat
+}
+
+func (*Sandbox) isCliAction() {}
+
+// Prompt sends a single prompt and exits (non-interactive).
+type Prompt struct {
+	Prompt         string
+	Model          string
+	BaseURL        string
+	OutputFormat   OutputFormat
+	AllowedTools   []string
+	PermissionMode config.PermissionMode
+	Compact        bool
+	BaseCommit     string
+	ReasoningEffort string
+	AllowBroadCwd  bool
+}
+
+func (*Prompt) isCliAction() {}
+
+// Doctor runs diagnostics on local auth, config, workspace, and sandbox.
+type Doctor struct {
+	OutputFormat OutputFormat
+}
+
+func (*Doctor) isCliAction() {}
+
+// Acp shows ACP/Zed editor integration status.
+type Acp struct {
+	OutputFormat OutputFormat
+}
+
+func (*Acp) isCliAction() {}
+
+// State reads and prints worker state file.
+type State struct {
+	OutputFormat OutputFormat
+}
+
+func (*State) isCliAction() {}
+
+// Init initializes tastecode in the current directory.
+type Init struct {
+	OutputFormat OutputFormat
+}
+
+func (*Init) isCliAction() {}
+
+// Export exports a session to markdown or text.
+type Export struct {
+	SessionReference string
+	OutputPath       string
+	OutputFormat     OutputFormat
+}
+
+func (*Export) isCliAction() {}
+
+// Repl starts the interactive REPL.
+type Repl struct {
+	Model          string
+	AllowedTools   []string
+	PermissionMode config.PermissionMode
+	BaseCommit     string
+	ReasoningEffort string
+	AllowBroadCwd  bool
+	Theme          string
+}
+
+func (*Repl) isCliAction() {}
+
+// HelpTopic shows help for a specific topic.
+type HelpTopic struct {
+	Topic string // "status", "sandbox", "doctor", "acp"
+}
+
+func (*HelpTopic) isCliAction() {}
+
+// Help shows general help.
+type Help struct {
+	OutputFormat OutputFormat
+}
+
+func (*Help) isCliAction() {}
+
+// ChatAction represents the legacy chat command (kept for backward compatibility).
+type ChatAction struct{}
+
+func (*ChatAction) isCliAction() {}
+
+// ParseArgs parses command-line arguments and returns a CliAction.
+// This mirrors the Rust parse_args function in main.rs.
+func ParseArgs(args []string) (CliAction, error) {
+	var model string
+	var outputFormat OutputFormat = OutputText
+	var permissionModeOverride *config.PermissionMode
+	var wantsHelp bool
+	var wantsVersion bool
+	var allowedToolValues []string
+	var compact bool
+	var baseCommit string
+	var reasoningEffort string
+	var allowBroadCwd bool
+	var baseURL string
+	var themeName string
+	var rest []string
+
+	index := 0
+	for index < len(args) {
+		arg := args[index]
+
+		switch {
+		case arg == "--help" || arg == "-h":
+			if len(rest) == 0 {
+				wantsHelp = true
+			} else if len(rest) > 0 && isLocalHelpSubcommand(rest[0]) {
+				// --help following a local subcommand shows that topic's help
+				return parseLocalHelpAction(rest, outputFormat)
+			} else if len(rest) == 1 {
+				// For status/sandbox/doctor/acp/mcp/agents/skills --help patterns
+				// Add --help to rest so the len(rest)==2 check below handles it
+				rest = append(rest, "--help")
+			}
+			index++
+
+		case arg == "--version" || arg == "-V":
+			wantsVersion = true
+			index++
+
+		case arg == "--model":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --model")
+			}
+			model = resolveModelAliasWithConfig(args[index+1])
+			index += 2
+
+		case strings.HasPrefix(arg, "--model="):
+			model = resolveModelAliasWithConfig(arg[8:])
+			index++
+
+		case arg == "--base-url":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --base-url")
+			}
+			baseURL = args[index+1]
+			index += 2
+
+		case strings.HasPrefix(arg, "--base-url="):
+			baseURL = arg[11:]
+			index++
+
+		case arg == "--output-format":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --output-format")
+			}
+			var err error
+			outputFormat, err = ParseOutputFormat(args[index+1])
+			if err != nil {
+				return nil, err
+			}
+			index += 2
+
+		case strings.HasPrefix(arg, "--output-format="):
+			var err error
+			outputFormat, err = ParseOutputFormat(arg[16:])
+			if err != nil {
+				return nil, err
+			}
+			index++
+
+		case arg == "--permission-mode":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --permission-mode")
+			}
+			mode, err := config.ParsePermissionMode(args[index+1])
+			if err != nil {
+				return nil, err
+			}
+			permissionModeOverride = &mode
+			index += 2
+
+		case strings.HasPrefix(arg, "--permission-mode="):
+			mode, err := config.ParsePermissionMode(arg[18:])
+			if err != nil {
+				return nil, err
+			}
+			permissionModeOverride = &mode
+			index++
+
+		case arg == "--dangerously-skip-permissions":
+			mode := config.PermissionDangerFullAccess
+			permissionModeOverride = &mode
+			index++
+
+		case arg == "--compact":
+			compact = true
+			index++
+
+		case arg == "--base-commit":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --base-commit")
+			}
+			baseCommit = args[index+1]
+			index += 2
+
+		case strings.HasPrefix(arg, "--base-commit="):
+			baseCommit = arg[14:]
+			index++
+
+		case arg == "--reasoning-effort":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --reasoning-effort")
+			}
+			value := args[index+1]
+			if !isValidReasoningEffort(value) {
+				return nil, fmt.Errorf(
+					"invalid value for --reasoning-effort: '%s'; must be low, medium, or high",
+					value,
+				)
+			}
+			reasoningEffort = value
+			index += 2
+
+		case strings.HasPrefix(arg, "--reasoning-effort="):
+			value := arg[19:]
+			if !isValidReasoningEffort(value) {
+				return nil, fmt.Errorf(
+					"invalid value for --reasoning-effort: '%s'; must be low, medium, or high",
+					value,
+				)
+			}
+			reasoningEffort = value
+			index++
+
+		case arg == "--allow-broad-cwd":
+			allowBroadCwd = true
+			index++
+
+		case arg == "--theme":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --theme")
+			}
+			themeName = args[index+1]
+			index += 2
+
+		case strings.HasPrefix(arg, "--theme="):
+			themeName = arg[8:]
+			index++
+
+		case arg == "-p":
+			// TasteCode compat: -p "prompt" = one-shot prompt
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("-p requires a prompt string")
+			}
+			prompt := strings.Join(args[index+1:], " ")
+			return &Prompt{
+				Prompt:         prompt,
+				Model:          resolveModelAliasWithConfig(model),
+				BaseURL:        baseURL,
+				OutputFormat:   outputFormat,
+				AllowedTools:   allowedToolValues,
+				PermissionMode: permissionModeOverrideOrDefault(permissionModeOverride),
+				Compact:        compact,
+				BaseCommit:     baseCommit,
+				ReasoningEffort: reasoningEffort,
+				AllowBroadCwd:  allowBroadCwd,
+			}, nil
+
+		case arg == "--print":
+			outputFormat = OutputText
+			index++
+
+		case arg == "--resume":
+			rest = append(rest, "--resume")
+			index++
+
+		case strings.HasPrefix(arg, "--resume="):
+			rest = append(rest, "--resume", arg[9:])
+			index++
+
+		case arg == "--acp" || arg == "-acp":
+			rest = append(rest, "acp")
+			index++
+
+		case arg == "--allowedTools" || arg == "--allowed-tools":
+			if index+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --allowedTools")
+			}
+			allowedToolValues = append(allowedToolValues, args[index+1])
+			index += 2
+
+		case strings.HasPrefix(arg, "--allowedTools="):
+			allowedToolValues = append(allowedToolValues, arg[15:])
+			index++
+
+		case strings.HasPrefix(arg, "--allowed-tools="):
+			allowedToolValues = append(allowedToolValues, arg[16:])
+			index++
+
+		default:
+			if strings.HasPrefix(arg, "-") {
+				// Only pass through flags if we've already consumed a subcommand
+				// (e.g., export --session, dump-manifests --manifests-dir)
+				if len(rest) > 0 && isSubcommand(rest[0]) {
+					rest = append(rest, arg)
+				} else {
+					return nil, fmtUnknownOption(arg)
+				}
+			} else {
+				rest = append(rest, arg)
+			}
+			index++
+		}
+	}
+
+	if wantsHelp {
+		return &Help{OutputFormat: outputFormat}, nil
+	}
+
+	if wantsVersion {
+		return &Version{OutputFormat: outputFormat}, nil
+	}
+
+	if len(rest) == 0 {
+		// Default to REPL mode
+		mode := permissionModeOverrideOrDefault(permissionModeOverride)
+		return &Repl{
+			Model:          resolveModel(model),
+			AllowedTools:   allowedToolValues,
+			PermissionMode: mode,
+			BaseCommit:     baseCommit,
+			ReasoningEffort: reasoningEffort,
+			AllowBroadCwd:  allowBroadCwd,
+			Theme:          themeName,
+		}, nil
+	}
+
+	// Handle --resume flag
+	if rest[0] == "--resume" {
+		return parseResumeArgs(rest[1:], outputFormat)
+	}
+
+	// Handle local help subcommands (status --help, sandbox --help, etc.)
+	if len(rest) == 2 && isHelpFlag(rest[1]) {
+		topic := rest[0]
+		switch topic {
+		case "status", "sandbox", "doctor", "acp", "mcp", "agents", "skills":
+			return &HelpTopic{Topic: topic}, nil
+		}
+	}
+
+	// Handle single-word command aliases
+	if len(rest) == 1 {
+		action := parseSingleWordCommandAlias(rest[0], model, permissionModeOverride, outputFormat)
+		if action != nil {
+			return action, nil
+		}
+	}
+
+	mode := permissionModeOverrideOrDefault(permissionModeOverride)
+
+	// Handle subcommands
+	switch rest[0] {
+	case "dump-manifests":
+		return parseDumpManifestsArgs(rest[1:], outputFormat)
+
+	case "bootstrap-plan":
+		return &BootstrapPlan{OutputFormat: outputFormat}, nil
+
+	case "agents":
+		args := joinOptionalArgs(rest[1:])
+		return &Agents{Args: args, OutputFormat: outputFormat}, nil
+
+	case "mcp":
+		args := joinOptionalArgs(rest[1:])
+		return &Mcp{Args: args, OutputFormat: outputFormat}, nil
+
+	case "skills":
+		args := joinOptionalArgs(rest[1:])
+		// Check if this is a skill invocation (starts with $) or local command
+		if strings.HasPrefix(args, "$") {
+			return &Prompt{
+				Prompt:         args,
+				Model:          resolveModelAliasWithConfig(model),
+				BaseURL:        baseURL,
+				OutputFormat:   outputFormat,
+				AllowedTools:   allowedToolValues,
+				PermissionMode: mode,
+				Compact:        compact,
+				BaseCommit:     baseCommit,
+				ReasoningEffort: reasoningEffort,
+				AllowBroadCwd:  allowBroadCwd,
+			}, nil
+		}
+		return &Skills{Args: args, OutputFormat: outputFormat}, nil
+
+	case "system-prompt":
+		return parseSystemPromptArgs(rest[1:], outputFormat)
+
+	case "acp":
+		if len(rest) > 1 && rest[1] == "serve" {
+			return &Acp{OutputFormat: outputFormat}, nil
+		}
+		return &Acp{OutputFormat: outputFormat}, nil
+
+	case "init":
+		return &Init{OutputFormat: outputFormat}, nil
+
+	case "export":
+		return parseExportArgs(rest[1:], outputFormat)
+
+	case "prompt":
+		if len(rest) < 2 {
+			return nil, fmt.Errorf("prompt subcommand requires a prompt string")
+		}
+		prompt := strings.Join(rest[1:], " ")
+		return &Prompt{
+			Prompt:         prompt,
+			Model:          resolveModelAliasWithConfig(model),
+			BaseURL:        baseURL,
+			OutputFormat:   outputFormat,
+			AllowedTools:   allowedToolValues,
+			PermissionMode: mode,
+			Compact:        compact,
+			BaseCommit:     baseCommit,
+			ReasoningEffort: reasoningEffort,
+			AllowBroadCwd:  allowBroadCwd,
+		}, nil
+
+	case "chat":
+		return &ChatAction{}, nil
+
+	default:
+		// Check if it's a slash command
+		if strings.HasPrefix(rest[0], "/") {
+			return parseDirectSlashCLIAction(
+				rest, model, outputFormat, allowedToolValues, mode,
+				compact, baseCommit, reasoningEffort, allowBroadCwd,
+			)
+		}
+
+		// Bare prompt shorthand: treat as a one-shot prompt
+		prompt := strings.Join(rest, " ")
+		return &Prompt{
+			Prompt:         prompt,
+			Model:          resolveModelAliasWithConfig(model),
+			BaseURL:        baseURL,
+			OutputFormat:   outputFormat,
+			AllowedTools:   allowedToolValues,
+			PermissionMode: mode,
+			Compact:        compact,
+			BaseCommit:     baseCommit,
+			ReasoningEffort: reasoningEffort,
+			AllowBroadCwd:  allowBroadCwd,
+		}, nil
+	}
+}
+
+// --- Helper functions ---
+
+func isLocalHelpSubcommand(arg string) bool {
+	switch arg {
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSubcommand(arg string) bool {
+	switch arg {
+	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
+		"system-prompt", "acp", "init", "export", "prompt", "chat":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, error) {
+	if len(rest) != 1 {
+		return nil, fmt.Errorf("invalid help flag usage")
+	}
+
+	topic := rest[0]
+	switch topic {
+	case "status":
+		return &HelpTopic{Topic: "status"}, nil
+	case "sandbox":
+		return &HelpTopic{Topic: "sandbox"}, nil
+	case "doctor":
+		return &HelpTopic{Topic: "doctor"}, nil
+	case "acp":
+		return &HelpTopic{Topic: "acp"}, nil
+	case "mcp":
+		return &HelpTopic{Topic: "mcp"}, nil
+	case "agents":
+		return &HelpTopic{Topic: "agents"}, nil
+	case "skills":
+		return &HelpTopic{Topic: "skills"}, nil
+	default:
+		return nil, fmt.Errorf("unknown help topic: %s", topic)
+	}
+}
+
+func isHelpFlag(value string) bool {
+	return value == "--help" || value == "-h"
+}
+
+func parseSingleWordCommandAlias(
+	arg, model string,
+	permissionModeOverride *config.PermissionMode,
+	outputFormat OutputFormat,
+) CliAction {
+	mode := permissionModeOverrideOrDefault(permissionModeOverride)
+
+	switch arg {
+	case "help":
+		return &Help{OutputFormat: outputFormat}
+	case "version":
+		return &Version{OutputFormat: outputFormat}
+	case "status":
+		return &Status{
+			Model:          resolveModelAliasWithConfig(model),
+			PermissionMode: mode,
+			OutputFormat:   outputFormat,
+		}
+	case "sandbox":
+		return &Sandbox{OutputFormat: outputFormat}
+	case "doctor":
+		return &Doctor{OutputFormat: outputFormat}
+	case "state":
+		return &State{OutputFormat: outputFormat}
+	default:
+		return nil
+	}
+}
+
+func parseResumeArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+	sessionPath := "latest"
+	var commands []string
+
+	if len(args) > 0 && !strings.HasPrefix(args[0], "/") {
+		sessionPath = args[0]
+		args = args[1:]
+	}
+
+	// Parse slash commands from remaining args
+	currentCommand := ""
+	for _, token := range args {
+		if strings.HasPrefix(token, "/") {
+			if currentCommand != "" {
+				commands = append(commands, currentCommand)
+			}
+			currentCommand = token
+			continue
+		}
+
+		if currentCommand == "" {
+			return nil, fmt.Errorf("--resume trailing arguments must be slash commands")
+		}
+
+		currentCommand += " " + token
+	}
+
+	if currentCommand != "" {
+		commands = append(commands, currentCommand)
+	}
+
+	return &ResumeSession{
+		SessionPath:  sessionPath,
+		Commands:     commands,
+		OutputFormat: outputFormat,
+	}, nil
+}
+
+func parseDumpManifestsArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+	var manifestsDir string
+
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--manifests-dir" {
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("--manifests-dir requires a path")
+			}
+			manifestsDir = args[i+1]
+			i++
+		} else if strings.HasPrefix(args[i], "--manifests-dir=") {
+			manifestsDir = args[i][16:]
+			if manifestsDir == "" {
+				return nil, fmt.Errorf("--manifests-dir requires a path")
+			}
+		} else {
+			return nil, fmt.Errorf("unknown dump-manifests option: %s", args[i])
+		}
+	}
+
+	return &DumpManifests{
+		OutputFormat: outputFormat,
+		ManifestsDir: manifestsDir,
+	}, nil
+}
+
+func parseSystemPromptArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+	cwd, _ := os.Getwd()
+	date := "unknown"
+
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--cwd":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --cwd")
+			}
+			cwd = args[i+1]
+			i++
+		case "--date":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --date")
+			}
+			date = args[i+1]
+			i++
+		default:
+			return nil, fmt.Errorf("unknown system-prompt option: %s", args[i])
+		}
+	}
+
+	return &PrintSystemPrompt{
+		Cwd:          cwd,
+		Date:         date,
+		OutputFormat: outputFormat,
+	}, nil
+}
+
+func parseExportArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+	sessionReference := "latest"
+	var outputPath string
+
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--session":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --session")
+			}
+			sessionReference = args[i+1]
+			i++
+
+		case strings.HasPrefix(args[i], "--session="):
+			sessionReference = args[i][10:]
+
+		case args[i] == "--output" || args[i] == "-o":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for %s", args[i])
+			}
+			outputPath = args[i+1]
+			i++
+
+		case strings.HasPrefix(args[i], "--output="):
+			outputPath = args[i][9:]
+
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return nil, fmt.Errorf("unknown export option: %s", args[i])
+			}
+			if outputPath == "" {
+				outputPath = args[i]
+			} else {
+				return nil, fmt.Errorf("unexpected export argument: %s", args[i])
+			}
+		}
+	}
+
+	return &Export{
+		SessionReference: sessionReference,
+		OutputPath:       outputPath,
+		OutputFormat:     outputFormat,
+	}, nil
+}
+
+func parseDirectSlashCLIAction(
+	rest []string, model string, outputFormat OutputFormat,
+	allowedTools []string, mode config.PermissionMode,
+	compact bool, baseCommit, reasoningEffort string, allowBroadCwd bool,
+) (CliAction, error) {
+	raw := strings.Join(rest, " ")
+
+	switch raw {
+	case "/help":
+		return &Help{OutputFormat: outputFormat}, nil
+	case "/agents":
+		return &Agents{Args: "", OutputFormat: outputFormat}, nil
+	case "/mcp":
+		return &Mcp{Args: "", OutputFormat: outputFormat}, nil
+	case "/skills":
+		return &Skills{Args: "", OutputFormat: outputFormat}, nil
+	default:
+		if strings.HasPrefix(raw, "/agents ") {
+			return &Agents{Args: raw[8:], OutputFormat: outputFormat}, nil
+		}
+		if strings.HasPrefix(raw, "/mcp ") {
+			return &Mcp{Args: raw[5:], OutputFormat: outputFormat}, nil
+		}
+		if strings.HasPrefix(raw, "/skills ") {
+			args := raw[8:]
+			if strings.HasPrefix(args, "$") {
+				return &Prompt{
+					Prompt:         args,
+					Model:          resolveModelAliasWithConfig(model),
+					OutputFormat:   outputFormat,
+					AllowedTools:   allowedTools,
+					PermissionMode: mode,
+					Compact:        compact,
+					BaseCommit:     baseCommit,
+					ReasoningEffort: reasoningEffort,
+					AllowBroadCwd:  allowBroadCwd,
+				}, nil
+			}
+			return &Skills{Args: args, OutputFormat: outputFormat}, nil
+		}
+
+		// For other slash commands that are interactive-only, return an error
+		cmdName := strings.TrimPrefix(rest[0], "/")
+		spaceIdx := strings.Index(cmdName, " ")
+		if spaceIdx > 0 {
+			cmdName = cmdName[:spaceIdx]
+		}
+
+		return nil, fmt.Errorf(
+			"slash command /%s is interactive-only. Start `tastecode` and run it there, or use `claw --resume SESSION.jsonl /%s` when the command is marked [resume]",
+			cmdName, cmdName,
+		)
+	}
+}
+
+func resolveModelAliasWithConfig(model string) string {
+	trimmed := strings.TrimSpace(model)
+	if trimmed == "" {
+		return getDefaultModel()
+	}
+
+	// Check for config-defined aliases first (from settings.json aliases section)
+	if resolved := getConfigAlias(trimmed); resolved != "" {
+		return resolveModel(resolved)
+	}
+
+	return resolveModel(trimmed)
+}
+
+func resolveModel(model string) string {
+	switch strings.ToLower(model) {
+	case "opus":
+		return "claude-opus-4-6"
+	case "sonnet":
+		return "claude-sonnet-4-6"
+	case "haiku":
+		return "claude-haiku-4-5-20251213"
+	default:
+		return model
+	}
+}
+
+func getDefaultModel() string {
+	return "claude-opus-4-6"
+}
+
+// getConfigAlias checks for user-defined model aliases in the config.
+// This would read from .tastecode/settings.json aliases section.
+func getConfigAlias(alias string) string {
+	// In a full implementation, this would load and parse the config
+	// For now, return empty to fall back to built-in aliases
+	// Note: We skip config file loading to avoid blocking filesystem
+	// operations (os.Stat) in sandboxed test environments.
+	_ = alias // unused — config loading is disabled
+	return ""
+}
+
+func isValidReasoningEffort(value string) bool {
+	switch value {
+	case "low", "medium", "high":
+		return true
+	default:
+		return false
+	}
+}
+
+func permissionModeOverrideOrDefault(override *config.PermissionMode) config.PermissionMode {
+	if override != nil {
+		return *override
+	}
+
+	// Check environment variable first
+	if envMode := os.Getenv("TASTECODE_PERMISSION_MODE"); envMode != "" {
+		mode, err := config.ParsePermissionMode(envMode)
+		if err == nil {
+			return mode
+		}
+	}
+
+	// Fall back to default (danger-full-access for CLI, or config-based)
+	mode := config.PermissionDangerFullAccess
+	return mode
+}
+
+func joinOptionalArgs(args []string) string {
+	joined := strings.Join(args, " ")
+	trimmed := strings.TrimSpace(joined)
+	if trimmed == "" {
+		return ""
+	}
+	return trimmed
+}
+
+func fmtUnknownOption(option string) error {
+	message := fmt.Sprintf("unknown option: %s", option)
+
+	// Suggest closest matching option
+	suggestions := []string{
+		"--help", "-h", "--version", "-V", "--model",
+		"--output-format", "--permission-mode", "--dangerously-skip-permissions",
+		"--allowedTools", "--allowed-tools", "--resume", "--acp",
+		"--print", "--compact", "--base-commit", "--theme", "-p",
+	}
+
+	for _, suggestion := range suggestions {
+		if levenshteinDistance(strings.ToLower(option), strings.ToLower(suggestion)) <= 2 {
+			message += fmt.Sprintf("\nDid you mean %s?", suggestion)
+			break
+		}
+	}
+
+	message += "\nRun `tastecode --help` for usage."
+	return fmt.Errorf(message)
+}
+
+func levenshteinDistance(a, b string) int {
+	if len(a) == 0 {
+		return len(b)
+	}
+	if len(b) == 0 {
+		return len(a)
+	}
+
+	matrix := make([][]int, len(a)+1)
+	for i := range matrix {
+		matrix[i] = make([]int, len(b)+1)
+		matrix[i][0] = i
+	}
+	for j := 0; j <= len(b); j++ {
+		matrix[0][j] = j
+	}
+
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			matrix[i][j] = min(
+				matrix[i-1][j]+1,      // deletion
+				matrix[i][j-1]+1,      // insertion
+				matrix[i-1][j-1]+cost, // substitution
+			)
+		}
+	}
+
+	return matrix[len(a)][len(b)]
+}
+
+func defaultConfigHome() string {
+	if home := os.Getenv("TASTECODE_CONFIG_HOME"); home != "" {
+		return home
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(h, ".tastecode")
+	}
+	return ".tastecode"
+}

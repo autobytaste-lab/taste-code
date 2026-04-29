@@ -48,18 +48,27 @@ func FetchURL(url string, timeout time.Duration) (*WebFetchResult, error) {
 	}, nil
 }
 
+// WebSearchInput holds parameters for a web search operation.
+type WebSearchInput struct {
+	Query          string   `json:"query"`
+	AllowedDomains []string `json:"allowed_domains,omitempty"`
+	BlockedDomains []string `json:"blocked_domains,omitempty"`
+}
+
 // SearchWeb performs a web search and returns results.
-func SearchWeb(query string) ([]SearchResult, error) {
+func SearchWeb(input WebSearchInput) ([]SearchResult, error) {
 	// Placeholder for web search implementation.
 	// In the full version, this would integrate with a search API (e.g., DuckDuckGo, Google).
+	_ = input.AllowedDomains
+	_ = input.BlockedDomains
 	return nil, fmt.Errorf("web search not yet implemented")
 }
 
 // SearchResult represents a single search result.
 type SearchResult struct {
-	Title   string
-	URL     string
-	Snippet string
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Snippet string `json:"snippet"`
 }
 
 // extractText attempts to extract readable text from HTML content.

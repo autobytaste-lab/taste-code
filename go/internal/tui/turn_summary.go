@@ -1,0 +1,207 @@
+package tui
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// MessageTurnSummary holds the data needed to render a post-turn summary.
+type MessageTurnSummary struct {
+	AssistantMessages []AssistantMessage
+	CostDelta         *float64
+}
+
+// AssistantMessage represents one assistant message in a turn.
+type AssistantMessage struct {
+	Blocks []ContentBlock
+}
+
+// ContentBlock is a variant representing different block types from the LLM response.
+type ContentBlock struct {
+	BlockType string // "text", "tool_use", etc.
+	Name      string // tool name for tool_use blocks
+	Input     string // JSON input string for tool_use blocks
+	Text      string // text content for text blocks
+}
+
+// WriteTools lists tool names known to modify files.
+var writeTools = []string{
+	"str_replace_editor",
+	"str_replace_based_edit_tool",
+	"write_file",
+	"create_file",
+	"edit_file",
+}
+
+// IsWriteTool returns true if the tool name is known to modify files.
+func IsWriteTool(name string) bool {
+	lower := strings.ToLower(name)
+	for _, w := range writeTools {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	return strings.Contains(lower, "write") ||
+		strings.Contains(lower, "edit") ||
+		strings.Contains(lower, "create") ||
+		strings.Contains(lower, "patch")
+}
+
+// ExtractFilePath extracts a file path from a JSON tool-use input string.
+func ExtractFilePath(input string) *string {
+	var v map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &v); err != nil {
+		return nil
+	}
+
+	for _, key := range []string{"path", "file_path", "filename", "filepath"} {
+		if val, ok := v[key]; ok {
+			if str, ok := val.(string); ok && str != "" {
+				return &str
+			}
+		}
+	}
+	return nil
+}
+
+// RenderTurnSummary renders a compact summary line after each completed assistant turn.
+func RenderTurnSummary(summary *MessageTurnSummary) string {
+	if summary == nil || len(summary.AssistantMessages) == 0 {
+		return ""
+	}
+
+	toolCounts := make(map[string]int)
+	var changedFiles []string
+
+	for _, msg := range summary.AssistantMessages {
+		for _, block := range msg.Blocks {
+			if block.BlockType == "tool_use" {
+				toolCounts[block.Name]++
+				if IsWriteTool(block.Name) {
+					if path := ExtractFilePath(block.Input); path != nil && !containsString(changedFiles, *path) {
+						changedFiles = append(changedFiles, *path)
+					}
+				}
+			}
+		}
+	}
+
+	if len(toolCounts) == 0 {
+		return ""
+	}
+
+	var parts []string
+
+	// Format tool list: "bash(3), edit(2)" or just "bash" if count=1.
+	for _, name := range sortedToolNames(toolCounts) {
+		count := toolCounts[name]
+		short := shortenToolName(name)
+		if count > 1 {
+			parts = append(parts, fmt.Sprintf("%s(%d)", short, count))
+		} else {
+			parts = append(parts, short)
+		}
+	}
+
+	result := "  ↳ " + strings.Join(parts, ", ")
+
+	if len(changedFiles) > 0 {
+		n := len(changedFiles)
+		result += fmt.Sprintf("  ·  \x1b[2m%d file%s changed\x1b[0m", n, func(n int) string { if n == 1 { return "" } else { return "s" } }(n))
+
+		// Show file names inline (up to 3).
+		var names []string
+		for _, p := range changedFiles[:min(3, len(changedFiles))] {
+			names = append(names, baseName(p))
+		}
+		extra := n - 3
+		if extra > 0 {
+			names = append(names, fmt.Sprintf("+%d more", extra))
+		}
+		result += fmt.Sprintf(" (\x1b[2m%s\x1b[0m)", strings.Join(names, ", "))
+	}
+
+	if summary.CostDelta != nil && *summary.CostDelta > 0.0001 {
+		costStr := FormatCost(*summary.CostDelta)
+		result += fmt.Sprintf("  ·  \x1b[2m%s\x1b[0m", costStr)
+	}
+
+	return result + "\n"
+}
+
+func sortedToolNames(counts map[string]int) []string {
+	names := make([]string, 0, len(counts))
+	for name := range counts {
+		names = append(names, name)
+	}
+	// Simple sort for deterministic output.
+	for i := 0; i < len(names); i++ {
+		for j := i + 1; j < len(names); j++ {
+			if names[i] > names[j] {
+				names[i], names[j] = names[j], names[i]
+			}
+		}
+	}
+	return names
+}
+
+func containsString(slice []string, s string) bool {
+	for _, v := range slice {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// shortenToolName maps verbose tool names to short display labels.
+func shortenToolName(name string) string {
+	switch name {
+	case "str_replace_editor", "str_replace_based_edit_tool":
+		return "edit"
+	case "bash", "shell", "run_shell_command":
+		return "bash"
+	case "read_file", "view_file":
+		return "read"
+	case "write_file", "create_file", "edit_file":
+		return "write"
+	case "glob_search":
+		return "glob"
+	case "grep_search":
+		return "grep"
+	case "list_directory":
+		return "ls"
+	case "web_search":
+		return "search"
+	case "web_fetch", "fetch_url":
+		return "fetch"
+	default:
+		return name
+	}
+}
+
+func baseName(path string) string {
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[i+1:]
+	}
+	if i := strings.LastIndex(path, "\\"); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+// formatCost formats a cost value as a dollar amount.
+func FormatCost(cost float64) string {
+	if cost < 0.01 {
+		return fmt.Sprintf("$%.4f", cost)
+	}
+	return fmt.Sprintf("$%.3f", cost)
+}

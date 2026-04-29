@@ -1,0 +1,877 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Provider identifies the LLM provider.
+type Provider int
+
+const (
+	ProviderAnthropic Provider = iota
+	ProviderOpenAI
+	ProviderXAI
+	ProviderDashScope
+)
+
+func (p Provider) String() string {
+	switch p {
+	case ProviderAnthropic:
+		return "anthropic"
+	case ProviderOpenAI:
+		return "openai"
+	case ProviderXAI:
+		return "xai"
+	case ProviderDashScope:
+		return "dashscope"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseProvider parses a provider name string.
+func ParseProvider(s string) (Provider, error) {
+	switch strings.ToLower(s) {
+	case "anthropic":
+		return ProviderAnthropic, nil
+	case "openai":
+		return ProviderOpenAI, nil
+	case "xai", "xAI":
+		return ProviderXAI, nil
+	case "dashscope":
+		return ProviderDashScope, nil
+	default:
+		return 0, fmt.Errorf("unknown provider: %s", s)
+	}
+}
+
+// PermissionMode represents the permission level.
+type PermissionMode int
+
+const (
+	PermissionReadOnly PermissionMode = iota
+	PermissionWorkspaceWrite
+	PermissionDangerFullAccess
+)
+
+func (m PermissionMode) String() string {
+	switch m {
+	case PermissionReadOnly:
+		return "read-only"
+	case PermissionWorkspaceWrite:
+		return "workspace-write"
+	case PermissionDangerFullAccess:
+		return "danger-full-access"
+	default:
+		return "unknown"
+	}
+}
+
+// ParsePermissionMode parses a permission mode string.
+func ParsePermissionMode(s string) (PermissionMode, error) {
+	switch strings.ToLower(s) {
+	case "default", "plan", "read-only":
+		return PermissionReadOnly, nil
+	case "acceptedits", "auto", "workspace-write":
+		return PermissionWorkspaceWrite, nil
+	case "dontask", "danger-full-access":
+		return PermissionDangerFullAccess, nil
+	default:
+		return 0, fmt.Errorf("unknown permission mode: %s", s)
+	}
+}
+
+// McpTransport represents the transport type for MCP servers.
+type McpTransport int
+
+const (
+	McpTransportStdio McpTransport = iota
+	McpTransportSse
+	McpTransportHttp
+	McpTransportWs
+	McpTransportSdk
+	McpTransportManagedProxy
+)
+
+func (t McpTransport) String() string {
+	switch t {
+	case McpTransportStdio:
+		return "stdio"
+	case McpTransportSse:
+		return "sse"
+	case McpTransportHttp:
+		return "http"
+	case McpTransportWs:
+		return "ws"
+	case McpTransportSdk:
+		return "sdk"
+	case McpTransportManagedProxy:
+		return "claudeai-proxy"
+	default:
+		return "unknown"
+	}
+}
+
+// ConfigSource identifies where a config file was loaded from.
+type ConfigSource int
+
+const (
+	ConfigSourceUser ConfigSource = iota
+	ConfigSourceProject
+	ConfigSourceLocal
+)
+
+func (s ConfigSource) String() string {
+	switch s {
+	case ConfigSourceUser:
+		return "user"
+	case ConfigSourceProject:
+		return "project"
+	case ConfigSourceLocal:
+		return "local"
+	default:
+		return "unknown"
+	}
+}
+
+// --- RuntimeConfig (the fully merged config consumed by the runtime) ---
+
+// McpStdioServerConfig defines a stdio-based MCP server.
+type McpStdioServerConfig struct {
+	Command           string            `json:"command"`
+	Args              []string          `json:"args,omitempty"`
+	Env               map[string]string `json:"env,omitempty"`
+	ToolCallTimeoutMs *uint64           `json:"tool_call_timeout_ms,omitempty"`
+}
+
+// McpOAuthConfig holds OAuth overrides for an MCP server.
+type McpOAuthConfig struct {
+	ClientID              *string `json:"client_id,omitempty"`
+	CallbackPort          *uint16 `json:"callback_port,omitempty"`
+	AuthServerMetadataURL *string `json:"auth_server_metadata_url,omitempty"`
+	XAA                   *bool   `json:"xaa,omitempty"`
+}
+
+// McpRemoteServerConfig defines an HTTP/SSE-based MCP server.
+type McpRemoteServerConfig struct {
+	URL            string            `json:"url"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	HeadersHelper  *string           `json:"headers_helper,omitempty"`
+	OAuth          *McpOAuthConfig   `json:"oauth,omitempty"`
+}
+
+// McpWebSocketServerConfig defines a WebSocket-based MCP server.
+type McpWebSocketServerConfig struct {
+	URL            string            `json:"url"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	HeadersHelper  *string           `json:"headers_helper,omitempty"`
+}
+
+// McpSdkServerConfig defines an SDK-based MCP server.
+type McpSdkServerConfig struct {
+	Name string `json:"name"`
+}
+
+// McpManagedProxyServerConfig defines a managed-proxy MCP server.
+type McpManagedProxyServerConfig struct {
+	URL string `json:"url"`
+	ID  string `json:"id"`
+}
+
+// ScopedMcpServerConfig pairs an MCP config with its source scope.
+type ScopedMcpServerConfig struct {
+	Scope  ConfigSource        `json:"-"`
+	Config McpServerConfig     `json:"config"`
+}
+
+// McpServerConfig is a union type for all MCP server variants.
+type McpServerConfig interface{}
+
+// McpConfigCollection holds discovered MCP servers.
+type McpConfigCollection struct {
+	Servers map[string]ScopedMcpServerConfig
+}
+
+func (c *McpConfigCollection) Get(name string) *ScopedMcpServerConfig {
+	if c == nil {
+		return nil
+	}
+	s, ok := c.Servers[name]
+	if !ok {
+		return nil
+	}
+	return &s
+}
+
+// OAuthConfig holds OAuth client configuration.
+type OAuthConfig struct {
+	ClientID            string   `json:"client_id"`
+	AuthorizeURL        string   `json:"authorize_url"`
+	TokenURL            string   `json:"token_url"`
+	CallbackPort        *uint16  `json:"callback_port,omitempty"`
+	ManualRedirectURL   *string  `json:"manual_redirect_url,omitempty"`
+	Scopes              []string `json:"scopes,omitempty"`
+}
+
+// RuntimeHookConfig holds hook command lists.
+type RuntimeHookConfig struct {
+	PreToolUse          []string `json:"pre_tool_use,omitempty"`
+	PostToolUse         []string `json:"post_tool_use,omitempty"`
+	PostToolUseFailure  []string `json:"post_tool_use_failure,omitempty"`
+}
+
+// Merge merges another hook config into this one, deduplicating.
+func (h *RuntimeHookConfig) Merge(other *RuntimeHookConfig) {
+	for _, cmd := range other.PreToolUse {
+		if !contains(h.PreToolUse, cmd) {
+			h.PreToolUse = append(h.PreToolUse, cmd)
+		}
+	}
+	for _, cmd := range other.PostToolUse {
+		if !contains(h.PostToolUse, cmd) {
+			h.PostToolUse = append(h.PostToolUse, cmd)
+		}
+	}
+	for _, cmd := range other.PostToolUseFailure {
+		if !contains(h.PostToolUseFailure, cmd) {
+			h.PostToolUseFailure = append(h.PostToolUseFailure, cmd)
+		}
+	}
+}
+
+// RuntimePluginConfig holds plugin-related settings.
+type RuntimePluginConfig struct {
+	EnabledPlugins     map[string]bool `json:"enabled_plugins,omitempty"`
+	ExternalDirectories []string       `json:"external_directories,omitempty"`
+	InstallRoot        *string         `json:"install_root,omitempty"`
+	RegistryPath       *string         `json:"registry_path,omitempty"`
+	BundledRoot        *string         `json:"bundled_root,omitempty"`
+	MaxOutputTokens    *uint32         `json:"max_output_tokens,omitempty"`
+}
+
+// StateFor returns the enabled state for a plugin, falling back to defaultEnabled.
+func (p *RuntimePluginConfig) StateFor(id string, defaultEnabled bool) bool {
+	if v, ok := p.EnabledPlugins[id]; ok {
+		return v
+	}
+	return defaultEnabled
+}
+
+// SetPluginState updates the enabled state for a plugin.
+func (p *RuntimePluginConfig) SetPluginState(id string, enabled bool) {
+	if p.EnabledPlugins == nil {
+		p.EnabledPlugins = make(map[string]bool)
+	}
+	p.EnabledPlugins[id] = enabled
+}
+
+// RuntimePermissionRuleConfig holds permission rule lists.
+type RuntimePermissionRuleConfig struct {
+	Allow []string `json:"allow,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
+	Ask   []string `json:"ask,omitempty"`
+}
+
+// SandboxConfig holds sandbox settings.
+type SandboxConfig struct {
+	Enabled              *bool                `json:"enabled,omitempty"`
+	NamespaceRestrictions *bool               `json:"namespace_restrictions,omitempty"`
+	NetworkIsolation     *bool                `json:"network_isolation,omitempty"`
+	FilesystemMode       *string              `json:"filesystem_mode,omitempty"`
+	AllowedMounts        []string             `json:"allowed_mounts,omitempty"`
+}
+
+// ProviderFallbackConfig holds the provider fallback chain.
+type ProviderFallbackConfig struct {
+	Primary   *string  `json:"primary,omitempty"`
+	Fallbacks []string `json:"fallbacks,omitempty"`
+}
+
+func (f *ProviderFallbackConfig) IsEmpty() bool {
+	return f.Primary == nil && len(f.Fallbacks) == 0
+}
+
+// CompactionConfig holds compaction-related settings.
+type CompactionConfig struct {
+	InputTokenThreshold    int `json:"input_token_threshold,omitempty"`
+	OutputTokenThreshold   int `json:"output_token_threshold,omitempty"`
+	MaxTokens              int `json:"max_tokens,omitempty"`
+}
+
+func (c *CompactionConfig) IsEmpty() bool {
+	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
+}
+
+// RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
+type RuntimeFeatureConfig struct {
+	Hooks            RuntimeHookConfig
+	Plugins          RuntimePluginConfig
+	Mcp              McpConfigCollection
+	OAuth            *OAuthConfig
+	Model            *string
+	SystemPrompt     *string
+	Temperature      *float64
+	BaseURL          *string
+	DefaultProvider  *string
+	Compaction       CompactionConfig
+	Aliases          map[string]string
+	PermissionMode   *PermissionMode
+	PermissionRules  RuntimePermissionRuleConfig
+	Sandbox          SandboxConfig
+	ProviderFallbacks ProviderFallbackConfig
+	TrustedRoots     []string
+}
+
+// ConfigEntry represents a discovered config file.
+type ConfigEntry struct {
+	Source ConfigSource `json:"-"`
+	Path   string       `json:"path"`
+}
+
+// RuntimeConfig is the fully merged runtime configuration.
+type RuntimeConfig struct {
+	Merged         map[string]interface{}
+	LoadedEntries  []ConfigEntry
+	FeatureConfig  RuntimeFeatureConfig
+}
+
+// Validate checks that the config has required fields.
+func (c *RuntimeConfig) Validate() error {
+	if c.FeatureConfig.PermissionMode == nil {
+		// Default to workspace write if not specified
+		mode := PermissionWorkspaceWrite
+		c.FeatureConfig.PermissionMode = &mode
+	}
+	return nil
+}
+
+// Get returns a value from the merged config by key.
+func (c *RuntimeConfig) Get(key string) interface{} {
+	if c.Merged == nil {
+		return nil
+	}
+	return c.Merged[key]
+}
+
+// AsJSON returns the full merged config as an interface{}.
+func (c *RuntimeConfig) AsJSON() map[string]interface{} {
+	if c.Merged == nil {
+		return make(map[string]interface{})
+	}
+	return c.Merged
+}
+
+// --- ConfigLoader ---
+
+// ConfigLoader discovers and merges configuration files.
+type ConfigLoader struct {
+	Cwd         string
+	ConfigHome  string
+}
+
+// NewConfigLoader creates a loader for the given working directory and config home.
+func NewConfigLoader(cwd, configHome string) *ConfigLoader {
+	return &ConfigLoader{
+		Cwd:        cwd,
+		ConfigHome: configHome,
+	}
+}
+
+// DefaultFor returns a ConfigLoader with default paths based on cwd.
+func (l *ConfigLoader) DefaultFor(cwd string) *ConfigLoader {
+	l.Cwd = cwd
+	l.ConfigHome = defaultConfigHome()
+	return l
+}
+
+// Discover returns the list of config file entries to load, in precedence order.
+func (l *ConfigLoader) Discover() []ConfigEntry {
+	entries := []ConfigEntry{
+		{Source: ConfigSourceUser, Path: filepath.Join(filepath.Dir(l.ConfigHome), ".tastecode.json")},
+		{Source: ConfigSourceUser, Path: filepath.Join(l.ConfigHome, "settings.json")},
+		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode.json")},
+		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode", "settings.json")},
+		{Source: ConfigSourceLocal, Path: filepath.Join(l.Cwd, ".tastecode", "settings.local.json")},
+	}
+
+	var result []ConfigEntry
+	for _, e := range entries {
+		if _, err := os.Stat(e.Path); err == nil {
+			result = append(result, e)
+		}
+	}
+	return result
+}
+
+// Load discovers and merges all config files into a RuntimeConfig.
+func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
+	merged := make(map[string]interface{})
+	var entries []ConfigEntry
+	mcpServers := make(map[string]ScopedMcpServerConfig)
+
+	for _, entry := range l.Discover() {
+		data, err := os.ReadFile(entry.Path)
+		if err != nil {
+			continue
+		}
+		if len(data) == 0 || strings.TrimSpace(string(data)) == "" {
+			entries = append(entries, entry)
+			continue
+		}
+
+		var parsed map[string]interface{}
+		if err := unmarshalJSON(data, &parsed); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", entry.Path, err)
+		}
+
+		deepMerge(merged, parsed)
+
+		// Merge MCP servers from this scope
+		if serversRaw, ok := parsed["mcpServers"]; ok {
+			if servers, ok := serversRaw.(map[string]interface{}); ok {
+				for name, val := range servers {
+					cfg := parseMcpServerConfig(name, val, entry.Path)
+					mcpServers[name] = ScopedMcpServerConfig{
+						Scope:  entry.Source,
+						Config: cfg,
+					}
+				}
+			}
+		}
+
+		entries = append(entries, entry)
+	}
+
+	featureConfig := RuntimeFeatureConfig{
+		Mcp: McpConfigCollection{Servers: mcpServers},
+	}
+
+	// Parse model from merged config
+	if modelRaw, ok := merged["model"]; ok {
+		if s, ok := modelRaw.(string); ok && s != "" {
+			featureConfig.Model = &s
+		}
+	}
+
+	// Parse aliases
+	if aliasesRaw, ok := merged["aliases"]; ok {
+		if aliases, ok := aliasesRaw.(map[string]interface{}); ok {
+			featureConfig.Aliases = make(map[string]string)
+			for k, v := range aliases {
+				if s, ok := v.(string); ok {
+					featureConfig.Aliases[k] = s
+				}
+			}
+		}
+	}
+
+	// Parse system prompt
+	if sysPromptRaw, ok := merged["systemPrompt"]; ok {
+		if s, ok := sysPromptRaw.(string); ok && s != "" {
+			featureConfig.SystemPrompt = &s
+		}
+	}
+
+	// Parse temperature
+	if tempRaw, ok := merged["temperature"]; ok {
+		if f, ok := tempRaw.(float64); ok {
+			featureConfig.Temperature = &f
+		}
+	}
+
+	// Parse base URL
+	if baseURLRaw, ok := merged["baseURL"]; ok {
+		if s, ok := baseURLRaw.(string); ok && s != "" {
+			featureConfig.BaseURL = &s
+		}
+	}
+
+	// Parse default provider
+	if dpRaw, ok := merged["defaultProvider"]; ok {
+		if s, ok := dpRaw.(string); ok && s != "" {
+			featureConfig.DefaultProvider = &s
+		}
+	}
+
+	// Parse compaction settings
+	if compRaw, ok := merged["compaction"]; ok {
+		if comp, ok := compRaw.(map[string]interface{}); ok {
+			var cfg CompactionConfig
+			if it, ok := comp["input_token_threshold"].(float64); ok {
+				cfg.InputTokenThreshold = int(it)
+			}
+			if ot, ok := comp["output_token_threshold"].(float64); ok {
+				cfg.OutputTokenThreshold = int(ot)
+			}
+			if mt, ok := comp["max_tokens"].(float64); ok {
+				cfg.MaxTokens = int(mt)
+			}
+			featureConfig.Compaction = cfg
+		}
+	}
+
+	// Parse permission mode
+	if permModeRaw, ok := merged["permissionMode"]; ok {
+		if s, ok := permModeRaw.(string); ok {
+			mode, err := ParsePermissionMode(s)
+			if err == nil {
+				featureConfig.PermissionMode = &mode
+			}
+		}
+	} else if permsRaw, ok := merged["permissions"]; ok {
+		if perms, ok := permsRaw.(map[string]interface{}); ok {
+			if defaultModeRaw, ok := perms["defaultMode"]; ok {
+				if s, ok := defaultModeRaw.(string); ok {
+					mode, err := ParsePermissionMode(s)
+					if err == nil {
+						featureConfig.PermissionMode = &mode
+					}
+				}
+			}
+		}
+	}
+
+	// Parse permission rules
+	if permsRaw, ok := merged["permissions"]; ok {
+		if perms, ok := permsRaw.(map[string]interface{}); ok {
+			featureConfig.PermissionRules = parsePermissionRules(perms)
+		}
+	}
+
+	// Parse hooks
+	if hooksRaw, ok := merged["hooks"]; ok {
+		if hooks, ok := hooksRaw.(map[string]interface{}); ok {
+			featureConfig.Hooks = parseHooks(hooks)
+		}
+	}
+
+	// Parse plugins
+	if pluginsRaw, ok := merged["plugins"]; ok {
+		if plugins, ok := pluginsRaw.(map[string]interface{}); ok {
+			featureConfig.Plugins = parsePluginConfig(plugins)
+		}
+	} else if enabledPluginsRaw, ok := merged["enabledPlugins"]; ok {
+		if ep, ok := enabledPluginsRaw.(map[string]interface{}); ok {
+			enabled := make(map[string]bool)
+			for k, v := range ep {
+				if b, ok := v.(bool); ok {
+					enabled[k] = b
+				}
+			}
+			featureConfig.Plugins.EnabledPlugins = enabled
+		}
+	}
+
+	// Parse sandbox
+	if sandboxRaw, ok := merged["sandbox"]; ok {
+		if sb, ok := sandboxRaw.(map[string]interface{}); ok {
+			featureConfig.Sandbox = parseSandboxConfig(sb)
+		}
+	}
+
+	// Parse provider fallbacks
+	if pfRaw, ok := merged["providerFallbacks"]; ok {
+		if pf, ok := pfRaw.(map[string]interface{}); ok {
+			featureConfig.ProviderFallbacks = parseProviderFallbacks(pf)
+		}
+	}
+
+	// Parse trusted roots
+	if trRaw, ok := merged["trustedRoots"]; ok {
+		if tr, ok := trRaw.([]interface{}); ok {
+			for _, v := range tr {
+				if s, ok := v.(string); ok {
+					featureConfig.TrustedRoots = append(featureConfig.TrustedRoots, s)
+				}
+			}
+		}
+	}
+
+	return &RuntimeConfig{
+		Merged:        merged,
+		LoadedEntries: entries,
+		FeatureConfig: featureConfig,
+	}, nil
+}
+
+// --- Helper parsing functions ---
+
+func parseMcpServerConfig(name string, val interface{}, path string) McpServerConfig {
+	obj, ok := val.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+
+	serverType, _ := obj["type"].(string)
+	if serverType == "" {
+		if _, hasURL := obj["url"]; hasURL {
+			serverType = "http"
+		} else {
+			serverType = "stdio"
+		}
+	}
+
+	switch serverType {
+	case "stdio":
+		cmd, _ := obj["command"].(string)
+		argsRaw, _ := obj["args"].([]interface{})
+		var args []string
+		for _, a := range argsRaw {
+			if s, ok := a.(string); ok {
+				args = append(args, s)
+			}
+		}
+		envRaw, _ := obj["env"].(map[string]interface{})
+		env := make(map[string]string)
+		for k, v := range envRaw {
+			if s, ok := v.(string); ok {
+				env[k] = s
+			}
+		}
+		return McpStdioServerConfig{
+			Command: cmd,
+			Args:    args,
+			Env:     env,
+		}
+
+	case "sse", "http":
+		url, _ := obj["url"].(string)
+		headersRaw, _ := obj["headers"].(map[string]interface{})
+		headers := make(map[string]string)
+		for k, v := range headersRaw {
+			if s, ok := v.(string); ok {
+				headers[k] = s
+			}
+		}
+		var helper *string
+		if h, ok := obj["headers_helper"].(string); ok && h != "" {
+			helper = &h
+		}
+		return McpRemoteServerConfig{
+			URL:           url,
+			Headers:       headers,
+			HeadersHelper: helper,
+		}
+
+	case "ws":
+		url, _ := obj["url"].(string)
+		headersRaw, _ := obj["headers"].(map[string]interface{})
+		headers := make(map[string]string)
+		for k, v := range headersRaw {
+			if s, ok := v.(string); ok {
+				headers[k] = s
+			}
+		}
+		var helper *string
+		if h, ok := obj["headers_helper"].(string); ok && h != "" {
+			helper = &h
+		}
+		return McpWebSocketServerConfig{
+			URL:           url,
+			Headers:       headers,
+			HeadersHelper: helper,
+		}
+
+	case "sdk":
+		n, _ := obj["name"].(string)
+		return McpSdkServerConfig{Name: n}
+
+	case "claudeai-proxy":
+		u, _ := obj["url"].(string)
+		id, _ := obj["id"].(string)
+		return McpManagedProxyServerConfig{URL: u, ID: id}
+
+	default:
+		return nil
+	}
+}
+
+func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
+	var cfg RuntimeHookConfig
+	for _, key := range []string{"pre_tool_use", "PreToolUse"} {
+		if raw, ok := hooks[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.PreToolUse = append(cfg.PreToolUse, s)
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"post_tool_use", "PostToolUse"} {
+		if raw, ok := hooks[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.PostToolUse = append(cfg.PostToolUse, s)
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"post_tool_use_failure", "PostToolUseFailure"} {
+		if raw, ok := hooks[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.PostToolUseFailure = append(cfg.PostToolUseFailure, s)
+					}
+				}
+			}
+		}
+	}
+	return cfg
+}
+
+func parsePermissionRules(perms map[string]interface{}) RuntimePermissionRuleConfig {
+	var cfg RuntimePermissionRuleConfig
+	for _, key := range []string{"allow"} {
+		if raw, ok := perms[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.Allow = append(cfg.Allow, s)
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"deny"} {
+		if raw, ok := perms[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.Deny = append(cfg.Deny, s)
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"ask"} {
+		if raw, ok := perms[key]; ok {
+			if arr, ok := raw.([]interface{}); ok {
+				for _, v := range arr {
+					if s, ok := v.(string); ok {
+						cfg.Ask = append(cfg.Ask, s)
+					}
+				}
+			}
+		}
+	}
+	return cfg
+}
+
+func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
+	var cfg RuntimePluginConfig
+	if enabledRaw, ok := plugins["enabled"]; ok {
+		if ep, ok := enabledRaw.(map[string]interface{}); ok {
+			cfg.EnabledPlugins = make(map[string]bool)
+			for k, v := range ep {
+				if b, ok := v.(bool); ok {
+					cfg.EnabledPlugins[k] = b
+				}
+			}
+		}
+	}
+	if extRaw, ok := plugins["external_directories"]; ok {
+		if arr, ok := extRaw.([]interface{}); ok {
+			for _, v := range arr {
+				if s, ok := v.(string); ok {
+					cfg.ExternalDirectories = append(cfg.ExternalDirectories, s)
+				}
+			}
+		}
+	}
+	if ir, ok := plugins["install_root"].(string); ok && ir != "" {
+		cfg.InstallRoot = &ir
+	}
+	if rp, ok := plugins["registry_path"].(string); ok && rp != "" {
+		cfg.RegistryPath = &rp
+	}
+	if br, ok := plugins["bundled_root"].(string); ok && br != "" {
+		cfg.BundledRoot = &br
+	}
+	return cfg
+}
+
+func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
+	var cfg SandboxConfig
+	if e, ok := sb["enabled"].(bool); ok {
+		cfg.Enabled = &e
+	}
+	if nr, ok := sb["namespace_restrictions"].(bool); ok {
+		cfg.NamespaceRestrictions = &nr
+	}
+	if ni, ok := sb["network_isolation"].(bool); ok {
+		cfg.NetworkIsolation = &ni
+	}
+	if fm, ok := sb["filesystem_mode"].(string); ok && fm != "" {
+		cfg.FilesystemMode = &fm
+	}
+	if amRaw, ok := sb["allowed_mounts"].([]interface{}); ok {
+		for _, v := range amRaw {
+			if s, ok := v.(string); ok {
+				cfg.AllowedMounts = append(cfg.AllowedMounts, s)
+			}
+		}
+	}
+	return cfg
+}
+
+func parseProviderFallbacks(pf map[string]interface{}) ProviderFallbackConfig {
+	var cfg ProviderFallbackConfig
+	if p, ok := pf["primary"].(string); ok && p != "" {
+		cfg.Primary = &p
+	}
+	if fbRaw, ok := pf["fallbacks"].([]interface{}); ok {
+		for _, v := range fbRaw {
+			if s, ok := v.(string); ok {
+				cfg.Fallbacks = append(cfg.Fallbacks, s)
+			}
+		}
+	}
+	return cfg
+}
+
+// deepMerge merges source into target recursively.
+func deepMerge(target, source map[string]interface{}) {
+	for k, v := range source {
+		if tv, ok := target[k].(map[string]interface{}); ok {
+			if sv, ok := v.(map[string]interface{}); ok {
+				deepMerge(tv, sv)
+				continue
+			}
+		}
+		target[k] = v
+	}
+}
+
+func contains(slice []string, item string) bool {
+	for _, s := range slice {
+		if s == item {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.
+func LoadFromDir(dir string) (*RuntimeConfig, error) {
+	l := NewConfigLoader(dir, filepath.Join(dir, ".tastecode"))
+	return l.Load()
+}
+
+// defaultConfigHome returns the default per-user config directory.
+func defaultConfigHome() string {
+	if home := os.Getenv("TASTECODE_CONFIG_HOME"); home != "" {
+		return home
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(h, ".tastecode")
+	}
+	return ".tastecode"
+}

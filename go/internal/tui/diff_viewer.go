@@ -1,0 +1,59 @@
+package tui
+
+import "strings"
+
+// ANSI-colored unified git diff output.
+
+const (
+	dim      = "\x1b[2m"
+	green    = "\x1b[38;5;70m"
+	red      = "\x1b[38;5;203m"
+	cyanBold = "\x1b[1;36m"
+)
+
+var reset = "\x1b[0m"
+
+// ColorizeGitDiff returns ANSI-colored git diff output.
+func ColorizeGitDiff(text string) string {
+	if text == "" {
+		return ""
+	}
+	out := make([]byte, 0, len(text)+len(strings.Split(text, "\n"))*16)
+	for _, line := range strings.Split(text, "\n") {
+		styled := diffLineStyle(line)
+		out = append(out, styled...)
+		out = append(out, '\n')
+	}
+	if !strings.HasSuffix(text, "\n") {
+		out = out[:len(out)-1] // drop extra newline for last line
+	}
+	return string(out)
+}
+
+func diffLineStyle(line string) string {
+	if strings.HasPrefix(line, "@@") || isDiffMetaPrefix(line) {
+		return cyanBold + line + reset
+	}
+	if len(line) > 0 && line[0] == '+' {
+		return green + "+" + line[1:] + reset
+	}
+	if len(line) > 0 && line[0] == '-' {
+		return red + "-" + line[1:] + reset
+	}
+	return dim + line + reset
+}
+
+func isDiffMetaPrefix(line string) bool {
+	prefixes := []string{
+		"+++ ", "--- ", "diff --git ", "index ",
+		"similarity index ", "Binary files ", "new file mode",
+		"deleted file mode", "rename from", "rename to",
+		"new mode", "old mode",
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
+}

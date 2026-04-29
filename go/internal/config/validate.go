@@ -1,0 +1,488 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// DiagnosticKind classifies the type of configuration diagnostic.
+type DiagnosticKind int
+
+const (
+	DiagUnknownKey DiagnosticKind = iota
+	DiagWrongType
+	DiagDeprecated
+)
+
+func (k DiagnosticKind) String() string {
+	switch k {
+	case DiagUnknownKey:
+		return "unknown_key"
+	case DiagWrongType:
+		return "wrong_type"
+	case DiagDeprecated:
+		return "deprecated"
+	default:
+		return fmt.Sprintf("unknown(%d)", k)
+	}
+}
+
+// ConfigDiagnostic emitted when a config file contains a suspect field.
+type ConfigDiagnostic struct {
+	Path     string            // file path
+	Field    string            // dotted field path (e.g., "hooks.PreToolUse")
+	Line     int               // 1-based line number in the file (0 if unknown)
+	Kind     DiagnosticKind
+	Suggest  *string           // suggestion for unknown keys
+	Expected string            // expected type for wrong-type errors
+	Got      string            // actual type for wrong-type errors
+	Repl     string            // replacement for deprecated fields
+}
+
+func (d ConfigDiagnostic) String() string {
+	loc := ""
+	if d.Line > 0 {
+		loc = fmt.Sprintf(" (line %d)", d.Line)
+	}
+	switch d.Kind {
+	case DiagUnknownKey:
+		if d.Suggest != nil && *d.Suggest != "" {
+			return fmt.Sprintf("%s: unknown key %q%s. Did you mean %q?", d.Path, d.Field, loc, *d.Suggest)
+		}
+		return fmt.Sprintf("%s: unknown key %q%s", d.Path, d.Field, loc)
+	case DiagWrongType:
+		return fmt.Sprintf("%s: field %q must be %s, got %s%s", d.Path, d.Field, d.Expected, d.Got, loc)
+	case DiagDeprecated:
+		return fmt.Sprintf("%s: field %q is deprecated%s. Use %q instead", d.Path, d.Field, loc, d.Repl)
+	default:
+		return fmt.Sprintf("%s: %s", d.Path, d.Field)
+	}
+}
+
+// ValidationResult holds the outcome of validating a config file.
+type ValidationResult struct {
+	Errors   []ConfigDiagnostic
+	Warnings []ConfigDiagnostic
+}
+
+func (r *ValidationResult) IsOK() bool {
+	return len(r.Errors) == 0
+}
+
+func (r *ValidationResult) merge(other ValidationResult) {
+	r.Errors = append(r.Errors, other.Errors...)
+	r.Warnings = append(r.Warnings, other.Warnings...)
+}
+
+// ---- known-key schema ----
+
+// FieldType describes the expected type for a config field.
+type FieldType int
+
+const (
+	FieldTypeString FieldType = iota
+	FieldTypeBool
+	FieldTypeObject
+	FieldTypeStringArray
+	FieldTypeNumber
+)
+
+func (ft FieldType) label() string {
+	switch ft {
+	case FieldTypeString:
+		return "a string"
+	case FieldTypeBool:
+		return "a boolean"
+	case FieldTypeObject:
+		return "an object"
+	case FieldTypeStringArray:
+		return "an array of strings"
+	case FieldTypeNumber:
+		return "a number"
+	default:
+		return "unknown"
+	}
+}
+
+// matches checks whether a JsonValue matches the expected field type.
+func (ft FieldType) matches(jv *JsonValue) bool {
+	switch ft {
+	case FieldTypeString:
+		return jv.Type == JsonString
+	case FieldTypeBool:
+		return jv.Type == JsonBool
+	case FieldTypeObject:
+		return jv.Type == JsonObject
+	case FieldTypeStringArray:
+		if jv.Type != JsonArray {
+			return false
+		}
+		arr := jv.AsArray()
+		for _, v := range arr {
+			if v.Type != JsonString {
+				return false
+			}
+		}
+		return true
+	case FieldTypeNumber:
+		return jv.Type == JsonNumber
+	default:
+		return false
+	}
+}
+
+func jsonTypeLabel(jv *JsonValue) string {
+	switch jv.Type {
+	case JsonNull:
+		return "null"
+	case JsonBool:
+		return "a boolean"
+	case JsonNumber:
+		return "a number"
+	case JsonString:
+		return "a string"
+	case JsonArray:
+		return "an array"
+	case JsonObject:
+		return "an object"
+	default:
+		return "unknown"
+	}
+}
+
+type fieldSpec struct {
+	name     string
+	expected FieldType
+}
+
+type deprecatedField struct {
+	name      string
+	replacement string
+}
+
+var topLevelFields = []fieldSpec{
+	{"$schema", FieldTypeString},
+	{"model", FieldTypeString},
+	{"hooks", FieldTypeObject},
+	{"permissions", FieldTypeObject},
+	{"permissionMode", FieldTypeString},
+	{"mcpServers", FieldTypeObject},
+	{"oauth", FieldTypeObject},
+	{"enabledPlugins", FieldTypeObject},
+	{"plugins", FieldTypeObject},
+	{"sandbox", FieldTypeObject},
+	{"env", FieldTypeObject},
+	{"aliases", FieldTypeObject},
+	{"providerFallbacks", FieldTypeObject},
+	{"trustedRoots", FieldTypeStringArray},
+}
+
+var hooksFields = []fieldSpec{
+	{"PreToolUse", FieldTypeStringArray},
+	{"PostToolUse", FieldTypeStringArray},
+	{"PostToolUseFailure", FieldTypeStringArray},
+}
+
+var permissionsFields = []fieldSpec{
+	{"defaultMode", FieldTypeString},
+	{"allow", FieldTypeStringArray},
+	{"deny", FieldTypeStringArray},
+	{"ask", FieldTypeStringArray},
+}
+
+var pluginsFields = []fieldSpec{
+	{"enabled", FieldTypeObject},
+	{"externalDirectories", FieldTypeStringArray},
+	{"installRoot", FieldTypeString},
+	{"registryPath", FieldTypeString},
+	{"bundledRoot", FieldTypeString},
+	{"maxOutputTokens", FieldTypeNumber},
+}
+
+var sandboxFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"namespaceRestrictions", FieldTypeBool},
+	{"networkIsolation", FieldTypeBool},
+	{"filesystemMode", FieldTypeString},
+	{"allowedMounts", FieldTypeStringArray},
+}
+
+var oauthFields = []fieldSpec{
+	{"clientId", FieldTypeString},
+	{"authorizeUrl", FieldTypeString},
+	{"tokenUrl", FieldTypeString},
+	{"callbackPort", FieldTypeNumber},
+	{"manualRedirectUrl", FieldTypeString},
+	{"scopes", FieldTypeStringArray},
+}
+
+var deprecatedFields = []deprecatedField{
+	{"permissionMode", "permissions.defaultMode"},
+	{"enabledPlugins", "plugins.enabled"},
+}
+
+// ---- line-number resolution ----
+
+// FindKeyLine finds the 1-based line number where a JSON key first appears in raw source.
+func FindKeyLine(source, key string) int {
+	needle := `"` + key + `"`
+	searchStart := 0
+	for {
+		offset := strings.Index(source[searchStart:], needle)
+		if offset < 0 {
+			return 0
+		}
+		absolute := searchStart + offset
+		after := absolute + len(needle)
+		// Verify the next non-whitespace char is `:` to confirm this is a key, not a value.
+		rest := source[after:]
+		foundColon := false
+		for _, ch := range rest {
+			if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+				continue
+			}
+			foundColon = ch == ':'
+			break
+		}
+		if foundColon {
+			return strings.Count(source[:absolute], "\n") + 1
+		}
+		searchStart = after
+	}
+}
+
+// ---- core validation ----
+
+func validateObjectKeys(obj map[string]JsonValue, knownFields []fieldSpec, prefix, source, pathDisplay string) ValidationResult {
+	var result ValidationResult
+
+	knownNames := make([]string, len(knownFields))
+	for i, f := range knownFields {
+		knownNames[i] = f.name
+	}
+
+	for key, value := range obj {
+		fieldPath := key
+		if prefix != "" {
+			fieldPath = prefix + "." + key
+		}
+
+		// Check if it's a known field
+		found := false
+		for _, spec := range knownFields {
+			if spec.name == key {
+				found = true
+				// Type check.
+				if !spec.expected.matches(&value) {
+					result.Errors = append(result.Errors, ConfigDiagnostic{
+						Path:     pathDisplay,
+						Field:    fieldPath,
+						Line:     FindKeyLine(source, key),
+						Kind:     DiagWrongType,
+						Expected: spec.expected.label(),
+						Got:      jsonTypeLabel(&value),
+					})
+				}
+				break
+			}
+		}
+
+		if found {
+			continue
+		}
+
+		// Check if it's deprecated
+		isDeprecated := false
+		for _, dep := range deprecatedFields {
+			if dep.name == key {
+				isDeprecated = true
+				break
+			}
+		}
+		if isDeprecated {
+			continue
+		}
+
+		// Unknown key — suggest correction
+		suggestion := suggestField(key, knownNames)
+		diag := ConfigDiagnostic{
+			Path:  pathDisplay,
+			Field: fieldPath,
+			Line:  FindKeyLine(source, key),
+			Kind:  DiagUnknownKey,
+		}
+		if suggestion != "" {
+			diag.Suggest = &suggestion
+		}
+		result.Errors = append(result.Errors, diag)
+	}
+
+	return result
+}
+
+func suggestField(input string, candidates []string) string {
+	inputLower := strings.ToLower(input)
+	best := ""
+	bestDist := 999
+
+	for _, candidate := range candidates {
+		distance := simpleEditDistance(inputLower, strings.ToLower(candidate))
+		if distance <= 3 && distance < bestDist {
+			bestDist = distance
+			best = candidate
+		}
+	}
+
+	if bestDist <= 3 {
+		return best
+	}
+	return ""
+}
+
+func simpleEditDistance(left, right string) int {
+	if left == "" {
+		return len(right)
+	}
+	if right == "" {
+		return len(left)
+	}
+
+	rightRunes := []rune(right)
+	leftRunes := []rune(left)
+
+	previous := make([]int, len(rightRunes)+1)
+	current := make([]int, len(rightRunes)+1)
+
+	for j := 0; j <= len(rightRunes); j++ {
+		previous[j] = j
+	}
+
+	for i := 1; i <= len(leftRunes); i++ {
+		current[0] = i
+		for j := 1; j <= len(rightRunes); j++ {
+			cost := 1
+			if leftRunes[i-1] == rightRunes[j-1] {
+				cost = 0
+			}
+			current[j] = min(
+				previous[j]+1,      // deletion
+				current[j-1]+1,     // insertion
+				previous[j-1]+cost, // substitution
+			)
+		}
+		copy(previous, current)
+	}
+
+	return previous[len(rightRunes)]
+}
+
+// ValidateConfigFile validates a parsed config object against known schema keys.
+// Returns diagnostics (errors and deprecation warnings) without blocking the load.
+func ValidateConfigFile(object map[string]JsonValue, source, filePath string) ValidationResult {
+	pathDisplay := filePath
+	result := validateObjectKeys(object, topLevelFields, "", source, pathDisplay)
+
+	// Check deprecated fields.
+	for _, dep := range deprecatedFields {
+		if val, ok := object[dep.name]; ok {
+			result.Warnings = append(result.Warnings, ConfigDiagnostic{
+				Path:     pathDisplay,
+				Field:    dep.name,
+				Line:     FindKeyLine(source, dep.name),
+				Kind:     DiagDeprecated,
+				Repl:     dep.replacement,
+			})
+			_ = val // suppress unused
+		}
+	}
+
+	// Validate known nested objects.
+	if hooksVal, ok := object["hooks"]; ok && hooksVal.Type == JsonObject {
+		result.merge(validateObjectKeys(hooksVal.AsObject(), hooksFields, "hooks", source, pathDisplay))
+	}
+	if permsVal, ok := object["permissions"]; ok && permsVal.Type == JsonObject {
+		result.merge(validateObjectKeys(permsVal.AsObject(), permissionsFields, "permissions", source, pathDisplay))
+	}
+	if pluginsVal, ok := object["plugins"]; ok && pluginsVal.Type == JsonObject {
+		result.merge(validateObjectKeys(pluginsVal.AsObject(), pluginsFields, "plugins", source, pathDisplay))
+	}
+	if sandboxVal, ok := object["sandbox"]; ok && sandboxVal.Type == JsonObject {
+		result.merge(validateObjectKeys(sandboxVal.AsObject(), sandboxFields, "sandbox", source, pathDisplay))
+	}
+	if oauthVal, ok := object["oauth"]; ok && oauthVal.Type == JsonObject {
+		result.merge(validateObjectKeys(oauthVal.AsObject(), oauthFields, "oauth", source, pathDisplay))
+	}
+
+	return result
+}
+
+// CheckUnsupportedFormat checks whether a file path uses an unsupported config format (e.g. TOML).
+func CheckUnsupportedFormat(filePath string) error {
+	ext := filepath.Ext(filePath)
+	if strings.EqualFold(ext, ".toml") {
+		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json) instead", filePath)
+	}
+	return nil
+}
+
+// FormatDiagnostics formats all diagnostics into a human-readable report.
+func FormatDiagnostics(result *ValidationResult) string {
+	var lines []string
+	for _, w := range result.Warnings {
+		lines = append(lines, fmt.Sprintf("warning: %s", w))
+	}
+	for _, e := range result.Errors {
+		lines = append(lines, fmt.Sprintf("error: %s", e))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ParseConfigFileWithValidation parses JSON from raw bytes and validates it.
+// Returns the parsed JsonValue, validation result, and any error.
+func ParseConfigFileWithValidation(data []byte) (JsonValue, ValidationResult, error) {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return JsonValue{}, ValidationResult{}, fmt.Errorf("parse JSON: %w", err)
+	}
+
+	// Convert map[string]interface{} to map[string]JsonValue
+	source := string(data)
+	obj := make(map[string]JsonValue)
+	for k, v := range raw {
+		obj[k] = NewJsonValue(v)
+	}
+
+	result := ValidateConfigFile(obj, source, "")
+	return JsonValue{Type: JsonObject, Value: obj}, result, nil
+}
+
+// CountErrors returns the total number of errors across all validation results.
+func CountErrors(results []ValidationResult) int {
+	total := 0
+	for _, r := range results {
+		total += len(r.Errors)
+	}
+	return total
+}
+
+// FormatErrors formats validation errors for display to the user.
+func FormatErrors(results []ValidationResult) string {
+	var lines []string
+	for _, r := range results {
+		for _, w := range r.Warnings {
+			lines = append(lines, fmt.Sprintf("warning: %s", w))
+		}
+		for _, e := range r.Errors {
+			lines = append(lines, fmt.Sprintf("error: %s", e))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// IsLegacyConfig checks if a path looks like a legacy config file.
+func IsLegacyConfig(path string) bool {
+	base := filepath.Base(path)
+	return base == ".tastecode.json" || base == ".claude.json"
+}

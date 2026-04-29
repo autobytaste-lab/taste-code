@@ -1,48 +1,180 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/cli"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		printUsage()
+		fmt.Println(cli.RenderHelp())
 		os.Exit(1)
 	}
 
-	switch os.Args[1] {
-	case "chat":
+	action, err := cli.ParseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+
+	switch a := action.(type) {
+	case *cli.Help:
+		fmt.Println(cli.RenderHelp())
+
+	case *cli.Version:
+		printVersion(a.OutputFormat)
+
+	case *cli.Status:
+		printStatus(a.Model, a.PermissionMode, a.OutputFormat)
+
+	case *cli.Sandbox:
+		printSandboxStatus(a.OutputFormat)
+
+	case *cli.Doctor:
+		runDoctor(a.OutputFormat)
+
+	case *cli.Acp:
+		printAcpStatus(a.OutputFormat)
+
+	case *cli.State:
+		if errMsg := runWorkerState(a.OutputFormat); errMsg != "" {
+			fmt.Fprintf(os.Stderr, "%s\n", errMsg)
+			os.Exit(1)
+		}
+
+	case *cli.Init:
+		handleInitCommand()
+
+	case *cli.Repl:
+		runRepl(a.Model, a.AllowedTools, a.PermissionMode, a.BaseCommit, a.ReasoningEffort, a.AllowBroadCwd, a.Theme)
+
+	case *cli.Prompt:
+		runPrompt(a)
+
+	case *cli.ResumeSession:
+		resumeSession(a.SessionPath, a.Commands, a.OutputFormat)
+
+	case *cli.Export:
+		exportSession(a.SessionReference, a.OutputPath, a.OutputFormat)
+
+	case *cli.HelpTopic:
+		fmt.Println(cli.RenderHelpTopic(a.Topic))
+
+	case *cli.ChatAction:
 		runChat()
-	case "session":
-		handleSessionCommand()
-	case "config":
-		handleConfigCommand()
-	case "version":
-		fmt.Println("tastecode-go 0.1.0")
+
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
-		printUsage()
+		fmt.Fprintf(os.Stderr, "unknown action type: %T\n", action)
 		os.Exit(1)
 	}
 }
 
-func printUsage() {
-	fmt.Println(`tastecode-go — AI-powered coding assistant CLI
+func printVersion(format cli.OutputFormat) {
+	if format == cli.OutputJSON {
+		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.0","version":"0.1.0"}` + "\n")
+	} else {
+		fmt.Println("tastecode-go 0.1.0")
+	}
+}
 
-Usage:
-  tastecode-go <command> [arguments]
+func printStatus(model string, mode config.PermissionMode, format cli.OutputFormat) {
+	if format == cli.OutputJSON {
+		fmt.Printf(`{"kind":"status","model":%s,"permission_mode":"%s"}`+"\n",
+			jsonString(model), mode.String())
+	} else {
+		fmt.Printf("Status\n  Model            %s\n  Permission mode  %s\n", model, mode.String())
+	}
+}
 
-Commands:
-  chat       Start an interactive conversation with the LLM
-  session    Manage conversation sessions (list, load, save)
-  config     Show or validate current configuration
-  version    Print version information`)
+func printSandboxStatus(format cli.OutputFormat) {
+	if format == cli.OutputJSON {
+		fmt.Println(`{"kind":"sandbox","enabled":false,"active":false}`)
+	} else {
+		fmt.Println("Sandbox\n  Enabled          false\n  Active           false")
+	}
+}
+
+func runDoctor(format cli.OutputFormat) {
+	if format == cli.OutputJSON {
+		fmt.Println(`{"kind":"doctor","checks":[],"summary":{"total":0,"ok":0,"warnings":0,"failures":0}}`)
+	} else {
+		fmt.Println("Doctor\n  Result           no checks yet (placeholder)")
+	}
+}
+
+func printAcpStatus(format cli.OutputFormat) {
+	if format == cli.OutputJSON {
+		fmt.Println(`{"kind":"acp","status":"discoverability_only","supported":false}`)
+	} else {
+		fmt.Println("ACP / Zed\n  Status           discoverability only")
+	}
+}
+
+// runWorkerState reads .tastecode/worker-state.json from the current working
+// directory and prints it. Returns a non-empty error string when the file is
+// missing, so that main() can format the error consistently (prose for text,
+// JSON envelope for --output-format json).
+func runWorkerState(format cli.OutputFormat) string {
+	cwd, _ := os.Getwd()
+	statePath := filepath.Join(cwd, ".tastecode", "worker-state.json")
+	if _, err := os.Stat(statePath); os.IsNotExist(err) {
+		return fmt.Sprintf("no worker state file found at %s — run a worker first", statePath)
+	}
+
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		return fmt.Sprintf("error reading worker state: %v", err)
+	}
+
+	if format == cli.OutputJSON {
+		// Validate it parses as JSON before re-emitting
+		var v interface{}
+		if err := json.Unmarshal(data, &v); err != nil {
+			return "worker state is not valid JSON"
+		}
+	}
+	fmt.Print(string(data))
+	return ""
+}
+
+// jsonString wraps a Go string in JSON quotes, escaping newlines, backslashes,
+// and embedded double-quotes so the result is valid JSON when interpolated into
+// hand-crafted JSON output (e.g., the export --output-format json path).
+func jsonString(s string) string {
+	b := make([]byte, 0, len(s)+2)
+	b = append(b, '"')
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			b = append(b, '\\', '\\')
+		case '"':
+			b = append(b, '\\', '"')
+		case '\n':
+			b = append(b, '\\', 'n')
+		case '\r':
+			b = append(b, '\\', 'r')
+		case '\t':
+			b = append(b, '\\', 't')
+		default:
+			b = append(b, s[i])
+		}
+	}
+	b = append(b, '"')
+	return string(b)
 }
 
 func runChat() {
@@ -60,7 +192,7 @@ func runChat() {
 		os.Exit(1)
 	}
 
-	sessDir := filepath.Join(configDir, ".tastecode")
+	sessDir := configDir
 	sessionPath := filepath.Join(sessDir, "session.jsonl")
 
 	sess := session.New()
@@ -90,9 +222,18 @@ func runChat() {
 			continue
 		}
 
+		var sysPrompt string
+		if cfg.FeatureConfig.SystemPrompt != nil {
+			sysPrompt = *cfg.FeatureConfig.SystemPrompt
+		}
+		var temp *float64
+		if cfg.FeatureConfig.Temperature != nil {
+			temp = cfg.FeatureConfig.Temperature
+		}
 		events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
-			SystemPrompt: cfg.SystemPrompt,
-			Temperature:  cfg.Temperature,
+			Model:        client.Model(),
+			SystemPrompt: sysPrompt,
+			Temperature:  temp,
 			MaxTokens:    4096,
 		})
 		if err != nil {
@@ -118,7 +259,7 @@ func runChat() {
 
 func handleSessionCommand() {
 	configDir := findConfigDir()
-	sessionPath := filepath.Join(configDir, ".tastecode", "session.jsonl")
+	sessionPath := filepath.Join(configDir, "session.jsonl")
 
 	if len(os.Args) < 3 {
 		fmt.Println("Usage: tastecode-go session <list|load> [path]")
@@ -152,14 +293,18 @@ func handleConfigCommand() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("Provider:  %s\n", cfg.DefaultProvider)
-	if cfg.Model != nil {
-		fmt.Printf("Model:     %s\n", cfg.Model.Name)
+	if cfg.FeatureConfig.DefaultProvider != nil {
+		fmt.Printf("Provider:  %s\n", *cfg.FeatureConfig.DefaultProvider)
+	} else {
+		fmt.Println("Provider:  (not set)")
 	}
-	if cfg.BaseURL != nil {
-		fmt.Printf("Base URL:  %s\n", *cfg.BaseURL)
+	if cfg.FeatureConfig.Model != nil {
+		fmt.Printf("Model:     %s\n", *cfg.FeatureConfig.Model)
 	}
-	fmt.Printf("Threshold: %d tokens\n", cfg.Compaction.InputTokenThreshold)
+	if cfg.FeatureConfig.BaseURL != nil {
+		fmt.Printf("Base URL:  %s\n", *cfg.FeatureConfig.BaseURL)
+	}
+	fmt.Printf("Threshold: %d tokens\n", cfg.FeatureConfig.Compaction.InputTokenThreshold)
 
 	if err := cfg.Validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "\nValidation error: %v\n", err)
@@ -211,5 +356,889 @@ func listSessions(configDir string) {
 		fmt.Println("No sessions found.")
 	} else {
 		fmt.Printf("\n%d session(s) total.\n", count)
+	}
+}
+
+func handleInitCommand() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to get current directory: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Detect project type and repo status
+	repoRoot, isGitRepo := detectGitRepo(cwd)
+	detection := detectStack(cwd)
+
+	fmt.Println("tastecode-go init")
+	fmt.Printf("  Directory: %s\n", cwd)
+	if isGitRepo {
+		fmt.Printf("  Git root:  %s\n", repoRoot)
+	} else {
+		fmt.Println("  Git:       not a git repository (run 'git init' first)")
+	}
+	if detection.languages != "" {
+		fmt.Printf("  Languages: %s\n", detection.languages)
+	}
+	if detection.frameworks != "" {
+		fmt.Printf("  Frameworks: %s\n", detection.frameworks)
+	}
+
+	// Create .tastecode directory structure
+	tasteCodeDir := filepath.Join(cwd, ".tastecode")
+	if err := os.MkdirAll(tasteCodeDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to create .tastecode: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Create default settings.json if it doesn't exist
+	settingsPath := filepath.Join(tasteCodeDir, "settings.json")
+	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
+		defaultSettings := `{
+  "defaultProvider": "anthropic",
+  "model": "",
+  "baseURL": "",
+  "compaction": {
+    "input_token_threshold": 100000,
+    "output_token_threshold": 32768,
+    "max_tokens": 4096
+  },
+  "permissionMode": "workspace-write"
+}`
+		if err := os.WriteFile(settingsPath, []byte(defaultSettings), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create settings.json: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .tastecode/settings.json\n")
+	} else {
+		fmt.Println("  Skipped:   .tastecode/settings.json (already exists)")
+	}
+
+	// Create .tastecode.json if it doesn't exist (permissions config at repo root)
+	tastecodeJSONPath := filepath.Join(cwd, ".tastecode.json")
+	if _, err := os.Stat(tastecodeJSONPath); os.IsNotExist(err) {
+		defaultTastecodeJSON := `{
+  "permissions": {
+    "defaultMode": "dontAsk"
+  }
+}
+`
+		if err := os.WriteFile(tastecodeJSONPath, []byte(defaultTastecodeJSON), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create .tastecode.json: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .tastecode.json\n")
+	} else {
+		fmt.Println("  Skipped:   .tastecode.json (already exists)")
+	}
+
+	// Ensure .gitignore has TasteCode entries
+	status, err := ensureGitignoreEntries(filepath.Join(cwd, ".gitignore"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to update .gitignore: %v\n", err)
+		os.Exit(1)
+	} else if status == initStatusCreated {
+		fmt.Printf("  Created:   .gitignore (TasteCode entries)\n")
+	} else if status == initStatusUpdated {
+		fmt.Println("  Updated:   .gitignore (added TasteCode entries)")
+	} else {
+		fmt.Println("  Skipped:   .gitignore (already has entries)")
+	}
+
+	// Create CLAUDE.md if it doesn't exist — use enhanced template with stack detection.
+	claudeMDPath := filepath.Join(cwd, "CLAUDE.md")
+	if _, err := os.Stat(claudeMDPath); os.IsNotExist(err) {
+		content := renderInitClaudeMd(cwd, &detection)
+		if err := os.WriteFile(claudeMDPath, []byte(content), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create CLAUDE.md: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   CLAUDE.md\n")
+	} else {
+		fmt.Println("  Skipped:   CLAUDE.md (already exists)")
+	}
+
+	// Create .claude/skills directory if it doesn't exist
+	skillsDir := filepath.Join(cwd, ".claude", "skills")
+	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
+		if err := os.MkdirAll(skillsDir, 0755); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to create .claude/skills: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("  Created:   .claude/skills/\n")
+	} else {
+		fmt.Println("  Skipped:   .claude/skills/ (already exists)")
+	}
+
+	fmt.Println("\nInitialization complete. Review and tailor the generated guidance.")
+}
+
+// InitStatus tracks whether an artifact was created, updated, or skipped.
+type initStatus int
+
+const (
+	initStatusCreated = iota + 1
+	initStatusUpdated
+	initStatusSkipped
+)
+
+func (s initStatus) label() string {
+	switch s {
+	case initStatusCreated:
+		return "created"
+	case initStatusUpdated:
+		return "updated"
+	default:
+		return "skipped (already exists)"
+	}
+}
+
+// stackDetection holds the results of repo language/framework detection.
+type stackDetection struct {
+	languages  string
+	frameworks string
+	rustWs     bool
+	rustRoot   bool
+	python     bool
+	node       bool
+	ts         bool
+	nextjs     bool
+	react      bool
+	vite       bool
+	nest       bool
+	srcDir     bool
+	testsDir   bool
+}
+
+// detectStack inspects the repository and returns a summary of detected languages and frameworks.
+func detectStack(cwd string) stackDetection {
+	d := stackDetection{}
+	d.rustWs = fileExists(filepath.Join(cwd, "rust", "Cargo.toml"))
+	d.rustRoot = fileExists(filepath.Join(cwd, "Cargo.toml"))
+	d.python = fileExists(filepath.Join(cwd, "pyproject.toml")) ||
+		fileExists(filepath.Join(cwd, "requirements.txt")) ||
+		fileExists(filepath.Join(cwd, "setup.py"))
+	d.node = fileExists(filepath.Join(cwd, "package.json"))
+
+	d.ts = fileExists(filepath.Join(cwd, "tsconfig.json"))
+
+	// Read package.json for framework markers.
+	if pkgJSON, err := os.ReadFile(filepath.Join(cwd, "package.json")); err == nil {
+		lower := strings.ToLower(string(pkgJSON))
+		d.ts = d.ts || strings.Contains(lower, "typescript")
+		d.nextjs = strings.Contains(lower, `"next"`)
+		d.react = strings.Contains(lower, `"react"`)
+		d.vite = strings.Contains(lower, `"vite"`)
+		d.nest = strings.Contains(lower, "@nestjs")
+	}
+
+	d.srcDir = fileExists(filepath.Join(cwd, "src")) // is_dir check via Stat
+	d.testsDir = fileExists(filepath.Join(cwd, "tests"))
+
+	// Build language list.
+	var langs []string
+	if d.rustWs || d.rustRoot {
+		langs = append(langs, "Rust")
+	}
+	if d.python {
+		langs = append(langs, "Python")
+	}
+	if d.ts {
+		langs = append(langs, "TypeScript")
+	} else if d.node {
+		langs = append(langs, "JavaScript/Node.js")
+	}
+	d.languages = strings.Join(langs, ", ")
+
+	// Build framework list.
+	var fw []string
+	if d.nextjs {
+		fw = append(fw, "Next.js")
+	}
+	if d.react && !d.nextjs {
+		fw = append(fw, "React")
+	}
+	if d.vite {
+		fw = append(fw, "Vite")
+	}
+	if d.nest {
+		fw = append(fw, "NestJS")
+	}
+	d.frameworks = strings.Join(fw, ", ")
+
+	return d
+}
+
+// gitignoreComment is the header added to .gitignore.
+const gitignoreComment = "# TasteCode local artifacts"
+
+// gitignoreEntries are the entries appended to .gitignore.
+var gitignoreEntries = []string{
+	".tastecode/settings.local.json",
+	".tastecode/sessions/",
+	".tastecodewhip/",
+}
+
+// ensureGitignoreEntries creates or appends TasteCode entries to .gitignore.
+func ensureGitignoreEntries(path string) (initStatus, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		lines := []string{gitignoreComment}
+		for _, e := range gitignoreEntries {
+			lines = append(lines, e)
+		}
+		content := strings.Join(lines, "\n") + "\n"
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			return initStatusSkipped, err
+		}
+		return initStatusCreated, nil
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return initStatusSkipped, err
+	}
+	existing := strings.Split(string(data), "\n")
+	var changed bool
+
+	// Ensure comment exists.
+	foundComment := false
+	for _, l := range existing {
+		if l == gitignoreComment {
+			foundComment = true
+			break
+		}
+	}
+	if !foundComment {
+		existing = append(existing, gitignoreComment)
+		changed = true
+	}
+
+	// Ensure each entry exists.
+	for _, e := range gitignoreEntries {
+		found := false
+		for _, l := range existing {
+			if l == e {
+				found = true
+				break
+			}
+		}
+		if !found {
+			existing = append(existing, e)
+			changed = true
+		}
+	}
+
+	if !changed {
+		return initStatusSkipped, nil
+	}
+
+	content := strings.Join(existing, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return initStatusSkipped, err
+	}
+	return initStatusUpdated, nil
+}
+
+// renderInitClaudeMd generates an enhanced CLAUDE.md with stack detection.
+func renderInitClaudeMd(cwd string, d *stackDetection) string {
+	name := filepath.Base(cwd)
+	var sb strings.Builder
+
+	sb.WriteString("# CLAUDE.md — " + name + "\n")
+	sb.WriteString("\nThis file provides guidance to TasteCode (clawcode.dev) when working with code in this repository.\n")
+	sb.WriteString("\n## Detected stack\n")
+	if d.languages == "" {
+		sb.WriteString("- No specific language markers were detected yet; document the primary language and verification commands once the project structure settles.\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("- Languages: %s.\n", d.languages))
+	}
+	if d.frameworks == "" {
+		sb.WriteString("- Frameworks/tooling markers: none detected from the supported starter markers.\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("- Frameworks/tooling markers: %s.\n", d.frameworks))
+	}
+
+	// Verification commands.
+	var verifications []string
+	if d.rustWs {
+		verifications = append(verifications, "  - Run Rust verification from `rust/`: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`")
+	} else if d.rustRoot {
+		verifications = append(verifications, "  - Run Rust verification from the repo root: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`")
+	}
+	if d.python {
+		if fileExists(filepath.Join(cwd, "pyproject.toml")) {
+			verifications = append(verifications, "  - Run the Python project checks declared in `pyproject.toml` (for example: `pytest`, `ruff check`, and `mypy` when configured).")
+		} else {
+			verifications = append(verifications, "  - Run the repo's Python test/lint commands before shipping changes.")
+		}
+	}
+	if d.node {
+		verifications = append(verifications, "  - Run the JavaScript/TypeScript checks from `package.json` before shipping changes (`npm test`, `npm run lint`, `npm run build`, or the repo equivalent).")
+	}
+	if d.testsDir && d.srcDir {
+		verifications = append(verifications, "  - `src/` and `tests/` are both present; update both surfaces together when behavior changes.")
+	}
+
+	if len(verifications) > 0 {
+		sb.WriteString("\n## Verification\n")
+		for _, v := range verifications {
+			sb.WriteString(v + "\n")
+		}
+	}
+
+	// Repository shape.
+	var shapes []string
+	if d.rustWs || fileExists(filepath.Join(cwd, "rust")) {
+		shapes = append(shapes, "  - `rust/` contains the Rust workspace and active CLI/runtime implementation.")
+	}
+	if d.srcDir {
+		shapes = append(shapes, "  - `src/` contains source files that should stay consistent with generated guidance and tests.")
+	}
+	if d.testsDir {
+		shapes = append(shapes, "  - `tests/` contains validation surfaces that should be reviewed alongside code changes.")
+	}
+
+	if len(shapes) > 0 {
+		sb.WriteString("\n## Repository shape\n")
+		for _, s := range shapes {
+			sb.WriteString(s + "\n")
+		}
+	}
+
+	// Framework notes.
+	var fnotes []string
+	if d.nextjs {
+		fnotes = append(fnotes, "  - Next.js detected: preserve routing/data-fetching conventions and verify production builds after changing app structure.")
+	}
+	if d.react && !d.nextjs {
+		fnotes = append(fnotes, "  - React detected: keep component behavior covered with focused tests and avoid unnecessary prop/API churn.")
+	}
+	if d.vite {
+		fnotes = append(fnotes, "  - Vite detected: validate the production bundle after changing build-sensitive configuration or imports.")
+	}
+	if d.nest {
+		fnotes = append(fnotes, "  - NestJS detected: keep module/provider boundaries explicit and verify controller/service wiring after refactors.")
+	}
+
+	if len(fnotes) > 0 {
+		sb.WriteString("\n## Framework notes\n")
+		for _, f := range fnotes {
+			sb.WriteString(f + "\n")
+		}
+	}
+
+	// Working agreement.
+	sb.WriteString("\n## Working agreement\n")
+	sb.WriteString("- Prefer small, reviewable changes and keep generated bootstrap files aligned with actual repo workflows.\n")
+	sb.WriteString("- Keep shared defaults in `.tastecode.json`; reserve `.tastecode/settings.local.json` for machine-local overrides.\n")
+	sb.WriteString("- Do not overwrite existing `CLAUDE.md` content automatically; update it intentionally when repo workflows change.\n")
+
+	return sb.String()
+}
+
+// detectGitRepo checks if cwd is inside a git repository and returns the repo root.
+func detectGitRepo(cwd string) (string, bool) {
+	dir := cwd
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir, true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break // reached filesystem root
+		}
+		dir = parent
+	}
+
+	// Try git rev-parse as fallback (handles worktrees, etc.)
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = cwd
+	output, err := cmd.Output()
+	if err == nil {
+		return strings.TrimSpace(string(output)), true
+	}
+	return "", false
+}
+
+// detectProjectType identifies the type of project in the given directory.
+func detectProjectType(cwd string) string {
+	switch {
+	case fileExists(filepath.Join(cwd, "Cargo.toml")):
+		return "Rust"
+	case fileExists(filepath.Join(cwd, "go.mod")):
+		return "Go"
+	case fileExists(filepath.Join(cwd, "package.json")):
+		return "Node.js/JavaScript"
+	case fileExists(filepath.Join(cwd, "pyproject.toml")) || fileExists(filepath.Join(cwd, "setup.py")):
+		return "Python"
+	case fileExists(filepath.Join(cwd, "pom.xml")):
+		return "Java (Maven)"
+	case fileExists(filepath.Join(cwd, "build.gradle")):
+		return "Java (Gradle)"
+	case fileExists(filepath.Join(cwd, "Gemfile")):
+		return "Ruby"
+	default:
+		return "Unknown"
+	}
+}
+
+// fileExists checks if a file exists.
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// runRepl starts the interactive REPL with the given parameters.
+func runRepl(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg, err := config.LoadFromDir(cwd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Override model from CLI flag if provided
+	if model != "" {
+		cfg.FeatureConfig.Model = &model
+	}
+	if cfg.FeatureConfig.Model != nil {
+		model = *cfg.FeatureConfig.Model
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
+		os.Exit(1)
+	}
+
+	store, err := session.FromCwd(cwd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "session store error: %v\n", err)
+		os.Exit(1)
+	}
+	sess := session.New().WithWorkspaceRoot(cwd)
+	sess.Model = client.Model()
+	handle := store.CreateHandle(sess.SessionID)
+	sess.WithPersistencePath(handle.Path)
+
+	rt := runtimepkg.New(
+		sess,
+		client,
+		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+	)
+	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
+		PermissionMode: runtimePermissionMode(mode),
+		Config:         &cfg.FeatureConfig,
+		CWD:            cwd,
+		Version:        "0.1.0",
+	})
+
+	fmt.Println(formatConnectedLine(client.Model(), client.Provider().String()))
+	if reasoningEffort != "" {
+		fmt.Printf("Reasoning effort: %s\n", reasoningEffort)
+	}
+	if theme != "" {
+		fmt.Printf("Theme: %s\n", theme)
+	}
+	if baseCommit != "" {
+		fmt.Printf("Base commit: %s\n", baseCommit)
+	}
+	if allowBroadCwd {
+		fmt.Println("Broad cwd: allowed")
+	}
+	fmt.Printf("Session: %s\n", sess.SessionID)
+	fmt.Printf("Autosave: %s\n", handle.Path)
+	fmt.Println("Type /help for commands, /exit to quit.")
+
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for {
+		fmt.Print("> ")
+		if !scanner.Scan() {
+			break
+		}
+		input := strings.TrimSpace(scanner.Text())
+
+		lowerInput := strings.ToLower(input)
+		if lowerInput == "quit" || lowerInput == "exit" || lowerInput == "/quit" || lowerInput == "/exit" {
+			if err := sess.SaveToPath(handle.Path); err != nil {
+				fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+			}
+			break
+		}
+
+		if input == "" {
+			continue
+		}
+
+		if strings.HasPrefix(input, "/") {
+			if handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools); handled {
+				continue
+			}
+		}
+
+		var sysPrompt string
+		if cfg.FeatureConfig.SystemPrompt != nil {
+			sysPrompt = *cfg.FeatureConfig.SystemPrompt
+		}
+
+		summary, err := rt.RunTurn(context.Background(), input, runtimepkg.WithSystemPrompt(sysPrompt))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			continue
+		}
+
+		for _, msg := range summary.AssistantMessages {
+			if text := msg.TextContent(); strings.TrimSpace(text) != "" {
+				fmt.Print(text)
+				if !strings.HasSuffix(text, "\n") {
+					fmt.Println()
+				}
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
+	}
+}
+
+func formatConnectedLine(model, provider string) string {
+	return fmt.Sprintf("Connected: %s via %s", model, provider)
+}
+
+func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode {
+	switch mode {
+	case config.PermissionReadOnly:
+		return runtimepkg.PermissionReadOnly
+	case config.PermissionWorkspaceWrite:
+		return runtimepkg.PermissionWorkspaceWrite
+	case config.PermissionDangerFullAccess:
+		return runtimepkg.PermissionDangerFull
+	default:
+		return runtimepkg.PermissionWorkspaceWrite
+	}
+}
+
+func handleReplSlashCommand(
+	input string,
+	store *session.SessionStore,
+	sess **session.Session,
+	handle *session.SessionHandle,
+	rt **runtimepkg.ConversationRuntime,
+	client *api.Client,
+	registry *commandspkg.CommandRegistry,
+	mode config.PermissionMode,
+	allowedTools []string,
+) bool {
+	parts := strings.Fields(input)
+	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
+	args := strings.TrimSpace(strings.TrimPrefix(input, parts[0]))
+
+	switch command {
+	case "session":
+		subcommand := ""
+		if len(parts) > 1 {
+			subcommand = strings.ToLower(parts[1])
+		}
+		switch subcommand {
+		case "new", "n":
+			if err := (*sess).SaveToPath(handle.Path); err != nil {
+				fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+				return true
+			}
+			cwd := store.WorkspaceRoot()
+			next := session.New().WithWorkspaceRoot(cwd)
+			next.Model = client.Model()
+			nextHandle := store.CreateHandle(next.SessionID)
+			next.WithPersistencePath(nextHandle.Path)
+			*sess = next
+			*handle = nextHandle
+			*rt = runtimepkg.New(
+				next,
+				client,
+				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+			)
+			fmt.Printf("Started new session: %s\n", next.SessionID)
+			return true
+		case "list", "l":
+			summaries, err := store.ListSessions()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "session list error: %v\n", err)
+				return true
+			}
+			if len(summaries) == 0 {
+				fmt.Println("No sessions found.")
+				return true
+			}
+			fmt.Println("Sessions:")
+			for _, summary := range summaries {
+				fmt.Printf("  %s (%d messages)\n", summary.ID, summary.MessageCount)
+			}
+			return true
+		case "", "show":
+			fmt.Printf("Session: %s\nAutosave: %s\nMessages: %d\n", (*sess).SessionID, handle.Path, len((*sess).Messages))
+			return true
+		}
+	case "compact":
+		result, err := session.CompactSession(*sess, session.CompactionConfig{PreserveRecentMessages: 4})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "compact error: %v\n", err)
+			return true
+		}
+		fmt.Printf("Compacted session: removed %d messages\n", result.RemovedMessageCount)
+		return true
+	case "help", "h", "?":
+		output, err := registry.Execute("/help" + optionalCommandArgs(args))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		} else {
+			fmt.Print(output)
+		}
+		return true
+	default:
+		output, err := registry.Execute(input)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		} else if strings.TrimSpace(output) != "" {
+			fmt.Println(output)
+		}
+		return true
+	}
+
+	return false
+}
+
+func optionalCommandArgs(args string) string {
+	if strings.TrimSpace(args) == "" {
+		return ""
+	}
+	return " " + strings.TrimSpace(args)
+}
+
+// runPrompt sends a single prompt and exits (non-interactive).
+func runPrompt(a *cli.Prompt) {
+	configDir := findConfigDir()
+	cfg, err := config.LoadFromDir(configDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
+		os.Exit(1)
+	}
+
+	sessDir := configDir
+	sessionPath := filepath.Join(sessDir, "session.jsonl")
+
+	sess := session.New()
+	if _, err := os.Stat(sessionPath); err == nil {
+		if loaded, loadErr := session.LoadFromPath(sessionPath); loadErr == nil {
+			sess = loaded
+		}
+	}
+	sess.WithPersistencePath(sessionPath)
+
+	if err := sess.PushUserText(a.Prompt); err != nil {
+		fmt.Fprintf(os.Stderr, "error saving message: %v\n", err)
+		os.Exit(1)
+	}
+
+	var sysPrompt string
+	if cfg.FeatureConfig.SystemPrompt != nil {
+		sysPrompt = *cfg.FeatureConfig.SystemPrompt
+	}
+	var temp *float64
+	if cfg.FeatureConfig.Temperature != nil {
+		temp = cfg.FeatureConfig.Temperature
+	}
+	events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
+		Model:        a.Model,
+		SystemPrompt: sysPrompt,
+		Temperature:  temp,
+		MaxTokens:    4096,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)
+		os.Exit(1)
+	}
+
+	var fullText string
+	for event := range events {
+		if event.IsText() {
+			fullText += event.TextDelta
+		}
+	}
+
+	if a.OutputFormat == cli.OutputJSON {
+		fmt.Printf(`{"message":%s,"model":"%s"}`+"\n", jsonString(fullText), client.Model())
+	} else if !a.Compact {
+		fmt.Println(fullText)
+	} else {
+		// Compact mode: print only the final assistant text (already in fullText)
+		fmt.Println(fullText)
+	}
+
+	if err := sess.SaveToPath(sessionPath); err != nil {
+		fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+	}
+}
+
+// resumeSession resumes a saved session with optional slash commands.
+func resumeSession(sessionPath string, commands []string, format cli.OutputFormat) {
+	configDir := findConfigDir()
+	sessDir := configDir
+
+	// Resolve session path: "latest" means the most recent .jsonl file
+	resolvedPath := sessionPath
+	if !filepath.IsAbs(resolvedPath) && resolvedPath != "latest" && resolvedPath != "last" {
+		// For non-absolute paths that aren't special keywords, resolve relative to sessDir.
+		if !strings.HasSuffix(resolvedPath, ".jsonl") {
+			resolvedPath = filepath.Join(sessDir, resolvedPath+".jsonl")
+		} else {
+			resolvedPath = filepath.Join(sessDir, resolvedPath)
+		}
+	}
+
+	if sessionPath == "latest" || sessionPath == "last" {
+		files, err := os.ReadDir(sessDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "no sessions found: %v\n", err)
+			os.Exit(1)
+		}
+		var latest string
+		for _, f := range files {
+			if !f.IsDir() && strings.HasSuffix(f.Name(), ".jsonl") {
+				latest = filepath.Join(sessDir, f.Name())
+			}
+		}
+		if latest == "" {
+			fmt.Fprintf(os.Stderr, "no sessions found\n")
+			os.Exit(1)
+		}
+		resolvedPath = latest
+	}
+
+	sess, err := session.LoadFromPath(resolvedPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading session: %v\n", err)
+		os.Exit(1)
+	}
+
+	if format == cli.OutputJSON {
+		fmt.Printf(`{"kind":"restored","session_id":"%s","path":"%s","message_count":%d}`+"\n",
+			sess.SessionID, resolvedPath, sess.MessageCount())
+	} else {
+		fmt.Printf("Restored session from %s (%d messages).\n", resolvedPath, sess.MessageCount())
+	}
+
+	if len(commands) == 0 {
+		return
+	}
+
+	// For now, just report the commands that would be executed
+	for _, cmd := range commands {
+		fmt.Printf("  Would execute: %s\n", cmd)
+	}
+}
+
+// exportSession exports a session to markdown or text.
+func exportSession(sessionReference string, outputPath string, format cli.OutputFormat) {
+	configDir := findConfigDir()
+	sessDir := configDir
+
+	// Resolve session path
+	resolvedPath := sessionReference
+	if !filepath.IsAbs(resolvedPath) && resolvedPath != "latest" && resolvedPath != "last" {
+		// For non-absolute paths that aren't special keywords, resolve relative to sessDir.
+		if !strings.HasSuffix(resolvedPath, ".jsonl") {
+			resolvedPath = filepath.Join(sessDir, resolvedPath+".jsonl")
+		} else {
+			resolvedPath = filepath.Join(sessDir, resolvedPath)
+		}
+	}
+	if sessionReference == "latest" || sessionReference == "last" {
+		files, err := os.ReadDir(sessDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "no sessions found: %v\n", err)
+			os.Exit(1)
+		}
+		var latest string
+		for _, f := range files {
+			if !f.IsDir() && strings.HasSuffix(f.Name(), ".jsonl") {
+				latest = filepath.Join(sessDir, f.Name())
+			}
+		}
+		if latest == "" {
+			fmt.Fprintf(os.Stderr, "no sessions found\n")
+			os.Exit(1)
+		}
+		resolvedPath = latest
+	}
+
+	sess, err := session.LoadFromPath(resolvedPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading session: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Generate markdown export
+	var b strings.Builder
+	b.WriteString("# Conversation Export\n\n")
+	for i, msg := range sess.Messages {
+		role := "unknown"
+		switch msg.Role {
+		case types.MessageRoleSystem:
+			role = "System"
+		case types.MessageRoleUser:
+			role = "User"
+		case types.MessageRoleAssistant:
+			role = "Assistant"
+		case types.MessageRoleTool:
+			role = "Tool"
+		}
+		b.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, role))
+
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "text":
+				b.WriteString(block.Text + "\n")
+			case "tool_use":
+				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_\n", block.ToolName, block.ToolUseID))
+			case "tool_result":
+				status := "ok"
+				if block.IsError {
+					status = "error"
+				}
+				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_\n", block.ToolName, block.ToolUseID, status))
+			}
+		}
+		b.WriteString("---\n\n")
+	}
+
+	if outputPath != "" {
+		if err := os.WriteFile(outputPath, []byte(b.String()), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "error writing export: %v\n", err)
+			os.Exit(1)
+		}
+		if format == cli.OutputJSON {
+			fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","messages":%d}`+"\n",
+				sess.SessionID, outputPath, len(sess.Messages))
+		} else {
+			fmt.Printf("Export\n  Result           wrote markdown transcript\n  File             %s\n  Session          %s\n  Messages         %d\n",
+				outputPath, sess.SessionID, len(sess.Messages))
+		}
+	} else if format == cli.OutputJSON {
+		fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","messages":%d,"markdown":%s}`+"\n",
+			sess.SessionID, resolvedPath, len(sess.Messages), jsonString(b.String()))
+	} else {
+		fmt.Print(b.String())
 	}
 }

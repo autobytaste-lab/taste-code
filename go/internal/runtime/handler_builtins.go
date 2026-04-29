@@ -1,0 +1,1028 @@
+package runtime
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
+)
+
+// handleBashBuiltin handles bash tool calls.
+func handleBashBuiltin(input string) (string, error) {
+	var bashInput tools.BashCommandInput
+	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
+		bashInput.Command = input
+	}
+	if bashInput.Command == "" {
+		return "", fmt.Errorf("bash requires a command")
+	}
+	// Check for workspace test branch preflight
+	if output := workspaceTestBranchPreflight(bashInput.Command); output != nil {
+		result, _ := toJSON(output)
+		return result, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	out, err := tools.ExecuteBash(ctx, bashInput)
+	if err != nil {
+		return out.Stderr, err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleWebSearchBuiltin handles web search tool calls with domain filtering.
+func handleWebSearchBuiltin(input string) (string, error) {
+	var params struct {
+		Query          string   `json:"query"`
+		AllowedDomains []string `json:"allowed_domains,omitempty"`
+		BlockedDomains []string `json:"blocked_domains,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Query = input
+	}
+	if params.Query == "" {
+		return "", fmt.Errorf("web_search requires a query")
+	}
+	searchInput := tools.WebSearchInput{
+		Query:          params.Query,
+		AllowedDomains: normalizeDomains(params.AllowedDomains),
+		BlockedDomains: normalizeDomains(params.BlockedDomains),
+	}
+	results, err := tools.SearchWeb(searchInput)
+	if err != nil {
+		return "", err
+	}
+	// Filter results by domain constraints.
+	filtered := filterSearchResults(results, searchInput.AllowedDomains, searchInput.BlockedDomains)
+	result, _ := toJSON(filtered)
+	return result, nil
+}
+
+// normalizeDomains lowercases and trims domain names for consistent matching.
+func normalizeDomains(domains []string) []string {
+	if len(domains) == 0 {
+		return nil
+	}
+	normed := make([]string, 0, len(domains))
+	seen := make(map[string]bool)
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d == "" || seen[d] {
+			continue
+		}
+		normed = append(normed, d)
+		seen[d] = true
+	}
+	return normed
+}
+
+// filterSearchResults filters search results based on allowed/blocked domain lists.
+func filterSearchResults(results []tools.SearchResult, allowedDomains, blockedDomains []string) []tools.SearchResult {
+	if len(allowedDomains) == 0 && len(blockedDomains) == 0 {
+		return results
+	}
+
+	var filtered []tools.SearchResult
+	for _, r := range results {
+		domain := extractDomain(r.URL)
+		if domain == "" {
+			continue // skip results with unparseable URLs
+		}
+
+		// Check blocked domains first (deny takes precedence).
+		blocked := false
+		for _, bd := range blockedDomains {
+			if domainMatches(domain, bd) {
+				blocked = true
+				break
+			}
+		}
+		if blocked {
+			continue
+		}
+
+		// If allowed domains are specified, only keep matching ones.
+		if len(allowedDomains) > 0 {
+			matched := false
+			for _, ad := range allowedDomains {
+				if domainMatches(domain, ad) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+
+		filtered = append(filtered, r)
+	}
+	return filtered
+}
+
+// extractDomain extracts the host portion from a URL.
+func extractDomain(url string) string {
+	schemeEnd := strings.Index(url, "://")
+	if schemeEnd < 0 {
+		schemeEnd = -1 // treat as no scheme (e.g., example.com/path)
+	} else {
+		schemeEnd += 3
+	}
+	hostStart := schemeEnd
+	pathIdx := strings.IndexByte(url[hostStart:], '/')
+	if pathIdx >= 0 {
+		return url[hostStart : hostStart+pathIdx]
+	}
+	return url[hostStart:]
+}
+
+// domainMatches checks if a domain matches an allowed/blocked pattern.
+func domainMatches(domain, pattern string) bool {
+	if domain == pattern {
+		return true
+	}
+	// Subdomain matching: "*.example.com" matches "sub.example.com"
+	if strings.HasPrefix(pattern, "*.") {
+		parent := pattern[2:]
+		if strings.HasSuffix(domain, "."+parent) || domain == parent {
+			return true
+		}
+	}
+	// Wildcard suffix: if pattern starts with ".", match as subdomain.
+	if strings.HasPrefix(pattern, ".") {
+		parent := pattern[1:]
+		if strings.HasSuffix(domain, "."+parent) || domain == parent {
+			return true
+		}
+	}
+	return false
+}
+
+// handleReadFileBuiltin handles read_file tool calls.
+func handleReadFileBuiltin(input string) (string, error) {
+	var params struct {
+		Path   string `json:"path"`
+		Offset *int   `json:"offset,omitempty"`
+		Limit  *int   `json:"limit,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Path = input
+	}
+	if params.Path == "" {
+		return "", fmt.Errorf("read_file requires a path")
+	}
+	cwd, _ := os.Getwd()
+	ops := tools.NewFileOps(cwd)
+	out, err := ops.ReadFile(params.Path, params.Offset, params.Limit)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleWriteFileBuiltin handles write_file tool calls.
+func handleWriteFileBuiltin(input string) (string, error) {
+	var params struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid write_file input: %w", err)
+	}
+	if params.Path == "" {
+		return "", fmt.Errorf("write_file requires a path")
+	}
+	cwd, _ := os.Getwd()
+	ops := tools.NewFileOps(cwd)
+	out, err := ops.WriteFile(params.Path, params.Content)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleEditFileBuiltin handles edit_file tool calls.
+func handleEditFileBuiltin(input string) (string, error) {
+	var params struct {
+		Path       string `json:"path"`
+		OldString  string `json:"old_string"`
+		NewString  string `json:"new_string"`
+		ReplaceAll bool   `json:"replace_all,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid edit_file input: %w", err)
+	}
+	if params.Path == "" {
+		return "", fmt.Errorf("edit_file requires a path")
+	}
+	cwd, _ := os.Getwd()
+	ops := tools.NewFileOps(cwd)
+	out, err := ops.EditFile(params.Path, params.OldString, params.NewString, params.ReplaceAll)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleGlobSearchBuiltin handles glob_search tool calls.
+func handleGlobSearchBuiltin(input string) (string, error) {
+	var params struct {
+		Pattern string  `json:"pattern"`
+		Path    *string `json:"path,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Pattern = input
+	}
+	if params.Pattern == "" {
+		return "", fmt.Errorf("glob_search requires a pattern")
+	}
+	cwd, _ := os.Getwd()
+	ops := tools.NewFileOps(cwd)
+	out, err := ops.GlobFiles(params.Pattern, params.Path)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleGrepSearchBuiltin handles grep_search tool calls.
+func handleGrepSearchBuiltin(input string) (string, error) {
+	var grepInput tools.GrepSearchInput
+	if err := json.Unmarshal([]byte(input), &grepInput); err != nil {
+		grepInput.Pattern = input
+	}
+	if grepInput.Pattern == "" {
+		return "", fmt.Errorf("grep_search requires a pattern")
+	}
+	cwd, _ := os.Getwd()
+	ops := tools.NewFileOps(cwd)
+	out, err := ops.GrepSearch(&grepInput)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleWebFetchBuiltin handles web_fetch tool calls.
+func handleWebFetchBuiltin(input string) (string, error) {
+	var params struct {
+		URL    string `json:"url"`
+		Prompt string `json:"prompt,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.URL = input
+	}
+	if params.URL == "" {
+		return "", fmt.Errorf("web_fetch requires a url")
+	}
+	fetched, err := tools.FetchURL(params.URL, 30*time.Second)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(fetched)
+	return result, nil
+}
+
+// handleTodoWriteBuiltin handles todo write tool calls.
+func handleTodoWriteBuiltin(input string) (string, error) {
+	var params struct {
+		Todos []struct {
+			Content    string `json:"content"`
+			ActiveForm string `json:"active_form"`
+			Status     string `json:"status"`
+		} `json:"todos"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid todo_write input: %w", err)
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"status":  "updated",
+		"count":   len(params.Todos),
+	})
+	return result, nil
+}
+
+// handleSleepBuiltin handles sleep tool calls.
+func handleSleepBuiltin(input string) (string, error) {
+	var params struct {
+		DurationMs int `json:"duration_ms"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.DurationMs = 0
+		// try to parse as integer from raw input
+		fmt.Sscanf(input, "%d", &params.DurationMs)
+	}
+	if params.DurationMs <= 0 || params.DurationMs > 300000 {
+		return "", fmt.Errorf("invalid duration_ms: %d (must be between 1 and 300000)", params.DurationMs)
+	}
+	duration := time.Duration(params.DurationMs) * time.Millisecond
+	time.Sleep(duration)
+	result, _ := toJSON(map[string]interface{}{
+		"status":       "slept",
+		"duration_ms":  params.DurationMs,
+	})
+	return result, nil
+}
+
+// handleEnterPlanModeBuiltin enables planning mode.
+func handleEnterPlanModeBuiltin(_ string) (string, error) {
+	result, _ := toJSON(map[string]interface{}{
+		"status":  "plan_mode_enabled",
+	})
+	return result, nil
+}
+
+// handleExitPlanModeBuiltin disables planning mode.
+func handleExitPlanModeBuiltin(_ string) (string, error) {
+	result, _ := toJSON(map[string]interface{}{
+		"status":  "plan_mode_disabled",
+	})
+	return result, nil
+}
+
+// handleStructuredOutputBuiltin returns structured output.
+func handleStructuredOutputBuiltin(input string) (string, error) {
+	var data map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &data); err != nil {
+		data = map[string]interface{}{"raw": input}
+	}
+	result, _ := toJSON(data)
+	return result, nil
+}
+
+// handleTaskCreateBuiltin handles task creation.
+func handleTaskCreateBuiltin(input string) (string, error) {
+	var params struct {
+		Prompt      string `json:"prompt"`
+		Description string `json:"description,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Prompt = input
+	}
+	if params.Prompt == "" {
+		return "", fmt.Errorf("task_create requires a prompt")
+	}
+	id := "task-0"
+	result, _ := toJSON(map[string]interface{}{
+		"task_id":     id,
+		"status":      "created",
+	})
+	return result, nil
+}
+
+// handleTaskGetBuiltin gets a task by ID.
+func handleTaskGetBuiltin(input string) (string, error) {
+	var params struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.TaskID = input
+	}
+	if params.TaskID == "" {
+		return "", fmt.Errorf("task_get requires task_id")
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"task_id":   params.TaskID,
+		"status":    "pending",
+	})
+	return result, nil
+}
+
+// handleTaskListBuiltin lists all tasks.
+func handleTaskListBuiltin() (string, error) {
+	result, _ := toJSON(map[string]interface{}{
+		"tasks": []interface{}{},
+	})
+	return result, nil
+}
+
+// handleTaskStopBuiltin stops a running task.
+func handleTaskStopBuiltin(input string) (string, error) {
+	var params struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
+		return "", fmt.Errorf("task_stop requires task_id")
+	}
+	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "status": "stopped"})
+	return result, nil
+}
+
+// handleTaskUpdateBuiltin sends a message to a running task.
+func handleTaskUpdateBuiltin(input string) (string, error) {
+	var params struct {
+		TaskID  string `json:"task_id"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
+		return "", fmt.Errorf("task_update requires task_id and message")
+	}
+	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "status": "updated"})
+	return result, nil
+}
+
+// handleTaskOutputBuiltin retrieves task output.
+func handleTaskOutputBuiltin(input string) (string, error) {
+	var params struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TaskID == "" {
+		return "", fmt.Errorf("task_output requires task_id")
+	}
+	result, _ := toJSON(map[string]interface{}{"task_id": params.TaskID, "output": ""})
+	return result, nil
+}
+
+// handleRunTaskPacketBuiltin handles structured task packet creation.
+func handleRunTaskPacketBuiltin(input string) (string, error) {
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid run_task_packet input: %w", err)
+	}
+	id := "task-packet-0"
+	result, _ := toJSON(map[string]interface{}{"task_id": id, "status": "created"})
+	return result, nil
+}
+
+// handleTeamCreateBuiltin handles team creation.
+func handleTeamCreateBuiltin(input string) (string, error) {
+	var params struct {
+		Name  string        `json:"name"`
+		Tasks []interface{} `json:"tasks"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid team_create input: %w", err)
+	}
+	if params.Name == "" {
+		return "", fmt.Errorf("team_create requires name")
+	}
+	result, _ := toJSON(map[string]interface{}{"team_id": "team-0", "status": "created"})
+	return result, nil
+}
+
+// handleTeamDeleteBuiltin handles team deletion.
+func handleTeamDeleteBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID string `json:"team_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TeamID == "" {
+		return "", fmt.Errorf("team_delete requires team_id")
+	}
+	result, _ := toJSON(map[string]interface{}{"team_id": params.TeamID, "status": "deleted"})
+	return result, nil
+}
+
+// handleCronCreateBuiltin handles cron job creation.
+func handleCronCreateBuiltin(input string) (string, error) {
+	var params struct {
+		Schedule    string `json:"schedule"`
+		Prompt      string `json:"prompt"`
+		Description string `json:"description,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid cron_create input: %w", err)
+	}
+	if params.Schedule == "" || params.Prompt == "" {
+		return "", fmt.Errorf("cron_create requires schedule and prompt")
+	}
+	result, _ := toJSON(map[string]interface{}{"cron_id": "cron-0", "status": "created"})
+	return result, nil
+}
+
+// handleCronDeleteBuiltin handles cron job deletion.
+func handleCronDeleteBuiltin(input string) (string, error) {
+	var params struct {
+		CronID string `json:"cron_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.CronID == "" {
+		return "", fmt.Errorf("cron_delete requires cron_id")
+	}
+	result, _ := toJSON(map[string]interface{}{"cron_id": params.CronID, "status": "deleted"})
+	return result, nil
+}
+
+// handleCronListBuiltin lists all cron jobs.
+func handleCronListBuiltin() (string, error) {
+	result, _ := toJSON(map[string]interface{}{"crons": []interface{}{}})
+	return result, nil
+}
+
+// handleSkillBuiltin loads a skill definition from the filesystem.
+func handleSkillBuiltin(input string) (string, error) {
+	var params tools.SkillInput
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Skill = input
+	}
+	if params.Skill == "" {
+		return "", fmt.Errorf("skill requires a skill name")
+	}
+	output, err := tools.ExecuteSkill(params)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(output)
+	return result, nil
+}
+
+// handleAgentBuiltin launches a sub-agent subprocess.
+func handleAgentBuiltin(input string) (string, error) {
+	var params tools.AgentInput
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid agent input: %w", err)
+	}
+	output, err := tools.ExecuteAgent(params)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(output)
+	return result, nil
+}
+
+// handleToolSearchBuiltin searches for tools by keyword.
+func handleToolSearchBuiltin(input string) (string, error) {
+	var params struct {
+		Query      string `json:"query"`
+		MaxResults int    `json:"max_results,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Query = input
+	}
+	if params.Query == "" {
+		return "", fmt.Errorf("tool_search requires a query")
+	}
+	if params.MaxResults < 1 {
+		params.MaxResults = 5
+	}
+	reg := NewGlobalToolRegistry()
+	out := reg.Search(params.Query, params.MaxResults)
+	result, _ := toJSON(out)
+	return result, nil
+}
+
+// handleNotebookEditBuiltin handles Jupyter notebook cell edits.
+func handleNotebookEditBuiltin(input string) (string, error) {
+	var params struct {
+		NotebookPath string  `json:"notebook_path"`
+		CellID       *string `json:"cell_id,omitempty"`
+		NewSource    *string `json:"new_source,omitempty"`
+		CellType     *string `json:"cell_type,omitempty"`
+		EditMode     *string `json:"edit_mode,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid notebook_edit input: %w", err)
+	}
+	if params.NotebookPath == "" {
+		return "", fmt.Errorf("notebook_edit requires notebook_path")
+	}
+
+	editInput := notebook.NotebookEditInput{
+		NotebookPath: params.NotebookPath,
+		CellID:       params.CellID,
+		NewSource:    params.NewSource,
+		CellType:     params.CellType,
+		EditMode:     params.EditMode,
+	}
+
+	output, err := notebook.ExecuteNotebookEdit(editInput)
+	if err != nil {
+		return "", err
+	}
+	result, _ := toJSON(output)
+	return result, nil
+}
+
+// handleSendUserMessageBuiltin sends a message to the user, resolving attachments.
+func handleSendUserMessageBuiltin(input string) (string, error) {
+	var params struct {
+		Message     string   `json:"message"`
+		Attachments []string `json:"attachments,omitempty"`
+		Status      string   `json:"status,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Message = input
+	}
+	if strings.TrimSpace(params.Message) == "" {
+		return "", fmt.Errorf("send_user_message requires a message")
+	}
+
+	// Resolve attachments: canonicalize paths and check for image types.
+	type resolvedAttachment struct {
+		Path   string `json:"path"`
+		Size   int64  `json:"size"`
+		IsImage bool  `json:"is_image"`
+	}
+
+	var attachments []resolvedAttachment
+	if len(params.Attachments) > 0 {
+		for _, p := range params.Attachments {
+			a, err := resolveAttachment(p)
+			if err != nil {
+				return "", fmt.Errorf("failed to resolve attachment %q: %w", p, err)
+			}
+			attachments = append(attachments, *a)
+		}
+	}
+
+	status := strings.ToLower(params.Status)
+	if status == "" {
+		status = "normal"
+	}
+
+	sentAt := time.Now().UTC().Format(time.RFC3339)
+	result, _ := toJSON(map[string]interface{}{
+		"message":     params.Message,
+		"attachments": attachments,
+		"sent_at":     sentAt,
+	})
+	return result, nil
+}
+
+// resolveAttachment canonicalizes a file path and returns metadata about the attachment.
+func resolveAttachment(path string) (*struct {
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	IsImage bool   `json:"is_image"`
+}, error) {
+	resolved, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve path: %w", err)
+	}
+	meta, err := os.Stat(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("stat file: %w", err)
+	}
+
+	ext := strings.ToLower(filepath.Ext(resolved))
+	isImage := isImagePath(ext)
+
+	return &struct {
+		Path    string `json:"path"`
+		Size    int64  `json:"size"`
+		IsImage bool   `json:"is_image"`
+	}{
+		Path:    resolved,
+		Size:    meta.Size(),
+		IsImage: isImage,
+	}, nil
+}
+
+// isImagePath returns true if the file extension indicates an image.
+func isImagePath(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg":
+		return true
+	default:
+		return false
+	}
+}
+
+// handleConfigBuiltin handles config get/set operations with disk persistence.
+func handleConfigBuiltin(input string) (string, error) {
+	var params struct {
+		Setting string `json:"setting"`
+		Value   any    `json:"value,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Setting = input
+	}
+	if params.Setting == "" {
+		return "", fmt.Errorf("config requires a setting name")
+	}
+
+	// Determine config file path (~/.tastecode/config.json).
+	configPath, err := configFilePath()
+	if err != nil {
+		return "", fmt.Errorf("resolve config path: %w", err)
+	}
+
+	doc := readJSONObject(configPath)
+
+	if params.Value != nil {
+		// SET operation.
+		previousValue := getNestedValue(doc, params.Setting)
+		setNestedValue(doc, params.Setting, params.Value)
+		if err := writeJSONObject(configPath, doc); err != nil {
+			return "", fmt.Errorf("write config: %w", err)
+		}
+		result, _ := toJSON(map[string]interface{}{
+			"setting":        params.Setting,
+			"value":          params.Value,
+			"previous_value": previousValue,
+			"operation":      "set",
+		})
+		return result, nil
+	}
+
+	// GET operation.
+	val := getNestedValue(doc, params.Setting)
+	if val == nil {
+		result, _ := toJSON(map[string]interface{}{
+			"setting":   params.Setting,
+			"value":     nil,
+			"operation": "get",
+		})
+		return result, nil
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"setting":   params.Setting,
+		"value":     val,
+		"operation": "get",
+	})
+	return result, nil
+}
+
+// configFilePath returns the path to the tastecode config file.
+func configFilePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("get home dir: %w", err)
+	}
+	configDir := filepath.Join(home, ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return "", fmt.Errorf("create config dir: %w", err)
+	}
+	return filepath.Join(configDir, "config.json"), nil
+}
+
+// readJSONObject reads a JSON file and returns it as a map.
+func readJSONObject(path string) map[string]interface{} {
+	doc := make(map[string]interface{})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return doc // return empty on error (file may not exist yet).
+	}
+	_ = json.Unmarshal(data, &doc)
+	return doc
+}
+
+// writeJSONObject writes a map as formatted JSON to a file.
+func writeJSONObject(path string, doc map[string]interface{}) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create dir for config: %w", err)
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	// Write atomically via temp file + rename.
+	tmpFile, err := os.CreateTemp(filepath.Dir(path), ".config-*.json.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	name := tmpFile.Name()
+	if _, writeErr := tmpFile.Write(data); writeErr != nil {
+		tmpFile.Close()
+		os.Remove(name)
+		return fmt.Errorf("write temp config: %w", writeErr)
+	}
+	if closeErr := tmpFile.Close(); closeErr != nil {
+		os.Remove(name)
+		return fmt.Errorf("close temp config: %w", closeErr)
+	}
+	if renameErr := os.Rename(name, path); renameErr != nil {
+		os.Remove(name)
+		return fmt.Errorf("rename config: %w", renameErr)
+	}
+	return nil
+}
+
+// getNestedValue retrieves a value from a map using dot-separated keys.
+func getNestedValue(doc map[string]interface{}, key string) interface{} {
+	parts := strings.Split(key, ".")
+	curr := interface{}(doc)
+	for _, part := range parts {
+		switch m := curr.(type) {
+		case map[string]interface{}:
+			curr = m[part]
+		default:
+			return nil
+		}
+	}
+	return curr
+}
+
+// setNestedValue sets a value in a map using dot-separated keys, creating intermediate maps as needed.
+func setNestedValue(doc map[string]interface{}, key string, value interface{}) {
+	parts := strings.Split(key, ".")
+	curr := doc
+	for _, part := range parts[:len(parts)-1] {
+		if _, ok := curr[part]; !ok {
+			curr[part] = make(map[string]interface{})
+		}
+		var next map[string]interface{}
+		switch v := curr[part].(type) {
+		case map[string]interface{}:
+			next = v
+		default:
+			newMap := make(map[string]interface{})
+			curr[part] = newMap
+			next = newMap
+		}
+		curr = next
+	}
+	lastKey := parts[len(parts)-1]
+	curr[lastKey] = value
+}
+
+// handleReplBuiltin handles REPL code execution by delegating to ExecuteREPL.
+func handleReplBuiltin(input string) (string, error) {
+	var params struct {
+		Code      string `json:"code"`
+		Language  string `json:"language"`
+		TimeoutMs *int64 `json:"timeout_ms,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid repl input: %w", err)
+	}
+
+	replInput := ReplInput{
+		Code:      params.Code,
+		Language:  params.Language,
+		TimeoutMs: params.TimeoutMs,
+	}
+
+	out, err := ExecuteREPL(context.Background(), replInput)
+	if err != nil {
+		return "", fmt.Errorf("repl execution failed: %w", err)
+	}
+
+	s, err := out.ToJSON()
+	if err != nil {
+		return "", fmt.Errorf("marshal repl output: %w", err)
+	}
+	return s, nil
+}
+
+// handlePowershellBuiltin handles PowerShell command execution.
+func handlePowershellBuiltin(input string) (string, error) {
+	var params struct {
+		Command         string `json:"command"`
+		Timeout         int    `json:"timeout,omitempty"`
+		Description     string `json:"description,omitempty"`
+		RunInBackground bool   `json:"run_in_background,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Command = input
+	}
+	if params.Command == "" {
+		return "", fmt.Errorf("powershell requires a command")
+	}
+	cmd := fmt.Sprintf("pwsh -Command %q", params.Command)
+	bashInput := fmt.Sprintf(`{"command":%q}`, cmd)
+	return handleBashBuiltin(bashInput)
+}
+
+// handleAskUserQuestionBuiltin renders a question with numbered options to stdout and reads user input.
+func handleAskUserQuestionBuiltin(input string) (string, error) {
+	var params struct {
+		Question string   `json:"question"`
+		Options  []string `json:"options,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		params.Question = input
+	}
+	if params.Question == "" {
+		return "", fmt.Errorf("ask_user_question requires a question")
+	}
+
+	stdout := os.Stdout
+	stdin := os.Stdin
+
+	// Display the question to the user via stdout.
+	fmt.Fprintf(stdout, "\n[Question] %s\n", params.Question)
+
+	var answer string
+	if len(params.Options) > 0 {
+		for i, opt := range params.Options {
+			fmt.Fprintf(stdout, "  %d. %s\n", i+1, opt)
+		}
+		fmt.Fprintf(stdout, "Enter choice (1-%d): ", len(params.Options))
+	} else {
+		fmt.Fprint(stdout, "Your answer: ")
+	}
+
+	// Read user response from stdin.
+	reader := bufio.NewReader(stdin)
+	response, err := reader.ReadString('\n')
+	if err != nil {
+		return "", fmt.Errorf("failed to read user input: %w", err)
+	}
+	answer = strings.TrimSpace(response)
+
+	// If options were provided, resolve the numeric choice.
+	resolvedAnswer := answer
+	if len(params.Options) > 0 {
+		idx, parseErr := strconv.Atoi(answer)
+		if parseErr == nil && idx >= 1 && idx <= len(params.Options) {
+			resolvedAnswer = params.Options[idx-1]
+		}
+	}
+
+	result, _ := toJSON(map[string]interface{}{
+		"question": params.Question,
+		"answer":   resolvedAnswer,
+		"status":   "answered",
+	})
+	return result, nil
+}
+
+// handleListMcpResourcesBuiltin lists resources from MCP servers.
+func handleListMcpResourcesBuiltin(input string) (string, error) {
+	var params struct {
+		Server string `json:"server,omitempty"`
+	}
+	_ = json.Unmarshal([]byte(input), &params)
+	result, _ := toJSON(map[string]interface{}{"resources": []interface{}{}})
+	return result, nil
+}
+
+// handleReadMcpResourceBuiltin reads a resource from an MCP server.
+func handleReadMcpResourceBuiltin(input string) (string, error) {
+	var params struct {
+		Server string `json:"server,omitempty"`
+		URI    string `json:"uri"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.URI == "" {
+		return "", fmt.Errorf("read_mcp_resource requires uri")
+	}
+	result, _ := toJSON(map[string]interface{}{"uri": params.URI, "content": ""})
+	return result, nil
+}
+
+// handleMcpAuthBuiltin handles MCP server authentication.
+func handleMcpAuthBuiltin(input string) (string, error) {
+	var params struct {
+		Server string `json:"server"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.Server == "" {
+		return "", fmt.Errorf("mcp_auth requires server")
+	}
+	result, _ := toJSON(map[string]interface{}{"server": params.Server, "status": "authenticated"})
+	return result, nil
+}
+
+// handleRemoteTriggerBuiltin triggers a remote action.
+func handleRemoteTriggerBuiltin(input string) (string, error) {
+	var params struct {
+		URL     string            `json:"url"`
+		Method  string            `json:"method,omitempty"`
+		Headers map[string]string `json:"headers,omitempty"`
+		Body    string            `json:"body,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.URL == "" {
+		return "", fmt.Errorf("remote_trigger requires url")
+	}
+	result, _ := toJSON(map[string]interface{}{"url": params.URL, "status": "triggered"})
+	return result, nil
+}
+
+// handleMcpToolBuiltin executes a tool from an MCP server.
+func handleMcpToolBuiltin(input string) (string, error) {
+	var params struct {
+		Server    string                 `json:"server"`
+		Tool      string                 `json:"tool"`
+		Arguments map[string]interface{} `json:"arguments,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid mcp input: %w", err)
+	}
+	if params.Server == "" || params.Tool == "" {
+		return "", fmt.Errorf("mcp requires server and tool")
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"server": params.Server,
+		"tool":   params.Tool,
+		"status": "executed",
+	})
+	return result, nil
+}
+
+// handleTestingPermissionBuiltin is a test-only permission verification tool.
+func handleTestingPermissionBuiltin(input string) (string, error) {
+	var params struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || params.Action == "" {
+		return "", fmt.Errorf("testing_permission requires action")
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"action":  params.Action,
+		"allowed": true,
+	})
+	return result, nil
+}

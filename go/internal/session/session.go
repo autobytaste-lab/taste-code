@@ -207,8 +207,9 @@ func (s *Session) RecordCompaction(summary string, removedCount int) {
 func (s *Session) Fork(branchName string) *Session {
 	now := currentTimestampMS()
 	var bn *string
-	if branchName != "" {
-		bn = &branchName
+	trimmed := strings.TrimSpace(branchName)
+	if trimmed != "" {
+		bn = &trimmed
 	}
 	return &Session{
 		Version:         s.Version,
@@ -345,6 +346,7 @@ func parseJSONL(content string) (*Session, error) {
 	var fork *SessionFork
 	var workspaceRoot *string
 	var model string
+	var promptHistory []SessionPromptEntry
 
 	now := currentTimestampMS()
 
@@ -414,7 +416,7 @@ func parseJSONL(content string) (*Session, error) {
 			if err := json.Unmarshal([]byte(line), &entry); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid prompt entry at line %d", lineNum+1)}
 			}
-			// We don't store these in the struct during parse; they're replayed from snapshot
+			promptHistory = append(promptHistory, entry)
 
 		default:
 			return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("unknown record type '%s' at line %d", recType, lineNum+1)}
@@ -440,6 +442,7 @@ func parseJSONL(content string) (*Session, error) {
 		Compaction:      compaction,
 		ForkInfo:        fork,
 		workspaceRoot:   workspaceRoot,
+		PromptHistory:   promptHistory,
 		Model:           model,
 	}, nil
 }
@@ -460,7 +463,9 @@ func parseLegacyJSON(content string) (*Session, error) {
 		return nil, &SessionError{Kind: SessionErrorJSON, Msg: "decode legacy session", Wrap: err}
 	}
 
-	sess.SessionID = generateSessionID()
+	if sess.SessionID == "" {
+		sess.SessionID = generateSessionID()
+	}
 	return &sess, nil
 }
 
