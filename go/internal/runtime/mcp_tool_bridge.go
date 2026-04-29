@@ -11,11 +11,11 @@ import (
 type McpConnectionStatus int
 
 const (
-	McpDisconnected  McpConnectionStatus = iota // Disconnected
-	McpConnecting                                // Connecting
-	McpConnected                                 // Connected
-	McpAuthRequired                              // Auth required
-	McpError                                     // Error state
+	McpDisconnected McpConnectionStatus = iota // Disconnected
+	McpConnecting                              // Connecting
+	McpConnected                               // Connected
+	McpAuthRequired                            // Auth required
+	McpError                                   // Error state
 )
 
 func (s McpConnectionStatus) String() string {
@@ -45,20 +45,20 @@ type McpResourceInfo struct {
 
 // McpToolInfo is metadata about an MCP tool exposed by a server.
 type McpToolInfo struct {
-	Name         string          `json:"name"`
-	Description  *string         `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema,omitempty"`
+	Name        string          `json:"name"`
+	Description *string         `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 }
 
 // McpServerState is tracked state of an MCP server connection.
 type McpServerState struct {
-	ServerName    string                `json:"server_name"`
-	Status        McpConnectionStatus   `json:"status"`
-	Tools         []McpToolInfo         `json:"tools"`
-	Resources     []McpResourceInfo     `json:"resources"`
-	ServerInfo    *string               `json:"server_info,omitempty"`
-	ErrorMessage  *string               `json:"error_message,omitempty"`
-	RegisteredAt  uint64                `json:"registered_at"`
+	ServerName   string              `json:"server_name"`
+	Status       McpConnectionStatus `json:"status"`
+	Tools        []McpToolInfo       `json:"tools"`
+	Resources    []McpResourceInfo   `json:"resources"`
+	ServerInfo   *string             `json:"server_info,omitempty"`
+	ErrorMessage *string             `json:"error_message,omitempty"`
+	RegisteredAt uint64              `json:"registered_at"`
 }
 
 // Default stale MCP server TTL: 30 minutes.
@@ -80,6 +80,8 @@ func NewMcpToolRegistry() *McpToolRegistry {
 		servers: make(map[string]McpServerState),
 	}
 }
+
+var defaultMcpRegistry = NewMcpToolRegistry()
 
 // RegisterServer registers or upserts an MCP server state.
 func (r *McpToolRegistry) RegisterServer(

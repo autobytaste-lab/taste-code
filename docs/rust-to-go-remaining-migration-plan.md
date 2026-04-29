@@ -2,9 +2,11 @@
 
 ## Current Snapshot
 
-The Go migration is advanced, but the remaining work is concentrated in behavior depth and integration parity rather than broad package scaffolding. The highest priority build phase is **Tool Execution parity**, because tool dispatch and handler behavior sit underneath conversation turns, the REPL, plugin execution, MCP, worker flows, and parity-harness correctness.
+Last audited: 2026-04-29. Last implementation update: 2026-04-29.
 
-Existing migration documents are useful historical inputs, but they may contain stale or conflicting claims. This document is the canonical remaining-work snapshot for completing Rust-to-Go parity from the current codebase state.
+The Go migration is advanced: most Rust package surfaces have Go counterparts, every Rust `mvp_tool_specs()` entry has a Go schema entry, and the REPL/runtime can advertise and dispatch built-in tools. The remaining work is not broad scaffolding. It is concentrated in behavior depth, stateful lifecycle parity, provider/session edge cases, and command/runtime integration.
+
+This document supersedes older migration notes. Historical documents in `docs/`, `rust/`, and previous planning files are useful evidence, but this file is the current remaining-work snapshot.
 
 Standard gap table fields:
 
@@ -12,7 +14,7 @@ Standard gap table fields:
 | --- | --- |
 | Priority | Implementation urgency, using P0 for blocking parity work. |
 | Phase | Migration build phase. |
-| Feature area | The runtime, API, tool, or documentation surface being compared. |
+| Feature area | Runtime, API, tool, CLI, or documentation surface being compared. |
 | Rust paths | Rust source paths that define the behavior to match. |
 | Go paths | Go source paths where parity should exist or be added. |
 | Current Go status | Current observed state in Go. |
@@ -22,65 +24,73 @@ Standard gap table fields:
 
 ## Phase 1: Tool Execution First
 
-Phase 1 is the P0 build phase. Every Rust `execute_tool` branch and `mvp_tool_specs()` tool must be audited against Go `ToolExecutor`, `GlobalToolRegistry`, and concrete handlers.
-
-**Status: Complete for the Phase 1 build baseline as of 2026-04-29.** Go now has a conversation-dispatch path for every built-in tool in `mvpToolSpecs()`, accepts Rust `mvp_tool_specs()` names as aliases where Rust uses CamelCase, and has regression tests that fail if a canonical built-in tool loses its dispatch path. The remaining work for these tools is deeper semantic hardening and end-to-end lifecycle parity, which is tracked in later runtime/provider phases rather than as a missing Tool Execution dispatch gap.
-
-Phase 1 implementation evidence:
-
-- `go/internal/runtime/tool_executor.go` normalizes canonical Go tool names and Rust tool names before dispatch.
-- `go/internal/runtime/tool_executor_test.go` covers canonical built-in dispatch and Rust-name alias dispatch.
-- `go/internal/tools/bash.go` uses Rust-compatible shell input/output JSON field names for the shell execution surface.
-- Validation passed with `go test ./internal/runtime ./internal/tools`.
+Phase 1 remains the highest priority. Go has the tool inventory and dispatch baseline, but several tools still need full Rust behavior parity. Do not mark Phase 1 complete until the semantic gaps below are closed.
 
 | Priority | Phase | Feature area | Rust paths | Go paths | Current Go status | Remaining work | Acceptance criteria | Suggested tests |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | Phase 1 | Tool dispatch inventory | `rust/crates/tools/src/lib.rs` | `go/internal/runtime/tool_executor.go`, `go/internal/runtime/tool_registry.go`, `go/internal/runtime/mvp_tool_specs.go` | Complete for built-in dispatch baseline. Go canonical names and Rust `mvp_tool_specs()` aliases are covered by tests. | Keep the dispatch inventory test current when Rust adds or removes built-in tools. | Every Rust tool name has a Go dispatch path or alias, and every Go built-in spec dispatches through the conversation executor. | `TestToolExecutorAcceptsCanonicalMvpToolNames`, `TestToolExecutorAcceptsRustMvpToolNamesAsAliases`, targeted `rg` diff over Rust and Go tool names. |
-| P0 | Phase 1 | Shell tools: `bash`, `PowerShell` | `rust/crates/tools/src/lib.rs`, `rust/crates/runtime/src/bash.rs` | `go/internal/tools`, `go/internal/runtime/tool_executor.go` | Complete for schema dispatch and Rust-compatible shell JSON field names. | Continue hardening dynamic permission classification, dangerous-path detection, and OS-specific shell edge cases in focused follow-up tests. | Shell tools accept Rust-compatible inputs, return Rust-compatible output field names, and preserve timeout/background dispatch behavior. | Unit tests for JSON input, timeout, background execution, stderr-only output, denied risky commands, approved risky commands, and dangerous path operations. |
-| P0 | Phase 1 | File and search tools: `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search` | `rust/crates/tools/src/lib.rs` | `go/internal/tools`, `go/internal/runtime/tool_executor.go` | Complete for dispatch baseline through canonical built-in names. | Keep guard and output-shape parity covered as file/search behavior evolves. | File/search tools reject unsafe paths, handle binary and oversized files consistently, format read/search results like Rust, and preserve edit/write permission semantics. | Tests for workspace escape, symlink escape, binary file read, oversized read, exact edit, stale edit, grep chunk assembly, glob ignore behavior, write allowed, and write denied. |
-| P0 | Phase 1 | Runtime tools: `REPL`, `StructuredOutput`, `Config`, `EnterPlanMode`, `ExitPlanMode`, `Sleep`, `TodoWrite` | `rust/crates/tools/src/lib.rs`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/runtime`, `go/cmd/tastecode/main.go`, `go/internal/commands` | Complete for dispatch and Rust-name alias baseline. REPL has Rust-compatible output schema tests. | Keep stateful runtime semantics under Phase 3 integration validation. | Runtime tools produce the same observable state transitions and output envelopes as Rust. REPL command flow remains stable across tool calls and conversation turns. | Conversation-loop tests for tool call then assistant follow-up, REPL command tests, structured output validation tests, config load/update tests, plan mode enter/exit tests, and todo persistence tests. |
-| P0 | Phase 1 | User and workflow tools: `AskUserQuestion`, `SendUserMessage`, `Brief`, `ToolSearch` | `rust/crates/tools/src/lib.rs` | `go/internal/tools`, `go/internal/runtime`, `go/internal/commands` | Complete for dispatch and Rust-name alias baseline. | Keep user prompt and message delivery behavior covered in REPL/runtime integration tests. | User-facing tool outputs match Rust enough for clients and parity harness scenarios to consume without special Go-only handling. | Tests for question payload shape, send-message output, brief request/response path, tool search no-results and results cases, and interrupted workflow handling. |
-| P0 | Phase 1 | Knowledge tools: `WebFetch`, `WebSearch`, `NotebookEdit`, `LSP` | `rust/crates/tools/src/lib.rs` | `go/internal/tools`, `go/internal/runtime` | Complete for dispatch and Rust-name alias baseline. | Keep provider availability, notebook mutation, and LSP diagnostics behavior covered by focused tests. | Knowledge tools either work with Rust-compatible schemas and result payloads or return Rust-compatible unavailable/error responses. | Tests for web unavailable, web success with mocked provider, notebook edit validation, LSP symbol/diagnostic response, and malformed request handling. |
-| P0 | Phase 1 | Delegation tools: `Task*`, `Worker*`, `Team*`, `Cron*`, `Agent`, `Skill` | `rust/crates/tools/src/lib.rs` | `go/internal/runtime`, `go/internal/plugin`, `go/internal/tools` | Complete for dispatch and Rust-name alias baseline. | Full lifecycle parity remains Phase 3 runtime integration work. | Delegation tools have callable Go handlers from both canonical and Rust names; lifecycle semantics are validated in runtime integration. | Tests for agent create/send/wait, worker task with disjoint ownership metadata, team lifecycle, cron CRUD, skill execution success/failure, and delegated error surfacing. |
-| P0 | Phase 1 | MCP tools: `ListMcpResources`, `ReadMcpResource`, `McpAuth`, `MCP` | `rust/crates/tools/src/lib.rs` | `go/internal/mcp`, `go/internal/runtime`, `go/internal/tools` | Complete for dispatch and Rust-name alias baseline. | Full MCP transport/auth behavior remains Phase 3 runtime integration work. | MCP tools expose matching schemas and return matching success/error envelopes for local resources, auth-required flows, missing resources, and remote tool failures. | Tests with mocked MCP server for list, read, auth required, auth success, missing resource, remote tool success, and remote tool stream/error cases. |
+| P0 | Phase 1 | Tool dispatch inventory | `rust/crates/tools/src/lib.rs` | `go/internal/runtime/mvp_tool_specs.go`, `go/internal/runtime/tool_executor.go`, `go/internal/runtime/tool_registry.go` | Go has all built-in spec names and Rust-name aliases. | Keep Rust/Go tool-name diff automated; remove duplicate behavior drift between `ToolExecutor` direct handlers and `GlobalToolRegistry` built-in handlers. | Every Rust tool has one canonical Go behavior path or clearly shared handler; no tool behaves differently depending on executor entrypoint. | Tool-name diff test; tests that `ToolExecutor.Execute` and `GlobalToolRegistry.Execute` produce equivalent output for representative built-ins. |
+| P0 | Phase 1 | OpenAI-compatible streamed tool calls | `rust/crates/api/src/providers/openai_compat.rs` | `go/internal/api/client.go`, `go/internal/api/openai_compat.go` | Recently fixed to accumulate streamed tool-call chunks and sanitize malformed old session fragments. | Keep hardening against provider variants: missing `id`, delayed `name`, multiple parallel tool indexes, `tool_calls: null`, non-SSE JSON fallback. | Go stores one complete tool call per OpenAI `tool_calls[].index`, never stores empty-id/name fragments, and can safely resume old sessions containing malformed fragments. | SSE tests for split argument chunks, delayed name/id, multiple tool calls, `tool_calls:null`, old malformed session history, and provider `500` retry. |
+| P0 | Phase 1 | Worker tools | `rust/crates/tools/src/lib.rs`, `rust/crates/runtime/src/worker_boot.rs` | `go/internal/runtime/handler_worker.go`, `go/internal/runtime/worker_boot.go`, `go/internal/runtime/tool_executor.go` | Handler stubs were replaced with the real Go worker registry/state machine. Worker enum fields now marshal as Rust-compatible snake_case strings. Lifecycle tests cover create, trust gate, ready, prompt dispatch, and completion. | Finish deeper parity for prompt misdelivery recovery, startup-timeout evidence, persisted worker-state reload behavior, and exact Rust output field compatibility. | `WorkerCreate/Get/Observe/ResolveTrust/AwaitReady/SendPrompt/Restart/Terminate/ObserveCompletion` return Rust-compatible state snapshots and error transitions. | Add tests for misdelivery recovery, restart, terminate, provider failure completion, startup timeout classification, persisted state snapshot. |
+| P0 | Phase 1 | MCP tool execution and resources | `rust/crates/tools/src/lib.rs`, `rust/crates/runtime/src/mcp*.rs`, `rust/crates/runtime/src/mcp_stdio.rs` | `go/internal/mcp`, `go/internal/runtime/handler_builtins.go`, `go/internal/runtime/mcp*.go` | Empty/static MCP built-in responses were removed. List/read/auth now reflect `McpToolRegistry` state, and `MCP` validates server/tool instead of faking execution success. | Wire `MCP` calls through the active MCP manager/client transport, and connect configured stdio/SSE/http server lifecycle state into the default runtime registry. | MCP list/read/auth/call behavior matches Rust for configured stdio/SSE/http servers, missing resources, auth-required flows, and remote tool errors. | Mock MCP server tests for live tool calls, handler path equivalence, lifecycle degraded state, unsupported transport, missing server/resource/tool. |
+| P0 | Phase 1 | Web search | `rust/crates/tools/src/lib.rs` | `go/internal/tools/web_fetch.go`, `go/internal/runtime/tool_executor.go`, `go/internal/runtime/handler_builtins.go` | Placeholder `web search not yet implemented` was replaced with Rust-style DuckDuckGo HTML search using `TASTECODE_WEB_SEARCH_BASE_URL`, result extraction, generic-link fallback, de-duplication, result cap, domain filtering, and Rust-compatible `query/results/duration_seconds` output envelopes. | Add remaining provider failure/no-result edge tests and confirm direct executor and registry entrypoints stay equivalent. | `WebSearch` performs a real configured/default search or returns provider errors without generic unimplemented failures. Domain filtering, invalid base URL behavior, and output envelope match Rust. | Add tests for no results, provider unavailable, DuckDuckGo redirect decoding, and executor/registry output equivalence. |
+| P0 | Phase 1 | Remote trigger | `rust/crates/tools/src/lib.rs` | `go/internal/runtime/handler_builtins.go`, `go/internal/runtime/tool_registry.go` | Static `triggered` response was replaced with Rust-like HTTP execution: method/header/body support, 30s timeout, response body/status, success flag, and large-body truncation. | Add timeout and truncation tests; confirm all registry/direct executor entrypoints share this handler. | RemoteTrigger performs the request and returns Rust-compatible `status_code`, body/error, method, URL, and success fields. | `httptest` cases for GET/POST/headers/body, unsupported method, timeout/error, large response truncation. |
+| P0 | Phase 1 | Task/team/cron lifecycle | `rust/crates/tools/src/lib.rs`, `rust/crates/runtime/src/task_registry.rs`, `rust/crates/runtime/src/team_cron_registry.rs` | `go/internal/runtime/handler_builtins.go`, `go/internal/runtime/team_cron_registry.go`, `go/internal/registry` | Task placeholders were replaced with `TaskRegistry`-backed create/get/list/update/output/stop and packet creation. Team creation now creates prompt-backed tasks and assigns known tasks to the team. Cron create/list/delete already uses the cron registry. | Add persistence and execution subprocess semantics; harden cron schedule validation and run metadata; ensure TeamDelete stops or detaches member tasks exactly like Rust. | Task/team/cron outputs match Rust envelopes; team creation from prompt list creates/assigns tasks; cron create/list/delete validates schedules and records run metadata. | Add tests for task subprocess execution/output streaming, TeamDelete member task effects, CronCreate invalid schedules, Cron run/enable counters, persisted registry reload. |
+| P0 | Phase 1 | Permission classification and enforcement | `rust/crates/tools/src/lib.rs`, `rust/crates/runtime/src/permission_enforcer.rs`, `rust/crates/runtime/src/bash_validation.rs` | `go/internal/runtime/permissions.go`, `go/internal/runtime/permission_enforcer.go`, `go/internal/tools/bash_validation.go` | Go initializes tool requirements and has dynamic shell validation, but behavior can diverge between permission policy, registry enforcer, and direct executor. | Match Rust dynamic bash/PowerShell required mode classification, dangerous path detection, deny/ask/allow rule precedence, hook overrides, and workspace/symlink boundaries. | Same command/input receives same allow/deny/escalation result in Rust and Go; denied tool results have Rust-compatible error shapes. | Table tests for harmless shell, risky shell, dangerous paths, symlink escapes, workspace writes, deny over allow, ask rules, hook allow/deny/updated input. |
+| P1 | Phase 1 | File/search semantic hardening | `rust/crates/runtime/src/file_ops.rs`, `rust/crates/tools/src/lib.rs` | `go/internal/tools/file_ops.go`, `go/internal/runtime/file_ops.go` | Core read/write/edit/glob/grep paths exist. | Confirm parity for binary detection, oversized reads, offset/limit formatting, edit conflicts, replace-all behavior, ignore rules, grep output modes, multiline, and symlink/workspace guards. | Go file/search output and errors are consumable by Rust parity scenarios without Go-only branches. | Fixtures for binary/large files, CRLF, offset/limit, missing edit target, repeated edit, glob ignore, grep count/files/content modes, multiline. |
+| P1 | Phase 1 | Runtime tool state | `rust/crates/tools/src/lib.rs`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/runtime`, `go/internal/commands`, `go/cmd/tastecode/main.go` | Config, plan mode, todo, structured output, REPL, PowerShell, and user message tools exist. | Close schema/output drift: `Config.value` supports Rust string/boolean/number while Go spec comments note simplification; plan-mode settings must persist/restore like Rust; SendUserMessage/Brief status should be included in output. | Runtime tools mutate config/session state the same way Rust does and return matching output envelopes. | Config get/set boolean/number/string tests; EnterPlanMode/ExitPlanMode restore tests; TodoWrite validation; SendUserMessage attachment/status tests; REPL timeout/error tests. |
 
-## Later Phases
-
-**Status: Complete for the migration plan baseline as of 2026-04-29.** Phase 2 provider/conversation stream parity is covered by Go API and conversation tests. Phase 3 runtime integration parity is covered by runtime, session, command, MCP, plugin, and CLI tests, with team and cron built-ins now backed by lifecycle registries instead of fixed stub IDs. Phase 4 documentation parity is complete for this plan: older migration docs are marked historical and point to this canonical document.
+## Phase 2: Provider Conversation and Stream Parity
 
 | Priority | Phase | Feature area | Rust paths | Go paths | Current Go status | Remaining work | Acceptance criteria | Suggested tests |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Phase 2 | Provider conversation and stream parity | `rust/crates/api`, `rust/mock_parity_scenarios.json` | `go/internal/api`, `go/internal/runtime/conversation.go`, `go/internal/api/parity_test.go` | Complete for plan baseline. Go has OpenAI-compatible and Anthropic request/stream implementations plus parity tests for message content, positive `max_tokens`, stream errors, prompt-processing events, model alias/max-token handling, and context preflight. | Keep tests current when provider request/stream behavior changes. | Go provider requests and streaming events match Rust behavior for text, tool use, stream errors, usage, prompt processing, and context handling. | `go test ./internal/api`, parity tests for streaming text, multi-tool turns, prompt-processing events, malformed stream errors, max-token defaults, and provider alias resolution. |
-| P1 | Phase 3 | Runtime integration parity | `rust/crates/runtime`, `rust/crates/plugins`, `rust/crates/commands`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/runtime`, `go/internal/plugin`, `go/internal/mcp`, `go/internal/session`, `go/internal/commands`, `go/cmd/tastecode/main.go` | Complete for plan baseline. Runtime, plugin, MCP, session, command, REPL, team, cron, and CLI surfaces have Go implementation and validation coverage. | Keep lifecycle tests current as worker/task/team/cron behavior gains more durable backing stores. | End-to-end Go runtime flows match Rust for plugin execution, MCP operations, session lifecycle, slash command handling, and REPL conversation loops. | `go test ./internal/runtime ./internal/session ./internal/commands ./internal/mcp ./internal/plugin ./cmd/tastecode`, plus REPL, session resume/export, slash command, plugin, MCP, worker/team/cron lifecycle tests. |
-| P2 | Phase 4 | Test and documentation parity | `rust/mock_parity_scenarios.json`, `rust/PARITY.md`, `rust/MOCK_PARITY_HARNESS.md` | `go/internal/api/parity_test.go`, `docs`, `.planning`, `PARITY.md` | Complete for plan baseline. Go parity tests cover the Rust mock scenarios, and older migration docs are marked historical. | Keep this document current as the canonical migration status and update historical notes if documents are moved. | Every Rust mock parity scenario is represented in Go tests or has a documented tracked gap. Older docs clearly point to this document as the current plan. | `go test ./...`, scenario coverage check against `rust/mock_parity_scenarios.json`, documentation link check, and stale-doc review. |
+| P0 | Phase 2 | OpenAI-compatible request history sanitation | `rust/crates/api/src/providers/openai_compat.rs` | `go/internal/api/client.go`, `go/internal/api/openai_compat.go`, `go/internal/session` | Recent fixes address malformed streamed tool-call fragments. | Add migration/repair path for saved sessions already containing malformed assistant `tool_calls` fragments; make sanitizer visible in session load/export tests. | Old bad sessions do not poison future provider requests; sanitized requests preserve valid assistant/tool pairs. | Load a JSONL session with empty-id/name tool fragments and assert the next request contains only valid `tool_calls`. |
+| P0 | Phase 2 | Tool advertisement strategy | `rust/crates/rusty-claude-cli/src/main.rs`, `rust/crates/tools/src/lib.rs` | `go/internal/runtime/conversation.go`, `go/internal/api/client.go` | Go now supports `allowedTools` filtering and `tool_choice:auto`, but still advertises all tools by default. Some OpenAI-compatible providers fail with large tool lists. | Add provider/model compatibility policy for reduced default tool sets or tool-search/deferred tools when a provider cannot handle full built-ins. Preserve Rust behavior for providers that can handle full tools. | Full-tool and reduced-tool modes are deterministic, documented, and tested; provider failures retry without corrupting conversation history. | Provider mock tests for full-tool success, 500 full-tool fallback, single inferred tool fallback, no-tools fallback, and allowedTools-only advertisement. |
+| P1 | Phase 2 | Anthropic parity and prompt cache | `rust/crates/api/src/providers/anthropic.rs`, `rust/crates/api/src/prompt_cache.rs` | `go/internal/api/anthropic.go`, `go/internal/api/prompt_cache.go`, `go/internal/runtime/conversation.go` | Go has Anthropic stream/request tests. | Audit prompt-cache event recording, OAuth/bearer auth enrichment, count-token preflight, retry telemetry, and usage/cost reconstruction against Rust. | Prompt cache events, request IDs, usage, retry errors, OAuth auth behavior, and context preflight match Rust. | Mock Anthropic tests for cache read/write, OAuth/bearer error, count-token fallback, retry exhaustion, request IDs. |
+| P1 | Phase 2 | Conversation loop parity | `rust/crates/runtime/src/conversation.rs` | `go/internal/runtime/conversation.go` | Go loops through assistant/tool iterations and has empty-stream retry logic. | Confirm max-iteration exceeded behavior, post-tool stall/nudge behavior, hook failure merging, auto-compaction boundaries, session health probe, and partial-stream failure persistence. | Multi-tool turns, tool errors, hook feedback, compaction, empty stream retries, and max iteration failures produce Rust-compatible summaries and session messages. | Conversation tests for max iteration error, tool failure result then continue, hook denied/failed/cancelled, post-tool stall retry, compaction around tool-use boundary. |
+
+## Phase 3: Runtime Integration Parity
+
+| Priority | Phase | Feature area | Rust paths | Go paths | Current Go status | Remaining work | Acceptance criteria | Suggested tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| P0 | Phase 3 | CLI slash command depth | `rust/crates/rusty-claude-cli/src/main.rs`, `rust/crates/commands/src/lib.rs` | `go/internal/commands/slash_commands.go`, `go/cmd/tastecode/main.go` | Several slash commands are placeholders: compact, resume/load, export, agents, plan, review, tasks, usage, rename, share, hooks, rewind; doctor also reports placeholder checks. | Port Rust command behavior for session-aware commands, LLM-backed plan/review prompts, task/agent integration, hooks inspection, usage stats, export/rename/share semantics. | Slash commands produce Rust-compatible output and side effects in active REPL sessions. | CLI tests for each placeholder command with active session store and mock LLM/task registries. |
+| P0 | Phase 3 | Plugin runtime integration | `rust/crates/plugins`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/plugin`, `go/internal/plugins`, `go/internal/runtime/plugin_registry.go` | Go has plugin package scaffolding and tests. | Compare plugin discovery, enabled/external/install roots, hook aggregation, runtime tools, lifecycle init/shutdown, and sandboxing with Rust. | Plugins can add tools and hooks to Go runtime exactly as Rust does, including conflict detection and lifecycle errors. | Plugin fixture tests for discovery, hook merge, runtime tool registration, conflict, lifecycle init failure, shutdown, external dirs. |
+| P0 | Phase 3 | MCP lifecycle and transports | `rust/crates/runtime/src/mcp_stdio.rs`, `rust/crates/runtime/src/mcp_lifecycle_hardened.rs`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/mcp`, `go/internal/runtime/mcp_lifecycle_hardened.go` | Go has stdio/SSE/http packages and manager scaffolding, but the tool handlers are not consistently wired to active lifecycle state. | Complete startup discovery, degraded reports, auth-required flow, managed proxy/unsupported transports, runtime wrapper tools, and CLI reporting parity. | MCP configured servers become available tools/resources; degraded and unsupported states are surfaced structurally like Rust. | End-to-end MCP stdio fixture, degraded server fixture, auth-required fixture, unsupported transport fixture, wrapper tool invocation. |
+| P1 | Phase 3 | Session persistence, resume, export, compaction | `rust/crates/runtime/src/session.rs`, `rust/crates/runtime/src/compact.rs`, `rust/crates/rusty-claude-cli/src/main.rs` | `go/internal/session`, `go/internal/runtime/compact.go`, `go/cmd/tastecode/main.go`, `go/internal/commands` | Core session store exists and REPL autosaves. | Close resume command depth, export formatting, rewind/undo, branch/session metadata, malformed-session repair, compaction summaries and usage reconstruction. | Rust session JSONL/legacy formats load, resume, compact, export, and recover consistently in Go. | Resume by ID/path, export markdown/json/text, compact after tool boundary, malformed old tool fragments, usage reconstruction, session list/fork. |
+| P1 | Phase 3 | TUI/UX parity | `rust/crates/rusty-claude-cli/src/tui` | `go/internal/tui`, `go/cmd/tastecode/main.go` | Go has TUI components and tests. | Compare streaming renderer, tool blocks, status bar, theme behavior, session picker, diff viewer, short assistant stream, and terminal resizing with Rust. | TUI displays streamed text, tools, usage, errors, diffs, and session selection with equivalent semantics. | Golden render tests and terminal-width tests for tool blocks, streaming markdown, diff viewer, session picker, theme/status bar. |
+
+## Phase 4: Test and Documentation Parity
+
+| Priority | Phase | Feature area | Rust paths | Go paths | Current Go status | Remaining work | Acceptance criteria | Suggested tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| P0 | Phase 4 | Parity harness coverage | `rust/mock_parity_scenarios.json`, `rust/crates/rusty-claude-cli/tests/mock_parity_harness.rs` | `go/internal/api/parity_test.go`, `go/cmd/tastecode`, `go/internal/runtime` | Go has API parity tests, but not a full Rust mock parity harness equivalent for CLI/runtime behavior. | Port or mirror Rust mock parity scenarios at the Go CLI/runtime layer, including tool turns and session output contracts. | Every Rust mock parity scenario is represented in Go or has a tracked intentional exception. | Scenario coverage check against `rust/mock_parity_scenarios.json`; Go CLI harness with mock provider. |
+| P1 | Phase 4 | Documentation status accuracy | `docs`, `rust/PARITY.md`, `rust/MOCK_PARITY_HARNESS.md` | `docs/rust-to-go-remaining-migration-plan.md`, historical docs | This document now records active gaps. | Mark older conflicting docs as historical if they claim full completion; keep status dates and validation commands current. | No migration doc claims 100% completion while P0/P1 gaps remain open. | `rg -n "Complete|100%|all phases"` docs rust go | review stale claims manually. |
 
 ## Acceptance Criteria
 
 Tool Execution parity is complete when:
 
-- Every Rust `execute_tool` branch has a matching Go dispatch path or a documented intentional exception.
-- Every Rust `mvp_tool_specs()` tool has a matching Go schema, name, alias behavior, and required/optional parameter handling.
-- Go permission behavior matches Rust for approvals, denials, dangerous operations, workspace boundaries, symlinks, and dynamic command classification.
-- Go output and error shapes match Rust closely enough that clients and parity tests do not need Go-specific branches.
-- Focused tests exist for each P0 tool group.
+- Every Rust `execute_tool` branch has a matching Go dispatch path and matching behavior from both `ToolExecutor` and `GlobalToolRegistry`.
+- Every Rust `mvp_tool_specs()` schema has a matching Go schema, including required fields, union types, nested `additionalProperties`, aliases, and permission requirements.
+- Worker, MCP, web search, remote trigger, task/team/cron, config, and runtime tools return Rust-compatible success and error envelopes.
+- Permission behavior matches Rust for dynamic shell classification, ask/allow/deny rules, hook overrides, workspace boundaries, symlinks, and dangerous paths.
 
 Provider and stream parity is complete when:
 
-- OpenAI-compatible and Anthropic request bodies preserve Rust-compatible `messages[].content` shapes.
-- Token limits are always valid for provider schemas and match Rust fallback behavior.
-- Streaming text, tool call chunks, usage, prompt-processing events, and provider errors are surfaced like Rust.
-- Context preflight and model alias behavior match Rust expectations.
+- Anthropic and OpenAI-compatible request bodies preserve Rust-compatible message and tool shapes.
+- OpenAI-compatible stream parsing never stores partial tool-call chunks as standalone conversation history.
+- Provider retries and fallbacks do not corrupt sessions and are covered by tests.
+- Usage, prompt-processing events, prompt cache, request IDs, max-token handling, model aliases, and context preflight match Rust.
 
 Runtime integration parity is complete when:
 
-- REPL turn flow, slash commands, session resume/export, plugin execution, MCP transport/auth, and delegation lifecycle behavior work end-to-end in Go.
-- Rust parity scenarios can run against Go without bespoke adapters beyond the intended harness boundary.
+- REPL turn flow, slash commands, session resume/export/compact/rewind, plugin execution, MCP lifecycle, and delegation tools work end-to-end in Go.
+- Existing Rust parity scenarios run against Go without Go-specific behavior branches except documented intentional differences.
 
 Documentation parity is complete when:
 
-- This document is treated as the current remaining-work plan.
-- Older migration docs are explicitly marked as historical or updated to reference this document.
-- Gaps are tracked with priority, acceptance criteria, and validation commands.
+- This document remains the canonical migration status.
+- Older docs are clearly historical and do not claim full completion while gaps remain.
+- Every open P0/P1 gap has acceptance criteria and validation tests.
 
 ## Validation Commands
 
@@ -89,14 +99,41 @@ Documentation validation:
 ```sh
 test -f docs/rust-to-go-remaining-migration-plan.md
 rg -n "Phase 1: Tool Execution First|Phase 2|Phase 3|Phase 4" docs/rust-to-go-remaining-migration-plan.md
-rg -n "Shell tools|File and search tools|Runtime tools|User and workflow tools|Knowledge tools|Delegation tools|MCP tools" docs/rust-to-go-remaining-migration-plan.md
+rg -n "Worker tools|MCP tool execution|Web search|Remote trigger|CLI slash command depth" docs/rust-to-go-remaining-migration-plan.md
 ```
 
-Future implementation validation:
+Current Go validation:
 
 ```sh
-go test ./internal/runtime ./internal/tools ./internal/api
+cd go
+go test ./internal/api ./internal/runtime ./internal/tools ./cmd/tastecode
 go test ./...
-rg -n "execute_tool|mvp_tool_specs|run_bash|run_read_file|run_write_file|run_edit_file|run_grep_search|run_glob_search|run_mcp" rust/crates/tools/src/lib.rs
-rg -n "ToolExecutor|GlobalToolRegistry|Register|Execute|bash|read_file|write_file|grep_search|glob_search|mcp" go/internal/runtime go/internal/tools go/internal/mcp
 ```
+
+Targeted Rust/Go parity inventory:
+
+```sh
+rg -n "pub fn mvp_tool_specs|match name|WorkerCreate|WebSearch|RemoteTrigger|MCP" rust/crates/tools/src/lib.rs
+rg -n "func mvpToolSpecs|handler_worker|web search not yet implemented|placeholder|stub|RemoteTrigger|MCP" go/internal go/cmd
+```
+
+High-signal implementation targets:
+
+```sh
+rg -n "TODO: wire up real worker|stub implementations|web search not yet implemented|placeholder|not implemented" go/internal go/cmd
+rg -n "tool_calls|ToolChoice|sanitize|stream_options|max_completion_tokens" go/internal/api rust/crates/api/src/providers/openai_compat.rs
+```
+
+## Historical Reference Docs
+
+- `rust/crates/tools/src/lib.rs`
+- `rust/crates/api/src/providers/openai_compat.rs`
+- `rust/crates/runtime/src/conversation.rs`
+- `rust/crates/rusty-claude-cli/src/main.rs`
+- `rust/mock_parity_scenarios.json`
+- `go/internal/runtime/tool_executor.go`
+- `go/internal/runtime/tool_registry.go`
+- `go/internal/runtime/handler_worker.go`
+- `go/internal/api/client.go`
+- `go/internal/api/openai_compat.go`
+- `go/internal/commands/slash_commands.go`

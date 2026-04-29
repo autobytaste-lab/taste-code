@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 )
 
 func TestStaticToolExecutor(t *testing.T) {
@@ -115,6 +117,7 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 }
 
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	exec := NewToolExecutor(t.TempDir())
 
@@ -133,8 +136,8 @@ func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	if created["name"] != "ship" {
 		t.Fatalf("name = %v; want ship", created["name"])
 	}
-	if created["task_count"] != float64(2) {
-		t.Fatalf("task_count = %v; want 2; output=%s", created["task_count"], createdRaw)
+	if created["task_count"] != float64(3) {
+		t.Fatalf("task_count = %v; want 3; output=%s", created["task_count"], createdRaw)
 	}
 	if created["status"] != "created" {
 		t.Fatalf("status = %v; want created", created["status"])
