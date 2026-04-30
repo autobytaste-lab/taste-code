@@ -636,7 +636,71 @@ func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleTasks(args string, ctx *CommandContext) (string, error) {
-	return "Tasks: no active tasks\nNote: task management requires Task/Team/Cron integration", nil
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+
+	switch action {
+	case "", "list", "ls":
+		raw, err := executeRuntimeTool(ctx, "task_list", `{}`)
+		if err != nil {
+			return fmt.Sprintf("task list error: %v", err), nil
+		}
+		return renderTaskList(raw), nil
+	case "create", "new":
+		prompt := strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
+		if prompt == "" {
+			return "Usage: /tasks create <prompt>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_create", map[string]interface{}{"prompt": prompt})
+		if err != nil {
+			return fmt.Sprintf("task create error: %v", err), nil
+		}
+		return renderTaskDetail("Created task", raw), nil
+	case "get", "show":
+		if len(parts) < 2 {
+			return "Usage: /tasks get <task-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_get", map[string]interface{}{"task_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("task get error: %v", err), nil
+		}
+		return renderTaskDetail("Task", raw), nil
+	case "stop":
+		if len(parts) < 2 {
+			return "Usage: /tasks stop <task-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_stop", map[string]interface{}{"task_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("task stop error: %v", err), nil
+		}
+		return renderTaskDetail("Stopped task", raw), nil
+	case "output":
+		if len(parts) < 2 {
+			return "Usage: /tasks output <task-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_output", map[string]interface{}{"task_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("task output error: %v", err), nil
+		}
+		return renderTaskOutput(raw), nil
+	case "update":
+		if len(parts) < 3 {
+			return "Usage: /tasks update <task-id> <message>", nil
+		}
+		message := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(args, parts[0])), parts[1]))
+		raw, err := executeRuntimeToolJSON(ctx, "task_update", map[string]interface{}{"task_id": parts[1], "message": message})
+		if err != nil {
+			return fmt.Sprintf("task update error: %v", err), nil
+		}
+		return renderTaskDetail("Updated task", raw), nil
+	case "help", "-h", "--help":
+		return "Usage: /tasks [list|create <prompt>|get <task-id>|stop <task-id>|output <task-id>|update <task-id> <message>]", nil
+	default:
+		return fmt.Sprintf("Unknown tasks action: %s. Use /tasks help", action), nil
+	}
 }
 
 func (r *CommandRegistry) handleTheme(args string, ctx *CommandContext) (string, error) {
@@ -734,7 +798,39 @@ func (r *CommandRegistry) handleFeedback(args string, ctx *CommandContext) (stri
 }
 
 func (r *CommandRegistry) handleHooks(args string, ctx *CommandContext) (string, error) {
-	return "Hooks: no hooks configured\nNote: hook management requires runtime integration", nil
+	if ctx == nil || ctx.Config == nil {
+		return "Hooks: no configuration available", nil
+	}
+	hooks := ctx.Config.Hooks
+	total := len(hooks.PreToolUse) + len(hooks.PostToolUse) + len(hooks.PostToolUseFailure)
+	if total == 0 {
+		return "Hooks: none configured", nil
+	}
+
+	section := strings.ToLower(strings.TrimSpace(args))
+	var sb strings.Builder
+	sb.WriteString("Hooks:\n")
+	writeHookList := func(name string, values []string) {
+		sb.WriteString(fmt.Sprintf("  %s (%d)\n", name, len(values)))
+		for _, hook := range values {
+			sb.WriteString(fmt.Sprintf("    - %s\n", hook))
+		}
+	}
+	switch section {
+	case "", "list", "all":
+		writeHookList("pre_tool_use", hooks.PreToolUse)
+		writeHookList("post_tool_use", hooks.PostToolUse)
+		writeHookList("post_tool_use_failure", hooks.PostToolUseFailure)
+	case "pre", "pre_tool_use", "pretooluse":
+		writeHookList("pre_tool_use", hooks.PreToolUse)
+	case "post", "post_tool_use", "posttooluse":
+		writeHookList("post_tool_use", hooks.PostToolUse)
+	case "failure", "post_tool_use_failure", "posttoolusefailure":
+		writeHookList("post_tool_use_failure", hooks.PostToolUseFailure)
+	default:
+		return "Usage: /hooks [list|pre_tool_use|post_tool_use|post_tool_use_failure]", nil
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
 func (r *CommandRegistry) handleFiles(args string, ctx *CommandContext) (string, error) {
@@ -893,6 +989,123 @@ func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (strin
 		return "Session summary not available", nil
 	}
 	return "Summary generation requires LLM integration with full conversation context", nil
+}
+
+func executeRuntimeTool(ctx *CommandContext, toolName string, input string) (string, error) {
+	cwd := ""
+	if ctx != nil {
+		cwd = ctx.CWD
+	}
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return "", err
+		}
+	}
+	return runtime.NewToolExecutor(cwd).Execute(context.Background(), toolName, input)
+}
+
+func executeRuntimeToolJSON(ctx *CommandContext, toolName string, input map[string]interface{}) (string, error) {
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
+	return executeRuntimeTool(ctx, toolName, string(payload))
+}
+
+func renderTaskList(raw string) string {
+	var payload struct {
+		Tasks []map[string]interface{} `json:"tasks"`
+		Count int                      `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	if payload.Count == 0 || len(payload.Tasks) == 0 {
+		return "Tasks: none"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Tasks (%d):\n", payload.Count))
+	for _, task := range payload.Tasks {
+		id := stringValue(task, "task_id")
+		status := stringValue(task, "status")
+		description := stringValue(task, "description")
+		if description == "" {
+			description = firstLine(stringValue(task, "prompt"))
+		}
+		if description == "" {
+			description = "(no description)"
+		}
+		sb.WriteString(fmt.Sprintf("  %s  %s  %s\n", id, status, description))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderTaskDetail(title string, raw string) string {
+	var task map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &task); err != nil {
+		return raw
+	}
+	var sb strings.Builder
+	sb.WriteString(title + ":\n")
+	writeTaskField(&sb, "ID", stringValue(task, "task_id"))
+	writeTaskField(&sb, "Status", stringValue(task, "status"))
+	writeTaskField(&sb, "Description", stringValue(task, "description"))
+	if teamID := stringValue(task, "team_id"); teamID != "" {
+		writeTaskField(&sb, "Team", teamID)
+	}
+	if prompt := stringValue(task, "prompt"); prompt != "" {
+		writeTaskField(&sb, "Prompt", firstLine(prompt))
+	}
+	if output := strings.TrimSpace(stringValue(task, "output")); output != "" {
+		writeTaskField(&sb, "Output", firstLine(output))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderTaskOutput(raw string) string {
+	var payload map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	taskID := stringValue(payload, "task_id")
+	output := strings.TrimSpace(stringValue(payload, "output"))
+	if output == "" {
+		return fmt.Sprintf("Task output: %s\n  (empty)", taskID)
+	}
+	return fmt.Sprintf("Task output: %s\n%s", taskID, output)
+}
+
+func writeTaskField(sb *strings.Builder, label string, value string) {
+	if strings.TrimSpace(value) == "" {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  %-11s %s\n", label+":", value))
+}
+
+func stringValue(values map[string]interface{}, key string) string {
+	value, ok := values[key]
+	if !ok || value == nil {
+		return ""
+	}
+	switch v := value.(type) {
+	case string:
+		return v
+	case fmt.Stringer:
+		return v.String()
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+func firstLine(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	line, _, _ := strings.Cut(value, "\n")
+	return strings.TrimSpace(line)
 }
 
 func activeSession(ctx *CommandContext) *session.Session {
