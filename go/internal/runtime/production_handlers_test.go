@@ -183,6 +183,34 @@ func TestMcpBuiltinsUseRegistryState(t *testing.T) {
 	}
 }
 
+func TestMcpBuiltinsResolveGitHubAliases(t *testing.T) {
+	defaultMcpRegistry = NewMcpToolRegistry()
+	desc := "github resource"
+	defaultMcpRegistry.RegisterServer(
+		"github",
+		McpConnected,
+		[]McpToolInfo{{Name: "search_repositories"}},
+		[]McpResourceInfo{{URI: "github://repo/autobytaste/taste-code", Name: "Repo", Description: &desc}},
+		nil,
+	)
+
+	listed, err := handleListMcpResourcesBuiltin(`{"server":"git"}`)
+	if err != nil {
+		t.Fatalf("list_mcp_resources should resolve git alias: %v", err)
+	}
+	if !strings.Contains(listed, `"server":"github"`) || !strings.Contains(listed, `"github://repo/autobytaste/taste-code"`) {
+		t.Fatalf("list_mcp_resources should report resolved github server: %s", listed)
+	}
+
+	auth, err := handleMcpAuthBuiltin(`{"server":"gh"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth should resolve gh alias: %v", err)
+	}
+	if !strings.Contains(auth, `"server":"github"`) || !strings.Contains(auth, `"status":"connected"`) {
+		t.Fatalf("mcp_auth should report resolved github server: %s", auth)
+	}
+}
+
 func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 

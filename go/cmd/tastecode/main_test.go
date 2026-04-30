@@ -140,6 +140,19 @@ func TestMcpServerConfigsFromConfigIncludesGitHubStdio(t *testing.T) {
 	}
 }
 
+func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
+	servers := mcpServerConfigsFromConfig(config.McpConfigCollection{})
+	if len(servers) != 1 {
+		t.Fatalf("servers len = %d, want 1: %+v", len(servers), servers)
+	}
+	if servers[0].Name != "github" || servers[0].Command != "docker" {
+		t.Fatalf("unexpected fallback github MCP server config: %+v", servers[0])
+	}
+	if len(servers[0].Args) == 0 || servers[0].Args[len(servers[0].Args)-1] != "stdio" {
+		t.Fatalf("fallback github MCP args should end with stdio: %+v", servers[0].Args)
+	}
+}
+
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────
 
 func TestInitCommand_FreshRepo(t *testing.T) {

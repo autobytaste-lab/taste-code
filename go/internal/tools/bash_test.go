@@ -70,6 +70,43 @@ func TestExecutesCommandWithInputAlias(t *testing.T) {
 	}
 }
 
+func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
+	input := BashCommandInput{
+		Command:                   "printf '%s,%s' \"$GIT_TERMINAL_PROMPT\" \"$GCM_INTERACTIVE\"",
+		Timeout:                   ptrUint64(1000),
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("bash command should execute: %v", err)
+	}
+
+	if output.Stdout != "0,never" {
+		t.Fatalf("stdout = %q; want 0,never", output.Stdout)
+	}
+}
+
+func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
+	input := BashCommandInput{
+		Command:                   "echo escaped >/dev/tty; printf captured",
+		Timeout:                   ptrUint64(1000),
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("bash command should keep running after /dev/tty write fails: %v", err)
+	}
+
+	if !strings.Contains(output.Stdout, "captured") {
+		t.Fatalf("stdout = %q; want captured output", output.Stdout)
+	}
+	if strings.Contains(output.Stdout, "escaped") {
+		t.Fatalf("/dev/tty output leaked into captured stdout: %q", output.Stdout)
+	}
+}
+
 func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	output, stderr, suppressed := filterBashExcludedOutput(
 		"find . -type f",
