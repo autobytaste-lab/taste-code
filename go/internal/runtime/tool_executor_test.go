@@ -119,6 +119,23 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"read value; printf stdin:%s \"$value\"","stdin":"from-user\n","timeout":1000}`)
+	if err != nil {
+		t.Fatalf("bash tool execution with stdin failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); stdout != "stdin:from-user" {
+		t.Fatalf("stdout = %q; want stdin:from-user", stdout)
+	}
+}
+
 func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -283,6 +300,14 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 	if !strings.Contains(auth, `"status":"configured"`) {
 		t.Fatalf("mcp_auth should report configured stdio auth: %s", auth)
+	}
+
+	authAlias, err := exec.Execute(context.Background(), "mcp_auth", `{"server":"git"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth git alias should resolve to github: %v", err)
+	}
+	if !strings.Contains(authAlias, `"server":"github"`) {
+		t.Fatalf("mcp_auth git alias should report resolved github server: %s", authAlias)
 	}
 }
 

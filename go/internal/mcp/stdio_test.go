@@ -1319,6 +1319,37 @@ func TestServerNames(t *testing.T) {
 	}
 }
 
+func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "github",
+		Command: "docker",
+		Args:    []string{"run", "--rm", "-i", "ghcr.io/github/github-mcp-server", "stdio"},
+	}}, 1000, 1000)
+
+	for _, alias := range []string{"github", "git", "gh", "github-mcp-server", "github_mcp"} {
+		got, ok := manager.ResolveServerName(alias)
+		if !ok || got != "github" {
+			t.Fatalf("ResolveServerName(%q) = %q, %v; want github, true", alias, got, ok)
+		}
+	}
+}
+
+func TestMcpServerManagerResolvesQualifiedToolServerAlias(t *testing.T) {
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "github",
+		Command: "github-mcp-server",
+	}}, 1000, 1000)
+	manager.toolIndex["github::search_repositories"] = ToolRoute{
+		ServerName: "github",
+		RawName:    "search_repositories",
+	}
+
+	got, ok := manager.resolveQualifiedToolName("git::search_repositories")
+	if !ok || got != "github::search_repositories" {
+		t.Fatalf("resolveQualifiedToolName git alias = %q, %v; want github::search_repositories, true", got, ok)
+	}
+}
+
 // ============================================================================
 // Test: McpStdioProcessShutdown
 // ============================================================================

@@ -32,6 +32,44 @@ func TestExecutesSimpleCommand(t *testing.T) {
 	}
 }
 
+func TestExecutesCommandWithStdin(t *testing.T) {
+	stdin := "tastecode\n"
+	input := BashCommandInput{
+		Command:                   "read value; printf 'hello:%s' \"$value\"",
+		Stdin:                     &stdin,
+		Timeout:                   ptrUint64(1000),
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("bash command should receive stdin and execute: %v", err)
+	}
+
+	if output.Stdout != "hello:tastecode" {
+		t.Fatalf("stdout = %q; want hello:tastecode", output.Stdout)
+	}
+}
+
+func TestExecutesCommandWithInputAlias(t *testing.T) {
+	stdin := "alias-ok\n"
+	input := BashCommandInput{
+		Command:                   "cat",
+		Input:                     &stdin,
+		Timeout:                   ptrUint64(1000),
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("bash command should receive input alias and execute: %v", err)
+	}
+
+	if output.Stdout != stdin {
+		t.Fatalf("stdout = %q; want %q", output.Stdout, stdin)
+	}
+}
+
 func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	output, stderr, suppressed := filterBashExcludedOutput(
 		"find . -type f",

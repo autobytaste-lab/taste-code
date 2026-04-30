@@ -741,6 +741,7 @@ func (t *toolExecutor) handleMcpListResources(ctx context.Context, input string)
 		Server string `json:"server,omitempty"`
 	}
 	_ = json.Unmarshal([]byte(input), &params)
+	params.Server = t.resolveMcpServerName(params.Server)
 	if strings.TrimSpace(params.Server) == "" {
 		servers := t.mcpManager.ServerNames()
 		resources := make(map[string]interface{}, len(servers))
@@ -786,6 +787,7 @@ func (t *toolExecutor) handleMcpReadResource(ctx context.Context, input string) 
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid read_mcp_resource input: %w", err)
 	}
+	params.Server = t.resolveMcpServerName(params.Server)
 	if strings.TrimSpace(params.URI) == "" {
 		return "", fmt.Errorf("read_mcp_resource requires uri")
 	}
@@ -812,6 +814,7 @@ func (t *toolExecutor) handleMcpAuth(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid mcp_auth input: %w", err)
 	}
+	params.Server = t.resolveMcpServerName(params.Server)
 	if strings.TrimSpace(params.Server) == "" {
 		return "", fmt.Errorf("mcp_auth requires server")
 	}
@@ -838,6 +841,7 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	}
 	params.Server = strings.TrimSpace(params.Server)
 	params.Tool = strings.TrimSpace(params.Tool)
+	params.Server = t.resolveMcpServerName(params.Server)
 	if params.Tool == "" {
 		return "", fmt.Errorf("mcp requires tool")
 	}
@@ -873,6 +877,17 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 		return "", err
 	}
 	return toJSON(result)
+}
+
+func (t *toolExecutor) resolveMcpServerName(serverName string) string {
+	if t.mcpManager == nil {
+		return strings.TrimSpace(serverName)
+	}
+	serverName = strings.TrimSpace(serverName)
+	if resolved, ok := t.mcpManager.ResolveServerName(serverName); ok {
+		return resolved
+	}
+	return serverName
 }
 
 func qualifyMcpToolName(serverName, toolName string) string {
