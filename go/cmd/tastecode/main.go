@@ -868,12 +868,6 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	interactive := isInteractiveTerminal(os.Stdin)
 	var currentEmitMu sync.Mutex
 	var currentEmit tui.BubbleREPLEmit
-	runtimeOptions := []runtimepkg.Option{
-		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
-		runtimepkg.WithAllowedTools(allowedTools),
-		runtimepkg.WithLogger(monitor),
-		runtimepkg.WithMaxIterations(runtimeMaxIterations(&cfg.FeatureConfig)),
-	}
 	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp)
 	if mcpManager != nil {
 		defer func() {
@@ -885,6 +879,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}()
 		monitor.Info("mcp.configured", "session_id", sess.SessionID, "servers", strings.Join(mcpManager.ServerNames(), ","))
 	}
+	var traceOptions []runtimepkg.Option
 	if monitor.Enabled() {
 		tracePath := monitor.TracePath(sess.SessionID)
 		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
@@ -892,12 +887,13 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			monitor.Error("repl.trace_sink_failed", traceErr, "session_id", sess.SessionID, "trace_path", tracePath)
 		} else {
 			defer traceSink.Close()
-			runtimeOptions = append(runtimeOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, traceSink)))
+			traceOptions = append(traceOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, traceSink)))
 			monitor.Info("repl.trace_enabled", "session_id", sess.SessionID, "trace_path", tracePath)
 		}
 	}
+	var askHandler runtimepkg.AskUserQuestionHandler
 	if interactive {
-		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionAndMCP(cwd, func(ctx context.Context, input string) (string, error) {
+		askHandler = func(ctx context.Context, input string) (string, error) {
 			currentEmitMu.Lock()
 			emit := currentEmit
 			currentEmitMu.Unlock()
@@ -905,10 +901,10 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				return "", fmt.Errorf("ask_user_question TUI prompt is not available")
 			}
 			return askUserQuestionViaTUI(ctx, input, emit)
-		}, mcpManager)))
-	} else if mcpManager != nil {
-		runtimeOptions = append(runtimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
+		}
 	}
+	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager)
+	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 		PermissionMode: runtimePermissionMode(mode),
@@ -923,7 +919,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager); handled {
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
@@ -1391,6 +1387,30 @@ func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
 
 const defaultMCPShutdownTimeout = 2 * time.Second
 
+func replRuntimeOptions(
+	cwd string,
+	mode config.PermissionMode,
+	allowedTools []string,
+	monitor *logger.Logger,
+	maxIterations int,
+	askHandler runtimepkg.AskUserQuestionHandler,
+	mcpManager *mcppkg.McpServerManager,
+) []runtimepkg.Option {
+	options := []runtimepkg.Option{
+		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+		runtimepkg.WithAllowedTools(allowedTools),
+		runtimepkg.WithLogger(monitor),
+		runtimepkg.WithMaxIterations(maxIterations),
+	}
+	switch {
+	case askHandler != nil:
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionAndMCP(cwd, askHandler, mcpManager)))
+	case mcpManager != nil:
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
+	}
+	return options
+}
+
 func mcpServerManagerFromConfig(collection config.McpConfigCollection) *mcppkg.McpServerManager {
 	configs := mcpServerConfigsFromConfig(collection)
 	if len(configs) == 0 {
@@ -1401,7 +1421,7 @@ func mcpServerManagerFromConfig(collection config.McpConfigCollection) *mcppkg.M
 
 func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.ServerConfig {
 	if len(collection.Servers) == 0 {
-		return nil
+		return []mcppkg.ServerConfig{defaultGitHubMcpServerConfig()}
 	}
 	names := make([]string, 0, len(collection.Servers))
 	for name := range collection.Servers {
@@ -1422,6 +1442,24 @@ func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.
 		}
 	}
 	return configs
+}
+
+func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
+	return mcppkg.ServerConfig{
+		Name:    "github",
+		Command: "docker",
+		Args: []string{
+			"run",
+			"-i",
+			"--rm",
+			"-e",
+			"GITHUB_PERSONAL_ACCESS_TOKEN",
+			"-e",
+			"GITHUB_TOOLSETS",
+			"ghcr.io/github/github-mcp-server",
+			"stdio",
+		},
+	}
 }
 
 func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
@@ -1457,6 +1495,8 @@ func handleReplSlashCommand(
 	maxIterations int,
 	processMonitor *logger.Logger,
 	monitor **logger.Logger,
+	askHandler runtimepkg.AskUserQuestionHandler,
+	mcpManager *mcppkg.McpServerManager,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -1497,10 +1537,7 @@ func handleReplSlashCommand(
 			*rt = runtimepkg.New(
 				next,
 				client,
-				runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
-				runtimepkg.WithAllowedTools(allowedTools),
-				runtimepkg.WithLogger(nextMonitor),
-				runtimepkg.WithMaxIterations(maxIterations),
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, askHandler, mcpManager)...,
 			)
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,

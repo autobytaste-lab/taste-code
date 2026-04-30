@@ -1033,6 +1033,9 @@ func handleListMcpResourcesBuiltin(input string) (string, error) {
 	}
 	_ = json.Unmarshal([]byte(input), &params)
 	if params.Server != "" {
+		if resolved, ok := defaultMcpRegistry.ResolveServerName(params.Server); ok {
+			params.Server = resolved
+		}
 		resources, err := defaultMcpRegistry.ListResources(params.Server)
 		if err != nil {
 			return "", err
@@ -1081,6 +1084,9 @@ func handleReadMcpResourceBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("read_mcp_resource requires uri")
 	}
 	if params.Server != "" {
+		if resolved, ok := defaultMcpRegistry.ResolveServerName(params.Server); ok {
+			params.Server = resolved
+		}
 		resource, err := defaultMcpRegistry.ReadResource(params.Server, params.URI)
 		if err != nil {
 			return "", err
@@ -1113,6 +1119,9 @@ func handleMcpAuthBuiltin(input string) (string, error) {
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.Server == "" {
 		return "", fmt.Errorf("mcp_auth requires server")
+	}
+	if resolved, ok := defaultMcpRegistry.ResolveServerName(params.Server); ok {
+		params.Server = resolved
 	}
 	server, ok := defaultMcpRegistry.GetServer(params.Server)
 	if !ok {
@@ -1210,6 +1219,9 @@ func handleMcpToolBuiltin(input string) (string, error) {
 	}
 	if params.Server == "" || params.Tool == "" {
 		return "", fmt.Errorf("mcp requires server and tool")
+	}
+	if resolved, ok := defaultMcpRegistry.ResolveServerName(params.Server); ok {
+		params.Server = resolved
 	}
 	tools, err := defaultMcpRegistry.ListTools(params.Server)
 	if err != nil {

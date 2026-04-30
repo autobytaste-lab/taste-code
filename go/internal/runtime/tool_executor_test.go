@@ -311,6 +311,26 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 }
 
+func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
+	defaultMcpRegistry = NewMcpToolRegistry()
+	defaultMcpRegistry.RegisterServer(
+		"github",
+		McpConnected,
+		[]McpToolInfo{{Name: "search_repositories"}},
+		[]McpResourceInfo{{URI: "github://repo/example", Name: "Repo"}},
+		nil,
+	)
+	exec := NewToolExecutor(t.TempDir())
+
+	listed, err := exec.Execute(context.Background(), "list_mcp_resources", `{"server":"git"}`)
+	if err != nil {
+		t.Fatalf("list_mcp_resources should resolve git alias in fallback registry: %v", err)
+	}
+	if !strings.Contains(listed, `"server":"github"`) || !strings.Contains(listed, `"github://repo/example"`) {
+		t.Fatalf("list_mcp_resources should report resolved github server: %s", listed)
+	}
+}
+
 func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	if got := qualifyMcpToolName("github", "search"); got != "github::search" {
 		t.Fatalf("raw tool qualification = %q", got)

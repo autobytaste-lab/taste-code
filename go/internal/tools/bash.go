@@ -266,9 +266,11 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 		cmdArgs := append([]string{}, launcher.Args...)
 		cmd := exec.CommandContext(ctx, launcher.Program, cmdArgs...)
 		cmd.Dir = cwd
+		cmd.Env = cmd.Environ()
 		for _, kv := range launcher.Env {
-			cmd.Env = append(cmd.Environ(), fmt.Sprintf("%s=%s", kv.Key, kv.Value))
+			cmd.Env = upsertCommandEnv(cmd.Env, kv.Key, kv.Value)
 		}
+		hardenToolCommand(cmd)
 		return cmd
 	}
 
@@ -288,7 +290,30 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 			"TMPDIR="+filepath.Join(sandboxDir, "sandbox-tmp"))
 	}
 
+	hardenToolCommand(cmd)
 	return cmd
+}
+
+func hardenToolCommand(cmd *exec.Cmd) {
+	isolateCommandTerminal(cmd)
+	env := cmd.Environ()
+	env = upsertCommandEnv(env, "GIT_TERMINAL_PROMPT", "0")
+	env = upsertCommandEnv(env, "GCM_INTERACTIVE", "never")
+	env = upsertCommandEnv(env, "GIT_ASKPASS", "")
+	env = upsertCommandEnv(env, "SSH_ASKPASS", "")
+	cmd.Env = env
+}
+
+func upsertCommandEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	entry := prefix + value
+	for i, existing := range env {
+		if strings.HasPrefix(existing, prefix) {
+			env[i] = entry
+			return env
+		}
+	}
+	return append(env, entry)
 }
 
 func (input BashCommandInput) stdinText() string {

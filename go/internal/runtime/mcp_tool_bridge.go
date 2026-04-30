@@ -4,6 +4,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -135,11 +136,68 @@ func (r *McpToolRegistry) GetServer(serverName string) (*McpServerState, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, false
 	}
 	return &s, true
+}
+
+// ResolveServerName maps model-facing aliases like "git" or "gh" to the
+// configured registry server name, usually "github".
+func (r *McpToolRegistry) ResolveServerName(serverName string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.resolveServerNameLocked(serverName)
+}
+
+func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bool) {
+	requested := strings.TrimSpace(serverName)
+	if requested == "" {
+		return "", false
+	}
+	if _, ok := r.servers[requested]; ok {
+		return requested, true
+	}
+
+	normalized := normalizeMcpRegistryServerKey(requested)
+	for name := range r.servers {
+		if normalizeMcpRegistryServerKey(name) == normalized {
+			return name, true
+		}
+	}
+
+	if isGitHubMcpRegistryAlias(normalized) {
+		if _, ok := r.servers["github"]; ok {
+			return "github", true
+		}
+		for name := range r.servers {
+			if strings.Contains(normalizeMcpRegistryServerKey(name), "github") {
+				return name, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+func normalizeMcpRegistryServerKey(name string) string {
+	key := strings.ToLower(strings.TrimSpace(name))
+	key = strings.ReplaceAll(key, "-", "_")
+	key = strings.ReplaceAll(key, " ", "_")
+	return key
+}
+
+func isGitHubMcpRegistryAlias(normalized string) bool {
+	switch normalized {
+	case "git", "gh", "github", "github_mcp", "github_mcp_server":
+		return true
+	default:
+		return false
+	}
 }
 
 // ListServers returns all registered server states.
@@ -159,6 +217,9 @@ func (r *McpToolRegistry) ListResources(serverName string) ([]McpResourceInfo, e
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -174,6 +235,9 @@ func (r *McpToolRegistry) ReadResource(serverName, uri string) (*McpResourceInfo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -196,6 +260,9 @@ func (r *McpToolRegistry) ListTools(serverName string) ([]McpToolInfo, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -211,6 +278,9 @@ func (r *McpToolRegistry) SetAuthStatus(serverName string, status McpConnectionS
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return fmt.Errorf("server '%s' not found", serverName)
@@ -225,6 +295,9 @@ func (r *McpToolRegistry) Disconnect(serverName string) (*McpServerState, bool) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, false
