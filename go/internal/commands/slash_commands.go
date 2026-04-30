@@ -2,16 +2,24 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
+
+const mcpSlashCommandTimeout = 5 * time.Second
 
 // SlashCommand represents a user-invoked slash command.
 type SlashCommand struct {
@@ -22,11 +30,19 @@ type SlashCommand struct {
 
 // CommandContext provides runtime services to command handlers.
 type CommandContext struct {
-	SessionControl  *runtime.SessionControl
-	PermissionMode  runtime.PermissionMode
-	Config          *config.RuntimeFeatureConfig
-	CWD             string
-	Version         string
+	SessionControl      *runtime.SessionControl
+	PermissionMode      runtime.PermissionMode
+	Config              *config.RuntimeFeatureConfig
+	CWD                 string
+	Version             string
+	ModelName           string
+	ProviderName        string
+	ContextWindowTokens uint32
+	ActiveSession       func() *session.Session
+	ActiveRuntime       func() *runtime.ConversationRuntime
+	MCPManager          *mcppkg.McpServerManager
+	SessionPath         func() string
+	SaveSession         func() error
 }
 
 // CommandRegistry manages registered slash commands.
@@ -167,12 +183,25 @@ func (r *CommandRegistry) handleHelp(args string, ctx *CommandContext) (string, 
 func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string, error) {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Session status: active\n"))
-	if ctx.Config != nil && ctx.Config.Model != nil {
-		sb.WriteString(fmt.Sprintf("Model: %s\n", *ctx.Config.Model))
+	if sess := activeSession(ctx); sess != nil {
+		sb.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
+		sb.WriteString(fmt.Sprintf("Messages: %d\n", len(sess.Messages)))
+		if path := activeSessionPath(ctx); path != "" {
+			sb.WriteString(fmt.Sprintf("Autosave: %s\n", path))
+		}
+	}
+	if model := activeModelName(ctx); model != "" {
+		sb.WriteString(fmt.Sprintf("Model: %s\n", model))
 	} else {
 		sb.WriteString("Model: default\n")
 	}
+	if ctx.ProviderName != "" {
+		sb.WriteString(fmt.Sprintf("Provider: %s\n", ctx.ProviderName))
+	}
 	sb.WriteString(fmt.Sprintf("Permission mode: %s\n", ctx.PermissionMode))
+	if rt := activeRuntime(ctx); rt != nil {
+		sb.WriteString(fmt.Sprintf("Estimated context tokens: %d\n", rt.EstimatedTokens()))
+	}
 	if ctx.Version != "" {
 		sb.WriteString(fmt.Sprintf("Version: %s\n", ctx.Version))
 	}
@@ -184,6 +213,16 @@ func (r *CommandRegistry) handleSandbox(args string, ctx *CommandContext) (strin
 }
 
 func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (string, error) {
+	if sess := activeSession(ctx); sess != nil {
+		result, err := session.CompactSession(sess, session.CompactionConfig{PreserveRecentMessages: 4})
+		if err != nil {
+			return fmt.Sprintf("compact error: %v", err), nil
+		}
+		if err := saveActiveSession(ctx); err != nil {
+			return fmt.Sprintf("compact save error: %v", err), nil
+		}
+		return fmt.Sprintf("Compacted session: removed %d messages", result.RemovedMessageCount), nil
+	}
 	if ctx.SessionControl == nil {
 		return "Session control not available for compaction", nil
 	}
@@ -220,6 +259,13 @@ func (r *CommandRegistry) handlePermissions(args string, ctx *CommandContext) (s
 
 func (r *CommandRegistry) handleClear(args string, ctx *CommandContext) (string, error) {
 	if strings.Contains(args, "--confirm") || strings.Contains(args, "-y") {
+		if sess := activeSession(ctx); sess != nil {
+			sess.Messages = nil
+			if err := saveActiveSession(ctx); err != nil {
+				return fmt.Sprintf("clear save error: %v", err), nil
+			}
+			return "Session cleared. Starting fresh conversation.", nil
+		}
 		if ctx.SessionControl != nil {
 			return "Session cleared. Starting fresh conversation.", nil
 		}
@@ -229,10 +275,16 @@ func (r *CommandRegistry) handleClear(args string, ctx *CommandContext) (string,
 }
 
 func (r *CommandRegistry) handleCost(args string, ctx *CommandContext) (string, error) {
-	if ctx.SessionControl == nil {
+	rt := activeRuntime(ctx)
+	if rt == nil {
 		return "Token usage tracking not available", nil
 	}
-	return "Cost: token usage tracking requires session context with usage data", nil
+	usage := rt.CumulativeUsage()
+	if usage.IsZero() {
+		return "Token usage: no provider usage reported yet", nil
+	}
+	lines := runtime.SummaryLinesForModel("session", activeModelName(ctx), tokenUsageFromCumulative(usage))
+	return strings.Join(lines, "\n"), nil
 }
 
 func (r *CommandRegistry) handleResume(args string, ctx *CommandContext) (string, error) {
@@ -283,13 +335,40 @@ func (r *CommandRegistry) handleConfig(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(args)) {
-	case "list":
-		return "MCP servers: no servers configured\nNote: MCP server management requires runtime integration", nil
-	case "help":
-		return "Usage: /mcp [list|show <server>]", nil
+	if ctx == nil || ctx.MCPManager == nil {
+		return "MCP servers: none configured", nil
+	}
+
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+
+	switch action {
+	case "", "list", "ls":
+		return renderMcpServerList(ctx.MCPManager), nil
+	case "show", "status":
+		if len(parts) < 2 {
+			return "Usage: /mcp show <server>", nil
+		}
+		return renderMcpServerShow(ctx.MCPManager, parts[1]), nil
+	case "tools":
+		server := ""
+		if len(parts) > 1 {
+			server = parts[1]
+		}
+		return renderMcpTools(ctx.MCPManager, server), nil
+	case "resources":
+		server := ""
+		if len(parts) > 1 {
+			server = parts[1]
+		}
+		return renderMcpResources(ctx.MCPManager, server), nil
+	case "help", "-h", "--help":
+		return "Usage: /mcp [list|show <server>|tools [server]|resources [server]|help]", nil
 	default:
-		return fmt.Sprintf("Unknown MCP action: %s. Use /mcp list or /mcp help", args), nil
+		return fmt.Sprintf("Unknown MCP action: %s. Use /mcp list or /mcp help", action), nil
 	}
 }
 
@@ -424,11 +503,29 @@ func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string
 		filename = strings.TrimSpace(args)
 	}
 
-	if ctx.SessionControl == nil {
-		return fmt.Sprintf("Conversation exported to: %s (placeholder — no session data available)", filename), nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		if ctx.SessionControl == nil {
+			return "Conversation export not available without an active session", nil
+		}
+		return "Conversation export requires active JSONL session context", nil
+	}
+	markdown := renderSessionMarkdown(sess)
+	if strings.EqualFold(filename, "-") || strings.EqualFold(filename, "stdout") || strings.TrimSpace(args) == "" {
+		return markdown, nil
 	}
 
-	return "Export placeholder: full implementation requires active session context", nil
+	if !filepath.IsAbs(filename) {
+		cwd := ctx.CWD
+		if cwd == "" {
+			cwd, _ = os.Getwd()
+		}
+		filename = filepath.Join(cwd, filename)
+	}
+	if err := os.WriteFile(filename, []byte(markdown), 0644); err != nil {
+		return fmt.Sprintf("export error: %v", err), nil
+	}
+	return fmt.Sprintf("Export\n  Result           wrote markdown transcript\n  File             %s\n  Session          %s\n  Messages         %d", filename, sess.SessionID, len(sess.Messages)), nil
 }
 
 func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (string, error) {
@@ -562,21 +659,51 @@ func (r *CommandRegistry) handleUpgrade(args string, ctx *CommandContext) (strin
 }
 
 func (r *CommandRegistry) handleUsage(args string, ctx *CommandContext) (string, error) {
-	if ctx.SessionControl == nil {
+	rt := activeRuntime(ctx)
+	if rt == nil {
 		return "Token usage tracking not available", nil
 	}
-	return "Usage: token statistics require active session with usage data", nil
+	tracker := rt.UsageTracker()
+	cumulative := tracker.CumulativeUsage()
+	if cumulative.IsZero() {
+		return "Usage: no provider usage reported yet", nil
+	}
+	current := tracker.CurrentTurnUsage()
+	var sb strings.Builder
+	for _, line := range runtime.SummaryLinesForModel("latest turn", activeModelName(ctx), current) {
+		sb.WriteString(line + "\n")
+	}
+	sb.WriteString(fmt.Sprintf("turns: %d\n", tracker.Turns()))
+	sb.WriteString(fmt.Sprintf("cumulative: total_tokens=%d input=%d output=%d cache_write=%d cache_read=%d",
+		cumulative.TotalTokens,
+		cumulative.InputTokens,
+		cumulative.OutputTokens,
+		cumulative.CacheCreation,
+		cumulative.CacheReadInput,
+	))
+	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
 func (r *CommandRegistry) handleStats(args string, ctx *CommandContext) (string, error) {
 	var sb strings.Builder
 	sb.WriteString("Session Statistics:\n")
+	if sess := activeSession(ctx); sess != nil {
+		sb.WriteString(fmt.Sprintf("  Session: %s\n", sess.SessionID))
+		sb.WriteString(fmt.Sprintf("  Messages: %d\n", len(sess.Messages)))
+	}
 	if ctx.Version != "" {
 		sb.WriteString(fmt.Sprintf("  Version: %s\n", ctx.Version))
 	}
 	sb.WriteString(fmt.Sprintf("  Permission mode: %s\n", ctx.PermissionMode))
-	if ctx.Config != nil && ctx.Config.Model != nil {
-		sb.WriteString(fmt.Sprintf("  Model: %s\n", *ctx.Config.Model))
+	if model := activeModelName(ctx); model != "" {
+		sb.WriteString(fmt.Sprintf("  Model: %s\n", model))
+	}
+	if rt := activeRuntime(ctx); rt != nil {
+		sb.WriteString(fmt.Sprintf("  Estimated context tokens: %d\n", rt.EstimatedTokens()))
+		usage := rt.CumulativeUsage()
+		if !usage.IsZero() {
+			sb.WriteString(fmt.Sprintf("  Total usage tokens: %d\n", usage.TotalTokens))
+		}
 	}
 	return sb.String(), nil
 }
@@ -639,14 +766,30 @@ func (r *CommandRegistry) handleFiles(args string, ctx *CommandContext) (string,
 }
 
 func (r *CommandRegistry) handleContext(args string, ctx *CommandContext) (string, error) {
-	if ctx.Config == nil {
-		return "No configuration available for context info", nil
+	threshold := 0
+	if ctx.Config != nil {
+		threshold = ctx.Config.Compaction.InputTokenThreshold
 	}
-	limit := ctx.Config.Compaction.InputTokenThreshold
+	used := 0
+	if rt := activeRuntime(ctx); rt != nil {
+		used = rt.EstimatedTokens()
+	}
+	limit := ctx.ContextWindowTokens
+	percent := uint32(0)
+	if limit > 0 && used > 0 {
+		percent = uint32((uint64(used) * 100) / uint64(limit))
+	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Context window:\n"))
-	sb.WriteString(fmt.Sprintf("  Token threshold: %d\n", limit))
-	sb.WriteString(fmt.Sprintf("  Compaction: enabled when input exceeds threshold\n"))
+	if limit > 0 {
+		sb.WriteString(fmt.Sprintf("  Used: %d / %d (%d%%)\n", used, limit, percent))
+	} else {
+		sb.WriteString(fmt.Sprintf("  Used: %d\n", used))
+	}
+	if threshold > 0 {
+		sb.WriteString(fmt.Sprintf("  Auto-compact threshold: %d\n", threshold))
+	}
+	sb.WriteString("  Tip: run /compact or /clear when context gets large\n")
 	return sb.String(), nil
 }
 
@@ -726,10 +869,23 @@ func (r *CommandRegistry) handleRewind(args string, ctx *CommandContext) (string
 	if args == "" {
 		return "Usage: /rewind <message-index>\nRewinds the session to a previous message.", nil
 	}
-	if ctx.SessionControl != nil {
-		return "Rewind placeholder: full implementation requires access to message history", nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Rewind not available without active session context", nil
 	}
-	return "Rewind not available without session control", nil
+	index, err := strconv.Atoi(strings.TrimSpace(args))
+	if err != nil || index < 0 {
+		return "Usage: /rewind <message-index>\nmessage-index must be a non-negative number", nil
+	}
+	if index > len(sess.Messages) {
+		return fmt.Sprintf("Cannot rewind to %d; session has %d messages", index, len(sess.Messages)), nil
+	}
+	removed := len(sess.Messages) - index
+	sess.Messages = append([]types.ConversationMessage(nil), sess.Messages[:index]...)
+	if err := saveActiveSession(ctx); err != nil {
+		return fmt.Sprintf("rewind save error: %v", err), nil
+	}
+	return fmt.Sprintf("Rewound session to %d messages; removed %d messages", index, removed), nil
 }
 
 func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (string, error) {
@@ -737,6 +893,300 @@ func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (strin
 		return "Session summary not available", nil
 	}
 	return "Summary generation requires LLM integration with full conversation context", nil
+}
+
+func activeSession(ctx *CommandContext) *session.Session {
+	if ctx == nil || ctx.ActiveSession == nil {
+		return nil
+	}
+	return ctx.ActiveSession()
+}
+
+func activeRuntime(ctx *CommandContext) *runtime.ConversationRuntime {
+	if ctx == nil || ctx.ActiveRuntime == nil {
+		return nil
+	}
+	return ctx.ActiveRuntime()
+}
+
+func activeSessionPath(ctx *CommandContext) string {
+	if ctx == nil || ctx.SessionPath == nil {
+		return ""
+	}
+	return ctx.SessionPath()
+}
+
+func saveActiveSession(ctx *CommandContext) error {
+	if ctx == nil || ctx.SaveSession == nil {
+		return nil
+	}
+	return ctx.SaveSession()
+}
+
+func activeModelName(ctx *CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	if ctx.ModelName != "" {
+		return ctx.ModelName
+	}
+	if ctx.Config != nil && ctx.Config.Model != nil {
+		return *ctx.Config.Model
+	}
+	return ""
+}
+
+func tokenUsageFromCumulative(usage types.CumulativeUsage) types.TokenUsage {
+	return types.TokenUsage{
+		InputTokens:    clampUint64ToUint32(usage.InputTokens),
+		OutputTokens:   clampUint64ToUint32(usage.OutputTokens),
+		CacheCreation:  clampUint64ToUint32(usage.CacheCreation),
+		CacheReadInput: clampUint64ToUint32(usage.CacheReadInput),
+		TotalTokens:    clampUint64ToUint32(usage.TotalTokens),
+	}
+}
+
+func clampUint64ToUint32(v uint64) uint32 {
+	if v > uint64(^uint32(0)) {
+		return ^uint32(0)
+	}
+	return uint32(v)
+}
+
+func renderSessionMarkdown(sess *session.Session) string {
+	var b strings.Builder
+	b.WriteString("# Conversation Export\n\n")
+	b.WriteString(fmt.Sprintf("Session: %s\n\n", sess.SessionID))
+	for i, msg := range sess.Messages {
+		b.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, roleLabel(msg.Role)))
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "text":
+				if strings.TrimSpace(block.Text) != "" {
+					b.WriteString(block.Text + "\n")
+				}
+			case "tool_use":
+				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_\n", block.ToolName, block.ToolUseID))
+				if strings.TrimSpace(block.ToolInput) != "" {
+					b.WriteString("```json\n" + block.ToolInput + "\n```\n")
+				}
+			case "tool_result":
+				status := "ok"
+				if block.IsError {
+					status = "error"
+				}
+				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_\n", block.ToolName, block.ToolUseID, status))
+				if strings.TrimSpace(block.Output) != "" {
+					b.WriteString("```\n" + block.Output + "\n```\n")
+				}
+			}
+		}
+		b.WriteString("---\n\n")
+	}
+	return b.String()
+}
+
+func roleLabel(role types.MessageRole) string {
+	switch role {
+	case types.MessageRoleSystem:
+		return "System"
+	case types.MessageRoleUser:
+		return "User"
+	case types.MessageRoleAssistant:
+		return "Assistant"
+	case types.MessageRoleTool:
+		return "Tool"
+	default:
+		return "Unknown"
+	}
+}
+
+func renderMcpServerList(manager *mcppkg.McpServerManager) string {
+	names := manager.ServerNames()
+	if len(names) == 0 {
+		return "MCP servers: none configured"
+	}
+	var sb strings.Builder
+	sb.WriteString("MCP servers:\n")
+	for _, name := range names {
+		sb.WriteString(fmt.Sprintf("  %s\n", name))
+	}
+	sb.WriteString("Use /mcp show <server> for tools, resources, and startup health.")
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderMcpServerShow(manager *mcppkg.McpServerManager, requested string) string {
+	resolved, ok := manager.ResolveServerName(requested)
+	if !ok {
+		return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(manager.ServerNames(), ", "))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
+	defer cancel()
+
+	report := manager.DiscoverToolsBestEffort(ctx)
+	tools := filterMcpTools(report.Tools, resolved)
+	resources, resourceErr := manager.ListResources(ctx, resolved)
+	failure := firstMcpFailure(report.FailedServers, resolved)
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("MCP server: %s\n", resolved))
+	if strings.TrimSpace(requested) != resolved {
+		sb.WriteString(fmt.Sprintf("Alias: %s -> %s\n", requested, resolved))
+	}
+	if failure != nil {
+		sb.WriteString("Status: degraded\n")
+		sb.WriteString(renderMcpFailure(*failure))
+	} else {
+		sb.WriteString("Status: ready\n")
+	}
+	sb.WriteString("Tools:\n")
+	if len(tools) == 0 {
+		sb.WriteString("  none discovered\n")
+	} else {
+		for _, tool := range tools {
+			sb.WriteString(renderMcpToolLine(tool))
+		}
+	}
+	sb.WriteString("Resources:\n")
+	if resourceErr != nil {
+		sb.WriteString(fmt.Sprintf("  error: %v\n", resourceErr))
+	} else if resources == nil || len(resources.Resources) == 0 {
+		sb.WriteString("  none discovered\n")
+	} else {
+		for _, resource := range resources.Resources {
+			sb.WriteString(renderMcpResourceLine(resolved, resource))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderMcpTools(manager *mcppkg.McpServerManager, requested string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
+	defer cancel()
+
+	report := manager.DiscoverToolsBestEffort(ctx)
+	tools := report.Tools
+	resolved := ""
+	if strings.TrimSpace(requested) != "" {
+		var ok bool
+		resolved, ok = manager.ResolveServerName(requested)
+		if !ok {
+			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(manager.ServerNames(), ", "))
+		}
+		tools = filterMcpTools(tools, resolved)
+	}
+
+	var sb strings.Builder
+	if resolved != "" {
+		sb.WriteString(fmt.Sprintf("MCP tools for %s:\n", resolved))
+	} else {
+		sb.WriteString("MCP tools:\n")
+	}
+	if len(tools) == 0 {
+		sb.WriteString("  none discovered\n")
+	} else {
+		for _, tool := range tools {
+			sb.WriteString(renderMcpToolLine(tool))
+		}
+	}
+	renderMcpFailuresForScope(&sb, report.FailedServers, resolved)
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderMcpResources(manager *mcppkg.McpServerManager, requested string) string {
+	names := manager.ServerNames()
+	if strings.TrimSpace(requested) != "" {
+		resolved, ok := manager.ResolveServerName(requested)
+		if !ok {
+			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(names, ", "))
+		}
+		names = []string{resolved}
+	}
+	if len(names) == 0 {
+		return "MCP resources: no servers configured"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
+	defer cancel()
+
+	var sb strings.Builder
+	sb.WriteString("MCP resources:\n")
+	for _, name := range names {
+		result, err := manager.ListResources(ctx, name)
+		if err != nil {
+			sb.WriteString(fmt.Sprintf("  %s: error: %v\n", name, err))
+			continue
+		}
+		if result == nil || len(result.Resources) == 0 {
+			sb.WriteString(fmt.Sprintf("  %s: none discovered\n", name))
+			continue
+		}
+		for _, resource := range result.Resources {
+			sb.WriteString(renderMcpResourceLine(name, resource))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func filterMcpTools(tools []mcppkg.ManagedMcpTool, server string) []mcppkg.ManagedMcpTool {
+	var filtered []mcppkg.ManagedMcpTool
+	for _, tool := range tools {
+		if tool.ServerName == server {
+			filtered = append(filtered, tool)
+		}
+	}
+	return filtered
+}
+
+func firstMcpFailure(failures []mcppkg.McpDiscoveryFailure, server string) *mcppkg.McpDiscoveryFailure {
+	for i := range failures {
+		if failures[i].ServerName == server {
+			return &failures[i]
+		}
+	}
+	return nil
+}
+
+func renderMcpFailuresForScope(sb *strings.Builder, failures []mcppkg.McpDiscoveryFailure, server string) {
+	for _, failure := range failures {
+		if server != "" && failure.ServerName != server {
+			continue
+		}
+		sb.WriteString(renderMcpFailure(failure))
+	}
+}
+
+func renderMcpFailure(failure mcppkg.McpDiscoveryFailure) string {
+	method := failure.Context["method"]
+	if method == "" {
+		method = "unknown"
+	}
+	return fmt.Sprintf("Failure: %s phase=%s method=%s recoverable=%t\n  %s\n",
+		failure.ServerName,
+		failure.Phase,
+		method,
+		failure.Recoverable,
+		failure.Error,
+	)
+}
+
+func renderMcpToolLine(tool mcppkg.ManagedMcpTool) string {
+	description := strings.TrimSpace(tool.Tool.Description)
+	if description == "" {
+		return fmt.Sprintf("  %s\n", tool.QualifiedName)
+	}
+	return fmt.Sprintf("  %s - %s\n", tool.QualifiedName, description)
+}
+
+func renderMcpResourceLine(server string, resource mcppkg.McpResource) string {
+	label := resource.URI
+	if strings.TrimSpace(resource.Name) != "" {
+		label += " - " + resource.Name
+	}
+	if strings.TrimSpace(resource.Description) != "" {
+		label += " (" + resource.Description + ")"
+	}
+	return fmt.Sprintf("  %s: %s\n", server, label)
 }
 
 // --- JSON output helpers for API consumers ---

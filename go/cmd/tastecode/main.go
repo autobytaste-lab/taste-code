@@ -907,10 +907,26 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
-		PermissionMode: runtimePermissionMode(mode),
-		Config:         &cfg.FeatureConfig,
-		CWD:            cwd,
-		Version:        "0.1.0",
+		PermissionMode:      runtimePermissionMode(mode),
+		Config:              &cfg.FeatureConfig,
+		CWD:                 cwd,
+		Version:             "0.1.0",
+		ModelName:           client.Model(),
+		ProviderName:        client.Provider().String(),
+		ContextWindowTokens: contextWindowMaxForModel(client.Model()),
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		ActiveRuntime: func() *runtimepkg.ConversationRuntime {
+			return rt
+		},
+		MCPManager: mcpManager,
+		SessionPath: func() string {
+			return handle.Path
+		},
+		SaveSession: func() error {
+			return sess.SaveToPath(handle.Path)
+		},
 	})
 
 	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {

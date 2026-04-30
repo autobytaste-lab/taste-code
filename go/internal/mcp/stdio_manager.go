@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const mcpDiscoveryCacheTTL = 30 * time.Second
+
 // ============================================================================
 // MCP Protocol Types (not already in server.go)
 // ============================================================================
@@ -172,9 +174,13 @@ type ToolRoute struct {
 
 // ManagedMcpServer holds the state of a single managed MCP server.
 type ManagedMcpServer struct {
-	config      ServerConfig
-	process     *McpStdioProcess
-	initialized bool
+	config            ServerConfig
+	process           *McpStdioProcess
+	initialized       bool
+	toolsCache        []ManagedMcpTool
+	toolsCachedAt     time.Time
+	resourcesCache    *McpListResourcesResult
+	resourcesCachedAt time.Time
 }
 
 // NewMcpServerManager creates a new server manager from the given configs.
@@ -327,6 +333,17 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 	}
 
 	if !ok {
+		discoveredRoute, discovered, err := sm.discoverRouteForQualifiedTool(ctx, qualifiedName)
+		if err != nil {
+			return nil, err
+		}
+		if discovered {
+			route = discoveredRoute
+			ok = true
+		}
+	}
+
+	if !ok {
 		return nil, &McpServerManagerError{
 			Kind:    "unknown_tool",
 			Server:  qualifiedName,
@@ -466,6 +483,9 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 	if resolved, ok := sm.ResolveServerName(serverName); ok {
 		serverName = resolved
 	}
+	if cached, ok := sm.cachedResources(serverName); ok {
+		return cached, nil
+	}
 	sm.mu.Lock()
 	server, ok := sm.servers[serverName]
 	sm.mu.Unlock()
@@ -544,6 +564,7 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 		}
 	}
 
+	sm.cacheResources(serverName, &result)
 	return &result, nil
 }
 
@@ -657,7 +678,11 @@ func (sm *McpServerManager) Shutdown(ctx context.Context) error {
 		}
 		server.process = nil
 		server.initialized = false
-		_ = name
+		server.toolsCache = nil
+		server.toolsCachedAt = time.Time{}
+		server.resourcesCache = nil
+		server.resourcesCachedAt = time.Time{}
+		sm.removeToolIndexLocked(name)
 	}
 
 	return firstErr
@@ -776,6 +801,9 @@ func (sm *McpServerManager) discoverToolsForServer(ctx context.Context, serverNa
 	if resolved, ok := sm.ResolveServerName(serverName); ok {
 		serverName = resolved
 	}
+	if cached, ok := sm.cachedTools(serverName); ok {
+		return cached, nil
+	}
 	var allTools []ManagedMcpTool
 	var cursor *string
 
@@ -805,16 +833,6 @@ func (sm *McpServerManager) discoverToolsForServer(ctx context.Context, serverNa
 				Tool:          tool,
 			}
 			allTools = append(allTools, managedTool)
-
-			// Index the tool
-			sm.toolIndex[qualifiedName] = ToolRoute{
-				ServerName: serverName,
-				RawName:    tool.Name,
-			}
-			sm.toolIndex[fmt.Sprintf("%s/%s", serverName, tool.Name)] = ToolRoute{
-				ServerName: serverName,
-				RawName:    tool.Name,
-			}
 		}
 
 		cursor = nextCursor
@@ -823,6 +841,7 @@ func (sm *McpServerManager) discoverToolsForServer(ctx context.Context, serverNa
 		}
 	}
 
+	sm.cacheTools(serverName, allTools)
 	return allTools, nil
 }
 
@@ -921,6 +940,34 @@ func (sm *McpServerManager) listToolsOnce(ctx context.Context, serverName string
 	}
 
 	return result.Tools, result.NextCursor, nil
+}
+
+func (sm *McpServerManager) discoverRouteForQualifiedTool(ctx context.Context, qualifiedName string) (ToolRoute, bool, error) {
+	serverName, toolName, sep, ok := splitQualifiedToolName(qualifiedName)
+	if !ok {
+		return ToolRoute{}, false, nil
+	}
+	resolvedServer, ok := sm.ResolveServerName(serverName)
+	if !ok {
+		return ToolRoute{}, false, nil
+	}
+	if _, err := sm.discoverToolsForServer(ctx, resolvedServer); err != nil {
+		return ToolRoute{}, false, err
+	}
+
+	keys := []string{
+		resolvedServer + sep + toolName,
+		fmt.Sprintf("%s::%s", resolvedServer, toolName),
+		fmt.Sprintf("%s/%s", resolvedServer, toolName),
+	}
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	for _, key := range keys {
+		if route, ok := sm.toolIndex[key]; ok {
+			return route, true, nil
+		}
+	}
+	return ToolRoute{}, false, nil
 }
 
 func (sm *McpServerManager) ensureServerReady(ctx context.Context, serverName string) error {
@@ -1119,6 +1166,11 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 	oldProcess = server.process
 	server.initialized = false
 	server.process = nil // Prevent concurrent access to stale process
+	server.toolsCache = nil
+	server.toolsCachedAt = time.Time{}
+	server.resourcesCache = nil
+	server.resourcesCachedAt = time.Time{}
+	sm.removeToolIndexLocked(serverName)
 	sm.mu.Unlock()
 
 	if oldProcess != nil {
@@ -1128,6 +1180,85 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 	}
 
 	return nil
+}
+
+func (sm *McpServerManager) cachedTools(serverName string) ([]ManagedMcpTool, bool) {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok || server.toolsCachedAt.IsZero() || time.Since(server.toolsCachedAt) > mcpDiscoveryCacheTTL {
+		return nil, false
+	}
+	return append([]ManagedMcpTool(nil), server.toolsCache...), true
+}
+
+func (sm *McpServerManager) cacheTools(serverName string, tools []ManagedMcpTool) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok {
+		return
+	}
+	server.toolsCache = append([]ManagedMcpTool(nil), tools...)
+	server.toolsCachedAt = time.Now()
+	sm.removeToolIndexLocked(serverName)
+	for _, tool := range tools {
+		sm.toolIndex[tool.QualifiedName] = ToolRoute{
+			ServerName: serverName,
+			RawName:    tool.RawName,
+		}
+		sm.toolIndex[fmt.Sprintf("%s/%s", serverName, tool.RawName)] = ToolRoute{
+			ServerName: serverName,
+			RawName:    tool.RawName,
+		}
+	}
+}
+
+func (sm *McpServerManager) cachedResources(serverName string) (*McpListResourcesResult, bool) {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok || server.resourcesCachedAt.IsZero() || time.Since(server.resourcesCachedAt) > mcpDiscoveryCacheTTL || server.resourcesCache == nil {
+		return nil, false
+	}
+	return cloneMcpListResourcesResult(server.resourcesCache), true
+}
+
+func (sm *McpServerManager) cacheResources(serverName string, resources *McpListResourcesResult) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok {
+		return
+	}
+	server.resourcesCache = cloneMcpListResourcesResult(resources)
+	server.resourcesCachedAt = time.Now()
+}
+
+func cloneMcpListResourcesResult(result *McpListResourcesResult) *McpListResourcesResult {
+	if result == nil {
+		return nil
+	}
+	clone := &McpListResourcesResult{
+		Resources: append([]McpResource(nil), result.Resources...),
+	}
+	if result.NextCursor != nil {
+		next := *result.NextCursor
+		clone.NextCursor = &next
+	}
+	return clone
+}
+
+func (sm *McpServerManager) removeToolIndexLocked(serverName string) {
+	for name, route := range sm.toolIndex {
+		if route.ServerName == serverName {
+			delete(sm.toolIndex, name)
+		}
+	}
 }
 
 // ============================================================================

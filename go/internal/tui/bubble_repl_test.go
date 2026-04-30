@@ -89,6 +89,50 @@ func TestBubbleREPLAcceptsSpaceKeyInInput(t *testing.T) {
 	_ = applyBubbleTestCmd(t, model, cmd)
 }
 
+func TestBubbleREPLShowsSlashCommandSuggestions(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "slash commands") {
+		t.Fatalf("view should show slash suggestion help:\n%s", view)
+	}
+	if !strings.Contains(view, "/help") || !strings.Contains(view, "/status") {
+		t.Fatalf("view should show default slash suggestions:\n%s", view)
+	}
+}
+
+func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/co")})
+	model = next.(bubbleREPLModel)
+	if suggestions := model.slashSuggestions(); len(suggestions) == 0 || suggestions[0].Command != "/cost" {
+		t.Fatalf("suggestions = %#v, want /cost first", suggestions)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model = next.(bubbleREPLModel)
+	if model.slashSelected != 1 {
+		t.Fatalf("selected = %d, want 1", model.slashSelected)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyTab})
+	model = next.(bubbleREPLModel)
+	if got := string(model.input); got == "/co" || !strings.HasPrefix(got, "/") {
+		t.Fatalf("accepted input = %q, want selected slash command", got)
+	}
+	if model.cursor != len(model.input) {
+		t.Fatalf("cursor = %d, want %d", model.cursor, len(model.input))
+	}
+}
+
 func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	firstDeltaSent := make(chan struct{})
 	releaseDone := make(chan struct{})

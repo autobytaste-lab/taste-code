@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -106,6 +107,7 @@ type bubbleREPLModel struct {
 	followTail     bool
 	showToolOutput bool
 	askPrompt      *BubbleREPLAskPrompt
+	slashSelected  int
 	errText        string
 	quitting       bool
 }
@@ -319,6 +321,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history = append(m.history, bubbleEntry{Role: "user", Content: text})
 			m.input = nil
 			m.cursor = 0
+			m.slashSelected = 0
 			m.busy = true
 			m.streamCh = make(chan tea.Msg, 128)
 			m.status = "running"
@@ -332,6 +335,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.input = append(m.input[:m.cursor-1], m.input[m.cursor:]...)
 			m.cursor--
+			m.clampSlashSelection()
 			return m, nil
 		case tea.KeyLeft:
 			if m.cursor > 0 {
@@ -356,22 +360,35 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollBy(visibleHistoryLines(m.height))
 			return m, nil
 		case tea.KeyUp:
+			if m.moveSlashSelection(-1) {
+				return m, nil
+			}
 			m.scrollBy(-1)
 			return m, nil
 		case tea.KeyDown:
+			if m.moveSlashSelection(1) {
+				return m, nil
+			}
 			m.scrollBy(1)
+			return m, nil
+		case tea.KeyTab:
+			if m.acceptSlashSuggestion() {
+				return m, nil
+			}
 			return m, nil
 		case tea.KeyRunes:
 			if m.busy && m.askPrompt == nil {
 				return m, nil
 			}
 			m.insertRunes(msg.Runes)
+			m.clampSlashSelection()
 			return m, nil
 		case tea.KeySpace:
 			if m.busy && m.askPrompt == nil {
 				return m, nil
 			}
 			m.insertRunes([]rune{' '})
+			m.clampSlashSelection()
 			return m, nil
 		}
 	}
@@ -550,6 +567,7 @@ func (m bubbleREPLModel) footer() string {
 		prompt = "? " + input
 	}
 	rule := ruleStyle.Render(strings.Repeat("─", max(1, m.width)))
+	suggestionLines := m.slashSuggestionLines()
 	inputLine := inputStyle.Width(max(1, m.width)).Render(prompt)
 	workspace := defaultString(m.cfg.CWD, "taste-code")
 	model := defaultString(m.cfg.Model, "model")
@@ -565,15 +583,140 @@ func (m bubbleREPLModel) footer() string {
 	}
 	lines := []string{
 		rule,
+	}
+	lines = append(lines, suggestionLines...)
+	lines = append(lines,
 		inputLine,
 		rule,
 		fitLine("  "+topStatus, m.width),
-	}
+	)
 	for _, contextStatus := range m.contextWindowFooterLines() {
 		lines = append(lines, fitLine("  "+contextStatus, m.width))
 	}
 	lines = append(lines, fitLine("  "+session+help, m.width))
 	return strings.Join(lines, "\n")
+}
+
+type slashSuggestion struct {
+	Command string
+	Summary string
+	Hint    string
+}
+
+func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
+	if m.busy || m.askPrompt != nil {
+		return nil
+	}
+	input := string(m.input)
+	if !strings.HasPrefix(input, "/") || strings.Contains(strings.TrimPrefix(input, "/"), " ") {
+		return nil
+	}
+	var commands []string
+	query := strings.TrimPrefix(strings.TrimSpace(input), "/")
+	if query == "" {
+		for _, spec := range commandspkg.SlashCommandSpecs() {
+			commands = append(commands, "/"+spec.Name)
+			if len(commands) >= 6 {
+				break
+			}
+		}
+	} else {
+		commands = commandspkg.SuggestSlashCommands(input, 6)
+	}
+	suggestions := make([]slashSuggestion, 0, len(commands))
+	for _, command := range commands {
+		name := strings.TrimPrefix(command, "/")
+		spec := commandspkg.FindSlashCommandSpec(name)
+		item := slashSuggestion{Command: command}
+		if spec != nil {
+			item.Summary = spec.Summary
+			if spec.ArgumentHint != nil {
+				item.Hint = *spec.ArgumentHint
+			}
+		}
+		suggestions = append(suggestions, item)
+	}
+	return suggestions
+}
+
+func (m bubbleREPLModel) slashSuggestionLines() []string {
+	suggestions := m.slashSuggestions()
+	if len(suggestions) == 0 {
+		return nil
+	}
+	selected := m.slashSelected
+	if selected < 0 || selected >= len(suggestions) {
+		selected = 0
+	}
+	width := max(20, m.width)
+	lines := []string{fitLine("  "+slashSuggestionHelpStyle.Render("slash commands  ↑/↓ select  tab accept"), width)}
+	for i, item := range suggestions {
+		prefix := "  "
+		style := slashSuggestionStyle
+		if i == selected {
+			prefix = "› "
+			style = slashSuggestionSelectedStyle
+		}
+		label := item.Command
+		if item.Hint != "" {
+			label += " " + item.Hint
+		}
+		detail := label
+		if item.Summary != "" {
+			detail += "  " + mutedStyle.Render(item.Summary)
+		}
+		lines = append(lines, fitLine("  "+style.Render(prefix+detail), width))
+	}
+	return lines
+}
+
+func (m *bubbleREPLModel) moveSlashSelection(delta int) bool {
+	suggestions := m.slashSuggestions()
+	if len(suggestions) == 0 {
+		return false
+	}
+	m.slashSelected += delta
+	if m.slashSelected < 0 {
+		m.slashSelected = len(suggestions) - 1
+	}
+	if m.slashSelected >= len(suggestions) {
+		m.slashSelected = 0
+	}
+	return true
+}
+
+func (m *bubbleREPLModel) acceptSlashSuggestion() bool {
+	suggestions := m.slashSuggestions()
+	if len(suggestions) == 0 {
+		return false
+	}
+	selected := m.slashSelected
+	if selected < 0 || selected >= len(suggestions) {
+		selected = 0
+	}
+	accepted := suggestions[selected]
+	text := accepted.Command
+	if accepted.Hint != "" {
+		text += " "
+	}
+	m.input = []rune(text)
+	m.cursor = len(m.input)
+	m.slashSelected = 0
+	return true
+}
+
+func (m *bubbleREPLModel) clampSlashSelection() {
+	suggestions := m.slashSuggestions()
+	if len(suggestions) == 0 {
+		m.slashSelected = 0
+		return
+	}
+	if m.slashSelected >= len(suggestions) {
+		m.slashSelected = len(suggestions) - 1
+	}
+	if m.slashSelected < 0 {
+		m.slashSelected = 0
+	}
 }
 
 func (m bubbleREPLModel) providerStatus() string {
@@ -800,38 +943,41 @@ func visibleHistoryLines(height int) int {
 }
 
 var (
-	appBackground           = lipgloss.NewStyle().Background(lipgloss.Color("#242936")).Foreground(lipgloss.Color("#F1F3F5"))
-	titleStyle              = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F1F3F5"))
-	mutedStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
-	accentStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	robotBodyPixelStyle     = lipgloss.NewStyle().Background(lipgloss.Color("#E3C75F"))
-	robotDarkPixelStyle     = lipgloss.NewStyle().Background(lipgloss.Color("#050505"))
-	promptBandStyle         = lipgloss.NewStyle().Background(lipgloss.Color("#383836")).Foreground(lipgloss.Color("#F6F6F6")).Bold(true)
-	responseStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8")).Bold(true)
-	streamBulletStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	doneBulletStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Bold(true)
-	errorStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	ruleStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
-	inputStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8")).Bold(true)
-	statusArrowStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	sessionFooterStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE")).Bold(true)
-	providerStatusStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	providerDoneStatusStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	contextOKStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	contextWarnStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	contextDangerStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	toolStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	toolHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	toolDoneHeaderStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
-	toolErrorHeaderStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	askToolHeaderStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
-	askToolHeaderAltStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	askToolStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
-	askToolAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
-	diffAddStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	diffRemoveStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	diffMetaStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	diffContextStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	appBackground                = lipgloss.NewStyle().Background(lipgloss.Color("#242936")).Foreground(lipgloss.Color("#F1F3F5"))
+	titleStyle                   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F1F3F5"))
+	mutedStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
+	accentStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	robotBodyPixelStyle          = lipgloss.NewStyle().Background(lipgloss.Color("#E3C75F"))
+	robotDarkPixelStyle          = lipgloss.NewStyle().Background(lipgloss.Color("#050505"))
+	promptBandStyle              = lipgloss.NewStyle().Background(lipgloss.Color("#383836")).Foreground(lipgloss.Color("#F6F6F6")).Bold(true)
+	responseStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8")).Bold(true)
+	streamBulletStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	doneBulletStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Bold(true)
+	errorStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	ruleStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
+	inputStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8")).Bold(true)
+	slashSuggestionHelpStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	slashSuggestionStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	slashSuggestionSelectedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	statusArrowStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	sessionFooterStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE")).Bold(true)
+	providerStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	providerDoneStatusStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
+	contextOKStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
+	contextWarnStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	contextDangerStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	toolStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	toolHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	toolDoneHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
+	toolErrorHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	askToolHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
+	askToolHeaderAltStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	askToolStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
+	askToolAltStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
+	diffAddStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
+	diffRemoveStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	diffMetaStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	diffContextStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 )
 
 func renderAssistantBlock(entry bubbleEntry, width int) []string {

@@ -265,6 +265,8 @@ func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 }
 
 func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
+	installStubAgentRunner(t)
+	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 
@@ -282,6 +284,30 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 	if !strings.Contains(teamJSON, `"task_count":2`) {
 		t.Fatalf("team should create prompt-backed tasks: %s", teamJSON)
+	}
+	var teamResult struct {
+		AgentIDs []string `json:"agent_ids"`
+		Agents   []struct {
+			TaskID       string `json:"task_id"`
+			AgentID      string `json:"agent_id"`
+			Status       string `json:"status"`
+			ManifestFile string `json:"manifest_file"`
+		} `json:"agents"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v", err)
+	}
+	if len(teamResult.AgentIDs) != 2 || len(teamResult.Agents) != 2 {
+		t.Fatalf("team_create should launch one agent lane per prompt task: %s", teamJSON)
+	}
+	if teamResult.Status != "running" {
+		t.Fatalf("team should be running when agent lanes are launched: %s", teamJSON)
+	}
+	for _, agent := range teamResult.Agents {
+		if agent.TaskID == "" || agent.AgentID == "" || agent.Status != "running" || agent.ManifestFile == "" {
+			t.Fatalf("unexpected launched agent metadata: %+v in %s", agent, teamJSON)
+		}
 	}
 	listJSON, err := handleTaskListBuiltin()
 	if err != nil {

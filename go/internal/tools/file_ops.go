@@ -29,7 +29,11 @@ type FileOps struct {
 
 // NewFileOps creates a new FileOps with the given base directory.
 func NewFileOps(baseDir string) *FileOps {
-	return &FileOps{baseDir: filepath.Clean(baseDir)}
+	clean := filepath.Clean(baseDir)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = resolved
+	}
+	return &FileOps{baseDir: clean}
 }
 
 // TextFilePayload is the text payload returned by file-reading operations.
@@ -577,7 +581,7 @@ func (f *FileOps) isBinaryFile(path string) bool {
 // resolvePath resolves a relative path against the base directory with safety checks.
 func (f *FileOps) resolvePath(path string) (string, error) {
 	if filepath.IsAbs(path) {
-		abs := filepath.Clean(path)
+		abs := canonicalizePathForBoundary(filepath.Clean(path))
 		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
@@ -610,7 +614,7 @@ func (f *FileOps) resolvePath(path string) (string, error) {
 // resolvePathAllowMissing resolves a path that may not exist yet (for writes).
 func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	if filepath.IsAbs(path) {
-		abs := filepath.Clean(path)
+		abs := canonicalizePathForBoundary(filepath.Clean(path))
 		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
@@ -627,6 +631,17 @@ func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	}
 
 	return rel, nil
+}
+
+func canonicalizePathForBoundary(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	dir := filepath.Dir(path)
+	if resolvedDir, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Join(resolvedDir, filepath.Base(path))
+	}
+	return path
 }
 
 // collectSearchFiles walks the base directory and returns all file paths.

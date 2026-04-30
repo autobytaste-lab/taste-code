@@ -473,7 +473,21 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	if params.Name == "" {
 		return "", fmt.Errorf("team_create requires name")
 	}
+
+	type teamAgentLaunch struct {
+		TaskID       string
+		Prompt       string
+		Description  string
+		SubagentType string
+		Name         string
+		Model        string
+		Isolate      *bool
+		WorkspaceDir string
+	}
+
 	taskIDs := make([]string, 0, len(params.Tasks))
+	launches := make([]teamAgentLaunch, 0, len(params.Tasks))
+	warnings := []string{}
 	for _, task := range params.Tasks {
 		taskMap, ok := task.(map[string]interface{})
 		if !ok {
@@ -481,6 +495,20 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
 			taskIDs = append(taskIDs, taskID)
+			if existing := defaultTaskRegistry.Get(taskID); existing != nil {
+				description := ""
+				if existing.Description != nil {
+					description = *existing.Description
+				}
+				launches = append(launches, teamAgentLaunch{
+					TaskID:      taskID,
+					Prompt:      existing.Prompt,
+					Description: description,
+					Isolate:     boolPtr(true),
+				})
+			} else {
+				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; skipped agent launch", taskID))
+			}
 			continue
 		}
 		prompt, _ := taskMap["prompt"].(string)
@@ -488,13 +516,78 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			continue
 		}
 		description, _ := taskMap["description"].(string)
+		subagentType, _ := taskMap["subagent_type"].(string)
+		name, _ := taskMap["name"].(string)
+		model, _ := taskMap["model"].(string)
+		workspaceDir, _ := taskMap["workspace_dir"].(string)
+		isolate := true
+		if raw, ok := taskMap["isolate_workspace"].(bool); ok {
+			isolate = raw
+		}
 		created := defaultTaskRegistry.Create(prompt, description)
 		taskIDs = append(taskIDs, created.TaskID)
+		launches = append(launches, teamAgentLaunch{
+			TaskID:       created.TaskID,
+			Prompt:       prompt,
+			Description:  description,
+			SubagentType: subagentType,
+			Name:         name,
+			Model:        model,
+			Isolate:      &isolate,
+			WorkspaceDir: workspaceDir,
+		})
 	}
 	if len(taskIDs) == 0 {
 		return "", fmt.Errorf("team_create requires at least one task prompt or task_id")
 	}
-	team := defaultTeamRegistry.Create(params.Name, taskIDs)
+
+	agentIDs := make([]string, 0, len(launches))
+	agents := make([]map[string]interface{}, 0, len(launches))
+	for _, launch := range launches {
+		description := strings.TrimSpace(launch.Description)
+		if description == "" {
+			description = launch.Prompt
+		}
+		agentInput := tools.AgentInput{
+			Description:      description,
+			Prompt:           launch.Prompt,
+			IsolateWorkspace: launch.Isolate,
+		}
+		if strings.TrimSpace(launch.WorkspaceDir) != "" {
+			agentInput.WorkspaceDir = &launch.WorkspaceDir
+		}
+		if strings.TrimSpace(launch.SubagentType) != "" {
+			agentInput.SubagentType = &launch.SubagentType
+		}
+		if strings.TrimSpace(launch.Name) != "" {
+			agentInput.Name = &launch.Name
+		}
+		if strings.TrimSpace(launch.Model) != "" {
+			agentInput.Model = &launch.Model
+		}
+		agent, err := tools.ExecuteAgent(agentInput)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
+			continue
+		}
+		agentIDs = append(agentIDs, agent.AgentID)
+		agents = append(agents, map[string]interface{}{
+			"task_id":           launch.TaskID,
+			"agent_id":          agent.AgentID,
+			"name":              agent.Name,
+			"status":            agent.Status,
+			"workspace_dir":     agent.WorkspaceDir,
+			"workspace_mode":    agent.WorkspaceMode,
+			"workspace_repo":    agent.WorkspaceRepo,
+			"workspace_branch":  agent.WorkspaceBranch,
+			"workspace_managed": agent.WorkspaceManaged,
+			"workspace_note":    agent.WorkspaceNote,
+			"output_file":       agent.OutputFile,
+			"manifest_file":     agent.ManifestFile,
+		})
+	}
+
+	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
 	for _, taskID := range taskIDs {
 		if err := defaultTaskRegistry.AssignTeam(taskID, team.TeamID); err != nil {
 			// Existing external task IDs may not be in the local registry yet.
@@ -502,14 +595,48 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":    team.TeamID,
-		"name":       team.Name,
-		"task_count": len(team.TaskIDs),
-		"task_ids":   team.TaskIDs,
-		"status":     team.Status.String(),
-		"created_at": team.CreatedAt,
+		"team_id":     team.TeamID,
+		"name":        team.Name,
+		"task_count":  len(team.TaskIDs),
+		"task_ids":    team.TaskIDs,
+		"agent_count": len(agentIDs),
+		"agent_ids":   agentIDs,
+		"agents":      agents,
+		"status":      team.Status.String(),
+		"created_at":  team.CreatedAt,
+		"warnings":    warnings,
 	})
 	return result, nil
+}
+
+// handleTeamGetBuiltin returns a team status snapshot with aggregated agent lane state.
+func handleTeamGetBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID string `json:"team_id"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
+		return "", fmt.Errorf("team_get requires team_id")
+	}
+	team, ok := defaultTeamRegistry.Get(params.TeamID)
+	if !ok {
+		return "", fmt.Errorf("team not found: %s", params.TeamID)
+	}
+	snapshot := buildTeamStatusSnapshot(team)
+	status := TeamCreated
+	switch snapshot.Status {
+	case TeamRunning.String():
+		status = TeamRunning
+	case TeamCompleted.String():
+		status = TeamCompleted
+	case TeamFailed.String():
+		status = TeamFailed
+	case TeamDeleted.String():
+		status = TeamDeleted
+	}
+	if updated, ok := defaultTeamRegistry.UpdateStatus(team.TeamID, status); ok {
+		snapshot.UpdatedAt = updated.UpdatedAt
+	}
+	return toJSON(snapshot)
 }
 
 // handleTeamDeleteBuiltin handles team deletion.
@@ -524,11 +651,13 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	cleanupWarnings := cleanupTeamManagedWorktrees(team)
 	result, _ := toJSON(map[string]interface{}{
-		"team_id": team.TeamID,
-		"name":    team.Name,
-		"status":  "deleted",
-		"message": "Team deleted",
+		"team_id":  team.TeamID,
+		"name":     team.Name,
+		"status":   "deleted",
+		"message":  "Team deleted",
+		"warnings": cleanupWarnings,
 	})
 	return result, nil
 }

@@ -64,6 +64,18 @@ func TestStaticToolExecutor(t *testing.T) {
 	})
 }
 
+func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"pwd"}`)
+	if err != nil {
+		t.Fatalf("bash failed: %v; output=%s", err, output)
+	}
+	if !strings.Contains(output, baseDir) {
+		t.Fatalf("bash should run from base dir %q, got %s", baseDir, output)
+	}
+}
+
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -377,6 +389,8 @@ func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 }
 
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
+	installStubAgentRunner(t)
+	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	exec := NewToolExecutor(t.TempDir())
@@ -399,8 +413,11 @@ func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	if created["task_count"] != float64(3) {
 		t.Fatalf("task_count = %v; want 3; output=%s", created["task_count"], createdRaw)
 	}
-	if created["status"] != "created" {
-		t.Fatalf("status = %v; want created", created["status"])
+	if created["status"] != "running" {
+		t.Fatalf("status = %v; want running", created["status"])
+	}
+	if created["agent_count"] != float64(1) {
+		t.Fatalf("agent_count = %v; want 1; output=%s", created["agent_count"], createdRaw)
 	}
 
 	deletedRaw, err := exec.Execute(context.Background(), "TeamDelete", fmt.Sprintf(`{"team_id":%q}`, teamID))
@@ -600,6 +617,8 @@ func nonExecutingProbeInput(toolName string) string {
 		return `{}`
 	case "team_create":
 		return `{}`
+	case "team_get":
+		return `{}`
 	case "team_delete":
 		return `{}`
 	case "cron_create":
@@ -669,6 +688,8 @@ func rustToolNameAliases() map[string]string {
 		"WorkerTerminate":         "worker_terminate",
 		"WorkerObserveCompletion": "worker_observe_completion",
 		"TeamCreate":              "team_create",
+		"TeamGet":                 "team_get",
+		"TeamStatus":              "team_get",
 		"TeamDelete":              "team_delete",
 		"CronCreate":              "cron_create",
 		"CronDelete":              "cron_delete",
