@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -193,6 +194,88 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 	if !strings.Contains(resources, "github://repo/example") {
 		t.Fatalf("/mcp resources should show discovered resources:\n%s", resources)
 	}
+}
+
+func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	prompt := "write migration test " + strconv.FormatInt(int64(os.Getpid()), 10)
+
+	created, err := reg.Execute("/tasks create " + prompt)
+	if err != nil {
+		t.Fatalf("execute /tasks create: %v", err)
+	}
+	if !strings.Contains(created, "Created task:") || !strings.Contains(created, prompt) {
+		t.Fatalf("unexpected create output:\n%s", created)
+	}
+
+	taskID := extractTaskIDFromCommandOutput(t, created)
+	listed, err := reg.Execute("/tasks list")
+	if err != nil {
+		t.Fatalf("execute /tasks list: %v", err)
+	}
+	if !strings.Contains(listed, taskID) || !strings.Contains(listed, prompt) {
+		t.Fatalf("list output missing created task:\n%s", listed)
+	}
+
+	got, err := reg.Execute("/tasks get " + taskID)
+	if err != nil {
+		t.Fatalf("execute /tasks get: %v", err)
+	}
+	if !strings.Contains(got, "Task:") || !strings.Contains(got, taskID) {
+		t.Fatalf("unexpected get output:\n%s", got)
+	}
+
+	stopped, err := reg.Execute("/tasks stop " + taskID)
+	if err != nil {
+		t.Fatalf("execute /tasks stop: %v", err)
+	}
+	if !strings.Contains(stopped, "Stopped task:") || !strings.Contains(stopped, "stopped") {
+		t.Fatalf("unexpected stop output:\n%s", stopped)
+	}
+}
+
+func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{
+		Hooks: config.RuntimeHookConfig{
+			PreToolUse:         []string{"echo pre"},
+			PostToolUse:        []string{"echo post"},
+			PostToolUseFailure: []string{"echo failure"},
+		},
+	}
+	reg := NewCommandRegistry(&CommandContext{Config: cfg})
+
+	out, err := reg.Execute("/hooks")
+	if err != nil {
+		t.Fatalf("execute /hooks: %v", err)
+	}
+	for _, want := range []string{"pre_tool_use (1)", "echo pre", "post_tool_use (1)", "echo post", "post_tool_use_failure (1)", "echo failure"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/hooks missing %q:\n%s", want, out)
+		}
+	}
+
+	pre, err := reg.Execute("/hooks pre")
+	if err != nil {
+		t.Fatalf("execute /hooks pre: %v", err)
+	}
+	if !strings.Contains(pre, "echo pre") || strings.Contains(pre, "echo post") {
+		t.Fatalf("/hooks pre should only show pre hooks:\n%s", pre)
+	}
+}
+
+func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
+	t.Helper()
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "ID:") {
+			id := strings.TrimSpace(strings.TrimPrefix(line, "ID:"))
+			if id != "" {
+				return id
+			}
+		}
+	}
+	t.Fatalf("task ID not found in output:\n%s", output)
+	return ""
 }
 
 func TestMCPCommandHelperProcess(t *testing.T) {
