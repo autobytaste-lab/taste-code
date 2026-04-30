@@ -720,8 +720,10 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	}, 80, false, 1), "\n")
 	if frame0 == frame1 ||
 		!strings.Contains(frame0, "answer needed") ||
-		!strings.Contains(frame1, "waiting for answer") {
-		t.Fatalf("ask_user_question running block should animate waiting cue:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
+		!strings.Contains(frame1, "answer needed") ||
+		strings.Contains(frame0, "waiting for answer") ||
+		strings.Contains(frame1, "waiting for answer") {
+		t.Fatalf("ask_user_question running block should keep text stable and animate color only:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{

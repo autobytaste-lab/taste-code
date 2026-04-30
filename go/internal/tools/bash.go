@@ -17,6 +17,8 @@ import (
 // BashCommandInput is the input schema for bash execution.
 type BashCommandInput struct {
 	Command                   string   `json:"command"`
+	Stdin                     *string  `json:"stdin,omitempty"`
+	Input                     *string  `json:"input,omitempty"`
 	Timeout                   *uint64  `json:"timeout,omitempty"`
 	IdleTimeoutMs             *uint64  `json:"idleTimeoutMs,omitempty"`
 	Description               *string  `json:"description,omitempty"`
@@ -111,6 +113,7 @@ func resolveSandboxForInput(input *BashCommandInput, cwd string) SandboxStatus {
 // executeBackground runs a command in the background and returns immediately.
 func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
 	cmd := buildCmdForExecution(context.Background(), input.Command, cwd, &sandboxStatus)
+	attachCommandStdin(cmd, input.stdinText())
 
 	// Redirect output to temp files so the caller can inspect them later.
 	outPath := fmt.Sprintf("/tmp/bg_task_%d.stdout", os.Getpid())
@@ -125,7 +128,6 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 		errFile = os.Stderr
 	}
 
-	cmd.Stdin = nil
 	cmd.Stdout = outFile
 	cmd.Stderr = errFile
 
@@ -162,6 +164,7 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 	// When no timeouts are set, run to natural completion (simple path).
 	if input.Timeout == nil && input.IdleTimeoutMs == nil {
 		cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
+		attachCommandStdin(cmd, input.stdinText())
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
@@ -215,6 +218,7 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 	defer cancel()
 
 	cmd := buildCmdForExecution(runCtx, input.Command, cwd, &sandboxStatus)
+	attachCommandStdin(cmd, input.stdinText())
 	output, err := cmd.CombinedOutput()
 
 	stdout := truncateOutput(string(output))
@@ -285,6 +289,24 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 	}
 
 	return cmd
+}
+
+func (input BashCommandInput) stdinText() string {
+	if input.Stdin != nil {
+		return *input.Stdin
+	}
+	if input.Input != nil {
+		return *input.Input
+	}
+	return ""
+}
+
+func attachCommandStdin(cmd *exec.Cmd, stdin string) {
+	if stdin == "" {
+		cmd.Stdin = nil
+		return
+	}
+	cmd.Stdin = strings.NewReader(stdin)
 }
 
 var bashOutputExcludedPathFragments = []string{

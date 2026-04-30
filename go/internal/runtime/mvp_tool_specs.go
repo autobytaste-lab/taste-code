@@ -18,6 +18,7 @@ func mvpToolSpecs() []ToolSpec {
 				"required": []string{"command"},
 				"properties": map[string]interface{}{
 					"command":                   map[string]interface{}{"type": "string"},
+					"stdin":                     map[string]interface{}{"type": "string", "description": "Text to send to the command's standard input. Use newline-separated answers for commands that prompt for input."},
 					"timeout":                   map[string]interface{}{"type": "integer", "minimum": 1},
 					"description":               map[string]interface{}{"type": "string"},
 					"run_in_background":         map[string]interface{}{"type": "boolean"},

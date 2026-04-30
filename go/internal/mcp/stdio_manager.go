@@ -256,6 +256,14 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 	sm.mu.Unlock()
 
 	if !ok {
+		if resolvedName, resolved := sm.resolveQualifiedToolName(qualifiedName); resolved {
+			sm.mu.Lock()
+			route, ok = sm.toolIndex[resolvedName]
+			sm.mu.Unlock()
+		}
+	}
+
+	if !ok {
 		return nil, &McpServerManagerError{
 			Kind:    "unknown_tool",
 			Server:  qualifiedName,
@@ -392,6 +400,9 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 
 // ListResources lists resources from a specific server.
 func (sm *McpServerManager) ListResources(ctx context.Context, serverName string) (*McpListResourcesResult, error) {
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
 	sm.mu.Lock()
 	server, ok := sm.servers[serverName]
 	sm.mu.Unlock()
@@ -475,6 +486,9 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 
 // ReadResource reads a specific resource from a server.
 func (sm *McpServerManager) ReadResource(ctx context.Context, serverName, uri string) (*McpReadResourceResult, error) {
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
 	sm.mu.Lock()
 	server, ok := sm.servers[serverName]
 	sm.mu.Unlock()
@@ -599,11 +613,106 @@ func (sm *McpServerManager) ServerNames() []string {
 	return names
 }
 
+// ResolveServerName maps user/model-facing MCP server aliases to configured
+// server names. This keeps calls like server="git" working when the default
+// GitHub MCP server is configured as "github".
+func (sm *McpServerManager) ResolveServerName(name string) (string, bool) {
+	requested := strings.TrimSpace(name)
+	if requested == "" {
+		return "", false
+	}
+
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	if _, ok := sm.servers[requested]; ok {
+		return requested, true
+	}
+
+	normalizedRequested := mcpServerAliasKey(requested)
+	for serverName := range sm.servers {
+		if mcpServerAliasKey(serverName) == normalizedRequested {
+			return serverName, true
+		}
+	}
+
+	if alias, ok := builtinMcpServerAliases()[normalizedRequested]; ok {
+		if _, exists := sm.servers[alias]; exists {
+			return alias, true
+		}
+	}
+
+	for serverName, server := range sm.servers {
+		if serverLooksLikeGitHub(serverName, server.config) && isGitHubMcpAlias(normalizedRequested) {
+			return serverName, true
+		}
+	}
+
+	return "", false
+}
+
+func (sm *McpServerManager) resolveQualifiedToolName(qualifiedName string) (string, bool) {
+	serverName, toolName, sep, ok := splitQualifiedToolName(qualifiedName)
+	if !ok {
+		return "", false
+	}
+	resolvedServer, ok := sm.ResolveServerName(serverName)
+	if !ok || resolvedServer == serverName {
+		return "", false
+	}
+	return resolvedServer + sep + toolName, true
+}
+
+func splitQualifiedToolName(name string) (serverName, toolName, sep string, ok bool) {
+	name = strings.TrimSpace(name)
+	if serverName, toolName, ok = strings.Cut(name, "::"); ok {
+		return strings.TrimSpace(serverName), strings.TrimSpace(toolName), "::", serverName != "" && toolName != ""
+	}
+	if serverName, toolName, ok = strings.Cut(name, "/"); ok {
+		return strings.TrimSpace(serverName), strings.TrimSpace(toolName), "/", serverName != "" && toolName != ""
+	}
+	return "", "", "", false
+}
+
+func builtinMcpServerAliases() map[string]string {
+	return map[string]string{
+		"git":               "github",
+		"gh":                "github",
+		"github_mcp":        "github",
+		"github_mcp_server": "github",
+	}
+}
+
+func mcpServerAliasKey(name string) string {
+	key := strings.ToLower(normalizeNameForMCP(strings.TrimSpace(name)))
+	return strings.ReplaceAll(key, "-", "_")
+}
+
+func isGitHubMcpAlias(normalized string) bool {
+	switch normalized {
+	case "git", "gh", "github", "github_mcp", "github_mcp_server":
+		return true
+	default:
+		return false
+	}
+}
+
+func serverLooksLikeGitHub(name string, cfg ServerConfig) bool {
+	if strings.Contains(normalizeNameForMCP(name), "github") {
+		return true
+	}
+	commandAndArgs := strings.ToLower(cfg.Command + " " + strings.Join(cfg.Args, " "))
+	return strings.Contains(commandAndArgs, "github") || strings.Contains(commandAndArgs, "github-mcp-server")
+}
+
 // ============================================================================
 // Internal Methods
 // ============================================================================
 
 func (sm *McpServerManager) discoverToolsForServer(ctx context.Context, serverName string) ([]ManagedMcpTool, error) {
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
 	var allTools []ManagedMcpTool
 	var cursor *string
 

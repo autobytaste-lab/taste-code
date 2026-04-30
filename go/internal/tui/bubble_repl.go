@@ -1065,31 +1065,29 @@ func renderToolDiffLine(line string) string {
 }
 
 func askUserQuestionWaitLabel(frame int) string {
-	if positiveMod(frame, 2) == 0 {
-		return "answer needed"
-	}
-	return "waiting for answer"
+	return "answer needed"
 }
 
 func askUserQuestionPromptCue(frame int) string {
-	if positiveMod(frame, 2) == 0 {
-		return "!! answer needed - type a choice below"
-	}
-	return ">> waiting for answer - type a choice below"
+	return "answer needed - type a choice below"
 }
 
 func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
-	if positiveMod(frame, 2) == 0 {
-		return askToolHeaderStyle
-	}
-	return askToolHeaderAltStyle
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame)).Bold(true)
 }
 
 func askUserQuestionLineStyle(frame int) lipgloss.Style {
-	if positiveMod(frame, 2) == 0 {
-		return askToolStyle
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame)).Bold(true)
+}
+
+func askUserQuestionGradientColor(frame int) lipgloss.Color {
+	palette := []lipgloss.Color{
+		"#FDE68A",
+		"#F3D96B",
+		"#E3C75F",
+		"#F8EFA6",
 	}
-	return askToolAltStyle
+	return palette[positiveMod(frame, len(palette))]
 }
 
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
