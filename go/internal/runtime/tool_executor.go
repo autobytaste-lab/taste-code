@@ -130,7 +130,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	case "agent":
 		return t.handleAgent(input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
-		"team_create", "team_delete", "cron_create", "cron_delete", "cron_list",
+		"team_create", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
 		return executeBuiltinTool(canonicalName, input)
 	case "list_mcp_resources":
@@ -195,8 +195,12 @@ func canonicalExecutorToolName(toolName string) string {
 		"config":                  "config",
 		"enterplanmode":           "enter_plan_mode",
 		"exitplanmode":            "exit_plan_mode",
+		"editfile":                "edit_file",
+		"globsearch":              "glob_search",
+		"grepsearch":              "grep_search",
 		"notebookedit":            "notebook_edit",
 		"powershell":              "powershell",
+		"readfile":                "read_file",
 		"readmcpresource":         "read_mcp_resource",
 		"repl":                    "repl",
 		"sendusermessage":         "send_user_message",
@@ -225,6 +229,8 @@ func canonicalExecutorToolName(toolName string) string {
 		"workerterminate":         "worker_terminate",
 		"workerobservecompletion": "worker_observe_completion",
 		"teamcreate":              "team_create",
+		"teamget":                 "team_get",
+		"teamstatus":              "team_get",
 		"teamdelete":              "team_delete",
 		"croncreate":              "cron_create",
 		"crondelete":              "cron_delete",
@@ -232,6 +238,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"testingpermission":       "testing_permission",
 		"webfetch":                "web_fetch",
 		"websearch":               "web_search",
+		"writefile":               "write_file",
 	}
 	if canonical, ok := legacyAliases[normalized]; ok {
 		return canonical
@@ -430,11 +437,18 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 	if strings.TrimSpace(bashInput.Command) == "" {
 		return "", fmt.Errorf("bash requires a command")
 	}
+	if strings.TrimSpace(t.baseDir) != "" {
+		bashInput.Command = "cd " + shellQuote(t.baseDir) + " && " + bashInput.Command
+	}
 	output, err := tools.ExecuteBash(ctx, bashInput)
 	if err != nil {
 		return output.Stderr, err
 	}
 	return toJSON(output)
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
 func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string, error) {

@@ -14,6 +14,7 @@ const (
 	TeamCreated TeamStatus = iota
 	TeamRunning
 	TeamCompleted
+	TeamFailed
 	TeamDeleted
 )
 
@@ -25,6 +26,8 @@ func (s TeamStatus) String() string {
 		return "running"
 	case TeamCompleted:
 		return "completed"
+	case TeamFailed:
+		return "failed"
 	case TeamDeleted:
 		return "deleted"
 	default:
@@ -37,6 +40,7 @@ type Team struct {
 	TeamID    string
 	Name      string
 	TaskIDs   []string
+	AgentIDs  []string
 	Status    TeamStatus
 	CreatedAt uint64
 	UpdatedAt uint64
@@ -55,19 +59,28 @@ func NewTeamRegistry() *TeamRegistry {
 	}
 }
 
-// Create creates a new team with the given name and task IDs.
-func (r *TeamRegistry) Create(name string, taskIDs []string) Team {
+// Create creates a new team with the given name, task IDs, and optional agent IDs.
+func (r *TeamRegistry) Create(name string, taskIDs []string, agentIDs ...[]string) Team {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.counter++
 	ts := uint64(time.Now().Unix())
 	teamID := fmt.Sprintf("team_%08x_%d", ts, r.counter)
+	ids := []string(nil)
+	status := TeamCreated
+	if len(agentIDs) > 0 {
+		ids = append(ids, agentIDs[0]...)
+		if len(ids) > 0 {
+			status = TeamRunning
+		}
+	}
 	team := Team{
 		TeamID:    teamID,
 		Name:      name,
-		TaskIDs:   taskIDs,
-		Status:    TeamCreated,
+		TaskIDs:   append([]string(nil), taskIDs...),
+		AgentIDs:  ids,
+		Status:    status,
 		CreatedAt: ts,
 		UpdatedAt: ts,
 	}
@@ -81,6 +94,20 @@ func (r *TeamRegistry) Get(teamID string) (Team, bool) {
 	defer r.mu.Unlock()
 	team, ok := r.teams[teamID]
 	return team, ok
+}
+
+// UpdateStatus updates a team status if the team exists.
+func (r *TeamRegistry) UpdateStatus(teamID string, status TeamStatus) (Team, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	team, ok := r.teams[teamID]
+	if !ok {
+		return Team{}, false
+	}
+	team.Status = status
+	team.UpdatedAt = uint64(time.Now().Unix())
+	r.teams[teamID] = team
+	return team, true
 }
 
 // List returns all teams.

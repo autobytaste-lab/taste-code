@@ -1,0 +1,151 @@
+package runtime
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+)
+
+func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg *string) {
+	t.Helper()
+	path, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := tools.AgentOutput{
+		AgentID:      agentID,
+		Name:         agentID,
+		Status:       status,
+		OutputFile:   path + ".md",
+		ManifestFile: path,
+		DerivedState: status,
+		Error:        errMsg,
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "completed", nil)
+	writeAgentManifestForTeamTest(t, "agent-b", "completed", nil)
+	team := defaultTeamRegistry.Create("ship", []string{"task-a", "task-b"}, []string{"agent-a", "agent-b"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "completed" || got.Summary.Completed != 2 || got.Summary.Total != 2 {
+		t.Fatalf("unexpected completed aggregate: %+v output=%s", got, raw)
+	}
+	updated, ok := defaultTeamRegistry.Get(team.TeamID)
+	if !ok || updated.Status != TeamCompleted {
+		t.Fatalf("registry status should update to completed, got ok=%v team=%+v", ok, updated)
+	}
+}
+
+func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	failure := "tool failed"
+	writeAgentManifestForTeamTest(t, "agent-failed", "failed", &failure)
+	team := defaultTeamRegistry.Create("ship", []string{"task-a", "task-b"}, []string{"agent-failed", "agent-missing"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "failed" || got.Summary.Failed != 1 || got.Summary.Unknown != 1 || len(got.Warnings) != 1 {
+		t.Fatalf("unexpected failed aggregate: %+v output=%s", got, raw)
+	}
+}
+
+func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+
+	repo := t.TempDir()
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+		return string(output)
+	}
+	runGit(repo, "init")
+	runGit(repo, "config", "user.email", "team-cleanup@example.com")
+	runGit(repo, "config", "user.name", "Team Cleanup")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(repo, "add", "README.md")
+	runGit(repo, "commit", "-m", "initial")
+
+	agentID := "agent-cleanup"
+	branch := "tastecode/" + agentID
+	worktreeDir := filepath.Join(t.TempDir(), "worktree")
+	runGit(repo, "worktree", "add", "-b", branch, worktreeDir, "HEAD")
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := tools.AgentOutput{
+		AgentID:          agentID,
+		Status:           "running",
+		ManifestFile:     manifestPath,
+		WorkspaceDir:     worktreeDir,
+		WorkspaceMode:    "git_worktree",
+		WorkspaceRepo:    repo,
+		WorkspaceBranch:  branch,
+		WorkspaceManaged: true,
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	team := defaultTeamRegistry.Create("cleanup", []string{"task-cleanup"}, []string{agentID})
+
+	raw, err := handleTeamDeleteBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_delete failed: %v", err)
+	}
+	if strings.Contains(raw, "failed") {
+		t.Fatalf("team_delete should not report cleanup failure: %s", raw)
+	}
+	if _, err := os.Stat(worktreeDir); !os.IsNotExist(err) {
+		t.Fatalf("managed worktree should be removed, stat err=%v", err)
+	}
+	branches := runGit(repo, "branch", "--list", branch)
+	if strings.TrimSpace(branches) != "" {
+		t.Fatalf("managed branch should be deleted, got %q", branches)
+	}
+}

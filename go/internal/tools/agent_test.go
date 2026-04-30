@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,7 +187,7 @@ func TestCompressSummaryText(t *testing.T) {
 		t.Errorf("compressSummaryText truncated to %d chars, want <= 283", len(got))
 	}
 	if !strings.HasSuffix(got, "...") {
-		t.Error("compressed summary should end with '...'" )
+		t.Error("compressed summary should end with '...'")
 	}
 }
 
@@ -563,6 +564,101 @@ func TestMakeAgentIDUniqueness(t *testing.T) {
 			t.Errorf("duplicate agent ID: %s", id)
 		}
 		ids[id] = struct{}{}
+	}
+}
+
+func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
+	store := NewAgentStore(t.TempDir())
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, job *AgentJob) error {
+		started <- job.Manifest.AgentID
+		<-release
+		return nil
+	})
+	defer restore()
+	defer close(release)
+
+	first, err := store.ExecuteAgent(AgentInput{Description: "first lane", Prompt: "do first task"})
+	if err != nil {
+		t.Fatalf("first ExecuteAgent failed: %v", err)
+	}
+	second, err := store.ExecuteAgent(AgentInput{Description: "second lane", Prompt: "do second task"})
+	if err != nil {
+		t.Fatalf("second ExecuteAgent failed: %v", err)
+	}
+
+	seen := map[string]bool{}
+	timeout := time.After(time.Second)
+	for len(seen) < 2 {
+		select {
+		case id := <-started:
+			seen[id] = true
+		case <-timeout:
+			t.Fatalf("expected both agent jobs to start concurrently before release; seen=%v first=%s second=%s", seen, first.AgentID, second.AgentID)
+		}
+	}
+	if !seen[first.AgentID] || !seen[second.AgentID] {
+		t.Fatalf("started IDs should match spawned agents: seen=%v first=%s second=%s", seen, first.AgentID, second.AgentID)
+	}
+}
+
+func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "agent-test@example.com")
+	runGit("config", "user.name", "Agent Test")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+
+	oldCwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(repo); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(oldCwd)
+
+	isolate := true
+	storeDir := filepath.Join(t.TempDir(), "agents")
+	store := NewAgentStore(storeDir)
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error { return nil })
+	defer restore()
+
+	output, err := store.ExecuteAgent(AgentInput{
+		Description:      "isolated lane",
+		Prompt:           "inspect workspace",
+		IsolateWorkspace: &isolate,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent failed: %v", err)
+	}
+	if output.WorkspaceMode != "git_worktree" {
+		t.Fatalf("workspace mode = %q, want git_worktree; note=%v", output.WorkspaceMode, output.WorkspaceNote)
+	}
+	if !output.WorkspaceManaged || output.WorkspaceBranch == "" || output.WorkspaceRepo == "" {
+		t.Fatalf("isolated worktree should persist managed metadata: %+v", output)
+	}
+	if output.WorkspaceDir == "" || output.WorkspaceDir == repo {
+		t.Fatalf("workspace dir should be an isolated worktree, got %q", output.WorkspaceDir)
+	}
+	if _, err := os.Stat(filepath.Join(output.WorkspaceDir, "README.md")); err != nil {
+		t.Fatalf("worktree should contain repo files: %v", err)
 	}
 }
 

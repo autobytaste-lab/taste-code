@@ -114,6 +114,13 @@ import json, os, sys, time
 
 TOOL_CALL_DELAY_MS = int(os.environ.get('MCP_TOOL_CALL_DELAY_MS', '0'))
 INVALID_TOOL_CALL_RESPONSE = os.environ.get('MCP_INVALID_TOOL_CALL_RESPONSE') == '1'
+COUNT_FILE = os.environ.get('MCP_COUNT_FILE', '')
+
+def record_call(method):
+    if not COUNT_FILE:
+        return
+    with open(COUNT_FILE, 'a') as f:
+        f.write(method + '\n')
 
 def read_message():
     header = b''
@@ -152,6 +159,7 @@ while True:
     elif method == 'notifications/initialized':
         continue
     elif method == 'tools/list':
+        record_call('tools/list')
         send_message({
             'jsonrpc': '2.0',
             'id': request['id'],
@@ -193,6 +201,7 @@ while True:
                 }
             })
     elif method == 'resources/list':
+        record_call('resources/list')
         send_message({
             'jsonrpc': '2.0',
             'id': request['id'],
@@ -1216,6 +1225,73 @@ func TestManagerReusesSpawnedServer(t *testing.T) {
 	}
 
 	manager.Shutdown(ctx)
+}
+
+func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	script := writeMcpServerScript(t)
+	countFile := filepath.Join(makeTempDir(t), "mcp-calls.log")
+	config := ServerConfig{
+		Name:    "test-server",
+		Command: "python3",
+		Args:    []string{script},
+		Env:     map[string]string{"MCP_COUNT_FILE": countFile},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 5000, 5000)
+
+	for i := 0; i < 2; i++ {
+		tools, err := manager.DiscoverTools(ctx)
+		if err != nil {
+			t.Fatalf("discover tools %d: %v", i, err)
+		}
+		if len(tools) != 1 {
+			t.Fatalf("discover tools %d returned %d tools, want 1", i, len(tools))
+		}
+	}
+	for i := 0; i < 2; i++ {
+		resources, err := manager.ListResources(ctx, "test-server")
+		if err != nil {
+			t.Fatalf("list resources %d: %v", i, err)
+		}
+		if len(resources.Resources) != 1 {
+			t.Fatalf("list resources %d returned %d resources, want 1", i, len(resources.Resources))
+		}
+	}
+
+	if got := countMcpServerCalls(t, countFile, "tools/list"); got != 1 {
+		t.Fatalf("tools/list calls = %d, want 1", got)
+	}
+	if got := countMcpServerCalls(t, countFile, "resources/list"); got != 1 {
+		t.Fatalf("resources/list calls = %d, want 1", got)
+	}
+
+	if err := manager.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if _, err := manager.DiscoverTools(ctx); err != nil {
+		t.Fatalf("discover tools after shutdown: %v", err)
+	}
+	if got := countMcpServerCalls(t, countFile, "tools/list"); got != 2 {
+		t.Fatalf("tools/list calls after shutdown = %d, want 2", got)
+	}
+}
+
+func countMcpServerCalls(t *testing.T, path, method string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read count file: %v", err)
+	}
+	count := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == method {
+			count++
+		}
+	}
+	return count
 }
 
 // ============================================================================

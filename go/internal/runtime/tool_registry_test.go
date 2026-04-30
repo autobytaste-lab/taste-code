@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -309,12 +310,27 @@ func TestAllowedToolsForSubagentGeneralPurpose(t *testing.T) {
 
 func TestSubagentToolExecutorBlocksUnlisted(t *testing.T) {
 	exec := NewSubagentToolExecutor([]string{"read_file"})
-	_, err := exec.Execute("bash", `{"command":"echo hi"}`)
+	_, err := exec.Execute(context.Background(), "bash", `{"command":"echo hi"}`)
 	if err == nil {
 		t.Fatal("expected error for tool not in allowlist")
 	}
 	if !strings.Contains(err.Error(), "bash") {
 		t.Errorf("error should mention blocked tool, got: %v", err)
+	}
+}
+
+func TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewSubagentToolExecutorForWorkspace(baseDir, []string{"write_file", "read_file"})
+	if _, err := exec.Execute(context.Background(), "write_file", `{"path":"lane.txt","content":"isolated"}`); err != nil {
+		t.Fatalf("write_file failed: %v", err)
+	}
+	got, err := exec.Execute(context.Background(), "ReadFile", `{"path":"lane.txt"}`)
+	if err != nil {
+		t.Fatalf("ReadFile alias failed: %v", err)
+	}
+	if !strings.Contains(got, "isolated") {
+		t.Fatalf("workspace-bound read should see written file, got %s", got)
 	}
 }
 

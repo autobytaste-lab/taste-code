@@ -534,6 +534,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 	// Teams
 	case "team_create":
 		return handleTeamCreateBuiltin(input)
+	case "team_get":
+		return handleTeamGetBuiltin(input)
 	case "team_delete":
 		return handleTeamDeleteBuiltin(input)
 
