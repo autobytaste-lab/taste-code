@@ -38,6 +38,7 @@ const DefaultSettingsJSON = `{
       ]
     }
   },
+  "lspServers": {},
   "maxIterations": 2147483647,
   "permissionMode": "workspace-write"
 }`
@@ -376,6 +377,7 @@ type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
 	Plugins           RuntimePluginConfig
 	Mcp               McpConfigCollection
+	Lsp               LspConfigCollection
 	OAuth             *OAuthConfig
 	Model             *string
 	SystemPrompt      *string
@@ -391,6 +393,21 @@ type RuntimeFeatureConfig struct {
 	Sandbox           SandboxConfig
 	ProviderFallbacks ProviderFallbackConfig
 	TrustedRoots      []string
+}
+
+// LspServerConfig configures a language server used by the lsp tool.
+type LspServerConfig struct {
+	Language     string   `json:"language"`
+	Command      string   `json:"command"`
+	Args         []string `json:"args,omitempty"`
+	RootPath     string   `json:"rootPath,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Disabled     bool     `json:"disabled,omitempty"`
+}
+
+// LspConfigCollection holds configured LSP servers keyed by language.
+type LspConfigCollection struct {
+	Servers map[string]LspServerConfig
 }
 
 // ConfigEntry represents a discovered config file.
@@ -479,6 +496,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	merged := make(map[string]interface{})
 	var entries []ConfigEntry
 	mcpServers := make(map[string]ScopedMcpServerConfig)
+	lspServers := make(map[string]LspServerConfig)
 
 	for _, entry := range l.Discover() {
 		data, err := os.ReadFile(entry.Path)
@@ -510,11 +528,20 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 		}
 
+		if serversRaw, ok := parsed["lspServers"]; ok {
+			if servers, ok := serversRaw.(map[string]interface{}); ok {
+				for language, val := range servers {
+					lspServers[language] = parseLspServerConfig(language, val)
+				}
+			}
+		}
+
 		entries = append(entries, entry)
 	}
 
 	featureConfig := RuntimeFeatureConfig{
 		Mcp: McpConfigCollection{Servers: mcpServers},
+		Lsp: LspConfigCollection{Servers: lspServers},
 	}
 
 	// Parse model from merged config
@@ -778,6 +805,44 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 	default:
 		return nil
 	}
+}
+
+func parseLspServerConfig(language string, val interface{}) LspServerConfig {
+	cfg := LspServerConfig{Language: language}
+	obj, ok := val.(map[string]interface{})
+	if !ok {
+		return cfg
+	}
+
+	if lang, ok := obj["language"].(string); ok && lang != "" {
+		cfg.Language = lang
+	}
+	if command, ok := obj["command"].(string); ok {
+		cfg.Command = command
+	}
+	if rootPath, ok := obj["rootPath"].(string); ok {
+		cfg.RootPath = rootPath
+	} else if rootPath, ok := obj["root_path"].(string); ok {
+		cfg.RootPath = rootPath
+	}
+	if disabled, ok := obj["disabled"].(bool); ok {
+		cfg.Disabled = disabled
+	}
+	if args, ok := obj["args"].([]interface{}); ok {
+		for _, arg := range args {
+			if s, ok := arg.(string); ok {
+				cfg.Args = append(cfg.Args, s)
+			}
+		}
+	}
+	if capabilities, ok := obj["capabilities"].([]interface{}); ok {
+		for _, capability := range capabilities {
+			if s, ok := capability.(string); ok {
+				cfg.Capabilities = append(cfg.Capabilities, s)
+			}
+		}
+	}
+	return cfg
 }
 
 func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {

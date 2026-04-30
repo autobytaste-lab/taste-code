@@ -23,6 +23,7 @@ import (
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -879,6 +880,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}()
 		monitor.Info("mcp.configured", "session_id", sess.SessionID, "servers", strings.Join(mcpManager.ServerNames(), ","))
 	}
+	if lspServers := registerLspServersFromConfig(cfg.FeatureConfig.Lsp, cwd); len(lspServers) > 0 {
+		monitor.Info("lsp.configured", "session_id", sess.SessionID, "servers", strings.Join(lspServers, ","))
+	}
 	var traceOptions []runtimepkg.Option
 	if monitor.Enabled() {
 		tracePath := monitor.TracePath(sess.SessionID)
@@ -1485,6 +1489,45 @@ func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcpp
 		Args:    append([]string(nil), cfg.Args...),
 		Env:     cloneStringMap(cfg.Env),
 	}
+}
+
+func registerLspServersFromConfig(collection config.LspConfigCollection, cwd string) []string {
+	if len(collection.Servers) == 0 {
+		return nil
+	}
+	languages := make([]string, 0, len(collection.Servers))
+	for language := range collection.Servers {
+		languages = append(languages, language)
+	}
+	sort.Strings(languages)
+
+	registered := make([]string, 0, len(languages))
+	registry := runtimepkg.GetLspRegistry()
+	for _, language := range languages {
+		cfg := collection.Servers[language]
+		if cfg.Disabled || strings.TrimSpace(cfg.Command) == "" {
+			continue
+		}
+		lang := cfg.Language
+		if lang == "" {
+			lang = language
+		}
+		var rootPath *string
+		if cfg.RootPath != "" {
+			root := cfg.RootPath
+			if !filepath.IsAbs(root) {
+				root = filepath.Join(cwd, root)
+			}
+			rootPath = &root
+		}
+		args := append([]string(nil), cfg.Args...)
+		if args == nil {
+			args = []string{"--stdio"}
+		}
+		registry.RegisterWithCommandArgs(lang, lsp.LspServerStatusConnected, rootPath, append([]string(nil), cfg.Capabilities...), cfg.Command, args)
+		registered = append(registered, lang)
+	}
+	return registered
 }
 
 func cloneStringMap(values map[string]string) map[string]string {

@@ -539,9 +539,93 @@ var _ ToolExecutor = (*StaticToolExecutor)(nil) // compile-time check
 // Global LSP registry — mirrors Rust's static LspRegistry.
 var lspRegistry = lsp.New()
 
+func init() {
+	lspRegistry.SetInvoker(invokeLiveLSP)
+}
+
 // GetLspRegistry returns the global LSP registry for testing.
 func GetLspRegistry() *lsp.LspRegistry {
 	return lspRegistry
+}
+
+func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.LspAction, path string, line *int, character *int, query *string) (map[string]interface{}, error) {
+	client := tools.NewLSPClientWithArgs(server.Language, server.CommandPath, server.CommandArgs)
+	l := 1
+	if line != nil {
+		l = *line
+	}
+	c := 0
+	if character != nil {
+		c = *character
+	}
+
+	var result interface{}
+	switch action {
+	case lsp.LspActionSymbols:
+		q := ""
+		if query != nil {
+			q = *query
+		}
+		values, err := client.Symbols(ctx, path, q)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	case lsp.LspActionReferences:
+		values, err := client.References(ctx, path, l, c)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	case lsp.LspActionDiagnostics:
+		values, err := client.Diagnostics(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	case lsp.LspActionDefinition:
+		values, err := client.Definition(ctx, path, l, c)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	case lsp.LspActionHover:
+		value, err := client.Hover(ctx, path, l, c)
+		if err != nil {
+			return nil, err
+		}
+		result = value
+	case lsp.LspActionCompletion:
+		values, err := client.Completion(ctx, path, l, c)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	case lsp.LspActionFormat:
+		values, err := client.Format(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		result = values
+	default:
+		return nil, fmt.Errorf("unsupported live LSP action: %s", action)
+	}
+
+	out := map[string]interface{}{
+		"action":       string(action),
+		"path":         path,
+		"language":     server.Language,
+		"status":       "ok",
+		"command_path": server.CommandPath,
+		"result":       result,
+	}
+	if line != nil {
+		out["line"] = *line
+	}
+	if character != nil {
+		out["character"] = *character
+	}
+	return out, nil
 }
 
 // handleLSP dispatches an LSP tool call, matching Rust's lsp_client.rs dispatch.

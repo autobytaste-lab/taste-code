@@ -32,6 +32,7 @@ const (
 type LSPClient struct {
 	serverName string // e.g., "gopls", "typescript-language-server"
 	cmdPath    string
+	args       []string
 }
 
 type lspJSONRPCMessage struct {
@@ -51,9 +52,16 @@ type lspJSONRPCError struct {
 
 // NewLSPClient creates an LSP client for the given language server.
 func NewLSPClient(serverName, cmdPath string) *LSPClient {
+	return NewLSPClientWithArgs(serverName, cmdPath, []string{"--stdio"})
+}
+
+// NewLSPClientWithArgs creates an LSP client with explicit command arguments.
+func NewLSPClientWithArgs(serverName, cmdPath string, args []string) *LSPClient {
+	copiedArgs := append([]string(nil), args...)
 	return &LSPClient{
 		serverName: serverName,
 		cmdPath:    cmdPath,
+		args:       copiedArgs,
 	}
 }
 
@@ -135,7 +143,7 @@ func (c *LSPClient) dispatch(ctx context.Context, method string, params map[stri
 		defer cancel()
 	}
 
-	cmd := exec.CommandContext(ctx, c.cmdPath, "--stdio")
+	cmd := exec.CommandContext(ctx, c.cmdPath, c.args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 

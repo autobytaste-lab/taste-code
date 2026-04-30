@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -50,12 +51,12 @@ func TestManagesDiagnostics(t *testing.T) {
 
 	source := "rust-analyzer"
 	registry.AddDiagnostics("rust", []LspDiagnostic{{
-		Path:     "src/main.rs",
-		Line:     10,
+		Path:      "src/main.rs",
+		Line:      10,
 		Character: 5,
-		Severity: "error",
-		Message:  "mismatched types",
-		Source:   &source,
+		Severity:  "error",
+		Message:   "mismatched types",
+		Source:    &source,
 	}})
 
 	diags := registry.GetDiagnostics("src/main.rs")
@@ -76,11 +77,11 @@ func TestDispatchesDiagnosticsAction(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
 	registry.AddDiagnostics("rust", []LspDiagnostic{{
-		Path:     "src/lib.rs",
-		Line:     1,
+		Path:      "src/lib.rs",
+		Line:      1,
 		Character: 0,
-		Severity: "warning",
-		Message:  "unused import",
+		Severity:  "warning",
+		Message:   "unused import",
 	}})
 
 	path := "src/lib.rs"
@@ -109,6 +110,48 @@ func TestDispatchesHoverAction(t *testing.T) {
 	}
 	if result["language"] != "rust" {
 		t.Errorf("language = %v, want rust", result["language"])
+	}
+}
+
+func TestDispatchUsesLiveInvokerWhenCommandConfigured(t *testing.T) {
+	registry := New()
+	registry.RegisterWithCommandArgs("go", LspServerStatusConnected, nil, []string{"hover"}, "fake-lsp", []string{"serve"})
+	registry.SetInvoker(func(ctx context.Context, server LspServerState, action LspAction, path string, line *int, character *int, query *string) (map[string]interface{}, error) {
+		if server.CommandPath != "fake-lsp" {
+			t.Fatalf("CommandPath = %q, want fake-lsp", server.CommandPath)
+		}
+		if len(server.CommandArgs) != 1 || server.CommandArgs[0] != "serve" {
+			t.Fatalf("CommandArgs = %v, want [serve]", server.CommandArgs)
+		}
+		if action != LspActionHover {
+			t.Fatalf("action = %q, want hover", action)
+		}
+		if path != "main.go" {
+			t.Fatalf("path = %q, want main.go", path)
+		}
+		if line == nil || *line != 3 {
+			t.Fatalf("line = %v, want 3", line)
+		}
+		return map[string]interface{}{
+			"action":   string(action),
+			"language": server.Language,
+			"status":   "ok",
+			"result":   map[string]interface{}{"contents": "live hover"},
+		}, nil
+	})
+
+	path := "main.go"
+	line := 3
+	character := 2
+	result, err := registry.Dispatch("hover", &path, &line, &character, nil)
+	if err != nil {
+		t.Fatalf("dispatch error: %v", err)
+	}
+	if result["status"] != "ok" {
+		t.Errorf("status = %v, want ok", result["status"])
+	}
+	if result["language"] != "go" {
+		t.Errorf("language = %v, want go", result["language"])
 	}
 }
 
@@ -207,22 +250,22 @@ func TestDispatchDiagnosticsWithoutPathAggregates(t *testing.T) {
 
 	rustSource := "rust-analyzer"
 	registry.AddDiagnostics("rust", []LspDiagnostic{{
-		Path:     "src/lib.rs",
-		Line:     1,
+		Path:      "src/lib.rs",
+		Line:      1,
 		Character: 0,
-		Severity: "warning",
-		Message:  "unused import",
-		Source:   &rustSource,
+		Severity:  "warning",
+		Message:   "unused import",
+		Source:    &rustSource,
 	}})
 
 	pySource := "pyright"
 	registry.AddDiagnostics("python", []LspDiagnostic{{
-		Path:     "script.py",
-		Line:     2,
+		Path:      "script.py",
+		Line:      2,
 		Character: 4,
-		Severity: "error",
-		Message:  "undefined name",
-		Source:   &pySource,
+		Severity:  "error",
+		Message:   "undefined name",
+		Source:    &pySource,
 	}})
 
 	result, err := registry.Dispatch("diagnostics", nil, nil, nil, nil)
@@ -381,18 +424,18 @@ func TestGetDiagnosticsAcrossServers(t *testing.T) {
 	registry.Register("python", LspServerStatusConnected, nil, nil)
 
 	registry.AddDiagnostics("rust", []LspDiagnostic{{
-		Path:     sharedPath,
-		Line:     4,
+		Path:      sharedPath,
+		Line:      4,
 		Character: 1,
-		Severity: "warning",
-		Message:  "warn",
+		Severity:  "warning",
+		Message:   "warn",
 	}})
 	registry.AddDiagnostics("python", []LspDiagnostic{{
-		Path:     sharedPath,
-		Line:     8,
+		Path:      sharedPath,
+		Line:      8,
 		Character: 3,
-		Severity: "error",
-		Message:  "err",
+		Severity:  "error",
+		Message:   "err",
 	}})
 
 	diagnostics := registry.GetDiagnostics(sharedPath)

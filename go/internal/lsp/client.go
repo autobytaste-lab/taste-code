@@ -2,6 +2,7 @@
 package lsp
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -50,22 +51,22 @@ func LspActionFromString(s string) (LspAction, bool) {
 
 // LspDiagnostic represents a diagnostic from an LSP server.
 type LspDiagnostic struct {
-	Path     string  `json:"path"`
-	Line     int     `json:"line"`
-	Character int    `json:"character"`
-	Severity string  `json:"severity"`
-	Message  string  `json:"message"`
-	Source   *string `json:"source,omitempty"`
+	Path      string  `json:"path"`
+	Line      int     `json:"line"`
+	Character int     `json:"character"`
+	Severity  string  `json:"severity"`
+	Message   string  `json:"message"`
+	Source    *string `json:"source,omitempty"`
 }
 
 // LspLocation represents a location in a file.
 type LspLocation struct {
-	Path        string  `json:"path"`
-	Line        int     `json:"line"`
-	Character   int     `json:"character"`
-	EndLine     *int    `json:"end_line,omitempty"`
-	EndCharacter *int   `json:"end_character,omitempty"`
-	Preview     *string `json:"preview,omitempty"`
+	Path         string  `json:"path"`
+	Line         int     `json:"line"`
+	Character    int     `json:"character"`
+	EndLine      *int    `json:"end_line,omitempty"`
+	EndCharacter *int    `json:"end_character,omitempty"`
+	Preview      *string `json:"preview,omitempty"`
 }
 
 // LspHoverResult represents a hover result from an LSP server.
@@ -76,9 +77,9 @@ type LspHoverResult struct {
 
 // LspCompletionItem represents a completion item from an LSP server.
 type LspCompletionItem struct {
-	Label     string  `json:"label"`
-	Kind      *string `json:"kind,omitempty"`
-	Detail    *string `json:"detail,omitempty"`
+	Label      string  `json:"label"`
+	Kind       *string `json:"kind,omitempty"`
+	Detail     *string `json:"detail,omitempty"`
 	InsertText *string `json:"insert_text,omitempty"`
 }
 
@@ -103,18 +104,24 @@ const (
 
 // LspServerState represents the state of a registered LSP server.
 type LspServerState struct {
-	Language      string            `json:"language"`
-	Status        LspServerStatus   `json:"status"`
-	RootPath      *string           `json:"root_path,omitempty"`
-	Capabilities  []string          `json:"capabilities"`
-	Diagnostics   []LspDiagnostic   `json:"diagnostics"`
-	RegisteredAt  int64             `json:"registered_at"`
+	Language     string          `json:"language"`
+	Status       LspServerStatus `json:"status"`
+	RootPath     *string         `json:"root_path,omitempty"`
+	CommandPath  string          `json:"command_path,omitempty"`
+	CommandArgs  []string        `json:"command_args,omitempty"`
+	Capabilities []string        `json:"capabilities"`
+	Diagnostics  []LspDiagnostic `json:"diagnostics"`
+	RegisteredAt int64           `json:"registered_at"`
 }
+
+// DispatchInvoker performs a live LSP request for a registered server.
+type DispatchInvoker func(ctx context.Context, server LspServerState, action LspAction, path string, line *int, character *int, query *string) (map[string]interface{}, error)
 
 // LspRegistry manages registered LSP servers and dispatches actions.
 type LspRegistry struct {
 	mu      sync.Mutex
 	servers map[string]*LspServerState
+	invoker DispatchInvoker
 }
 
 // New creates a new LspRegistry.
@@ -126,16 +133,35 @@ func New() *LspRegistry {
 
 // Register registers an LSP server for a language.
 func (r *LspRegistry) Register(language string, status LspServerStatus, rootPath *string, capabilities []string) {
+	r.RegisterWithCommand(language, status, rootPath, capabilities, "")
+}
+
+// RegisterWithCommand registers an LSP server with a command path for live dispatch.
+func (r *LspRegistry) RegisterWithCommand(language string, status LspServerStatus, rootPath *string, capabilities []string, commandPath string) {
+	r.RegisterWithCommandArgs(language, status, rootPath, capabilities, commandPath, []string{"--stdio"})
+}
+
+// RegisterWithCommandArgs registers an LSP server with explicit command arguments.
+func (r *LspRegistry) RegisterWithCommandArgs(language string, status LspServerStatus, rootPath *string, capabilities []string, commandPath string, commandArgs []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.servers[language] = &LspServerState{
 		Language:     language,
 		Status:       status,
 		RootPath:     rootPath,
+		CommandPath:  commandPath,
+		CommandArgs:  append([]string(nil), commandArgs...),
 		Capabilities: capabilities,
 		Diagnostics:  nil,
 		RegisteredAt: nowSeconds(),
 	}
+}
+
+// SetInvoker installs the live dispatch function used by servers with CommandPath.
+func (r *LspRegistry) SetInvoker(invoker DispatchInvoker) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.invoker = invoker
 }
 
 // EvictStale evicts servers that have been disconnected or in error state
@@ -166,7 +192,12 @@ func (r *LspRegistry) EvictStaleDefault() int {
 func (r *LspRegistry) Get(language string) *LspServerState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.servers[language]
+	server := r.servers[language]
+	if server == nil {
+		return nil
+	}
+	copied := copyServerState(server)
+	return &copied
 }
 
 // FindServerForPath finds the appropriate server for a file path based on extension.
@@ -191,7 +222,8 @@ func (r *LspRegistry) ListServers() []*LspServerState {
 	defer r.mu.Unlock()
 	result := make([]*LspServerState, 0, len(r.servers))
 	for _, s := range r.servers {
-		result = append(result, s)
+		copied := copyServerState(s)
+		result = append(result, &copied)
 	}
 	return result
 }
@@ -268,6 +300,15 @@ func (r *LspRegistry) Dispatch(action string, path *string, line *int, character
 	// For diagnostics, we can check existing cached diagnostics
 	if lspAction == LspActionDiagnostics {
 		if path != nil {
+			server := r.FindServerForPath(*path)
+			if server != nil && server.Status == LspServerStatusConnected && server.CommandPath != "" {
+				r.mu.Lock()
+				invoker := r.invoker
+				r.mu.Unlock()
+				if invoker != nil {
+					return invoker(context.Background(), *server, lspAction, *path, line, character, query)
+				}
+			}
 			diags := r.GetDiagnostics(*path)
 			return map[string]interface{}{
 				"action":      "diagnostics",
@@ -304,14 +345,21 @@ func (r *LspRegistry) Dispatch(action string, path *string, line *int, character
 		return nil, fmt.Errorf("LSP server for '%s' is not connected (status: %s)", server.Language, server.Status)
 	}
 
-	// Return structured placeholder — actual LSP JSON-RPC calls would
-	// go through the real LSP process here.
+	r.mu.Lock()
+	invoker := r.invoker
+	r.mu.Unlock()
+	if server.CommandPath != "" && invoker != nil {
+		return invoker(context.Background(), *server, lspAction, *path, line, character, query)
+	}
+
+	// Compatibility fallback for tests or manually registered servers that only
+	// track cached state and do not have a command configured.
 	result := map[string]interface{}{
-		"action":    action,
-		"path":      *path,
-		"language":  server.Language,
-		"status":    "dispatched",
-		"message":   fmt.Sprintf("LSP %s dispatched to %s server", action, server.Language),
+		"action":   action,
+		"path":     *path,
+		"language": server.Language,
+		"status":   "dispatched",
+		"message":  fmt.Sprintf("LSP %s dispatched to %s server", action, server.Language),
 	}
 	if line != nil {
 		result["line"] = *line
@@ -353,6 +401,20 @@ func extToLanguage(ext string) string {
 
 func nowSeconds() int64 {
 	return time.Now().Unix()
+}
+
+func copyServerState(server *LspServerState) LspServerState {
+	copied := *server
+	if server.Capabilities != nil {
+		copied.Capabilities = append([]string(nil), server.Capabilities...)
+	}
+	if server.CommandArgs != nil {
+		copied.CommandArgs = append([]string(nil), server.CommandArgs...)
+	}
+	if server.Diagnostics != nil {
+		copied.Diagnostics = append([]LspDiagnostic(nil), server.Diagnostics...)
+	}
+	return copied
 }
 
 // String returns the string representation of LspServerStatus.

@@ -406,6 +406,49 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 }
 
+func TestLoadFromDirParsesLspServers(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"lspServers": {
+			"go": {
+				"command": "gopls",
+				"args": ["serve"],
+				"rootPath": ".",
+				"capabilities": ["hover", "definition"]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+
+	server, ok := cfg.FeatureConfig.Lsp.Servers["go"]
+	if !ok {
+		t.Fatal("expected go LSP server")
+	}
+	if server.Command != "gopls" {
+		t.Errorf("Command = %q, want gopls", server.Command)
+	}
+	if len(server.Args) != 1 || server.Args[0] != "serve" {
+		t.Errorf("Args = %v, want [serve]", server.Args)
+	}
+	if server.RootPath != "." {
+		t.Errorf("RootPath = %q, want .", server.RootPath)
+	}
+	if len(server.Capabilities) != 2 {
+		t.Errorf("Capabilities len = %d, want 2", len(server.Capabilities))
+	}
+}
+
 func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)
