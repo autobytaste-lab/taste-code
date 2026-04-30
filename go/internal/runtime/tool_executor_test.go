@@ -331,6 +331,39 @@ func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	}
 }
 
+func TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "bad-mcp.py")
+	if err := os.WriteFile(script, []byte(`#!/usr/bin/env python3
+import sys
+sys.stderr.write("github token missing\n")
+sys.stderr.flush()
+sys.exit(1)
+`), 0755); err != nil {
+		t.Fatalf("write bad mcp script: %v", err)
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:    "github",
+		Command: "python3",
+		Args:    []string{script},
+	}}, 1000, 1000)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	out, err := exec.Execute(context.Background(), "mcp", `{"server":"git","tool":"__list_tools"}`)
+	if err != nil {
+		t.Fatalf("mcp __list_tools should return degraded report, not error: %v", err)
+	}
+	if !strings.Contains(out, `"tools":[]`) {
+		t.Fatalf("mcp __list_tools should render empty tools array, got: %s", out)
+	}
+	if !strings.Contains(out, `"server":"github"`) || !strings.Contains(out, `"phase":"initialize_handshake"`) || !strings.Contains(out, `"method":"initialize"`) {
+		t.Fatalf("mcp __list_tools should render stable failed shape, got: %s", out)
+	}
+	if strings.Contains(out, `"tools":null`) || strings.Contains(out, `"ServerName"`) || strings.Contains(out, `"Error"`) || strings.Contains(out, `"Context"`) {
+		t.Fatalf("mcp __list_tools should not expose null tools or Go field names, got: %s", out)
+	}
+}
+
 func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	if got := qualifyMcpToolName("github", "search"); got != "github::search" {
 		t.Fatalf("raw tool qualification = %q", got)

@@ -847,7 +847,7 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	}
 	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
 		report := t.mcpManager.DiscoverToolsBestEffort(ctx)
-		var tools []map[string]interface{}
+		tools := make([]map[string]interface{}, 0, len(report.Tools))
 		for _, tool := range report.Tools {
 			if params.Server != "" && tool.ServerName != params.Server {
 				continue

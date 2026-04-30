@@ -817,6 +817,75 @@ func TestManagerDiscoversToolsFromStdioConfig(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+func TestManagerInitializeFailureIncludesServerMethodAndStderr(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "exit-with-stderr.py", `#!/usr/bin/env python3
+import sys
+sys.stderr.write("github token missing\n")
+sys.stderr.flush()
+sys.exit(1)
+`)
+	config := ServerConfig{
+		Name:    "github",
+		Command: "python3",
+		Args:    []string{script},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 1000, 1000)
+	_, err := manager.DiscoverTools(ctx)
+	if err == nil {
+		t.Fatal("expected initialize failure")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "MCP server `github`") {
+		t.Fatalf("error should include server name, got: %v", err)
+	}
+	if !strings.Contains(message, "during initialize") {
+		t.Fatalf("error should include initialize method, got: %v", err)
+	}
+	if !strings.Contains(message, "github token missing") {
+		t.Fatalf("error should include stderr tail, got: %v", err)
+	}
+}
+
+func TestManagerBestEffortFailureUsesStableJSONShape(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "exit-with-stderr.py", `#!/usr/bin/env python3
+import sys
+sys.stderr.write("github token missing\n")
+sys.stderr.flush()
+sys.exit(1)
+`)
+	config := ServerConfig{
+		Name:    "github",
+		Command: "python3",
+		Args:    []string{script},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 1000, 1000)
+	report := manager.DiscoverToolsBestEffort(ctx)
+	data, err := json.Marshal(report.FailedServers)
+	if err != nil {
+		t.Fatalf("marshal failed servers: %v", err)
+	}
+	encoded := string(data)
+	if !strings.Contains(encoded, `"server":"github"`) || !strings.Contains(encoded, `"phase":"initialize_handshake"`) {
+		t.Fatalf("failed server JSON should use stable lower-case keys: %s", encoded)
+	}
+	if strings.Contains(encoded, `"ServerName"`) || strings.Contains(encoded, `"Error"`) || strings.Contains(encoded, `"Context"`) {
+		t.Fatalf("failed server JSON should not expose Go field names: %s", encoded)
+	}
+	if !strings.Contains(encoded, `"method":"initialize"`) || !strings.Contains(encoded, "github token missing") {
+		t.Fatalf("failed server JSON should include method and stderr detail: %s", encoded)
+	}
+}
+
 // ============================================================================
 // Test: manager_routes_tool_calls_to_correct_server
 // ============================================================================

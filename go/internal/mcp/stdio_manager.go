@@ -92,6 +92,35 @@ func (e *McpServerManagerError) Error() string {
 	}
 }
 
+func annotateMcpProcessError(err error, serverName, method string, process *McpStdioProcess) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	if stderr := process.StderrTail(); stderr != "" && !strings.Contains(message, stderr) {
+		message = fmt.Sprintf("%s; stderr: %s", message, stderr)
+	}
+	if managerErr, ok := err.(*McpServerManagerError); ok {
+		annotated := *managerErr
+		if annotated.Server == "" {
+			annotated.Server = serverName
+		}
+		if annotated.Method == "" {
+			annotated.Method = method
+		}
+		if message != err.Error() {
+			annotated.Message = message
+		}
+		return &annotated
+	}
+	return &McpServerManagerError{
+		Kind:    "transport",
+		Server:  serverName,
+		Method:  method,
+		Message: message,
+	}
+}
+
 // ManagedMcpTool represents a tool discovered from an MCP server.
 type ManagedMcpTool struct {
 	ServerName    string
@@ -102,11 +131,11 @@ type ManagedMcpTool struct {
 
 // McpDiscoveryFailure represents a failed server discovery.
 type McpDiscoveryFailure struct {
-	ServerName  string
-	Phase       string
-	Error       string
-	Recoverable bool
-	Context     map[string]string
+	ServerName  string            `json:"server"`
+	Phase       string            `json:"phase"`
+	Error       string            `json:"error"`
+	Recoverable bool              `json:"recoverable"`
+	Context     map[string]string `json:"context,omitempty"`
 }
 
 // McpToolDiscoveryReport summarizes the discovery results.
@@ -211,15 +240,7 @@ func (sm *McpServerManager) DiscoverToolsBestEffort(ctx context.Context) *McpToo
 	for _, serverName := range serverNames {
 		tools, err := sm.discoverToolsForServer(ctx, serverName)
 		if err != nil {
-			failedServers = append(failedServers, McpDiscoveryFailure{
-				ServerName:  serverName,
-				Phase:       "initialize_handshake",
-				Error:       err.Error(),
-				Recoverable: isRetryableError(err),
-				Context: map[string]string{
-					"method": "initialize",
-				},
-			})
+			failedServers = append(failedServers, mcpDiscoveryFailureForError(serverName, err))
 		} else {
 			workingServers = append(workingServers, serverName)
 			allTools = append(allTools, tools...)
@@ -247,6 +268,48 @@ func (sm *McpServerManager) DiscoverToolsBestEffort(ctx context.Context) *McpToo
 	}
 
 	return report
+}
+
+func mcpDiscoveryFailureForError(serverName string, err error) McpDiscoveryFailure {
+	method := "initialize"
+	phase := "initialize_handshake"
+	errorText := ""
+	recoverable := isRetryableError(err)
+	if err != nil {
+		errorText = err.Error()
+	}
+	if managerErr, ok := err.(*McpServerManagerError); ok {
+		if managerErr.Server != "" {
+			serverName = managerErr.Server
+		}
+		if managerErr.Method != "" {
+			method = managerErr.Method
+		}
+		if managerErr.Message != "" {
+			errorText = managerErr.Message
+			if managerErr.Server != "" || managerErr.Method != "" {
+				errorText = (&McpServerManagerError{
+					Kind:      managerErr.Kind,
+					Server:    serverName,
+					Method:    method,
+					Message:   managerErr.Message,
+					TimeoutMs: managerErr.TimeoutMs,
+				}).Error()
+			}
+		}
+	}
+	if strings.TrimSpace(errorText) == "" {
+		errorText = fmt.Sprintf("MCP server `%s` failed during %s", serverName, method)
+	}
+	return McpDiscoveryFailure{
+		ServerName:  serverName,
+		Phase:       phase,
+		Error:       errorText,
+		Recoverable: recoverable,
+		Context: map[string]string{
+			"method": method,
+		},
+	}
 }
 
 // CallTool executes a tool by its qualified name.
@@ -338,7 +401,7 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 
 		response, err := process.SendRequest(ctxWithTimeout, req)
 		if err != nil {
-			errCh <- err
+			errCh <- annotateMcpProcessError(err, route.ServerName, "tools/call", process)
 			return
 		}
 
@@ -444,7 +507,7 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 
 	response, err := process.SendRequest(ctxWithTimeout, req)
 	if err != nil {
-		return nil, err
+		return nil, annotateMcpProcessError(err, serverName, "resources/list", process)
 	}
 
 	if response.Error != nil {
@@ -540,7 +603,7 @@ func (sm *McpServerManager) ReadResource(ctx context.Context, serverName, uri st
 
 	response, err := process.SendRequest(ctxWithTimeout, req)
 	if err != nil {
-		return nil, err
+		return nil, annotateMcpProcessError(err, serverName, "resources/read", process)
 	}
 
 	if response.Error != nil {
@@ -820,7 +883,7 @@ func (sm *McpServerManager) listToolsOnce(ctx context.Context, serverName string
 
 	response, err := process.SendRequest(ctxWithTimeout, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, annotateMcpProcessError(err, serverName, "tools/list", process)
 	}
 
 	if response.Error != nil {
@@ -945,7 +1008,8 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
 	defer cancel()
 
-	response, err := server.process.SendRequest(ctxWithTimeout, req)
+	process := server.process
+	response, err := process.SendRequest(ctxWithTimeout, req)
 	if err != nil {
 		if isRetryableError(err) {
 			if resetErr := sm.resetServer(serverName); resetErr == nil {
@@ -962,7 +1026,7 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 			if shouldResetServer(err) {
 				sm.resetServer(serverName)
 			}
-			return err
+			return annotateMcpProcessError(err, serverName, "initialize", process)
 		}
 	}
 
@@ -1072,12 +1136,13 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 
 // McpStdioProcess manages a single MCP server process with stdio communication.
 type McpStdioProcess struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr io.ReadCloser
-	pid    uint32
-	killed atomic.Bool
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdout     io.ReadCloser
+	stderr     io.ReadCloser
+	stderrTail *processOutputTail
+	pid        uint32
+	killed     atomic.Bool
 }
 
 // McpStdioProcessSpawn creates a new MCP stdio process from the given config.
@@ -1110,14 +1175,52 @@ func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start server %s: %w", config.Name, err)
 	}
+	stderrTail := newProcessOutputTail(8192)
+	go func() {
+		_, _ = io.Copy(stderrTail, stderr)
+	}()
 
 	return &McpStdioProcess{
-		cmd:    cmd,
-		stdin:  stdin,
-		stdout: stdout,
-		stderr: stderr,
-		pid:    uint32(cmd.Process.Pid),
+		cmd:        cmd,
+		stdin:      stdin,
+		stdout:     stdout,
+		stderr:     stderr,
+		stderrTail: stderrTail,
+		pid:        uint32(cmd.Process.Pid),
 	}, nil
+}
+
+func (p *McpStdioProcess) StderrTail() string {
+	if p == nil || p.stderrTail == nil {
+		return ""
+	}
+	return p.stderrTail.String()
+}
+
+type processOutputTail struct {
+	mu    sync.Mutex
+	limit int
+	buf   []byte
+}
+
+func newProcessOutputTail(limit int) *processOutputTail {
+	return &processOutputTail{limit: limit}
+}
+
+func (b *processOutputTail) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if b.limit > 0 && len(b.buf) > b.limit {
+		b.buf = append([]byte(nil), b.buf[len(b.buf)-b.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (b *processOutputTail) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.TrimSpace(string(b.buf))
 }
 
 // SendRequest sends a JSON-RPC request and returns the response.
