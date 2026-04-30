@@ -30,9 +30,9 @@ var (
 
 // SessionCompaction holds metadata about the latest compaction that summarized a session.
 type SessionCompaction struct {
-	Count                uint32 `json:"count"`
+	Count               uint32 `json:"count"`
 	RemovedMessageCount int    `json:"removed_message_count"`
-	Summary              string `json:"summary"`
+	Summary             string `json:"summary"`
 }
 
 // SessionFork holds provenance when a session is forked from another.
@@ -49,9 +49,9 @@ type SessionPromptEntry struct {
 
 // SessionError represents errors during session loading, parsing, or saving.
 type SessionError struct {
-	Kind  SessionErrorKind
-	Msg   string
-	Wrap  error
+	Kind SessionErrorKind
+	Msg  string
+	Wrap error
 }
 
 // SessionErrorKind classifies the type of session error.
@@ -73,17 +73,18 @@ func (e *SessionError) Error() string {
 
 // Session represents persisted conversational state for the runtime.
 type Session struct {
-	Version         uint32                        `json:"version"`
-	SessionID       string                        `json:"session_id"`
-	CreatedAtMS     uint64                        `json:"created_at_ms"`
-	UpdatedAtMS     uint64                        `json:"updated_at_ms"`
-	Messages        []types.ConversationMessage   `json:"messages"`
-	Compaction      *SessionCompaction            `json:"compaction,omitempty"`
-	ForkInfo        *SessionFork                  `json:"fork,omitempty"`
+	Version     uint32                      `json:"version"`
+	SessionID   string                      `json:"session_id"`
+	CreatedAtMS uint64                      `json:"created_at_ms"`
+	UpdatedAtMS uint64                      `json:"updated_at_ms"`
+	Messages    []types.ConversationMessage `json:"messages"`
+	Title       string                      `json:"title,omitempty"`
+	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
+	ForkInfo    *SessionFork                `json:"fork,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
-	workspaceRoot   *string                       `json:"-"`
-	PromptHistory   []SessionPromptEntry          `json:"prompt_history,omitempty"`
-	Model           string                        `json:"model,omitempty"`
+	workspaceRoot   *string              `json:"-"`
+	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
+	Model           string               `json:"model,omitempty"`
 	persistencePath string
 }
 
@@ -122,6 +123,17 @@ func (s *Session) WorkspaceRoot() string {
 		return ""
 	}
 	return *s.workspaceRoot
+}
+
+// Rename updates the user-facing session title.
+func (s *Session) Rename(title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return &SessionError{Kind: SessionErrorFormat, Msg: "session title must not be empty"}
+	}
+	touch(s)
+	s.Title = title
+	return nil
 }
 
 // SaveToPath writes the session to a file using atomic write semantics.
@@ -198,9 +210,9 @@ func (s *Session) RecordCompaction(summary string, removedCount int) {
 		count = s.Compaction.Count + 1
 	}
 	s.Compaction = &SessionCompaction{
-		Count:                count,
+		Count:               count,
 		RemovedMessageCount: removedCount,
-		Summary:              summary,
+		Summary:             summary,
 	}
 }
 
@@ -213,19 +225,20 @@ func (s *Session) Fork(branchName string) *Session {
 		bn = &trimmed
 	}
 	return &Session{
-		Version:         s.Version,
-		SessionID:       generateSessionID(),
-		CreatedAtMS:     now,
-		UpdatedAtMS:     now,
-		Messages:        copyMessages(s.Messages),
-		Compaction:      s.Compaction,
+		Version:     s.Version,
+		SessionID:   generateSessionID(),
+		CreatedAtMS: now,
+		UpdatedAtMS: now,
+		Messages:    copyMessages(s.Messages),
+		Title:       s.Title,
+		Compaction:  s.Compaction,
 		ForkInfo: &SessionFork{
 			ParentSessionID: s.SessionID,
 			BranchName:      bn,
 		},
-		workspaceRoot:   s.workspaceRoot,
-		PromptHistory:   copySlice(s.PromptHistory),
-		Model:           s.Model,
+		workspaceRoot: s.workspaceRoot,
+		PromptHistory: copySlice(s.PromptHistory),
+		Model:         s.Model,
 	}
 }
 
@@ -287,6 +300,9 @@ func (s *Session) renderJSONL() (string, error) {
 	if s.Model != "" {
 		meta["model"] = s.Model
 	}
+	if s.Title != "" {
+		meta["title"] = s.Title
+	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
 		return "", err
@@ -311,9 +327,9 @@ func (s *Session) renderJSONL() (string, error) {
 	// Prompt history entries
 	for _, entry := range s.PromptHistory {
 		rec := map[string]interface{}{
-			"type":          jsonlTypePromptEntry,
-			"timestamp_ms":  entry.TimestampMS,
-			"text":          entry.Text,
+			"type":         jsonlTypePromptEntry,
+			"timestamp_ms": entry.TimestampMS,
+			"text":         entry.Text,
 		}
 		recBytes, err := json.Marshal(rec)
 		if err != nil {
@@ -347,6 +363,7 @@ func parseJSONL(content string) (*Session, error) {
 	var fork *SessionFork
 	var workspaceRoot *string
 	var model string
+	var title string
 	var promptHistory []SessionPromptEntry
 
 	now := currentTimestampMS()
@@ -382,6 +399,7 @@ func parseJSONL(content string) (*Session, error) {
 				ForkInfo      *SessionFork `json:"fork,omitempty"`
 				WorkspaceRoot *string      `json:"workspace_root,omitempty"`
 				Model         string       `json:"model,omitempty"`
+				Title         string       `json:"title,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -393,6 +411,7 @@ func parseJSONL(content string) (*Session, error) {
 			fork = meta.ForkInfo
 			workspaceRoot = meta.WorkspaceRoot
 			model = meta.Model
+			title = meta.Title
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -435,16 +454,17 @@ func parseJSONL(content string) (*Session, error) {
 	}
 
 	return &Session{
-		Version:         version,
-		SessionID:       sessionID,
-		CreatedAtMS:     createdAtMS,
-		UpdatedAtMS:     updatedAtMS,
-		Messages:        messages,
-		Compaction:      compaction,
-		ForkInfo:        fork,
-		workspaceRoot:   workspaceRoot,
-		PromptHistory:   promptHistory,
-		Model:           model,
+		Version:       version,
+		SessionID:     sessionID,
+		CreatedAtMS:   createdAtMS,
+		UpdatedAtMS:   updatedAtMS,
+		Messages:      messages,
+		Title:         title,
+		Compaction:    compaction,
+		ForkInfo:      fork,
+		workspaceRoot: workspaceRoot,
+		PromptHistory: promptHistory,
+		Model:         model,
 	}, nil
 }
 
@@ -518,9 +538,9 @@ func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
 	defer f.Close()
 
 	rec := map[string]interface{}{
-		"type":          jsonlTypePromptEntry,
-		"timestamp_ms":  entry.TimestampMS,
-		"text":          entry.Text,
+		"type":         jsonlTypePromptEntry,
+		"timestamp_ms": entry.TimestampMS,
+		"text":         entry.Text,
 	}
 	data, err := json.Marshal(rec)
 	if err != nil {

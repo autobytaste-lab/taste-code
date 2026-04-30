@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -95,6 +96,51 @@ func TestCommandRegistryClearRewindAndSaveActiveSession(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryRenameUpdatesAndPersistsActiveSession(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "session.jsonl")
+	sess := session.New()
+	saveCount := 0
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		SaveSession: func() error {
+			saveCount++
+			return sess.SaveToPath(path)
+		},
+	})
+
+	out, err := reg.Execute("/rename Production parity")
+	if err != nil {
+		t.Fatalf("execute rename: %v", err)
+	}
+	if !strings.Contains(out, "Session renamed to: Production parity") {
+		t.Fatalf("unexpected rename output: %s", out)
+	}
+	if sess.Title != "Production parity" {
+		t.Fatalf("Title = %q, want Production parity", sess.Title)
+	}
+	if saveCount != 1 {
+		t.Fatalf("save count = %d, want 1", saveCount)
+	}
+	loaded, err := session.LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("load renamed session: %v", err)
+	}
+	if loaded.Title != "Production parity" {
+		t.Fatalf("loaded title = %q, want Production parity", loaded.Title)
+	}
+
+	status, err := reg.Execute("/status")
+	if err != nil {
+		t.Fatalf("execute status: %v", err)
+	}
+	if !strings.Contains(status, "Title: Production parity") {
+		t.Fatalf("status missing title:\n%s", status)
+	}
+}
+
 func TestCommandRegistryExportActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "export.md")
@@ -126,6 +172,51 @@ func TestCommandRegistryExportActiveSession(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("export missing %q:\n%s", want, string(data))
 		}
+	}
+}
+
+func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
+	tmp := t.TempDir()
+	sess := session.New()
+	sess.Title = "Share Test"
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("hello share"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("shared response")}),
+	}
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		CWD: tmp,
+	})
+
+	out, err := reg.Execute("/share report name")
+	if err != nil {
+		t.Fatalf("execute share: %v", err)
+	}
+	if !strings.Contains(out, "Share created") || !strings.Contains(out, "report-name.md") {
+		t.Fatalf("unexpected share output:\n%s", out)
+	}
+	path := filepath.Join(tmp, ".tastecode", "shares", "report-name.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read share file: %v", err)
+	}
+	for _, want := range []string{"# Conversation Export", "hello share", "shared response"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("share file missing %q:\n%s", want, string(data))
+		}
+	}
+}
+
+func TestCommandRegistryShareRequiresActiveSession(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	out, err := reg.Execute("/share")
+	if err != nil {
+		t.Fatalf("execute share: %v", err)
+	}
+	if !strings.Contains(out, "active session") {
+		t.Fatalf("unexpected share output: %s", out)
 	}
 }
 
@@ -234,6 +325,131 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	prompt := "agent slash test " + strconv.FormatInt(int64(os.Getpid()), 10)
+	created, err := reg.Execute("/tasks create " + prompt)
+	if err != nil {
+		t.Fatalf("execute /tasks create: %v", err)
+	}
+	taskID := extractTaskIDFromCommandOutput(t, created)
+
+	out, err := reg.Execute("/agents list")
+	if err != nil {
+		t.Fatalf("execute /agents list: %v", err)
+	}
+	if !strings.Contains(out, "Agents and task-backed work") || !strings.Contains(out, taskID) || !strings.Contains(out, prompt) {
+		t.Fatalf("agents list missing task-backed work:\n%s", out)
+	}
+
+	detail, err := reg.Execute("/agents task " + taskID)
+	if err != nil {
+		t.Fatalf("execute /agents task: %v", err)
+	}
+	if !strings.Contains(detail, "Agent task:") || !strings.Contains(detail, taskID) {
+		t.Fatalf("agents task missing detail:\n%s", detail)
+	}
+}
+
+func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	out, err := reg.Execute("/plan migrate slash command depth")
+	if err != nil {
+		t.Fatalf("execute /plan: %v", err)
+	}
+	for _, want := range []string{"Created planning task:", "plan: migrate slash command depth", "Plan the following work"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/plan output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	tmp := t.TempDir()
+	runGit(t, tmp, "init")
+	runGit(t, tmp, "config", "user.email", "test@example.com")
+	runGit(t, tmp, "config", "user.name", "TasteCode Test")
+	path := filepath.Join(tmp, "README.md")
+	if err := os.WriteFile(path, []byte("hello\n"), 0644); err != nil {
+		t.Fatalf("write initial file: %v", err)
+	}
+	runGit(t, tmp, "add", "README.md")
+	runGit(t, tmp, "commit", "-m", "initial")
+	if err := os.WriteFile(path, []byte("hello\nworld\n"), 0644); err != nil {
+		t.Fatalf("write changed file: %v", err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp})
+	out, err := reg.Execute("/review README.md")
+	if err != nil {
+		t.Fatalf("execute /review: %v", err)
+	}
+	for _, want := range []string{"Created review task:", "review: README.md", "Review the following git diff"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/review output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
+	loaded := session.New()
+	loaded.SessionID = "session-loaded"
+	loaded.Messages = []types.ConversationMessage{types.NewUserText("loaded prompt")}
+	called := false
+	reg := NewCommandRegistry(&CommandContext{
+		LoadSession: func(reference string) (*session.Session, string, error) {
+			called = true
+			if reference != "recent" {
+				t.Fatalf("reference = %q, want recent", reference)
+			}
+			return loaded, "/tmp/session-loaded.jsonl", nil
+		},
+	})
+
+	out, err := reg.Execute("/resume recent")
+	if err != nil {
+		t.Fatalf("execute /resume: %v", err)
+	}
+	if !called {
+		t.Fatalf("expected LoadSession to be called")
+	}
+	for _, want := range []string{"Loaded session session-loaded", "Autosave: /tmp/session-loaded.jsonl", "Messages: 1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/resume output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistrySummaryUsesActiveSession(t *testing.T) {
+	sess := session.New()
+	sess.Title = "Summary Test"
+	sess.Model = "test-model"
+	sess.Messages = []types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("system instructions")}),
+		types.NewUserText("please explain the change"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("here is the explanation")}),
+		types.NewToolResult("tool-1", "bash", "ok", false),
+	}
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+	})
+
+	out, err := reg.Execute("/summary")
+	if err != nil {
+		t.Fatalf("execute /summary: %v", err)
+	}
+	for _, want := range []string{"Session summary:", "Summary Test", "Messages:   4", "user=1 assistant=1 tool=1 system=1", "please explain the change", "here is the explanation"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/summary output missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 	cfg := &config.RuntimeFeatureConfig{
 		Hooks: config.RuntimeHookConfig{
@@ -276,6 +492,16 @@ func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
 	}
 	t.Fatalf("task ID not found in output:\n%s", output)
 	return ""
+}
+
+func runGit(t *testing.T, cwd string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = cwd
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, string(output))
+	}
 }
 
 func TestMCPCommandHelperProcess(t *testing.T) {

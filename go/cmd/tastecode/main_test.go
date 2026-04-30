@@ -481,18 +481,41 @@ func TestPrintSandboxStatus_JSON(t *testing.T) {
 // ─── runDoctor ──────────────────────────────────────────────────────────────
 
 func TestRunDoctor_Text(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	origWd, _ := os.Getwd()
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer os.Chdir(origWd)
+
 	output := captureStdout(func() {
 		runDoctor(0)
 	}, t)
 	if !strings.Contains(output, "Doctor") {
 		t.Errorf("expected 'Doctor' in output, got: %s", output)
 	}
-	if !strings.Contains(output, "placeholder") {
-		t.Errorf("expected 'placeholder' in doctor output, got: %s", output)
+	if strings.Contains(output, "placeholder") {
+		t.Errorf("doctor output should not be placeholder, got: %s", output)
+	}
+	for _, want := range []string{"Summary", "cwd", "config", "sessions", "provider"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("expected %q in doctor output, got: %s", want, output)
+		}
 	}
 }
 
 func TestRunDoctor_JSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	origWd, _ := os.Getwd()
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer os.Chdir(origWd)
+
 	output := captureStdout(func() {
 		runDoctor(1)
 	}, t)
@@ -502,6 +525,17 @@ func TestRunDoctor_JSON(t *testing.T) {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
 		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+	checks, ok := parsed["checks"].([]interface{})
+	if !ok || len(checks) == 0 {
+		t.Fatalf("expected non-empty checks in JSON output: %s", output)
+	}
+	summary, ok := parsed["summary"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected summary object in JSON output: %s", output)
+	}
+	if summary["total"].(float64) != float64(len(checks)) {
+		t.Fatalf("summary total = %v, checks len = %d", summary["total"], len(checks))
 	}
 }
 

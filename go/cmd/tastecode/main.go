@@ -131,11 +131,151 @@ func printSandboxStatus(format cli.OutputFormat) {
 }
 
 func runDoctor(format cli.OutputFormat) {
+	checks := collectDoctorChecks()
+	summary := summarizeDoctorChecks(checks)
 	if format == cli.OutputJSON {
-		fmt.Println(`{"kind":"doctor","checks":[],"summary":{"total":0,"ok":0,"warnings":0,"failures":0}}`)
-	} else {
-		fmt.Println("Doctor\n  Result           no checks yet (placeholder)")
+		payload := map[string]interface{}{
+			"kind":    "doctor",
+			"checks":  checks,
+			"summary": summary,
+		}
+		data, err := json.Marshal(payload)
+		if err != nil {
+			fmt.Println(`{"kind":"doctor","checks":[],"summary":{"total":0,"ok":0,"warnings":0,"failures":1},"error":"marshal doctor output"}`)
+			return
+		}
+		fmt.Println(string(data))
+		return
 	}
+
+	fmt.Println("Doctor")
+	fmt.Printf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures)
+	fmt.Println("  Checks")
+	for _, check := range checks {
+		fmt.Printf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message)
+	}
+}
+
+type doctorCheck struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+type doctorSummary struct {
+	Total    int `json:"total"`
+	OK       int `json:"ok"`
+	Warnings int `json:"warnings"`
+	Failures int `json:"failures"`
+}
+
+func collectDoctorChecks() []doctorCheck {
+	var checks []doctorCheck
+	cwd, err := os.Getwd()
+	if err != nil {
+		return append(checks, doctorCheck{Name: "cwd", Status: "failure", Message: "cannot read current working directory", Detail: err.Error()})
+	}
+	checks = append(checks, doctorCheck{Name: "cwd", Status: "ok", Message: cwd})
+
+	cfg, err := config.LoadFromDir(cwd)
+	if err != nil {
+		checks = append(checks, doctorCheck{Name: "config", Status: "failure", Message: "configuration failed to load", Detail: err.Error()})
+	} else {
+		checks = append(checks, doctorCheck{Name: "config", Status: "ok", Message: fmt.Sprintf("%d config files loaded", len(cfg.LoadedEntries))})
+		checks = append(checks, doctorProviderCheck(cfg))
+		checks = append(checks, doctorMCPCommandChecks(cfg.FeatureConfig.Mcp)...)
+	}
+
+	if store, err := session.FromCwd(cwd); err != nil {
+		checks = append(checks, doctorCheck{Name: "sessions", Status: "failure", Message: "session directory is not writable", Detail: err.Error()})
+	} else {
+		checks = append(checks, doctorCheck{Name: "sessions", Status: "ok", Message: store.SessionsDir()})
+	}
+
+	if path, err := exec.LookPath("git"); err != nil {
+		checks = append(checks, doctorCheck{Name: "git", Status: "warning", Message: "git executable not found"})
+	} else if out, err := exec.Command("git", "-C", cwd, "rev-parse", "--is-inside-work-tree").CombinedOutput(); err != nil {
+		checks = append(checks, doctorCheck{Name: "git", Status: "warning", Message: "current directory is not a git worktree", Detail: strings.TrimSpace(string(out))})
+	} else {
+		checks = append(checks, doctorCheck{Name: "git", Status: "ok", Message: path})
+	}
+
+	if path, err := exec.LookPath("go"); err != nil {
+		checks = append(checks, doctorCheck{Name: "go", Status: "warning", Message: "go executable not found"})
+	} else if out, err := exec.Command(path, "version").CombinedOutput(); err != nil {
+		checks = append(checks, doctorCheck{Name: "go", Status: "warning", Message: "go version failed", Detail: strings.TrimSpace(string(out))})
+	} else {
+		checks = append(checks, doctorCheck{Name: "go", Status: "ok", Message: strings.TrimSpace(string(out))})
+	}
+
+	return checks
+}
+
+func doctorProviderCheck(cfg *config.RuntimeConfig) doctorCheck {
+	provider := "anthropic"
+	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider) != "" {
+		provider = strings.ToLower(strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider))
+	}
+	envName := providerAPIKeyEnv(provider)
+	if envName == "" {
+		return doctorCheck{Name: "provider", Status: "warning", Message: fmt.Sprintf("unknown provider %q", provider)}
+	}
+	if strings.TrimSpace(os.Getenv(envName)) == "" {
+		return doctorCheck{Name: "provider", Status: "warning", Message: fmt.Sprintf("%s is not set for provider %s", envName, provider)}
+	}
+	return doctorCheck{Name: "provider", Status: "ok", Message: fmt.Sprintf("%s configured for %s", envName, provider)}
+}
+
+func providerAPIKeyEnv(provider string) string {
+	switch provider {
+	case "anthropic":
+		return "ANTHROPIC_API_KEY"
+	case "openai":
+		return "OPENAI_API_KEY"
+	case "xai":
+		return "XAI_API_KEY"
+	case "dashscope":
+		return "DASHSCOPE_API_KEY"
+	default:
+		return ""
+	}
+}
+
+func doctorMCPCommandChecks(collection config.McpConfigCollection) []doctorCheck {
+	configs := mcpServerConfigsFromConfig(collection)
+	if len(configs) == 0 {
+		return nil
+	}
+	checks := make([]doctorCheck, 0, len(configs))
+	for _, server := range configs {
+		name := "mcp:" + server.Name
+		if strings.TrimSpace(server.Command) == "" {
+			checks = append(checks, doctorCheck{Name: name, Status: "warning", Message: "stdio command is empty"})
+			continue
+		}
+		if path, err := exec.LookPath(server.Command); err != nil {
+			checks = append(checks, doctorCheck{Name: name, Status: "warning", Message: fmt.Sprintf("command %q not found", server.Command)})
+		} else {
+			checks = append(checks, doctorCheck{Name: name, Status: "ok", Message: path})
+		}
+	}
+	return checks
+}
+
+func summarizeDoctorChecks(checks []doctorCheck) doctorSummary {
+	summary := doctorSummary{Total: len(checks)}
+	for _, check := range checks {
+		switch check.Status {
+		case "ok":
+			summary.OK++
+		case "warning":
+			summary.Warnings++
+		case "failure":
+			summary.Failures++
+		}
+	}
+	return summary
 }
 
 func printAcpStatus(format cli.OutputFormat) {
@@ -931,6 +1071,51 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		SaveSession: func() error {
 			return sess.SaveToPath(handle.Path)
 		},
+		LoadSession: func(reference string) (*session.Session, string, error) {
+			if err := sess.SaveToPath(handle.Path); err != nil {
+				return nil, "", fmt.Errorf("save current session: %w", err)
+			}
+			loaded, err := store.LoadSession(reference)
+			if err != nil {
+				return nil, "", err
+			}
+			loaded.Session.WithWorkspaceRoot(store.WorkspaceRoot()).WithPersistencePath(loaded.Handle.Path)
+			if loaded.Session.Model == "" {
+				loaded.Session.Model = client.Model()
+			}
+
+			nextMonitor := monitor
+			if nextMonitor == nil {
+				nextMonitor = logger.Default()
+			}
+			if processMonitor != nil {
+				if sessionMonitor, logErr := processMonitor.ForSession(loaded.Session.SessionID); logErr != nil {
+					processMonitor.Error("repl.session_logger_failed", logErr, "session_id", loaded.Session.SessionID)
+				} else {
+					if monitor != nil && monitor != processMonitor {
+						_ = monitor.Close()
+					}
+					monitor = sessionMonitor
+					nextMonitor = sessionMonitor
+				}
+			}
+			sess = loaded.Session
+			handle = loaded.Handle
+			rt = runtimepkg.New(
+				sess,
+				client,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager)...,
+			)
+			nextMonitor.Info("repl.session_loaded",
+				"session_id", sess.SessionID,
+				"model", client.Model(),
+				"provider", client.Provider().String(),
+				"cwd", cwd,
+				"autosave_path", handle.Path,
+				"log_path", nextMonitor.Path(),
+			)
+			return sess, handle.Path, nil
+		},
 	})
 
 	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -1574,6 +1759,10 @@ func handleReplSlashCommand(
 			}
 			cwd := store.WorkspaceRoot()
 			next := session.New().WithWorkspaceRoot(cwd)
+			title := strings.TrimSpace(strings.TrimPrefix(args, parts[1]))
+			if title != "" {
+				next.Title = title
+			}
 			next.Model = client.Model()
 			nextHandle := store.CreateHandle(next.SessionID)
 			next.WithPersistencePath(nextHandle.Path)
@@ -1621,6 +1810,15 @@ func handleReplSlashCommand(
 				fmt.Fprintf(&out, "  %s (%d messages)\n", summary.ID, summary.MessageCount)
 			}
 			return strings.TrimRight(out.String(), "\n"), true
+		case "load", "resume":
+			if len(parts) < 3 {
+				return "Usage: /session load <session-id|recent|path>", true
+			}
+			output, err := registry.Execute("/resume " + strings.Join(parts[2:], " "))
+			if err != nil {
+				return err.Error(), true
+			}
+			return strings.TrimRight(output, "\n"), true
 		case "", "show":
 			return fmt.Sprintf("Session: %s\nAutosave: %s\nMessages: %d", (*sess).SessionID, handle.Path, len((*sess).Messages)), true
 		}

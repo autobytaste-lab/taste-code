@@ -164,6 +164,45 @@ func TestPushPromptEntry(t *testing.T) {
 	}
 }
 
+func TestRenamePersistsInJSONLMeta(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "renamed.jsonl")
+
+	sess := New()
+	if err := sess.Rename("Sprint planning"); err != nil {
+		t.Fatalf("Rename error: %v", err)
+	}
+	if sess.Title != "Sprint planning" {
+		t.Fatalf("Title = %q, want Sprint planning", sess.Title)
+	}
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read saved file: %v", err)
+	}
+	if !strings.Contains(string(data), `"title":"Sprint planning"`) {
+		t.Fatalf("saved session missing title:\n%s", string(data))
+	}
+
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+	if loaded.Title != "Sprint planning" {
+		t.Errorf("loaded title = %q, want Sprint planning", loaded.Title)
+	}
+}
+
+func TestRenameRejectsEmptyTitle(t *testing.T) {
+	sess := New()
+	if err := sess.Rename("  "); err == nil {
+		t.Fatal("expected error for empty title")
+	}
+}
+
 func TestMessageCount(t *testing.T) {
 	sess := New()
 

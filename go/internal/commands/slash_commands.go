@@ -43,6 +43,7 @@ type CommandContext struct {
 	MCPManager          *mcppkg.McpServerManager
 	SessionPath         func() string
 	SaveSession         func() error
+	LoadSession         func(reference string) (*session.Session, string, error)
 }
 
 // CommandRegistry manages registered slash commands.
@@ -185,6 +186,9 @@ func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string
 	sb.WriteString(fmt.Sprintf("Session status: active\n"))
 	if sess := activeSession(ctx); sess != nil {
 		sb.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
+		if sess.Title != "" {
+			sb.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
+		}
 		sb.WriteString(fmt.Sprintf("Messages: %d\n", len(sess.Messages)))
 		if path := activeSessionPath(ctx); path != "" {
 			sb.WriteString(fmt.Sprintf("Autosave: %s\n", path))
@@ -288,18 +292,26 @@ func (r *CommandRegistry) handleCost(args string, ctx *CommandContext) (string, 
 }
 
 func (r *CommandRegistry) handleResume(args string, ctx *CommandContext) (string, error) {
-	if args == "" {
+	reference := strings.TrimSpace(args)
+	if reference == "" {
 		return "Usage: /resume <session-id>", nil
 	}
-	if ctx.SessionControl != nil {
-		session, err := ctx.SessionControl.LoadSession(args)
+	if ctx != nil && ctx.LoadSession != nil {
+		loaded, path, err := ctx.LoadSession(reference)
 		if err != nil {
-			return fmt.Sprintf("Failed to load session %s: %v", args, err), nil
+			return fmt.Sprintf("Failed to load session %s: %v", reference, err), nil
+		}
+		return fmt.Sprintf("Loaded session %s\nAutosave: %s\nMessages: %d", loaded.SessionID, path, len(loaded.Messages)), nil
+	}
+	if ctx.SessionControl != nil {
+		session, err := ctx.SessionControl.LoadSession(reference)
+		if err != nil {
+			return fmt.Sprintf("Failed to load session %s: %v", reference, err), nil
 		}
 		msgCount := len(session.Messages)
 		return fmt.Sprintf("Loaded session '%s' (%d messages)", session.Title, msgCount), nil
 	}
-	return fmt.Sprintf("Session %s loaded (placeholder — full implementation requires SessionStore)", args), nil
+	return "Resume not available without an active session store", nil
 }
 
 func (r *CommandRegistry) handleConfig(args string, ctx *CommandContext) (string, error) {
@@ -471,6 +483,7 @@ func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string
 	}
 
 	cmd := exec.Command("git", "diff")
+	cmd.Dir = cwd
 	output, outErr := cmd.Output()
 	if outErr != nil {
 		return fmt.Sprintf("Failed to get changes: %v (not a git repo?)", outErr), nil
@@ -482,11 +495,14 @@ func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string
 	}
 
 	cmd = exec.Command("git", "diff", "--no-color")
+	cmd.Dir = cwd
 	output, _ = cmd.Output()
 
 	commitMsg := fmt.Sprintf("chore: update code (%d lines changed)", len(strings.Split(string(output), "\n")))
 
-	exec.Command("git", "add", "-A").Run()
+	addCmd := exec.Command("git", "add", "-A")
+	addCmd.Dir = cwd
+	_ = addCmd.Run()
 
 	cmd = exec.Command("git", "commit", "-m", commitMsg)
 	cmd.Dir = cwd
@@ -529,11 +545,23 @@ func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(args)
+	action := ""
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "load", "resume":
+		if len(parts) < 2 {
+			return "Usage: /session load <session-id|recent|path>", nil
+		}
+		return r.handleResume(strings.Join(parts[1:], " "), ctx)
+	}
 	if ctx.SessionControl == nil {
 		return "Session management not available", nil
 	}
 
-	switch strings.ToLower(strings.TrimSpace(args)) {
+	switch action {
 	case "list":
 		ids := ctx.SessionControl.ListSessions()
 		if len(ids) == 0 {
@@ -547,8 +575,8 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 		return sb.String(), nil
 	case "new":
 		title := "Untitled"
-		if args != "" {
-			title = strings.TrimSpace(args)
+		if len(parts) > 1 {
+			title = strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
 		}
 		session, createErr := ctx.SessionControl.CreateSession(title)
 		if createErr != nil {
@@ -556,12 +584,50 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 		}
 		return fmt.Sprintf("Created session '%s' (id: %s)", session.Title, session.ID), nil
 	default:
-		return "Usage: /session [list|new <title>]", nil
+		return "Usage: /session [list|new <title>|load <session-id|recent|path>]", nil
 	}
 }
 
 func (r *CommandRegistry) handleAgents(args string, ctx *CommandContext) (string, error) {
-	return "Agents: no agents configured\nNote: agent management requires Task/Team integration", nil
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "", "list", "ls", "tasks":
+		raw, err := executeRuntimeTool(ctx, "task_list", `{}`)
+		if err != nil {
+			return fmt.Sprintf("agents list error: %v", err), nil
+		}
+		rendered := renderTaskList(raw)
+		if rendered == "Tasks: none" {
+			return "Agents: no active task-backed agents", nil
+		}
+		return "Agents and task-backed work:\n" + rendered, nil
+	case "task", "get", "show":
+		if len(parts) < 2 {
+			return "Usage: /agents task <task-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_get", map[string]interface{}{"task_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("agents task error: %v", err), nil
+		}
+		return renderTaskDetail("Agent task", raw), nil
+	case "stop":
+		if len(parts) < 2 {
+			return "Usage: /agents stop <task-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "task_stop", map[string]interface{}{"task_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("agents stop error: %v", err), nil
+		}
+		return renderTaskDetail("Stopped agent task", raw), nil
+	case "help", "-h", "--help":
+		return "Usage: /agents [list|task <task-id>|stop <task-id>]", nil
+	default:
+		return fmt.Sprintf("Unknown agents action: %s. Use /agents help", action), nil
+	}
 }
 
 func (r *CommandRegistry) handleSkills(args string, ctx *CommandContext) (string, error) {
@@ -607,10 +673,19 @@ func (r *CommandRegistry) handleThinking(args string, ctx *CommandContext) (stri
 }
 
 func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, error) {
-	if args == "" {
+	task := strings.TrimSpace(args)
+	if task == "" {
 		return "Usage: /plan <task description>\nRuns a planning prompt with multi-step reasoning.", nil
 	}
-	return fmt.Sprintf("Planning prompt queued for: %s\nNote: full implementation requires LLM integration", args), nil
+	prompt := "Plan the following work before editing code. Produce a concise implementation plan with scope, ordered steps, risks, and validation commands.\n\nTask:\n" + task
+	raw, err := executeRuntimeToolJSON(ctx, "task_create", map[string]interface{}{
+		"prompt":      prompt,
+		"description": "plan: " + firstLine(task),
+	})
+	if err != nil {
+		return fmt.Sprintf("plan task error: %v", err), nil
+	}
+	return renderTaskDetail("Created planning task", raw), nil
 }
 
 func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string, error) {
@@ -621,7 +696,13 @@ func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string
 		_ = err
 	}
 
-	cmd := exec.Command("git", "diff")
+	gitArgs := []string{"diff", "--no-color"}
+	scope := strings.TrimSpace(args)
+	if scope != "" {
+		gitArgs = append(gitArgs, "--", scope)
+	}
+	cmd := exec.Command("git", gitArgs...)
+	cmd.Dir = cwd
 	output, outErr := cmd.Output()
 	if outErr != nil {
 		return fmt.Sprintf("Failed to get changes for review: %v", outErr), nil
@@ -632,7 +713,19 @@ func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string
 		return "No changes to review. Run git add first.", nil
 	}
 
-	return fmt.Sprintf("Code review queued for %d lines of changes\nNote: full implementation requires LLM integration", len(strings.Split(diffStr, "\n"))), nil
+	prompt := "Review the following git diff for bugs, regressions, missing tests, and risky behavior. Lead with findings ordered by severity and cite file paths from the diff.\n\nDiff:\n" + diffStr
+	description := fmt.Sprintf("review: %d changed lines", len(strings.Split(diffStr, "\n")))
+	if scope != "" {
+		description = "review: " + scope
+	}
+	raw, err := executeRuntimeToolJSON(ctx, "task_create", map[string]interface{}{
+		"prompt":      prompt,
+		"description": description,
+	})
+	if err != nil {
+		return fmt.Sprintf("review task error: %v", err), nil
+	}
+	return renderTaskDetail("Created review task", raw), nil
 }
 
 func (r *CommandRegistry) handleTasks(args string, ctx *CommandContext) (string, error) {
@@ -773,13 +866,21 @@ func (r *CommandRegistry) handleStats(args string, ctx *CommandContext) (string,
 }
 
 func (r *CommandRegistry) handleRename(args string, ctx *CommandContext) (string, error) {
-	if args == "" {
+	title := strings.TrimSpace(args)
+	if title == "" {
 		return "Usage: /rename <new-title>", nil
 	}
-	if ctx.SessionControl != nil {
-		return fmt.Sprintf("Session renamed to '%s' (placeholder — requires active session context)", args), nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Rename not available without active session context", nil
 	}
-	return "Rename placeholder: full implementation requires SessionStore", nil
+	if err := sess.Rename(title); err != nil {
+		return fmt.Sprintf("rename error: %v", err), nil
+	}
+	if err := saveActiveSession(ctx); err != nil {
+		return fmt.Sprintf("rename save error: %v", err), nil
+	}
+	return fmt.Sprintf("Session renamed to: %s", sess.Title), nil
 }
 
 func (r *CommandRegistry) handleCopy(args string, ctx *CommandContext) (string, error) {
@@ -787,7 +888,40 @@ func (r *CommandRegistry) handleCopy(args string, ctx *CommandContext) (string, 
 }
 
 func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string, error) {
-	return "Share conversation: not implemented\nNote: full implementation would create a gist or shareable link.", nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Share not available without active session context", nil
+	}
+
+	cwd := "."
+	if ctx != nil && ctx.CWD != "" {
+		cwd = ctx.CWD
+	} else if detected, err := os.Getwd(); err == nil {
+		cwd = detected
+	}
+	shareDir := filepath.Join(cwd, ".tastecode", "shares")
+	if err := os.MkdirAll(shareDir, 0755); err != nil {
+		return fmt.Sprintf("share error: %v", err), nil
+	}
+
+	filename := strings.TrimSpace(args)
+	if filename == "" {
+		filename = fmt.Sprintf("%s-%d.md", sanitizeShareFilename(sess.SessionID), time.Now().Unix())
+	}
+	if !strings.HasSuffix(strings.ToLower(filename), ".md") {
+		filename += ".md"
+	}
+	filename = sanitizeShareFilename(filename)
+	if filename == "" || filename == ".md" {
+		return "Usage: /share [filename.md]", nil
+	}
+
+	path := filepath.Join(shareDir, filename)
+	markdown := renderSessionMarkdown(sess)
+	if err := os.WriteFile(path, []byte(markdown), 0644); err != nil {
+		return fmt.Sprintf("share error: %v", err), nil
+	}
+	return fmt.Sprintf("Share created\n  File             %s\n  Session          %s\n  Messages         %d", path, sess.SessionID, len(sess.Messages)), nil
 }
 
 func (r *CommandRegistry) handleFeedback(args string, ctx *CommandContext) (string, error) {
@@ -942,6 +1076,7 @@ func (r *CommandRegistry) handleBranch(args string, ctx *CommandContext) (string
 	}
 
 	cmd := exec.Command("git", "branch", "--show-current")
+	cmd.Dir = cwd
 	output, outErr := cmd.Output()
 	if outErr != nil {
 		return fmt.Sprintf("Failed to get branch: %v (not a git repo?)", outErr), nil
@@ -985,10 +1120,49 @@ func (r *CommandRegistry) handleRewind(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (string, error) {
-	if ctx.SessionControl == nil {
-		return "Session summary not available", nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Summary not available without active session context", nil
 	}
-	return "Summary generation requires LLM integration with full conversation context", nil
+	var userCount, assistantCount, toolCount, systemCount int
+	var lastUser, lastAssistant string
+	for _, msg := range sess.Messages {
+		switch msg.Role {
+		case types.MessageRoleUser:
+			userCount++
+			if text := firstTextBlock(msg); text != "" {
+				lastUser = text
+			}
+		case types.MessageRoleAssistant:
+			assistantCount++
+			if text := firstTextBlock(msg); text != "" {
+				lastAssistant = text
+			}
+		case types.MessageRoleTool:
+			toolCount++
+		case types.MessageRoleSystem:
+			systemCount++
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString("Session summary:\n")
+	writeTaskField(&sb, "Session", sess.SessionID)
+	writeTaskField(&sb, "Title", sess.Title)
+	if sess.Model != "" {
+		writeTaskField(&sb, "Model", sess.Model)
+	}
+	sb.WriteString(fmt.Sprintf("  %-11s %d\n", "Messages:", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  %-11s user=%d assistant=%d tool=%d system=%d\n", "Roles:", userCount, assistantCount, toolCount, systemCount))
+	if lastUser != "" {
+		writeTaskField(&sb, "Last user", firstLine(lastUser))
+	}
+	if lastAssistant != "" {
+		writeTaskField(&sb, "Last reply", firstLine(lastAssistant))
+	}
+	if sess.Compaction != nil && sess.Compaction.Summary != "" {
+		writeTaskField(&sb, "Compact", firstLine(sess.Compaction.Summary))
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
 func executeRuntimeTool(ctx *CommandContext, toolName string, input string) (string, error) {
@@ -1106,6 +1280,38 @@ func firstLine(value string) string {
 	}
 	line, _, _ := strings.Cut(value, "\n")
 	return strings.TrimSpace(line)
+}
+
+func firstTextBlock(msg types.ConversationMessage) string {
+	for _, block := range msg.Blocks {
+		if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
+			return block.Text
+		}
+	}
+	return ""
+}
+
+func sanitizeShareFilename(name string) string {
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "." || name == string(os.PathSeparator) {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z':
+			b.WriteRune(r)
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r)
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteRune('-')
+		}
+	}
+	return b.String()
 }
 
 func activeSession(ctx *CommandContext) *session.Session {
