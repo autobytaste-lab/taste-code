@@ -153,6 +153,47 @@ func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	}
 }
 
+func TestRegisterLspServersFromConfig(t *testing.T) {
+	reg := runtimepkg.GetLspRegistry()
+	defer reg.Disconnect("go")
+
+	root := t.TempDir()
+	registered := registerLspServersFromConfig(config.LspConfigCollection{
+		Servers: map[string]config.LspServerConfig{
+			"go": {
+				Command:      "gopls",
+				Args:         []string{"serve"},
+				RootPath:     ".",
+				Capabilities: []string{"hover"},
+			},
+			"python": {
+				Command:  "pyright-langserver",
+				Disabled: true,
+			},
+		},
+	}, root)
+
+	if len(registered) != 1 || registered[0] != "go" {
+		t.Fatalf("registered = %v, want [go]", registered)
+	}
+	server := reg.Get("go")
+	if server == nil {
+		t.Fatal("go LSP server should be registered")
+	}
+	if server.CommandPath != "gopls" {
+		t.Errorf("CommandPath = %q, want gopls", server.CommandPath)
+	}
+	if len(server.CommandArgs) != 1 || server.CommandArgs[0] != "serve" {
+		t.Errorf("CommandArgs = %v, want [serve]", server.CommandArgs)
+	}
+	if server.RootPath == nil || *server.RootPath != root {
+		t.Errorf("RootPath = %v, want %q", server.RootPath, root)
+	}
+	if reg.Get("python") != nil {
+		t.Error("disabled python server should not be registered")
+	}
+}
+
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────
 
 func TestInitCommand_FreshRepo(t *testing.T) {

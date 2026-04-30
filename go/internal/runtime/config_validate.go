@@ -147,6 +147,7 @@ var topLevelFields = []FieldSpec{
 	{"permissions", FieldObject},
 	{"permissionMode", FieldString},
 	{"mcpServers", FieldObject},
+	{"lspServers", FieldObject},
 	{"oauth", FieldObject},
 	{"enabledPlugins", FieldObject},
 	{"plugins", FieldObject},
