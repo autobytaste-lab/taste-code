@@ -22,6 +22,16 @@
               "new_project",
               "bootstrap",
               "bootstrap_project",
+              "new_project_answer",
+              "new_project_status",
+              "new_project_reset",
+              "new_project_finalize",
+              "answer",
+              "discovery_answer",
+              "discovery_status",
+              "discovery_reset",
+              "discovery_finalize",
+              "finalize",
               "roadmap",
               "roadmap_analyze",
               "state",
@@ -59,7 +69,60 @@
           },
           "objective": {
             "type": "string",
-            "description": "Optional project objective for new-project bootstrap. Defaults to a production-ready project objective inferred from the workspace name."
+            "description": "Optional project objective seed for interactive new-project discovery."
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "Skip interactive new-project discovery and create conservative planning files immediately."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Create planning files immediately using provided answers or objective."
+          },
+          "skip_questions": {
+            "type": "boolean",
+            "description": "Alias for skipping interactive new-project discovery."
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Captured interactive project discovery answers: project_vision, target_users, core_workflows, must_have_requirements, constraints, integrations, success_criteria, non_goals, open_questions."
+          },
+          "answer": {
+            "type": "string",
+            "description": "Answer text for the current interactive new-project discovery question."
+          },
+          "response": {
+            "type": "string",
+            "description": "Alias for answer."
+          },
+          "project_vision": {
+            "type": "string",
+            "description": "Captured answer for what is being built and why."
+          },
+          "target_users": {
+            "type": "string",
+            "description": "Captured answer for initial users and jobs to be done."
+          },
+          "core_workflows": {
+            "type": "string",
+            "description": "Captured core workflows, screens, commands, or APIs."
+          },
+          "must_have_requirements": {
+            "type": "string",
+            "description": "Captured non-negotiable first-version requirements."
+          },
+          "constraints": {
+            "type": "string",
+            "description": "Captured technical, business, deployment, budget, or deadline constraints."
+          },
+          "integrations": {
+            "type": "string",
+            "description": "Captured external integrations or services."
+          },
+          "success_criteria": {
+            "type": "string",
+            "description": "Captured verification and definition-of-done criteria."
           },
           "workspace": {
             "type": "string",

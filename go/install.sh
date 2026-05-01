@@ -45,7 +45,7 @@ else
 fi
 
 CURRENT_STEP=0
-TOTAL_STEPS=8
+TOTAL_STEPS=9
 
 step() {
     CURRENT_STEP=$((CURRENT_STEP + 1))
@@ -386,7 +386,26 @@ fi
 ok "built ${TASTECODE_BIN}"
 
 # ---------------------------------------------------------------------------
-# Step 6: configure shell PATH
+# Step 6: install bundled plugins
+# ---------------------------------------------------------------------------
+
+step "Installing bundled plugins"
+
+BUNDLED_SOURCE_DIR="${MODULE_ROOT}/plugins"
+BUNDLED_TARGET_DIR="${HOME}/.tastecode/plugins/bundled"
+
+if [ -d "${BUNDLED_SOURCE_DIR}" ]; then
+    mkdir -p "$(dirname "${BUNDLED_TARGET_DIR}")"
+    rm -rf "${BUNDLED_TARGET_DIR}"
+    mkdir -p "${BUNDLED_TARGET_DIR}"
+    cp -R "${BUNDLED_SOURCE_DIR}/." "${BUNDLED_TARGET_DIR}/"
+    ok "bundled plugins installed to ${BUNDLED_TARGET_DIR}"
+else
+    warn "no bundled plugins directory found at ${BUNDLED_SOURCE_DIR}"
+fi
+
+# ---------------------------------------------------------------------------
+# Step 7: configure shell PATH
 # ---------------------------------------------------------------------------
 
 step "Configuring shell PATH"
@@ -409,7 +428,7 @@ case ":${PATH}:" in
 esac
 
 # ---------------------------------------------------------------------------
-# Step 7: post-install verification
+# Step 8: post-install verification
 # ---------------------------------------------------------------------------
 
 step "Verifying the installed binary"
@@ -436,7 +455,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 8: next steps
+# Step 9: next steps
 # ---------------------------------------------------------------------------
 
 step "Next steps"

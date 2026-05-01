@@ -17,6 +17,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
 
 // validLegacySessionJSONL returns a minimal legacy-format JSON session file
@@ -59,6 +60,28 @@ func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
 	}
 }
 
+func TestParseGSDDiscoveryPrompt(t *testing.T) {
+	output := `GSD new project
+  Mode            interactive discovery
+  Ask             Who should use this first?
+  Recommended answers
+    - 1. Solo developers
+    - 2. Small engineering teams
+  Guide
+    - /gsd answer 1`
+
+	prompt, ok := parseGSDDiscoveryPrompt(output)
+	if !ok {
+		t.Fatal("expected GSD discovery prompt")
+	}
+	if prompt.Question != "Who should use this first?" {
+		t.Fatalf("question = %q", prompt.Question)
+	}
+	if len(prompt.Options) != 2 || prompt.Options[0] != "Solo developers" || prompt.Options[1] != "Small engineering teams" {
+		t.Fatalf("options = %#v", prompt.Options)
+	}
+}
+
 func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	project := t.TempDir()
 	nested := filepath.Join(project, "cmd", "tastecode")
@@ -96,6 +119,63 @@ func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	tools := manager.EnabledTools()
 	if len(tools) != 1 || tools[0].Name != "demo_tool" {
 		t.Fatalf("expected project plugin tool from ancestor plugins dir, got %#v", tools)
+	}
+}
+
+func TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD(t *testing.T) {
+	project := t.TempDir()
+	pluginRoot := filepath.Join(project, "go", "plugins", "demo")
+	writeTestPlugin(t, pluginRoot, "demo", "demo_tool")
+
+	manager, failures := pluginManagerFromConfig(config.RuntimePluginConfig{}, filepath.Join(project, ".tastecode"), project)
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin failures: %+v", failures)
+	}
+	tools := manager.EnabledTools()
+	if len(tools) != 1 || tools[0].Name != "demo_tool" {
+		t.Fatalf("expected plugin tool from go/plugins dir, got %#v", tools)
+	}
+}
+
+func TestPluginManagerDiscoversInstalledBundledPluginFallback(t *testing.T) {
+	project := t.TempDir()
+	configHome := filepath.Join(project, ".tastecode")
+	pluginRoot := filepath.Join(configHome, "plugins", "bundled", "demo")
+	writeTestPlugin(t, pluginRoot, "demo", "demo_tool")
+
+	manager, failures := pluginManagerFromConfig(config.RuntimePluginConfig{}, configHome, filepath.Join(project, "workspace"))
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin failures: %+v", failures)
+	}
+	tools := manager.EnabledTools()
+	if len(tools) != 1 || tools[0].Name != "demo_tool" {
+		t.Fatalf("expected plugin tool from installed bundled dir, got %#v", tools)
+	}
+}
+
+func writeTestPlugin(t *testing.T, pluginRoot string, name string, toolName string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(pluginRoot, "tools"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := fmt.Sprintf(`{
+  "name": %q,
+  "version": "1.0.0",
+  "description": "demo",
+  "defaultEnabled": true,
+  "tools": [{
+    "name": %q,
+    "description": "demo tool",
+    "inputSchema": {"type":"object"},
+    "command": "./tools/echo.sh",
+    "requiredPermission": "read-only"
+  }]
+}`, name, toolName)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -174,6 +254,49 @@ func TestRuntimeParallelismConfigUsesPerformanceConfig(t *testing.T) {
 	got := runtimeParallelismConfig(cfg)
 	if !got.Enabled || got.ToolReadParallelism != 4 || got.SearchParallelism != 12 {
 		t.Fatalf("runtimeParallelismConfig = %+v, want enabled read=4 search=12", got)
+	}
+}
+
+func TestTUIPermissionPrompterAllowsEscalationViaAskPrompt(t *testing.T) {
+	var question string
+	prompter := &tuiPermissionPrompter{
+		emit: func() tui.BubbleREPLEmit {
+			return func(event tui.BubbleREPLStreamEvent) {
+				if event.Ask == nil {
+					t.Fatal("expected ask prompt event")
+				}
+				question = event.Ask.Question
+				event.Ask.Reply <- "Allow"
+			}
+		},
+	}
+	decision := prompter.Decide(&runtimepkg.PermissionRequest{
+		ToolName:     "bash",
+		CurrentMode:  runtimepkg.PermissionWorkspaceWrite,
+		RequiredMode: runtimepkg.PermissionDangerFull,
+		Reason:       "tool 'bash' requires approval to escalate from workspace-write to danger-full-access",
+	})
+	if decision != runtimepkg.PromptAllow {
+		t.Fatalf("decision = %v, want PromptAllow", decision)
+	}
+	if !strings.Contains(question, "requires approval") || !strings.Contains(question, "Tool: bash") {
+		t.Fatalf("unexpected permission prompt question: %q", question)
+	}
+}
+
+func TestTUIPermissionPrompterDeniesWhenPromptUnavailable(t *testing.T) {
+	prompter := &tuiPermissionPrompter{}
+	decision := prompter.Decide(&runtimepkg.PermissionRequest{
+		ToolName:     "bash",
+		CurrentMode:  runtimepkg.PermissionWorkspaceWrite,
+		RequiredMode: runtimepkg.PermissionDangerFull,
+		Reason:       "escalation needed",
+	})
+	if decision != runtimepkg.PromptDeny {
+		t.Fatalf("decision = %v, want PromptDeny", decision)
+	}
+	if got := prompter.GetDeniedReason(); strings.Contains(strings.ToUpper(got), "ESCALATION NEEDED") || got == "" {
+		t.Fatalf("denied reason should be actionable and not raw escalation text, got %q", got)
 	}
 }
 

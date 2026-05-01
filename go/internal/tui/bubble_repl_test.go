@@ -158,7 +158,7 @@ func TestBubbleREPLSuggestsGSDSubcommands(t *testing.T) {
 		t.Fatalf("suggestions = %#v, want /gsd new first", suggestions)
 	}
 	view := model.View()
-	if !strings.Contains(view, "/gsd new") || !strings.Contains(view, "Bootstrap .planning") {
+	if !strings.Contains(view, "/gsd new") || !strings.Contains(view, "interactive project discovery") {
 		t.Fatalf("view should show gsd subcommand suggestions:\n%s", view)
 	}
 }
@@ -925,6 +925,56 @@ func TestBubbleREPLAllowsTypingAskUserQuestionAnswerWhileBusy(t *testing.T) {
 		}
 	default:
 		t.Fatal("expected answer to be sent to ask_user_question handler")
+	}
+}
+
+func TestBubbleREPLSelectsAskPromptOptionWithArrowKeys(t *testing.T) {
+	reply := make(chan string, 1)
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		t.Fatalf("submit should not run while selecting ask prompt answer")
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 1)
+
+	next, _ := model.Update(bubbleAskPromptMsg{Prompt: BubbleREPLAskPrompt{
+		Question: "Who should use it first?",
+		Options:  []string{"Solo developers", "Small teams", "Custom answer"},
+		Reply:    reply,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model = next.(bubbleREPLModel)
+	if model.askSelected != 1 {
+		t.Fatalf("askSelected = %d, want 1", model.askSelected)
+	}
+	if footer := model.footer(); !strings.Contains(footer, "answer  ↑/↓ select") || !strings.Contains(footer, "2. Small teams") {
+		t.Fatalf("footer should show selectable ask prompt options:\n%s", footer)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if model.askPrompt != nil {
+		t.Fatal("ask prompt should clear after selecting an option")
+	}
+	select {
+	case got := <-reply:
+		if got != "Small teams" {
+			t.Fatalf("reply = %q, want selected option text", got)
+		}
+	default:
+		t.Fatal("expected selected option to be sent")
+	}
+}
+
+func TestBubbleREPLHighlightsGuideCommands(t *testing.T) {
+	commandLine := "    - /gsd answer 1"
+	if got, want := renderAssistantTextLine(commandLine), guideCommandStyle.Render(commandLine); got != want {
+		t.Fatalf("guide command line should use command style:\ngot:  %q\nwant: %q", got, want)
+	}
+	labelLine := "  Guide"
+	if got, want := renderAssistantTextLine(labelLine), guideLabelStyle.Render(labelLine); got != want {
+		t.Fatalf("guide label line should use label style:\ngot:  %q\nwant: %q", got, want)
 	}
 }
 

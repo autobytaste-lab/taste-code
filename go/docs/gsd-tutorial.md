@@ -51,7 +51,47 @@ Then it starts the first incomplete roadmap phase through autonomous cowork mode
 You can also bootstrap through the plugin directly:
 
 ```text
-/gsd new_project
+/gsd new "Build a CLI notes app"
+```
+
+`/gsd new` starts interactive project discovery. TasteCode does not use a fixed
+questionnaire. It creates an assistant prompt from the objective, previous
+answers, and the current discovery field, then asks the next useful question for
+planning.
+
+Answer each question from the REPL:
+
+```text
+/gsd answer 1
+/gsd answer "A local CLI notes app for developers to capture and search project decisions"
+/gsd answer "Solo developers and small engineering teams"
+/gsd answer "create notes; tag notes; search notes; export markdown"
+```
+
+Each discovery step shows recommended answers in the TUI. Select one with
+`/gsd answer 1`, `/gsd answer 2`, or type a custom answer.
+
+If an answer is too short or unclear, TasteCode keeps the same question active
+and asks for a more specific answer. Check progress at any time:
+
+```text
+/gsd discovery status
+```
+
+After the discovery conversation, the assistant calls the GSD plugin again with
+the captured answers and generates:
+
+```text
+.planning/PROJECT.md
+.planning/REQUIREMENTS.md
+.planning/ROADMAP.md
+.planning/STATE.md
+```
+
+For a quick scaffold without discovery, use:
+
+```text
+/gsd new auto=true "Build a CLI notes app"
 /gsd autonomous_start
 ```
 

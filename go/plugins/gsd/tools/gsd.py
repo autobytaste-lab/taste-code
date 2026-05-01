@@ -112,6 +112,8 @@ def planning_paths(input_data: dict) -> dict:
         "state": planning_dir.resolve() / "STATE.md",
         "roadmap": planning_dir.resolve() / "ROADMAP.md",
         "phases": planning_dir.resolve() / "phases",
+        "gsd": workspace / ".tastecode" / "gsd",
+        "discovery": workspace / ".tastecode" / "gsd" / "discovery.json",
         "runs": workspace / ".tastecode" / "gsd" / "automation",
     }
 
@@ -235,16 +237,518 @@ def project_signals(paths: dict) -> list[str]:
     return signals[:12]
 
 
+DISCOVERY_QUESTIONS = [
+    {
+        "id": "project_vision",
+        "question": "What are we building, and what problem should it solve?",
+        "captures": "project purpose and product direction",
+    },
+    {
+        "id": "target_users",
+        "question": "Who will use it first, and what does a successful first version let them do?",
+        "captures": "audience, primary jobs, and v1 success",
+    },
+    {
+        "id": "core_workflows",
+        "question": "What are the 2-4 core workflows or screens/commands/APIs that must work end to end?",
+        "captures": "roadmap-driving workflows",
+    },
+    {
+        "id": "must_have_requirements",
+        "question": "What requirements are non-negotiable for the first usable version?",
+        "captures": "P0 requirements and acceptance boundaries",
+    },
+    {
+        "id": "constraints",
+        "question": "What constraints should shape the plan: stack, integrations, data storage, auth, deployment, budget, or deadlines?",
+        "captures": "technical and business constraints",
+    },
+    {
+        "id": "success_criteria",
+        "question": "How should we verify the project is ready: tests, demo flow, performance, docs, or release checklist?",
+        "captures": "definition of done",
+    },
+]
+
+OBJECTIVE_KEYWORDS = {
+    "cli": "command-line UX, flags, config files, terminal output, install flow, and local verification commands",
+    "api": "API resources, request/response contracts, auth, rate limits, and integration tests",
+    "web": "pages, user journeys, responsive UI, auth, persistence, and deployment target",
+    "app": "screens, navigation, persistence, offline behavior, auth, and release target",
+    "dashboard": "metrics, filters, data freshness, roles, and export/reporting needs",
+    "ai": "model/provider choices, prompt flow, evals, safety boundaries, and fallback behavior",
+    "agent": "agent roles, tool permissions, task lifecycle, coordination, and verification gates",
+}
+
+
+def truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in {"1", "true", "yes", "y", "on", "auto", "confirmed"}
+
+
+def list_from_value(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        result = []
+        for item in value:
+            text = str(item).strip()
+            if text:
+                result.append(text)
+        return result
+    text = str(value).strip()
+    if not text:
+        return []
+    lines = [line.strip(" -\t") for line in text.splitlines() if line.strip(" -\t")]
+    if len(lines) > 1:
+        return lines
+    parts = [part.strip() for part in re.split(r";|\n", text) if part.strip()]
+    return parts or [text]
+
+
+def json_safe(value):
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value
+
+
+def discovery_path(input_data: dict) -> Path:
+    return planning_paths(input_data)["discovery"]
+
+
+def read_discovery(input_data: dict) -> dict | None:
+    path = discovery_path(input_data)
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def write_discovery(input_data: dict, state: dict) -> None:
+    path = discovery_path(input_data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(json_safe(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def objective_focus(objective: str) -> str:
+    lower = objective.lower()
+    matches = [description for key, description in OBJECTIVE_KEYWORDS.items() if key in lower]
+    if matches:
+        return "; ".join(matches[:2])
+    return "core user value, first-version scope, constraints, and verification"
+
+
+def tailored_questions(objective: str) -> list[dict]:
+    focus = objective_focus(objective)
+    subject = objective.strip() or "this project"
+    questions = []
+    for item in DISCOVERY_QUESTIONS:
+        next_item = dict(item)
+        next_item["recommendations"] = recommendation_answers(subject, focus, next_item["id"])
+        questions.append(next_item)
+    questions.append(
+        {
+            "id": "open_questions",
+            "question": "What is still uncertain or risky enough that TasteCode should confirm it before implementation?",
+            "captures": "unknowns and planning risks",
+            "recommendations": recommendation_answers(subject, focus, "open_questions"),
+        }
+    )
+    return questions
+
+
+def summarized_answers(state: dict) -> str:
+    answers = state.get("answers") if isinstance(state.get("answers"), dict) else {}
+    if not answers:
+        return "No prior answers yet."
+    parts = []
+    for key, value in answers.items():
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        if text:
+            parts.append(f"{key}: {text}")
+    return "; ".join(parts[:8]) or "No prior answers yet."
+
+
+def discovery_question_prompt(state: dict, question: dict | None, clarification: str = "") -> str:
+    objective = str(state.get("objective") or "").strip()
+    subject = objective or "this project"
+    focus = objective_focus(subject)
+    question_id = str(question.get("id") or "project_context") if isinstance(question, dict) else "project_context"
+    captures = str(question.get("captures") or "planning context") if isinstance(question, dict) else "planning context"
+    prior = summarized_answers(state)
+    clarification_hint = f" The last answer was unclear: {clarification}" if clarification else ""
+    return (
+        "Assistant task: generate the next GSD discovery question now. "
+        f"Objective: {subject}. Discovery field: {question_id}. Capture: {captures}. "
+        f"Focus signals: {focus}. Prior answers: {prior}.{clarification_hint} "
+        "Ask one concise, context-aware question that will make the roadmap and requirements more reliable. "
+        "Do not ask a generic fixed questionnaire item. "
+        "Offer the recommended answers shown below as selectable choices, and invite a custom answer."
+    )
+
+
+def discovery_question_text(state: dict, question: dict | None, clarification: str = "") -> str:
+    objective = str(state.get("objective") or "").strip()
+    subject = objective or "this project"
+    focus = objective_focus(subject)
+    question_id = str(question.get("id") or "") if isinstance(question, dict) else ""
+    if clarification:
+        return f"Can you make the {question_id or 'current'} answer more specific for {subject}? {clarification}"
+    if question_id == "project_vision":
+        return f"For {subject}, what first usable version should we build, and which problem should it solve first?"
+    if question_id == "target_users":
+        return f"Who should use {subject} first, and what successful result should they get from v1?"
+    if question_id == "core_workflows":
+        return f"Which 2-4 workflows must work end to end for {subject}? Consider {focus}."
+    if question_id == "must_have_requirements":
+        return f"What P0 requirements for {subject} are non-negotiable before implementation can be called usable?"
+    if question_id == "constraints":
+        return f"What stack, data, auth, integration, deployment, budget, or timeline constraints should shape {subject}?"
+    if question_id == "success_criteria":
+        return f"How should TasteCode prove {subject} is ready: tests, demo path, performance checks, docs, or release criteria?"
+    if question_id == "open_questions":
+        return f"What is still uncertain or risky enough about {subject} that TasteCode should confirm before building?"
+    return f"What context should TasteCode capture next to plan {subject} reliably?"
+
+
+def recommendation_answers(subject: str, focus: str, question_id: str) -> list[str]:
+    lower = subject.lower()
+    if question_id == "project_vision":
+        return [
+            f"Deliver a focused v1 for {subject} with the main workflow working end to end.",
+            f"Modernize the existing project toward {subject} while preserving current behavior.",
+            "Custom answer",
+        ]
+    if question_id == "target_users":
+        return ["Solo developers", "Small engineering teams", "Internal operations users"]
+    if question_id == "core_workflows":
+        if "cli" in lower:
+            return ["init/configure; create item; list/search; export/report", "install; run command; inspect output; handle errors", "Custom answer"]
+        if "api" in lower:
+            return ["create resource; retrieve resource; update resource; handle errors", "authenticate; call API; paginate/filter; observe logs", "Custom answer"]
+        if "web" in lower or "app" in lower:
+            return ["onboard user; create record; search/filter; view details", "sign in; dashboard overview; edit data; export/share", "Custom answer"]
+        return ["create; inspect; update; verify", "import; process; export; recover from error", "Custom answer"]
+    if question_id == "must_have_requirements":
+        return ["Persistent data, clear errors, documented run/test commands", "Fast happy path, safe validation, useful default config", "Custom answer"]
+    if question_id == "constraints":
+        return [focus, "Use the current repo stack and avoid unnecessary new dependencies", "Custom answer"]
+    if question_id == "success_criteria":
+        return ["Unit tests pass; smoke test works; README documents usage", "Main workflow demo passes; errors are covered; install/run docs exist", "Custom answer"]
+    if question_id == "open_questions":
+        return ["None right now", "Deployment target is unclear", "Auth/data storage choice is unclear"]
+    return ["Custom answer"]
+
+
+def answer_is_unclear(question_id: str, answer: str) -> tuple[bool, str]:
+    text = re.sub(r"\s+", " ", answer or "").strip()
+    lower = text.lower()
+    if question_id == "open_questions" and lower in {"none", "no", "nothing", "n/a", "not now"}:
+        return False, ""
+    if len(text) < 8:
+        return True, "The answer is too short to guide planning."
+    if lower in {"yes", "no", "maybe", "not sure", "idk", "anything", "whatever", "you decide", "make it good"}:
+        return True, "The answer is too vague for a reliable roadmap."
+    if question_id in {"core_workflows", "must_have_requirements", "success_criteria"}:
+        parts = list_from_value(text)
+        if len(parts) == 1 and len(parts[0].split()) < 3:
+            return True, "This needs at least one concrete workflow, requirement, or acceptance check."
+    return False, ""
+
+
+def discovery_progress(state: dict) -> dict:
+    questions = state.get("questions") if isinstance(state.get("questions"), list) else []
+    answers = state.get("answers") if isinstance(state.get("answers"), dict) else {}
+    required = [q for q in questions if isinstance(q, dict) and not q.get("optional")]
+    answered = len([q for q in required if str(q.get("id") or "") in answers])
+    total = len(required)
+    percent = int(round((answered / total) * 100)) if total else 100
+    return {"answered": answered, "required": total, "percent": percent}
+
+
+def current_discovery_question(state: dict) -> dict | None:
+    questions = state.get("questions") if isinstance(state.get("questions"), list) else []
+    answers = state.get("answers") if isinstance(state.get("answers"), dict) else {}
+    start = max(0, int(state.get("current_index") or 0))
+    for idx in range(start, len(questions)):
+        question = questions[idx]
+        if not isinstance(question, dict):
+            continue
+        question_id = str(question.get("id") or "")
+        if question_id and question_id not in answers:
+            state["current_index"] = idx
+            return question
+    return None
+
+
+def discovery_guide() -> list[str]:
+    return [
+        "/gsd answer 1",
+        '/gsd answer "<your custom answer>"',
+        "/gsd discovery status",
+        '/gsd new auto=true "<objective>" to skip discovery',
+        "/gsd discovery reset to restart",
+    ]
+
+
+def discovery_response(state: dict, extra: dict | None = None) -> dict:
+    current = current_discovery_question(state)
+    clarification = ""
+    if extra and isinstance(extra.get("clarification"), str):
+        clarification = extra["clarification"]
+    payload = {
+        "action": "new_project",
+        "mode": "interactive",
+        "requires_interaction": True,
+        "status": state.get("status", "collecting"),
+        "workspace": state.get("workspace", ""),
+        "planning_dir": state.get("planning_dir", ""),
+        "objective_seed": state.get("objective", ""),
+        "progress": discovery_progress(state),
+        "current_question": current,
+        "assistant_question": discovery_question_text(state, current, clarification) if isinstance(current, dict) else "",
+        "assistant_question_prompt": discovery_question_prompt(state, current, clarification) if isinstance(current, dict) else "",
+        "recommended_answers": current.get("recommendations") if isinstance(current, dict) else [],
+        "questions": state.get("questions", []),
+        "answers": state.get("answers", {}),
+        "guide_commands": discovery_guide(),
+        "tips": [
+            "Answer with concrete product details. Short or vague answers will trigger a follow-up.",
+            "Use semicolons or separate lines for multiple workflows, requirements, or success criteria.",
+        ],
+        "assistant_instructions": [
+            "Ask only the current question now.",
+            "If the user's answer is unclear, ask a focused follow-up before advancing.",
+            "When all required questions are answered, the plugin creates .planning files automatically.",
+        ],
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def project_brief(input_data: dict) -> dict:
+    answers = input_data.get("answers")
+    if not isinstance(answers, dict):
+        answers = {}
+    aliases = {
+        "project_vision": ["project_vision", "vision", "idea", "summary"],
+        "target_users": ["target_users", "users", "audience"],
+        "core_workflows": ["core_workflows", "workflows", "flows"],
+        "must_have_requirements": ["must_have_requirements", "requirements", "must_haves"],
+        "constraints": ["constraints", "technical_constraints"],
+        "integrations": ["integrations", "external_integrations"],
+        "success_criteria": ["success_criteria", "definition_of_done", "done"],
+        "non_goals": ["non_goals", "out_of_scope"],
+        "open_questions": ["open_questions", "unknowns"],
+    }
+    brief = {}
+    for canonical, keys in aliases.items():
+        value = None
+        for key in keys:
+            if key in answers:
+                value = answers.get(key)
+                break
+            if key in input_data:
+                value = input_data.get(key)
+                break
+        if value is not None:
+            brief[canonical] = value
+    objective = str(input_data.get("objective") or answers.get("objective") or "").strip()
+    if objective:
+        brief["objective"] = objective
+    return brief
+
+
+def has_project_discovery(input_data: dict) -> bool:
+    if truthy(input_data.get("auto")) or truthy(input_data.get("confirmed")) or truthy(input_data.get("skip_questions")):
+        return True
+    brief = project_brief(input_data)
+    return any(key in brief for key in ("project_vision", "target_users", "core_workflows", "must_have_requirements", "success_criteria"))
+
+
+def interactive_new_project(input_data: dict) -> dict:
+    paths = planning_paths(input_data)
+    objective = str(input_data.get("objective") or "").strip()
+    state = {
+        "status": "collecting",
+        "created_at": utc_now(),
+        "updated_at": utc_now(),
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "objective": objective,
+        "questions": tailored_questions(objective),
+        "answers": {},
+        "current_index": 0,
+        "clarification_count": 0,
+    }
+    write_discovery(input_data, state)
+    return discovery_response(
+        state,
+        {
+            "started": True,
+            "next": ['Answer the current question with /gsd answer "<your answer>".'],
+        },
+    )
+
+
+def discovery_status(input_data: dict) -> dict:
+    state = read_discovery(input_data)
+    if state is None:
+        return interactive_new_project(input_data)
+    return discovery_response(state)
+
+
+def finalize_discovery(input_data: dict, state: dict | None = None) -> dict:
+    if state is None:
+        state = read_discovery(input_data)
+    if state is None:
+        return bootstrap_project({**input_data, "auto": True})
+    merged = {
+        **input_data,
+        "objective": state.get("objective") or input_data.get("objective"),
+        "workspace": state.get("workspace") or input_data.get("workspace"),
+        "planning_dir": state.get("planning_dir") or input_data.get("planning_dir"),
+        "answers": state.get("answers", {}),
+        "confirmed": True,
+    }
+    result = bootstrap_project(merged)
+    state["status"] = "complete"
+    state["completed_at"] = utc_now()
+    state["updated_at"] = utc_now()
+    write_discovery(input_data, state)
+    result["mode"] = "interactive_complete"
+    result["discovery_progress"] = discovery_progress(state)
+    result["guide_commands"] = ["/gsd roadmap", "/gsd start", "/automation"]
+    return result
+
+
+def answer_discovery(input_data: dict) -> dict:
+    state = read_discovery(input_data)
+    if state is None:
+        return interactive_new_project(input_data)
+    answer = str(input_data.get("answer") or input_data.get("response") or input_data.get("args") or "").strip()
+    if not answer:
+        return discovery_response(state, {"needs_clarification": True, "clarification": "Answer text is required."})
+    question = current_discovery_question(state)
+    if question is None:
+        return finalize_discovery(input_data, state)
+    question_id = str(question.get("id") or "")
+    recommendations = question.get("recommendations") if isinstance(question.get("recommendations"), list) else []
+    if answer.isdigit():
+        idx = int(answer) - 1
+        if idx >= 0 and idx < len(recommendations):
+            answer = str(recommendations[idx]).strip()
+            if answer.lower() == "custom answer":
+                return discovery_response(
+                    state,
+                    {
+                        "needs_clarification": True,
+                        "clarification": "Choice requires a custom answer.",
+                        "next": ['Type /gsd answer "<your custom answer>".'],
+                    },
+                )
+    unclear, reason = answer_is_unclear(question_id, answer)
+    if unclear:
+        state["clarification_count"] = int(state.get("clarification_count") or 0) + 1
+        state["updated_at"] = utc_now()
+        write_discovery(input_data, state)
+        return discovery_response(
+            state,
+            {
+                "needs_clarification": True,
+                "clarification": reason,
+                "next": [f'Please answer again with /gsd answer "<more specific {question_id} details>".'],
+            },
+        )
+    answers = state.setdefault("answers", {})
+    answers[question_id] = answer
+    state["current_index"] = int(state.get("current_index") or 0) + 1
+    state["updated_at"] = utc_now()
+    if current_discovery_question(state) is None:
+        write_discovery(input_data, state)
+        return finalize_discovery(input_data, state)
+    write_discovery(input_data, state)
+    return discovery_response(state, {"recorded": question_id, "next": ['Answer the current question with /gsd answer "<your answer>".']})
+
+
+def reset_discovery(input_data: dict) -> dict:
+    path = discovery_path(input_data)
+    removed = False
+    if path.exists():
+        path.unlink()
+        removed = True
+    return {
+        "action": "new_project",
+        "mode": "interactive",
+        "status": "reset",
+        "requires_interaction": True,
+        "workspace": str(planning_paths(input_data)["workspace"]),
+        "planning_dir": str(planning_paths(input_data)["planning"]),
+        "reset": removed,
+        "guide_commands": ['/gsd new "<objective>"'],
+        "tips": ["Start a fresh discovery session with /gsd new <objective>."],
+    }
+
+
+def brief_text(brief: dict, key: str, fallback: str = "Not specified yet.") -> str:
+    value = brief.get(key)
+    if isinstance(value, list):
+        values = list_from_value(value)
+        return "\n".join(f"- {item}" for item in values) if values else fallback
+    text = str(value or "").strip()
+    return text or fallback
+
+
+def requirements_from_brief(brief: dict) -> list[tuple[str, str, str]]:
+    requirements = list_from_value(brief.get("must_have_requirements"))
+    workflows = list_from_value(brief.get("core_workflows"))
+    success = list_from_value(brief.get("success_criteria"))
+    rows: list[tuple[str, str, str]] = []
+    for item in requirements[:8]:
+        rows.append(("P0", item, "Todo"))
+    for item in workflows[:6]:
+        rows.append(("P0", f"Support workflow: {item}", "Todo"))
+    for item in success[:4]:
+        rows.append(("P1", f"Verify readiness: {item}", "Todo"))
+    if rows:
+        return rows
+    return [
+        ("P0", "Establish a working project baseline with documented architecture and runnable local commands.", "Todo"),
+        ("P0", "Implement the core user-facing or developer-facing workflow described by the project objective.", "Todo"),
+        ("P1", "Add configuration, persistence, integration, and error handling needed for production use.", "Todo"),
+        ("P1", "Add focused tests, verification commands, and release documentation.", "Todo"),
+    ]
+
+
 def bootstrap_project(input_data: dict) -> dict:
     paths = planning_paths(input_data)
     paths["planning"].mkdir(parents=True, exist_ok=True)
     paths["phases"].mkdir(parents=True, exist_ok=True)
     name = project_name(paths)
+    brief = project_brief(input_data)
     objective = str(input_data.get("objective") or "").strip()
+    if not objective:
+        objective = str(brief.get("objective") or brief.get("project_vision") or "").strip()
     if not objective:
         objective = f"Build {name} into a production-ready project"
     now = utc_now()
     signals = project_signals(paths) or ["No framework files detected yet"]
+    req_rows = requirements_from_brief(brief)
+    requirement_table = "\n".join(
+        f"| REQ-{idx:02d} | {requirement.replace('|', '/')} | {priority} | {status} |"
+        for idx, (priority, requirement, status) in enumerate(req_rows, start=1)
+    )
     files = {
         "PROJECT.md": f"""# {name} Project Context
 
@@ -254,6 +758,30 @@ Workspace: {paths["workspace"]}
 ## Objective
 
 {objective}
+
+## Product Vision
+
+{brief_text(brief, "project_vision", objective)}
+
+## Target Users
+
+{brief_text(brief, "target_users")}
+
+## Core Workflows
+
+{brief_text(brief, "core_workflows")}
+
+## Constraints
+
+{brief_text(brief, "constraints")}
+
+## Integrations
+
+{brief_text(brief, "integrations")}
+
+## Non-Goals
+
+{brief_text(brief, "non_goals")}
 
 ## Detected Starting Point
 
@@ -273,14 +801,23 @@ Generated: {now}
 
 {objective}
 
+## Discovery Summary
+
+**Target users:** {brief_text(brief, "target_users")}
+
+**Core workflows:**
+
+{brief_text(brief, "core_workflows")}
+
+**Success criteria:**
+
+{brief_text(brief, "success_criteria")}
+
 ## Version 1 Requirements
 
 | ID | Requirement | Priority | Status |
 | --- | --- | --- | --- |
-| CORE-01 | Establish a working project baseline with documented architecture and runnable local commands. | P0 | Todo |
-| CORE-02 | Implement the core user-facing or developer-facing workflow described by the project objective. | P0 | Todo |
-| CORE-03 | Add configuration, persistence, integration, and error handling needed for production use. | P1 | Todo |
-| CORE-04 | Add focused tests, verification commands, and release documentation. | P1 | Todo |
+{requirement_table}
 """,
         "ROADMAP.md": f"""# Project Roadmap
 
@@ -290,12 +827,14 @@ Project: {name}
 
 Objective: {objective}
 
+Planning source: interactive GSD project discovery.
+
 | Phase | Name | Status | Success Criteria |
 | --- | --- | --- | --- |
-| 1 | Project baseline and architecture | Todo | Local commands are known; architecture and constraints are documented; first runnable skeleton exists. |
-| 2 | Core workflow implementation | Todo | Main workflow works end to end; key user/developer path is implemented; failures are surfaced clearly. |
+| 1 | Project baseline and architecture | Todo | Local commands are known; architecture, users, requirements, and constraints are documented. |
+| 2 | Core workflow implementation | Todo | Primary workflows from REQUIREMENTS.md work end to end and fail clearly. |
 | 3 | Production integration hardening | Todo | Configuration, persistence, integrations, and recovery paths behave predictably. |
-| 4 | Verification and release readiness | Todo | Tests pass; docs explain usage; remaining risks and follow-ups are recorded. |
+| 4 | Verification and release readiness | Todo | Success criteria are verified; docs explain usage; remaining risks are recorded. |
 
 ## Phase 1: Project baseline and architecture
 
@@ -330,6 +869,7 @@ Last Activity: {now} -- New-project planning bootstrapped.
 
 ## Notes
 
+- Project discovery was captured before planning files were generated.
 - Use /automation to start or continue autonomous execution.
 - Use /automation status to inspect the current run.
 """,
@@ -348,6 +888,7 @@ Last Activity: {now} -- New-project planning bootstrapped.
         "workspace": str(paths["workspace"]),
         "planning_dir": str(paths["planning"]),
         "objective": objective,
+        "discovery_captured": bool(brief),
         "created": created,
         "preserved": preserved,
         "next": [
@@ -768,8 +1309,19 @@ def main() -> None:
         search_assets(input_data)
     elif action in {"roadmap", "roadmap_analyze"}:
         ok({"action": "roadmap_analyze", **roadmap_summary(input_data)})
+    elif action in {"new_project_answer", "answer", "discovery_answer"}:
+        ok(answer_discovery(input_data))
+    elif action in {"new_project_status", "discovery_status"}:
+        ok(discovery_status(input_data))
+    elif action in {"new_project_reset", "discovery_reset"}:
+        ok(reset_discovery(input_data))
+    elif action in {"new_project_finalize", "discovery_finalize", "finalize"}:
+        ok(finalize_discovery(input_data))
     elif action in {"new_project", "bootstrap", "bootstrap_project"}:
-        ok(bootstrap_project(input_data))
+        if has_project_discovery(input_data):
+            ok(bootstrap_project(input_data))
+        else:
+            ok(interactive_new_project(input_data))
     elif action == "state":
         ok(state_action(input_data))
     elif action in {"phase", "phase_status"}:

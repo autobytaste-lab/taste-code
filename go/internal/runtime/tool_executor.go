@@ -1202,7 +1202,7 @@ func (t *toolExecutor) handleToolSearch(input string) (string, error) {
 	}
 
 	// Return the list of available tools matching the query.
-	availableTools := []string{
+	availableTools := filterHostCompatibleToolNames([]string{
 		"read_file", "write_file", "edit_file", "glob_search", "grep_search",
 		"bash", "web_fetch", "web_search", "lsp", "TodoWrite", "Skill",
 		"ToolSearch", "NotebookEdit", "Sleep", "Brief", "Config",
@@ -1210,7 +1210,7 @@ func (t *toolExecutor) handleToolSearch(input string) (string, error) {
 		"PowerShell", "Agent", "WorkerCreate", "WorkerGet", "WorkerObserve",
 		"WorkerAwaitReady", "WorkerResolveTrust", "WorkerSendPrompt",
 		"WorkerRestart", "WorkerTerminate", "WorkerObserveCompletion",
-	}
+	})
 
 	lowered := strings.ToLower(params.Query)
 	var matches []string

@@ -722,8 +722,41 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /gsd new: %v", err)
 	}
+	for _, want := range []string{"GSD new project", "interactive discovery", "project_vision", "Ask", "Recommended answers", "/gsd answer"} {
+		if !strings.Contains(start, want) {
+			t.Fatalf("unexpected bundled gsd new output missing %q:\n%s", want, start)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".planning", "ROADMAP.md")); !os.IsNotExist(err) {
+		t.Fatalf("interactive /gsd new should not create ROADMAP.md before discovery, err=%v", err)
+	}
+	clarify, err := reg.Execute(`/gsd answer yes`)
+	if err != nil {
+		t.Fatalf("execute /gsd answer vague: %v", err)
+	}
+	if !strings.Contains(clarify, "Clarify") || !strings.Contains(clarify, "too short") {
+		t.Fatalf("expected clarification for vague answer:\n%s", clarify)
+	}
+	nextQuestion, err := reg.Execute(`/gsd answer "A local CLI notes app that helps developers capture and search project notes quickly"`)
+	if err != nil {
+		t.Fatalf("execute /gsd answer clear: %v", err)
+	}
+	if !strings.Contains(nextQuestion, "target_users") || !strings.Contains(nextQuestion, "Progress") {
+		t.Fatalf("expected next discovery question:\n%s", nextQuestion)
+	}
+	numberedChoice, err := reg.Execute(`/gsd answer 1`)
+	if err != nil {
+		t.Fatalf("execute /gsd answer numeric choice: %v", err)
+	}
+	if !strings.Contains(numberedChoice, "core_workflows") || !strings.Contains(numberedChoice, "Recommended answers") {
+		t.Fatalf("expected numeric answer to select a recommended answer and advance:\n%s", numberedChoice)
+	}
+	start, err = reg.Execute(`/gsd new auto=true "Build a CLI notes app"`)
+	if err != nil {
+		t.Fatalf("execute /gsd new auto=true: %v", err)
+	}
 	if !strings.Contains(start, "GSD new project") || !strings.Contains(start, "Build a CLI notes app") || !strings.Contains(start, "ROADMAP.md") {
-		t.Fatalf("unexpected bundled gsd new output:\n%s", start)
+		t.Fatalf("unexpected bundled gsd auto new output:\n%s", start)
 	}
 	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md"} {
 		if _, err := os.Stat(filepath.Join(workspace, ".planning", name)); err != nil {
