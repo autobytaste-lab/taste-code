@@ -501,7 +501,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	if err != nil {
 		return nil, err
 	}
-	tools := apiToolDefinitions(registry.Definitions(allowedTools))
+	tools := apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools)))
 
 	opts := api.SendOptions{
 		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt),
@@ -1111,7 +1111,7 @@ func (r *ConversationRuntime) IntoSession() *session.Session {
 
 func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string) string {
 	if r == nil || r.promptContextProvider == nil {
-		return systemPrompt
+		return appendHostEnvironmentContext(systemPrompt)
 	}
 	req, err := promptpkg.NewPromptBuilder(systemPrompt, r.promptContextProvider).Build(nil, nil)
 	if err != nil {
@@ -1120,9 +1120,9 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string) string {
 			sessionID = r.session.SessionID
 		}
 		r.logError("prompt.context_build_failed", err, "session_id", sessionID)
-		return systemPrompt
+		return appendHostEnvironmentContext(systemPrompt)
 	}
-	return req.System
+	return appendHostEnvironmentContext(req.System)
 }
 
 // recordTurnFailed records a turn failure event for telemetry.

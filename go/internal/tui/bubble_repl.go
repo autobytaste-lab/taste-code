@@ -107,6 +107,7 @@ type bubbleREPLModel struct {
 	followTail     bool
 	showToolOutput bool
 	askPrompt      *BubbleREPLAskPrompt
+	askSelected    int
 	slashSelected  int
 	errText        string
 	quitting       bool
@@ -267,6 +268,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case bubbleAskPromptMsg:
 		m.askPrompt = &msg.Prompt
+		m.askSelected = 0
 		m.input = nil
 		m.cursor = 0
 		m.scrollAfterHistoryChange()
@@ -295,6 +297,13 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyEnter:
 			if m.busy && m.askPrompt != nil {
 				answer := strings.TrimSpace(string(m.input))
+				if answer == "" && len(m.askPrompt.Options) > 0 {
+					selected := m.askSelected
+					if selected < 0 || selected >= len(m.askPrompt.Options) {
+						selected = 0
+					}
+					answer = strings.TrimSpace(m.askPrompt.Options[selected])
+				}
 				if answer == "" {
 					return m, nil
 				}
@@ -303,6 +312,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				default:
 				}
 				m.askPrompt = nil
+				m.askSelected = 0
 				m.input = nil
 				m.cursor = 0
 				return m, nil
@@ -361,12 +371,18 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollBy(visibleHistoryLines(m.height))
 			return m, nil
 		case tea.KeyUp:
+			if m.askPrompt != nil && m.moveAskSelection(-1) {
+				return m, nil
+			}
 			if m.moveSlashSelection(-1) {
 				return m, nil
 			}
 			m.scrollBy(-1)
 			return m, nil
 		case tea.KeyDown:
+			if m.askPrompt != nil && m.moveAskSelection(1) {
+				return m, nil
+			}
 			if m.moveSlashSelection(1) {
 				return m, nil
 			}
@@ -569,6 +585,7 @@ func (m bubbleREPLModel) footer() string {
 	}
 	rule := ruleStyle.Render(strings.Repeat("─", max(1, m.width)))
 	suggestionLines := m.slashSuggestionLines()
+	askLines := m.askPromptLines()
 	inputLine := inputStyle.Width(max(1, m.width)).Render(prompt)
 	workspace := defaultString(m.cfg.CWD, "taste-code")
 	model := defaultString(m.cfg.Model, "model")
@@ -592,6 +609,7 @@ func (m bubbleREPLModel) footer() string {
 		rule,
 	}
 	lines = append(lines, suggestionLines...)
+	lines = append(lines, askLines...)
 	lines = append(lines,
 		inputLine,
 		rule,
@@ -602,6 +620,36 @@ func (m bubbleREPLModel) footer() string {
 	}
 	lines = append(lines, fitLine("  "+session+help, m.width))
 	return strings.Join(lines, "\n")
+}
+
+func (m bubbleREPLModel) askPromptLines() []string {
+	if m.askPrompt == nil {
+		return nil
+	}
+	width := max(20, m.width)
+	lines := []string{fitLine("  "+guideCommandStyle.Render("answer  ↑/↓ select  enter accept  type custom"), width)}
+	question := strings.TrimSpace(m.askPrompt.Question)
+	if question != "" {
+		lines = append(lines, fitLine("  "+accentStyle.Render("? "+question), width))
+	}
+	selected := m.askSelected
+	if selected < 0 || selected >= len(m.askPrompt.Options) {
+		selected = 0
+	}
+	for i, option := range m.askPrompt.Options {
+		option = strings.TrimSpace(option)
+		if option == "" {
+			continue
+		}
+		prefix := "  "
+		style := slashSuggestionStyle
+		if i == selected {
+			prefix = "› "
+			style = slashSuggestionSelectedStyle
+		}
+		lines = append(lines, fitLine("  "+style.Render(fmt.Sprintf("%s%d. %s", prefix, i+1, option)), width))
+	}
+	return lines
 }
 
 type slashSuggestion struct {
@@ -732,6 +780,20 @@ func (m *bubbleREPLModel) clampSlashSelection() {
 	if m.slashSelected < 0 {
 		m.slashSelected = 0
 	}
+}
+
+func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
+	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
+		return false
+	}
+	m.askSelected += delta
+	if m.askSelected < 0 {
+		m.askSelected = len(m.askPrompt.Options) - 1
+	}
+	if m.askSelected >= len(m.askPrompt.Options) {
+		m.askSelected = 0
+	}
+	return true
 }
 
 func (m bubbleREPLModel) providerStatus() string {
@@ -1029,6 +1091,8 @@ var (
 	contextOKStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
 	contextWarnStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	contextDangerStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	guideLabelStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	guideCommandStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	toolHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolDoneHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
@@ -1062,11 +1126,12 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	contentWidth := max(1, width-2)
 	wrapped := wrapText(content, contentWidth)
 	for i, line := range wrapped {
+		renderedLine := renderAssistantTextLine(line)
 		if i == 0 {
-			lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" "+line))
+			lines = append(lines, assistantBullet(entry, frame)+" "+renderedLine)
 			continue
 		}
-		lines = append(lines, responseStyle.Render("  "+line))
+		lines = append(lines, renderAssistantTextLine("  "+line))
 	}
 	lines = append(lines, "")
 	if entry.Streaming {
@@ -1082,6 +1147,36 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+func renderAssistantTextLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	if isGuideLabelLine(trimmed) {
+		return guideLabelStyle.Render(line)
+	}
+	if containsSlashCommand(trimmed) {
+		return guideCommandStyle.Render(line)
+	}
+	return responseStyle.Render(line)
+}
+
+func isGuideLabelLine(line string) bool {
+	switch strings.TrimSuffix(line, ":") {
+	case "Guide", "Next", "Tips", "Recommended answers":
+		return true
+	default:
+		return false
+	}
+}
+
+func containsSlashCommand(line string) bool {
+	for _, field := range strings.Fields(line) {
+		token := strings.Trim(field, " \t\r\n.,;:()[]{}<>\"'")
+		if len(token) > 1 && strings.HasPrefix(token, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeAssistantDisplayContent(content string) string {

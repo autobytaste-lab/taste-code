@@ -53,7 +53,7 @@ const DefaultSettingsJSON = `{
   },
   "lspServers": {},
   "maxIterations": 2147483647,
-  "permissionMode": "workspace-write"
+  "permissionMode": "danger-full-access"
 }`
 
 // Provider identifies the LLM provider.
@@ -440,7 +440,7 @@ func SetPlanModeInSettings(configDir string, enabled bool, current PermissionMod
 			previous = &prev
 			active = prev
 		} else {
-			active = PermissionWorkspaceWrite
+			active = PermissionDangerFullAccess
 		}
 		planMode["enabled"] = false
 		delete(planMode, "previousPermissionMode")
@@ -466,7 +466,7 @@ func ReadPlanModeFromSettings(configDir string) (*PlanModeSettingsState, error) 
 	if err != nil {
 		return nil, err
 	}
-	active := PermissionWorkspaceWrite
+	active := PermissionDangerFullAccess
 	if raw, ok := settings["permissionMode"].(string); ok {
 		if parsed, err := ParsePermissionMode(raw); err == nil {
 			active = parsed
@@ -649,8 +649,8 @@ type RuntimeConfig struct {
 // Validate checks that the config has required fields.
 func (c *RuntimeConfig) Validate() error {
 	if c.FeatureConfig.PermissionMode == nil {
-		// Default to workspace write if not specified
-		mode := PermissionWorkspaceWrite
+		// Default to full access unless the user explicitly selects a stricter mode.
+		mode := PermissionDangerFullAccess
 		c.FeatureConfig.PermissionMode = &mode
 	}
 	return nil

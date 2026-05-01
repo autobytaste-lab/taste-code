@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,9 +158,28 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"Working directory status:",
 		"Workspace context:",
 		"Recent commits:",
+		"## Host Environment",
+		"Operating system:",
+		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
 	} {
 		if !strings.Contains(systemPrompt, want) {
 			t.Fatalf("system prompt missing %q:\n%s", want, systemPrompt)
+		}
+	}
+}
+
+func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *testing.T) {
+	rt := New(session.New(), nil)
+	got := rt.enrichedSystemPrompt("base instructions")
+	for _, want := range []string{
+		"base instructions",
+		"## Host Environment",
+		"Operating system: " + hostOSDisplayName(goruntime.GOOS) + " (" + goruntime.GOOS + ")",
+		"Default shell:",
+		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, got)
 		}
 	}
 }
@@ -194,6 +214,45 @@ func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	rt := New(sess, newConversationTestClient(t, server.URL), WithAllowedTools([]string{"write_file"}))
 
 	if _, err := rt.RunTurn(context.Background(), "create a file"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+}
+
+func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		tools, ok := body["tools"].([]interface{})
+		if !ok {
+			t.Fatalf("tools = %#v; want advertised tools", body["tools"])
+		}
+		names := make(map[string]bool)
+		for _, raw := range tools {
+			tool := raw.(map[string]interface{})
+			names[tool["name"].(string)] = true
+		}
+		if !names["bash"] {
+			t.Fatalf("tools = %#v; want bash advertised", body["tools"])
+		}
+		if goruntime.GOOS == "windows" {
+			if !names["powershell"] {
+				t.Fatalf("tools = %#v; want powershell advertised on Windows", body["tools"])
+			}
+		} else if names["powershell"] {
+			t.Fatalf("tools = %#v; powershell must not be advertised on %s", body["tools"], goruntime.GOOS)
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	rt := New(session.New(), newConversationTestClient(t, server.URL), WithAllowedTools([]string{"bash", "powershell"}))
+	if _, err := rt.RunTurn(context.Background(), "run the right shell"); err != nil {
 		t.Fatalf("RunTurn: %v", err)
 	}
 }

@@ -832,6 +832,23 @@ func gsdPayloadFromText(input string) (string, error) {
 		payload := map[string]interface{}{"action": "new_project"}
 		applyGSDArgs(payload, fields[1:], "objective")
 		return marshalPluginPayload(payload)
+	case "answer", "reply":
+		payload := map[string]interface{}{"action": "new_project_answer"}
+		applyGSDArgs(payload, fields[1:], "answer")
+		return marshalPluginPayload(payload)
+	case "discovery":
+		payload := map[string]interface{}{"action": "discovery_status"}
+		if len(fields) > 1 {
+			switch strings.ToLower(fields[1]) {
+			case "reset", "restart":
+				payload["action"] = "discovery_reset"
+			case "finalize", "finish", "done":
+				payload["action"] = "discovery_finalize"
+			default:
+				applyGSDArgs(payload, fields[1:], "")
+			}
+		}
+		return marshalPluginPayload(payload)
 	case "start", "run-auto", "autonomous":
 		payload := map[string]interface{}{"action": "autonomous_start"}
 		applyGSDArgs(payload, fields[1:], "objective")
@@ -1132,12 +1149,34 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDCount(&sb, result, "reference_count", "References")
 	case "new_project":
 		sb.WriteString("GSD new project\n")
+		if required, _ := result["requires_interaction"].(bool); required {
+			writeGSDLine(&sb, "Mode", "interactive discovery")
+			writeGSDLine(&sb, "Status", gsdString(result["status"]))
+			writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+			writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+			writeGSDLine(&sb, "Objective seed", gsdString(result["objective_seed"]))
+			writeGSDProgress(&sb, gsdMap(result["progress"]))
+			if clarification := gsdString(result["clarification"]); clarification != "" {
+				writeGSDLine(&sb, "Clarify", clarification)
+			}
+			writeGSDQuestion(&sb, "Discovery field", gsdMap(result["current_question"]))
+			writeGSDLine(&sb, "Ask", gsdString(result["assistant_question"]))
+			writeGSDStringList(&sb, "Recommended answers", numberedGSDStrings(gsdStringSlice(result["recommended_answers"])))
+			writeGSDQuestionList(&sb, "Discovery fields", gsdMapSlice(result["questions"]))
+			writeGSDStringList(&sb, "Next", gsdStringSlice(result["next"]))
+			writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
+			writeGSDStringList(&sb, "Tips", gsdStringSlice(result["tips"]))
+			break
+		}
 		writeGSDLine(&sb, "Objective", gsdString(result["objective"]))
 		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Discovery", fmt.Sprint(result["discovery_captured"]))
+		writeGSDProgress(&sb, gsdMap(result["discovery_progress"]))
 		writeGSDStringList(&sb, "Created", gsdStringSlice(result["created"]))
 		writeGSDStringList(&sb, "Preserved", gsdStringSlice(result["preserved"]))
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["next"]))
+		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
 	case "roadmap_analyze":
 		sb.WriteString("GSD roadmap\n")
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
@@ -1273,6 +1312,35 @@ func writeGSDPhaseList(sb *strings.Builder, label string, phases []map[string]in
 	}
 }
 
+func writeGSDProgress(sb *strings.Builder, progress map[string]interface{}) {
+	if len(progress) == 0 {
+		return
+	}
+	answered := gsdInt(progress["answered"])
+	required := gsdInt(progress["required"])
+	percent := gsdInt(progress["percent"])
+	if required == 0 {
+		return
+	}
+	writeGSDLine(sb, "Progress", fmt.Sprintf("%d/%d %d%%", answered, required, percent))
+}
+
+func writeGSDQuestion(sb *strings.Builder, label string, question map[string]interface{}) {
+	if len(question) == 0 {
+		return
+	}
+	id := gsdString(question["id"])
+	captures := gsdString(question["captures"])
+	if id != "" {
+		writeGSDLine(sb, label, id)
+		if captures != "" {
+			sb.WriteString("    captures: " + captures + "\n")
+		}
+		return
+	}
+	writeGSDLine(sb, label, captures)
+}
+
 func writeGSDStringList(sb *strings.Builder, label string, values []string) {
 	if len(values) == 0 {
 		return
@@ -1282,6 +1350,37 @@ func writeGSDStringList(sb *strings.Builder, label string, values []string) {
 		value = strings.TrimSpace(value)
 		if value != "" {
 			sb.WriteString("    - " + value + "\n")
+		}
+	}
+}
+
+func numberedGSDStrings(values []string) []string {
+	numbered := make([]string, 0, len(values))
+	for idx, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		numbered = append(numbered, fmt.Sprintf("%d. %s", idx+1, value))
+	}
+	return numbered
+}
+
+func writeGSDQuestionList(sb *strings.Builder, label string, questions []map[string]interface{}) {
+	if len(questions) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for idx, question := range questions {
+		id := gsdString(question["id"])
+		captures := gsdString(question["captures"])
+		if id == "" {
+			id = fmt.Sprintf("q%d", idx+1)
+		}
+		if captures != "" {
+			sb.WriteString(fmt.Sprintf("    %d. %s — %s\n", idx+1, id, captures))
+		} else {
+			sb.WriteString(fmt.Sprintf("    %d. %s\n", idx+1, id))
 		}
 	}
 }

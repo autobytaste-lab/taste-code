@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1067,6 +1068,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}
 	}
 	var askHandler runtimepkg.AskUserQuestionHandler
+	var permissionPrompter runtimepkg.PermissionPrompter
 	if interactive {
 		askHandler = func(ctx context.Context, input string) (string, error) {
 			currentEmitMu.Lock()
@@ -1077,8 +1079,15 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			}
 			return askUserQuestionViaTUI(ctx, input, emit)
 		}
+		permissionPrompter = &tuiPermissionPrompter{
+			emit: func() tui.BubbleREPLEmit {
+				currentEmitMu.Lock()
+				defer currentEmitMu.Unlock()
+				return currentEmit
+			},
+		}
 	}
-	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
@@ -1154,7 +1163,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			rt = runtimepkg.New(
 				sess,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_loaded",
 				"session_id", sess.SessionID,
@@ -1201,7 +1210,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			rt = runtimepkg.New(
 				sess,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_forked",
 				"session_id", sess.SessionID,
@@ -1222,8 +1231,16 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
+				if strings.HasPrefix(strings.ToLower(input), "/gsd ") {
+					if err := runGSDInteractiveDiscovery(ctx, output, commandRegistry, emit); err != nil {
+						return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
+					}
+					if gsdOutputHasInteractivePrompt(output) {
+						return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
+					}
+				}
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
 					ContextWindow: tuiContextWindow(rt, client.Model()),
@@ -1574,6 +1591,218 @@ func askUserQuestionViaTUI(ctx context.Context, input string, emit tui.BubbleREP
 	})
 }
 
+type gsdDiscoveryPrompt struct {
+	Question string
+	Options  []string
+}
+
+func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, registry *commandspkg.CommandRegistry, emit tui.BubbleREPLEmit) error {
+	if registry == nil || emit == nil {
+		return nil
+	}
+	output := strings.TrimRight(initialOutput, "\n")
+	started := false
+	for step := 0; step < 32; step++ {
+		prompt, ok := parseGSDDiscoveryPrompt(output)
+		if !ok {
+			if started && strings.TrimSpace(output) != "" {
+				emit(tui.BubbleREPLStreamEvent{Text: "\n\n" + output + "\n"})
+			}
+			return nil
+		}
+		started = true
+		if strings.TrimSpace(output) != "" {
+			prefix := ""
+			if step > 0 {
+				prefix = "\n\n"
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: prefix + output + "\n"})
+		}
+		answer, err := askGSDDiscoveryAnswerViaTUI(ctx, prompt, emit)
+		if err != nil {
+			return err
+		}
+		answer = strings.TrimSpace(answer)
+		if answer == "" {
+			return nil
+		}
+		next, err := registry.Execute("/gsd answer " + strconv.Quote(answer))
+		if err != nil {
+			return err
+		}
+		output = strings.TrimRight(next, "\n")
+	}
+	return fmt.Errorf("gsd discovery exceeded interactive step limit")
+}
+
+func gsdOutputHasInteractivePrompt(output string) bool {
+	_, ok := parseGSDDiscoveryPrompt(output)
+	return ok
+}
+
+func parseGSDDiscoveryPrompt(output string) (gsdDiscoveryPrompt, bool) {
+	lines := strings.Split(output, "\n")
+	var prompt gsdDiscoveryPrompt
+	inOptions := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "Ask") {
+			prompt.Question = strings.TrimSpace(strings.TrimPrefix(trimmed, "Ask"))
+			inOptions = false
+			continue
+		}
+		if trimmed == "Recommended answers" {
+			inOptions = true
+			continue
+		}
+		if inOptions {
+			if !strings.HasPrefix(trimmed, "- ") {
+				inOptions = false
+				continue
+			}
+			option := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+			option = stripNumberedAnswerPrefix(option)
+			if option != "" {
+				prompt.Options = append(prompt.Options, option)
+			}
+		}
+	}
+	return prompt, prompt.Question != "" && len(prompt.Options) > 0
+}
+
+func stripNumberedAnswerPrefix(value string) string {
+	value = strings.TrimSpace(value)
+	for idx, r := range value {
+		if r < '0' || r > '9' {
+			if r == '.' || r == ')' {
+				return strings.TrimSpace(value[idx+1:])
+			}
+			return value
+		}
+	}
+	return value
+}
+
+func askGSDDiscoveryAnswerViaTUI(ctx context.Context, prompt gsdDiscoveryPrompt, emit tui.BubbleREPLEmit) (string, error) {
+	reply := make(chan string, 1)
+	emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
+		Question: prompt.Question,
+		Options:  prompt.Options,
+		Reply:    reply,
+	}})
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case answer := <-reply:
+		return resolveAskUserQuestionAnswer(answer, prompt.Options), nil
+	}
+}
+
+type tuiPermissionPrompter struct {
+	mu     sync.Mutex
+	denied string
+	emit   func() tui.BubbleREPLEmit
+}
+
+func (p *tuiPermissionPrompter) Decide(req *runtimepkg.PermissionRequest) runtimepkg.PermissionPromptDecision {
+	if p == nil || req == nil {
+		return runtimepkg.PromptDeny
+	}
+	emit := tui.BubbleREPLEmit(nil)
+	if p.emit != nil {
+		emit = p.emit()
+	}
+	if emit == nil {
+		p.setDenied("permission escalation requires interactive approval, but the TUI prompt is not available")
+		return runtimepkg.PromptDeny
+	}
+
+	reply := make(chan string, 1)
+	emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
+		Question: permissionPromptQuestion(req),
+		Options:  []string{"Allow", "Deny"},
+		Reply:    reply,
+	}})
+	answer := strings.ToLower(strings.TrimSpace(<-reply))
+	switch answer {
+	case "1", "allow", "allowed", "approve", "approved", "yes", "y":
+		p.setDenied("")
+		return runtimepkg.PromptAllow
+	default:
+		p.setDenied("permission denied by user")
+		return runtimepkg.PromptDeny
+	}
+}
+
+func (p *tuiPermissionPrompter) GetDeniedReason() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.denied
+}
+
+func (p *tuiPermissionPrompter) setDenied(reason string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.denied = reason
+}
+
+func (p *tuiPermissionPrompter) FormatDenyReason(toolName, ruleRaw string) string {
+	return "Permission to use " + toolName + " has been denied by rule '" + ruleRaw + "'"
+}
+
+func (p *tuiPermissionPrompter) FormatHookDenied(toolName string) string {
+	return "tool '" + toolName + "' denied by hook"
+}
+
+func (p *tuiPermissionPrompter) FormatHookAskReason(toolName string) string {
+	return "tool '" + toolName + "' requires approval due to hook guidance"
+}
+
+func (p *tuiPermissionPrompter) FormatAskReason(toolName, ruleRaw string) string {
+	return "tool '" + toolName + "' requires approval due to ask rule '" + ruleRaw + "'"
+}
+
+func (p *tuiPermissionPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
+	return "tool '" + toolName + "' requires approval to escalate from " + currentMode + " to " + requiredMode
+}
+
+func (p *tuiPermissionPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
+	return "tool '" + toolName + "' requires " + requiredMode + " permission; current mode is " + currentMode
+}
+
+func permissionPromptQuestion(req *runtimepkg.PermissionRequest) string {
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "This tool requires approval."
+	}
+	return fmt.Sprintf("%s\n\nTool: %s\nCurrent mode: %s\nRequired mode: %s",
+		reason,
+		req.ToolName,
+		runtimePermissionModeLabel(req.CurrentMode),
+		runtimePermissionModeLabel(req.RequiredMode),
+	)
+}
+
+func runtimePermissionModeLabel(mode runtimepkg.PermissionMode) string {
+	switch mode {
+	case runtimepkg.PermissionReadOnly:
+		return "read-only"
+	case runtimepkg.PermissionWorkspaceWrite:
+		return "workspace-write"
+	case runtimepkg.PermissionDangerFull:
+		return "danger-full-access"
+	case runtimepkg.PermissionPrompt:
+		return "prompt"
+	case runtimepkg.PermissionAllow:
+		return "allow"
+	default:
+		return string(mode)
+	}
+}
+
 type askUserQuestionParams struct {
 	Question string   `json:"question"`
 	Options  []string `json:"options,omitempty"`
@@ -1677,7 +1906,7 @@ func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode
 	case config.PermissionDangerFullAccess:
 		return runtimepkg.PermissionDangerFull
 	default:
-		return runtimepkg.PermissionWorkspaceWrite
+		return runtimepkg.PermissionDangerFull
 	}
 }
 
@@ -1688,7 +1917,7 @@ func configPermissionModeFromRuntime(mode runtimepkg.PermissionMode) config.Perm
 	case runtimepkg.PermissionDangerFull:
 		return config.PermissionDangerFullAccess
 	default:
-		return config.PermissionWorkspaceWrite
+		return config.PermissionDangerFullAccess
 	}
 }
 
@@ -1737,6 +1966,7 @@ func replRuntimeOptions(
 	autoCompactionThreshold uint32,
 	parallelism runtimepkg.ParallelismConfig,
 	askHandler runtimepkg.AskUserQuestionHandler,
+	permissionPrompter runtimepkg.PermissionPrompter,
 	mcpManager *mcppkg.McpServerManager,
 	pluginTools []runtimepkg.PluginTool,
 	pluginToolProvider func() []runtimepkg.PluginTool,
@@ -1753,6 +1983,9 @@ func replRuntimeOptions(
 		runtimepkg.WithAutoCompactionThreshold(autoCompactionThreshold),
 		runtimepkg.WithParallelismConfig(parallelism),
 		runtimepkg.WithWorkspacePromptContext(cwd),
+	}
+	if permissionPrompter != nil {
+		options = append(options, runtimepkg.WithPermissionPrompter(permissionPrompter))
 	}
 	if len(hookConfigs) > 0 {
 		options = append(options, runtimepkg.WithHookRunner(runtimepkg.NewShellHookRunner(hookConfigs)))
@@ -1805,7 +2038,7 @@ func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome
 	}
 	if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
 		cfg.BundledRoot = resolveConfigPath(cwd, *pluginConfig.BundledRoot)
-	} else if bundledRoot := findProjectPluginsRoot(cwd); bundledRoot != "" {
+	} else if bundledRoot := findBundledPluginsRoot(cwd, configHome); bundledRoot != "" {
 		cfg.BundledRoot = bundledRoot
 	}
 	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
@@ -1842,9 +2075,13 @@ func findProjectPluginsRoot(cwd string) string {
 		return ""
 	}
 	for {
-		candidate := filepath.Join(abs, "plugins")
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			return candidate
+		for _, candidate := range []string{
+			filepath.Join(abs, "plugins"),
+			filepath.Join(abs, "go", "plugins"),
+		} {
+			if pluginRootHasManifests(candidate) {
+				return candidate
+			}
 		}
 		parent := filepath.Dir(abs)
 		if parent == abs {
@@ -1852,6 +2089,65 @@ func findProjectPluginsRoot(cwd string) string {
 		}
 		abs = parent
 	}
+}
+
+func findBundledPluginsRoot(cwd string, configHome string) string {
+	if root := findProjectPluginsRoot(cwd); root != "" {
+		return root
+	}
+
+	var candidates []string
+	if strings.TrimSpace(configHome) != "" {
+		home := configHome
+		if filepath.Base(home) != ".tastecode" {
+			home = filepath.Join(home, ".tastecode")
+		}
+		candidates = append(candidates, filepath.Join(home, "plugins", "bundled"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "plugins"),
+			filepath.Join(exeDir, "..", "plugins"),
+			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
+		)
+	}
+	if _, sourceFile, _, ok := goruntime.Caller(0); ok {
+		sourceRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
+		candidates = append(candidates, filepath.Join(sourceRoot, "plugins"))
+	}
+
+	for _, candidate := range candidates {
+		if pluginRootHasManifests(candidate) {
+			return filepath.Clean(candidate)
+		}
+	}
+	return ""
+}
+
+func pluginRootHasManifests(root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return false
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err == nil {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".claude-plugin", "plugin.json")); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveConfigPath(cwd string, path string) string {
@@ -2218,6 +2514,7 @@ func handleReplSlashCommand(
 	processMonitor *logger.Logger,
 	monitor **logger.Logger,
 	askHandler runtimepkg.AskUserQuestionHandler,
+	permissionPrompter runtimepkg.PermissionPrompter,
 	mcpManager *mcppkg.McpServerManager,
 	pluginTools []runtimepkg.PluginTool,
 	pluginToolProvider func() []runtimepkg.PluginTool,
@@ -2266,7 +2563,7 @@ func handleReplSlashCommand(
 			*rt = runtimepkg.New(
 				next,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,

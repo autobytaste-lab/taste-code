@@ -368,6 +368,38 @@ func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	}
 }
 
+func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "planMode": {
+    "enabled": true
+  },
+  "permissionMode": "read-only"
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	disabled, err := SetPlanModeInSettings(configDir, false, PermissionReadOnly)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings off: %v", err)
+	}
+	if disabled.Enabled || disabled.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("disabled state = %+v, want plan disabled/danger-full-access", disabled)
+	}
+
+	state, err := ReadPlanModeFromSettings(configDir)
+	if err != nil {
+		t.Fatalf("ReadPlanModeFromSettings: %v", err)
+	}
+	if state.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("active mode = %v, want danger-full-access", state.ActivePermissionMode)
+	}
+}
+
 func TestRuntimeConfigValidate(t *testing.T) {
 	cfg := &RuntimeConfig{
 		FeatureConfig: RuntimeFeatureConfig{},
@@ -379,8 +411,8 @@ func TestRuntimeConfigValidate(t *testing.T) {
 	}
 	if cfg.FeatureConfig.PermissionMode == nil {
 		t.Error("Validate should set default permission mode")
-	} else if *cfg.FeatureConfig.PermissionMode != PermissionWorkspaceWrite {
-		t.Errorf("expected default permission mode workspace-write, got %v", *cfg.FeatureConfig.PermissionMode)
+	} else if *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
+		t.Errorf("expected default permission mode danger-full-access, got %v", *cfg.FeatureConfig.PermissionMode)
 	}
 
 	// Test with explicit permission mode
@@ -511,6 +543,9 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
 		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
+	}
+	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("default permissionMode = %v, want danger-full-access", cfg.FeatureConfig.PermissionMode)
 	}
 	githubServer := cfg.FeatureConfig.Mcp.Get("github")
 	if githubServer == nil {
