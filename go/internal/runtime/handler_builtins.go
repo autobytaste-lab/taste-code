@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
@@ -329,16 +330,33 @@ func handleSleepBuiltin(input string) (string, error) {
 
 // handleEnterPlanModeBuiltin enables planning mode.
 func handleEnterPlanModeBuiltin(_ string) (string, error) {
+	cwd, _ := os.Getwd()
+	state, err := config.SetPlanModeInSettings(cwd, true, config.PermissionWorkspaceWrite)
+	if err != nil {
+		return "", err
+	}
 	result, _ := toJSON(map[string]interface{}{
-		"status": "plan_mode_enabled",
+		"status":                   "plan_mode_enabled",
+		"active":                   state.Enabled,
+		"permission_mode":          PermissionReadOnly,
+		"previous_permission_mode": runtimePermissionModeFromConfigState(state.PreviousPermissionMode),
+		"settings_path":            state.SettingsPath,
 	})
 	return result, nil
 }
 
 // handleExitPlanModeBuiltin disables planning mode.
 func handleExitPlanModeBuiltin(_ string) (string, error) {
+	cwd, _ := os.Getwd()
+	state, err := config.SetPlanModeInSettings(cwd, false, config.PermissionWorkspaceWrite)
+	if err != nil {
+		return "", err
+	}
 	result, _ := toJSON(map[string]interface{}{
-		"status": "plan_mode_disabled",
+		"status":          "plan_mode_disabled",
+		"active":          state.Enabled,
+		"permission_mode": runtimePermissionModeFromConfig(state.ActivePermissionMode),
+		"settings_path":   state.SettingsPath,
 	})
 	return result, nil
 }

@@ -263,6 +263,71 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 }
 
+func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "permissionMode": "danger-full-access"
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	enabled, err := SetPlanModeInSettings(configDir, true, PermissionDangerFullAccess)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings on: %v", err)
+	}
+	if !enabled.Enabled || enabled.ActivePermissionMode != PermissionReadOnly {
+		t.Fatalf("enabled state = %+v, want plan enabled/read-only", enabled)
+	}
+	if enabled.PreviousPermissionMode == nil || *enabled.PreviousPermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("previous mode = %v, want danger-full-access", enabled.PreviousPermissionMode)
+	}
+
+	cfg, err := LoadFromDir(filepath.Dir(configDir))
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if !cfg.FeatureConfig.PlanMode.Enabled {
+		t.Fatalf("loaded config should have plan mode enabled")
+	}
+	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionReadOnly {
+		t.Fatalf("permission mode = %v, want read-only", cfg.FeatureConfig.PermissionMode)
+	}
+
+	disabled, err := SetPlanModeInSettings(configDir, false, PermissionReadOnly)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings off: %v", err)
+	}
+	if disabled.Enabled || disabled.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("disabled state = %+v, want plan disabled/danger-full-access", disabled)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated setting should be preserved: %+v", settings)
+	}
+	if settings["permissionMode"] != "danger-full-access" {
+		t.Fatalf("permissionMode = %v, want danger-full-access", settings["permissionMode"])
+	}
+	plan := settings["planMode"].(map[string]interface{})
+	if plan["enabled"] != false {
+		t.Fatalf("planMode.enabled = %v, want false", plan["enabled"])
+	}
+	if _, ok := plan["previousPermissionMode"]; ok {
+		t.Fatalf("previousPermissionMode should be cleared when disabled: %+v", plan)
+	}
+}
+
 func TestCompactionConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
