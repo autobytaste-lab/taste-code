@@ -14,6 +14,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -41,6 +42,8 @@ type CommandContext struct {
 	ActiveSession       func() *session.Session
 	ActiveRuntime       func() *runtime.ConversationRuntime
 	MCPManager          *mcppkg.McpServerManager
+	PluginManager       *pluginpkg.PluginManager
+	PersistPluginState  func(pluginID string, enabled bool) error
 	SessionPath         func() string
 	SaveSession         func() error
 	LoadSession         func(reference string) (*session.Session, string, error)
@@ -75,6 +78,11 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "resume", Description: "Load a saved session into the REPL", Handler: reg.handleResume})
 	reg.Register(&SlashCommand{Name: "config", Description: "Inspect configuration sections", Handler: reg.handleConfig})
 	reg.Register(&SlashCommand{Name: "mcp", Description: "Inspect configured MCP servers", Handler: reg.handleMCP})
+	reg.Register(&SlashCommand{Name: "lsp", Description: "Inspect and reset configured LSP servers", Handler: reg.handleLSP})
+	reg.Register(&SlashCommand{Name: "diagnostics", Description: "Show LSP diagnostics for a file or workspace", Handler: reg.handleDiagnostics})
+	reg.Register(&SlashCommand{Name: "plugin", Description: "Manage plugins", Handler: reg.handlePlugin})
+	reg.Register(&SlashCommand{Name: "plugins", Description: "Manage plugins", Handler: reg.handlePlugin})
+	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
 	reg.Register(&SlashCommand{Name: "init", Description: "Create a starter CLAUDE.md for this repo", Handler: reg.handleInit})
 	reg.Register(&SlashCommand{Name: "diff", Description: "Show git diff for current workspace changes", Handler: reg.handleDiff})
@@ -360,7 +368,12 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 	switch action {
 	case "", "list", "ls":
 		return renderMcpServerList(ctx.MCPManager), nil
-	case "show", "status":
+	case "status":
+		if len(parts) > 1 {
+			return renderMcpServerShow(ctx.MCPManager, parts[1]), nil
+		}
+		return renderMcpStatus(ctx.MCPManager), nil
+	case "show":
 		if len(parts) < 2 {
 			return "Usage: /mcp show <server>", nil
 		}
@@ -378,10 +391,319 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 		}
 		return renderMcpResources(ctx.MCPManager, server), nil
 	case "help", "-h", "--help":
-		return "Usage: /mcp [list|show <server>|tools [server]|resources [server]|help]", nil
+		return "Usage: /mcp [list|status [server]|show <server>|tools [server]|resources [server]|help]", nil
 	default:
 		return fmt.Sprintf("Unknown MCP action: %s. Use /mcp list or /mcp help", action), nil
 	}
+}
+
+func (r *CommandRegistry) handleLSP(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "", "list", "ls", "status":
+		return renderLspServers(), nil
+	case "diagnostics", "diag":
+		path := ""
+		if len(parts) > 1 {
+			path = strings.Join(parts[1:], " ")
+		}
+		return r.handleDiagnostics(path, ctx)
+	case "restart", "reset":
+		registry := runtime.GetLspRegistry()
+		runtime.CloseLiveLSPClients()
+		if len(parts) > 1 && parts[1] != "all" {
+			if err := registry.MarkRestarted(parts[1]); err != nil {
+				return fmt.Sprintf("LSP\n  Result           reset partial\n  Error            %v", err), nil
+			}
+			return fmt.Sprintf("LSP\n  Result           reset %s\n  Pooled clients   %d", parts[1], runtime.LiveLSPClientCount()), nil
+		}
+		for _, server := range registry.ListServers() {
+			_ = registry.MarkRestarted(server.Language)
+		}
+		return fmt.Sprintf("LSP\n  Result           reset all\n  Pooled clients   %d", runtime.LiveLSPClientCount()), nil
+	case "help", "-h", "--help":
+		return "Usage: /lsp [list|status|diagnostics [path]|restart [language|all]|help]", nil
+	default:
+		return fmt.Sprintf("Unknown LSP action: %s. Use /lsp help", action), nil
+	}
+}
+
+func (r *CommandRegistry) handleDiagnostics(args string, ctx *CommandContext) (string, error) {
+	input := map[string]interface{}{"action": "diagnostics"}
+	if path := strings.TrimSpace(args); path != "" {
+		input["path"] = path
+	}
+	raw, err := executeRuntimeToolJSON(ctx, "lsp", input)
+	if err != nil {
+		return fmt.Sprintf("LSP diagnostics\n  Error            %v", err), nil
+	}
+	return renderLspDiagnostics(raw), nil
+}
+
+func renderLspServers() string {
+	servers := runtime.GetLspRegistry().ListServers()
+	var sb strings.Builder
+	sb.WriteString("LSP servers\n")
+	sb.WriteString(fmt.Sprintf("  Pooled clients   %d\n", runtime.LiveLSPClientCount()))
+	if len(servers) == 0 {
+		sb.WriteString("  No LSP servers configured.")
+		return sb.String()
+	}
+	for _, server := range servers {
+		root := ""
+		if server.RootPath != nil {
+			root = *server.RootPath
+		}
+		sb.WriteString(fmt.Sprintf("  %s\n", server.Language))
+		sb.WriteString(fmt.Sprintf("    Status         %s\n", server.Status))
+		if server.CommandPath != "" {
+			sb.WriteString(fmt.Sprintf("    Command        %s %s\n", server.CommandPath, strings.Join(server.CommandArgs, " ")))
+		}
+		if root != "" {
+			sb.WriteString(fmt.Sprintf("    Root           %s\n", root))
+		}
+		if len(server.Capabilities) > 0 {
+			sb.WriteString(fmt.Sprintf("    Capabilities   %s\n", strings.Join(server.Capabilities, ", ")))
+		}
+		sb.WriteString(fmt.Sprintf("    Diagnostics    %d\n", len(server.Diagnostics)))
+		if server.LastHealthCheck > 0 {
+			sb.WriteString(fmt.Sprintf("    Last health    %d\n", server.LastHealthCheck))
+		}
+		if server.RestartCount > 0 {
+			sb.WriteString(fmt.Sprintf("    Restarts       %d\n", server.RestartCount))
+		}
+		if server.LastError != "" {
+			sb.WriteString(fmt.Sprintf("    Last error     %s\n", server.LastError))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderLspDiagnostics(raw string) string {
+	var payload struct {
+		Path        string                   `json:"path"`
+		Diagnostics []map[string]interface{} `json:"diagnostics"`
+		Count       int                      `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	title := "LSP diagnostics"
+	if payload.Path != "" {
+		title += " for " + payload.Path
+	}
+	var sb strings.Builder
+	sb.WriteString(title)
+	sb.WriteString(fmt.Sprintf("\n  Count            %d", payload.Count))
+	if payload.Count == 0 || len(payload.Diagnostics) == 0 {
+		sb.WriteString("\n  No diagnostics.")
+		return sb.String()
+	}
+	for _, diagnostic := range payload.Diagnostics {
+		path, _ := diagnostic["path"].(string)
+		line := numberAsInt(diagnostic["line"])
+		character := numberAsInt(diagnostic["character"])
+		severity, _ := diagnostic["severity"].(string)
+		message, _ := diagnostic["message"].(string)
+		source, _ := diagnostic["source"].(string)
+		location := path
+		if line > 0 {
+			location = fmt.Sprintf("%s:%d:%d", path, line, character)
+		}
+		sb.WriteString(fmt.Sprintf("\n  %s  %s  %s", severity, location, message))
+		if source != "" {
+			sb.WriteString(fmt.Sprintf(" (%s)", source))
+		}
+	}
+	return sb.String()
+}
+
+func numberAsInt(value interface{}) int {
+	switch v := value.(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string, error) {
+	if ctx == nil || ctx.PluginManager == nil {
+		return "Plugins\n  No plugin manager configured.", nil
+	}
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "", "list", "ls":
+		return renderPluginSummaries(ctx.PluginManager.Summaries()), nil
+	case "install":
+		if len(parts) < 2 {
+			return "Usage: /plugin install <path>", nil
+		}
+		pluginPath := strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
+		plugin, err := ctx.PluginManager.InstallFromPath(pluginPath)
+		if err != nil {
+			return fmt.Sprintf("Plugins\n  Result           install failed\n  Error            %v", err), nil
+		}
+		if err := persistPluginState(ctx, plugin.Metadata.ID, plugin.Active); err != nil {
+			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginInstall(plugin), err), nil
+		}
+		return renderPluginInstall(plugin), nil
+	case "enable":
+		if len(parts) < 2 {
+			return "Usage: /plugin enable <name-or-id>", nil
+		}
+		plugin, err := ctx.PluginManager.Enable(parts[1])
+		if err != nil {
+			return fmt.Sprintf("Plugins\n  Result           enable failed\n  Error            %v", err), nil
+		}
+		if err := persistPluginState(ctx, plugin.Metadata.ID, true); err != nil {
+			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginStateChange("enabled", plugin), err), nil
+		}
+		return renderPluginStateChange("enabled", plugin), nil
+	case "disable":
+		if len(parts) < 2 {
+			return "Usage: /plugin disable <name-or-id>", nil
+		}
+		plugin, err := ctx.PluginManager.Disable(parts[1])
+		if err != nil {
+			return fmt.Sprintf("Plugins\n  Result           disable failed\n  Error            %v", err), nil
+		}
+		if err := persistPluginState(ctx, plugin.Metadata.ID, false); err != nil {
+			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginStateChange("disabled", plugin), err), nil
+		}
+		return renderPluginStateChange("disabled", plugin), nil
+	case "uninstall":
+		if len(parts) < 2 {
+			return "Usage: /plugin uninstall <name-or-id>", nil
+		}
+		plugin, err := ctx.PluginManager.Uninstall(parts[1])
+		if err != nil {
+			return fmt.Sprintf("Plugins\n  Result           uninstall failed\n  Error            %v", err), nil
+		}
+		if err := persistPluginState(ctx, plugin.Metadata.ID, false); err != nil {
+			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginUninstall(plugin), err), nil
+		}
+		return renderPluginUninstall(plugin), nil
+	case "update":
+		if len(parts) < 2 {
+			return "Usage: /plugin update <name-or-id>", nil
+		}
+		plugin, err := ctx.PluginManager.UpdateFromRegistry(parts[1])
+		if err != nil {
+			return fmt.Sprintf("Plugins\n  Result           update failed\n  Error            %v", err), nil
+		}
+		if err := persistPluginState(ctx, plugin.Metadata.ID, plugin.Active); err != nil {
+			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginUpdate(plugin), err), nil
+		}
+		return renderPluginUpdate(plugin), nil
+	case "tools":
+		return renderPluginTools(ctx.PluginManager.EnabledTools()), nil
+	case "help", "-h", "--help":
+		return "Usage: /plugin [list|tools|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]", nil
+	default:
+		return fmt.Sprintf("Unknown /plugin action: %s. Use /plugin help", action), nil
+	}
+}
+
+func persistPluginState(ctx *CommandContext, pluginID string, enabled bool) error {
+	if ctx == nil || ctx.PersistPluginState == nil {
+		return nil
+	}
+	return ctx.PersistPluginState(pluginID, enabled)
+}
+
+func renderPluginSummaries(summaries []pluginpkg.PluginSummary) string {
+	var sb strings.Builder
+	sb.WriteString("Plugins\n")
+	if len(summaries) == 0 {
+		sb.WriteString("  No plugins installed.")
+		return sb.String()
+	}
+	for _, summary := range summaries {
+		status := "disabled"
+		if summary.Enabled {
+			status = "enabled"
+		}
+		sb.WriteString(fmt.Sprintf("  %s %s %s (%s)\n",
+			summary.Metadata.ID,
+			summary.Metadata.Name,
+			summary.Metadata.Version,
+			status,
+		))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderPluginStateChange(action string, plugin *pluginpkg.RegisteredPlugin) string {
+	return fmt.Sprintf("Plugins\n  Result           %s %s\n  Name             %s\n  Version          %s\n  Status           %s",
+		action,
+		plugin.Metadata.ID,
+		plugin.Metadata.Name,
+		plugin.Metadata.Version,
+		action,
+	)
+}
+
+func renderPluginInstall(plugin *pluginpkg.RegisteredPlugin) string {
+	status := "disabled"
+	if plugin.Active {
+		status = "enabled"
+	}
+	return fmt.Sprintf("Plugins\n  Result           installed %s\n  Name             %s\n  Version          %s\n  Status           %s\n  Path             %s",
+		plugin.Metadata.ID,
+		plugin.Metadata.Name,
+		plugin.Metadata.Version,
+		status,
+		plugin.Metadata.Root,
+	)
+}
+
+func renderPluginUninstall(plugin *pluginpkg.RegisteredPlugin) string {
+	return fmt.Sprintf("Plugins\n  Result           uninstalled %s\n  Name             %s\n  Version          %s",
+		plugin.Metadata.ID,
+		plugin.Metadata.Name,
+		plugin.Metadata.Version,
+	)
+}
+
+func renderPluginUpdate(plugin *pluginpkg.RegisteredPlugin) string {
+	status := "disabled"
+	if plugin.Active {
+		status = "enabled"
+	}
+	return fmt.Sprintf("Plugins\n  Result           updated %s\n  Name             %s\n  Version          %s\n  Status           %s\n  Path             %s",
+		plugin.Metadata.ID,
+		plugin.Metadata.Name,
+		plugin.Metadata.Version,
+		status,
+		plugin.Metadata.Root,
+	)
+}
+
+func renderPluginTools(tools []*pluginpkg.PluginTool) string {
+	var sb strings.Builder
+	sb.WriteString("Plugin tools\n")
+	if len(tools) == 0 {
+		sb.WriteString("  No enabled plugin tools.")
+		return sb.String()
+	}
+	for _, tool := range tools {
+		sb.WriteString(fmt.Sprintf("  %s  %s  %s\n", tool.Name, tool.PluginID, tool.Description))
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 func (r *CommandRegistry) handleMemory(args string, ctx *CommandContext) (string, error) {
@@ -1421,23 +1743,26 @@ func roleLabel(role types.MessageRole) string {
 }
 
 func renderMcpServerList(manager *mcppkg.McpServerManager) string {
-	names := manager.ServerNames()
-	if len(names) == 0 {
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) == 0 {
 		return "MCP servers: none configured"
 	}
 	var sb strings.Builder
 	sb.WriteString("MCP servers:\n")
-	for _, name := range names {
-		sb.WriteString(fmt.Sprintf("  %s\n", name))
+	for _, snapshot := range snapshots {
+		sb.WriteString(fmt.Sprintf("  %-18s %-10s %s\n", snapshot.ServerName, snapshot.Transport, snapshot.State))
 	}
-	sb.WriteString("Use /mcp show <server> for tools, resources, and startup health.")
+	sb.WriteString("Use /mcp status for lifecycle state or /mcp show <server> for details.")
 	return strings.TrimRight(sb.String(), "\n")
 }
 
 func renderMcpServerShow(manager *mcppkg.McpServerManager, requested string) string {
 	resolved, ok := manager.ResolveServerName(requested)
 	if !ok {
-		return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(manager.ServerNames(), ", "))
+		if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
+			return renderUnsupportedMcpServerShow(unsupported)
+		}
+		return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
 	defer cancel()
@@ -1479,6 +1804,62 @@ func renderMcpServerShow(manager *mcppkg.McpServerManager, requested string) str
 	return strings.TrimRight(sb.String(), "\n")
 }
 
+func renderMcpStatus(manager *mcppkg.McpServerManager) string {
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) == 0 {
+		return "MCP status: no servers configured"
+	}
+	var sb strings.Builder
+	sb.WriteString("MCP status:\n")
+	for _, snapshot := range snapshots {
+		sb.WriteString(fmt.Sprintf("  %-18s %-10s %-13s", snapshot.ServerName, snapshot.Transport, snapshot.State))
+		if snapshot.Phase != "" {
+			sb.WriteString(fmt.Sprintf(" phase=%s", snapshot.Phase))
+		}
+		if snapshot.Initialized {
+			sb.WriteString(" initialized=true")
+		}
+		if snapshot.ToolCount > 0 {
+			sb.WriteString(fmt.Sprintf(" tools=%d", snapshot.ToolCount))
+		}
+		if snapshot.ResourceCount > 0 {
+			sb.WriteString(fmt.Sprintf(" resources=%d", snapshot.ResourceCount))
+		}
+		if snapshot.RestartCount > 0 {
+			sb.WriteString(fmt.Sprintf(" restarts=%d", snapshot.RestartCount))
+		}
+		if snapshot.AuthRequired {
+			sb.WriteString(" auth_required=true")
+		}
+		if snapshot.LastError != "" {
+			sb.WriteString(fmt.Sprintf(" error=%s", firstLine(snapshot.LastError)))
+		}
+		if snapshot.Reason != "" {
+			sb.WriteString(fmt.Sprintf(" reason=%s", firstLine(snapshot.Reason)))
+		}
+		sb.WriteString("\n")
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderUnsupportedMcpServerShow(server mcppkg.UnsupportedMcpServer) string {
+	status := "unsupported"
+	if server.AuthRequired {
+		status = "auth_required"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("MCP server: %s\n", server.ServerName))
+	sb.WriteString(fmt.Sprintf("Status: %s\n", status))
+	sb.WriteString(fmt.Sprintf("Transport: %s\n", server.Transport))
+	if server.AuthRequired {
+		sb.WriteString("Auth required: true\n")
+	}
+	if server.Reason != "" {
+		sb.WriteString(fmt.Sprintf("Reason: %s\n", server.Reason))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
 func renderMcpTools(manager *mcppkg.McpServerManager, requested string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
 	defer cancel()
@@ -1490,7 +1871,10 @@ func renderMcpTools(manager *mcppkg.McpServerManager, requested string) string {
 		var ok bool
 		resolved, ok = manager.ResolveServerName(requested)
 		if !ok {
-			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(manager.ServerNames(), ", "))
+			if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
+				return fmt.Sprintf("MCP tools for %s:\n  unavailable: %s", unsupported.ServerName, unsupported.Reason)
+			}
+			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 		}
 		tools = filterMcpTools(tools, resolved)
 	}
@@ -1517,7 +1901,10 @@ func renderMcpResources(manager *mcppkg.McpServerManager, requested string) stri
 	if strings.TrimSpace(requested) != "" {
 		resolved, ok := manager.ResolveServerName(requested)
 		if !ok {
-			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(names, ", "))
+			if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
+				return fmt.Sprintf("MCP resources for %s:\n  unavailable: %s", unsupported.ServerName, unsupported.Reason)
+			}
+			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 		}
 		names = []string{resolved}
 	}
@@ -1587,6 +1974,15 @@ func renderMcpFailure(failure mcppkg.McpDiscoveryFailure) string {
 		failure.Recoverable,
 		failure.Error,
 	)
+}
+
+func allMcpServerNames(manager *mcppkg.McpServerManager) []string {
+	snapshots := manager.StatusSnapshots()
+	names := make([]string, 0, len(snapshots))
+	for _, snapshot := range snapshots {
+		names = append(names, snapshot.ServerName)
+	}
+	return names
 }
 
 func renderMcpToolLine(tool mcppkg.ManagedMcpTool) string {

@@ -153,6 +153,65 @@ func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	}
 }
 
+func TestMcpServerConfigsFromConfigSurfacesRemoteUnsupported(t *testing.T) {
+	oauthClientID := "client-id"
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"github": {
+			Config: config.McpStdioServerConfig{
+				Command: "github-mcp-server",
+				Args:    []string{"stdio"},
+			},
+		},
+		"remote": {
+			Config: config.McpRemoteServerConfig{
+				URL: "https://example.test/mcp",
+				OAuth: &config.McpOAuthConfig{
+					ClientID: &oauthClientID,
+				},
+			},
+		},
+	}}
+
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(configs) != 1 || configs[0].Name != "github" {
+		t.Fatalf("configs = %+v, want one github stdio config", configs)
+	}
+	if len(unsupported) != 1 {
+		t.Fatalf("unsupported len = %d, want 1: %+v", len(unsupported), unsupported)
+	}
+	if unsupported[0].ServerName != "remote" || unsupported[0].Transport != "http" || !unsupported[0].AuthRequired {
+		t.Fatalf("unexpected unsupported remote config: %+v", unsupported[0])
+	}
+	if !strings.Contains(unsupported[0].Reason, "https://example.test/mcp") {
+		t.Fatalf("unsupported reason should include URL: %+v", unsupported[0])
+	}
+}
+
+func TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth(t *testing.T) {
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"remote": {
+			Config: config.McpRemoteServerConfig{
+				URL:     "https://example.test/mcp",
+				Headers: map[string]string{"Authorization": "Bearer test"},
+			},
+		},
+	}}
+
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
+	}
+	if len(configs) != 1 {
+		t.Fatalf("configs len = %d, want 1: %+v", len(configs), configs)
+	}
+	if configs[0].Name != "remote" || configs[0].Transport != "http" || configs[0].URL != "https://example.test/mcp" {
+		t.Fatalf("unexpected remote config: %+v", configs[0])
+	}
+	if configs[0].Headers["Authorization"] != "Bearer test" {
+		t.Fatalf("remote headers not preserved: %+v", configs[0].Headers)
+	}
+}
+
 func TestRegisterLspServersFromConfig(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	defer reg.Disconnect("go")
@@ -191,6 +250,48 @@ func TestRegisterLspServersFromConfig(t *testing.T) {
 	}
 	if reg.Get("python") != nil {
 		t.Error("disabled python server should not be registered")
+	}
+}
+
+func TestRegisterDefaultLspServersDiscoversInstalledCommands(t *testing.T) {
+	reg := runtimepkg.GetLspRegistry()
+	for _, language := range []string{"go", "rust", "typescript", "javascript", "python", "lua"} {
+		reg.Disconnect(language)
+		defer reg.Disconnect(language)
+	}
+
+	root := t.TempDir()
+	skip := map[string]bool{"python": true}
+	lookup := func(command string) (string, error) {
+		switch command {
+		case "gopls":
+			return "/usr/local/bin/gopls", nil
+		case "rust-analyzer":
+			return "/usr/local/bin/rust-analyzer", nil
+		default:
+			return "", os.ErrNotExist
+		}
+	}
+
+	registered := registerDefaultLspServers(root, skip, lookup)
+	if strings.Join(registered, ",") != "go,rust" {
+		t.Fatalf("registered = %v, want [go rust]", registered)
+	}
+	goServer := reg.Get("go")
+	if goServer == nil {
+		t.Fatal("go default LSP server should be registered")
+	}
+	if goServer.CommandPath != "/usr/local/bin/gopls" {
+		t.Fatalf("go CommandPath = %q, want /usr/local/bin/gopls", goServer.CommandPath)
+	}
+	if len(goServer.CommandArgs) != 1 || goServer.CommandArgs[0] != "serve" {
+		t.Fatalf("go CommandArgs = %v, want [serve]", goServer.CommandArgs)
+	}
+	if goServer.RootPath == nil || *goServer.RootPath != root {
+		t.Fatalf("go RootPath = %v, want %q", goServer.RootPath, root)
+	}
+	if reg.Get("python") != nil {
+		t.Fatal("python should be skipped when explicitly configured")
 	}
 }
 

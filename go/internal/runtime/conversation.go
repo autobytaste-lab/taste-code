@@ -46,6 +46,8 @@ type ConversationRuntime struct {
 	maxTokens               int
 	stopSequences           []string
 	allowedTools            []string
+	pluginTools             []PluginTool
+	pluginToolProvider      func() []PluginTool
 	hookRunner              HookRunner
 	hookProgressReporter    HookProgressReporter // optional progress reporter for long-running hooks
 	hookAbortSignal         *HookAbortSignal     // created once per runtime, shared across turns
@@ -128,6 +130,24 @@ func WithAllowedTools(tools []string) Option {
 	}
 }
 
+// WithPluginTools adds plugin-provided tools to model advertisement and execution.
+func WithPluginTools(tools []PluginTool) Option {
+	return func(r *ConversationRuntime) {
+		if len(tools) == 0 {
+			r.pluginTools = nil
+			return
+		}
+		r.pluginTools = append([]PluginTool(nil), tools...)
+	}
+}
+
+// WithPluginToolProvider adds lazily resolved plugin tools for runtime-managed plugin state.
+func WithPluginToolProvider(provider func() []PluginTool) Option {
+	return func(r *ConversationRuntime) {
+		r.pluginToolProvider = provider
+	}
+}
+
 // New creates a new ConversationRuntime with the given session and API client.
 func New(sess *session.Session, apiClient *api.Client, opts ...Option) *ConversationRuntime {
 	threshold := autoCompactionThresholdFromEnv()
@@ -153,6 +173,13 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 	}
 
 	return r
+}
+
+func (r *ConversationRuntime) currentPluginTools() []PluginTool {
+	if r.pluginToolProvider == nil {
+		return r.pluginTools
+	}
+	return r.pluginToolProvider()
 }
 
 func runtimeMaxTokensForClient(apiClient *api.Client) int {
@@ -416,6 +443,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string) (<-chan types.AssistantEvent, error) {
 	messages := r.session.Messages
 	registry := NewGlobalToolRegistry()
+	pluginTools := r.currentPluginTools()
+	if len(pluginTools) > 0 {
+		withPlugins, err := registry.WithPluginTools(pluginTools)
+		if err != nil {
+			return nil, err
+		}
+		registry = withPlugins
+	}
 	allowedTools, err := registry.NormalizeAllowedTools(r.allowedTools)
 	if err != nil {
 		return nil, err
@@ -582,6 +617,17 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 	return toolUses
 }
 
+func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName string, input string) (string, error) {
+	canonical := NormalizeToolName(toolName)
+	for _, tool := range r.currentPluginTools() {
+		def := tool.Definition()
+		if def.Name == toolName || NormalizeToolName(def.Name) == canonical {
+			return tool.Execute(input)
+		}
+	}
+	return r.toolExecutor.Execute(ctx, toolName, input)
+}
+
 // executeTool executes a single tool use event and returns the result message.
 func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.AssistantEvent, abortSignal *HookAbortSignal) (types.ConversationMessage, error) {
 	started := time.Now()
@@ -682,7 +728,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	}
 
 	// Execute the tool via the tool executor
-	output, err := r.toolExecutor.Execute(ctx, tu.ToolName, effectiveInput)
+	output, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
 	if err != nil {
 		// Record tool finished telemetry (error path)
 		if r.sessionTracer != nil {

@@ -323,6 +323,50 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 }
 
+func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
+	manager := mcppkg.NewMcpServerManagerWithUnsupported(
+		nil,
+		[]mcppkg.UnsupportedMcpServer{{
+			ServerName:   "remote",
+			Transport:    "http",
+			Reason:       "OAuth required before startup",
+			AuthRequired: true,
+		}},
+		1,
+		1,
+	)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	auth, err := exec.Execute(context.Background(), "mcp_auth", `{"server":"remote"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth unsupported transport failed: %v", err)
+	}
+	for _, want := range []string{`"server":"remote"`, `"status":"auth_required"`, `"transport":"http"`, `"auth_required":true`, "OAuth required"} {
+		if !strings.Contains(auth, want) {
+			t.Fatalf("mcp_auth unsupported output missing %q: %s", want, auth)
+		}
+	}
+}
+
+func TestToolExecutorMcpAuthReportsSupportedRemoteTransport(t *testing.T) {
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "remote",
+		Transport: "http",
+		URL:       "https://example.test/mcp",
+	}}, 1, 1)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	auth, err := exec.Execute(context.Background(), "mcp_auth", `{"server":"remote"}`)
+	if err != nil {
+		t.Fatalf("mcp_auth supported remote transport failed: %v", err)
+	}
+	for _, want := range []string{`"server":"remote"`, `"status":"configured"`, `"transport":"http"`} {
+		if !strings.Contains(auth, want) {
+			t.Fatalf("mcp_auth supported remote output missing %q: %s", want, auth)
+		}
+	}
+}
+
 func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	defaultMcpRegistry.RegisterServer(

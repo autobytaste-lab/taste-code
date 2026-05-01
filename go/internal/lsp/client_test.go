@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,64 @@ func TestManagesDiagnostics(t *testing.T) {
 	registry.ClearDiagnostics("rust")
 	if len(registry.GetDiagnostics("src/main.rs")) != 0 {
 		t.Error("diagnostics should be empty after clear")
+	}
+}
+
+func TestReplaceDiagnosticsForPath(t *testing.T) {
+	registry := New()
+	registry.Register("go", LspServerStatusConnected, nil, nil)
+
+	registry.AddDiagnostics("go", []LspDiagnostic{
+		{Path: "main.go", Line: 1, Message: "old"},
+		{Path: "other.go", Line: 2, Message: "keep"},
+	})
+
+	err := registry.ReplaceDiagnostics("go", "main.go", []LspDiagnostic{{Path: "main.go", Line: 3, Message: "new"}})
+	if err != nil {
+		t.Fatalf("ReplaceDiagnostics error: %v", err)
+	}
+
+	mainDiags := registry.GetDiagnostics("main.go")
+	if len(mainDiags) != 1 || mainDiags[0].Message != "new" {
+		t.Fatalf("main diagnostics = %#v, want replacement", mainDiags)
+	}
+	otherDiags := registry.GetDiagnostics("other.go")
+	if len(otherDiags) != 1 || otherDiags[0].Message != "keep" {
+		t.Fatalf("other diagnostics = %#v, want preserved", otherDiags)
+	}
+}
+
+func TestDiagnosticsFromPublishParams(t *testing.T) {
+	path, diagnostics, err := DiagnosticsFromPublishParams(map[string]interface{}{
+		"uri": "file:///tmp/work/main.go",
+		"diagnostics": []interface{}{
+			map[string]interface{}{
+				"range": map[string]interface{}{
+					"start": map[string]interface{}{"line": float64(4), "character": float64(2)},
+				},
+				"severity": float64(1),
+				"message":  "undefined: value",
+				"source":   "gopls",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("DiagnosticsFromPublishParams error: %v", err)
+	}
+	if path != "/tmp/work/main.go" {
+		t.Fatalf("path = %q, want /tmp/work/main.go", path)
+	}
+	if len(diagnostics) != 1 {
+		t.Fatalf("diagnostics len = %d, want 1", len(diagnostics))
+	}
+	if diagnostics[0].Line != 5 || diagnostics[0].Character != 2 {
+		t.Fatalf("position = %d:%d, want 5:2", diagnostics[0].Line, diagnostics[0].Character)
+	}
+	if diagnostics[0].Severity != "error" || diagnostics[0].Message != "undefined: value" {
+		t.Fatalf("diagnostic = %#v, want error message", diagnostics[0])
+	}
+	if diagnostics[0].Source == nil || *diagnostics[0].Source != "gopls" {
+		t.Fatalf("source = %#v, want gopls", diagnostics[0].Source)
 	}
 }
 
@@ -152,6 +211,44 @@ func TestDispatchUsesLiveInvokerWhenCommandConfigured(t *testing.T) {
 	}
 	if result["language"] != "go" {
 		t.Errorf("language = %v, want go", result["language"])
+	}
+}
+
+func TestServerHealthAndRestartMetadata(t *testing.T) {
+	registry := New()
+	registry.RegisterWithCommandArgs("go", LspServerStatusConnected, nil, []string{"hover"}, "gopls", []string{"serve"})
+
+	server := registry.Get("go")
+	if server == nil {
+		t.Fatal("go server should exist")
+	}
+	if server.LastHealthCheck <= 0 {
+		t.Fatalf("LastHealthCheck = %d, want > 0", server.LastHealthCheck)
+	}
+
+	if err := registry.MarkError("go", fmt.Errorf("server failed")); err != nil {
+		t.Fatalf("MarkError: %v", err)
+	}
+	server = registry.Get("go")
+	if server.Status != LspServerStatusError {
+		t.Fatalf("status = %s, want error", server.Status)
+	}
+	if server.LastError != "server failed" {
+		t.Fatalf("LastError = %q, want server failed", server.LastError)
+	}
+
+	if err := registry.MarkRestarted("go"); err != nil {
+		t.Fatalf("MarkRestarted: %v", err)
+	}
+	server = registry.Get("go")
+	if server.Status != LspServerStatusConnected {
+		t.Fatalf("status after restart = %s, want connected", server.Status)
+	}
+	if server.LastError != "" {
+		t.Fatalf("LastError after restart = %q, want empty", server.LastError)
+	}
+	if server.RestartCount != 1 {
+		t.Fatalf("RestartCount = %d, want 1", server.RestartCount)
 	}
 }
 

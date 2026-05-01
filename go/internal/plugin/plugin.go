@@ -27,8 +27,8 @@ func (k PluginKind) String() string { return string(k) }
 type PermissionLevel string
 
 const (
-	ReadOnly        PermissionLevel = "read-only"
-	WorkspaceWrite  PermissionLevel = "workspace-write"
+	ReadOnly         PermissionLevel = "read-only"
+	WorkspaceWrite   PermissionLevel = "workspace-write"
 	DangerFullAccess PermissionLevel = "danger-full-access"
 )
 
@@ -36,14 +36,14 @@ func (p PermissionLevel) String() string { return string(p) }
 
 // PluginMetadata holds plugin identification info.
 type PluginMetadata struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	Version         string    `json:"version"`
-	Description     string    `json:"description"`
-	Kind            PluginKind `json:"kind"`
-	Source          string    `json:"source"`
-	DefaultEnabled  bool      `json:"default_enabled"`
-	Root            string    `json:"-"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Version        string     `json:"version"`
+	Description    string     `json:"description"`
+	Kind           PluginKind `json:"kind"`
+	Source         string     `json:"source"`
+	DefaultEnabled bool       `json:"defaultEnabled"`
+	Root           string     `json:"-"`
 }
 
 // PluginHooks defines shell commands to run at lifecycle points.
@@ -69,24 +69,63 @@ func (l *PluginLifecycle) IsEmpty() bool {
 
 // PluginToolManifest defines a tool provided by a plugin.
 type PluginToolManifest struct {
-	Name              string          `json:"name"`
-	Description       string          `json:"description"`
-	InputSchema       json.RawMessage `json:"input_schema"`
-	Command           string          `json:"command"`
-	Args              []string        `json:"args"`
-	RequiredPermission PermissionLevel `json:"required_permission"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description"`
+	InputSchema        json.RawMessage `json:"inputSchema"`
+	Command            string          `json:"command"`
+	Args               []string        `json:"args"`
+	RequiredPermission PermissionLevel `json:"requiredPermission"`
 }
 
 // PluginManifest is the plugin.json file format.
 type PluginManifest struct {
-	Name            string               `json:"name"`
-	Version         string               `json:"version"`
-	Description     string               `json:"description"`
-	Permissions     []string             `json:"permissions"`
-	DefaultEnabled  bool                 `json:"default_enabled"`
-	Hooks           PluginHooks          `json:"hooks"`
-	Lifecycle       PluginLifecycle      `json:"lifecycle"`
-	Tools           []PluginToolManifest `json:"tools"`
+	Name           string               `json:"name"`
+	Version        string               `json:"version"`
+	Description    string               `json:"description"`
+	Permissions    []string             `json:"permissions"`
+	DefaultEnabled bool                 `json:"defaultEnabled"`
+	Hooks          PluginHooks          `json:"hooks"`
+	Lifecycle      PluginLifecycle      `json:"lifecycle"`
+	Tools          []PluginToolManifest `json:"tools"`
+}
+
+func (m *PluginManifest) UnmarshalJSON(data []byte) error {
+	type alias PluginManifest
+	var raw struct {
+		alias
+		DefaultEnabledSnake *bool `json:"default_enabled"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*m = PluginManifest(raw.alias)
+	if raw.DefaultEnabledSnake != nil {
+		m.DefaultEnabled = *raw.DefaultEnabledSnake
+	}
+	return nil
+}
+
+func (m *PluginToolManifest) UnmarshalJSON(data []byte) error {
+	type alias PluginToolManifest
+	var raw struct {
+		alias
+		InputSchemaSnake        json.RawMessage `json:"input_schema"`
+		RequiredPermissionSnake PermissionLevel `json:"required_permission"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*m = PluginToolManifest(raw.alias)
+	if len(raw.InputSchemaSnake) > 0 {
+		m.InputSchema = raw.InputSchemaSnake
+	}
+	if raw.RequiredPermissionSnake != "" {
+		m.RequiredPermission = raw.RequiredPermissionSnake
+	}
+	if m.RequiredPermission == "" {
+		m.RequiredPermission = DangerFullAccess
+	}
+	return nil
 }
 
 // RegisteredPlugin is a loaded plugin with enabled state.
@@ -98,10 +137,10 @@ type RegisteredPlugin struct {
 	Active    bool
 }
 
-func (p *RegisteredPlugin) Name() string          { return p.Metadata.Name }
-func (p *RegisteredPlugin) Description() string   { return p.Metadata.Description }
-func (p *RegisteredPlugin) Version() string       { return p.Metadata.Version }
-func (p *RegisteredPlugin) Enabled() bool         { return p.Active }
+func (p *RegisteredPlugin) Name() string        { return p.Metadata.ID }
+func (p *RegisteredPlugin) Description() string { return p.Metadata.Description }
+func (p *RegisteredPlugin) Version() string     { return p.Metadata.Version }
+func (p *RegisteredPlugin) Enabled() bool       { return p.Active }
 
 // OnHook is a no-op for registered plugins — they use hooks from the manifest instead.
 func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
@@ -130,15 +169,15 @@ type PluginSummary struct {
 
 // PluginTool wraps a manifest tool with execution capability.
 type PluginTool struct {
-	PluginID   string
-	PluginName string
-	Name       string
+	PluginID    string
+	PluginName  string
+	Name        string
 	Description string
 	InputSchema json.RawMessage
-	Command    string
-	Args       []string
-	Permission PermissionLevel
-	Root       string
+	Command     string
+	Args        []string
+	Permission  PermissionLevel
+	Root        string
 }
 
 func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
@@ -146,26 +185,44 @@ func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("plugin tool %s: marshal input: %w", t.Name, err)
 	}
+	return t.ExecuteJSON(string(inputJSON))
+}
+
+func (t *PluginTool) ExecuteJSON(inputJSON string) (string, error) {
+	inputJSON = strings.TrimSpace(inputJSON)
+	if inputJSON == "" {
+		inputJSON = "{}"
+	}
+	if !json.Valid([]byte(inputJSON)) {
+		return "", fmt.Errorf("plugin tool %s: invalid JSON input", t.Name)
+	}
 
 	cmd := exec.Command(t.Command, t.Args...)
-	cmd.Stdin = strings.NewReader(string(inputJSON))
+	cmd.Stdin = strings.NewReader(inputJSON)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	cmd.Env = append(os.Environ(),
+		fmt.Sprintf("CLAWD_PLUGIN_ID=%s", t.PluginID),
+		fmt.Sprintf("CLAWD_PLUGIN_NAME=%s", t.PluginName),
+		fmt.Sprintf("CLAWD_TOOL_NAME=%s", t.Name),
+		fmt.Sprintf("CLAWD_TOOL_INPUT=%s", inputJSON),
 		fmt.Sprintf("TASTECODE_PLUGIN_ID=%s", t.PluginID),
 		fmt.Sprintf("TASTECODE_PLUGIN_NAME=%s", t.PluginName),
 		fmt.Sprintf("TASTECODE_TOOL_NAME=%s", t.Name),
-		fmt.Sprintf("TASTECODE_TOOL_INPUT=%s", string(inputJSON)),
+		fmt.Sprintf("TASTECODE_TOOL_INPUT=%s", inputJSON),
 	)
 	if t.Root != "" {
 		cmd.Dir = t.Root
-		cmd.Env = append(cmd.Env, fmt.Sprintf("TASTECODE_PLUGIN_ROOT=%s", t.Root))
+		cmd.Env = append(cmd.Env,
+			fmt.Sprintf("CLAWD_PLUGIN_ROOT=%s", t.Root),
+			fmt.Sprintf("TASTECODE_PLUGIN_ROOT=%s", t.Root),
+		)
 	}
 
 	start := time.Now()
-	err = cmd.Run()
+	err := cmd.Run()
 	duration := time.Since(start)
 
 	if err != nil {
@@ -384,12 +441,12 @@ func (f *PluginLoadFailure) Error() string {
 
 // PluginManagerConfig holds configuration for the plugin manager.
 type PluginManagerConfig struct {
-	ConfigHome      string
-	EnabledPlugins  map[string]bool
-	ExternalDirs    []string
-	InstallRoot     string
-	BundledRoot     string
-	RegistryPath    string
+	ConfigHome     string
+	EnabledPlugins map[string]bool
+	ExternalDirs   []string
+	InstallRoot    string
+	BundledRoot    string
+	RegistryPath   string
 }
 
 func NewPluginManagerConfig(configHome string) *PluginManagerConfig {

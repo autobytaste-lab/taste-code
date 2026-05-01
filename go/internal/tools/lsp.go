@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,7 +34,22 @@ type LSPClient struct {
 	serverName string // e.g., "gopls", "typescript-language-server"
 	cmdPath    string
 	args       []string
+
+	persistent     bool
+	mu             sync.Mutex
+	cmd            *exec.Cmd
+	stdin          io.WriteCloser
+	reader         *bufio.Reader
+	stderr         bytes.Buffer
+	nextID         int
+	initialized    bool
+	rootURI        interface{}
+	onNotification LSPNotificationHandler
 }
+
+// LSPNotificationHandler receives server notifications observed while waiting
+// for request responses.
+type LSPNotificationHandler func(method string, params interface{})
 
 type lspJSONRPCMessage struct {
 	JSONRPC string           `json:"jsonrpc"`
@@ -63,6 +79,22 @@ func NewLSPClientWithArgs(serverName, cmdPath string, args []string) *LSPClient 
 		cmdPath:    cmdPath,
 		args:       copiedArgs,
 	}
+}
+
+// NewPersistentLSPClientWithArgs creates a client that reuses one language
+// server process across requests until Close is called.
+func NewPersistentLSPClientWithArgs(serverName, cmdPath string, args []string) *LSPClient {
+	client := NewLSPClientWithArgs(serverName, cmdPath, args)
+	client.persistent = true
+	client.nextID = 1
+	return client
+}
+
+// SetNotificationHandler installs a callback for LSP server notifications.
+func (c *LSPClient) SetNotificationHandler(handler LSPNotificationHandler) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onNotification = handler
 }
 
 // Symbols returns symbols in a file matching a query.
@@ -133,6 +165,13 @@ func (c *LSPClient) Hover(ctx context.Context, filePath string, line int, charac
 
 // dispatch sends a JSON-RPC request to the language server and returns the result.
 func (c *LSPClient) dispatch(ctx context.Context, method string, params map[string]interface{}) ([]map[string]interface{}, error) {
+	if c.persistent {
+		return c.dispatchPersistent(ctx, method, params)
+	}
+	return c.dispatchOneShot(ctx, method, params)
+}
+
+func (c *LSPClient) dispatchOneShot(ctx context.Context, method string, params map[string]interface{}) ([]map[string]interface{}, error) {
 	if c.cmdPath == "" {
 		return nil, fmt.Errorf("language server command path not configured")
 	}
@@ -143,7 +182,7 @@ func (c *LSPClient) dispatch(ctx context.Context, method string, params map[stri
 		defer cancel()
 	}
 
-	cmd := exec.CommandContext(ctx, c.cmdPath, c.args...)
+	cmd := exec.Command(c.cmdPath, c.args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
@@ -230,6 +269,147 @@ func (c *LSPClient) dispatch(ctx context.Context, method string, params map[stri
 	return results, nil
 }
 
+func (c *LSPClient) dispatchPersistent(ctx context.Context, method string, params map[string]interface{}) ([]map[string]interface{}, error) {
+	if c.cmdPath == "" {
+		return nil, fmt.Errorf("language server command path not configured")
+	}
+
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if err := c.ensurePersistentStartedLocked(ctx, params); err != nil {
+		_ = c.closeLocked()
+		return nil, err
+	}
+
+	id := c.nextRequestIDLocked()
+	if err := writeLSPMessage(c.stdin, lspJSONRPCMessage{
+		JSONRPC: "2.0",
+		ID:      id,
+		Method:  method,
+		Params:  params,
+	}); err != nil {
+		_ = c.closeLocked()
+		return nil, fmt.Errorf("send request: %w", err)
+	}
+
+	response, err := readLSPResponseWithHandler(ctx, c.reader, id, c.onNotification)
+	if err != nil {
+		_ = c.closeLocked()
+		return nil, fmt.Errorf("read %s response: %w%s", method, err, stderrSuffix(c.stderr.String()))
+	}
+
+	if response.Error != nil {
+		return nil, fmt.Errorf("server error %d: %s", response.Error.Code, response.Error.Message)
+	}
+
+	return lspResultToMaps(response.Result)
+}
+
+func (c *LSPClient) ensurePersistentStartedLocked(ctx context.Context, params map[string]interface{}) error {
+	if c.initialized && c.cmd != nil && c.stdin != nil && c.reader != nil {
+		return nil
+	}
+
+	c.stderr.Reset()
+	cmd := exec.CommandContext(ctx, c.cmdPath, c.args...)
+	cmd.Stderr = &c.stderr
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("stdin pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("stdout pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start language server: %w", err)
+	}
+
+	c.cmd = cmd
+	c.stdin = stdin
+	c.reader = bufio.NewReader(stdout)
+	c.rootURI = rootURIFromParams(params)
+
+	id := c.nextRequestIDLocked()
+	if err := writeLSPMessage(c.stdin, lspJSONRPCMessage{
+		JSONRPC: "2.0",
+		ID:      id,
+		Method:  "initialize",
+		Params: map[string]interface{}{
+			"processId": os.Getpid(),
+			"rootUri":   c.rootURI,
+			"capabilities": map[string]interface{}{
+				"textDocument": map[string]interface{}{},
+				"workspace":    map[string]interface{}{},
+			},
+		},
+	}); err != nil {
+		return fmt.Errorf("send initialize: %w", err)
+	}
+
+	initResponse, err := readLSPResponseWithHandler(ctx, c.reader, id, c.onNotification)
+	if err != nil {
+		return fmt.Errorf("initialize language server: %w%s", err, stderrSuffix(c.stderr.String()))
+	}
+	if initResponse.Error != nil {
+		return fmt.Errorf("initialize language server: server error %d: %s", initResponse.Error.Code, initResponse.Error.Message)
+	}
+
+	if err := writeLSPMessage(c.stdin, lspJSONRPCMessage{
+		JSONRPC: "2.0",
+		Method:  "initialized",
+		Params:  map[string]interface{}{},
+	}); err != nil {
+		return fmt.Errorf("send initialized: %w", err)
+	}
+	c.initialized = true
+	return nil
+}
+
+func (c *LSPClient) nextRequestIDLocked() int {
+	if c.nextID <= 0 {
+		c.nextID = 1
+	}
+	id := c.nextID
+	c.nextID++
+	return id
+}
+
+// Close shuts down a persistent language server process.
+func (c *LSPClient) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closeLocked()
+}
+
+func (c *LSPClient) closeLocked() error {
+	if c.stdin != nil && c.initialized {
+		id := c.nextRequestIDLocked()
+		_ = writeLSPMessage(c.stdin, lspJSONRPCMessage{JSONRPC: "2.0", ID: id, Method: "shutdown"})
+		_ = writeLSPMessage(c.stdin, lspJSONRPCMessage{JSONRPC: "2.0", Method: "exit"})
+	}
+	if c.stdin != nil {
+		_ = c.stdin.Close()
+	}
+	if c.cmd != nil {
+		waitForLanguageServerExit(c.cmd, time.Second)
+	}
+	c.cmd = nil
+	c.stdin = nil
+	c.reader = nil
+	c.initialized = false
+	c.rootURI = nil
+	return nil
+}
+
 func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -243,6 +423,10 @@ func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 }
 
 func readLSPResponse(ctx context.Context, reader *bufio.Reader, id int) (*lspJSONRPCMessage, error) {
+	return readLSPResponseWithHandler(ctx, reader, id, nil)
+}
+
+func readLSPResponseWithHandler(ctx context.Context, reader *bufio.Reader, id int, handler LSPNotificationHandler) (*lspJSONRPCMessage, error) {
 	for {
 		msg, err := readLSPMessage(ctx, reader)
 		if err != nil {
@@ -250,6 +434,9 @@ func readLSPResponse(ctx context.Context, reader *bufio.Reader, id int) (*lspJSO
 		}
 		if messageIDMatches(msg.ID, id) {
 			return msg, nil
+		}
+		if msg.Method != "" && handler != nil {
+			handler(msg.Method, msg.Params)
 		}
 	}
 }

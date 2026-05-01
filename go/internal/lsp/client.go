@@ -3,8 +3,11 @@ package lsp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -104,14 +107,17 @@ const (
 
 // LspServerState represents the state of a registered LSP server.
 type LspServerState struct {
-	Language     string          `json:"language"`
-	Status       LspServerStatus `json:"status"`
-	RootPath     *string         `json:"root_path,omitempty"`
-	CommandPath  string          `json:"command_path,omitempty"`
-	CommandArgs  []string        `json:"command_args,omitempty"`
-	Capabilities []string        `json:"capabilities"`
-	Diagnostics  []LspDiagnostic `json:"diagnostics"`
-	RegisteredAt int64           `json:"registered_at"`
+	Language        string          `json:"language"`
+	Status          LspServerStatus `json:"status"`
+	RootPath        *string         `json:"root_path,omitempty"`
+	CommandPath     string          `json:"command_path,omitempty"`
+	CommandArgs     []string        `json:"command_args,omitempty"`
+	Capabilities    []string        `json:"capabilities"`
+	Diagnostics     []LspDiagnostic `json:"diagnostics"`
+	RegisteredAt    int64           `json:"registered_at"`
+	LastError       string          `json:"last_error,omitempty"`
+	LastHealthCheck int64           `json:"last_health_check,omitempty"`
+	RestartCount    int             `json:"restart_count,omitempty"`
 }
 
 // DispatchInvoker performs a live LSP request for a registered server.
@@ -145,15 +151,21 @@ func (r *LspRegistry) RegisterWithCommand(language string, status LspServerStatu
 func (r *LspRegistry) RegisterWithCommandArgs(language string, status LspServerStatus, rootPath *string, capabilities []string, commandPath string, commandArgs []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := nowSeconds()
+	lastHealth := int64(0)
+	if status == LspServerStatusConnected {
+		lastHealth = now
+	}
 	r.servers[language] = &LspServerState{
-		Language:     language,
-		Status:       status,
-		RootPath:     rootPath,
-		CommandPath:  commandPath,
-		CommandArgs:  append([]string(nil), commandArgs...),
-		Capabilities: capabilities,
-		Diagnostics:  nil,
-		RegisteredAt: nowSeconds(),
+		Language:        language,
+		Status:          status,
+		RootPath:        rootPath,
+		CommandPath:     commandPath,
+		CommandArgs:     append([]string(nil), commandArgs...),
+		Capabilities:    capabilities,
+		Diagnostics:     nil,
+		RegisteredAt:    now,
+		LastHealthCheck: lastHealth,
 	}
 }
 
@@ -228,6 +240,51 @@ func (r *LspRegistry) ListServers() []*LspServerState {
 	return result
 }
 
+// MarkHealthy updates live health metadata for a server.
+func (r *LspRegistry) MarkHealthy(language string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	server.Status = LspServerStatusConnected
+	server.LastError = ""
+	server.LastHealthCheck = nowSeconds()
+	return nil
+}
+
+// MarkError records the latest server error and marks the server unhealthy.
+func (r *LspRegistry) MarkError(language string, err error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	server.Status = LspServerStatusError
+	if err != nil {
+		server.LastError = err.Error()
+	}
+	return nil
+}
+
+// MarkRestarted records a restart/reset event for a server.
+func (r *LspRegistry) MarkRestarted(language string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	server.Status = LspServerStatusConnected
+	server.Diagnostics = nil
+	server.LastError = ""
+	server.LastHealthCheck = nowSeconds()
+	server.RestartCount++
+	return nil
+}
+
 // AddDiagnostics adds diagnostics to a server.
 func (r *LspRegistry) AddDiagnostics(language string, diagnostics []LspDiagnostic) error {
 	r.mu.Lock()
@@ -237,6 +294,24 @@ func (r *LspRegistry) AddDiagnostics(language string, diagnostics []LspDiagnosti
 		return fmt.Errorf("LSP server not found for language: %s", language)
 	}
 	server.Diagnostics = append(server.Diagnostics, diagnostics...)
+	return nil
+}
+
+// ReplaceDiagnostics replaces diagnostics for a single path on a server.
+func (r *LspRegistry) ReplaceDiagnostics(language string, path string, diagnostics []LspDiagnostic) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	server, ok := r.servers[language]
+	if !ok {
+		return fmt.Errorf("LSP server not found for language: %s", language)
+	}
+	filtered := server.Diagnostics[:0]
+	for _, d := range server.Diagnostics {
+		if d.Path != path {
+			filtered = append(filtered, d)
+		}
+	}
+	server.Diagnostics = append(filtered, diagnostics...)
 	return nil
 }
 
@@ -396,6 +471,86 @@ func extToLanguage(ext string) string {
 		return "lua"
 	default:
 		return ""
+	}
+}
+
+// DiagnosticsFromPublishParams converts a textDocument/publishDiagnostics payload
+// into registry diagnostics.
+func DiagnosticsFromPublishParams(params interface{}) (string, []LspDiagnostic, error) {
+	data, err := json.Marshal(params)
+	if err != nil {
+		return "", nil, fmt.Errorf("marshal diagnostics params: %w", err)
+	}
+	var payload struct {
+		URI         string `json:"uri"`
+		Diagnostics []struct {
+			Range struct {
+				Start struct {
+					Line      int `json:"line"`
+					Character int `json:"character"`
+				} `json:"start"`
+			} `json:"range"`
+			Severity int    `json:"severity"`
+			Message  string `json:"message"`
+			Source   string `json:"source"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return "", nil, fmt.Errorf("decode diagnostics params: %w", err)
+	}
+	path := pathFromURI(payload.URI)
+	if path == "" {
+		return "", nil, fmt.Errorf("diagnostics payload missing file URI")
+	}
+	diagnostics := make([]LspDiagnostic, 0, len(payload.Diagnostics))
+	for _, item := range payload.Diagnostics {
+		var source *string
+		if item.Source != "" {
+			value := item.Source
+			source = &value
+		}
+		diagnostics = append(diagnostics, LspDiagnostic{
+			Path:      path,
+			Line:      item.Range.Start.Line + 1,
+			Character: item.Range.Start.Character,
+			Severity:  severityName(item.Severity),
+			Message:   item.Message,
+			Source:    source,
+		})
+	}
+	return path, diagnostics, nil
+}
+
+func pathFromURI(uri string) string {
+	if uri == "" {
+		return ""
+	}
+	parsed, err := url.Parse(uri)
+	if err != nil || parsed.Scheme != "file" {
+		return uri
+	}
+	path, err := url.PathUnescape(parsed.Path)
+	if err != nil {
+		path = parsed.Path
+	}
+	if parsed.Host != "" && !strings.HasPrefix(path, string(filepath.Separator)) {
+		return parsed.Host + string(filepath.Separator) + path
+	}
+	return filepath.FromSlash(path)
+}
+
+func severityName(severity int) string {
+	switch severity {
+	case 1:
+		return "error"
+	case 2:
+		return "warning"
+	case 3:
+		return "info"
+	case 4:
+		return "hint"
+	default:
+		return "unknown"
 	}
 }
 

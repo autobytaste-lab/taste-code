@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -210,6 +211,55 @@ func TestRuntimePluginConfig(t *testing.T) {
 	cfg.SetPluginState("plugin-a", false)
 	if cfg.StateFor("plugin-a", true) {
 		t.Error("expected plugin-a to be disabled after set")
+	}
+}
+
+func TestSetPluginStateInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "plugins": {
+    "externalDirectories": ["./plugins"],
+    "enabled": {
+      "old@external": true
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetPluginStateInSettings(configDir, "demo@external", true); err != nil {
+		t.Fatalf("SetPluginStateInSettings enable: %v", err)
+	}
+	if err := SetPluginStateInSettings(configDir, "old@external", false); err != nil {
+		t.Fatalf("SetPluginStateInSettings disable: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated settings should be preserved: %+v", settings)
+	}
+	plugins := settings["plugins"].(map[string]interface{})
+	enabled := plugins["enabled"].(map[string]interface{})
+	if enabled["demo@external"] != true {
+		t.Fatalf("demo@external should be true: %+v", enabled)
+	}
+	if enabled["old@external"] != false {
+		t.Fatalf("old@external should be false: %+v", enabled)
+	}
+	if len(plugins["externalDirectories"].([]interface{})) != 1 {
+		t.Fatalf("plugin directories should be preserved: %+v", plugins)
 	}
 }
 
@@ -816,6 +866,37 @@ func TestParsePluginConfig(t *testing.T) {
 	cfg2 := parsePluginConfig(map[string]interface{}{})
 	if cfg2.EnabledPlugins != nil || len(cfg2.ExternalDirectories) != 0 {
 		t.Error("expected empty plugin config for empty input")
+	}
+}
+
+func TestParsePluginConfigRustStyleKeys(t *testing.T) {
+	cfg := parsePluginConfig(map[string]interface{}{
+		"enabled": map[string]interface{}{
+			"demo@external": true,
+		},
+		"externalDirectories": []interface{}{"./external-plugins"},
+		"installRoot":         "plugins/installed",
+		"registryPath":        "plugins/registry.json",
+		"bundledRoot":         "plugins/bundled",
+		"maxOutputTokens":     float64(1234),
+	})
+	if !cfg.EnabledPlugins["demo@external"] {
+		t.Fatalf("enabled plugin state was not parsed")
+	}
+	if len(cfg.ExternalDirectories) != 1 || cfg.ExternalDirectories[0] != "./external-plugins" {
+		t.Fatalf("externalDirectories = %#v", cfg.ExternalDirectories)
+	}
+	if cfg.InstallRoot == nil || *cfg.InstallRoot != "plugins/installed" {
+		t.Fatalf("installRoot = %#v", cfg.InstallRoot)
+	}
+	if cfg.RegistryPath == nil || *cfg.RegistryPath != "plugins/registry.json" {
+		t.Fatalf("registryPath = %#v", cfg.RegistryPath)
+	}
+	if cfg.BundledRoot == nil || *cfg.BundledRoot != "plugins/bundled" {
+		t.Fatalf("bundledRoot = %#v", cfg.BundledRoot)
+	}
+	if cfg.MaxOutputTokens == nil || *cfg.MaxOutputTokens != 1234 {
+		t.Fatalf("maxOutputTokens = %#v", cfg.MaxOutputTokens)
 	}
 }
 
