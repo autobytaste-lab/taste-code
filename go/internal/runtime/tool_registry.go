@@ -468,6 +468,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleAgentBuiltin(input)
 	case "autonomous":
 		return handleAutonomousBuiltin(input)
+	case "automation":
+		return handleAutomationBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
 	case "notebook_edit":

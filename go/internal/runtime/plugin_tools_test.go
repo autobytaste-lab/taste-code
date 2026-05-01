@@ -11,11 +11,12 @@ import (
 
 func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 	root := t.TempDir()
+	workspace := t.TempDir()
 	script := filepath.Join(root, "tool.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_INPUT\"\n"), 0755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_INPUT:$TASTECODE_WORKSPACE\"\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	tools := PluginToolsFromManifests([]*pluginpkg.PluginTool{{
+	tools := PluginToolsFromManifestsForWorkspace([]*pluginpkg.PluginTool{{
 		PluginID:    "demo@external",
 		PluginName:  "demo",
 		Name:        "demo_echo",
@@ -24,7 +25,7 @@ func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 		Command:     script,
 		Permission:  pluginpkg.WorkspaceWrite,
 		Root:        root,
-	}})
+	}}, workspace)
 	if len(tools) != 1 {
 		t.Fatalf("plugin tool adapter count = %d, want 1", len(tools))
 	}
@@ -41,5 +42,8 @@ func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 	}
 	if !strings.Contains(out, `demo@external:{"message":"hello"}`) {
 		t.Fatalf("unexpected output: %s", out)
+	}
+	if !strings.Contains(out, workspace) {
+		t.Fatalf("workspace env not passed to plugin tool: %s", out)
 	}
 }

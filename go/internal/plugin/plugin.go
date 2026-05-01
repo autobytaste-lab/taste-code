@@ -298,6 +298,10 @@ func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 }
 
 func (t *PluginTool) ExecuteJSON(inputJSON string) (string, error) {
+	return t.ExecuteJSONWithWorkspace(inputJSON, "")
+}
+
+func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string) (string, error) {
 	inputJSON = strings.TrimSpace(inputJSON)
 	if inputJSON == "" {
 		inputJSON = "{}"
@@ -322,6 +326,14 @@ func (t *PluginTool) ExecuteJSON(inputJSON string) (string, error) {
 		fmt.Sprintf("TASTECODE_TOOL_NAME=%s", t.Name),
 		fmt.Sprintf("TASTECODE_TOOL_INPUT=%s", inputJSON),
 	)
+	if workspace != "" {
+		cmd.Env = append(cmd.Env,
+			fmt.Sprintf("CLAWD_WORKSPACE=%s", workspace),
+			fmt.Sprintf("CLAWD_CWD=%s", workspace),
+			fmt.Sprintf("TASTECODE_WORKSPACE=%s", workspace),
+			fmt.Sprintf("TASTECODE_CWD=%s", workspace),
+		)
+	}
 	if t.Root != "" {
 		cmd.Dir = t.Root
 		cmd.Env = append(cmd.Env,

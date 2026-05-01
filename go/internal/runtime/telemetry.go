@@ -1,12 +1,17 @@
 // SessionTracer / JsonlTelemetrySink writes per-session JSONL trace of tool calls, LLM usage, compaction events, and errors for debugging. Traces are scoped to session IDs with configurable flush intervals.
 package runtime
 
-import "github.com/autobytaste-lab/tastecode-go/internal/logger"
+import (
+	"sync"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+)
 
 // SessionTracer records telemetry events during conversation turns.
 type SessionTracer struct {
 	sessionID string
 	sink      TelemetrySink
+	mu        sync.Mutex
 }
 
 // NewSessionTracer creates a new session tracer.
@@ -109,6 +114,8 @@ func (t *SessionTracer) record(name string, attributes map[string]interface{}) {
 		Attributes:  attributes,
 	}
 	event := NewSessionTraceTelemetryEvent(record)
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if err := t.sink.Record(event); err != nil {
 		logger.Default().Error("telemetry.record_failed", err, "event_name", name, "session_id", t.sessionID)
 	}

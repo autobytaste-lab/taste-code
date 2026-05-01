@@ -574,6 +574,31 @@ Important files:
 - `internal/plugin/plugin.go`
 - `internal/plugins/plugin.go`
 
+Bundled project plugins live under `plugins/`. TasteCode discovers the nearest
+ancestor `plugins/` directory from the current working directory, so running from
+`cmd/tastecode` still loads project-level plugin assets. The bundled `plugins/gsd`
+plugin exposes Get Shit Done command, workflow, agent, and reference prompts and
+adds a workspace-write state driver for autonomous project builds. The `gsd`
+tool can inspect `.planning/ROADMAP.md`, create `.planning/STATE.md`, open phase
+directories under `.planning/phases`, mark phases complete, and persist
+automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
+`/automation` and the `gsd` tool can bootstrap `.planning/PROJECT.md`,
+`REQUIREMENTS.md`, `ROADMAP.md`, and `STATE.md` before starting the first
+phase. Runtime plugin execution passes the active workspace through
+`TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
+at the plugin directory so bundled assets remain stable.
+
+REPL users can interact with plugin tools directly through `/plugin run` or the
+GSD shortcut:
+
+```text
+/plugin run gsd autonomous_start
+/gsd new_project
+/gsd run autonomous
+```
+
+See [docs/gsd-tutorial.md](/Users/dev/autobytaste/taste-code/go/docs/gsd-tutorial.md) for a full new-project and automation workflow tutorial.
+
 ### `internal/policy`
 
 Policy engine package.

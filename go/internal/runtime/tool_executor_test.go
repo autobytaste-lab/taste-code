@@ -614,6 +614,8 @@ func nonExecutingProbeInput(toolName string) string {
 		return `{}`
 	case "agent":
 		return `{}`
+	case "automation":
+		return `{"action":"status","run_id":"probe"}`
 	case "tool_search":
 		return `{}`
 	case "notebook_edit":

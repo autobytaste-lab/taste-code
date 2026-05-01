@@ -647,6 +647,173 @@ func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) {
+	tmp := t.TempDir()
+	manager := pluginManagerWithEchoTool(t, tmp, "demo", "demo_tool")
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+
+	out, err := reg.Execute(`/plugin run demo_tool {"message":"hi"}`)
+	if err != nil {
+		t.Fatalf("execute /plugin run: %v", err)
+	}
+	if !strings.Contains(out, "Plugin tool: demo_tool") || !strings.Contains(out, `"message": "hi"`) || !strings.Contains(out, tmp) {
+		t.Fatalf("unexpected plugin run output:\n%s", out)
+	}
+}
+
+func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {
+	tmp := t.TempDir()
+	manager := pluginManagerWithEchoTool(t, tmp, "gsd", "gsd")
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+
+	out, err := reg.Execute(`/gsd start objective="ship it now"`)
+	if err != nil {
+		t.Fatalf("execute /gsd: %v", err)
+	}
+	if !strings.Contains(out, "Plugin tool: gsd") || !strings.Contains(out, `"action": "autonomous_start"`) || !strings.Contains(out, `"objective": "ship it now"`) {
+		t.Fatalf("unexpected /gsd output:\n%s", out)
+	}
+}
+
+func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
+	tests := map[string][]string{
+		`/gsd complete 2`:          {`"action": "complete_phase"`, `"phase": "2"`},
+		`/gsd begin phase=3`:       {`"action": "begin_phase"`, `"phase": 3`},
+		`/gsd roadmap`:             {`"action": "roadmap_analyze"`},
+		`/gsd workflow autonomous`: {`"action": "run"`, `"name": "autonomous"`},
+	}
+	for input, wants := range tests {
+		t.Run(input, func(t *testing.T) {
+			tmp := t.TempDir()
+			manager := pluginManagerWithEchoTool(t, tmp, "gsd", "gsd")
+			reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+			out, err := reg.Execute(input)
+			if err != nil {
+				t.Fatalf("execute %s: %v", input, err)
+			}
+			for _, want := range wants {
+				if !strings.Contains(out, want) {
+					t.Fatalf("output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	list, err := reg.Execute(`/gsd list`)
+	if err != nil {
+		t.Fatalf("execute /gsd list: %v", err)
+	}
+	if !strings.Contains(list, "GSD assets") || !strings.Contains(list, "Workflows") {
+		t.Fatalf("unexpected bundled gsd list output:\n%s", list)
+	}
+	start, err := reg.Execute(`/gsd new "Build a CLI notes app"`)
+	if err != nil {
+		t.Fatalf("execute /gsd new: %v", err)
+	}
+	if !strings.Contains(start, "GSD new project") || !strings.Contains(start, "Build a CLI notes app") || !strings.Contains(start, "ROADMAP.md") {
+		t.Fatalf("unexpected bundled gsd new output:\n%s", start)
+	}
+	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md"} {
+		if _, err := os.Stat(filepath.Join(workspace, ".planning", name)); err != nil {
+			t.Fatalf("expected bundled gsd to create %s: %v", name, err)
+		}
+	}
+	roadmap, err := reg.Execute(`/gsd roadmap`)
+	if err != nil {
+		t.Fatalf("execute /gsd roadmap: %v", err)
+	}
+	if !strings.Contains(roadmap, "GSD roadmap") || !strings.Contains(roadmap, "Project baseline and architecture") {
+		t.Fatalf("unexpected bundled gsd roadmap output:\n%s", roadmap)
+	}
+}
+
+func TestRenderGSDPluginOutputCompactsStatus(t *testing.T) {
+	raw := `{
+  "ok": true,
+  "action": "autonomous_status",
+  "run": {
+    "run_id": "gsd-1",
+    "status": "running",
+    "current_phase": {"number": "1", "name": "Baseline", "status": "Todo"}
+  },
+  "state": {"Current Phase Directory": ".planning/phases/01-baseline"},
+  "current_phase_state": {"artifacts": {"PLAN.md": true, "SUMMARY.md": false}}
+}`
+	got := renderGSDPluginOutput(raw)
+	for _, want := range []string{"GSD status", "gsd-1", "1  Baseline", "PLAN.md", "present", "SUMMARY.md", "missing"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"current_phase_state"`) {
+		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+	}
+}
+
+func repoPluginsRoot(t *testing.T) string {
+	t.Helper()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs(filepath.Join(cwd, "..", "..", "plugins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		t.Fatalf("plugins root not found at %s: %v", root, err)
+	}
+	return root
+}
+
+func pluginManagerWithEchoTool(t *testing.T, workspace string, pluginName string, toolName string) *pluginpkg.PluginManager {
+	t.Helper()
+	root := t.TempDir()
+	script := filepath.Join(root, "tool.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '{\"workspace\":\"%s\",\"input\":' \"$TASTECODE_WORKSPACE\"\ncat\nprintf '}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager := pluginpkg.NewPluginManager()
+	pluginID := pluginName + "@external"
+	err := manager.Register(&pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{
+			ID:      pluginID,
+			Name:    pluginName,
+			Version: "1.0.0",
+			Kind:    pluginpkg.External,
+			Root:    root,
+		},
+		Tools: []*pluginpkg.PluginTool{{
+			PluginID:    pluginID,
+			PluginName:  pluginName,
+			Name:        toolName,
+			Description: "echo tool",
+			InputSchema: []byte(`{"type":"object"}`),
+			Command:     script,
+			Permission:  pluginpkg.WorkspaceWrite,
+			Root:        root,
+		}},
+		Active: true,
+		State:  pluginpkg.PluginStateHealthy,
+	})
+	if err != nil {
+		t.Fatalf("register plugin: %v", err)
+	}
+	return manager
+}
+
 func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 	tmp := t.TempDir()
 	sourceRoot := filepath.Join(tmp, "source", "demo")
@@ -811,6 +978,50 @@ func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
 	}
 	if !strings.Contains(out, "gpt-test | openai | http://localhost:8080/v1") {
 		t.Fatalf("autonomous output should show provider routing:\n%s", out)
+	}
+}
+
+func TestCommandRegistryAutomationStartsRoadmapRun(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+	planning := filepath.Join(tmp, ".planning")
+	if err := os.MkdirAll(planning, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(planning, "ROADMAP.md"), []byte(`| Phase | Name | Status |
+| --- | --- | --- |
+| 1 | Done | Complete |
+| 2 | Automation integration | Not started |
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp})
+	out, err := reg.Execute("/automation")
+	if err != nil {
+		t.Fatalf("execute /automation: %v", err)
+	}
+	if !strings.Contains(out, "Automation mode") || !strings.Contains(out, "Automation integration") || !strings.Contains(out, "/automation status") {
+		t.Fatalf("unexpected automation output:\n%s", out)
+	}
+	if !strings.Contains(out, ".tastecode/automation") {
+		t.Fatalf("automation output should show state path:\n%s", out)
+	}
+}
+
+func TestCommandRegistryAutomationHelpIsSimple(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	out, err := reg.Execute("/automation help")
+	if err != nil {
+		t.Fatalf("execute /automation help: %v", err)
+	}
+	if !strings.Contains(out, "Usage: /automation") || strings.Contains(out, "--from") || strings.Contains(out, "--provider") {
+		t.Fatalf("automation help should expose simple user workflow:\n%s", out)
 	}
 }
 

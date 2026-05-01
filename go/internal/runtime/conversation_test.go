@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -352,6 +353,83 @@ func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
 	}
 }
 
+func TestConversationRuntimeAutoCompactionThresholdOption(t *testing.T) {
+	rt := New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(42))
+	if rt.autoCompactionThreshold != 42 {
+		t.Fatalf("autoCompactionThreshold = %d, want 42", rt.autoCompactionThreshold)
+	}
+
+	rt = New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(0))
+	if rt.autoCompactionThreshold != DefaultAutoCompactionThreshold() {
+		t.Fatalf("zero autoCompactionThreshold = %d, want %d", rt.autoCompactionThreshold, DefaultAutoCompactionThreshold())
+	}
+}
+
+func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(50))
+	if shouldBreak := rt.maybePreflightCompaction(context.Background()); shouldBreak {
+		t.Fatal("maybePreflightCompaction returned break=true for compactable session")
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("session compaction metadata missing after preflight compaction: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(50))
+	rt.cumulativeUsage = types.CumulativeUsage{InputTokens: 50, TotalTokens: 50, TurnCount: 1}
+
+	event := rt.maybePostTurnCompaction()
+	if event == nil {
+		t.Fatal("maybePostTurnCompaction returned nil, want auto compaction event")
+	}
+	if event.RemovedMessageCount == 0 {
+		t.Fatalf("removed message count = %d, want > 0", event.RemovedMessageCount)
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil {
+		t.Fatal("session compaction metadata missing")
+	}
+	if sess.Compaction.Count != 1 {
+		t.Fatalf("compaction count = %d, want exactly 1 record", sess.Compaction.Count)
+	}
+	if sess.Compaction.RemovedMessageCount != event.RemovedMessageCount {
+		t.Fatalf("metadata removed = %d, event removed = %d", sess.Compaction.RemovedMessageCount, event.RemovedMessageCount)
+	}
+}
+
+func TestMaybePostTurnCompactionBelowThresholdNoops(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(1_000))
+	rt.cumulativeUsage = types.CumulativeUsage{InputTokens: 999, TotalTokens: 999, TurnCount: 1}
+
+	if event := rt.maybePostTurnCompaction(); event != nil {
+		t.Fatalf("maybePostTurnCompaction event = %#v, want nil below threshold", event)
+	}
+	if len(sess.Messages) != before {
+		t.Fatalf("message count changed below threshold: got %d, want %d", len(sess.Messages), before)
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata below threshold: %#v", sess.Compaction)
+	}
+}
+
 func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
 	qwopus := "qwopus3.6-27b-v1-preview"
 	provider := config.ProviderOpenAI.String()
@@ -432,6 +510,14 @@ func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T)
 	}
 }
 
+func appendCompactableConversation(sess *session.Session, pairs int) {
+	body := strings.Repeat("compactable conversation history ", 20)
+	for i := 0; i < pairs; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("user %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("assistant %d %s", i, body))}))
+	}
+}
+
 type staticPromptContextProvider struct {
 	branch string
 	status string
@@ -476,6 +562,34 @@ func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input st
 	return e.output, e.err
 }
 
+type blockingToolExecutor struct {
+	started chan<- string
+	release <-chan struct{}
+}
+
+func (e blockingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	select {
+	case e.started <- toolName:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	select {
+	case <-e.release:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	return "ok " + toolName, nil
+}
+
+func waitForToolStart(t *testing.T, started <-chan string) {
+	t.Helper()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for parallel tool start")
+	}
+}
+
 func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
 	provider := &invalidatingPromptContextProvider{}
 	rt := New(session.New(), nil,
@@ -511,5 +625,49 @@ func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T
 	}
 	if got := atomic.LoadInt32(&provider.invalidations); got != 0 {
 		t.Fatalf("expected no invalidation, got %d", got)
+	}
+}
+
+func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	rt := New(session.New(), nil,
+		WithToolExecutor(blockingToolExecutor{started: started, release: release}),
+		WithParallelismConfig(ParallelismConfig{Enabled: true, ToolReadParallelism: 2}),
+	)
+
+	done := make(chan []types.ConversationMessage, 1)
+	errs := make(chan error, 1)
+	go func() {
+		results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+			{Type: types.EventToolUse, ToolUseID: "tool-1", ToolName: "read_file", ToolInput: `{"path":"a.txt"}`},
+			{Type: types.EventToolUse, ToolUseID: "tool-2", ToolName: "grep_search", ToolInput: `{"pattern":"x"}`},
+		}, NewHookAbortSignal(), nil)
+		if err != nil {
+			errs <- err
+			return
+		}
+		done <- results
+	}()
+
+	waitForToolStart(t, started)
+	waitForToolStart(t, started)
+	close(release)
+
+	select {
+	case err := <-errs:
+		t.Fatalf("executeToolUses: %v", err)
+	case results := <-done:
+		if len(results) != 2 {
+			t.Fatalf("results = %d, want 2", len(results))
+		}
+		if got := results[0].ToolResults()[0].ToolUseID; got != "tool-1" {
+			t.Fatalf("first result ID = %q, want original order tool-1", got)
+		}
+		if got := results[1].ToolResults()[0].ToolUseID; got != "tool-2" {
+			t.Fatalf("second result ID = %q, want original order tool-2", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("executeToolUses did not finish after release")
 	}
 }

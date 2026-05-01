@@ -59,6 +59,46 @@ func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
 	}
 }
 
+func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
+	project := t.TempDir()
+	nested := filepath.Join(project, "cmd", "tastecode")
+	pluginRoot := filepath.Join(project, "plugins", "demo")
+	if err := os.MkdirAll(filepath.Join(pluginRoot, "tools"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "name": "demo",
+  "version": "1.0.0",
+  "description": "demo",
+  "defaultEnabled": true,
+  "tools": [{
+    "name": "demo_tool",
+    "description": "demo tool",
+    "inputSchema": {"type":"object"},
+    "command": "./tools/echo.sh",
+    "requiredPermission": "read-only"
+  }]
+}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	manager, failures := pluginManagerFromConfig(config.RuntimePluginConfig{}, filepath.Join(project, ".tastecode"), nested)
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin failures: %+v", failures)
+	}
+	tools := manager.EnabledTools()
+	if len(tools) != 1 || tools[0].Name != "demo_tool" {
+		t.Fatalf("expected project plugin tool from ancestor plugins dir, got %#v", tools)
+	}
+}
+
 func TestHandleDirectFileRequestRejectsReadOnly(t *testing.T) {
 	handled, _, err := handleDirectFileRequest(context.Background(), t.TempDir(), config.PermissionReadOnly, "create readme.txt file with content hello")
 	if !handled {
@@ -107,6 +147,33 @@ func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
 	}
 	if got := runtimeMaxIterations(&config.RuntimeFeatureConfig{}); got != runtimepkg.DefaultMaxIterations() {
 		t.Fatalf("runtimeMaxIterations default = %d, want %d", got, runtimepkg.DefaultMaxIterations())
+	}
+}
+
+func TestRuntimeAutoCompactionThresholdUsesConfigOrDefault(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{
+		Compaction: config.CompactionConfig{InputTokenThreshold: 42_000},
+	}
+	if got := runtimeAutoCompactionThreshold(cfg); got != 42_000 {
+		t.Fatalf("runtimeAutoCompactionThreshold = %d, want 42000", got)
+	}
+	if got := runtimeAutoCompactionThreshold(&config.RuntimeFeatureConfig{}); got != runtimepkg.DefaultAutoCompactionThreshold() {
+		t.Fatalf("runtimeAutoCompactionThreshold default = %d, want %d", got, runtimepkg.DefaultAutoCompactionThreshold())
+	}
+}
+
+func TestRuntimeParallelismConfigUsesPerformanceConfig(t *testing.T) {
+	enabled := true
+	cfg := &config.RuntimeFeatureConfig{
+		Performance: config.PerformanceConfig{
+			Auto:                &enabled,
+			ToolReadParallelism: 4,
+			SearchParallelism:   12,
+		},
+	}
+	got := runtimeParallelismConfig(cfg)
+	if !got.Enabled || got.ToolReadParallelism != 4 || got.SearchParallelism != 12 {
+		t.Fatalf("runtimeParallelismConfig = %+v, want enabled read=4 search=12", got)
 	}
 }
 

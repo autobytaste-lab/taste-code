@@ -1049,9 +1049,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}
 		monitor.Info("plugins.configured", "session_id", sess.SessionID, "plugins", len(pluginManager.Summaries()), "enabled_tools", len(pluginManager.EnabledTools()))
 	}
-	pluginTools := runtimepkg.PluginToolsFromManifests(enabledPluginTools(pluginManager))
+	pluginTools := runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), cwd)
 	pluginToolProvider := func() []runtimepkg.PluginTool {
-		return runtimepkg.PluginToolsFromManifests(enabledPluginTools(pluginManager))
+		return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), cwd)
 	}
 	hookConfigs := hookConfigsFromFeatureConfig(cfg.FeatureConfig.Hooks, pluginManager)
 	var traceOptions []runtimepkg.Option
@@ -1078,7 +1078,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return askUserQuestionViaTUI(ctx, input, emit)
 		}
 	}
-	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
@@ -1154,7 +1154,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			rt = runtimepkg.New(
 				sess,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_loaded",
 				"session_id", sess.SessionID,
@@ -1201,7 +1201,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			rt = runtimepkg.New(
 				sess,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_forked",
 				"session_id", sess.SessionID,
@@ -1222,7 +1222,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
@@ -1699,6 +1699,33 @@ func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
 	return runtimepkg.DefaultMaxIterations()
 }
 
+func runtimeAutoCompactionThreshold(cfg *config.RuntimeFeatureConfig) uint32 {
+	if cfg != nil && cfg.Compaction.InputTokenThreshold > 0 {
+		return uint32(cfg.Compaction.InputTokenThreshold)
+	}
+	return runtimepkg.DefaultAutoCompactionThreshold()
+}
+
+func runtimeParallelismConfig(cfg *config.RuntimeFeatureConfig) runtimepkg.ParallelismConfig {
+	if cfg == nil {
+		return runtimepkg.DetectParallelism()
+	}
+	perf := cfg.Performance
+	enabled := true
+	if perf.Auto != nil {
+		enabled = *perf.Auto
+	}
+	return runtimepkg.ParallelismConfig{
+		Enabled:                 enabled,
+		ToolReadParallelism:     perf.ToolReadParallelism,
+		ToolWriteParallelism:    perf.ToolWriteParallelism,
+		SearchParallelism:       perf.SearchParallelism,
+		ExplorerParallelism:     perf.ExplorerParallelism,
+		AgentLaneParallelism:    perf.AgentLaneParallelism,
+		MCPParallelismPerServer: perf.MCPParallelismPerServer,
+	}
+}
+
 const defaultMCPShutdownTimeout = 2 * time.Second
 
 func replRuntimeOptions(
@@ -1707,6 +1734,8 @@ func replRuntimeOptions(
 	allowedTools []string,
 	monitor *logger.Logger,
 	maxIterations int,
+	autoCompactionThreshold uint32,
+	parallelism runtimepkg.ParallelismConfig,
 	askHandler runtimepkg.AskUserQuestionHandler,
 	mcpManager *mcppkg.McpServerManager,
 	pluginTools []runtimepkg.PluginTool,
@@ -1721,6 +1750,8 @@ func replRuntimeOptions(
 		runtimepkg.WithPluginToolProvider(pluginToolProvider),
 		runtimepkg.WithLogger(monitor),
 		runtimepkg.WithMaxIterations(maxIterations),
+		runtimepkg.WithAutoCompactionThreshold(autoCompactionThreshold),
+		runtimepkg.WithParallelismConfig(parallelism),
 		runtimepkg.WithWorkspacePromptContext(cwd),
 	}
 	if len(hookConfigs) > 0 {
@@ -1774,6 +1805,8 @@ func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome
 	}
 	if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
 		cfg.BundledRoot = resolveConfigPath(cwd, *pluginConfig.BundledRoot)
+	} else if bundledRoot := findProjectPluginsRoot(cwd); bundledRoot != "" {
+		cfg.BundledRoot = bundledRoot
 	}
 	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
 	_, failures := manager.DiscoverConfigured()
@@ -1797,6 +1830,28 @@ func resolvePluginDirs(cwd string, dirs []string) []string {
 		resolved = append(resolved, resolveConfigPath(cwd, dir))
 	}
 	return resolved
+}
+
+func findProjectPluginsRoot(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	for {
+		candidate := filepath.Join(abs, "plugins")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			return ""
+		}
+		abs = parent
+	}
 }
 
 func resolveConfigPath(cwd string, path string) string {
@@ -2158,6 +2213,8 @@ func handleReplSlashCommand(
 	mode config.PermissionMode,
 	allowedTools []string,
 	maxIterations int,
+	autoCompactionThreshold uint32,
+	parallelism runtimepkg.ParallelismConfig,
 	processMonitor *logger.Logger,
 	monitor **logger.Logger,
 	askHandler runtimepkg.AskUserQuestionHandler,
@@ -2209,7 +2266,7 @@ func handleReplSlashCommand(
 			*rt = runtimepkg.New(
 				next,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,

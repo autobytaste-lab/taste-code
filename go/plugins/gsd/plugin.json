@@ -1,0 +1,99 @@
+{
+  "name": "gsd",
+  "version": "1.39.0-rc.4",
+  "description": "Get Shit Done workflow assets and autonomous project workflow state exposed as a TasteCode plugin.",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "tools": [
+    {
+      "name": "gsd",
+      "description": "Load GSD workflow assets and drive autonomous project planning, phase state, and roadmap execution in the active workspace.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "load",
+              "run",
+              "search",
+              "new_project",
+              "bootstrap",
+              "bootstrap_project",
+              "roadmap",
+              "roadmap_analyze",
+              "state",
+              "phase",
+              "phase_status",
+              "begin_phase",
+              "phase_begin",
+              "complete_phase",
+              "phase_complete",
+              "autonomous_start",
+              "autonomous_status",
+              "autonomous_next",
+              "start",
+              "status",
+              "next"
+            ],
+            "description": "Asset operations or autonomous GSD workflow state actions."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["command", "workflow", "agent", "reference"],
+            "description": "Asset type for load/search."
+          },
+          "name": {
+            "type": "string",
+            "description": "Asset name without .md, such as autonomous, plan-phase, execute-phase, or gsd-executor."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled asset text."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional arguments to include when composing a run prompt."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Optional project objective for new-project bootstrap. Defaults to a production-ready project objective inferred from the workspace name."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "planning_dir": {
+            "type": "string",
+            "description": "Planning directory path, relative to workspace unless absolute. Defaults to .planning."
+          },
+          "phase": {
+            "type": "string",
+            "description": "Roadmap phase number for phase operations."
+          },
+          "number": {
+            "type": "string",
+            "description": "Alias for phase."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "Optional autonomous run id for status/next."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/gsd.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}

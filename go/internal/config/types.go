@@ -22,6 +22,15 @@ const DefaultSettingsJSON = `{
   "httpClient": {
     "timeoutMs": 0
   },
+  "performance": {
+    "auto": true,
+    "toolReadParallelism": 0,
+    "toolWriteParallelism": 1,
+    "searchParallelism": 0,
+    "explorerParallelism": 0,
+    "agentLaneParallelism": 0,
+    "mcpParallelismPerServer": 0
+  },
   "mcpServers": {
     "github": {
       "type": "stdio",
@@ -567,6 +576,17 @@ type HTTPClientConfig struct {
 	TimeoutMS int `json:"timeoutMs,omitempty"`
 }
 
+// PerformanceConfig holds hardware-aware parallelism settings.
+type PerformanceConfig struct {
+	Auto                    *bool `json:"auto,omitempty"`
+	ToolReadParallelism     int   `json:"toolReadParallelism,omitempty"`
+	ToolWriteParallelism    int   `json:"toolWriteParallelism,omitempty"`
+	SearchParallelism       int   `json:"searchParallelism,omitempty"`
+	ExplorerParallelism     int   `json:"explorerParallelism,omitempty"`
+	AgentLaneParallelism    int   `json:"agentLaneParallelism,omitempty"`
+	MCPParallelismPerServer int   `json:"mcpParallelismPerServer,omitempty"`
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
@@ -581,6 +601,7 @@ type RuntimeFeatureConfig struct {
 	DefaultProvider   *string
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
+	Performance       PerformanceConfig
 	PlanMode          PlanModeConfig
 	MaxIterations     int
 	Aliases           map[string]string
@@ -830,6 +851,36 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.TimeoutMS = int(timeoutMs)
 			}
 			featureConfig.HTTPClient = cfg
+		}
+	}
+
+	// Parse performance settings. A zero parallelism value delegates to
+	// hardware-aware defaults computed by the runtime.
+	if perfRaw, ok := merged["performance"]; ok {
+		if perf, ok := perfRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.Performance
+			if auto, ok := perf["auto"].(bool); ok {
+				cfg.Auto = &auto
+			}
+			if n, ok := perf["toolReadParallelism"].(float64); ok {
+				cfg.ToolReadParallelism = int(n)
+			}
+			if n, ok := perf["toolWriteParallelism"].(float64); ok {
+				cfg.ToolWriteParallelism = int(n)
+			}
+			if n, ok := perf["searchParallelism"].(float64); ok {
+				cfg.SearchParallelism = int(n)
+			}
+			if n, ok := perf["explorerParallelism"].(float64); ok {
+				cfg.ExplorerParallelism = int(n)
+			}
+			if n, ok := perf["agentLaneParallelism"].(float64); ok {
+				cfg.AgentLaneParallelism = int(n)
+			}
+			if n, ok := perf["mcpParallelismPerServer"].(float64); ok {
+				cfg.MCPParallelismPerServer = int(n)
+			}
+			featureConfig.Performance = cfg
 		}
 	}
 

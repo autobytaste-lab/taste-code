@@ -133,6 +133,36 @@ func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLSuggestsGSDCommand(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/gs")})
+	model = next.(bubbleREPLModel)
+	suggestions := model.slashSuggestions()
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd" {
+		t.Fatalf("suggestions = %#v, want /gsd first", suggestions)
+	}
+}
+
+func TestBubbleREPLSuggestsGSDSubcommands(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/gsd ")})
+	model = next.(bubbleREPLModel)
+	suggestions := model.slashSuggestions()
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
+		t.Fatalf("suggestions = %#v, want /gsd new first", suggestions)
+	}
+	view := model.View()
+	if !strings.Contains(view, "/gsd new") || !strings.Contains(view, "Bootstrap .planning") {
+		t.Fatalf("view should show gsd subcommand suggestions:\n%s", view)
+	}
+}
+
 func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	firstDeltaSent := make(chan struct{})
 	releaseDone := make(chan struct{})
@@ -388,12 +418,12 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 0)
-	if !strings.Contains(strings.Join(lines, "\n"), "* Streaming") {
-		t.Fatalf("even frame should show * marker, got %#v", lines)
+	if !strings.Contains(strings.Join(lines, "\n"), "Writing") {
+		t.Fatalf("streaming assistant should show animated writing status, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), "✱ Streaming") {
-		t.Fatalf("odd frame should show toggled marker, got %#v", lines)
+	if !strings.Contains(strings.Join(lines, "\n"), "Writing.") {
+		t.Fatalf("streaming assistant should animate writing dots, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
 	if strings.Contains(strings.Join(lines, "\n"), "✱ Cooked") {
@@ -700,6 +730,77 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	view = model.View()
 	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
 		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	if phase := model.activePhaseLabel(); phase != "Thinking" {
+		t.Fatalf("busy model without output phase = %q, want Thinking", phase)
+	}
+	if label := animatedPhaseLabel("Thinking", 1); !strings.Contains(label, "Thinking.") {
+		t.Fatalf("thinking label should include phase and animated dots: %q", label)
+	}
+
+	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "search-1",
+		Name:      "grep_search",
+		Input:     `{"pattern":"TODO"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	if phase := model.activePhaseLabel(); phase != "Searching" {
+		t.Fatalf("running grep phase = %q, want Searching", phase)
+	}
+	view := model.View()
+	if !strings.Contains(view, "Searching") {
+		t.Fatalf("view should show searching phase:\n%s", view)
+	}
+}
+
+func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+
+	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "I will inspect multiple things."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "read_file",
+		Input:     `{"path":"README.md"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-2",
+		Name:      "grep_search",
+		Input:     `{"pattern":"TODO"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "tool running: read_file") ||
+		!strings.Contains(view, "tool running: grep_search") ||
+		strings.Count(view, "parallel") < 2 ||
+		!strings.Contains(view, "parallel tools 2") {
+		t.Fatalf("parallel running tools should be visible in body and footer:\n%s", view)
+	}
+
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "read_file",
+		Output:    `{"filePath":"README.md","content":"hello","numLines":1}`,
+	}})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "tool: read_file") || !strings.Contains(view, "parallel") {
+		t.Fatalf("completed result should preserve parallel marker:\n%s", view)
 	}
 }
 
