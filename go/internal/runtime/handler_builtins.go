@@ -481,6 +481,8 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		SubagentType string
 		Name         string
 		Model        string
+		Provider     string
+		BaseURL      string
 		Isolate      *bool
 		WorkspaceDir string
 	}
@@ -494,6 +496,19 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			continue
 		}
 		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
+			subagentType, _ := taskMap["subagent_type"].(string)
+			name, _ := taskMap["name"].(string)
+			model, _ := taskMap["model"].(string)
+			provider, _ := taskMap["provider"].(string)
+			baseURL := stringValue(taskMap["base_url"])
+			if strings.TrimSpace(baseURL) == "" {
+				baseURL = stringValue(taskMap["baseURL"])
+			}
+			workspaceDir, _ := taskMap["workspace_dir"].(string)
+			isolate := true
+			if raw, ok := taskMap["isolate_workspace"].(bool); ok {
+				isolate = raw
+			}
 			taskIDs = append(taskIDs, taskID)
 			if existing := defaultTaskRegistry.Get(taskID); existing != nil {
 				description := ""
@@ -501,10 +516,16 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 					description = *existing.Description
 				}
 				launches = append(launches, teamAgentLaunch{
-					TaskID:      taskID,
-					Prompt:      existing.Prompt,
-					Description: description,
-					Isolate:     boolPtr(true),
+					TaskID:       taskID,
+					Prompt:       existing.Prompt,
+					Description:  description,
+					SubagentType: subagentType,
+					Name:         name,
+					Model:        model,
+					Provider:     provider,
+					BaseURL:      baseURL,
+					Isolate:      &isolate,
+					WorkspaceDir: workspaceDir,
 				})
 			} else {
 				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; skipped agent launch", taskID))
@@ -519,6 +540,11 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		subagentType, _ := taskMap["subagent_type"].(string)
 		name, _ := taskMap["name"].(string)
 		model, _ := taskMap["model"].(string)
+		provider, _ := taskMap["provider"].(string)
+		baseURL := stringValue(taskMap["base_url"])
+		if strings.TrimSpace(baseURL) == "" {
+			baseURL = stringValue(taskMap["baseURL"])
+		}
 		workspaceDir, _ := taskMap["workspace_dir"].(string)
 		isolate := true
 		if raw, ok := taskMap["isolate_workspace"].(bool); ok {
@@ -533,6 +559,8 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			SubagentType: subagentType,
 			Name:         name,
 			Model:        model,
+			Provider:     provider,
+			BaseURL:      baseURL,
 			Isolate:      &isolate,
 			WorkspaceDir: workspaceDir,
 		})
@@ -565,6 +593,12 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		if strings.TrimSpace(launch.Model) != "" {
 			agentInput.Model = &launch.Model
 		}
+		if strings.TrimSpace(launch.Provider) != "" {
+			agentInput.Provider = &launch.Provider
+		}
+		if strings.TrimSpace(launch.BaseURL) != "" {
+			agentInput.BaseURL = &launch.BaseURL
+		}
 		agent, err := tools.ExecuteAgent(agentInput)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
@@ -576,6 +610,9 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			"agent_id":          agent.AgentID,
 			"name":              agent.Name,
 			"status":            agent.Status,
+			"model":             agent.Model,
+			"provider":          agent.Provider,
+			"base_url":          agent.BaseURL,
 			"workspace_dir":     agent.WorkspaceDir,
 			"workspace_mode":    agent.WorkspaceMode,
 			"workspace_repo":    agent.WorkspaceRepo,

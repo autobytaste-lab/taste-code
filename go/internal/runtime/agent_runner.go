@@ -47,6 +47,19 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 		model := strings.TrimSpace(*job.Manifest.Model)
 		cfg.FeatureConfig.Model = &model
 	}
+	if job.Manifest.Provider != nil && strings.TrimSpace(*job.Manifest.Provider) != "" {
+		provider := strings.TrimSpace(*job.Manifest.Provider)
+		cfg.FeatureConfig.DefaultProvider = &provider
+	} else if job.Manifest.Model != nil && strings.TrimSpace(*job.Manifest.Model) != "" {
+		if meta := api.MetadataForModel(strings.TrimSpace(*job.Manifest.Model)); meta != nil {
+			provider := meta.Provider.String()
+			cfg.FeatureConfig.DefaultProvider = &provider
+		}
+	}
+	if job.Manifest.BaseURL != nil && strings.TrimSpace(*job.Manifest.BaseURL) != "" {
+		baseURL := strings.TrimSpace(*job.Manifest.BaseURL)
+		cfg.FeatureConfig.BaseURL = &baseURL
+	}
 	client, err := api.NewClient(cfg)
 	if err != nil {
 		return fmt.Errorf("create api client: %w", err)
@@ -65,6 +78,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 		WithAllowedTools(allowedTools),
 		WithToolExecutor(subagentExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
+		WithWorkspacePromptContext(workspaceDir),
 		WithMaxIterations(8),
 	)
 

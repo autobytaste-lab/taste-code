@@ -52,6 +52,8 @@ type ServerConfig struct {
 	Env       map[string]string `json:"env,omitempty"`
 	URL       string            `json:"url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
+	// HeadersHelper is an optional command that returns dynamic HTTP headers for remote MCP requests.
+	HeadersHelper string `json:"headers_helper,omitempty"`
 }
 
 // Message represents a JSON-RPC message exchanged with an MCP server.

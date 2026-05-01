@@ -21,6 +21,9 @@ type AgentInput struct {
 	SubagentType     *string `json:"subagent_type,omitempty"`
 	Name             *string `json:"name,omitempty"`
 	Model            *string `json:"model,omitempty"`
+	Provider         *string `json:"provider,omitempty"`
+	BaseURL          *string `json:"base_url,omitempty"`
+	BaseURLCamel     *string `json:"baseURL,omitempty"`
 	IsolateWorkspace *bool   `json:"isolate_workspace,omitempty"`
 	WorkspaceDir     *string `json:"workspace_dir,omitempty"`
 }
@@ -32,6 +35,8 @@ type AgentOutput struct {
 	Description      string            `json:"description"`
 	SubagentType     *string           `json:"subagent_type,omitempty"`
 	Model            *string           `json:"model,omitempty"`
+	Provider         *string           `json:"provider,omitempty"`
+	BaseURL          *string           `json:"base_url,omitempty"`
 	WorkspaceDir     string            `json:"workspace_dir,omitempty"`
 	WorkspaceMode    string            `json:"workspace_mode,omitempty"`
 	WorkspaceRepo    string            `json:"workspace_repo,omitempty"`
@@ -504,6 +509,8 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	normalizedSubagentType := normalizeSubagentType(input.SubagentType)
 	model := resolveAgentModel(input.Model)
+	provider := normalizeOptionalString(input.Provider)
+	baseURL := normalizeAgentBaseURL(input)
 
 	agentName := ""
 	if input.Name != nil {
@@ -540,6 +547,8 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		Description:      input.Description,
 		SubagentType:     &normalizedSubagentType,
 		Model:            &model,
+		Provider:         provider,
+		BaseURL:          baseURL,
 		WorkspaceDir:     workspaceDir,
 		WorkspaceMode:    workspaceMode,
 		WorkspaceRepo:    workspaceRepo,
@@ -590,6 +599,24 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	}()
 
 	return &output, nil
+}
+
+func normalizeOptionalString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+func normalizeAgentBaseURL(input AgentInput) *string {
+	if normalized := normalizeOptionalString(input.BaseURL); normalized != nil {
+		return normalized
+	}
+	return normalizeOptionalString(input.BaseURLCamel)
 }
 
 // GetAgent retrieves an agent by ID.

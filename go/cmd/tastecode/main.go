@@ -26,6 +26,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -1010,7 +1011,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	interactive := isInteractiveTerminal(os.Stdin)
 	var currentEmitMu sync.Mutex
 	var currentEmit tui.BubbleREPLEmit
-	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp)
+	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp, findConfigDir())
 	if mcpManager != nil {
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultMCPShutdownTimeout)
@@ -1695,6 +1696,7 @@ func replRuntimeOptions(
 		runtimepkg.WithPluginToolProvider(pluginToolProvider),
 		runtimepkg.WithLogger(monitor),
 		runtimepkg.WithMaxIterations(maxIterations),
+		runtimepkg.WithWorkspacePromptContext(cwd),
 	}
 	if len(hookConfigs) > 0 {
 		options = append(options, runtimepkg.WithHookRunner(runtimepkg.NewShellHookRunner(hookConfigs)))
@@ -1708,12 +1710,17 @@ func replRuntimeOptions(
 	return options
 }
 
-func mcpServerManagerFromConfig(collection config.McpConfigCollection) *mcppkg.McpServerManager {
+func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHome string) *mcppkg.McpServerManager {
 	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
 	if len(configs) == 0 && len(unsupported) == 0 {
 		return nil
 	}
-	return mcppkg.NewMcpServerManagerWithUnsupported(configs, unsupported, 15_000, 60_000)
+	manager := mcppkg.NewMcpServerManagerWithUnsupported(configs, unsupported, 15_000, 60_000)
+	if filepath.Base(configHome) != ".tastecode" {
+		configHome = filepath.Join(configHome, ".tastecode")
+	}
+	_ = manager.EnableStatusPersistence(filepath.Join(configHome, "mcp-status.json"))
+	return manager
 }
 
 func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
@@ -1775,18 +1782,7 @@ func initializeRegisteredPlugins(manager *pluginpkg.PluginManager) error {
 	if manager == nil {
 		return nil
 	}
-	for _, p := range manager.List() {
-		rp, ok := p.(*pluginpkg.RegisteredPlugin)
-		if !ok || !rp.Active {
-			continue
-		}
-		for _, cmd := range rp.Lifecycle.Init {
-			if err := runPluginLifecycleCommand(rp, "init", cmd); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return manager.Initialize()
 }
 
 func runPluginLifecycleCommand(p *pluginpkg.RegisteredPlugin, phase string, command string) error {
@@ -1854,36 +1850,34 @@ func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollect
 				configs = append(configs, mcpServerConfigFromStdio(name, *cfg))
 			}
 		case config.McpRemoteServerConfig:
+			transport := remoteMcpTransport(cfg.Transport)
 			if cfg.OAuth != nil {
-				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "http", cfg.URL, true))
-			} else if cfg.HeadersHelper != nil && strings.TrimSpace(*cfg.HeadersHelper) != "" {
-				unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "http", Reason: "remote MCP headers_helper is configured but dynamic header helpers are not available in this Go runtime yet"})
+				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, transport, cfg.URL, true, cfg.OAuth))
 			} else {
-				configs = append(configs, mcpServerConfigFromRemote(name, "http", cfg.URL, cfg.Headers))
+				configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
 			}
 		case *config.McpRemoteServerConfig:
 			if cfg != nil {
+				transport := remoteMcpTransport(cfg.Transport)
 				if cfg.OAuth != nil {
-					unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "http", cfg.URL, true))
-				} else if cfg.HeadersHelper != nil && strings.TrimSpace(*cfg.HeadersHelper) != "" {
-					unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "http", Reason: "remote MCP headers_helper is configured but dynamic header helpers are not available in this Go runtime yet"})
+					unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, transport, cfg.URL, true, cfg.OAuth))
 				} else {
-					configs = append(configs, mcpServerConfigFromRemote(name, "http", cfg.URL, cfg.Headers))
+					configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
 				}
 			}
 		case config.McpWebSocketServerConfig:
-			unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "websocket", cfg.URL, false))
+			configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
 		case *config.McpWebSocketServerConfig:
 			if cfg != nil {
-				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "websocket", cfg.URL, false))
+				configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
 			}
 		case config.McpSdkServerConfig, *config.McpSdkServerConfig:
 			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "sdk", Reason: "SDK MCP transport is configured but not available in this Go runtime yet"})
 		case config.McpManagedProxyServerConfig:
-			unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "managed_proxy", cfg.URL, true))
+			configs = append(configs, mcpServerConfigFromManagedProxy(name, cfg))
 		case *config.McpManagedProxyServerConfig:
 			if cfg != nil {
-				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "managed_proxy", cfg.URL, true))
+				configs = append(configs, mcpServerConfigFromManagedProxy(name, *cfg))
 			}
 		default:
 			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "unknown", Reason: "unknown MCP transport configuration"})
@@ -1892,30 +1886,63 @@ func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollect
 	return configs, unsupported
 }
 
-func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bool) mcppkg.UnsupportedMcpServer {
+func remoteMcpTransport(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "sse":
+		return "sse"
+	case "streamable_http":
+		return "streamable_http"
+	default:
+		return "http"
+	}
+}
+
+func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bool, oauth *config.McpOAuthConfig) mcppkg.UnsupportedMcpServer {
 	reason := fmt.Sprintf("%s MCP transport is configured for %s but native remote transport is not available in this Go runtime yet", transport, url)
 	if authRequired {
-		reason = fmt.Sprintf("%s; authentication flow is required before startup", reason)
+		reason = fmt.Sprintf("%s MCP transport is configured for %s; authentication flow is required before startup", transport, url)
 	}
 	return mcppkg.UnsupportedMcpServer{
 		ServerName:   name,
 		Transport:    transport,
 		Reason:       reason,
 		AuthRequired: authRequired,
+		OAuth:        oauth,
 	}
 }
 
-func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string) mcppkg.ServerConfig {
+func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string, headersHelper string) mcppkg.ServerConfig {
 	copiedHeaders := make(map[string]string, len(headers))
 	for key, value := range headers {
 		copiedHeaders[key] = value
 	}
 	return mcppkg.ServerConfig{
-		Name:      name,
-		Transport: transport,
-		URL:       url,
-		Headers:   copiedHeaders,
+		Name:          name,
+		Transport:     transport,
+		URL:           url,
+		Headers:       copiedHeaders,
+		HeadersHelper: strings.TrimSpace(headersHelper),
 	}
+}
+
+func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServerConfig) mcppkg.ServerConfig {
+	headers := map[string]string{}
+	if strings.TrimSpace(cfg.ID) != "" {
+		headers["X-TasteCode-MCP-Proxy-ID"] = strings.TrimSpace(cfg.ID)
+	}
+	return mcppkg.ServerConfig{
+		Name:      name,
+		Transport: "managed_proxy",
+		URL:       cfg.URL,
+		Headers:   headers,
+	}
+}
+
+func stringPtrValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
@@ -2269,6 +2296,7 @@ func runPrompt(a *cli.Prompt) {
 	if cfg.FeatureConfig.SystemPrompt != nil {
 		sysPrompt = *cfg.FeatureConfig.SystemPrompt
 	}
+	sysPrompt = buildWorkspaceSystemPrompt(sysPrompt, cwd, logger.Default())
 	var temp *float64
 	if cfg.FeatureConfig.Temperature != nil {
 		temp = cfg.FeatureConfig.Temperature
@@ -2307,6 +2335,17 @@ func runPrompt(a *cli.Prompt) {
 	} else {
 		logger.Default().Info("prompt.completed", "model", client.Model(), "response_chars", len(fullText), "session_path", sessionPath)
 	}
+}
+
+func buildWorkspaceSystemPrompt(systemPrompt string, cwd string, monitor *logger.Logger) string {
+	req, err := promptpkg.NewPromptBuilder(systemPrompt, promptpkg.NewExplorerContextProvider(cwd)).Build(nil, nil)
+	if err != nil {
+		if monitor != nil {
+			monitor.Error("prompt.context_build_failed", err, "cwd", cwd)
+		}
+		return systemPrompt
+	}
+	return req.System
 }
 
 // resumeSession resumes a saved session with optional slash commands.

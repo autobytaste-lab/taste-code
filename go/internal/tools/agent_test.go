@@ -370,11 +370,15 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 
 	name := "My Custom Agent"
 	model := "claude-opus-4"
+	provider := "openai"
+	baseURL := "http://localhost:11434/v1"
 	input := AgentInput{
 		Description: "test agent",
 		Prompt:      "do something",
 		Name:        &name,
 		Model:       &model,
+		Provider:    &provider,
+		BaseURL:     &baseURL,
 	}
 
 	output, err := store.ExecuteAgent(input)
@@ -387,6 +391,12 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	}
 	if *output.Model != model {
 		t.Errorf("model = %q, want %q", *output.Model, model)
+	}
+	if output.Provider == nil || *output.Provider != provider {
+		t.Errorf("provider = %v, want %q", output.Provider, provider)
+	}
+	if output.BaseURL == nil || *output.BaseURL != baseURL {
+		t.Errorf("base_url = %v, want %q", output.BaseURL, baseURL)
 	}
 
 	time.Sleep(100 * time.Millisecond)

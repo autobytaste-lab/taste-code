@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
@@ -42,6 +43,7 @@ type ConversationRuntime struct {
 	maxIterations           int
 	autoCompactionThreshold uint32
 	systemPrompt            string
+	promptContextProvider   promptpkg.ContextProvider
 	temperature             *float64
 	maxTokens               int
 	stopSequences           []string
@@ -58,6 +60,10 @@ type ConversationRuntime struct {
 	currentIteration        int
 	sessionTracer           *SessionTracer // optional telemetry tracer
 	logger                  *logger.Logger
+}
+
+type promptContextInvalidator interface {
+	Invalidate()
 }
 
 // Option configures a ConversationRuntime.
@@ -146,6 +152,18 @@ func WithPluginToolProvider(provider func() []PluginTool) Option {
 	return func(r *ConversationRuntime) {
 		r.pluginToolProvider = provider
 	}
+}
+
+// WithPromptContextProvider enriches system prompts with bounded workspace context.
+func WithPromptContextProvider(provider promptpkg.ContextProvider) Option {
+	return func(r *ConversationRuntime) {
+		r.promptContextProvider = provider
+	}
+}
+
+// WithWorkspacePromptContext enriches system prompts with git and workspace context.
+func WithWorkspacePromptContext(rootDir string) Option {
+	return WithPromptContextProvider(promptpkg.NewExplorerContextProvider(rootDir))
 }
 
 // New creates a new ConversationRuntime with the given session and API client.
@@ -460,7 +478,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	tools := apiToolDefinitions(registry.Definitions(allowedTools))
 
 	opts := api.SendOptions{
-		SystemPrompt:  systemPrompt,
+		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt),
 		Tools:         tools,
 		Temperature:   r.temperature,
 		MaxTokens:     r.maxTokens,
@@ -731,6 +749,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 
 	// Execute the tool via the tool executor
 	output, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
+	r.invalidatePromptContextIfMutating(tu.ToolName)
 	if err != nil {
 		// Record tool finished telemetry (error path)
 		if r.sessionTracer != nil {
@@ -790,6 +809,29 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	)
 
 	return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, false), nil
+}
+
+func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string) {
+	if r == nil || r.promptContextProvider == nil {
+		return
+	}
+	if !toolMayMutateWorkspace(toolName) {
+		return
+	}
+	invalidator, ok := r.promptContextProvider.(promptContextInvalidator)
+	if !ok {
+		return
+	}
+	invalidator.Invalidate()
+}
+
+func toolMayMutateWorkspace(toolName string) bool {
+	switch NormalizeToolName(toolName) {
+	case "bash", "powershell", "write_file", "edit_file", "notebook_edit", "config":
+		return true
+	default:
+		return false
+	}
 }
 
 // mergeHookFeedback merges hook messages into tool output, following the Rust pattern.
@@ -904,6 +946,22 @@ func (r *ConversationRuntime) ForkSession(branchName string) *session.Session {
 // IntoSession returns ownership of the session.
 func (r *ConversationRuntime) IntoSession() *session.Session {
 	return r.session
+}
+
+func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string) string {
+	if r == nil || r.promptContextProvider == nil {
+		return systemPrompt
+	}
+	req, err := promptpkg.NewPromptBuilder(systemPrompt, r.promptContextProvider).Build(nil, nil)
+	if err != nil {
+		sessionID := ""
+		if r.session != nil {
+			sessionID = r.session.SessionID
+		}
+		r.logError("prompt.context_build_failed", err, "session_id", sessionID)
+		return systemPrompt
+	}
+	return req.System
 }
 
 // recordTurnFailed records a turn failure event for telemetry.

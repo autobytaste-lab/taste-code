@@ -219,6 +219,7 @@ type McpOAuthConfig struct {
 
 // McpRemoteServerConfig defines an HTTP/SSE-based MCP server.
 type McpRemoteServerConfig struct {
+	Transport     string            `json:"type,omitempty"`
 	URL           string            `json:"url"`
 	Headers       map[string]string `json:"headers,omitempty"`
 	HeadersHelper *string           `json:"headers_helper,omitempty"`
@@ -817,6 +818,7 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 			helper = &h
 		}
 		return McpRemoteServerConfig{
+			Transport:     serverType,
 			URL:           url,
 			Headers:       headers,
 			HeadersHelper: helper,

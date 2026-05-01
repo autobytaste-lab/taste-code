@@ -466,6 +466,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleSkillBuiltin(input)
 	case "agent":
 		return handleAgentBuiltin(input)
+	case "autonomous":
+		return handleAutonomousBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
 	case "notebook_edit":

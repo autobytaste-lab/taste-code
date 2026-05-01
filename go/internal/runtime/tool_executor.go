@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -130,6 +131,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleAskUserQuestionBuiltin(input)
 	case "agent":
 		return t.handleAgent(input)
+	case "autonomous":
+		return executeBuiltinTool(canonicalName, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
 		"team_create", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
@@ -1007,13 +1010,45 @@ func mcpAuthUnsupportedStatus(server mcppkg.UnsupportedMcpServer) map[string]int
 	if server.AuthRequired {
 		status = "auth_required"
 	}
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"server":        server.ServerName,
 		"status":        status,
 		"transport":     server.Transport,
 		"auth_required": server.AuthRequired,
 		"message":       server.Reason,
 	}
+	if server.AuthRequired && server.OAuth != nil {
+		out["oauth"] = mcpOAuthAuthPayload(server.OAuth)
+	}
+	return out
+}
+
+func mcpOAuthAuthPayload(oauth *config.McpOAuthConfig) map[string]interface{} {
+	payload := map[string]interface{}{
+		"type": "oauth_pkce",
+		"next": "Open the provider authorization flow, complete login, then retry the MCP command after credentials are configured.",
+	}
+	if oauth == nil {
+		return payload
+	}
+	if oauth.ClientID != nil && strings.TrimSpace(*oauth.ClientID) != "" {
+		payload["client_id"] = strings.TrimSpace(*oauth.ClientID)
+	}
+	port := uint16(0)
+	if oauth.CallbackPort != nil {
+		port = *oauth.CallbackPort
+	}
+	if port > 0 {
+		payload["callback_port"] = port
+		payload["redirect_uri"] = fmt.Sprintf("http://localhost:%d/callback", port)
+	}
+	if oauth.AuthServerMetadataURL != nil && strings.TrimSpace(*oauth.AuthServerMetadataURL) != "" {
+		payload["auth_server_metadata_url"] = strings.TrimSpace(*oauth.AuthServerMetadataURL)
+	}
+	if oauth.XAA != nil {
+		payload["xaa"] = *oauth.XAA
+	}
+	return payload
 }
 
 func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string, error) {

@@ -1,0 +1,156 @@
+package prompt
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/explorer"
+)
+
+// ExplorerContextProvider supplies prompt context from a parallel codebase snapshot.
+type ExplorerContextProvider struct {
+	rootDir string
+	runner  *explorer.Runner
+	mu      sync.Mutex
+	snap    *explorer.CodebaseSnapshot
+}
+
+func NewExplorerContextProvider(rootDir string) *ExplorerContextProvider {
+	if strings.TrimSpace(rootDir) == "" {
+		rootDir = "."
+	}
+	if abs, err := filepath.Abs(rootDir); err == nil {
+		rootDir = abs
+	}
+	return &ExplorerContextProvider{
+		rootDir: rootDir,
+		runner:  explorer.NewRunner(explorer.Options{}),
+	}
+}
+
+func (p *ExplorerContextProvider) GetGitBranch() (string, error) {
+	snapshot, err := p.snapshot()
+	if err != nil {
+		return "", err
+	}
+	return snapshot.Git.Branch, nil
+}
+
+func (p *ExplorerContextProvider) GetGitStatus() (string, error) {
+	snapshot, err := p.snapshot()
+	if err != nil {
+		return "", err
+	}
+	return snapshot.Git.Status, nil
+}
+
+func (p *ExplorerContextProvider) GetFileTree(root string) (string, error) {
+	snapshot, err := p.snapshot()
+	if err != nil {
+		return "", err
+	}
+	entries := make([]string, 0, len(snapshot.Files))
+	for _, file := range snapshot.Files {
+		entries = append(entries, file.Path)
+		if len(entries) >= maxFileTreeEntries {
+			break
+		}
+	}
+	sort.Strings(entries)
+	return strings.Join(entries, "\n"), nil
+}
+
+func (p *ExplorerContextProvider) GetRecentFiles(limit int) ([]string, error) {
+	snapshot, err := p.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	recent := append([]string(nil), snapshot.RecentFiles...)
+	if len(recent) > limit {
+		recent = recent[:limit]
+	}
+	return recent, nil
+}
+
+func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
+	snapshot, err := p.snapshot()
+	if err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Root directory: %s\n", snapshot.Root))
+	if snapshot.Git.Root != "" {
+		sb.WriteString(fmt.Sprintf("Git root: %s\n", snapshot.Git.Root))
+	}
+	if snapshot.Git.RecentCommits != "" {
+		sb.WriteString("Recent commits:\n")
+		sb.WriteString(snapshot.Git.RecentCommits + "\n")
+	}
+	if snapshot.Git.DiffStat != "" {
+		sb.WriteString("Diff stat:\n")
+		sb.WriteString(snapshot.Git.DiffStat + "\n")
+	}
+	if len(snapshot.Languages) > 0 {
+		sb.WriteString("Languages:\n")
+		langs := make([]string, 0, len(snapshot.Languages))
+		for lang := range snapshot.Languages {
+			langs = append(langs, lang)
+		}
+		sort.Strings(langs)
+		for _, lang := range langs {
+			sb.WriteString(fmt.Sprintf("- %s: %d files\n", lang, snapshot.Languages[lang]))
+		}
+	}
+	if len(snapshot.Configs) > 0 {
+		sb.WriteString("Config files:\n")
+		for _, cfg := range snapshot.Configs {
+			sb.WriteString(fmt.Sprintf("- %s (%s)\n", cfg.Path, cfg.Kind))
+		}
+	}
+	if len(snapshot.RecentFiles) > 0 {
+		sb.WriteString("Recently modified files:\n")
+		for i, file := range snapshot.RecentFiles {
+			if i >= 10 {
+				break
+			}
+			sb.WriteString("- " + file + "\n")
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func (p *ExplorerContextProvider) Invalidate() {
+	p.mu.Lock()
+	p.snap = nil
+	p.mu.Unlock()
+	if p.runner != nil {
+		p.runner.Invalidate(p.rootDir)
+	}
+}
+
+func (p *ExplorerContextProvider) snapshot() (*explorer.CodebaseSnapshot, error) {
+	p.mu.Lock()
+	if p.snap != nil && time.Since(p.snap.CollectedAt) <= defaultGitContextCacheTTL {
+		snapshot := p.snap.Clone()
+		p.mu.Unlock()
+		return snapshot, nil
+	}
+	p.mu.Unlock()
+
+	snapshot, err := p.runner.Explore(context.Background(), p.rootDir)
+	if err != nil && snapshot == nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	p.snap = snapshot.Clone()
+	p.mu.Unlock()
+	return snapshot, err
+}

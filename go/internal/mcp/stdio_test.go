@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // ============================================================================
@@ -1603,6 +1605,364 @@ func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing
 	snapshots := manager.StatusSnapshots()
 	if len(snapshots) != 1 || snapshots[0].Transport != "http" || snapshots[0].State != "ready" || snapshots[0].ToolCount != 1 || snapshots[0].ResourceCount != 1 {
 		t.Fatalf("unexpected remote status snapshots: %+v", snapshots)
+	}
+}
+
+func TestMcpServerManagerManagedProxyTransportUsesHTTPPath(t *testing.T) {
+	var sawProxyID bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-TasteCode-MCP-Proxy-ID") == "server-123" {
+			sawProxyID = true
+		}
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "proxy-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"tools": []map[string]interface{}{{
+					"name":        "proxy_echo",
+					"description": "Echo via proxy",
+					"inputSchema": map[string]interface{}{"type": "object"},
+				}},
+			})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "proxy",
+		Transport: "managed_proxy",
+		URL:       server.URL,
+		Headers:   map[string]string{"X-TasteCode-MCP-Proxy-ID": "server-123"},
+	}}, 1000, 1000)
+
+	tools, err := manager.DiscoverTools(context.Background())
+	if err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "proxy::proxy_echo" {
+		t.Fatalf("unexpected managed proxy tools: %+v", tools)
+	}
+	if !sawProxyID {
+		t.Fatal("managed proxy transport should forward proxy id header")
+	}
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].Transport != "managed_proxy" || snapshots[0].State != "ready" {
+		t.Fatalf("unexpected managed proxy status: %+v", snapshots)
+	}
+}
+
+func TestMcpServerManagerWebSocketTransportDiscoversTools(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Fatalf("upgrade websocket: %v", err)
+		}
+		defer conn.Close()
+		for {
+			_, payload, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var req JsonRpcRequest
+			if err := json.Unmarshal(payload, &req); err != nil {
+				t.Fatalf("decode websocket JSON-RPC: %v", err)
+			}
+			if req.Method == "notifications/initialized" {
+				continue
+			}
+			var result interface{}
+			switch req.Method {
+			case "initialize":
+				result = map[string]interface{}{
+					"protocolVersion": "2025-03-26",
+					"capabilities":    map[string]interface{}{},
+					"serverInfo":      map[string]interface{}{"name": "ws-test", "version": "1.0.0"},
+				}
+			case "tools/list":
+				result = map[string]interface{}{
+					"tools": []map[string]interface{}{{
+						"name":        "echo",
+						"description": "Echo input",
+						"inputSchema": map[string]interface{}{"type": "object"},
+					}},
+				}
+			default:
+				t.Fatalf("unexpected method: %s", req.Method)
+			}
+			if err := conn.WriteJSON(JsonRpcResponse{JSONRPC: "2.0", ID: req.ID, Result: result}); err != nil {
+				t.Fatalf("write websocket response: %v", err)
+			}
+		}
+	}))
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "remote",
+		Transport: "websocket",
+		URL:       wsURL,
+	}}, 1000, 1000)
+
+	tools, err := manager.DiscoverTools(context.Background())
+	if err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "remote::echo" {
+		t.Fatalf("unexpected websocket tools: %+v", tools)
+	}
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].Transport != "websocket" || snapshots[0].State != "ready" || snapshots[0].ToolCount != 1 {
+		t.Fatalf("unexpected websocket status: %+v", snapshots)
+	}
+}
+
+func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
+	var serverURL string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sse", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Fatalf("unexpected SSE method: %s", r.Method)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "url: %s/message\n\n", serverURL)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	})
+	mux.HandleFunc("/message", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected message method: %s", r.Method)
+		}
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "sse-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"tools": []map[string]interface{}{{
+					"name":        "sse_echo",
+					"description": "Echo via SSE",
+					"inputSchema": map[string]interface{}{"type": "object"},
+				}},
+			})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	})
+	server := httptest.NewServer(mux)
+	serverURL = server.URL
+	defer server.Close()
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "remote",
+		Transport: "sse",
+		URL:       server.URL + "/sse",
+	}}, 1000, 1000)
+
+	tools, err := manager.DiscoverTools(context.Background())
+	if err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "remote::sse_echo" {
+		t.Fatalf("unexpected SSE tools: %+v", tools)
+	}
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].Transport != "sse" || snapshots[0].State != "ready" || snapshots[0].ToolCount != 1 {
+		t.Fatalf("unexpected SSE status: %+v", snapshots)
+	}
+}
+
+func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
+	helper := filepath.Join(t.TempDir(), "headers-helper.sh")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf '{\"X-Dynamic-Token\":\"from-helper\"}'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	var sawDynamicHeader bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Dynamic-Token") == "from-helper" {
+			sawDynamicHeader = true
+		}
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "remote-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{"tools": []map[string]interface{}{}})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:          "remote",
+		Transport:     "http",
+		URL:           server.URL,
+		HeadersHelper: helper,
+	}}, 1000, 1000)
+
+	if _, err := manager.DiscoverTools(context.Background()); err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if !sawDynamicHeader {
+		t.Fatal("remote HTTP transport should forward headers from headers_helper")
+	}
+}
+
+func TestMcpServerManagerRestartServerReconnectsRemoteHTTP(t *testing.T) {
+	initializeCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			initializeCount++
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "remote-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{"tools": []map[string]interface{}{}})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "remote",
+		Transport: "http",
+		URL:       server.URL,
+	}}, 1000, 1000)
+
+	ctx := context.Background()
+	if _, err := manager.DiscoverTools(ctx); err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if initializeCount != 1 {
+		t.Fatalf("initializeCount after discovery = %d, want 1", initializeCount)
+	}
+	resolved, err := manager.RestartServer(ctx, "remote")
+	if err != nil {
+		t.Fatalf("RestartServer: %v", err)
+	}
+	if resolved != "remote" {
+		t.Fatalf("resolved = %q, want remote", resolved)
+	}
+	if initializeCount != 2 {
+		t.Fatalf("initializeCount after restart = %d, want 2", initializeCount)
+	}
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].RestartCount != 1 || snapshots[0].State != "ready" {
+		t.Fatalf("restart status = %+v, want ready with restart count 1", snapshots)
+	}
+}
+
+func TestMcpServerManagerPersistsStatusSnapshots(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "remote-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"tools": []map[string]interface{}{{
+					"name":        "echo",
+					"description": "Echo input",
+					"inputSchema": map[string]interface{}{"type": "object"},
+				}},
+			})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	statusPath := filepath.Join(t.TempDir(), "mcp-status.json")
+	config := ServerConfig{Name: "remote", Transport: "http", URL: server.URL}
+	manager := NewMcpServerManager([]ServerConfig{config}, 1000, 1000)
+	if err := manager.EnableStatusPersistence(statusPath); err != nil {
+		t.Fatalf("EnableStatusPersistence: %v", err)
+	}
+	if _, err := manager.DiscoverTools(context.Background()); err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if err := manager.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	reloaded := NewMcpServerManager([]ServerConfig{config}, 1000, 1000)
+	if err := reloaded.EnableStatusPersistence(statusPath); err != nil {
+		t.Fatalf("EnableStatusPersistence reload: %v", err)
+	}
+	snapshots := reloaded.StatusSnapshots()
+	if len(snapshots) != 1 {
+		t.Fatalf("snapshots = %+v, want one", snapshots)
+	}
+	if snapshots[0].State != "configured" || snapshots[0].PreviousState != "ready" || snapshots[0].ToolCount != 1 {
+		t.Fatalf("reloaded status = %+v, want configured with previous ready/tool count", snapshots[0])
 	}
 }
 

@@ -725,6 +725,9 @@ func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	if httpCfg.URL != "http://localhost:3000" {
 		t.Errorf("unexpected URL: %s", httpCfg.URL)
 	}
+	if httpCfg.Transport != "sse" {
+		t.Errorf("transport = %q, want sse", httpCfg.Transport)
+	}
 	if httpCfg.Headers["Authorization"] != "Bearer token" {
 		t.Errorf("unexpected headers: %v", httpCfg.Headers)
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 )
@@ -324,6 +325,9 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 }
 
 func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
+	clientID := "client-123"
+	callbackPort := uint16(8765)
+	metadataURL := "https://auth.example.test/.well-known/oauth-authorization-server"
 	manager := mcppkg.NewMcpServerManagerWithUnsupported(
 		nil,
 		[]mcppkg.UnsupportedMcpServer{{
@@ -331,6 +335,11 @@ func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 			Transport:    "http",
 			Reason:       "OAuth required before startup",
 			AuthRequired: true,
+			OAuth: &config.McpOAuthConfig{
+				ClientID:              &clientID,
+				CallbackPort:          &callbackPort,
+				AuthServerMetadataURL: &metadataURL,
+			},
 		}},
 		1,
 		1,
@@ -341,7 +350,7 @@ func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mcp_auth unsupported transport failed: %v", err)
 	}
-	for _, want := range []string{`"server":"remote"`, `"status":"auth_required"`, `"transport":"http"`, `"auth_required":true`, "OAuth required"} {
+	for _, want := range []string{`"server":"remote"`, `"status":"auth_required"`, `"transport":"http"`, `"auth_required":true`, "OAuth required", `"oauth"`, `"client_id":"client-123"`, `"redirect_uri":"http://localhost:8765/callback"`, `"auth_server_metadata_url":"https://auth.example.test/.well-known/oauth-authorization-server"`} {
 		if !strings.Contains(auth, want) {
 			t.Fatalf("mcp_auth unsupported output missing %q: %s", want, auth)
 		}
