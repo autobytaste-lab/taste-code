@@ -146,6 +146,7 @@ var topLevelFields = []FieldSpec{
 	{"hooks", FieldObject},
 	{"permissions", FieldObject},
 	{"permissionMode", FieldString},
+	{"planMode", FieldObject},
 	{"mcpServers", FieldObject},
 	{"lspServers", FieldObject},
 	{"oauth", FieldObject},
@@ -170,6 +171,11 @@ var permissionsFields = []FieldSpec{
 	{"allow", FieldStringArray},
 	{"deny", FieldStringArray},
 	{"ask", FieldStringArray},
+}
+
+var planModeFields = []FieldSpec{
+	{"enabled", FieldBool},
+	{"previousPermissionMode", FieldString},
 }
 
 var pluginsFields = []FieldSpec{
@@ -388,6 +394,11 @@ func ValidateConfigFile(
 	}
 	if perms, ok := object["permissions"].(map[string]interface{}); ok {
 		sub := validateObjectKeys(perms, permissionsFields, "permissions", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
+	if planMode, ok := object["planMode"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(planMode, planModeFields, "planMode", source, pathDisplay)
 		result.Errors = append(result.Errors, sub.Errors...)
 		result.Warnings = append(result.Warnings, sub.Warnings...)
 	}

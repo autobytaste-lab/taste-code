@@ -39,6 +39,9 @@ const DefaultSettingsJSON = `{
       ]
     }
   },
+  "planMode": {
+    "enabled": false
+  },
   "lspServers": {},
   "maxIterations": 2147483647,
   "permissionMode": "workspace-write"
@@ -378,6 +381,149 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	return nil
 }
 
+// PlanModeSettingsState describes the persisted and effective planning-mode state.
+type PlanModeSettingsState struct {
+	Enabled                bool
+	PreviousPermissionMode *PermissionMode
+	ActivePermissionMode   PermissionMode
+	SettingsPath           string
+	Changed                bool
+}
+
+// SetPlanModeInSettings persists planning mode to settings.json and updates
+// permissionMode to read-only while planning is enabled. Disabling restores the
+// permission mode that was active before EnterPlanMode.
+func SetPlanModeInSettings(configDir string, enabled bool, current PermissionMode) (*PlanModeSettingsState, error) {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+
+	before, _ := json.Marshal(settings)
+	planMode, _ := settings["planMode"].(map[string]interface{})
+	if planMode == nil {
+		planMode = make(map[string]interface{})
+		settings["planMode"] = planMode
+	}
+
+	active := current
+	var previous *PermissionMode
+	if enabled {
+		if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+			previous = &prev
+		} else {
+			prev := current
+			if current == PermissionReadOnly {
+				if existing, ok := settings["permissionMode"].(string); ok {
+					if parsed, err := ParsePermissionMode(existing); err == nil && parsed != PermissionReadOnly {
+						prev = parsed
+					}
+				}
+			}
+			previous = &prev
+		}
+		planMode["enabled"] = true
+		planMode["previousPermissionMode"] = previous.String()
+		active = PermissionReadOnly
+		settings["permissionMode"] = active.String()
+	} else {
+		if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+			previous = &prev
+			active = prev
+		} else {
+			active = PermissionWorkspaceWrite
+		}
+		planMode["enabled"] = false
+		delete(planMode, "previousPermissionMode")
+		settings["permissionMode"] = active.String()
+	}
+
+	if err := writeSettingsMap(settingsPath, settings); err != nil {
+		return nil, err
+	}
+	after, _ := json.Marshal(settings)
+	return &PlanModeSettingsState{
+		Enabled:                enabled,
+		PreviousPermissionMode: previous,
+		ActivePermissionMode:   active,
+		SettingsPath:           settingsPath,
+		Changed:                string(before) != string(after),
+	}, nil
+}
+
+// ReadPlanModeFromSettings reads planning-mode state without mutating settings.
+func ReadPlanModeFromSettings(configDir string) (*PlanModeSettingsState, error) {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+	active := PermissionWorkspaceWrite
+	if raw, ok := settings["permissionMode"].(string); ok {
+		if parsed, err := ParsePermissionMode(raw); err == nil {
+			active = parsed
+		}
+	}
+	planMode, _ := settings["planMode"].(map[string]interface{})
+	enabled, _ := planMode["enabled"].(bool)
+	var previous *PermissionMode
+	if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+		previous = &prev
+	}
+	return &PlanModeSettingsState{
+		Enabled:                enabled,
+		PreviousPermissionMode: previous,
+		ActivePermissionMode:   active,
+		SettingsPath:           settingsPath,
+		Changed:                false,
+	}, nil
+}
+
+func readSettingsMap(configDir string) (map[string]interface{}, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return nil, "", err
+	}
+	settings := make(map[string]interface{})
+	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return nil, "", fmt.Errorf("parse settings: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, "", fmt.Errorf("read settings: %w", err)
+	}
+	return settings, settingsPath, nil
+}
+
+func writeSettingsMap(settingsPath string, settings map[string]interface{}) error {
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		return fmt.Errorf("write settings: %w", err)
+	}
+	return nil
+}
+
+func parsePlanPreviousPermissionMode(planMode map[string]interface{}) (PermissionMode, bool) {
+	if planMode == nil {
+		return 0, false
+	}
+	raw, ok := planMode["previousPermissionMode"].(string)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return 0, false
+	}
+	parsed, err := ParsePermissionMode(raw)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, true
+}
+
 // RuntimePermissionRuleConfig holds permission rule lists.
 type RuntimePermissionRuleConfig struct {
 	Allow []string `json:"allow,omitempty"`
@@ -435,6 +581,7 @@ type RuntimeFeatureConfig struct {
 	DefaultProvider   *string
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
+	PlanMode          PlanModeConfig
 	MaxIterations     int
 	Aliases           map[string]string
 	PermissionMode    *PermissionMode
@@ -442,6 +589,12 @@ type RuntimeFeatureConfig struct {
 	Sandbox           SandboxConfig
 	ProviderFallbacks ProviderFallbackConfig
 	TrustedRoots      []string
+}
+
+// PlanModeConfig stores the worktree-local planning mode override.
+type PlanModeConfig struct {
+	Enabled                bool
+	PreviousPermissionMode *PermissionMode
 }
 
 // LspServerConfig configures a language server used by the lsp tool.
@@ -698,6 +851,21 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 					}
 				}
 			}
+		}
+	}
+
+	if planRaw, ok := merged["planMode"]; ok {
+		if plan, ok := planRaw.(map[string]interface{}); ok {
+			var planMode PlanModeConfig
+			if enabled, ok := plan["enabled"].(bool); ok {
+				planMode.Enabled = enabled
+			}
+			if previousRaw, ok := plan["previousPermissionMode"].(string); ok {
+				if previous, err := ParsePermissionMode(previousRaw); err == nil {
+					planMode.PreviousPermissionMode = &previous
+				}
+			}
+			featureConfig.PlanMode = planMode
 		}
 	}
 

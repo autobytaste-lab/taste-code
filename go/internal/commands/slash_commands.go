@@ -45,6 +45,7 @@ type CommandContext struct {
 	MCPManager          *mcppkg.McpServerManager
 	PluginManager       *pluginpkg.PluginManager
 	PersistPluginState  func(pluginID string, enabled bool) error
+	SetPlanMode         func(enabled bool, current runtime.PermissionMode) (*config.PlanModeSettingsState, error)
 	SessionPath         func() string
 	SaveSession         func() error
 	LoadSession         func(reference string) (*session.Session, string, error)
@@ -1498,7 +1499,18 @@ func (r *CommandRegistry) handleThinking(args string, ctx *CommandContext) (stri
 func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, error) {
 	task := strings.TrimSpace(args)
 	if task == "" {
-		return "Usage: /plan <task description>\nRuns a planning prompt with multi-step reasoning.", nil
+		return renderPlanModeStatus(ctx)
+	}
+	action := strings.ToLower(task)
+	switch action {
+	case "on", "true", "1", "enable", "enabled":
+		return setPlanMode(ctx, true)
+	case "off", "false", "0", "disable", "disabled":
+		return setPlanMode(ctx, false)
+	case "status", "show", "current":
+		return renderPlanModeStatus(ctx)
+	case "help", "-h", "--help":
+		return "Usage: /plan [on|off|status|<task description>]\nTurns planning mode on/off, shows status, or creates a planning task.", nil
 	}
 	prompt := "Plan the following work before editing code. Produce a concise implementation plan with scope, ordered steps, risks, and validation commands.\n\nTask:\n" + task
 	raw, err := executeRuntimeToolJSON(ctx, "task_create", map[string]interface{}{
@@ -1509,6 +1521,105 @@ func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, 
 		return fmt.Sprintf("plan task error: %v", err), nil
 	}
 	return renderTaskDetail("Created planning task", raw), nil
+}
+
+func setPlanMode(ctx *CommandContext, enabled bool) (string, error) {
+	if ctx == nil {
+		return "plan mode error: command context is not available", nil
+	}
+	current := ctx.PermissionMode
+	if current == "" {
+		current = runtime.PermissionWorkspaceWrite
+	}
+	var state *config.PlanModeSettingsState
+	var err error
+	if ctx.SetPlanMode != nil {
+		state, err = ctx.SetPlanMode(enabled, current)
+	} else {
+		state, err = config.SetPlanModeInSettings(ctx.CWD, enabled, configPermissionModeFromRuntime(current))
+	}
+	if err != nil {
+		return fmt.Sprintf("plan mode error: %v", err), nil
+	}
+	ctx.PermissionMode = runtimePermissionModeFromConfig(state.ActivePermissionMode)
+	if ctx.Config != nil {
+		ctx.Config.PlanMode.Enabled = state.Enabled
+		ctx.Config.PlanMode.PreviousPermissionMode = state.PreviousPermissionMode
+		active := state.ActivePermissionMode
+		ctx.Config.PermissionMode = &active
+	}
+	return renderPlanModeState(state), nil
+}
+
+func renderPlanModeStatus(ctx *CommandContext) (string, error) {
+	if ctx == nil {
+		return "Plan mode\n  Status           unknown", nil
+	}
+	if ctx.Config != nil {
+		active := configPermissionModeFromRuntime(ctx.PermissionMode)
+		if ctx.Config.PermissionMode != nil {
+			active = *ctx.Config.PermissionMode
+		}
+		state := &config.PlanModeSettingsState{
+			Enabled:                ctx.Config.PlanMode.Enabled,
+			PreviousPermissionMode: ctx.Config.PlanMode.PreviousPermissionMode,
+			ActivePermissionMode:   active,
+		}
+		return renderPlanModeState(state), nil
+	}
+	state, err := config.ReadPlanModeFromSettings(ctx.CWD)
+	if err != nil {
+		return fmt.Sprintf("plan mode status error: %v", err), nil
+	}
+	return renderPlanModeState(state), nil
+}
+
+func renderPlanModeState(state *config.PlanModeSettingsState) string {
+	if state == nil {
+		return "Plan mode\n  Status           unknown"
+	}
+	status := "off"
+	if state.Enabled {
+		status = "on"
+	}
+	var sb strings.Builder
+	sb.WriteString("Plan mode\n")
+	sb.WriteString(fmt.Sprintf("  Status           %s\n", status))
+	sb.WriteString(fmt.Sprintf("  Permission mode  %s\n", runtimePermissionModeFromConfig(state.ActivePermissionMode)))
+	if state.PreviousPermissionMode != nil {
+		sb.WriteString(fmt.Sprintf("  Restore mode     %s\n", runtimePermissionModeFromConfig(*state.PreviousPermissionMode)))
+	}
+	if state.SettingsPath != "" {
+		sb.WriteString(fmt.Sprintf("  Settings         %s\n", state.SettingsPath))
+	}
+	if state.Enabled {
+		sb.WriteString("  Behavior         planning only; write and shell-mutating tools require leaving plan mode")
+	} else {
+		sb.WriteString("  Behavior         normal execution")
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func configPermissionModeFromRuntime(mode runtime.PermissionMode) config.PermissionMode {
+	switch mode {
+	case runtime.PermissionReadOnly:
+		return config.PermissionReadOnly
+	case runtime.PermissionDangerFull:
+		return config.PermissionDangerFullAccess
+	default:
+		return config.PermissionWorkspaceWrite
+	}
+}
+
+func runtimePermissionModeFromConfig(mode config.PermissionMode) runtime.PermissionMode {
+	switch mode {
+	case config.PermissionReadOnly:
+		return runtime.PermissionReadOnly
+	case config.PermissionDangerFullAccess:
+		return runtime.PermissionDangerFull
+	default:
+		return runtime.PermissionWorkspaceWrite
+	}
 }
 
 func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string, error) {

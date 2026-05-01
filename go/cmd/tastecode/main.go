@@ -963,6 +963,11 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
+	if cfg.FeatureConfig.PlanMode.Enabled {
+		mode = config.PermissionReadOnly
+	} else if cfg.FeatureConfig.PermissionMode != nil {
+		mode = *cfg.FeatureConfig.PermissionMode
+	}
 
 	// Override model from CLI flag if provided
 	if model != "" {
@@ -1094,6 +1099,21 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		PluginManager: pluginManager,
 		PersistPluginState: func(pluginID string, enabled bool) error {
 			return config.SetPluginStateInSettings(findConfigDir(), pluginID, enabled)
+		},
+		SetPlanMode: func(enabled bool, current runtimepkg.PermissionMode) (*config.PlanModeSettingsState, error) {
+			state, err := config.SetPlanModeInSettings(findConfigDir(), enabled, configPermissionModeFromRuntime(current))
+			if err != nil {
+				return nil, err
+			}
+			mode = state.ActivePermissionMode
+			cfg.FeatureConfig.PlanMode.Enabled = state.Enabled
+			cfg.FeatureConfig.PlanMode.PreviousPermissionMode = state.PreviousPermissionMode
+			active := state.ActivePermissionMode
+			cfg.FeatureConfig.PermissionMode = &active
+			if rt != nil {
+				rt.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, pluginTools))
+			}
+			return state, nil
 		},
 		SessionPath: func() string {
 			return handle.Path
@@ -1661,6 +1681,17 @@ func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode
 	}
 }
 
+func configPermissionModeFromRuntime(mode runtimepkg.PermissionMode) config.PermissionMode {
+	switch mode {
+	case runtimepkg.PermissionReadOnly:
+		return config.PermissionReadOnly
+	case runtimepkg.PermissionDangerFull:
+		return config.PermissionDangerFullAccess
+	default:
+		return config.PermissionWorkspaceWrite
+	}
+}
+
 func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
 	if cfg != nil && cfg.MaxIterations > 0 {
 		return cfg.MaxIterations
@@ -1682,13 +1713,7 @@ func replRuntimeOptions(
 	pluginToolProvider func() []runtimepkg.PluginTool,
 	hookConfigs []runtimepkg.HookConfig,
 ) []runtimepkg.Option {
-	policy := runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)
-	for _, tool := range pluginTools {
-		mode, err := runtimepkg.PermissionModeFromPlugin(tool.RequiredPermission())
-		if err == nil {
-			policy = policy.WithToolRequirement(tool.Definition().Name, mode)
-		}
-	}
+	policy := replPermissionPolicy(mode, allowedTools, pluginTools)
 	options := []runtimepkg.Option{
 		runtimepkg.WithPermissionPolicy(policy),
 		runtimepkg.WithAllowedTools(allowedTools),
@@ -1708,6 +1733,17 @@ func replRuntimeOptions(
 		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
 	}
 	return options
+}
+
+func replPermissionPolicy(mode config.PermissionMode, allowedTools []string, pluginTools []runtimepkg.PluginTool) runtimepkg.PermissionPolicy {
+	policy := runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)
+	for _, tool := range pluginTools {
+		required, err := runtimepkg.PermissionModeFromPlugin(tool.RequiredPermission())
+		if err == nil {
+			policy = policy.WithToolRequirement(tool.Definition().Name, required)
+		}
+	}
+	return policy
 }
 
 func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHome string) *mcppkg.McpServerManager {

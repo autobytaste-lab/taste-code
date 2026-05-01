@@ -1383,26 +1383,65 @@ func (t *toolExecutor) handleConfig(input string) (string, error) {
 
 // handleEnterPlanMode dispatches an EnterPlanMode tool call.
 func (t *toolExecutor) handleEnterPlanMode() (string, error) {
+	current := config.PermissionWorkspaceWrite
+	if cfg, err := config.LoadFromDir(t.baseDir); err == nil && cfg.FeatureConfig.PermissionMode != nil {
+		current = *cfg.FeatureConfig.PermissionMode
+	}
+	state, err := config.SetPlanModeInSettings(t.baseDir, true, current)
+	if err != nil {
+		return "", err
+	}
 	return toJSON(map[string]interface{}{
-		"success":   true,
-		"operation": "enter",
-		"changed":   true,
-		"active":    true,
-		"managed":   true,
-		"message":   "Enabled worktree-local plan mode override.",
+		"success":                  true,
+		"operation":                "enter",
+		"changed":                  state.Changed,
+		"active":                   state.Enabled,
+		"managed":                  true,
+		"permission_mode":          PermissionReadOnly,
+		"previous_permission_mode": runtimePermissionModeFromConfigState(state.PreviousPermissionMode),
+		"settings_path":            state.SettingsPath,
+		"message":                  "Enabled worktree-local plan mode override.",
 	})
 }
 
 // handleExitPlanMode dispatches an ExitPlanMode tool call.
 func (t *toolExecutor) handleExitPlanMode() (string, error) {
+	current := config.PermissionWorkspaceWrite
+	if cfg, err := config.LoadFromDir(t.baseDir); err == nil && cfg.FeatureConfig.PermissionMode != nil {
+		current = *cfg.FeatureConfig.PermissionMode
+	}
+	state, err := config.SetPlanModeInSettings(t.baseDir, false, current)
+	if err != nil {
+		return "", err
+	}
 	return toJSON(map[string]interface{}{
-		"success":   true,
-		"operation": "exit",
-		"changed":   true,
-		"active":    false,
-		"managed":   true,
-		"message":   "Cleared worktree-local plan mode override.",
+		"success":         true,
+		"operation":       "exit",
+		"changed":         state.Changed,
+		"active":          state.Enabled,
+		"managed":         true,
+		"permission_mode": runtimePermissionModeFromConfig(state.ActivePermissionMode),
+		"settings_path":   state.SettingsPath,
+		"message":         "Cleared worktree-local plan mode override.",
 	})
+}
+
+func runtimePermissionModeFromConfig(mode config.PermissionMode) PermissionMode {
+	switch mode {
+	case config.PermissionReadOnly:
+		return PermissionReadOnly
+	case config.PermissionDangerFullAccess:
+		return PermissionDangerFull
+	default:
+		return PermissionWorkspaceWrite
+	}
+}
+
+func runtimePermissionModeFromConfigState(mode *config.PermissionMode) PermissionMode {
+	if mode == nil {
+		return ""
+	}
+	return runtimePermissionModeFromConfig(*mode)
 }
 
 // handleStructuredOutput dispatches a StructuredOutput tool call.

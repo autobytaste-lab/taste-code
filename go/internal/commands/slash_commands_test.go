@@ -853,6 +853,50 @@ func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := &config.RuntimeFeatureConfig{}
+	reg := NewCommandRegistry(&CommandContext{
+		CWD:            tmp,
+		Config:         cfg,
+		PermissionMode: runtime.PermissionDangerFull,
+	})
+
+	on, err := reg.Execute("/plan on")
+	if err != nil {
+		t.Fatalf("execute /plan on: %v", err)
+	}
+	for _, want := range []string{"Plan mode", "Status           on", "Permission mode  readonly", "Restore mode     danger_full_access"} {
+		if !strings.Contains(on, want) {
+			t.Fatalf("/plan on output missing %q:\n%s", want, on)
+		}
+	}
+	if !cfg.PlanMode.Enabled || cfg.PermissionMode == nil || *cfg.PermissionMode != config.PermissionReadOnly {
+		t.Fatalf("config should be updated after /plan on: %+v", cfg)
+	}
+
+	status, err := reg.Execute("/plan status")
+	if err != nil {
+		t.Fatalf("execute /plan status: %v", err)
+	}
+	if !strings.Contains(status, "Status           on") {
+		t.Fatalf("/plan status should show enabled state:\n%s", status)
+	}
+
+	off, err := reg.Execute("/plan off")
+	if err != nil {
+		t.Fatalf("execute /plan off: %v", err)
+	}
+	for _, want := range []string{"Plan mode", "Status           off", "Permission mode  danger_full_access"} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("/plan off output missing %q:\n%s", want, off)
+		}
+	}
+	if cfg.PlanMode.Enabled || cfg.PermissionMode == nil || *cfg.PermissionMode != config.PermissionDangerFullAccess {
+		t.Fatalf("config should be restored after /plan off: %+v", cfg)
+	}
+}
+
 func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

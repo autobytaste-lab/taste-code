@@ -90,6 +90,16 @@ func WithPermissionPolicy(p PermissionPolicy) Option {
 	return func(r *ConversationRuntime) { r.permissionPolicy = p }
 }
 
+// SetPermissionPolicy replaces the active permission policy for future tool calls.
+func (r *ConversationRuntime) SetPermissionPolicy(p PermissionPolicy) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.permissionPolicy = p
+}
+
 // WithPrompter sets the prompter for interactive permission approval.
 func WithPrompter(p Prompter) Option {
 	return func(r *ConversationRuntime) { r.prompter = p }

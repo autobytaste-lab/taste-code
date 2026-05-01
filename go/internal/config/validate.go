@@ -172,6 +172,7 @@ var topLevelFields = []fieldSpec{
 	{"temperature", FieldTypeNumber},
 	{"compaction", FieldTypeObject},
 	{"httpClient", FieldTypeObject},
+	{"planMode", FieldTypeObject},
 	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
 	{"permissions", FieldTypeObject},
@@ -199,6 +200,11 @@ var permissionsFields = []fieldSpec{
 	{"allow", FieldTypeStringArray},
 	{"deny", FieldTypeStringArray},
 	{"ask", FieldTypeStringArray},
+}
+
+var planModeFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"previousPermissionMode", FieldTypeString},
 }
 
 var pluginsFields = []fieldSpec{
@@ -418,6 +424,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if permsVal, ok := object["permissions"]; ok && permsVal.Type == JsonObject {
 		result.merge(validateObjectKeys(permsVal.AsObject(), permissionsFields, "permissions", source, pathDisplay))
+	}
+	if planModeVal, ok := object["planMode"]; ok && planModeVal.Type == JsonObject {
+		result.merge(validateObjectKeys(planModeVal.AsObject(), planModeFields, "planMode", source, pathDisplay))
 	}
 	if pluginsVal, ok := object["plugins"]; ok && pluginsVal.Type == JsonObject {
 		result.merge(validateObjectKeys(pluginsVal.AsObject(), pluginsFields, "plugins", source, pathDisplay))
