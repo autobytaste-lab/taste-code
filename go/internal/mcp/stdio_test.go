@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1461,6 +1463,157 @@ func TestServerNames(t *testing.T) {
 
 	if names[0] != "server-a" || names[1] != "server-b" {
 		t.Errorf("expected [server-a, server-b], got %v", names)
+	}
+}
+
+func TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports(t *testing.T) {
+	manager := NewMcpServerManagerWithUnsupported(
+		[]ServerConfig{{Name: "local", Command: "fake-mcp-server"}},
+		[]UnsupportedMcpServer{{
+			ServerName:   "remote",
+			Transport:    "http",
+			Reason:       "OAuth required before startup",
+			AuthRequired: true,
+		}},
+		1000,
+		1000,
+	)
+
+	unsupported, ok := manager.UnsupportedServer("remote")
+	if !ok {
+		t.Fatal("UnsupportedServer(remote) should resolve configured unsupported server")
+	}
+	if unsupported.Transport != "http" || !unsupported.AuthRequired {
+		t.Fatalf("unexpected unsupported server: %+v", unsupported)
+	}
+
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 2 {
+		t.Fatalf("snapshots len = %d, want 2: %+v", len(snapshots), snapshots)
+	}
+
+	byName := map[string]McpServerStatusSnapshot{}
+	for _, snapshot := range snapshots {
+		byName[snapshot.ServerName] = snapshot
+	}
+	if got := byName["local"]; got.Transport != "stdio" || got.State != "configured" || got.Phase != "configured" {
+		t.Fatalf("local snapshot = %+v, want stdio configured", got)
+	}
+	if got := byName["remote"]; got.Transport != "http" || got.State != "auth_required" || !got.Unsupported || !got.AuthRequired {
+		t.Fatalf("remote snapshot = %+v, want auth-required unsupported http", got)
+	}
+}
+
+func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing.T) {
+	var sawAuthHeader bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected method: %s", r.Method)
+		}
+		if r.Header.Get("X-Test-Token") == "secret" {
+			sawAuthHeader = true
+		}
+		var req JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode JSON-RPC request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{},
+				"serverInfo":      map[string]interface{}{"name": "remote-test", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"tools": []map[string]interface{}{
+					{
+						"name":        "echo",
+						"description": "Echo input",
+						"inputSchema": map[string]interface{}{"type": "object"},
+					},
+				},
+			})
+		case "tools/call":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"content": []map[string]interface{}{{"type": "text", "text": "remote ok"}},
+			})
+		case "resources/list":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"resources": []map[string]interface{}{{"uri": "remote://repo/example", "name": "Example"}},
+			})
+		case "resources/read":
+			writeTestJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"contents": []map[string]interface{}{{"uri": "remote://repo/example", "text": "resource text"}},
+			})
+		default:
+			t.Fatalf("unexpected method: %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "remote",
+		Transport: "http",
+		URL:       server.URL,
+		Headers:   map[string]string{"X-Test-Token": "secret"},
+	}}, 1000, 1000)
+
+	ctx := context.Background()
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("DiscoverTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "remote::echo" {
+		t.Fatalf("unexpected remote tools: %+v", tools)
+	}
+
+	call, err := manager.CallTool(ctx, "remote::echo", map[string]interface{}{"text": "hello"})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if len(call.Content) != 1 || call.Content[0].Text != "remote ok" {
+		t.Fatalf("unexpected remote call result: %+v", call)
+	}
+
+	resources, err := manager.ListResources(ctx, "remote")
+	if err != nil {
+		t.Fatalf("ListResources: %v", err)
+	}
+	if len(resources.Resources) != 1 || resources.Resources[0].URI != "remote://repo/example" {
+		t.Fatalf("unexpected resources: %+v", resources)
+	}
+
+	read, err := manager.ReadResource(ctx, "remote", "remote://repo/example")
+	if err != nil {
+		t.Fatalf("ReadResource: %v", err)
+	}
+	if len(read.Contents) != 1 || read.Contents[0].Text != "resource text" {
+		t.Fatalf("unexpected read result: %+v", read)
+	}
+	if !sawAuthHeader {
+		t.Fatal("remote HTTP transport should forward configured headers")
+	}
+
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].Transport != "http" || snapshots[0].State != "ready" || snapshots[0].ToolCount != 1 || snapshots[0].ResourceCount != 1 {
+		t.Fatalf("unexpected remote status snapshots: %+v", snapshots)
+	}
+}
+
+func writeTestJSONRPCResponse(t *testing.T, w http.ResponseWriter, id JsonRpcId, result interface{}) {
+	t.Helper()
+	if err := json.NewEncoder(w).Encode(JsonRpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result:  result,
+	}); err != nil {
+		t.Fatalf("encode JSON-RPC response: %v", err)
 	}
 }
 

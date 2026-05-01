@@ -26,12 +26,12 @@ var sharedHTTPClient = &http.Client{
 
 // SSETransportConfig holds configuration for connecting to an MCP server via Server-Sent Events.
 type SSETransportConfig struct {
-	URL               string            // The SSE endpoint URL (e.g., http://localhost:3001/mcp/sse)
-	Headers           map[string]string // Optional HTTP headers for authentication, etc.
-	MessageEndpoint   string            // Optional message endpoint override (defaults to /mcp/message from base URL)
-	Timeout           time.Duration     // Request timeout (default 30s)
-	RetryInterval     time.Duration     // Retry interval for SSE reconnection (default 5s)
-	MaxRetries        int               // Max retry attempts for connection (default 3)
+	URL             string            // The SSE endpoint URL (e.g., http://localhost:3001/mcp/sse)
+	Headers         map[string]string // Optional HTTP headers for authentication, etc.
+	MessageEndpoint string            // Optional message endpoint override (defaults to /mcp/message from base URL)
+	Timeout         time.Duration     // Request timeout (default 30s)
+	RetryInterval   time.Duration     // Retry interval for SSE reconnection (default 5s)
+	MaxRetries      int               // Max retry attempts for connection (default 3)
 }
 
 // DefaultSSETransportConfig returns sensible defaults for SSE transport.
@@ -46,9 +46,9 @@ func DefaultSSETransportConfig() SSETransportConfig {
 
 // SSEClient implements MCP communication over Server-Sent Events.
 type SSEClient struct {
-	config    SSETransportConfig
+	config     SSETransportConfig
 	httpClient *http.Client
-	baseURL   string // Resolved base URL from initial connection
+	baseURL    string // Resolved base URL from initial connection
 
 	mu          sync.Mutex
 	state       State
@@ -245,7 +245,7 @@ func (c *SSEClient) Call(ctx context.Context, method string, params json.RawMess
 	c.mu.Lock()
 	c.messageID++
 	id := c.messageID
-	c.mu.Lock()
+	c.mu.Unlock()
 
 	requestBody := map[string]interface{}{
 		"jsonrpc": "2.0",

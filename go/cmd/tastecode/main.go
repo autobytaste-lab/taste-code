@@ -25,6 +25,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -1020,9 +1021,33 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}()
 		monitor.Info("mcp.configured", "session_id", sess.SessionID, "servers", strings.Join(mcpManager.ServerNames(), ","))
 	}
-	if lspServers := registerLspServersFromConfig(cfg.FeatureConfig.Lsp, cwd); len(lspServers) > 0 {
+	configuredLspLanguages := configuredLspLanguageSet(cfg.FeatureConfig.Lsp)
+	lspServers := registerLspServersFromConfig(cfg.FeatureConfig.Lsp, cwd)
+	lspServers = append(lspServers, registerDefaultLspServers(cwd, configuredLspLanguages, exec.LookPath)...)
+	if len(lspServers) > 0 {
+		defer runtimepkg.CloseLiveLSPClients()
 		monitor.Info("lsp.configured", "session_id", sess.SessionID, "servers", strings.Join(lspServers, ","))
 	}
+	pluginManager, pluginFailures := pluginManagerFromConfig(cfg.FeatureConfig.Plugins, findConfigDir(), cwd)
+	if pluginManager != nil {
+		defer func() {
+			if err := pluginManager.Cleanup(); err != nil {
+				monitor.Error("plugins.cleanup_failed", err, "session_id", sess.SessionID)
+			}
+		}()
+		for _, failure := range pluginFailures {
+			monitor.Error("plugins.discovery_failed", failure.Err, "session_id", sess.SessionID, "plugin_root", failure.PluginRoot, "kind", failure.Kind.String())
+		}
+		if err := initializeRegisteredPlugins(pluginManager); err != nil {
+			monitor.Error("plugins.initialize_failed", err, "session_id", sess.SessionID)
+		}
+		monitor.Info("plugins.configured", "session_id", sess.SessionID, "plugins", len(pluginManager.Summaries()), "enabled_tools", len(pluginManager.EnabledTools()))
+	}
+	pluginTools := runtimepkg.PluginToolsFromManifests(enabledPluginTools(pluginManager))
+	pluginToolProvider := func() []runtimepkg.PluginTool {
+		return runtimepkg.PluginToolsFromManifests(enabledPluginTools(pluginManager))
+	}
+	hookConfigs := hookConfigsFromFeatureConfig(cfg.FeatureConfig.Hooks, pluginManager)
 	var traceOptions []runtimepkg.Option
 	if monitor.Enabled() {
 		tracePath := monitor.TracePath(sess.SessionID)
@@ -1047,7 +1072,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return askUserQuestionViaTUI(ctx, input, emit)
 		}
 	}
-	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager)
+	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	commandRegistry := commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
@@ -1064,7 +1089,11 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		ActiveRuntime: func() *runtimepkg.ConversationRuntime {
 			return rt
 		},
-		MCPManager: mcpManager,
+		MCPManager:    mcpManager,
+		PluginManager: pluginManager,
+		PersistPluginState: func(pluginID string, enabled bool) error {
+			return config.SetPluginStateInSettings(findConfigDir(), pluginID, enabled)
+		},
 		SessionPath: func() string {
 			return handle.Path
 		},
@@ -1104,7 +1133,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			rt = runtimepkg.New(
 				sess,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_loaded",
 				"session_id", sess.SessionID,
@@ -1124,7 +1153,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
@@ -1600,12 +1629,27 @@ func replRuntimeOptions(
 	maxIterations int,
 	askHandler runtimepkg.AskUserQuestionHandler,
 	mcpManager *mcppkg.McpServerManager,
+	pluginTools []runtimepkg.PluginTool,
+	pluginToolProvider func() []runtimepkg.PluginTool,
+	hookConfigs []runtimepkg.HookConfig,
 ) []runtimepkg.Option {
+	policy := runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)
+	for _, tool := range pluginTools {
+		mode, err := runtimepkg.PermissionModeFromPlugin(tool.RequiredPermission())
+		if err == nil {
+			policy = policy.WithToolRequirement(tool.Definition().Name, mode)
+		}
+	}
 	options := []runtimepkg.Option{
-		runtimepkg.WithPermissionPolicy(runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)),
+		runtimepkg.WithPermissionPolicy(policy),
 		runtimepkg.WithAllowedTools(allowedTools),
+		runtimepkg.WithPluginTools(pluginTools),
+		runtimepkg.WithPluginToolProvider(pluginToolProvider),
 		runtimepkg.WithLogger(monitor),
 		runtimepkg.WithMaxIterations(maxIterations),
+	}
+	if len(hookConfigs) > 0 {
+		options = append(options, runtimepkg.WithHookRunner(runtimepkg.NewShellHookRunner(hookConfigs)))
 	}
 	switch {
 	case askHandler != nil:
@@ -1617,16 +1661,132 @@ func replRuntimeOptions(
 }
 
 func mcpServerManagerFromConfig(collection config.McpConfigCollection) *mcppkg.McpServerManager {
-	configs := mcpServerConfigsFromConfig(collection)
-	if len(configs) == 0 {
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(configs) == 0 && len(unsupported) == 0 {
 		return nil
 	}
-	return mcppkg.NewMcpServerManager(configs, 15_000, 60_000)
+	return mcppkg.NewMcpServerManagerWithUnsupported(configs, unsupported, 15_000, 60_000)
+}
+
+func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
+	if filepath.Base(configHome) != ".tastecode" {
+		configHome = filepath.Join(configHome, ".tastecode")
+	}
+	cfg := pluginpkg.NewManagerConfig(configHome)
+	cfg.EnabledPlugins = copyBoolMap(pluginConfig.EnabledPlugins)
+	cfg.ExternalDirs = resolvePluginDirs(cwd, pluginConfig.ExternalDirectories)
+	if pluginConfig.InstallRoot != nil && strings.TrimSpace(*pluginConfig.InstallRoot) != "" {
+		cfg.InstallRoot = resolveConfigPath(cwd, *pluginConfig.InstallRoot)
+	}
+	if pluginConfig.RegistryPath != nil && strings.TrimSpace(*pluginConfig.RegistryPath) != "" {
+		cfg.RegistryPath = resolveConfigPath(cwd, *pluginConfig.RegistryPath)
+	}
+	if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
+		cfg.BundledRoot = resolveConfigPath(cwd, *pluginConfig.BundledRoot)
+	}
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	return manager, failures
+}
+
+func copyBoolMap(values map[string]bool) map[string]bool {
+	copied := make(map[string]bool, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
+}
+
+func resolvePluginDirs(cwd string, dirs []string) []string {
+	resolved := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		resolved = append(resolved, resolveConfigPath(cwd, dir))
+	}
+	return resolved
+}
+
+func resolveConfigPath(cwd string, path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(cwd, path)
+}
+
+func enabledPluginTools(manager *pluginpkg.PluginManager) []*pluginpkg.PluginTool {
+	if manager == nil {
+		return nil
+	}
+	return manager.EnabledTools()
+}
+
+func initializeRegisteredPlugins(manager *pluginpkg.PluginManager) error {
+	if manager == nil {
+		return nil
+	}
+	for _, p := range manager.List() {
+		rp, ok := p.(*pluginpkg.RegisteredPlugin)
+		if !ok || !rp.Active {
+			continue
+		}
+		for _, cmd := range rp.Lifecycle.Init {
+			if err := runPluginLifecycleCommand(rp, "init", cmd); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func runPluginLifecycleCommand(p *pluginpkg.RegisteredPlugin, phase string, command string) error {
+	tool := &pluginpkg.PluginTool{
+		PluginID:   p.Metadata.ID,
+		PluginName: p.Metadata.Name,
+		Name:       "lifecycle_" + phase,
+		Command:    "sh",
+		Args:       []string{"-lc", command},
+		Root:       p.Metadata.Root,
+	}
+	_, err := tool.ExecuteJSON(`{"phase":` + jsonString(phase) + `}`)
+	return err
+}
+
+func hookConfigsFromFeatureConfig(base config.RuntimeHookConfig, manager *pluginpkg.PluginManager) []runtimepkg.HookConfig {
+	builder := runtimepkg.NewHookConfigBuilder(60)
+	addHooks := func(hooks config.RuntimeHookConfig) {
+		for _, cmd := range hooks.PreToolUse {
+			builder.AddPreToolUse(cmd)
+		}
+		for _, cmd := range hooks.PostToolUse {
+			builder.AddPostToolUse(cmd)
+		}
+		for _, cmd := range hooks.PostToolUseFailure {
+			builder.AddPostToolUseFailure(cmd)
+		}
+	}
+	addHooks(base)
+	if manager != nil {
+		pluginHooks := manager.AggregatedHooks()
+		addHooks(config.RuntimeHookConfig{
+			PreToolUse:         pluginHooks.PreToolUse,
+			PostToolUse:        pluginHooks.PostToolUse,
+			PostToolUseFailure: pluginHooks.PostToolUseFailure,
+		})
+	}
+	return builder.Build()
 }
 
 func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.ServerConfig {
+	configs, _ := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	return configs
+}
+
+func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollection) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
 	if len(collection.Servers) == 0 {
-		return []mcppkg.ServerConfig{defaultGitHubMcpServerConfig()}
+		return []mcppkg.ServerConfig{defaultGitHubMcpServerConfig()}, nil
 	}
 	names := make([]string, 0, len(collection.Servers))
 	for name := range collection.Servers {
@@ -1635,6 +1795,7 @@ func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.
 	sort.Strings(names)
 
 	configs := make([]mcppkg.ServerConfig, 0, len(names))
+	unsupported := make([]mcppkg.UnsupportedMcpServer, 0)
 	for _, name := range names {
 		scoped := collection.Servers[name]
 		switch cfg := scoped.Config.(type) {
@@ -1644,9 +1805,69 @@ func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.
 			if cfg != nil {
 				configs = append(configs, mcpServerConfigFromStdio(name, *cfg))
 			}
+		case config.McpRemoteServerConfig:
+			if cfg.OAuth != nil {
+				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "http", cfg.URL, true))
+			} else if cfg.HeadersHelper != nil && strings.TrimSpace(*cfg.HeadersHelper) != "" {
+				unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "http", Reason: "remote MCP headers_helper is configured but dynamic header helpers are not available in this Go runtime yet"})
+			} else {
+				configs = append(configs, mcpServerConfigFromRemote(name, "http", cfg.URL, cfg.Headers))
+			}
+		case *config.McpRemoteServerConfig:
+			if cfg != nil {
+				if cfg.OAuth != nil {
+					unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "http", cfg.URL, true))
+				} else if cfg.HeadersHelper != nil && strings.TrimSpace(*cfg.HeadersHelper) != "" {
+					unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "http", Reason: "remote MCP headers_helper is configured but dynamic header helpers are not available in this Go runtime yet"})
+				} else {
+					configs = append(configs, mcpServerConfigFromRemote(name, "http", cfg.URL, cfg.Headers))
+				}
+			}
+		case config.McpWebSocketServerConfig:
+			unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "websocket", cfg.URL, false))
+		case *config.McpWebSocketServerConfig:
+			if cfg != nil {
+				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "websocket", cfg.URL, false))
+			}
+		case config.McpSdkServerConfig, *config.McpSdkServerConfig:
+			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "sdk", Reason: "SDK MCP transport is configured but not available in this Go runtime yet"})
+		case config.McpManagedProxyServerConfig:
+			unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "managed_proxy", cfg.URL, true))
+		case *config.McpManagedProxyServerConfig:
+			if cfg != nil {
+				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, "managed_proxy", cfg.URL, true))
+			}
+		default:
+			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "unknown", Reason: "unknown MCP transport configuration"})
 		}
 	}
-	return configs
+	return configs, unsupported
+}
+
+func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bool) mcppkg.UnsupportedMcpServer {
+	reason := fmt.Sprintf("%s MCP transport is configured for %s but native remote transport is not available in this Go runtime yet", transport, url)
+	if authRequired {
+		reason = fmt.Sprintf("%s; authentication flow is required before startup", reason)
+	}
+	return mcppkg.UnsupportedMcpServer{
+		ServerName:   name,
+		Transport:    transport,
+		Reason:       reason,
+		AuthRequired: authRequired,
+	}
+}
+
+func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string) mcppkg.ServerConfig {
+	copiedHeaders := make(map[string]string, len(headers))
+	for key, value := range headers {
+		copiedHeaders[key] = value
+	}
+	return mcppkg.ServerConfig{
+		Name:      name,
+		Transport: transport,
+		URL:       url,
+		Headers:   copiedHeaders,
+	}
 }
 
 func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
@@ -1715,6 +1936,95 @@ func registerLspServersFromConfig(collection config.LspConfigCollection, cwd str
 	return registered
 }
 
+type lspDefaultServer struct {
+	Language          string
+	CommandCandidates []string
+	Args              []string
+	Capabilities      []string
+}
+
+var defaultLspServers = []lspDefaultServer{
+	{
+		Language:          "go",
+		CommandCandidates: []string{"gopls"},
+		Args:              []string{"serve"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "rust",
+		CommandCandidates: []string{"rust-analyzer"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "typescript",
+		CommandCandidates: []string{"typescript-language-server"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "javascript",
+		CommandCandidates: []string{"typescript-language-server"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "python",
+		CommandCandidates: []string{"pyright-langserver", "pylsp"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion"},
+	},
+	{
+		Language:          "lua",
+		CommandCandidates: []string{"lua-language-server"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+}
+
+type lspCommandLookup func(string) (string, error)
+
+func configuredLspLanguageSet(collection config.LspConfigCollection) map[string]bool {
+	result := make(map[string]bool, len(collection.Servers))
+	for key, cfg := range collection.Servers {
+		language := cfg.Language
+		if language == "" {
+			language = key
+		}
+		if language != "" {
+			result[language] = true
+		}
+	}
+	return result
+}
+
+func registerDefaultLspServers(cwd string, skip map[string]bool, lookup lspCommandLookup) []string {
+	if lookup == nil {
+		lookup = exec.LookPath
+	}
+	registered := make([]string, 0)
+	registry := runtimepkg.GetLspRegistry()
+	for _, candidate := range defaultLspServers {
+		if skip[candidate.Language] || registry.Get(candidate.Language) != nil {
+			continue
+		}
+		commandPath := ""
+		for _, command := range candidate.CommandCandidates {
+			if path, err := lookup(command); err == nil && strings.TrimSpace(path) != "" {
+				commandPath = path
+				break
+			}
+		}
+		if commandPath == "" {
+			continue
+		}
+		root := cwd
+		args := append([]string(nil), candidate.Args...)
+		registry.RegisterWithCommandArgs(candidate.Language, lsp.LspServerStatusConnected, &root, append([]string(nil), candidate.Capabilities...), commandPath, args)
+		registered = append(registered, candidate.Language)
+	}
+	sort.Strings(registered)
+	return registered
+}
+
 func cloneStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {
 		return nil
@@ -1741,6 +2051,9 @@ func handleReplSlashCommand(
 	monitor **logger.Logger,
 	askHandler runtimepkg.AskUserQuestionHandler,
 	mcpManager *mcppkg.McpServerManager,
+	pluginTools []runtimepkg.PluginTool,
+	pluginToolProvider func() []runtimepkg.PluginTool,
+	hookConfigs []runtimepkg.HookConfig,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -1785,7 +2098,7 @@ func handleReplSlashCommand(
 			*rt = runtimepkg.New(
 				next,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, askHandler, mcpManager)...,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
 			)
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,

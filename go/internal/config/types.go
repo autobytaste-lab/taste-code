@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -327,6 +328,53 @@ func (p *RuntimePluginConfig) SetPluginState(id string, enabled bool) {
 		p.EnabledPlugins = make(map[string]bool)
 	}
 	p.EnabledPlugins[id] = enabled
+}
+
+// SetPluginStateInSettings persists plugin enablement to settings.json under
+// plugins.enabled while preserving unrelated settings keys.
+func SetPluginStateInSettings(configDir, id string, enabled bool) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("plugin id is required")
+	}
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+
+	settings := make(map[string]interface{})
+	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return fmt.Errorf("parse settings: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read settings: %w", err)
+	}
+
+	plugins, ok := settings["plugins"].(map[string]interface{})
+	if !ok || plugins == nil {
+		plugins = make(map[string]interface{})
+		settings["plugins"] = plugins
+	}
+	enabledMap, ok := plugins["enabled"].(map[string]interface{})
+	if !ok || enabledMap == nil {
+		enabledMap = make(map[string]interface{})
+		plugins["enabled"] = enabledMap
+	}
+	enabledMap[id] = enabled
+
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		return fmt.Errorf("write settings: %w", err)
+	}
+	return nil
 }
 
 // RuntimePermissionRuleConfig holds permission rule lists.
@@ -933,7 +981,7 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 			}
 		}
 	}
-	if extRaw, ok := plugins["external_directories"]; ok {
+	if extRaw, ok := firstMapValue(plugins, "externalDirectories", "external_directories"); ok {
 		if arr, ok := extRaw.([]interface{}); ok {
 			for _, v := range arr {
 				if s, ok := v.(string); ok {
@@ -942,16 +990,48 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 			}
 		}
 	}
-	if ir, ok := plugins["install_root"].(string); ok && ir != "" {
+	if ir, ok := firstStringMapValue(plugins, "installRoot", "install_root"); ok && ir != "" {
 		cfg.InstallRoot = &ir
 	}
-	if rp, ok := plugins["registry_path"].(string); ok && rp != "" {
+	if rp, ok := firstStringMapValue(plugins, "registryPath", "registry_path"); ok && rp != "" {
 		cfg.RegistryPath = &rp
 	}
-	if br, ok := plugins["bundled_root"].(string); ok && br != "" {
+	if br, ok := firstStringMapValue(plugins, "bundledRoot", "bundled_root"); ok && br != "" {
 		cfg.BundledRoot = &br
 	}
+	if mot, ok := firstMapValue(plugins, "maxOutputTokens", "max_output_tokens"); ok {
+		switch v := mot.(type) {
+		case float64:
+			if v > 0 {
+				n := uint32(v)
+				cfg.MaxOutputTokens = &n
+			}
+		case int:
+			if v > 0 {
+				n := uint32(v)
+				cfg.MaxOutputTokens = &n
+			}
+		}
+	}
 	return cfg
+}
+
+func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func firstStringMapValue(values map[string]interface{}, keys ...string) (string, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return "", false
+	}
+	s, ok := value.(string)
+	return s, ok
 }
 
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {

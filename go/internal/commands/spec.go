@@ -184,6 +184,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "references", Summary: "Find all references to a symbol", ArgumentHint: strPtr("<symbol>")},
 	{Name: "definition", Summary: "Go to the definition of a symbol", ArgumentHint: strPtr("<symbol>")},
 	{Name: "hover", Summary: "Show hover information for a symbol", ArgumentHint: strPtr("<symbol>"), ResumeSupported: true},
+	{Name: "lsp", Summary: "Inspect and reset configured LSP servers", ArgumentHint: strPtr("[list|diagnostics|restart]"), ResumeSupported: true},
 	{Name: "diagnostics", Summary: "Show LSP diagnostics for a file", ArgumentHint: strPtr("[path]"), ResumeSupported: true},
 	{Name: "autofix", Summary: "Auto-fix all fixable diagnostics", ArgumentHint: strPtr("[path]")},
 	{Name: "multi", Summary: "Execute multiple slash commands in sequence", ArgumentHint: strPtr("<commands>")},

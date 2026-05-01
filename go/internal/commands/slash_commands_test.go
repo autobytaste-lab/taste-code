@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -239,6 +241,44 @@ func TestCommandRegistryMCPListUsesActiveManager(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryMCPStatusIncludesUnsupportedTransport(t *testing.T) {
+	manager := mcppkg.NewMcpServerManagerWithUnsupported(
+		[]mcppkg.ServerConfig{{
+			Name:    "github",
+			Command: "definitely-not-started-for-status",
+		}},
+		[]mcppkg.UnsupportedMcpServer{{
+			ServerName:   "remote",
+			Transport:    "http",
+			Reason:       "remote MCP transport requires OAuth",
+			AuthRequired: true,
+		}},
+		100,
+		100,
+	)
+	reg := NewCommandRegistry(&CommandContext{MCPManager: manager})
+
+	status, err := reg.Execute("/mcp status")
+	if err != nil {
+		t.Fatalf("execute /mcp status: %v", err)
+	}
+	for _, want := range []string{"MCP status:", "github", "stdio", "remote", "http", "auth_required", "auth_required=true"} {
+		if !strings.Contains(status, want) {
+			t.Fatalf("/mcp status missing %q:\n%s", want, status)
+		}
+	}
+
+	show, err := reg.Execute("/mcp show remote")
+	if err != nil {
+		t.Fatalf("execute /mcp show remote: %v", err)
+	}
+	for _, want := range []string{"MCP server: remote", "Status: auth_required", "Transport: http", "Auth required: true"} {
+		if !strings.Contains(show, want) {
+			t.Fatalf("/mcp show remote missing %q:\n%s", want, show)
+		}
+	}
+}
+
 func TestCommandRegistryMCPShowResolvesAliasAndSurfacesDegradedFailure(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:    "github",
@@ -284,6 +324,172 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 	}
 	if !strings.Contains(resources, "github://repo/example") {
 		t.Fatalf("/mcp resources should show discovered resources:\n%s", resources)
+	}
+}
+
+func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
+	tmp := t.TempDir()
+	externalDir := filepath.Join(tmp, "external")
+	pluginRoot := filepath.Join(externalDir, "demo")
+	if err := os.MkdirAll(pluginRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{"name":"demo","version":"1.0.0","description":"demo","tools":[{"name":"demo_tool","description":"tool","inputSchema":{"type":"object"},"command":"echo"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pluginpkg.NewManagerConfig(tmp)
+	cfg.ExternalDirs = []string{externalDir}
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	manager.DiscoverConfigured()
+	persisted := map[string]bool{}
+	reg := NewCommandRegistry(&CommandContext{
+		PluginManager: manager,
+		PersistPluginState: func(pluginID string, enabled bool) error {
+			persisted[pluginID] = enabled
+			return nil
+		},
+	})
+
+	list, err := reg.Execute("/plugins list")
+	if err != nil {
+		t.Fatalf("execute /plugins list: %v", err)
+	}
+	if !strings.Contains(list, "demo@external") || !strings.Contains(list, "disabled") {
+		t.Fatalf("unexpected plugin list:\n%s", list)
+	}
+	enabled, err := reg.Execute("/plugin enable demo")
+	if err != nil {
+		t.Fatalf("execute /plugin enable: %v", err)
+	}
+	if !strings.Contains(enabled, "enabled demo@external") {
+		t.Fatalf("unexpected enable output:\n%s", enabled)
+	}
+	if !persisted["demo@external"] {
+		t.Fatalf("plugin enable should persist demo@external=true: %+v", persisted)
+	}
+	tools, err := reg.Execute("/marketplace tools")
+	if err != nil {
+		t.Fatalf("execute /marketplace tools: %v", err)
+	}
+	if !strings.Contains(tools, "demo_tool") {
+		t.Fatalf("plugin tools missing enabled tool:\n%s", tools)
+	}
+	disabled, err := reg.Execute("/plugin disable demo@external")
+	if err != nil {
+		t.Fatalf("execute /plugin disable: %v", err)
+	}
+	if !strings.Contains(disabled, "disabled demo@external") {
+		t.Fatalf("unexpected disable output:\n%s", disabled)
+	}
+	if persisted["demo@external"] {
+		t.Fatalf("plugin disable should persist demo@external=false: %+v", persisted)
+	}
+}
+
+func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
+	tmp := t.TempDir()
+	sourceRoot := filepath.Join(tmp, "source", "demo")
+	if err := os.MkdirAll(sourceRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sourceRoot, "plugin.json"), []byte(`{"name":"demo","version":"1.0.0","description":"demo"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pluginpkg.NewManagerConfig(tmp)
+	cfg.InstallRoot = filepath.Join(tmp, "installed")
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	persisted := map[string]bool{}
+	reg := NewCommandRegistry(&CommandContext{
+		PluginManager: manager,
+		PersistPluginState: func(pluginID string, enabled bool) error {
+			persisted[pluginID] = enabled
+			return nil
+		},
+	})
+
+	installed, err := reg.Execute("/plugin install " + sourceRoot)
+	if err != nil {
+		t.Fatalf("execute /plugin install: %v", err)
+	}
+	if !strings.Contains(installed, "installed demo@external") || !strings.Contains(installed, "disabled") {
+		t.Fatalf("unexpected install output:\n%s", installed)
+	}
+	if persisted["demo@external"] {
+		t.Fatalf("installed plugin should persist disabled by default: %+v", persisted)
+	}
+
+	list, err := reg.Execute("/plugin list")
+	if err != nil {
+		t.Fatalf("execute /plugin list: %v", err)
+	}
+	if !strings.Contains(list, "demo@external") {
+		t.Fatalf("installed plugin should appear in list:\n%s", list)
+	}
+
+	uninstalled, err := reg.Execute("/plugin uninstall demo")
+	if err != nil {
+		t.Fatalf("execute /plugin uninstall: %v", err)
+	}
+	if !strings.Contains(uninstalled, "uninstalled demo@external") {
+		t.Fatalf("unexpected uninstall output:\n%s", uninstalled)
+	}
+	if persisted["demo@external"] {
+		t.Fatalf("uninstalled plugin should persist disabled: %+v", persisted)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.InstallRoot, "demo")); !os.IsNotExist(err) {
+		t.Fatalf("installed plugin directory should be removed, err=%v", err)
+	}
+}
+
+func TestCommandRegistryPluginUpdate(t *testing.T) {
+	tmp := t.TempDir()
+	v1Root := filepath.Join(tmp, "source", "v1", "demo")
+	v2Root := filepath.Join(tmp, "source", "v2", "demo")
+	if err := os.MkdirAll(v1Root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(v2Root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v1Root, "plugin.json"), []byte(`{"name":"demo","version":"1.0.0","description":"demo"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v2Root, "plugin.json"), []byte(`{"name":"demo","version":"2.0.0","description":"demo"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	registryPath := filepath.Join(tmp, "registry.json")
+	if err := os.WriteFile(registryPath, []byte(fmt.Sprintf(`{"plugins":[{"id":"demo@external","path":%q}]}`, v2Root)), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := pluginpkg.NewManagerConfig(tmp)
+	cfg.InstallRoot = filepath.Join(tmp, "installed")
+	cfg.RegistryPath = registryPath
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	if _, err := manager.InstallFromPath(v1Root); err != nil {
+		t.Fatalf("install v1: %v", err)
+	}
+	if _, err := manager.Enable("demo"); err != nil {
+		t.Fatalf("enable v1: %v", err)
+	}
+	persisted := map[string]bool{}
+	reg := NewCommandRegistry(&CommandContext{
+		PluginManager: manager,
+		PersistPluginState: func(pluginID string, enabled bool) error {
+			persisted[pluginID] = enabled
+			return nil
+		},
+	})
+
+	updated, err := reg.Execute("/plugin update demo")
+	if err != nil {
+		t.Fatalf("execute /plugin update: %v", err)
+	}
+	if !strings.Contains(updated, "updated demo@external") || !strings.Contains(updated, "2.0.0") || !strings.Contains(updated, "enabled") {
+		t.Fatalf("unexpected update output:\n%s", updated)
+	}
+	if !persisted["demo@external"] {
+		t.Fatalf("plugin update should persist enabled state: %+v", persisted)
 	}
 }
 
@@ -476,6 +682,62 @@ func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 	}
 	if !strings.Contains(pre, "echo pre") || strings.Contains(pre, "echo post") {
 		t.Fatalf("/hooks pre should only show pre hooks:\n%s", pre)
+	}
+}
+
+func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
+	registry := runtime.GetLspRegistry()
+	registry.Disconnect("go")
+	registry.Disconnect("rust")
+	defer registry.Disconnect("go")
+	defer registry.Disconnect("rust")
+	defer runtime.CloseLiveLSPClients()
+
+	registry.RegisterWithCommandArgs("go", lsp.LspServerStatusConnected, strPtr(t.TempDir()), []string{"diagnostics"}, "gopls", []string{"serve"})
+	registry.Register("rust", lsp.LspServerStatusConnected, nil, []string{"diagnostics"})
+	source := "rust-analyzer"
+	path := filepath.Join(t.TempDir(), "main.rs")
+	if err := registry.AddDiagnostics("rust", []lsp.LspDiagnostic{{
+		Path:      path,
+		Line:      7,
+		Character: 3,
+		Severity:  "warning",
+		Message:   "unused variable",
+		Source:    &source,
+	}}); err != nil {
+		t.Fatalf("AddDiagnostics: %v", err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	out, err := reg.Execute("/lsp list")
+	if err != nil {
+		t.Fatalf("execute /lsp list: %v", err)
+	}
+	for _, want := range []string{"LSP servers", "go", "Status         connected", "Command        gopls serve", "Diagnostics    1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/lsp list missing %q:\n%s", want, out)
+		}
+	}
+
+	out, err = reg.Execute("/diagnostics " + path)
+	if err != nil {
+		t.Fatalf("execute /diagnostics: %v", err)
+	}
+	for _, want := range []string{"LSP diagnostics for " + path, "Count            1", "warning", "unused variable", "rust-analyzer"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/diagnostics missing %q:\n%s", want, out)
+		}
+	}
+
+	out, err = reg.Execute("/lsp restart rust")
+	if err != nil {
+		t.Fatalf("execute /lsp restart: %v", err)
+	}
+	if !strings.Contains(out, "reset rust") {
+		t.Fatalf("unexpected /lsp restart output:\n%s", out)
+	}
+	if got := len(registry.GetDiagnostics(path)); got != 0 {
+		t.Fatalf("diagnostics after restart = %d, want 0", got)
 	}
 }
 

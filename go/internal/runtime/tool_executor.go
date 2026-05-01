@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
@@ -538,6 +539,7 @@ var _ ToolExecutor = (*StaticToolExecutor)(nil) // compile-time check
 
 // Global LSP registry — mirrors Rust's static LspRegistry.
 var lspRegistry = lsp.New()
+var liveLSPClients sync.Map
 
 func init() {
 	lspRegistry.SetInvoker(invokeLiveLSP)
@@ -549,7 +551,17 @@ func GetLspRegistry() *lsp.LspRegistry {
 }
 
 func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.LspAction, path string, line *int, character *int, query *string) (map[string]interface{}, error) {
-	client := tools.NewLSPClientWithArgs(server.Language, server.CommandPath, server.CommandArgs)
+	client := getLiveLSPClient(server)
+	client.SetNotificationHandler(func(method string, params interface{}) {
+		if method != "textDocument/publishDiagnostics" {
+			return
+		}
+		diagPath, diagnostics, err := lsp.DiagnosticsFromPublishParams(params)
+		if err != nil {
+			return
+		}
+		_ = lspRegistry.ReplaceDiagnostics(server.Language, diagPath, diagnostics)
+	})
 	l := 1
 	if line != nil {
 		l = *line
@@ -560,56 +572,49 @@ func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.Ls
 	}
 
 	var result interface{}
+	var err error
 	switch action {
 	case lsp.LspActionSymbols:
 		q := ""
 		if query != nil {
 			q = *query
 		}
-		values, err := client.Symbols(ctx, path, q)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.Symbols(ctx, path, q)
+		err = callErr
 		result = values
 	case lsp.LspActionReferences:
-		values, err := client.References(ctx, path, l, c)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.References(ctx, path, l, c)
+		err = callErr
 		result = values
 	case lsp.LspActionDiagnostics:
-		values, err := client.Diagnostics(ctx, path)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.Diagnostics(ctx, path)
+		err = callErr
 		result = values
 	case lsp.LspActionDefinition:
-		values, err := client.Definition(ctx, path, l, c)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.Definition(ctx, path, l, c)
+		err = callErr
 		result = values
 	case lsp.LspActionHover:
-		value, err := client.Hover(ctx, path, l, c)
-		if err != nil {
-			return nil, err
-		}
+		value, callErr := client.Hover(ctx, path, l, c)
+		err = callErr
 		result = value
 	case lsp.LspActionCompletion:
-		values, err := client.Completion(ctx, path, l, c)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.Completion(ctx, path, l, c)
+		err = callErr
 		result = values
 	case lsp.LspActionFormat:
-		values, err := client.Format(ctx, path)
-		if err != nil {
-			return nil, err
-		}
+		values, callErr := client.Format(ctx, path)
+		err = callErr
 		result = values
 	default:
 		return nil, fmt.Errorf("unsupported live LSP action: %s", action)
 	}
+	if err != nil {
+		_ = lspRegistry.MarkError(server.Language, err)
+		closeLiveLSPClient(server)
+		return nil, err
+	}
+	_ = lspRegistry.MarkHealthy(server.Language)
 
 	out := map[string]interface{}{
 		"action":       string(action),
@@ -626,6 +631,58 @@ func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.Ls
 		out["character"] = *character
 	}
 	return out, nil
+}
+
+func getLiveLSPClient(server lsp.LspServerState) *tools.LSPClient {
+	key := liveLSPClientKey(server)
+	if existing, ok := liveLSPClients.Load(key); ok {
+		return existing.(*tools.LSPClient)
+	}
+	client := tools.NewPersistentLSPClientWithArgs(server.Language, server.CommandPath, server.CommandArgs)
+	actual, _ := liveLSPClients.LoadOrStore(key, client)
+	if actual != client {
+		_ = client.Close()
+	}
+	return actual.(*tools.LSPClient)
+}
+
+func closeLiveLSPClient(server lsp.LspServerState) {
+	key := liveLSPClientKey(server)
+	if existing, ok := liveLSPClients.LoadAndDelete(key); ok {
+		_ = existing.(*tools.LSPClient).Close()
+	}
+}
+
+// CloseLiveLSPClients shuts down all pooled live language server clients.
+func CloseLiveLSPClients() {
+	liveLSPClients.Range(func(key interface{}, value interface{}) bool {
+		liveLSPClients.Delete(key)
+		_ = value.(*tools.LSPClient).Close()
+		return true
+	})
+}
+
+// LiveLSPClientCount returns the number of pooled live language server clients.
+func LiveLSPClientCount() int {
+	count := 0
+	liveLSPClients.Range(func(key interface{}, value interface{}) bool {
+		count++
+		return true
+	})
+	return count
+}
+
+func liveLSPClientKey(server lsp.LspServerState) string {
+	root := ""
+	if server.RootPath != nil {
+		root = *server.RootPath
+	}
+	return strings.Join([]string{
+		server.Language,
+		root,
+		server.CommandPath,
+		strings.Join(server.CommandArgs, "\x1f"),
+	}, "\x00")
 }
 
 // handleLSP dispatches an LSP tool call, matching Rust's lsp_client.rs dispatch.
@@ -912,20 +969,51 @@ func (t *toolExecutor) handleMcpAuth(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid mcp_auth input: %w", err)
 	}
+	requested := strings.TrimSpace(params.Server)
 	params.Server = t.resolveMcpServerName(params.Server)
 	if strings.TrimSpace(params.Server) == "" {
 		return "", fmt.Errorf("mcp_auth requires server")
 	}
 	for _, serverName := range t.mcpManager.ServerNames() {
 		if serverName == params.Server {
+			transport := "stdio"
+			for _, snapshot := range t.mcpManager.StatusSnapshots() {
+				if snapshot.ServerName == params.Server && snapshot.Transport != "" {
+					transport = snapshot.Transport
+					break
+				}
+			}
 			return toJSON(map[string]interface{}{
-				"server":  params.Server,
-				"status":  "configured",
-				"message": "stdio MCP authentication is supplied by the configured command environment",
+				"server":    params.Server,
+				"status":    "configured",
+				"transport": transport,
+				"message":   fmt.Sprintf("%s MCP authentication is supplied by the configured transport settings", transport),
 			})
 		}
 	}
+	if unsupported, ok := t.mcpManager.UnsupportedServer(params.Server); ok {
+		return toJSON(mcpAuthUnsupportedStatus(unsupported))
+	}
+	if requested != params.Server {
+		if unsupported, ok := t.mcpManager.UnsupportedServer(requested); ok {
+			return toJSON(mcpAuthUnsupportedStatus(unsupported))
+		}
+	}
 	return "", fmt.Errorf("unknown MCP server %q", params.Server)
+}
+
+func mcpAuthUnsupportedStatus(server mcppkg.UnsupportedMcpServer) map[string]interface{} {
+	status := "unsupported"
+	if server.AuthRequired {
+		status = "auth_required"
+	}
+	return map[string]interface{}{
+		"server":        server.ServerName,
+		"status":        status,
+		"transport":     server.Transport,
+		"auth_required": server.AuthRequired,
+		"message":       server.Reason,
+	}
 }
 
 func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string, error) {

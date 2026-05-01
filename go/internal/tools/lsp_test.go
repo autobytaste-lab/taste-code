@@ -62,6 +62,32 @@ func TestLSPClientSurfacesServerError(t *testing.T) {
 	}
 }
 
+func TestPersistentLSPClientReusesServerAndCapturesNotifications(t *testing.T) {
+	client := NewPersistentLSPClientWithArgs("fake-lsp", fakeLSPWrapper(t, "diagnostics"), []string{"--stdio"})
+	defer client.Close()
+
+	var notifications []string
+	client.SetNotificationHandler(func(method string, params interface{}) {
+		notifications = append(notifications, method)
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := client.Symbols(ctx, filepath.Join(t.TempDir(), "main.go"), "main"); err != nil {
+		t.Fatalf("Symbols error: %v", err)
+	}
+	if _, err := client.Hover(ctx, filepath.Join(t.TempDir(), "main.go"), 1, 0); err != nil {
+		t.Fatalf("Hover error: %v", err)
+	}
+	if len(notifications) == 0 {
+		t.Fatal("expected publishDiagnostics notification")
+	}
+	if notifications[0] != "textDocument/publishDiagnostics" {
+		t.Fatalf("notification = %q, want textDocument/publishDiagnostics", notifications[0])
+	}
+}
+
 func fakeLSPWrapper(t *testing.T, mode string) string {
 	t.Helper()
 
@@ -125,6 +151,23 @@ func TestFakeLSPServer(t *testing.T) {
 					Error:   &lspJSONRPCError{Code: -32001, Message: "fake server failure"},
 				})
 				continue
+			}
+			if os.Getenv("TASTECODE_LSP_MODE") == "diagnostics" {
+				_ = writeLSPMessage(os.Stdout, lspJSONRPCMessage{
+					JSONRPC: "2.0",
+					Method:  "textDocument/publishDiagnostics",
+					Params: map[string]interface{}{
+						"uri": "file:///tmp/main.go",
+						"diagnostics": []map[string]interface{}{{
+							"range": map[string]interface{}{
+								"start": map[string]int{"line": 0, "character": 0},
+							},
+							"severity": 2,
+							"message":  "fake warning",
+							"source":   "fake-lsp",
+						}},
+					},
+				})
 			}
 			switch msg.Method {
 			case "textDocument/documentSymbol":
