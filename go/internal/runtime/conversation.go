@@ -156,6 +156,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		cwd = "."
 	}
 
+	usageTracker := reconstructUsageTracker(sess)
 	r := &ConversationRuntime{
 		session:                 sess,
 		apiClient:               apiClient,
@@ -164,7 +165,8 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		maxTokens:               runtimeMaxTokensForClient(apiClient),
 		autoCompactionThreshold: threshold,
 		emptyStreamRetries:      maxEmptyStreamRetries,
-		usageTracker:            *reconstructUsageTracker(sess),
+		usageTracker:            *usageTracker,
+		cumulativeUsage:         usageTracker.CumulativeUsage(),
 		logger:                  logger.Default(),
 	}
 
@@ -946,6 +948,9 @@ func autoCompactionThresholdFromEnv() uint32 {
 // This is used when restoring a session from disk to preserve usage history.
 func reconstructUsageTracker(sess *session.Session) *UsageTracker {
 	tracker := &UsageTracker{}
+	if sess == nil {
+		return tracker
+	}
 	for _, msg := range sess.Messages {
 		if msg.Usage != nil {
 			tracker.Record(*msg.Usage)
