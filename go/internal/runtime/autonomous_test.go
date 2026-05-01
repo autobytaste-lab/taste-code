@@ -45,13 +45,20 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	if got.Status != "running" {
 		t.Fatalf("status = %q, want running; raw=%s", got.Status, raw)
 	}
-	if len(got.Lanes) != 3 {
-		t.Fatalf("expected 3 default cowork lanes, got %d: %s", len(got.Lanes), raw)
+	wantLanes := DetectParallelism().AgentLaneParallelism
+	if wantLanes < 3 {
+		wantLanes = 3
 	}
-	if len(defaultTaskRegistry.List(nil)) != 3 {
-		t.Fatalf("expected 3 task registry entries")
+	if wantLanes > 5 {
+		wantLanes = 5
 	}
-	if team, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(team.AgentIDs) != 3 {
+	if len(got.Lanes) != wantLanes {
+		t.Fatalf("expected %d default cowork lanes, got %d: %s", wantLanes, len(got.Lanes), raw)
+	}
+	if len(defaultTaskRegistry.List(nil)) != wantLanes {
+		t.Fatalf("expected %d task registry entries", wantLanes)
+	}
+	if team, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(team.AgentIDs) != wantLanes {
 		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, team)
 	}
 }

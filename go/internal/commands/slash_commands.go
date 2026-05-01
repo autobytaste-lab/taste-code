@@ -87,6 +87,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "plugin", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "plugins", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
+	reg.Register(&SlashCommand{Name: "gsd", Description: "Interact with the bundled GSD plugin", Handler: reg.handleGSD})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
 	reg.Register(&SlashCommand{Name: "init", Description: "Create a starter CLAUDE.md for this repo", Handler: reg.handleInit})
 	reg.Register(&SlashCommand{Name: "diff", Description: "Show git diff for current workspace changes", Handler: reg.handleDiff})
@@ -97,6 +98,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "agents", Description: "Inspect available agents and tasks", Handler: reg.handleAgents})
 	reg.Register(&SlashCommand{Name: "autonomous", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
 	reg.Register(&SlashCommand{Name: "auto", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
+	reg.Register(&SlashCommand{Name: "automation", Description: "Run roadmap-driven automation mode", Handler: reg.handleAutomation})
+	reg.Register(&SlashCommand{Name: "automate", Description: "Run roadmap-driven automation mode", Handler: reg.handleAutomation})
 	reg.Register(&SlashCommand{Name: "skills", Description: "List loaded skills from .claude/skills/", Handler: reg.handleSkills})
 	reg.Register(&SlashCommand{Name: "thinking", Description: "Toggle thinking mode (deep reasoning)", Handler: reg.handleThinking})
 	reg.Register(&SlashCommand{Name: "plan", Description: "Run a planning prompt with multi-step reasoning", Handler: reg.handlePlan})
@@ -785,11 +788,638 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		return renderPluginUpdate(plugin), nil
 	case "tools":
 		return renderPluginTools(ctx.PluginManager.EnabledTools()), nil
+	case "run", "call", "exec", "tool":
+		toolName, payload, err := parsePluginRunArgs(args)
+		if err != nil {
+			return err.Error(), nil
+		}
+		return executePluginToolSlash(ctx, toolName, payload)
 	case "help", "-h", "--help":
-		return "Usage: /plugin [list|status|tools|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]", nil
+		return "Usage: /plugin [list|status|tools|run <tool> [json|action args]|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]\nExample: /plugin run gsd autonomous_start", nil
 	default:
 		return fmt.Sprintf("Unknown /plugin action: %s. Use /plugin help", action), nil
 	}
+}
+
+func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, error) {
+	args = strings.TrimSpace(args)
+	switch strings.ToLower(args) {
+	case "", "help", "-h", "--help":
+		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd start\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
+	}
+	payload, err := gsdPayloadFromText(args)
+	if err != nil {
+		return err.Error(), nil
+	}
+	return executePluginToolSlash(ctx, "gsd", payload)
+}
+
+func gsdPayloadFromText(input string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" || strings.HasPrefix(input, "{") {
+		return pluginPayloadFromText(input)
+	}
+	fields, err := shellFields(input)
+	if err != nil {
+		return "", err
+	}
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	action := strings.ToLower(fields[0])
+	switch action {
+	case "new", "init", "bootstrap":
+		payload := map[string]interface{}{"action": "new_project"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "start", "run-auto", "autonomous":
+		payload := map[string]interface{}{"action": "autonomous_start"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "status":
+		payload := map[string]interface{}{"action": "autonomous_status"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "next", "continue", "resume":
+		payload := map[string]interface{}{"action": "autonomous_next"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "complete", "done":
+		payload := map[string]interface{}{"action": "complete_phase"}
+		applyGSDArgs(payload, fields[1:], "phase")
+		return marshalPluginPayload(payload)
+	case "begin":
+		payload := map[string]interface{}{"action": "begin_phase"}
+		applyGSDArgs(payload, fields[1:], "phase")
+		return marshalPluginPayload(payload)
+	case "roadmap":
+		payload := map[string]interface{}{"action": "roadmap_analyze"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "workflow":
+		payload := map[string]interface{}{"action": "run"}
+		applyGSDArgs(payload, fields[1:], "name")
+		return marshalPluginPayload(payload)
+	case "asset":
+		payload := map[string]interface{}{"action": "load"}
+		applyGSDArgs(payload, fields[1:], "type")
+		if _, ok := payload["name"]; !ok && len(fields) > 2 {
+			payload["name"] = fields[2]
+		}
+		return marshalPluginPayload(payload)
+	default:
+		return pluginPayloadFromText(input)
+	}
+}
+
+func applyGSDArgs(payload map[string]interface{}, args []string, firstPositionalKey string) {
+	positional := []string{}
+	for _, field := range args {
+		key, value, ok := strings.Cut(field, "=")
+		if ok && strings.TrimSpace(key) != "" {
+			payload[strings.TrimSpace(key)] = pluginScalarValue(strings.TrimSpace(value))
+			continue
+		}
+		positional = append(positional, field)
+	}
+	if firstPositionalKey != "" && len(positional) > 0 {
+		payload[firstPositionalKey] = positional[0]
+		positional = positional[1:]
+	}
+	if len(positional) > 0 {
+		payload["args"] = strings.Join(positional, " ")
+	}
+}
+
+func parsePluginRunArgs(args string) (string, string, error) {
+	remaining := strings.TrimSpace(args)
+	fields := strings.Fields(remaining)
+	if len(fields) < 2 {
+		return "", "", fmt.Errorf("Usage: /plugin run <tool> [json|action args]")
+	}
+	action := fields[0]
+	afterAction := strings.TrimSpace(strings.TrimPrefix(remaining, action))
+	toolName := fields[1]
+	payloadText := strings.TrimSpace(strings.TrimPrefix(afterAction, toolName))
+	payload, err := pluginPayloadFromText(payloadText)
+	if err != nil {
+		return "", "", err
+	}
+	return toolName, payload, nil
+}
+
+func pluginPayloadFromText(input string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return "{}", nil
+	}
+	if json.Valid([]byte(input)) {
+		var decoded map[string]interface{}
+		if err := json.Unmarshal([]byte(input), &decoded); err != nil {
+			return "", fmt.Errorf("plugin payload must be a JSON object: %v", err)
+		}
+		return input, nil
+	}
+	fields, err := shellFields(input)
+	if err != nil {
+		return "", err
+	}
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	action := fields[0]
+	payload := map[string]interface{}{"action": action}
+	switch action {
+	case "load":
+		if len(fields) > 1 {
+			payload["type"] = fields[1]
+		}
+		if len(fields) > 2 {
+			payload["name"] = fields[2]
+		}
+		if len(fields) > 3 {
+			payload["args"] = strings.Join(fields[3:], " ")
+		}
+	case "run":
+		if len(fields) > 1 {
+			payload["name"] = fields[1]
+		}
+		if len(fields) > 2 {
+			payload["args"] = strings.Join(fields[2:], " ")
+		}
+	case "search":
+		if len(fields) > 1 {
+			payload["query"] = strings.Join(fields[1:], " ")
+		}
+	default:
+		args := []string{}
+		for _, field := range fields[1:] {
+			key, value, ok := strings.Cut(field, "=")
+			if ok && strings.TrimSpace(key) != "" {
+				payload[strings.TrimSpace(key)] = pluginScalarValue(strings.TrimSpace(value))
+				continue
+			}
+			if _, exists := payload["name"]; !exists {
+				payload["name"] = field
+				continue
+			}
+			args = append(args, field)
+		}
+		if len(args) > 0 {
+			payload["args"] = strings.Join(args, " ")
+		}
+	}
+	return marshalPluginPayload(payload)
+}
+
+func marshalPluginPayload(payload map[string]interface{}) (string, error) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func shellFields(input string) ([]string, error) {
+	var fields []string
+	var current strings.Builder
+	var quote rune
+	escaped := false
+	hadChars := false
+	for _, r := range input {
+		if escaped {
+			current.WriteRune(r)
+			hadChars = true
+			escaped = false
+			continue
+		}
+		if r == '\\' && quote != '\'' {
+			escaped = true
+			hadChars = true
+			continue
+		}
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+				hadChars = true
+				continue
+			}
+			current.WriteRune(r)
+			hadChars = true
+			continue
+		}
+		switch {
+		case r == '\'' || r == '"':
+			quote = r
+			hadChars = true
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+			if hadChars {
+				fields = append(fields, current.String())
+				current.Reset()
+				hadChars = false
+			}
+		default:
+			current.WriteRune(r)
+			hadChars = true
+		}
+	}
+	if escaped {
+		current.WriteRune('\\')
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unterminated quote in plugin arguments")
+	}
+	if hadChars {
+		fields = append(fields, current.String())
+	}
+	return fields, nil
+}
+
+func pluginScalarValue(value string) interface{} {
+	switch strings.ToLower(value) {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	if n, err := strconv.Atoi(value); err == nil {
+		return n
+	}
+	return value
+}
+
+func executePluginToolSlash(ctx *CommandContext, toolName string, payload string) (string, error) {
+	if ctx == nil || ctx.PluginManager == nil {
+		return "Plugin tools\n  No plugin manager configured.", nil
+	}
+	tool := findEnabledPluginTool(ctx.PluginManager, toolName)
+	if tool == nil {
+		return fmt.Sprintf("Plugin tools\n  Tool not found or disabled: %s\n  Use /plugin tools to list enabled plugin tools.", toolName), nil
+	}
+	output, err := tool.ExecuteJSONWithWorkspace(payload, commandWorkspace(ctx))
+	if err != nil {
+		return fmt.Sprintf("Plugin tool: %s\n  Status           failed\n  Error            %v", tool.Name, err), nil
+	}
+	return renderPluginToolRun(tool, payload, output), nil
+}
+
+func findEnabledPluginTool(manager *pluginpkg.PluginManager, target string) *pluginpkg.PluginTool {
+	target = strings.TrimSpace(strings.ToLower(target))
+	for _, tool := range manager.EnabledTools() {
+		if strings.ToLower(tool.Name) == target || strings.ToLower(tool.PluginName) == target || strings.ToLower(tool.PluginID) == target {
+			return tool
+		}
+	}
+	return nil
+}
+
+func commandWorkspace(ctx *CommandContext) string {
+	if ctx != nil && strings.TrimSpace(ctx.CWD) != "" {
+		return ctx.CWD
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return cwd
+}
+
+func renderPluginToolRun(tool *pluginpkg.PluginTool, payload string, output string) string {
+	if strings.EqualFold(tool.Name, "gsd") {
+		if rendered := renderGSDPluginOutput(output); rendered != "" {
+			return rendered
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Plugin tool: %s\n", tool.Name))
+	sb.WriteString(fmt.Sprintf("  Plugin          %s\n", tool.PluginID))
+	sb.WriteString("  Status          ok\n")
+	if formatted := prettyJSONString(payload); formatted != "" && formatted != "{}" {
+		sb.WriteString("  Input\n")
+		sb.WriteString(indentBlock(formatted, "    ") + "\n")
+	}
+	if strings.TrimSpace(output) == "" {
+		return strings.TrimRight(sb.String(), "\n")
+	}
+	sb.WriteString("  Output\n")
+	if formatted := prettyJSONString(output); formatted != "" {
+		sb.WriteString(indentBlock(formatted, "    "))
+	} else {
+		sb.WriteString(indentBlock(output, "    "))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderGSDPluginOutput(output string) string {
+	var result map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &result); err != nil {
+		return ""
+	}
+	if ok, exists := result["ok"].(bool); exists && !ok {
+		return fmt.Sprintf("GSD\n  Status          failed\n  Error           %s", gsdString(result["error"]))
+	}
+	action := gsdString(result["action"])
+	if action == "" {
+		return ""
+	}
+	var sb strings.Builder
+	switch action {
+	case "list":
+		sb.WriteString("GSD assets\n")
+		writeGSDCount(&sb, result, "command_count", "Commands")
+		writeGSDCount(&sb, result, "workflow_count", "Workflows")
+		writeGSDCount(&sb, result, "agent_count", "Agents")
+		writeGSDCount(&sb, result, "reference_count", "References")
+	case "new_project":
+		sb.WriteString("GSD new project\n")
+		writeGSDLine(&sb, "Objective", gsdString(result["objective"]))
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDStringList(&sb, "Created", gsdStringSlice(result["created"]))
+		writeGSDStringList(&sb, "Preserved", gsdStringSlice(result["preserved"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["next"]))
+	case "roadmap_analyze":
+		sb.WriteString("GSD roadmap\n")
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Phases", fmt.Sprintf("%d total, %d incomplete", gsdInt(result["phase_count"]), gsdInt(result["incomplete_count"])))
+		writeGSDPhaseLine(&sb, "Next phase", gsdMap(result["next_phase"]))
+		writeGSDPhaseList(&sb, "Phase plan", gsdMapSlice(result["phases"]), "")
+	case "autonomous_start":
+		sb.WriteString("GSD autonomous start\n")
+		run := gsdMap(result["run"])
+		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
+		writeGSDLine(&sb, "Status", gsdString(run["status"]))
+		writeGSDPhaseLine(&sb, "Current", gsdMap(run["current_phase"]))
+		writeGSDLine(&sb, "Planning", gsdString(run["planning_dir"]))
+		if boot := gsdMap(result["bootstrapped"]); len(boot) > 0 {
+			writeGSDStringList(&sb, "Bootstrapped", gsdStringSlice(boot["created"]))
+		}
+		next := gsdMap(result["next_step"])
+		writeGSDLine(&sb, "Phase dir", gsdString(next["phase_dir"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(next["assistant_instructions"]))
+	case "autonomous_status":
+		sb.WriteString("GSD status\n")
+		run := gsdMap(result["run"])
+		state := gsdMap(result["state"])
+		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
+		writeGSDLine(&sb, "Status", firstNonEmpty(gsdString(run["status"]), gsdString(state["Status"])))
+		writeGSDPhaseLine(&sb, "Current", gsdMap(run["current_phase"]))
+		writeGSDLine(&sb, "Phase dir", gsdString(state["Current Phase Directory"]))
+		if current := gsdMap(result["current_phase_state"]); len(current) > 0 {
+			writeGSDArtifacts(&sb, gsdMap(current["artifacts"]))
+		}
+	case "autonomous_next":
+		sb.WriteString("GSD next\n")
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		run := gsdMap(result["run"])
+		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
+		writeGSDPhaseLine(&sb, "Current", gsdMap(run["current_phase"]))
+		next := gsdMap(result["next_step"])
+		writeGSDLine(&sb, "Phase dir", gsdString(next["phase_dir"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+	case "begin_phase":
+		sb.WriteString("GSD begin phase\n")
+		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
+		writeGSDLine(&sb, "State", gsdString(result["state"]))
+		writeGSDLine(&sb, "Phase dir", gsdString(result["phase_dir"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+	case "complete_phase":
+		sb.WriteString("GSD complete phase\n")
+		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
+		writeGSDLine(&sb, "Roadmap updated", fmt.Sprint(result["roadmap_updated"]))
+		writeGSDLine(&sb, "Roadmap", gsdString(result["roadmap"]))
+	case "phase_status":
+		sb.WriteString("GSD phase status\n")
+		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
+		writeGSDLine(&sb, "Phase dir", gsdString(result["phase_dir"]))
+		writeGSDArtifacts(&sb, gsdMap(result["artifacts"]))
+	case "state":
+		sb.WriteString("GSD state\n")
+		writeGSDLine(&sb, "State", gsdString(result["state"]))
+		writeGSDLine(&sb, "Created", fmt.Sprint(result["created"]))
+		fields := gsdMap(result["fields"])
+		writeGSDLine(&sb, "Status", gsdString(fields["Status"]))
+		writeGSDLine(&sb, "Current phase", gsdString(fields["Current Phase"]))
+	case "run":
+		sb.WriteString("GSD workflow\n")
+		writeGSDLine(&sb, "Name", gsdString(result["name"]))
+		command := gsdMap(result["command"])
+		workflow := gsdMap(result["workflow"])
+		writeGSDLine(&sb, "Command", gsdString(command["path"]))
+		writeGSDLine(&sb, "Workflow", gsdString(workflow["path"]))
+		writeGSDLine(&sb, "References", fmt.Sprint(len(gsdMapSlice(result["references"]))))
+		writeGSDStringList(&sb, "Next", []string{gsdString(result["instructions"])})
+	case "load":
+		sb.WriteString("GSD asset\n")
+		asset := gsdMap(result["asset"])
+		writeGSDLine(&sb, "Type", gsdString(asset["type"]))
+		writeGSDLine(&sb, "Name", gsdString(asset["name"]))
+		writeGSDLine(&sb, "Path", gsdString(asset["path"]))
+		if content := gsdString(asset["content"]); content != "" {
+			writeGSDLine(&sb, "Content", fmt.Sprintf("%d bytes", len(content)))
+		}
+	case "search":
+		sb.WriteString("GSD search\n")
+		writeGSDLine(&sb, "Query", gsdString(result["query"]))
+		writeGSDLine(&sb, "Matches", fmt.Sprint(gsdInt(result["count"])))
+		writeGSDSearchMatches(&sb, gsdMapSlice(result["matches"]))
+	default:
+		return ""
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func writeGSDCount(sb *strings.Builder, values map[string]interface{}, key string, label string) {
+	writeGSDLine(sb, label, fmt.Sprint(gsdInt(values[key])))
+}
+
+func writeGSDLine(sb *strings.Builder, label string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "<nil>" {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  %-15s %s\n", label, value))
+}
+
+func writeGSDPhaseLine(sb *strings.Builder, label string, phase map[string]interface{}) {
+	if len(phase) == 0 {
+		return
+	}
+	number := gsdString(phase["number"])
+	name := gsdString(phase["name"])
+	status := gsdString(phase["status"])
+	value := strings.TrimSpace(strings.Join(nonEmptyStrings(number, name, status), "  "))
+	writeGSDLine(sb, label, value)
+}
+
+func writeGSDPhaseList(sb *strings.Builder, label string, phases []map[string]interface{}, current string) {
+	if len(phases) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for _, phase := range phases {
+		prefix := " "
+		if current != "" && gsdString(phase["number"]) == current {
+			prefix = ">"
+		}
+		status := gsdString(phase["status"])
+		if status == "" {
+			status = "pending"
+			if complete, ok := phase["complete"].(bool); ok && complete {
+				status = "complete"
+			}
+		}
+		sb.WriteString(fmt.Sprintf("    %s %s  %s  %s\n", prefix, gsdString(phase["number"]), status, gsdString(phase["name"])))
+	}
+}
+
+func writeGSDStringList(sb *strings.Builder, label string, values []string) {
+	if len(values) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			sb.WriteString("    - " + value + "\n")
+		}
+	}
+}
+
+func writeGSDArtifacts(sb *strings.Builder, artifacts map[string]interface{}) {
+	if len(artifacts) == 0 {
+		return
+	}
+	sb.WriteString("  Artifacts\n")
+	keys := make([]string, 0, len(artifacts))
+	for key := range artifacts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		status := "missing"
+		if done, ok := artifacts[key].(bool); ok && done {
+			status = "present"
+		}
+		sb.WriteString(fmt.Sprintf("    - %-16s %s\n", key, status))
+	}
+}
+
+func writeGSDSearchMatches(sb *strings.Builder, matches []map[string]interface{}) {
+	if len(matches) == 0 {
+		return
+	}
+	sb.WriteString("  Results\n")
+	for _, match := range matches {
+		sb.WriteString(fmt.Sprintf("    - %s/%s  %s\n", gsdString(match["type"]), gsdString(match["name"]), gsdString(match["path"])))
+	}
+}
+
+func gsdString(value interface{}) string {
+	switch v := value.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case nil:
+		return ""
+	default:
+		return strings.TrimSpace(fmt.Sprint(v))
+	}
+}
+
+func gsdInt(value interface{}) int {
+	switch v := value.(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+func gsdMap(value interface{}) map[string]interface{} {
+	if value == nil {
+		return nil
+	}
+	if mapped, ok := value.(map[string]interface{}); ok {
+		return mapped
+	}
+	return nil
+}
+
+func gsdMapSlice(value interface{}) []map[string]interface{} {
+	items, ok := value.([]interface{})
+	if !ok {
+		return nil
+	}
+	result := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		if mapped := gsdMap(item); mapped != nil {
+			result = append(result, mapped)
+		}
+	}
+	return result
+}
+
+func gsdStringSlice(value interface{}) []string {
+	items, ok := value.([]interface{})
+	if !ok {
+		return nil
+	}
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		if value := gsdString(item); value != "" {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func nonEmptyStrings(values ...string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func prettyJSONString(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || !json.Valid([]byte(value)) {
+		return ""
+	}
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(value), &decoded); err != nil {
+		return ""
+	}
+	data, err := json.MarshalIndent(decoded, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func indentBlock(value string, prefix string) string {
+	lines := strings.Split(strings.TrimRight(value, "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = prefix + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 func persistPluginState(ctx *CommandContext, pluginID string, enabled bool) error {
@@ -1314,6 +1944,54 @@ func (r *CommandRegistry) handleAutonomous(args string, ctx *CommandContext) (st
 	}
 }
 
+func (r *CommandRegistry) handleAutomation(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(args)
+	action := "start"
+	if len(parts) > 0 {
+		switch strings.ToLower(parts[0]) {
+		case "start", "run", "status", "get", "show", "continue", "next", "resume", "help", "-h", "--help":
+			action = strings.ToLower(parts[0])
+		default:
+			return "Usage: /automation\n       /automation status\n       /automation continue\n\nAutomation bootstraps .planning for new projects, then runs the next incomplete phase.", nil
+		}
+	}
+	switch action {
+	case "help", "-h", "--help":
+		return "Usage: /automation\n       /automation status\n       /automation continue\n\nAutomation bootstraps .planning/PROJECT.md, REQUIREMENTS.md, ROADMAP.md, and STATE.md when a project has no roadmap yet. Then it runs the next incomplete phase through autonomous cowork mode and persists state in .tastecode/automation/.", nil
+	case "status", "get", "show":
+		payload := map[string]interface{}{"action": "status", "cwd": ctx.CWD}
+		if len(parts) > 1 {
+			payload["run_id"] = parts[1]
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "automation", payload)
+		if err != nil {
+			return fmt.Sprintf("automation status error: %v", err), nil
+		}
+		return renderAutomationResult(raw), nil
+	case "continue", "next", "resume":
+		payload := map[string]interface{}{"action": "continue", "cwd": ctx.CWD}
+		if len(parts) > 1 {
+			payload["run_id"] = parts[1]
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "automation", payload)
+		if err != nil {
+			return fmt.Sprintf("automation continue error: %v", err), nil
+		}
+		return renderAutomationResult(raw), nil
+	case "start", "run":
+		payload := map[string]interface{}{}
+		payload["action"] = "start"
+		payload["cwd"] = ctx.CWD
+		raw, err := executeRuntimeToolJSON(ctx, "automation", payload)
+		if err != nil {
+			return fmt.Sprintf("automation start error: %v", err), nil
+		}
+		return renderAutomationResult(raw), nil
+	default:
+		return fmt.Sprintf("Unknown automation action: %s. Use /automation help", action), nil
+	}
+}
+
 func parseAutonomousStartArgs(args, action string) (string, map[string]interface{}) {
 	fields := strings.Fields(strings.TrimSpace(args))
 	if len(fields) > 0 && (strings.EqualFold(fields[0], "start") || strings.EqualFold(fields[0], "run")) {
@@ -1420,6 +2098,83 @@ func renderAutonomousResult(raw string) string {
 					route,
 				))
 			}
+		}
+	}
+	if len(result.Warnings) > 0 {
+		sb.WriteString("  Warnings\n")
+		for _, warning := range result.Warnings {
+			sb.WriteString("    - " + warning + "\n")
+		}
+	}
+	if len(result.Next) > 0 {
+		sb.WriteString("  Next\n")
+		for _, next := range result.Next {
+			sb.WriteString("    - " + next + "\n")
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderAutomationResult(raw string) string {
+	var result struct {
+		Mode      string                   `json:"mode"`
+		Action    string                   `json:"action"`
+		RunID     string                   `json:"run_id"`
+		Status    string                   `json:"status"`
+		Objective string                   `json:"objective"`
+		TeamID    string                   `json:"team_id"`
+		StatePath string                   `json:"state_path"`
+		Current   map[string]interface{}   `json:"current_phase"`
+		Team      map[string]interface{}   `json:"team"`
+		Phases    []map[string]interface{} `json:"phases"`
+		Warnings  []string                 `json:"warnings"`
+		Next      []string                 `json:"next"`
+	}
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		return raw
+	}
+	title := "Automation mode"
+	if result.Action == "status" {
+		title = "Automation status"
+	} else if result.Action == "continue" {
+		title = "Automation continue"
+	}
+	var sb strings.Builder
+	sb.WriteString(title + "\n")
+	if result.RunID != "" {
+		sb.WriteString(fmt.Sprintf("  Run              %s\n", result.RunID))
+	}
+	if result.Status != "" {
+		sb.WriteString(fmt.Sprintf("  Status           %s\n", result.Status))
+	}
+	if len(result.Current) > 0 {
+		sb.WriteString(fmt.Sprintf("  Current phase    %s  %s\n", stringFromMap(result.Current, "number"), stringFromMap(result.Current, "name")))
+	}
+	if result.TeamID != "" {
+		sb.WriteString(fmt.Sprintf("  Team             %s\n", result.TeamID))
+	}
+	if result.Objective != "" {
+		sb.WriteString(fmt.Sprintf("  Objective        %s\n", result.Objective))
+	}
+	if result.StatePath != "" {
+		sb.WriteString(fmt.Sprintf("  State            %s\n", result.StatePath))
+	}
+	if len(result.Phases) > 0 {
+		sb.WriteString("  Phase plan\n")
+		for _, phase := range result.Phases {
+			status := stringFromMap(phase, "status")
+			if status == "" {
+				if stringFromMap(phase, "complete") == "true" {
+					status = "complete"
+				} else {
+					status = "pending"
+				}
+			}
+			prefix := " "
+			if result.Current != nil && stringFromMap(phase, "number") == stringFromMap(result.Current, "number") {
+				prefix = ">"
+			}
+			sb.WriteString(fmt.Sprintf("    %s %s  %s  %s\n", prefix, stringFromMap(phase, "number"), status, stringFromMap(phase, "name")))
 		}
 	}
 	if len(result.Warnings) > 0 {

@@ -448,6 +448,7 @@ func TestLoadFromDir(t *testing.T) {
 		"model": "gpt-4o",
 		"compaction": {"input_token_threshold": 100000},
 		"httpClient": {"timeoutMs": 45000},
+		"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
 		"maxIterations": 7,
 		"systemPrompt": "You are helpful."
 	}`
@@ -475,6 +476,12 @@ func TestLoadFromDir(t *testing.T) {
 	}
 	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 45000 {
 		t.Errorf("expected httpClient.timeoutMs 45000, got %d", cfg.FeatureConfig.HTTPClient.TimeoutMS)
+	}
+	if cfg.FeatureConfig.Performance.Auto == nil || !*cfg.FeatureConfig.Performance.Auto {
+		t.Errorf("expected performance.auto true, got %v", cfg.FeatureConfig.Performance.Auto)
+	}
+	if cfg.FeatureConfig.Performance.ToolReadParallelism != 4 || cfg.FeatureConfig.Performance.SearchParallelism != 12 {
+		t.Errorf("unexpected performance config: %+v", cfg.FeatureConfig.Performance)
 	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)

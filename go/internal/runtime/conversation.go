@@ -31,6 +31,12 @@ func DefaultMaxIterations() int {
 	return int(^uint(0) >> 1)
 }
 
+// DefaultAutoCompactionThreshold returns the default input-token threshold used
+// before automatic session compaction is attempted.
+func DefaultAutoCompactionThreshold() uint32 {
+	return defaultAutoCompactionInputTokensThreshold
+}
+
 // ConversationRuntime is the core engine that manages conversation turns,
 // tool execution, streaming responses, and automatic compaction.
 type ConversationRuntime struct {
@@ -53,6 +59,7 @@ type ConversationRuntime struct {
 	hookRunner              HookRunner
 	hookProgressReporter    HookProgressReporter // optional progress reporter for long-running hooks
 	hookAbortSignal         *HookAbortSignal     // created once per runtime, shared across turns
+	parallelism             ParallelismConfig
 	usageTracker            UsageTracker
 	cumulativeUsage         types.CumulativeUsage
 	mu                      sync.Mutex
@@ -82,7 +89,21 @@ func WithMaxIterations(n int) Option {
 
 // WithAutoCompactionThreshold sets the input token threshold for auto-compaction.
 func WithAutoCompactionThreshold(t uint32) Option {
-	return func(r *ConversationRuntime) { r.autoCompactionThreshold = t }
+	return func(r *ConversationRuntime) {
+		if t == 0 {
+			r.autoCompactionThreshold = defaultAutoCompactionInputTokensThreshold
+			return
+		}
+		r.autoCompactionThreshold = t
+	}
+}
+
+// WithParallelismConfig sets bounded parallelism for safe runtime operations.
+func WithParallelismConfig(cfg ParallelismConfig) Option {
+	return func(r *ConversationRuntime) {
+		r.parallelism = normalizeParallelismConfig(cfg)
+		r.applyParallelismToToolExecutor()
+	}
 }
 
 // WithPermissionPolicy sets the permission policy for tool execution.
@@ -132,7 +153,10 @@ func WithLogger(l *logger.Logger) Option {
 
 // WithToolExecutor overrides the default tool executor.
 func WithToolExecutor(exec ToolExecutor) Option {
-	return func(r *ConversationRuntime) { r.toolExecutor = exec }
+	return func(r *ConversationRuntime) {
+		r.toolExecutor = exec
+		r.applyParallelismToToolExecutor()
+	}
 }
 
 // WithAllowedTools restricts which tools are advertised to the model.
@@ -193,6 +217,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		maxTokens:               runtimeMaxTokensForClient(apiClient),
 		autoCompactionThreshold: threshold,
 		emptyStreamRetries:      maxEmptyStreamRetries,
+		parallelism:             DetectParallelism(),
 		usageTracker:            *usageTracker,
 		cumulativeUsage:         usageTracker.CumulativeUsage(),
 		logger:                  logger.Default(),
@@ -316,8 +341,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			MaxEstimatedTokens:     0, // aggressive — compact as much as possible (matching Rust)
 		})
 		if err == nil && result.RemovedMessageCount > 0 {
-			// Rust does not call RecordCompaction here — only the post-turn
-			// compaction path records compaction metadata.
+			// CompactSession mutates the active session and records compaction
+			// metadata; the request will be built from the reduced transcript.
 		}
 	}
 
@@ -401,22 +426,13 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			break // No more tools to execute — turn is complete
 		}
 
-		var toolResults []types.ConversationMessage
-		for _, tu := range pendingToolUses {
-			result, err := r.executeTool(ctx, tu, abortSignal)
-			if err != nil {
-				errMsg := fmt.Sprintf("execute tool %s: %s", tu.ToolName, err)
-				r.recordTurnFailed(r.currentIteration, errMsg)
-				return &summary, fmt.Errorf("execute tool %s: %w", tu.ToolName, err)
-			}
-			toolResults = append(toolResults, result)
-			if runOpts.StreamCallback != nil {
-				for _, block := range result.ToolResults() {
-					runOpts.StreamCallback(types.NewToolResultEvent(block.ToolUseID, block.ToolName, block.Output, block.IsError))
-				}
-			}
-
-			// Add tool results to session
+		toolResults, err := r.executeToolUses(ctx, pendingToolUses, abortSignal, runOpts.StreamCallback)
+		if err != nil {
+			errMsg := fmt.Sprintf("execute tools: %s", err)
+			r.recordTurnFailed(r.currentIteration, errMsg)
+			return &summary, err
+		}
+		for _, result := range toolResults {
 			if err := r.session.PushMessage(result); err != nil {
 				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
@@ -658,6 +674,145 @@ func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName stri
 	return r.toolExecutor.Execute(ctx, toolName, input)
 }
 
+func (r *ConversationRuntime) applyParallelismToToolExecutor() {
+	if r == nil || r.toolExecutor == nil {
+		return
+	}
+	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
+		exec.SetSearchParallelism(r.parallelism.SearchParallelism)
+	}
+}
+
+func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
+	results := make([]types.ConversationMessage, 0, len(toolUses))
+	for i := 0; i < len(toolUses); {
+		if !r.canExecuteToolUseInParallel(toolUses[i]) {
+			result, err := r.executeTool(ctx, toolUses[i], abortSignal)
+			if err != nil {
+				return nil, fmt.Errorf("execute tool %s: %w", toolUses[i].ToolName, err)
+			}
+			emitToolResult(streamCallback, result)
+			results = append(results, result)
+			i++
+			continue
+		}
+
+		j := i + 1
+		for j < len(toolUses) && r.canExecuteToolUseInParallel(toolUses[j]) {
+			j++
+		}
+
+		batch, err := r.executeToolUseBatchParallel(ctx, toolUses[i:j], abortSignal)
+		if err != nil {
+			return nil, err
+		}
+		for _, result := range batch {
+			emitToolResult(streamCallback, result)
+			results = append(results, result)
+		}
+		i = j
+	}
+	return results, nil
+}
+
+func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal) ([]types.ConversationMessage, error) {
+	if len(toolUses) == 1 {
+		result, err := r.executeTool(ctx, toolUses[0], abortSignal)
+		if err != nil {
+			return nil, fmt.Errorf("execute tool %s: %w", toolUses[0].ToolName, err)
+		}
+		return []types.ConversationMessage{result}, nil
+	}
+
+	limit := r.parallelism.ToolReadParallelism
+	if limit <= 1 {
+		results := make([]types.ConversationMessage, 0, len(toolUses))
+		for _, toolUse := range toolUses {
+			result, err := r.executeTool(ctx, toolUse, abortSignal)
+			if err != nil {
+				return nil, fmt.Errorf("execute tool %s: %w", toolUse.ToolName, err)
+			}
+			results = append(results, result)
+		}
+		return results, nil
+	}
+	if limit > len(toolUses) {
+		limit = len(toolUses)
+	}
+
+	type toolResult struct {
+		index  int
+		result types.ConversationMessage
+		err    error
+	}
+	sem := make(chan struct{}, limit)
+	out := make(chan toolResult, len(toolUses))
+	var wg sync.WaitGroup
+	for i, toolUse := range toolUses {
+		i, toolUse := i, toolUse
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				out <- toolResult{index: i, err: ctx.Err()}
+				return
+			}
+			result, err := r.executeTool(ctx, toolUse, abortSignal)
+			if err != nil {
+				err = fmt.Errorf("execute tool %s: %w", toolUse.ToolName, err)
+			}
+			out <- toolResult{index: i, result: result, err: err}
+		}()
+	}
+	wg.Wait()
+	close(out)
+
+	results := make([]types.ConversationMessage, len(toolUses))
+	var firstErr error
+	for item := range out {
+		if item.err != nil && firstErr == nil {
+			firstErr = item.err
+		}
+		results[item.index] = item.result
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return results, nil
+}
+
+func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEvent) bool {
+	if r == nil || !r.parallelism.Enabled || r.parallelism.ToolReadParallelism <= 1 {
+		return false
+	}
+	if r.hookRunner != nil || r.prompter != nil || r.permissionPrompter != nil {
+		return false
+	}
+	return isParallelReadOnlyTool(tu.ToolName)
+}
+
+func isParallelReadOnlyTool(toolName string) bool {
+	switch canonicalExecutorToolName(toolName) {
+	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "lsp", "sleep",
+		"list_mcp_resources", "read_mcp_resource", "task_get", "task_list", "task_output", "cron_list":
+		return true
+	default:
+		return false
+	}
+}
+
+func emitToolResult(streamCallback func(types.AssistantEvent), result types.ConversationMessage) {
+	if streamCallback == nil {
+		return
+	}
+	for _, block := range result.ToolResults() {
+		streamCallback(types.NewToolResultEvent(block.ToolUseID, block.ToolName, block.Output, block.IsError))
+	}
+}
+
 // executeTool executes a single tool use event and returns the result message.
 func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.AssistantEvent, abortSignal *HookAbortSignal) (types.ConversationMessage, error) {
 	started := time.Now()
@@ -888,8 +1043,8 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	}
 
 	if result.RemovedMessageCount > 0 {
-		// Rust does not call RecordCompaction here — only the post-turn
-		// compaction path records compaction metadata.
+		// CompactSession mutates the active session and records compaction
+		// metadata; continue with a reduced transcript.
 		return false
 	}
 
@@ -918,10 +1073,6 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 	if result.RemovedMessageCount == 0 {
 		return nil
 	}
-
-	r.mu.Lock()
-	r.session.RecordCompaction(result.Summary, result.RemovedMessageCount)
-	r.mu.Unlock()
 
 	return &types.AutoCompactionEvent{
 		RemovedMessageCount: result.RemovedMessageCount,

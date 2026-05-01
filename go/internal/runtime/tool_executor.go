@@ -78,6 +78,13 @@ func NewToolExecutorWithAskUserQuestionAndMCP(baseDir string, handler AskUserQue
 
 var _ ToolExecutor = (*toolExecutor)(nil) // compile-time check
 
+func (t *toolExecutor) SetSearchParallelism(n int) {
+	if t == nil || t.fileOps == nil {
+		return
+	}
+	t.fileOps.SetSearchParallelism(n)
+}
+
 // Execute dispatches a tool call to the appropriate handler.
 func (t *toolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	canonicalName := canonicalExecutorToolName(toolName)
@@ -131,7 +138,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleAskUserQuestionBuiltin(input)
 	case "agent":
 		return t.handleAgent(input)
-	case "autonomous":
+	case "autonomous", "automation":
 		return executeBuiltinTool(canonicalName, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
 		"team_create", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",

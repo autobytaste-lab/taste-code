@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -24,7 +25,8 @@ const MaxWriteSize = 10 * 1024 * 1024
 
 // FileOps handles file read, write, edit, glob, and grep operations.
 type FileOps struct {
-	baseDir string // workspace root for safety
+	baseDir           string // workspace root for safety
+	searchParallelism int
 }
 
 // NewFileOps creates a new FileOps with the given base directory.
@@ -33,7 +35,30 @@ func NewFileOps(baseDir string) *FileOps {
 	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
 		clean = resolved
 	}
-	return &FileOps{baseDir: clean}
+	return &FileOps{baseDir: clean, searchParallelism: defaultSearchParallelism()}
+}
+
+// SetSearchParallelism sets the bounded worker count used by grep_search.
+func (f *FileOps) SetSearchParallelism(n int) {
+	if n <= 0 {
+		n = defaultSearchParallelism()
+	}
+	f.searchParallelism = n
+}
+
+func defaultSearchParallelism() int {
+	cpu := runtime.GOMAXPROCS(0)
+	if cpu <= 0 {
+		cpu = runtime.NumCPU()
+	}
+	if cpu <= 0 {
+		return 1
+	}
+	workers := cpu * 2
+	if workers > 32 {
+		return 32
+	}
+	return workers
 }
 
 // TextFilePayload is the text payload returned by file-reading operations.
@@ -434,75 +459,93 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	var mu sync.Mutex
 	var results []fileResult
 
-	// Process files in parallel
+	// Process files in parallel with bounded worker fanout so large
+	// repositories do not create one goroutine per candidate file.
 	var wg sync.WaitGroup
-	for _, filePath := range filtered {
-		wg.Add(1)
-		go func(fp string) {
-			defer wg.Done()
-			data, err2 := os.ReadFile(fp)
-			if err2 != nil {
-				return
-			}
-
-			fileContent := string(data)
-			lines := strings.Split(fileContent, "\n")
-			if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
-				lines = lines[:len(lines)-1]
-			}
-
-			var matchedIndices []int
-			for i, line := range lines {
-				if re.MatchString(line) {
-					matchedIndices = append(matchedIndices, i)
-				}
-			}
-
-			if len(matchedIndices) == 0 {
-				return
-			}
-
-			var contentLines []string
-			if isContent {
-				for _, idx := range matchedIndices {
-					start := idx - int(beforeCtx)
-					if start < 0 {
-						start = 0
-					}
-					end := idx + int(afterCtx) + 1
-					if end > len(lines) {
-						end = len(lines)
-					}
-
-					for j := start; j < end; j++ {
-						prefix := ""
-						if lineNumbers {
-							prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
-						} else {
-							prefix = fmt.Sprintf("%s:", fp)
-						}
-
-						var marker string
-						if j == idx {
-							marker = ">>>"
-						} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
-							marker = "   "
-						}
-
-						contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
-					}
-				}
-			}
-
-			mu.Lock()
-			results = append(results, fileResult{
-				filename:     fp,
-				matchCount:   len(matchedIndices),
-				contentLines: contentLines,
-			})
-			mu.Unlock()
-		}(filePath)
+	workers := f.searchParallelism
+	if workers <= 0 {
+		workers = defaultSearchParallelism()
 	}
+	if workers > len(filtered) {
+		workers = len(filtered)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	jobs := make(chan string)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for fp := range jobs {
+				data, err2 := os.ReadFile(fp)
+				if err2 != nil {
+					continue
+				}
+
+				fileContent := string(data)
+				lines := strings.Split(fileContent, "\n")
+				if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
+					lines = lines[:len(lines)-1]
+				}
+
+				var matchedIndices []int
+				for i, line := range lines {
+					if re.MatchString(line) {
+						matchedIndices = append(matchedIndices, i)
+					}
+				}
+
+				if len(matchedIndices) == 0 {
+					continue
+				}
+
+				var contentLines []string
+				if isContent {
+					for _, idx := range matchedIndices {
+						start := idx - int(beforeCtx)
+						if start < 0 {
+							start = 0
+						}
+						end := idx + int(afterCtx) + 1
+						if end > len(lines) {
+							end = len(lines)
+						}
+
+						for j := start; j < end; j++ {
+							prefix := ""
+							if lineNumbers {
+								prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
+							} else {
+								prefix = fmt.Sprintf("%s:", fp)
+							}
+
+							var marker string
+							if j == idx {
+								marker = ">>>"
+							} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
+								marker = "   "
+							}
+
+							contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+						}
+					}
+				}
+
+				mu.Lock()
+				results = append(results, fileResult{
+					filename:     fp,
+					matchCount:   len(matchedIndices),
+					contentLines: contentLines,
+				})
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, filePath := range filtered {
+		jobs <- filePath
+	}
+	close(jobs)
 	wg.Wait()
 
 	var filenames []string

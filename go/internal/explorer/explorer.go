@@ -145,8 +145,8 @@ type cacheEntry struct {
 func NewRunner(options Options) *Runner {
 	if options.Concurrency <= 0 {
 		options.Concurrency = runtime.NumCPU()
-		if options.Concurrency > 8 {
-			options.Concurrency = 8
+		if options.Concurrency > 16 {
+			options.Concurrency = 16
 		}
 		if options.Concurrency < 1 {
 			options.Concurrency = 1

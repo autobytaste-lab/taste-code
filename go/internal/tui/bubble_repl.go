@@ -120,6 +120,7 @@ type bubbleEntry struct {
 	ToolInput string
 	IsError   bool
 	Running   bool
+	Parallel  bool
 	Duration  time.Duration
 	Streaming bool
 	Finish    string
@@ -575,6 +576,12 @@ func (m bubbleREPLModel) footer() string {
 		accentStyle.Render("AutoByTaste") + mutedStyle.Render(" | ") +
 		mutedStyle.Render(model) + mutedStyle.Render(" | ") +
 		mutedStyle.Render(workspace)
+	if phase := m.activePhaseLabel(); phase != "" {
+		topStatus += mutedStyle.Render(" | ") + animatedPhaseLabel(phase, m.frame)
+	}
+	if running := m.runningToolCount(); running > 1 {
+		topStatus += mutedStyle.Render(" | ") + toolParallelStyle.Render(fmt.Sprintf("parallel tools %d", running))
+	}
 	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
 	help := ""
 	if m.errText != "" {
@@ -608,8 +615,16 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 		return nil
 	}
 	input := string(m.input)
-	if !strings.HasPrefix(input, "/") || strings.Contains(strings.TrimPrefix(input, "/"), " ") {
+	if !strings.HasPrefix(input, "/") {
 		return nil
+	}
+	if strings.Contains(strings.TrimPrefix(input, "/"), " ") {
+		argSuggestions := commandspkg.SuggestSlashCommandArguments(input, 6)
+		suggestions := make([]slashSuggestion, 0, len(argSuggestions))
+		for _, item := range argSuggestions {
+			suggestions = append(suggestions, slashSuggestion{Command: item.Command, Summary: item.Summary, Hint: item.Hint})
+		}
+		return suggestions
 	}
 	var commands []string
 	query := strings.TrimPrefix(strings.TrimSpace(input), "/")
@@ -737,6 +752,29 @@ func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	return providerStatusStyle
 }
 
+func (m bubbleREPLModel) activePhaseLabel() string {
+	if !m.busy {
+		return ""
+	}
+	if phase := m.runningToolPhase(); phase != "" {
+		return phase
+	}
+	if m.hasStreamingAssistant() {
+		return "Writing"
+	}
+	return "Thinking"
+}
+
+func (m bubbleREPLModel) runningToolPhase() string {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		entry := m.history[i]
+		if entry.Role == "tool" && entry.Running {
+			return toolPhaseLabel(entry.ToolName)
+		}
+	}
+	return ""
+}
+
 func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	if m.ctxUsed == 0 && m.ctxMax == 0 {
 		return nil
@@ -856,12 +894,37 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 				if entry.ToolInput == "" {
 					entry.ToolInput = m.history[i].ToolInput
 				}
+				entry.Parallel = m.history[i].Parallel
 				m.history[i] = entry
+				m.markParallelRunningTools()
 				return
 			}
 		}
 	}
 	m.history = append(m.history, entry)
+	m.markParallelRunningTools()
+}
+
+func (m *bubbleREPLModel) markParallelRunningTools() {
+	count := m.runningToolCount()
+	if count < 2 {
+		return
+	}
+	for i := range m.history {
+		if m.history[i].Role == "tool" && m.history[i].Running {
+			m.history[i].Parallel = true
+		}
+	}
+}
+
+func (m bubbleREPLModel) runningToolCount() int {
+	count := 0
+	for _, entry := range m.history {
+		if entry.Role == "tool" && entry.Running {
+			count++
+		}
+	}
+	return count
 }
 
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
@@ -970,6 +1033,8 @@ var (
 	toolHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolDoneHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
 	toolErrorHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	toolParallelStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	toolParallelDoneStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8")).Bold(true)
 	askToolHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
 	askToolHeaderAltStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	askToolStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
@@ -1008,7 +1073,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
 		} else {
-			lines = append(lines, providerStatusStyle.Render(statusMarker(frame)+" Streaming"))
+			lines = append(lines, animatedPhaseLabel("Writing", frame))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
@@ -1060,7 +1125,7 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
 		} else {
-			lines = append(lines, providerStatusStyle.Render(statusMarker(frame)+" Streaming"))
+			lines = append(lines, animatedPhaseLabel("Writing", frame))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
@@ -1144,11 +1209,17 @@ func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, fra
 	} else if entry.Running {
 		glyph = runningToolGlyph(frame)
 		header = glyph + " tool running: " + name
+		header += "  " + animatedPhaseLabel(toolPhaseLabel(name), frame)
+		if entry.Parallel {
+			header += "  " + toolParallelStyle.Render("parallel")
+		}
 		headerStyle = toolHeaderStyle
 		if askWaiting {
 			header += "  " + askUserQuestionWaitLabel(frame)
 			headerStyle = askUserQuestionHeaderStyle(frame)
 		}
+	} else if entry.Parallel {
+		header += "  " + toolParallelDoneStyle.Render("parallel")
 	}
 	lines := []string{headerStyle.Render(header)}
 	contentWidth := max(1, width-2)
@@ -1176,6 +1247,56 @@ func runningToolGlyph(frame int) string {
 		return "◆"
 	}
 	return "◇"
+}
+
+func animatedPhaseLabel(phase string, frame int) string {
+	phase = strings.TrimSpace(phase)
+	if phase == "" {
+		phase = "Thinking"
+	}
+	return phaseGradientStyle(frame).Render(phaseSpinner(frame) + " " + phase + phaseDots(frame))
+}
+
+func phaseSpinner(frame int) string {
+	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	return frames[positiveMod(frame, len(frames))]
+}
+
+func phaseDots(frame int) string {
+	return strings.Repeat(".", positiveMod(frame, 4))
+}
+
+func phaseGradientStyle(frame int) lipgloss.Style {
+	palette := []lipgloss.Color{
+		"#8678F9",
+		"#8E80FA",
+		"#9789FB",
+		"#A094FC",
+		"#9A8DFD",
+		"#9285FA",
+	}
+	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))]).Bold(true)
+}
+
+func toolPhaseLabel(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
+		return "Reading"
+	case "grep_search", "glob_search", "web_search", "tool_search", "grep", "glob":
+		return "Searching"
+	case "write_file", "edit_file", "notebook_edit", "todo_write", "write", "edit":
+		return "Writing"
+	case "agent", "task_create", "team_create", "autonomous", "automation", "mcp", "lsp", "skill":
+		return "Exploring"
+	case "web_fetch":
+		return "Fetching"
+	case "bash", "powershell", "repl":
+		return "Running"
+	case "ask_user_question":
+		return "Waiting"
+	default:
+		return "Working"
+	}
 }
 
 func isAskUserQuestionTool(name string) bool {

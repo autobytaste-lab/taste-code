@@ -215,6 +215,27 @@ func TestSuggestSlashCommandsWithLeadingSlash(t *testing.T) {
 	}
 }
 
+func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
+	suggestions := SuggestSlashCommands("/gs", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/gsd" {
+		t.Fatalf("suggestions = %v, want /gsd first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/gsd ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
+		t.Fatalf("suggestions = %#v, want /gsd new first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd com", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd complete" || suggestions[0].Hint != "<phase>" {
+		t.Fatalf("suggestions = %#v, want /gsd complete <phase>", suggestions)
+	}
+	if suggestions := SuggestSlashCommandArguments("/plugin ", 5); len(suggestions) != 0 {
+		t.Fatalf("plugin argument suggestions = %#v, want none", suggestions)
+	}
+}
+
 // --- RenderSlashCommandHelp ---
 
 func TestRenderSlashCommandHelpNonEmpty(t *testing.T) {

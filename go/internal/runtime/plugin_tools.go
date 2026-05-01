@@ -7,11 +7,17 @@ import (
 )
 
 type pluginToolAdapter struct {
-	tool *pluginpkg.PluginTool
+	tool      *pluginpkg.PluginTool
+	workspace string
 }
 
 // PluginToolsFromManifests adapts discovered manifest tools for runtime advertisement and execution.
 func PluginToolsFromManifests(tools []*pluginpkg.PluginTool) []PluginTool {
+	return PluginToolsFromManifestsForWorkspace(tools, "")
+}
+
+// PluginToolsFromManifestsForWorkspace adapts discovered manifest tools and passes the active workspace to plugin execution.
+func PluginToolsFromManifestsForWorkspace(tools []*pluginpkg.PluginTool, workspace string) []PluginTool {
 	if len(tools) == 0 {
 		return nil
 	}
@@ -20,7 +26,7 @@ func PluginToolsFromManifests(tools []*pluginpkg.PluginTool) []PluginTool {
 		if tool == nil {
 			continue
 		}
-		result = append(result, pluginToolAdapter{tool: tool})
+		result = append(result, pluginToolAdapter{tool: tool, workspace: workspace})
 	}
 	return result
 }
@@ -42,7 +48,7 @@ func (t pluginToolAdapter) Definition() ToolDefinition {
 }
 
 func (t pluginToolAdapter) Execute(input string) (string, error) {
-	return t.tool.ExecuteJSON(input)
+	return t.tool.ExecuteJSONWithWorkspace(input, t.workspace)
 }
 
 func (t pluginToolAdapter) RequiredPermission() string {

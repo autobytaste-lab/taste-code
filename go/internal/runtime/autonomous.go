@@ -252,10 +252,14 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 	}
 	count := params.LaneCount
 	if count <= 0 {
-		count = 3
+		count = DetectParallelism().AgentLaneParallelism
 	}
-	if count > 5 {
-		count = 5
+	maxLanes := DetectParallelism().AgentLaneParallelism
+	if maxLanes < 3 {
+		maxLanes = 3
+	}
+	if count > maxLanes {
+		count = maxLanes
 	}
 	defaults := []autonomousLaneIn{
 		{Name: "explore", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore"},

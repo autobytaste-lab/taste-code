@@ -43,6 +43,12 @@ type SlashCommandSpec struct {
 	ResumeSupported bool
 }
 
+type SlashCommandArgumentSuggestion struct {
+	Command string
+	Summary string
+	Hint    string
+}
+
 // SkillSlashDispatch describes how a skill-based slash command is dispatched.
 type SkillSlashDispatch int
 
@@ -79,9 +85,11 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "debug-tool-call", Summary: "Replay the last tool call with debug details"},
 	{Name: "export", Summary: "Export the current conversation to markdown, text, or JSON", ArgumentHint: strPtr("[--format markdown|text|json] [file|-]"), ResumeSupported: true},
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
-	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
+	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
+	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
 	{Name: "autonomous", Aliases: []string{"auto"}, Summary: "Start or inspect autonomous multi-agent cowork mode", ArgumentHint: strPtr("[start <task>|status <team-id>]"), ResumeSupported: true},
+	{Name: "automation", Aliases: []string{"automate"}, Summary: "Run the next planned roadmap phase", ArgumentHint: strPtr("[status|continue]"), ResumeSupported: true},
 	{Name: "skills", Aliases: []string{"skill"}, Summary: "List, install, or invoke available skills", ArgumentHint: strPtr("[list|install <path>|help|<skill> [args]]"), ResumeSupported: true},
 	{Name: "doctor", Summary: "Diagnose setup issues and environment health", ResumeSupported: true},
 	{Name: "thinking", Summary: "Toggle showing full extended-thinking text after each thought block", ResumeSupported: true},
@@ -502,6 +510,57 @@ func SuggestSlashCommands(input string, limit int) []string {
 	return result
 }
 
+func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumentSuggestion {
+	if limit <= 0 {
+		return nil
+	}
+	trimmed := strings.TrimPrefix(strings.TrimLeft(input, " \t"), "/")
+	parts := strings.SplitN(trimmed, " ", 2)
+	if len(parts) < 2 {
+		return nil
+	}
+	command := strings.ToLower(strings.TrimSpace(parts[0]))
+	remainder := strings.TrimLeft(parts[1], " \t")
+	switch command {
+	case "gsd":
+		return suggestGSDArguments(remainder, limit)
+	default:
+		return nil
+	}
+}
+
+func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Bootstrap .planning files for a fresh project"},
+		{Command: "/gsd start", Hint: "[objective]", Summary: "Start autonomous GSD execution"},
+		{Command: "/gsd status", Summary: "Show current GSD automation state"},
+		{Command: "/gsd next", Summary: "Advance to the next GSD phase"},
+		{Command: "/gsd complete", Hint: "<phase>", Summary: "Mark a phase complete"},
+		{Command: "/gsd begin", Hint: "<phase>", Summary: "Begin a specific phase"},
+		{Command: "/gsd roadmap", Summary: "Analyze .planning/ROADMAP.md"},
+		{Command: "/gsd workflow", Hint: "<name>", Summary: "Load a bundled GSD workflow"},
+		{Command: "/gsd list", Summary: "List bundled GSD assets"},
+		{Command: "/gsd state", Summary: "Show or create GSD state"},
+		{Command: "/gsd search", Hint: "<query>", Summary: "Search bundled GSD assets"},
+		{Command: "/gsd load", Hint: "<type> <name>", Summary: "Load a bundled asset"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/gsd ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
 func compareCandidates(a, b struct {
 	prefixRank int
 	distance   int
@@ -746,6 +805,14 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 	case parts[0] == "list" && len(parts) == 1:
 		res.Action = optStr("list")
 		return res, nil
+	case (parts[0] == "tools") && len(parts) == 1:
+		res.Action = optStr("tools")
+		return res, nil
+	case (parts[0] == "run" || parts[0] == "call" || parts[0] == "exec" || parts[0] == "tool") && len(parts) < 2:
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("usage: /plugin %s <tool> [json|action args]", parts[0])}
+	case parts[0] == "run" || parts[0] == "call" || parts[0] == "exec" || parts[0] == "tool":
+		res.Action, res.Target = optStr(parts[0]), optStr(parts[1])
+		return res, nil
 	case (parts[0] == "status" || parts[0] == "health") && len(parts) == 1:
 		res.Action = optStr(parts[0])
 		return res, nil
@@ -767,7 +834,7 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 		return nil, &SlashCommandParseError{Message: fmt.Sprintf("unexpected arguments for /plugin %s", parts[0])}
 	default:
 		return nil, &SlashCommandParseError{
-			Message: fmt.Sprintf("unknown /plugin action %q — use list, status, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
+			Message: fmt.Sprintf("unknown /plugin action %q — use list, status, tools, run <tool>, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
 		}
 	}
 }

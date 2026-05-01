@@ -172,6 +172,7 @@ var topLevelFields = []fieldSpec{
 	{"temperature", FieldTypeNumber},
 	{"compaction", FieldTypeObject},
 	{"httpClient", FieldTypeObject},
+	{"performance", FieldTypeObject},
 	{"planMode", FieldTypeObject},
 	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
@@ -219,6 +220,16 @@ var pluginsFields = []fieldSpec{
 var httpClientFields = []fieldSpec{
 	{"timeoutMs", FieldTypeNumber},
 	{"timeout_ms", FieldTypeNumber},
+}
+
+var performanceFields = []fieldSpec{
+	{"auto", FieldTypeBool},
+	{"toolReadParallelism", FieldTypeNumber},
+	{"toolWriteParallelism", FieldTypeNumber},
+	{"searchParallelism", FieldTypeNumber},
+	{"explorerParallelism", FieldTypeNumber},
+	{"agentLaneParallelism", FieldTypeNumber},
+	{"mcpParallelismPerServer", FieldTypeNumber},
 }
 
 var sandboxFields = []fieldSpec{
@@ -433,6 +444,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if httpClientVal, ok := object["httpClient"]; ok && httpClientVal.Type == JsonObject {
 		result.merge(validateObjectKeys(httpClientVal.AsObject(), httpClientFields, "httpClient", source, pathDisplay))
+	}
+	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
+		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
 	}
 	if sandboxVal, ok := object["sandbox"]; ok && sandboxVal.Type == JsonObject {
 		result.merge(validateObjectKeys(sandboxVal.AsObject(), sandboxFields, "sandbox", source, pathDisplay))
