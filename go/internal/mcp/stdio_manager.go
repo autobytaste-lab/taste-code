@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 const mcpDiscoveryCacheTTL = 30 * time.Second
@@ -154,6 +156,7 @@ type UnsupportedMcpServer struct {
 	Transport    string
 	Reason       string
 	AuthRequired bool
+	OAuth        *config.McpOAuthConfig
 }
 
 // McpServerStatusSnapshot is a stable status view for CLI/runtime reporting.
@@ -170,6 +173,9 @@ type McpServerStatusSnapshot struct {
 	Reason        string `json:"reason,omitempty"`
 	AuthRequired  bool   `json:"auth_required,omitempty"`
 	Unsupported   bool   `json:"unsupported,omitempty"`
+	PreviousState string `json:"previous_state,omitempty"`
+	PreviousPhase string `json:"previous_phase,omitempty"`
+	PreviousError string `json:"previous_error,omitempty"`
 }
 
 // McpServerManager manages multiple MCP server connections.
@@ -181,6 +187,8 @@ type McpServerManager struct {
 	nextRequestID       atomic.Uint64
 	initializeTimeoutMs uint64
 	listToolsTimeoutMs  uint64
+	statusStorePath     string
+	persistedSnapshots  map[string]McpServerStatusSnapshot
 }
 
 // ToolRoute maps a qualified tool name to its server and raw name.
@@ -194,6 +202,8 @@ type ManagedMcpServer struct {
 	config            ServerConfig
 	process           *McpStdioProcess
 	httpClient        *McpHTTPClient
+	wsClient          *McpWebSocketClient
+	sseClient         *SSEClient
 	initialized       bool
 	toolsCache        []ManagedMcpTool
 	toolsCachedAt     time.Time
@@ -239,6 +249,35 @@ func NewMcpServerManagerWithUnsupported(configs []ServerConfig, unsupported []Un
 	sm := NewMcpServerManager(configs, initializeTimeoutMs, listToolsTimeoutMs)
 	sm.AddUnsupportedServers(unsupported)
 	return sm
+}
+
+// EnableStatusPersistence loads prior lifecycle snapshots and stores future
+// snapshots at path when Shutdown or SaveStatus is called.
+func (sm *McpServerManager) EnableStatusPersistence(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	persisted, err := loadMcpStatusStore(path)
+	if err != nil {
+		return err
+	}
+	sm.mu.Lock()
+	sm.statusStorePath = path
+	sm.persistedSnapshots = persisted
+	sm.mu.Unlock()
+	return nil
+}
+
+// SaveStatus persists the current status snapshots when status persistence is enabled.
+func (sm *McpServerManager) SaveStatus() error {
+	sm.mu.RLock()
+	path := sm.statusStorePath
+	sm.mu.RUnlock()
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	return saveMcpStatusStore(path, sm.StatusSnapshots())
 }
 
 // AddUnsupportedServers records configured MCP transports that cannot be
@@ -660,14 +699,31 @@ func (sm *McpServerManager) Shutdown(ctx context.Context) error {
 	defer sm.mu.Unlock()
 
 	var firstErr error
+	if strings.TrimSpace(sm.statusStorePath) != "" {
+		if err := saveMcpStatusStore(sm.statusStorePath, sm.statusSnapshotsLocked()); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	for name, server := range sm.servers {
 		if server.process != nil {
 			if err := server.process.Shutdown(ctx); err != nil && firstErr == nil {
 				firstErr = err
 			}
 		}
+		if server.wsClient != nil {
+			if err := server.wsClient.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if server.sseClient != nil {
+			if err := server.sseClient.Stop(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
 		server.process = nil
 		server.httpClient = nil
+		server.wsClient = nil
+		server.sseClient = nil
 		server.initialized = false
 		server.toolsCache = nil
 		server.toolsCachedAt = time.Time{}
@@ -686,7 +742,10 @@ func (sm *McpServerManager) Shutdown(ctx context.Context) error {
 func (sm *McpServerManager) StatusSnapshots() []McpServerStatusSnapshot {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
+	return sm.statusSnapshotsLocked()
+}
 
+func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 	names := make([]string, 0, len(sm.servers))
 	for name := range sm.servers {
 		names = append(names, name)
@@ -720,6 +779,21 @@ func (sm *McpServerManager) StatusSnapshots() []McpServerStatusSnapshot {
 			RestartCount:  server.restartCount,
 			LastError:     server.lastError,
 		})
+		if persisted, ok := sm.persistedSnapshots[name]; ok && state == "configured" && !server.initialized && server.lastError == "" {
+			last := &snapshots[len(snapshots)-1]
+			last.PreviousState = persisted.State
+			last.PreviousPhase = persisted.Phase
+			last.PreviousError = persisted.LastError
+			if last.RestartCount == 0 {
+				last.RestartCount = persisted.RestartCount
+			}
+			if last.ToolCount == 0 {
+				last.ToolCount = persisted.ToolCount
+			}
+			if last.ResourceCount == 0 {
+				last.ResourceCount = persisted.ResourceCount
+			}
+		}
 	}
 	unsupported := make([]UnsupportedMcpServer, len(sm.unsupportedServers))
 	copy(unsupported, sm.unsupportedServers)
@@ -803,6 +877,38 @@ func (sm *McpServerManager) ResolveServerName(name string) (string, bool) {
 	}
 
 	return "", false
+}
+
+// RestartServer resets a managed server, clears cached tools/resources, and
+// performs a fresh initialization handshake.
+func (sm *McpServerManager) RestartServer(ctx context.Context, name string) (string, error) {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return "", &McpServerManagerError{
+			Kind:    "unknown_server",
+			Server:  strings.TrimSpace(name),
+			Message: fmt.Sprintf("unknown MCP server `%s`", strings.TrimSpace(name)),
+		}
+	}
+	if err := sm.resetServer(resolved); err != nil {
+		return resolved, err
+	}
+	if err := sm.ensureServerReady(ctx, resolved); err != nil {
+		return resolved, err
+	}
+	return resolved, nil
+}
+
+// RestartAll resets and reconnects every managed server. Errors are returned by
+// server name so callers can report partial recovery without hiding successes.
+func (sm *McpServerManager) RestartAll(ctx context.Context) map[string]error {
+	names := sm.ServerNames()
+	results := make(map[string]error, len(names))
+	for _, name := range names {
+		_, err := sm.RestartServer(ctx, name)
+		results[name] = err
+	}
+	return results
 }
 
 func (sm *McpServerManager) resolveQualifiedToolName(qualifiedName string) (string, bool) {
@@ -1063,6 +1169,12 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 	}
 
 	if server.transport != "stdio" {
+		if isWebSocketMcpTransport(server.transport) {
+			return sm.initializeWebSocketServer(ctx, serverName, server)
+		}
+		if isSSEMcpTransport(server.transport) {
+			return sm.initializeSSEServer(ctx, serverName, server)
+		}
 		return sm.initializeRemoteServer(ctx, serverName, server)
 	}
 
@@ -1234,7 +1346,193 @@ func (sm *McpServerManager) initializeRemoteServer(ctx context.Context, serverNa
 			sm.markServerError(serverName, "spawn_connect", err)
 			return err
 		}
-		server.httpClient = NewMcpHTTPClient(serverName, server.config.URL, server.config.Headers, sm.listToolsTimeoutMs)
+		server.httpClient = NewMcpHTTPClientWithHeadersHelper(serverName, server.config.URL, server.config.Headers, server.config.HeadersHelper, sm.listToolsTimeoutMs)
+	}
+
+	sm.markServerPhase(serverName, "initialize_handshake")
+	initParams := McpInitializeParams{
+		ProtocolVersion: "2025-03-26",
+		Capabilities:    map[string]interface{}{},
+		ClientInfo: McpInitializeClientInfo{
+			Name:    "tastecode-go",
+			Version: "0.1.0",
+		},
+	}
+	initJSON := fmt.Sprintf(`{"protocolVersion":"%s","capabilities":%s,"clientInfo":{"name":"%s","version":"%s"}}`,
+		initParams.ProtocolVersion, toJSON(initParams.Capabilities), initParams.ClientInfo.Name, initParams.ClientInfo.Version)
+
+	response, err := sm.sendServerRequest(ctx, serverName, "initialize", json.RawMessage(initJSON), sm.initializeTimeoutMs)
+	if err != nil {
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	if response.Error != nil {
+		err := &McpServerManagerError{
+			Kind:    "jsonrpc",
+			Server:  serverName,
+			Method:  "initialize",
+			Message: response.Error.Message,
+		}
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	if response.Result == nil {
+		err := &McpServerManagerError{
+			Kind:    "invalid_response",
+			Server:  serverName,
+			Method:  "initialize",
+			Message: "missing result payload",
+		}
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+
+	sm.mu.Lock()
+	if current, ok := sm.servers[serverName]; ok {
+		current.initialized = true
+	}
+	sm.mu.Unlock()
+
+	if err := sm.sendServerNotification(ctx, serverName, "notifications/initialized", nil, sm.initializeTimeoutMs); err != nil {
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	sm.markServerPhase(serverName, "ready")
+	return nil
+}
+
+func (sm *McpServerManager) initializeWebSocketServer(ctx context.Context, serverName string, server *ManagedMcpServer) error {
+	if server.wsClient == nil {
+		sm.markServerPhase(serverName, "spawn_connect")
+		if strings.TrimSpace(server.config.URL) == "" {
+			err := &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  "connect",
+				Message: "remote MCP WebSocket URL is empty",
+			}
+			sm.markServerError(serverName, "spawn_connect", err)
+			return err
+		}
+		server.wsClient = NewMcpWebSocketClient(serverName, server.config.URL, server.config.Headers, server.config.HeadersHelper, sm.listToolsTimeoutMs)
+		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
+		defer cancel()
+		if err := server.wsClient.Connect(connectCtx); err != nil {
+			managerErr := &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  "connect",
+				Message: err.Error(),
+			}
+			sm.markServerError(serverName, "spawn_connect", managerErr)
+			return managerErr
+		}
+	}
+
+	sm.markServerPhase(serverName, "initialize_handshake")
+	initParams := McpInitializeParams{
+		ProtocolVersion: "2025-03-26",
+		Capabilities:    map[string]interface{}{},
+		ClientInfo: McpInitializeClientInfo{
+			Name:    "tastecode-go",
+			Version: "0.1.0",
+		},
+	}
+	initJSON := fmt.Sprintf(`{"protocolVersion":"%s","capabilities":%s,"clientInfo":{"name":"%s","version":"%s"}}`,
+		initParams.ProtocolVersion, toJSON(initParams.Capabilities), initParams.ClientInfo.Name, initParams.ClientInfo.Version)
+
+	response, err := sm.sendServerRequest(ctx, serverName, "initialize", json.RawMessage(initJSON), sm.initializeTimeoutMs)
+	if err != nil {
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	if response.Error != nil {
+		err := &McpServerManagerError{
+			Kind:    "jsonrpc",
+			Server:  serverName,
+			Method:  "initialize",
+			Message: response.Error.Message,
+		}
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	if response.Result == nil {
+		err := &McpServerManagerError{
+			Kind:    "invalid_response",
+			Server:  serverName,
+			Method:  "initialize",
+			Message: "missing result payload",
+		}
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+
+	sm.mu.Lock()
+	if current, ok := sm.servers[serverName]; ok {
+		current.initialized = true
+	}
+	sm.mu.Unlock()
+
+	if err := sm.sendServerNotification(ctx, serverName, "notifications/initialized", nil, sm.initializeTimeoutMs); err != nil {
+		sm.markServerError(serverName, "initialize_handshake", err)
+		return err
+	}
+	sm.markServerPhase(serverName, "ready")
+	return nil
+}
+
+func (sm *McpServerManager) initializeSSEServer(ctx context.Context, serverName string, server *ManagedMcpServer) error {
+	if server.sseClient == nil {
+		sm.markServerPhase(serverName, "spawn_connect")
+		if strings.TrimSpace(server.config.URL) == "" {
+			err := &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  "connect",
+				Message: "remote MCP SSE URL is empty",
+			}
+			sm.markServerError(serverName, "spawn_connect", err)
+			return err
+		}
+		headers := make(map[string]string, len(server.config.Headers))
+		for key, value := range server.config.Headers {
+			headers[key] = value
+		}
+		if strings.TrimSpace(server.config.HeadersHelper) != "" {
+			helperHeaders, err := RunHeadersHelper(ctx, server.config.HeadersHelper)
+			if err != nil {
+				managerErr := &McpServerManagerError{
+					Kind:    "transport",
+					Server:  serverName,
+					Method:  "connect",
+					Message: err.Error(),
+				}
+				sm.markServerError(serverName, "spawn_connect", managerErr)
+				return managerErr
+			}
+			for key, value := range helperHeaders {
+				headers[key] = value
+			}
+		}
+		timeout := time.Duration(sm.listToolsTimeoutMs) * time.Millisecond
+		cfg := DefaultSSETransportConfig()
+		cfg.URL = server.config.URL
+		cfg.Headers = headers
+		cfg.Timeout = timeout
+		sseClient := NewSSEClient(cfg)
+		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
+		defer cancel()
+		if err := sseClient.Start(connectCtx); err != nil {
+			managerErr := &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  "connect",
+				Message: err.Error(),
+			}
+			sm.markServerError(serverName, "spawn_connect", managerErr)
+			return managerErr
+		}
+		server.sseClient = sseClient
 	}
 
 	sm.markServerPhase(serverName, "initialize_handshake")
@@ -1330,6 +1628,48 @@ func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, m
 		return response, nil
 	}
 
+	if isWebSocketMcpTransport(server.transport) {
+		if server.wsClient == nil {
+			return nil, &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: "remote MCP WebSocket client missing after initialization",
+			}
+		}
+		response, err := server.wsClient.Call(ctxWithTimeout, req)
+		if err != nil {
+			return nil, &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: err.Error(),
+			}
+		}
+		return response, nil
+	}
+
+	if isSSEMcpTransport(server.transport) {
+		if server.sseClient == nil {
+			return nil, &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: "remote MCP SSE client missing after initialization",
+			}
+		}
+		message, err := server.sseClient.Call(ctxWithTimeout, method, params)
+		if err != nil {
+			return nil, &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: err.Error(),
+			}
+		}
+		return messageToJsonRpcResponse(message), nil
+	}
+
 	if server.httpClient == nil {
 		return nil, &McpServerManagerError{
 			Kind:    "transport",
@@ -1381,6 +1721,46 @@ func (sm *McpServerManager) sendServerNotification(ctx context.Context, serverNa
 		}
 		return server.process.SendNotification(notification)
 	}
+	if isWebSocketMcpTransport(server.transport) {
+		if server.wsClient == nil {
+			return &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: "remote MCP WebSocket client missing after initialization",
+			}
+		}
+		if err := server.wsClient.Notify(ctxWithTimeout, notification); err != nil {
+			return &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: err.Error(),
+			}
+		}
+		return nil
+	}
+
+	if isSSEMcpTransport(server.transport) {
+		if server.sseClient == nil {
+			return &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: "remote MCP SSE client missing after initialization",
+			}
+		}
+		if err := server.sseClient.Notify(ctxWithTimeout, method, params); err != nil {
+			return &McpServerManagerError{
+				Kind:    "transport",
+				Server:  serverName,
+				Method:  method,
+				Message: err.Error(),
+			}
+		}
+		return nil
+	}
+
 	if server.httpClient == nil {
 		return &McpServerManagerError{
 			Kind:    "transport",
@@ -1402,10 +1782,52 @@ func (sm *McpServerManager) sendServerNotification(ctx context.Context, serverNa
 
 func isHTTPMcpTransport(transport string) bool {
 	switch strings.ToLower(strings.TrimSpace(transport)) {
-	case "http", "sse", "streamable_http":
+	case "http", "sse", "streamable_http", "managed_proxy":
 		return true
 	default:
 		return false
+	}
+}
+
+func isWebSocketMcpTransport(transport string) bool {
+	switch strings.ToLower(strings.TrimSpace(transport)) {
+	case "websocket", "ws", "wss":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSSEMcpTransport(transport string) bool {
+	return strings.EqualFold(strings.TrimSpace(transport), "sse")
+}
+
+func messageToJsonRpcResponse(message *Message) *JsonRpcResponse {
+	if message == nil {
+		return &JsonRpcResponse{JSONRPC: "2.0"}
+	}
+	var result interface{}
+	if message.Result != nil {
+		result = message.Result
+	}
+	var rpcErr *JsonRpcError
+	if message.Error != nil {
+		data, _ := json.Marshal(message.Error)
+		rpcErr = &JsonRpcError{
+			Code:    message.Error.Code,
+			Message: message.Error.Message,
+			Data:    data,
+		}
+	}
+	id := JsonRpcId{}
+	if message.ID != nil {
+		id = JsonRpcId{Value: *message.ID}
+	}
+	return &JsonRpcResponse{
+		JSONRPC: nonEmpty(message.JSONRPC, "2.0"),
+		ID:      id,
+		Result:  result,
+		Error:   rpcErr,
 	}
 }
 
@@ -1429,6 +1851,10 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 	server.initialized = false
 	server.process = nil // Prevent concurrent access to stale process
 	server.httpClient = nil
+	oldWebSocketClient := server.wsClient
+	server.wsClient = nil
+	oldSSEClient := server.sseClient
+	server.sseClient = nil
 	server.phase = "shutdown"
 	server.toolsCache = nil
 	server.toolsCachedAt = time.Time{}
@@ -1443,6 +1869,12 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = oldProcess.Shutdown(ctx)
+	}
+	if oldWebSocketClient != nil {
+		_ = oldWebSocketClient.Close()
+	}
+	if oldSSEClient != nil {
+		_ = oldSSEClient.Stop()
 	}
 
 	return nil

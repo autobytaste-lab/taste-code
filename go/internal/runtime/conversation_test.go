@@ -124,6 +124,45 @@ func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	}
 }
 
+func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
+	var systemPrompt string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		systemPrompt, _ = body["system"].(string)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	provider := staticPromptContextProvider{
+		branch: "feature/context",
+		status: " M internal/runtime/conversation.go",
+		info:   "Root directory: /repo\nRecent commits:\nabc123 initial",
+	}
+	rt := New(session.New(), newConversationTestClient(t, server.URL), WithPromptContextProvider(provider))
+	if _, err := rt.RunTurn(context.Background(), "hello", WithSystemPrompt("base instructions")); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	for _, want := range []string{
+		"base instructions",
+		"## Context",
+		"Current git branch: feature/context",
+		"Working directory status:",
+		"Workspace context:",
+		"Recent commits:",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, systemPrompt)
+		}
+	}
+}
+
 func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -390,5 +429,87 @@ func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T)
 	}
 	if rt.UsageTracker().Turns() != 2 {
 		t.Fatalf("tracker turns = %d, want 2", rt.UsageTracker().Turns())
+	}
+}
+
+type staticPromptContextProvider struct {
+	branch string
+	status string
+	info   string
+}
+
+func (p staticPromptContextProvider) GetGitBranch() (string, error) {
+	return p.branch, nil
+}
+
+func (p staticPromptContextProvider) GetGitStatus() (string, error) {
+	return p.status, nil
+}
+
+func (p staticPromptContextProvider) GetFileTree(root string) (string, error) {
+	return "", nil
+}
+
+func (p staticPromptContextProvider) GetRecentFiles(limit int) ([]string, error) {
+	return nil, nil
+}
+
+func (p staticPromptContextProvider) GetWorkspaceInfo() (string, error) {
+	return p.info, nil
+}
+
+type invalidatingPromptContextProvider struct {
+	staticPromptContextProvider
+	invalidations int32
+}
+
+func (p *invalidatingPromptContextProvider) Invalidate() {
+	atomic.AddInt32(&p.invalidations, 1)
+}
+
+type fakeToolExecutor struct {
+	output string
+	err    error
+}
+
+func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	return e.output, e.err
+}
+
+func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
+	provider := &invalidatingPromptContextProvider{}
+	rt := New(session.New(), nil,
+		WithPromptContextProvider(provider),
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+	)
+	_, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"a.txt","content":"x"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if got := atomic.LoadInt32(&provider.invalidations); got != 1 {
+		t.Fatalf("expected one invalidation, got %d", got)
+	}
+}
+
+func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T) {
+	provider := &invalidatingPromptContextProvider{}
+	rt := New(session.New(), nil,
+		WithPromptContextProvider(provider),
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+	)
+	_, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "read_file",
+		ToolInput: `{"path":"a.txt"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if got := atomic.LoadInt32(&provider.invalidations); got != 0 {
+		t.Fatalf("expected no invalidation, got %d", got)
 	}
 }

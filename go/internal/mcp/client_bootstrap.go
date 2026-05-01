@@ -2,6 +2,8 @@
 package mcp
 
 import (
+	"strings"
+
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
@@ -23,10 +25,10 @@ type StdioTransport struct {
 
 // RemoteTransport holds HTTP/SSE/WS-based MCP server configuration.
 type RemoteTransport struct {
-	URL            string
-	Headers        map[string]string
-	HeadersHelper  *string
-	Auth           McpClientAuth
+	URL           string
+	Headers       map[string]string
+	HeadersHelper *string
+	Auth          McpClientAuth
 }
 
 // SdkTransport holds SDK-based MCP server configuration.
@@ -48,11 +50,11 @@ type McpClientAuth struct {
 
 // McpClientBootstrap holds the resolved configuration needed to spawn an MCP client.
 type McpClientBootstrap struct {
-	ServerName    string
+	ServerName     string
 	NormalizedName string
-	ToolPrefix    string
-	Signature     *string
-	Transport     McpClientTransport
+	ToolPrefix     string
+	Signature      *string
+	Transport      McpClientTransport
 }
 
 // FromScopedConfig creates a bootstrap from a scoped MCP server config.
@@ -109,8 +111,12 @@ func McpClientTransportFromConfig(cfg config.McpServerConfig) McpClientTransport
 			},
 		}
 	case *config.McpRemoteServerConfig:
+		kind := strings.TrimSpace(c.Transport)
+		if kind == "" {
+			kind = "http"
+		}
 		return McpClientTransport{
-			Kind: "http",
+			Kind: kind,
 			Payload: RemoteTransport{
 				URL:           c.URL,
 				Headers:       c.Headers,

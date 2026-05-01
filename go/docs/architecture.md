@@ -1,0 +1,464 @@
+# TasteCode-Go Architecture
+
+## 1. High-Level Overview
+
+TasteCode-Go is an AI coding assistant CLI application written in Go. It provides an interactive REPL (Read-Eval-Print Loop) for conversing with LLMs, executing tools on behalf of the user, and managing sessions — all within a terminal UI or legacy text-based interface.
+
+The architecture follows a **layered, dependency-injected** design:
+
+```
+┌─────────────────────────────────────────────┐
+│               CLI (cmd/tastecode)            │  Entry point, dispatch
+├─────────────────────────────────────────────┤
+│              TUI / Legacy REPL               │  Presentation layer
+├─────────────────────────────────────────────┤
+│         ConversationRuntime (runtime)        │  Core engine (orchestration)
+├───────────┬───────────┬──────────┬──────────┤
+│   API     │  Tools    │   MCP    │ Plugins  │  External capabilities
+└───────────┴───────────┴──────────┴──────────┘
+```
+
+The core principle is: **the runtime orchestrates; packages specialize**.
+
+---
+
+## 2. Package Structure & Responsibilities
+
+### `cmd/tastecode/` — CLI Entry Point
+- Parses `os.Args` via `cli.ParseArgs()` and dispatches to sub-commands.
+- Sub-commands: `repl`, `prompt`, `status`, `doctor`, `init`, `resume-session`, `export`, `chat`, `state`.
+- Wires all dependencies together (config → API client → session store → runtime → TUI).
+
+### `internal/types/` — Domain Types
+Foundational types shared across the codebase:
+| Type | Purpose |
+|---|---|
+| `ConversationMessage` | A single message in the conversation history (user, assistant, tool) |
+| `AssistantEvent` | Stream events emitted during LLM response (`text`, `tool_use`, `tool_result`, `usage`) |
+| `CumulativeUsage` / `TurnUsage` | Token usage tracking across turns and sessions |
+| `EvictionPolicyConfig` | Context-window compaction configuration |
+| `PromptCacheConfig` | Prompt caching strategy settings |
+
+### `internal/config/` — Configuration Management
+- `RuntimeConfig` — the complete runtime configuration (model, provider, permissions, MCP servers, LSP, plugins).
+- Loaded from `.tastecode/settings.json`, `.tastecode.json`, and environment variables.
+- Supports **scoped overrides** (workspace → home directory cascade via `config.Manager`).
+- Validates configuration at load time (`Validate()`).
+
+### `internal/api/` — LLM API Abstraction
+- `Client` — unified API client that abstracts over providers (Anthropic, OpenAI-compatible).
+- **Provider routing**: selects the correct provider based on model name prefix (e.g., `claude-` → Anthropic, others → OpenAI compat).
+- Streaming via SSE (`SSEParser`) with event dispatching.
+- Handles prompt caching headers and token limits per model.
+
+### `internal/session/` — Session Persistence
+- `Session` — in-memory conversation state (messages, metadata, model). Supports method-chaining builder pattern (`WithPersistencePath`, `WithWorkspaceRoot`).
+- `SessionStore` — manages session lifecycle: create, load, list, fork, autosave.
+- Sessions are persisted as JSONL files (one line per message) under `.tastecode/sessions/`.
+- **Forking** creates a branch from the current session with parent tracking.
+
+### `internal/runtime/` — Core Engine (~45 files)
+The largest and most important package. Contains the **ConversationRuntime** struct and all supporting infrastructure:
+
+| Sub-module | Purpose |
+|---|---|
+| `conversation.go` | `ConversationRuntime.RunTurn()` — the main loop: LLM request → stream events → tool execution → iteration |
+| `tool_executor.go` | Executes built-in tools (`bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`, etc.) with permission checks and hooks |
+| `permissions.go` / `permission_enforcer.go` | Permission policy engine: `readOnly` → `workspaceWrite` → `dangerFullAccess` escalation model |
+| `compact.go` / `summary_compression.go` | Auto-compaction when token count exceeds threshold; LLM-driven summary compression |
+| `prompt_builder.go` | Builds system prompts with workspace context (CLAUDE.md, git status, diff) |
+| `mcp*.go` | MCP tool bridging — routes tool calls to external MCP servers |
+| `plugin*.go` | Plugin tool registration and execution |
+| `worker_boot.go` / `handler_worker.go` | Worker boot session management (trust gates, prompt delivery guards) |
+| `agent_runner.go` | Sub-agent orchestration for parallel tasks |
+| `team_status.go` / `lane_completion.go` | Team-based multi-agent lane management |
+| `cron*.go` / `remote/proxy.go` | Cron scheduling and remote webhook triggers |
+| `telemetry.go` | JSONL telemetry tracing per session |
+| `git_workflow.go` / `branch_lock.go` | Git integration (branch locking, stale branch detection) |
+
+### `internal/cli/` — CLI Parsing & Display
+- `ParseArgs()` — parses command-line arguments into typed action structs (`*Repl`, `*Prompt`, `*Status`, etc.).
+- `RenderHelp()` / `RenderHelpTopic()` — help text generation.
+- Output format support: plain text and JSON (`--output-format json`).
+
+### `internal/commands/` — Slash Command System
+- **Command registry** pattern with spec-based command definitions.
+- Commands: `/help`, `/session`, `/compact`, `/resume`, `/fork`, `/undo`, `/retry`, `/spec`, etc.
+- Each command has a `Spec` (name, description, arguments) and an `Execute` handler.
+- Spec commands (`/spec`) allow runtime modification of tool specifications.
+
+### `internal/tui/` — Terminal UI (BubbleTea)
+Built on the BubbleTea TUI framework:
+| Component | Purpose |
+|---|---|
+| `bubble_repl.go` | Main REPL program: state machine for input, streaming output, and tool blocks |
+| `streaming_renderer.go` | Real-time text rendering as LLM streams tokens |
+| `tool_block.go` | Visual representation of tool calls (running → result/error) |
+| `status_bar.go` | Bottom status bar showing model, session ID, context window usage |
+| `session_picker.go` | Interactive session selection list |
+| `diff_viewer.go` | File diff viewer for code changes |
+| `pager.go` | Scrollable text pager |
+| `theme.go` | Theme system (color schemes) |
+
+### `internal/tools/` — Built-in Tool Implementations
+Actual implementations of the tools exposed to the LLM:
+| Tool | Purpose |
+|---|---|
+| `bash.go` | Shell command execution with validation and sandboxing |
+| `file_ops.go` | Read, write, edit files in workspace |
+| `lsp.go` | Language Server Protocol queries (diagnostics, symbols, definitions) |
+| `web_fetch.go` / `web_search.go` | Web page fetching and search |
+| `agent.go` | Sub-agent spawning |
+| `task_manager.go` | Background task management |
+| `notebook/notebook_edit.go` | Jupyter notebook editing |
+| `pdf_extract.go` | PDF text extraction |
+
+### `internal/mcp/` — MCP (Model Context Protocol) Integration
+- **Server manager** (`McpServerManager`) manages multiple MCP servers.
+- Supports **stdio** transport (process-based) and **HTTP/SSE** transport.
+- `StdioManager` handles lifecycle of stdio subprocesses with health checks and restart logic.
+- `ToolBridge` maps MCP tools into the runtime's tool registry so they can be called like built-in tools.
+- OAuth support for remote servers (`oauth/oauth.go`).
+
+### `internal/plugin/` — Plugin System
+- `PluginManager` discovers, loads, and manages plugins from `.tastecode/plugins/`, external directories, or a registry.
+- Plugins expose **tools** (similar to MCP but local) with manifest-based definitions.
+- Supports lifecycle hooks (`init`) and permission requirements.
+
+### `internal/lsp/` — Language Server Protocol Client
+- Thin LSP client that communicates with language servers over stdio.
+- Provides code intelligence: diagnostics, hover, go-to-definition, references, symbol search.
+
+### `internal/prompt/` — Prompt Builder
+- Builds system prompts by combining the user's custom prompt with workspace context:
+  - CLAUDE.md content
+  - Git status and diff
+  - Recent commits and branch info
+
+### `internal/git/` — Git Integration
+- Branch locking, stale branch detection, git context extraction.
+
+### `internal/logger/` — Logging Infrastructure
+- Structured JSON logging with per-session log files.
+- Supports trace-level telemetry output to separate trace files.
+
+### `internal/tracing/` / `internal/telemetry/` — Telemetry
+- OpenTelemetry-compatible tracing via the logger's trace sink (JSONL).
+- Tracks token usage, tool execution times, and API call latency.
+
+---
+
+## 3. Request → Response Lifecycle
+
+The core loop lives in `ConversationRuntime.RunTurn()`:
+
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│   User Input  │────▶│  Build Prompt │────▶│  API Request  │────▶│  Stream Events│
+└──────────────┘     └──────────────┘     └──────────────┘     └──────────────┘
+                                                                   │
+                                                  ┌────────────────▼────────────────┐
+                                                  │                                 │
+                                            text_delta                              tool_use
+                                                  │                                 │
+                                                  ▼                                 ▼
+                                           Emit to TUI                     ┌───────────────┐
+                                                           ┌──────────────▶│ Permission    │
+                                                           │               │ Check         │
+                                                           │               └───────┬───────┘
+                                                           │                       │
+                                                           ▼                allowed?  yes
+                                                  Emit to TUI              ┌────────▼────────┐
+                                                                           │ Execute Tool    │
+                                                                           │ + run hooks     │
+                                                                           └────────┬────────┘
+                                                                                    │
+                                                          ┌─────────────────────────▼───────────────────────┐
+                                                          │                     Collect tool results                    │
+                                                          └─────────────────────────┬───────────────────────┘
+                                                                                    │
+                                                   ┌────────────────────────────────▼───────────────────────────────┐
+                                                   │                        Check iterations < maxIterations         │
+                                                   └───────────────────────────────┬───────────────────────────────┘
+                                                                                   │
+                                                            yes ◄───────────── more_tool_calls?
+```
+
+**Step by step:**
+1. **User Input**: The TUI captures user text and passes it to `RunTurn(ctx, input)`.
+2. **Build Prompt**: System prompt is constructed from config + workspace context (CLAUDE.md, git status). Conversation history is assembled from the session's message list.
+3. **API Request**: Messages are sent via `api.Client.SendMessage()`, which returns a channel of stream events.
+4. **Stream Events**: Each event is handled:
+   - `text_delta`: Emitted to TUI for live rendering, accumulated into assistant message text.
+   - `tool_use`: Permission check → tool execution (via `ToolExecutor.Execute()`) → tool result appended as a message.
+   - `usage`: Token usage tracked cumulatively.
+   - `message_delta` / `stop_reason`: Turn completion signal.
+5. **Iteration**: If the LLM requests more tool calls, steps 3–4 repeat (up to max iterations).
+6. **Auto-Compaction**: Before each API request, if input tokens exceed the threshold, the conversation is compacted by summarizing early messages via an LLM call.
+7. **Turn Complete**: Final assistant text and tool results are returned as a `TurnSummary`.
+
+---
+
+## 4. Key Design Patterns
+
+### Option Pattern (Functional Options)
+`ConversationRuntime` uses the functional options pattern for configuration:
+```go
+rt := New(session, client,
+    WithPermissionPolicy(policy),
+    WithMaxIterations(100),
+    WithToolExecutor(executor),
+    WithPluginTools(pluginTools),
+    WithLogger(monitor),
+)
+```
+This allows flexible, readable construction without constructor bloat.
+
+### Dependency Injection via Interfaces
+Core interfaces enable testability:
+```go
+type ToolExecutor interface {
+    Execute(ctx context.Context, toolName string, input string) (string, error)
+}
+type PermissionPolicy interface {
+    Check(toolName string) (allowed bool, reason string)
+}
+```
+The runtime depends on abstractions; concrete implementations are injected from `cmd/tastecode/main.go`.
+
+### Command Registry Pattern
+Slash commands use a registry with spec-based definitions:
+```go
+type CommandSpec struct {
+    Name        string
+    Description string
+    Arguments   []ArgumentSpec
+}
+```
+The registry maps command names to handlers and provides help generation from specs.
+
+### Stream Event Dispatcher
+LLM responses are streamed as typed events (`AssistantEvent`) rather than raw strings, enabling the TUI to render different event types (text, tool calls, results) differently.
+
+---
+
+## 5. Permission System
+
+Three-tier permission model with escalation:
+
+| Mode | Tools Allowed |
+|---|---|
+| `readOnly` | Read-only operations: `read_file`, `glob_search`, `grep_search`, `lsp` queries, web search/fetch |
+| `workspaceWrite` (default) | Everything in readOnly + file writes/edits within the workspace, git operations |
+| `dangerFullAccess` | Everything in workspaceWrite + unrestricted bash execution (no sandbox restrictions) |
+
+Permission checks occur at two levels:
+1. **Pre-check** (`PermissionPolicy.Check()`): Quick allow/deny based on tool name and mode.
+2. **Contextual authorization** (`AuthorizeWithContext()`): Considers the specific input, permission context, and can prompt the user for approval via `PermissionPrompter`.
+
+---
+
+## 6. Auto-Compaction System
+
+When conversation length approaches the model's context window limit:
+
+1. **Threshold detection**: Before each API request, estimated token count is compared against the compaction threshold (default: 100,000 input tokens).
+2. **Summary compression**: Early messages are summarized by an LLM call, preserving key information while reducing token usage.
+3. **Session repair**: Malformed or corrupted sessions can be repaired using recovery recipes (`recovery/recipes.go`).
+4. **Eviction policy**: Configurable policies determine which messages to summarize first (oldest-first is default).
+
+---
+
+## 7. MCP Integration Architecture
+
+```
+┌──────────────┐     ┌──────────────────┐     ┌─────────────────┐
+│ Conversation │────▶│ McpToolBridge    │────▶│ McpServerManager│
+│   Runtime    │     │ (routes tool_use  │     │                 │
+│              │◀────│ to MCP servers)   │◀────│ StdioManager    │──▶ subprocess
+└──────────────┘     └──────────────────┘     │ HTTP/SSE Client │──▶ remote server
+                                              └─────────────────┘
+```
+
+1. **Discovery**: At startup, MCP servers are configured from `.tastecode/settings.json`.
+2. **Initialization**: Each server is initialized (stdio subprocess spawned or SSE connection established).
+3. **Tool listing**: Available tools are enumerated and registered with the runtime's tool executor.
+4. **Execution**: When the LLM calls an MCP tool, `McpToolBridge` routes the call to the appropriate server.
+5. **Lifecycle**: Servers are health-checked periodically; stdio subprocesses can be restarted on failure.
+
+---
+
+## 8. Plugin System Architecture
+
+Plugins extend the runtime with custom tools:
+
+```
+┌──────────────┐     ┌───────────────┐     ┌─────────────────┐
+│ PluginManager │────▶│ RegisteredPlugin│──▶│ PluginTool      │
+│ (discover,    │     │ (manifest +    │     │ (execute via    │
+│  load)        │     │  lifecycle)   │◀────│  subprocess)    │
+└──────────────┘     └───────────────┘     └─────────────────┘
+```
+
+- **Discovery**: Plugins are found in `.tastecode/plugins/`, external directories, or a plugin registry.
+- **Loading**: Each plugin has a `manifest.json` defining its tools, permissions, and lifecycle hooks.
+- **Execution**: Plugin tools execute as subprocesses with JSON input/output (similar to MCP stdio).
+
+---
+
+## 9. Session Management Architecture
+
+```
+┌───────────────┐     ┌──────────────┐     ┌─────────────────┐
+│ SessionStore   │────▶│ Session      │────▶│ SessionHandle   │
+│ (create, load, │     │ (messages,   │     │ (path on disk,  │
+│  fork)         │     │  metadata)   │◀────│  autosave path) │
+└───────────────┘     └──────────────┘     └─────────────────┘
+       │                                              │
+       ▼                                              ▼
+  .tastecode/sessions/*.jsonl          (one JSONL file per session)
+```
+
+- **Autosave**: Each turn's messages are persisted to the JSONL file.
+- **Forking**: Creates a new session that shares the parent's message history up to the fork point.
+- **Resuming**: A saved session can be loaded and continued from any point.
+
+---
+
+## 10. TUI Architecture (BubbleTea)
+
+The TUI follows BubbleTea's Elm-inspired model-view-update pattern:
+
+```
+┌─────────────────────────────┐
+│      BubbleREPL Program     │
+│                             │
+│  ┌───────────────────────┐  │
+│  │  Gradient Header      │  │  Model + provider info
+│  ├───────────────────────┤  │
+│  │  Conversation View    │  │  User messages, assistant text,
+│  │                       │  │  tool blocks (running/results)
+│  │  ┌─────────────────┐  │  │
+│  │  │ Thinking Line   │  │  │  Animated while LLM is thinking
+│  │  ├─────────────────┤  │  │
+│  │  │ Streaming Text  │  │  │  Real-time token rendering
+│  │  ├─────────────────┤  │  │
+│  │  │ Tool Block      │  │  │  [tool: bash] → running → result
+│  │  └─────────────────┘  │  │
+│  ├───────────────────────┤  │
+│  │  Input Area           │  │  User input with slash command hints
+│  ├───────────────────────┤  │
+│  │  Status Bar           │  │  Model, session ID, context window
+│  └───────────────────────┘  │
+└─────────────────────────────┘
+```
+
+- **Emit pattern**: The runtime streams events to the TUI via a callback function (`BubbleREPLEmit`), which posts BubbleTea messages.
+- **Streaming renderer**: Renders text deltas in real-time as they arrive from the LLM.
+- **Tool blocks**: Visual state machine for tool calls (running → result/error) with expandable/collapsible output.
+
+---
+
+## 11. Cross-Cutting Concerns
+
+### Logging
+Structured JSON logging via `internal/logger`. Each session gets its own log file under `.tastecode/logs/`. The logger is injected into the runtime and can be scoped per-session.
+
+### Telemetry
+Optional JSONL trace files are written alongside logs, capturing API calls, tool execution timing, and token usage. Enabled by setting `TASTECODE_LOG_LEVEL=trace` or similar environment variables.
+
+### Error Recovery
+- **Stream retries**: Empty streams from the API are retried up to 10 times.
+- **Session repair**: Malformed JSONL entries can be repaired using recovery recipes.
+- **MCP restarts**: Stdio subprocesses that crash are automatically restarted.
+
+---
+
+## 12. Configuration Cascade
+
+Configuration is loaded from multiple sources with priority (highest to lowest):
+
+1. **CLI flags** — command-line arguments override everything.
+2. **Workspace config** — `.tastecode/settings.json` and `.tastecode.json` in the working directory.
+3. **Home config** — `~/.tastecode/settings.json` for user-wide defaults.
+4. **Environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.
+5. **Built-in defaults** — hardcoded fallbacks (model, temperature, max tokens).
+
+The `config.Manager` type orchestrates this cascade and merges configurations at each level.
+
+---
+
+## 13. CLI Sub-Commands Reference
+
+| Command | Description |
+|---|---|
+| `repl [flags]` | Start interactive REPL (main entry point) |
+| `prompt "text"` | Send a single prompt and exit (non-interactive) |
+| `status` | Show current model, provider, and permission mode |
+| `doctor` | Run diagnostics (config, git, API keys, MCP servers) |
+| `init` | Initialize `.tastecode/` directory with default config |
+| `resume-session <id>` | Resume a saved session |
+| `export <session> [path]` | Export session to Markdown or text |
+| `state` | Show worker state from `.tastecode/worker-state.json` |
+| `chat` | Simple non-TUI chat mode (legacy) |
+| `sandbox` | Show sandbox status |
+| `acp` | Show ACP/Zed integration status |
+| `help [topic]` | Display help information |
+
+---
+
+## 14. Testing Strategy
+
+Tests follow the Go convention of `*_test.go` files co-located with source:
+- **Unit tests**: Individual functions and types (e.g., `types/message_test.go`, `config/config_test.go`).
+- **Integration tests**: Slash command execution, session management, MCP server lifecycle.
+- **Helper fixtures**: Shared test helpers in `tools/test_helpers_test.go`.
+
+The dependency-injected design makes it easy to mock interfaces (`ToolExecutor`, `PermissionPolicy`) for isolated testing.
+
+---
+
+## 15. Future Considerations (Migrated from Rust)
+
+This Go codebase is a migration from the original Rust implementation. Remaining work tracked in `docs/rust-to-go-remaining-migration-plan.md` includes:
+- Full remote MCP transport support (SSE, WebSocket) with OAuth flows.
+- SDK-based MCP server registration.
+- Managed proxy server support.
+- ACP/Zed IDE integration beyond discoverability.
+
+---
+
+## 16. Directory Map Summary
+
+```
+go/
+├── cmd/tastecode/            # CLI entry point + dispatch hub
+├── internal/
+│   ├── api/                  # LLM API client (Anthropic, OpenAI compat)
+│   ├── cli/                  # Argument parsing & help rendering
+│   ├── commands/             # Slash command registry & specs
+│   ├── compact/              # Compaction threshold engine
+│   ├── config/               # Configuration loading & validation
+│   ├── cron/                 # Cron scheduling (registry)
+│   ├── git/                  # Git integration utilities
+│   ├── logger/               # Structured JSON logging
+│   ├── lsp/                  # Language Server Protocol client
+│   ├── mcp/                  # Model Context Protocol integration
+│   ├── oauth/                # OAuth authentication for remote MCP
+│   ├── plugin/               # Plugin manager & tool system
+│   ├── plugins/              # Plugin interface definitions (legacy)
+│   ├── policy/               # Permission policy engine
+│   ├── prompt/               # System prompt builder with context
+│   ├── recovery/             # Session repair recipes
+│   ├── registry/             # Task/team/cron registries
+│   ├── remote/               # Remote proxy & session context
+│   ├── runtime/              # Core conversation engine (~45 files)
+│   ├── session/              # Session persistence (JSONL)
+│   ├── telemetry/            # Telemetry collector
+│   ├── tools/                # Built-in tool implementations
+│   ├── tracing/              # OpenTelemetry-style tracing
+│   ├── tui/                  # BubbleTea terminal UI
+│   └── types/                # Shared domain types
+├── go.mod                    # Module definition
+└── go.sum                    # Dependency checksums
+```

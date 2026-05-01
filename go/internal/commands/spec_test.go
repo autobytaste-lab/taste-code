@@ -443,6 +443,46 @@ func TestParseMcpCommandShowMissingServer(t *testing.T) {
 	}
 }
 
+func TestParseMcpCommandStatusToolsResources(t *testing.T) {
+	cases := []struct {
+		input  string
+		action string
+		target string
+	}{
+		{"status", "status", ""},
+		{"status github", "status", "github"},
+		{"tools", "tools", ""},
+		{"tools github", "tools", "github"},
+		{"resources", "resources", ""},
+		{"resources github", "resources", "github"},
+	}
+	for _, tc := range cases {
+		res, err := ParseMcpCommand(tc.input)
+		if err != nil || res == nil || res.Action == nil || *res.Action != tc.action {
+			t.Fatalf("ParseMcpCommand(%q): res=%v err=%v", tc.input, res, err)
+		}
+		if tc.target == "" {
+			if res.Target != nil {
+				t.Fatalf("ParseMcpCommand(%q) target = %v, want nil", tc.input, res.Target)
+			}
+			continue
+		}
+		if res.Target == nil || *res.Target != tc.target {
+			t.Fatalf("ParseMcpCommand(%q) target = %v, want %s", tc.input, res.Target, tc.target)
+		}
+	}
+}
+
+func TestParseMcpCommandRestart(t *testing.T) {
+	res, err := ParseMcpCommand("restart github")
+	if err != nil || res == nil || res.Action == nil || *res.Action != "restart" || res.Target == nil || *res.Target != "github" {
+		t.Errorf("unexpected result: res=%v err=%v", res, err)
+	}
+	if _, err := ParseMcpCommand("restart"); err == nil {
+		t.Error("expected error for restart without server")
+	}
+}
+
 func TestParseMcpCommandHelp(t *testing.T) {
 	for _, arg := range []string{"help", "-h", "--help"} {
 		res, err := ParseMcpCommand(arg)
@@ -471,6 +511,16 @@ func TestParsePluginCommandInstall(t *testing.T) {
 	}
 	if res.Target == nil || *res.Target != "/path/to/plugin" {
 		t.Errorf("expected target '/path/to/plugin', got %v", res.Target)
+	}
+}
+
+func TestParsePluginCommandStatus(t *testing.T) {
+	res, err := ParsePluginCommand("status")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "status" {
+		t.Errorf("expected action 'status', got %v", res.Action)
 	}
 }
 

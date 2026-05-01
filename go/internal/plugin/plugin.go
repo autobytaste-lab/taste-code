@@ -53,6 +53,24 @@ type PluginHooks struct {
 	PostToolUseFailure []string `json:"post_tool_use_failure"`
 }
 
+func (h *PluginHooks) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		PreToolUseSnake         []string `json:"pre_tool_use"`
+		PostToolUseSnake        []string `json:"post_tool_use"`
+		PostToolUseFailureSnake []string `json:"post_tool_use_failure"`
+		PreToolUseRust          []string `json:"PreToolUse"`
+		PostToolUseRust         []string `json:"PostToolUse"`
+		PostToolUseFailureRust  []string `json:"PostToolUseFailure"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	h.PreToolUse = append(append([]string{}, raw.PreToolUseSnake...), raw.PreToolUseRust...)
+	h.PostToolUse = append(append([]string{}, raw.PostToolUseSnake...), raw.PostToolUseRust...)
+	h.PostToolUseFailure = append(append([]string{}, raw.PostToolUseFailureSnake...), raw.PostToolUseFailureRust...)
+	return nil
+}
+
 func (h *PluginHooks) IsEmpty() bool {
 	return len(h.PreToolUse) == 0 && len(h.PostToolUse) == 0 && len(h.PostToolUseFailure) == 0
 }
@@ -63,8 +81,43 @@ type PluginLifecycle struct {
 	Shutdown []string `json:"shutdown"`
 }
 
+func (l *PluginLifecycle) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		InitLower     []string `json:"init"`
+		ShutdownLower []string `json:"shutdown"`
+		InitRust      []string `json:"Init"`
+		ShutdownRust  []string `json:"Shutdown"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	l.Init = append(append([]string{}, raw.InitLower...), raw.InitRust...)
+	l.Shutdown = append(append([]string{}, raw.ShutdownLower...), raw.ShutdownRust...)
+	return nil
+}
+
 func (l *PluginLifecycle) IsEmpty() bool {
 	return len(l.Init) == 0 && len(l.Shutdown) == 0
+}
+
+// PluginState tracks the runtime health of a discovered plugin.
+type PluginState string
+
+const (
+	PluginStateUnconfigured PluginState = "unconfigured"
+	PluginStateValidated    PluginState = "validated"
+	PluginStateStarting     PluginState = "starting"
+	PluginStateHealthy      PluginState = "healthy"
+	PluginStateFailed       PluginState = "failed"
+	PluginStateShuttingDown PluginState = "shutting_down"
+	PluginStateStopped      PluginState = "stopped"
+)
+
+func (s PluginState) String() string {
+	if s == "" {
+		return string(PluginStateUnconfigured)
+	}
+	return string(s)
 }
 
 // PluginToolManifest defines a tool provided by a plugin.
@@ -135,6 +188,10 @@ type RegisteredPlugin struct {
 	Lifecycle PluginLifecycle
 	Tools     []*PluginTool
 	Active    bool
+
+	State          PluginState
+	LastError      string
+	LastTransition int64
 }
 
 func (p *RegisteredPlugin) Name() string        { return p.Metadata.ID }
@@ -147,24 +204,76 @@ func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{
 	return nil
 }
 
+// Initialize runs init lifecycle commands and records Rust-style health state.
+func (p *RegisteredPlugin) Initialize() error {
+	if !p.Active {
+		p.markState(PluginStateValidated, "")
+		return nil
+	}
+	p.markState(PluginStateStarting, "")
+	for _, cmd := range p.Lifecycle.Init {
+		if err := runLifecycleCommand(p.Metadata.Name, "init", cmd, p.Metadata.Root); err != nil {
+			p.markState(PluginStateFailed, err.Error())
+			return fmt.Errorf("plugin %s init failed: %w", p.Metadata.ID, err)
+		}
+	}
+	p.markState(PluginStateHealthy, "")
+	return nil
+}
+
 // Cleanup runs shutdown lifecycle commands for this plugin.
 func (p *RegisteredPlugin) Cleanup() error {
+	if !p.Active {
+		p.markState(PluginStateStopped, "")
+		return nil
+	}
+	p.markState(PluginStateShuttingDown, "")
 	for _, cmd := range p.Lifecycle.Shutdown {
 		if err := runLifecycleCommand(p.Metadata.Name, "shutdown", cmd, p.Metadata.Root); err != nil {
+			p.markState(PluginStateFailed, err.Error())
 			return fmt.Errorf("plugin %s cleanup failed: %w", p.Metadata.ID, err)
 		}
 	}
+	p.markState(PluginStateStopped, "")
 	return nil
 }
 
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active}
+	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition}
+}
+
+func (p *RegisteredPlugin) Runnable() bool {
+	if !p.Active {
+		return false
+	}
+	switch p.state() {
+	case PluginStateFailed, PluginStateShuttingDown, PluginStateStopped:
+		return false
+	default:
+		return true
+	}
+}
+
+func (p *RegisteredPlugin) state() PluginState {
+	if p.State == "" {
+		return PluginStateUnconfigured
+	}
+	return p.State
+}
+
+func (p *RegisteredPlugin) markState(state PluginState, err string) {
+	p.State = state
+	p.LastError = err
+	p.LastTransition = time.Now().Unix()
 }
 
 // PluginSummary is a lightweight view of a plugin.
 type PluginSummary struct {
-	Metadata PluginMetadata
-	Enabled  bool
+	Metadata       PluginMetadata
+	Enabled        bool
+	State          PluginState
+	LastError      string
+	LastTransition int64
 }
 
 // PluginTool wraps a manifest tool with execution capability.
@@ -339,7 +448,7 @@ func (r *PluginRegistry) EnabledPlugins() []*RegisteredPlugin {
 	defer r.mu.RUnlock()
 	var result []*RegisteredPlugin
 	for _, p := range r.plugins {
-		if p.Active {
+		if p.Runnable() {
 			result = append(result, p)
 		}
 	}
@@ -353,7 +462,7 @@ func (r *PluginRegistry) AggregatedHooks() (*PluginHooks, error) {
 
 	hooks := &PluginHooks{}
 	for _, p := range r.plugins {
-		if !p.Active {
+		if !p.Runnable() {
 			continue
 		}
 		if len(p.Hooks.PreToolUse) > 0 {
@@ -377,7 +486,7 @@ func (r *PluginRegistry) AggregatedTools() ([]*PluginTool, error) {
 
 	var tools []*PluginTool
 	for _, p := range r.plugins {
-		if !p.Active {
+		if !p.Runnable() {
 			continue
 		}
 		tools = append(tools, p.Tools...)
@@ -391,13 +500,11 @@ func (r *PluginRegistry) Initialize() error {
 	defer r.mu.RUnlock()
 
 	for _, p := range r.plugins {
-		if !p.Active || len(p.Lifecycle.Init) == 0 {
+		if !p.Active {
 			continue
 		}
-		for _, cmd := range p.Lifecycle.Init {
-			if err := runLifecycleCommand(p.Metadata.Name, "init", cmd, p.Metadata.Root); err != nil {
-				return fmt.Errorf("plugin %s init failed: %w", p.Metadata.ID, err)
-			}
+		if err := p.Initialize(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -410,7 +517,7 @@ func (r *PluginRegistry) Shutdown() error {
 
 	plugins := make([]*RegisteredPlugin, 0, len(r.plugins))
 	for _, p := range r.plugins {
-		if p.Active && len(p.Lifecycle.Shutdown) > 0 {
+		if p.Active {
 			plugins = append(plugins, p)
 		}
 	}
@@ -418,10 +525,8 @@ func (r *PluginRegistry) Shutdown() error {
 	// Reverse order for shutdown
 	for i := len(plugins) - 1; i >= 0; i-- {
 		p := plugins[i]
-		for _, cmd := range p.Lifecycle.Shutdown {
-			if err := runLifecycleCommand(p.Metadata.Name, "shutdown", cmd, p.Metadata.Root); err != nil {
-				return fmt.Errorf("plugin %s shutdown failed: %w", p.Metadata.ID, err)
-			}
+		if err := p.Cleanup(); err != nil {
+			return fmt.Errorf("plugin %s shutdown failed: %w", p.Metadata.ID, err)
 		}
 	}
 	return nil

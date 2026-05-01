@@ -13,13 +13,18 @@ import (
 
 // McpHTTPClient sends JSON-RPC requests to a remote streamable HTTP/SSE MCP endpoint.
 type McpHTTPClient struct {
-	serverName string
-	url        string
-	headers    map[string]string
-	client     *http.Client
+	serverName    string
+	url           string
+	headers       map[string]string
+	headersHelper string
+	client        *http.Client
 }
 
 func NewMcpHTTPClient(serverName, url string, headers map[string]string, timeoutMs uint64) *McpHTTPClient {
+	return NewMcpHTTPClientWithHeadersHelper(serverName, url, headers, "", timeoutMs)
+}
+
+func NewMcpHTTPClientWithHeadersHelper(serverName, url string, headers map[string]string, headersHelper string, timeoutMs uint64) *McpHTTPClient {
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 	if timeout <= 0 {
 		timeout = time.Minute
@@ -29,9 +34,10 @@ func NewMcpHTTPClient(serverName, url string, headers map[string]string, timeout
 		copiedHeaders[key] = value
 	}
 	return &McpHTTPClient{
-		serverName: serverName,
-		url:        strings.TrimSpace(url),
-		headers:    copiedHeaders,
+		serverName:    serverName,
+		url:           strings.TrimSpace(url),
+		headers:       copiedHeaders,
+		headersHelper: strings.TrimSpace(headersHelper),
 		client: &http.Client{
 			Timeout: timeout,
 		},
@@ -66,7 +72,11 @@ func (c *McpHTTPClient) postJSONRPC(ctx context.Context, payload []byte) (*JsonR
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
-	for key, value := range c.headers {
+	headers, err := c.resolvedHeaders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range headers {
 		req.Header.Set(key, value)
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -103,6 +113,24 @@ func (c *McpHTTPClient) postJSONRPC(ctx context.Context, payload []byte) (*JsonR
 		return nil, fmt.Errorf("parse JSON-RPC response: %w", err)
 	}
 	return &response, nil
+}
+
+func (c *McpHTTPClient) resolvedHeaders(ctx context.Context) (map[string]string, error) {
+	headers := make(map[string]string, len(c.headers))
+	for key, value := range c.headers {
+		headers[key] = value
+	}
+	if strings.TrimSpace(c.headersHelper) == "" {
+		return headers, nil
+	}
+	helperHeaders, err := RunHeadersHelper(ctx, c.headersHelper)
+	if err != nil {
+		return nil, fmt.Errorf("headers_helper failed for MCP server %q: %w", c.serverName, err)
+	}
+	for key, value := range helperHeaders {
+		headers[key] = value
+	}
+	return headers, nil
 }
 
 func looksLikeSSE(body []byte) bool {

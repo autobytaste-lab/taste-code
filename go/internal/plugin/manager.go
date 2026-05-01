@@ -209,7 +209,7 @@ func (pm *PluginManager) EnabledTools() []*PluginTool {
 	var tools []*PluginTool
 	for _, p := range pm.plugins {
 		rp, ok := p.(*RegisteredPlugin)
-		if !ok || !rp.Active {
+		if !ok || !rp.Runnable() {
 			continue
 		}
 		tools = append(tools, rp.Tools...)
@@ -224,7 +224,7 @@ func (pm *PluginManager) AggregatedHooks() PluginHooks {
 	var hooks PluginHooks
 	for _, p := range pm.plugins {
 		rp, ok := p.(*RegisteredPlugin)
-		if !ok || !rp.Active {
+		if !ok || !rp.Runnable() {
 			continue
 		}
 		hooks.PreToolUse = append(hooks.PreToolUse, rp.Hooks.PreToolUse...)
@@ -432,6 +432,11 @@ func (pm *PluginManager) setEnabled(target string, enabled bool) (*RegisteredPlu
 		return nil, err
 	}
 	rp.Active = enabled
+	if enabled {
+		rp.markState(PluginStateValidated, "")
+	} else {
+		rp.markState(PluginStateStopped, "")
+	}
 	if pm.config != nil {
 		if pm.config.EnabledPlugins == nil {
 			pm.config.EnabledPlugins = make(map[string]bool)
@@ -470,8 +475,8 @@ func (pm *PluginManager) Get(name string) (Plugin, error) {
 
 // Cleanup calls Cleanup on all registered plugins.
 func (pm *PluginManager) Cleanup() error {
-	pm.mu.RLock()
-	defer pm.mu.RUnlock()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
 
 	var firstErr error
 	for _, p := range pm.plugins {
@@ -481,6 +486,31 @@ func (pm *PluginManager) Cleanup() error {
 	}
 
 	return firstErr
+}
+
+// Initialize runs init lifecycle commands for active registered plugins and
+// records per-plugin health. Failed plugins remain registered but no longer
+// expose tools/hooks until re-enabled or rediscovered.
+func (pm *PluginManager) Initialize() error {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	var firstErr error
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok {
+			continue
+		}
+		if err := rp.Initialize(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// Health returns runtime lifecycle summaries for all registered plugins.
+func (pm *PluginManager) Health() []PluginSummary {
+	return pm.Summaries()
 }
 
 // --- Built-in Plugins ---
@@ -645,7 +675,94 @@ func readPluginManifest(dir string) (PluginManifest, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return PluginManifest{}, fmt.Errorf("invalid JSON: %w", err)
 	}
+	if err := validatePluginManifest(dir, manifest); err != nil {
+		return PluginManifest{}, err
+	}
 	return manifest, nil
+}
+
+func validatePluginManifest(root string, manifest PluginManifest) error {
+	seenPermissions := make(map[string]struct{}, len(manifest.Permissions))
+	for _, permission := range manifest.Permissions {
+		permission = strings.TrimSpace(permission)
+		if permission == "" {
+			return fmt.Errorf("plugin manifest permission must not be empty")
+		}
+		if _, seen := seenPermissions[permission]; seen {
+			return fmt.Errorf("plugin manifest permission `%s` is duplicated", permission)
+		}
+		seenPermissions[permission] = struct{}{}
+		switch permission {
+		case "read", "write", "execute":
+		default:
+			return fmt.Errorf("plugin manifest permission `%s` must be one of read, write, or execute", permission)
+		}
+	}
+	for _, entry := range manifest.Hooks.PreToolUse {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Hooks.PostToolUse {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Hooks.PostToolUseFailure {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Lifecycle.Init {
+		if err := validatePluginCommandEntry(root, entry, "lifecycle command"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Lifecycle.Shutdown {
+		if err := validatePluginCommandEntry(root, entry, "lifecycle command"); err != nil {
+			return err
+		}
+	}
+	for _, tool := range manifest.Tools {
+		switch tool.RequiredPermission {
+		case ReadOnly, WorkspaceWrite, DangerFullAccess:
+		default:
+			return fmt.Errorf("plugin tool `%s` requiredPermission `%s` must be read-only, workspace-write, or danger-full-access", tool.Name, tool.RequiredPermission)
+		}
+		if err := validatePluginCommandEntry(root, tool.Command, "tool"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePluginCommandEntry(root, entry, kind string) error {
+	entry = strings.TrimSpace(entry)
+	if entry == "" {
+		return fmt.Errorf("%s command must not be empty", kind)
+	}
+	if isLiteralPluginCommand(entry) {
+		return nil
+	}
+	path := entry
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%s path `%s` does not exist", kind, path)
+		}
+		return fmt.Errorf("stat %s path `%s`: %w", kind, path, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s path `%s` must point to a file", kind, path)
+	}
+	return nil
+}
+
+func isLiteralPluginCommand(entry string) bool {
+	return !strings.HasPrefix(entry, "./") && !strings.HasPrefix(entry, "../") && !filepath.IsAbs(entry)
 }
 
 func safePluginDirName(name string) string {
@@ -948,6 +1065,7 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 		Lifecycle: manifest.Lifecycle,
 		Tools:     tools,
 		Active:    enabled,
+		State:     PluginStateValidated,
 	}
 
 	if err := pm.registerLocked(p); err != nil {

@@ -36,23 +36,26 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 		w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
-	t.Setenv("OPENAI_BASE_URL", server.URL)
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "test-key")
 
 	cwd := filepath.Join(tmp, "workspace")
 	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	settings := `{"model":"gpt-test","defaultProvider":"openai","baseURL":"` + server.URL + `"}`
+	settings := `{"model":"claude-test","defaultProvider":"anthropic","baseURL":"http://127.0.0.1:1"}`
 	if err := os.WriteFile(filepath.Join(cwd, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
 		t.Fatal(err)
 	}
 	model := "gpt-test"
+	baseURL := server.URL
 	outputFile := filepath.Join(tmp, "agents", "agent-test.md")
 	manifestFile := filepath.Join(tmp, "agents", "agent-test.json")
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:      "agent-test",
 			Model:        &model,
+			BaseURL:      &baseURL,
 			OutputFile:   outputFile,
 			ManifestFile: manifestFile,
 		},
@@ -77,6 +80,12 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	}
 	if !strings.Contains(requestBody, "do the task") || !strings.Contains(requestBody, "read_file") {
 		t.Fatalf("provider request should contain prompt and restricted tool schema: %s", requestBody)
+	}
+	if !strings.Contains(requestBody, "agent system prompt") ||
+		!strings.Contains(requestBody, "## Context") ||
+		!strings.Contains(requestBody, "Workspace context") ||
+		!strings.Contains(requestBody, cwd) {
+		t.Fatalf("provider request should contain enriched agent workspace system prompt: %s", requestBody)
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "agents", "agent-test.session.jsonl")); err != nil {
 		t.Fatalf("agent session should be persisted: %v", err)

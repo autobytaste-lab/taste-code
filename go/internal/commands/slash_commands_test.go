@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -520,6 +522,65 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryMCPRestartReconnectsServer(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("test executable: %v", err)
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:    "github",
+		Command: exe,
+		Args:    []string{"-test.run=TestMCPCommandHelperProcess", "--"},
+		Env:     map[string]string{"TASTECODE_COMMANDS_MCP_HELPER": "1"},
+	}}, 1000, 1000)
+	reg := NewCommandRegistry(&CommandContext{MCPManager: manager})
+
+	out, err := reg.Execute("/mcp restart git")
+	if err != nil {
+		t.Fatalf("execute /mcp restart: %v", err)
+	}
+	if !strings.Contains(out, "MCP restart") || !strings.Contains(out, "github") || !strings.Contains(out, "reconnected") {
+		t.Fatalf("/mcp restart should reconnect github alias:\n%s", out)
+	}
+	status, err := reg.Execute("/mcp status")
+	if err != nil {
+		t.Fatalf("execute /mcp status: %v", err)
+	}
+	if !strings.Contains(status, "restarts=1") {
+		t.Fatalf("/mcp status should show restart count:\n%s", status)
+	}
+}
+
+func TestCommandRegistryMCPStatusShowsPersistedPreviousHealth(t *testing.T) {
+	statusPath := filepath.Join(t.TempDir(), "mcp-status.json")
+	active := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:    "github",
+		Command: "definitely-not-started-for-persisted-status",
+	}}, 100, 100)
+	if err := active.EnableStatusPersistence(statusPath); err != nil {
+		t.Fatalf("EnableStatusPersistence: %v", err)
+	}
+	if err := active.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	reloaded := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:    "github",
+		Command: "definitely-not-started-for-persisted-status",
+	}}, 100, 100)
+	if err := reloaded.EnableStatusPersistence(statusPath); err != nil {
+		t.Fatalf("EnableStatusPersistence reload: %v", err)
+	}
+	reg := NewCommandRegistry(&CommandContext{MCPManager: reloaded})
+	out, err := reg.Execute("/mcp status")
+	if err != nil {
+		t.Fatalf("execute /mcp status: %v", err)
+	}
+	if !strings.Contains(out, "previous=configured") {
+		t.Fatalf("/mcp status should show previous health:\n%s", out)
+	}
+}
+
 func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 	tmp := t.TempDir()
 	externalDir := filepath.Join(tmp, "external")
@@ -566,6 +627,13 @@ func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 	}
 	if !strings.Contains(tools, "demo_tool") {
 		t.Fatalf("plugin tools missing enabled tool:\n%s", tools)
+	}
+	status, err := reg.Execute("/plugin status")
+	if err != nil {
+		t.Fatalf("execute /plugin status: %v", err)
+	}
+	if !strings.Contains(status, "Plugin status") || !strings.Contains(status, "demo@external") || !strings.Contains(status, "validated") {
+		t.Fatalf("unexpected plugin status:\n%s", status)
 	}
 	disabled, err := reg.Execute("/plugin disable demo@external")
 	if err != nil {
@@ -724,6 +792,28 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp})
+	out, err := reg.Execute("/autonomous start finish migration --provider openai --base-url http://localhost:8080/v1 --model gpt-test")
+	if err != nil {
+		t.Fatalf("execute /autonomous: %v", err)
+	}
+	if !strings.Contains(out, "Autonomous cowork mode") || !strings.Contains(out, "Coworker lanes") || !strings.Contains(out, "/autonomous status") {
+		t.Fatalf("unexpected autonomous output:\n%s", out)
+	}
+	if !strings.Contains(out, "gpt-test | openai | http://localhost:8080/v1") {
+		t.Fatalf("autonomous output should show provider routing:\n%s", out)
+	}
+}
+
 func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
 	prompt := "agent slash test " + strconv.FormatInt(int64(os.Getpid()), 10)
@@ -796,9 +886,21 @@ func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 	loaded := session.New()
 	loaded.SessionID = "session-loaded"
-	loaded.Messages = []types.ConversationMessage{types.NewUserText("loaded prompt")}
+	loaded.Title = "Loaded Title"
+	loaded.Model = "saved-model"
+	branch := "feature/resume"
+	loaded.ForkInfo = &session.SessionFork{ParentSessionID: "session-parent", BranchName: &branch}
+	loaded.RecordCompaction("Summarized prior work", 3)
+	loaded.Messages = []types.ConversationMessage{
+		types.NewUserText("loaded prompt"),
+		types.NewAssistantWithUsage(
+			[]types.ContentBlock{types.NewTextBlock("loaded response")},
+			&types.TokenUsage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15},
+		),
+	}
 	called := false
 	reg := NewCommandRegistry(&CommandContext{
+		ModelName: "fallback-model",
 		LoadSession: func(reference string) (*session.Session, string, error) {
 			called = true
 			if reference != "recent" {
@@ -815,9 +917,63 @@ func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 	if !called {
 		t.Fatalf("expected LoadSession to be called")
 	}
-	for _, want := range []string{"Loaded session session-loaded", "Autosave: /tmp/session-loaded.jsonl", "Messages: 1"} {
+	for _, want := range []string{
+		"Loaded session",
+		"Session          session-loaded",
+		"Title            Loaded Title",
+		"Model            saved-model",
+		"Autosave         /tmp/session-loaded.jsonl",
+		"Messages         2",
+		"Parent           session-parent",
+		"Branch           feature/resume",
+		"Compaction       count=1 removed=3",
+		"Compact summary  Summarized prior work",
+		"Usage            input=10 output=5 total=15 turns=1",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("/resume output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryResumeUsesLegacySessionControl(t *testing.T) {
+	legacy := &runtime.SessionData{
+		ID:    "legacy-session",
+		Title: "Legacy Title",
+		Messages: []runtime.SessionMessage{
+			{Role: "user", Content: "hello"},
+			{Role: "assistant", Content: "hi"},
+		},
+		CumulativeUsage: &runtime.CumulativeUsage{
+			InputTokens:  12,
+			OutputTokens: 4,
+			TotalTokens:  16,
+		},
+	}
+	tmp := t.TempDir()
+	store, err := runtime.NewSessionStore(tmp)
+	if err != nil {
+		t.Fatalf("NewSessionStore: %v", err)
+	}
+	if err := store.Save(legacy); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	sc := runtime.NewSessionControl(store)
+	reg := NewCommandRegistry(&CommandContext{SessionControl: sc})
+
+	out, err := reg.Execute("/resume legacy-session")
+	if err != nil {
+		t.Fatalf("execute legacy resume: %v", err)
+	}
+	for _, want := range []string{
+		"Loaded session",
+		"Session          legacy-session",
+		"Title            Legacy Title",
+		"Messages         2",
+		"Usage            input=12 output=4 total=16",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("legacy /resume output missing %q:\n%s", want, out)
 		}
 	}
 }

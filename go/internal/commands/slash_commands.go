@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "export", Description: "Export conversation to file", Handler: reg.handleExport})
 	reg.Register(&SlashCommand{Name: "session", Description: "List or manage sessions", Handler: reg.handleSession})
 	reg.Register(&SlashCommand{Name: "agents", Description: "Inspect available agents and tasks", Handler: reg.handleAgents})
+	reg.Register(&SlashCommand{Name: "autonomous", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
+	reg.Register(&SlashCommand{Name: "auto", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
 	reg.Register(&SlashCommand{Name: "skills", Description: "List loaded skills from .claude/skills/", Handler: reg.handleSkills})
 	reg.Register(&SlashCommand{Name: "thinking", Description: "Toggle thinking mode (deep reasoning)", Handler: reg.handleThinking})
 	reg.Register(&SlashCommand{Name: "plan", Description: "Run a planning prompt with multi-step reasoning", Handler: reg.handlePlan})
@@ -381,24 +384,108 @@ func (r *CommandRegistry) handleCost(args string, ctx *CommandContext) (string, 
 func (r *CommandRegistry) handleResume(args string, ctx *CommandContext) (string, error) {
 	reference := strings.TrimSpace(args)
 	if reference == "" {
-		return "Usage: /resume <session-id>", nil
+		return "Usage: /resume <session-id|recent|latest|path>", nil
 	}
 	if ctx != nil && ctx.LoadSession != nil {
 		loaded, path, err := ctx.LoadSession(reference)
 		if err != nil {
 			return fmt.Sprintf("Failed to load session %s: %v", reference, err), nil
 		}
-		return fmt.Sprintf("Loaded session %s\nAutosave: %s\nMessages: %d", loaded.SessionID, path, len(loaded.Messages)), nil
+		return renderLoadedSession("Loaded session", loaded, path, activeModelName(ctx)), nil
 	}
-	if ctx.SessionControl != nil {
-		session, err := ctx.SessionControl.LoadSession(reference)
+	if ctx != nil && ctx.SessionControl != nil {
+		legacySession, err := ctx.SessionControl.LoadSession(reference)
 		if err != nil {
 			return fmt.Sprintf("Failed to load session %s: %v", reference, err), nil
 		}
-		msgCount := len(session.Messages)
-		return fmt.Sprintf("Loaded session '%s' (%d messages)", session.Title, msgCount), nil
+		return renderLoadedLegacySession(legacySession), nil
 	}
 	return "Resume not available without an active session store", nil
+}
+
+func renderLoadedSession(label string, sess *session.Session, path string, fallbackModel string) string {
+	if sess == nil {
+		return label + "\n  Result           no session loaded"
+	}
+	var sb strings.Builder
+	sb.WriteString(label)
+	sb.WriteByte('\n')
+	writeResumeField(&sb, "Session", sess.SessionID)
+	writeResumeField(&sb, "Title", sess.Title)
+	model := sess.Model
+	if model == "" {
+		model = fallbackModel
+	}
+	writeResumeField(&sb, "Model", model)
+	writeResumeField(&sb, "Workspace", sess.WorkspaceRoot())
+	writeResumeField(&sb, "Autosave", path)
+	sb.WriteString(fmt.Sprintf("  %-16s %d\n", "Messages", len(sess.Messages)))
+	if sess.ForkInfo != nil {
+		writeResumeField(&sb, "Parent", sess.ForkInfo.ParentSessionID)
+		if sess.ForkInfo.BranchName != nil {
+			writeResumeField(&sb, "Branch", *sess.ForkInfo.BranchName)
+		}
+	}
+	if sess.Compaction != nil {
+		sb.WriteString(fmt.Sprintf("  %-16s count=%d removed=%d\n", "Compaction", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
+		writeResumeField(&sb, "Compact summary", firstLine(sessionCompactionSummary(sess)))
+	}
+	usage := cumulativeUsageFromMessages(sess.Messages)
+	if !usage.IsZero() {
+		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d turns=%d\n",
+			"Usage",
+			usage.InputTokens,
+			usage.OutputTokens,
+			usage.TotalTokens,
+			usage.TurnCount,
+		))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderLoadedLegacySession(sess *runtime.SessionData) string {
+	if sess == nil {
+		return "Loaded session\n  Result           no session loaded"
+	}
+	var sb strings.Builder
+	sb.WriteString("Loaded session\n")
+	writeResumeField(&sb, "Session", sess.ID)
+	writeResumeField(&sb, "Title", sess.Title)
+	sb.WriteString(fmt.Sprintf("  %-16s %d\n", "Messages", len(sess.Messages)))
+	if sess.CumulativeUsage != nil && sess.CumulativeUsage.TotalTokens > 0 {
+		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d\n",
+			"Usage",
+			sess.CumulativeUsage.InputTokens,
+			sess.CumulativeUsage.OutputTokens,
+			sess.CumulativeUsage.TotalTokens,
+		))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func writeResumeField(sb *strings.Builder, label string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  %-16s %s\n", label, value))
+}
+
+func sessionCompactionSummary(sess *session.Session) string {
+	if sess == nil || sess.Compaction == nil {
+		return ""
+	}
+	return sess.Compaction.Summary
+}
+
+func cumulativeUsageFromMessages(messages []types.ConversationMessage) types.CumulativeUsage {
+	var usage types.CumulativeUsage
+	for _, msg := range messages {
+		if msg.Usage != nil {
+			usage.Add(*msg.Usage)
+		}
+	}
+	return usage
 }
 
 func (r *CommandRegistry) handleConfig(args string, ctx *CommandContext) (string, error) {
@@ -469,8 +556,13 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 			server = parts[1]
 		}
 		return renderMcpResources(ctx.MCPManager, server), nil
+	case "restart", "reset", "reconnect":
+		if len(parts) < 2 {
+			return "Usage: /mcp restart <server|all>", nil
+		}
+		return restartMcpServers(ctx.MCPManager, parts[1]), nil
 	case "help", "-h", "--help":
-		return "Usage: /mcp [list|status [server]|show <server>|tools [server]|resources [server]|help]", nil
+		return "Usage: /mcp [list|status [server]|show <server>|tools [server]|resources [server]|restart <server|all>|help]", nil
 	default:
 		return fmt.Sprintf("Unknown MCP action: %s. Use /mcp list or /mcp help", action), nil
 	}
@@ -627,6 +719,8 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 	switch action {
 	case "", "list", "ls":
 		return renderPluginSummaries(ctx.PluginManager.Summaries()), nil
+	case "status", "health":
+		return renderPluginHealth(ctx.PluginManager.Health()), nil
 	case "install":
 		if len(parts) < 2 {
 			return "Usage: /plugin install <path>", nil
@@ -691,7 +785,7 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 	case "tools":
 		return renderPluginTools(ctx.PluginManager.EnabledTools()), nil
 	case "help", "-h", "--help":
-		return "Usage: /plugin [list|tools|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]", nil
+		return "Usage: /plugin [list|status|tools|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]", nil
 	default:
 		return fmt.Sprintf("Unknown /plugin action: %s. Use /plugin help", action), nil
 	}
@@ -716,12 +810,46 @@ func renderPluginSummaries(summaries []pluginpkg.PluginSummary) string {
 		if summary.Enabled {
 			status = "enabled"
 		}
-		sb.WriteString(fmt.Sprintf("  %s %s %s (%s)\n",
+		state := summary.State.String()
+		if state == pluginpkg.PluginStateUnconfigured.String() {
+			state = "not_initialized"
+		}
+		sb.WriteString(fmt.Sprintf("  %s %s %s (%s, %s)\n",
 			summary.Metadata.ID,
 			summary.Metadata.Name,
 			summary.Metadata.Version,
 			status,
+			state,
 		))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderPluginHealth(summaries []pluginpkg.PluginSummary) string {
+	var sb strings.Builder
+	sb.WriteString("Plugin status\n")
+	if len(summaries) == 0 {
+		sb.WriteString("  No plugins installed.")
+		return sb.String()
+	}
+	for _, summary := range summaries {
+		enabled := "disabled"
+		if summary.Enabled {
+			enabled = "enabled"
+		}
+		sb.WriteString(fmt.Sprintf("  %s\n    State       %s\n    Enabled     %s\n    Version     %s",
+			summary.Metadata.ID,
+			summary.State.String(),
+			enabled,
+			summary.Metadata.Version,
+		))
+		if summary.LastError != "" {
+			sb.WriteString(fmt.Sprintf("\n    Last error  %s", summary.LastError))
+		}
+		if summary.LastTransition > 0 {
+			sb.WriteString(fmt.Sprintf("\n    Updated     %d", summary.LastTransition))
+		}
+		sb.WriteString("\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
@@ -1141,6 +1269,188 @@ func (r *CommandRegistry) handleAgents(args string, ctx *CommandContext) (string
 	default:
 		return fmt.Sprintf("Unknown agents action: %s. Use /agents help", action), nil
 	}
+}
+
+func (r *CommandRegistry) handleAutonomous(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(args)
+	action := "start"
+	if len(parts) > 0 {
+		switch strings.ToLower(parts[0]) {
+		case "start", "run", "status", "get", "show", "help", "-h", "--help":
+			action = strings.ToLower(parts[0])
+		}
+	}
+	switch action {
+	case "help", "-h", "--help":
+		return "Usage: /autonomous [start <objective>|status <team-id>]\nOptions for start: --model <model> --provider <provider> --base-url <url> --lane-count <1-5>\nStarts a multi-agent cowork team with explorer, implementer, and verifier lanes.", nil
+	case "status", "get", "show":
+		if len(parts) < 2 {
+			return "Usage: /autonomous status <team-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "autonomous", map[string]interface{}{
+			"action":  "status",
+			"team_id": parts[1],
+		})
+		if err != nil {
+			return fmt.Sprintf("autonomous status error: %v", err), nil
+		}
+		return renderAutonomousResult(raw), nil
+	case "start", "run":
+		objective, payload := parseAutonomousStartArgs(args, action)
+		if objective == "" {
+			return "Usage: /autonomous start <objective> [--model <model>] [--provider <provider>] [--base-url <url>] [--lane-count <1-5>]", nil
+		}
+		payload["action"] = "start"
+		payload["objective"] = objective
+		payload["cwd"] = ctx.CWD
+		raw, err := executeRuntimeToolJSON(ctx, "autonomous", payload)
+		if err != nil {
+			return fmt.Sprintf("autonomous start error: %v", err), nil
+		}
+		return renderAutonomousResult(raw), nil
+	default:
+		return fmt.Sprintf("Unknown autonomous action: %s. Use /autonomous help", action), nil
+	}
+}
+
+func parseAutonomousStartArgs(args, action string) (string, map[string]interface{}) {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) > 0 && (strings.EqualFold(fields[0], "start") || strings.EqualFold(fields[0], "run")) {
+		fields = fields[1:]
+	}
+	payload := make(map[string]interface{})
+	objectiveParts := make([]string, 0, len(fields))
+	for i := 0; i < len(fields); i++ {
+		field := fields[i]
+		readValue := func() string {
+			if i+1 >= len(fields) {
+				return ""
+			}
+			i++
+			return strings.TrimSpace(fields[i])
+		}
+		switch strings.ToLower(field) {
+		case "--model", "-m":
+			if value := readValue(); value != "" {
+				payload["model"] = value
+			}
+		case "--provider":
+			if value := readValue(); value != "" {
+				payload["provider"] = value
+			}
+		case "--base-url", "--base_url", "--baseurl":
+			if value := readValue(); value != "" {
+				payload["base_url"] = value
+			}
+		case "--lane-count", "--lanes":
+			if value := readValue(); value != "" {
+				if n, err := strconv.Atoi(value); err == nil {
+					payload["lane_count"] = n
+				}
+			}
+		case "--wait":
+			payload["wait"] = true
+		default:
+			objectiveParts = append(objectiveParts, field)
+		}
+	}
+	if len(objectiveParts) == 0 && (action == "start" || action == "run") {
+		return "", payload
+	}
+	return strings.TrimSpace(strings.Join(objectiveParts, " ")), payload
+}
+
+func renderAutonomousResult(raw string) string {
+	var result struct {
+		Mode      string                   `json:"mode"`
+		Action    string                   `json:"action"`
+		Objective string                   `json:"objective"`
+		TeamID    string                   `json:"team_id"`
+		Status    string                   `json:"status"`
+		Lanes     []map[string]interface{} `json:"lanes"`
+		Team      map[string]interface{}   `json:"team"`
+		Warnings  []string                 `json:"warnings"`
+		Next      []string                 `json:"next"`
+	}
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		return raw
+	}
+	var sb strings.Builder
+	title := "Autonomous cowork mode"
+	if result.Action == "status" {
+		title = "Autonomous cowork status"
+	}
+	sb.WriteString(title + "\n")
+	if result.TeamID != "" {
+		sb.WriteString(fmt.Sprintf("  Team             %s\n", result.TeamID))
+	}
+	if result.Status != "" {
+		sb.WriteString(fmt.Sprintf("  Status           %s\n", result.Status))
+	}
+	if result.Objective != "" {
+		sb.WriteString(fmt.Sprintf("  Objective        %s\n", result.Objective))
+	}
+	if len(result.Lanes) > 0 {
+		sb.WriteString("  Coworker lanes\n")
+		for _, lane := range result.Lanes {
+			route := autonomousLaneRoute(lane)
+			if route != "" {
+				route = "  " + route
+			}
+			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+				stringFromMap(lane, "agent_id"),
+				stringFromMap(lane, "name"),
+				stringFromMap(lane, "status"),
+				route,
+			))
+		}
+	} else if agents, ok := result.Team["agents"].([]interface{}); ok && len(agents) > 0 {
+		sb.WriteString("  Coworker lanes\n")
+		for _, agent := range agents {
+			if lane, ok := agent.(map[string]interface{}); ok {
+				route := autonomousLaneRoute(lane)
+				if route != "" {
+					route = "  " + route
+				}
+				sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+					stringFromMap(lane, "agent_id"),
+					stringFromMap(lane, "name"),
+					stringFromMap(lane, "status"),
+					route,
+				))
+			}
+		}
+	}
+	if len(result.Warnings) > 0 {
+		sb.WriteString("  Warnings\n")
+		for _, warning := range result.Warnings {
+			sb.WriteString("    - " + warning + "\n")
+		}
+	}
+	if len(result.Next) > 0 {
+		sb.WriteString("  Next\n")
+		for _, next := range result.Next {
+			sb.WriteString("    - " + next + "\n")
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func autonomousLaneRoute(lane map[string]interface{}) string {
+	parts := []string{}
+	for _, key := range []string{"model", "provider", "base_url"} {
+		if value := stringFromMap(lane, key); value != "" && value != "<nil>" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
+func stringFromMap(values map[string]interface{}, key string) string {
+	if values == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(values[key]))
 }
 
 func (r *CommandRegistry) handleSkills(args string, ctx *CommandContext) (string, error) {
@@ -2111,6 +2421,12 @@ func renderMcpStatus(manager *mcppkg.McpServerManager) string {
 		if snapshot.RestartCount > 0 {
 			sb.WriteString(fmt.Sprintf(" restarts=%d", snapshot.RestartCount))
 		}
+		if snapshot.PreviousState != "" {
+			sb.WriteString(fmt.Sprintf(" previous=%s", snapshot.PreviousState))
+		}
+		if snapshot.PreviousError != "" {
+			sb.WriteString(fmt.Sprintf(" previous_error=%s", firstLine(snapshot.PreviousError)))
+		}
 		if snapshot.AuthRequired {
 			sb.WriteString(" auth_required=true")
 		}
@@ -2123,6 +2439,39 @@ func renderMcpStatus(manager *mcppkg.McpServerManager) string {
 		sb.WriteString("\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+func restartMcpServers(manager *mcppkg.McpServerManager, requested string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
+	defer cancel()
+
+	if strings.EqualFold(strings.TrimSpace(requested), "all") {
+		results := manager.RestartAll(ctx)
+		if len(results) == 0 {
+			return "MCP restart\n  Result           no managed servers"
+		}
+		names := make([]string, 0, len(results))
+		for name := range results {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var sb strings.Builder
+		sb.WriteString("MCP restart\n")
+		for _, name := range names {
+			if err := results[name]; err != nil {
+				sb.WriteString(fmt.Sprintf("  %-18s failed: %v\n", name, err))
+			} else {
+				sb.WriteString(fmt.Sprintf("  %-18s reconnected\n", name))
+			}
+		}
+		return strings.TrimRight(sb.String(), "\n")
+	}
+
+	resolved, err := manager.RestartServer(ctx, requested)
+	if err != nil {
+		return fmt.Sprintf("MCP restart\n  Server           %s\n  Result           failed\n  Error            %v", requested, err)
+	}
+	return fmt.Sprintf("MCP restart\n  Server           %s\n  Result           reconnected", resolved)
 }
 
 func renderUnsupportedMcpServerShow(server mcppkg.UnsupportedMcpServer) string {

@@ -65,7 +65,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
 	{Name: "resume", Summary: "Load a saved session into the REPL", ArgumentHint: strPtr("<session-path>")},
 	{Name: "config", Summary: "Inspect Claude config files or merged sections", ArgumentHint: strPtr("[env|hooks|model|plugins]"), ResumeSupported: true},
-	{Name: "mcp", Summary: "Inspect configured MCP servers", ArgumentHint: strPtr("[list|show <server>|help]"), ResumeSupported: true},
+	{Name: "mcp", Summary: "Inspect and restart configured MCP servers", ArgumentHint: strPtr("[list|status|show <server>|tools|resources|restart <server|all>|help]"), ResumeSupported: true},
 	{Name: "memory", Summary: "Inspect loaded Claude instruction memory files", ResumeSupported: true},
 	{Name: "init", Summary: "Create a starter CLAUDE.md for this repo", ResumeSupported: true},
 	{Name: "diff", Summary: "Show git diff for current workspace changes", ResumeSupported: true},
@@ -79,8 +79,9 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "debug-tool-call", Summary: "Replay the last tool call with debug details"},
 	{Name: "export", Summary: "Export the current conversation to markdown, text, or JSON", ArgumentHint: strPtr("[--format markdown|text|json] [file|-]"), ResumeSupported: true},
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
-	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
+	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
+	{Name: "autonomous", Aliases: []string{"auto"}, Summary: "Start or inspect autonomous multi-agent cowork mode", ArgumentHint: strPtr("[start <task>|status <team-id>]"), ResumeSupported: true},
 	{Name: "skills", Aliases: []string{"skill"}, Summary: "List, install, or invoke available skills", ArgumentHint: strPtr("[list|install <path>|help|<skill> [args]]"), ResumeSupported: true},
 	{Name: "doctor", Summary: "Diagnose setup issues and environment health", ResumeSupported: true},
 	{Name: "thinking", Summary: "Toggle showing full extended-thinking text after each thought block", ResumeSupported: true},
@@ -695,6 +696,14 @@ func ParseMcpCommand(args string) (*SlashCommandResult, error) {
 		return res, nil
 	case parts[0] == "list":
 		return nil, &SlashCommandParseError{Message: "usage: /mcp list"}
+	case parts[0] == "status" && len(parts) <= 2:
+		res.Action = optStr("status")
+		if len(parts) == 2 {
+			res.Target = optStr(parts[1])
+		}
+		return res, nil
+	case parts[0] == "status":
+		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp status"}
 	case parts[0] == "show" && len(parts) == 1:
 		return nil, &SlashCommandParseError{Message: "usage: /mcp show <server>"}
 	case parts[0] == "show" && len(parts) == 2:
@@ -702,12 +711,27 @@ func ParseMcpCommand(args string) (*SlashCommandResult, error) {
 		return res, nil
 	case parts[0] == "show":
 		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp show"}
+	case (parts[0] == "tools" || parts[0] == "resources") && len(parts) <= 2:
+		res.Action = optStr(parts[0])
+		if len(parts) == 2 {
+			res.Target = optStr(parts[1])
+		}
+		return res, nil
+	case parts[0] == "tools" || parts[0] == "resources":
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("unexpected arguments for /mcp %s", parts[0])}
+	case (parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect") && len(parts) == 1:
+		return nil, &SlashCommandParseError{Message: "usage: /mcp restart <server|all>"}
+	case (parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect") && len(parts) == 2:
+		res.Action, res.Target = optStr(parts[0]), optStr(parts[1])
+		return res, nil
+	case parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect":
+		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp restart"}
 	case parts[0] == "help" || parts[0] == "-h" || parts[0] == "--help":
 		res.Action = optStr("help")
 		return res, nil
 	default:
 		return nil, &SlashCommandParseError{
-			Message: fmt.Sprintf("unknown /mcp action %q — use list, show <server>, or help", parts[0]),
+			Message: fmt.Sprintf("unknown /mcp action %q — use list, show <server>, restart <server|all>, or help", parts[0]),
 		}
 	}
 }
@@ -722,6 +746,11 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 	case parts[0] == "list" && len(parts) == 1:
 		res.Action = optStr("list")
 		return res, nil
+	case (parts[0] == "status" || parts[0] == "health") && len(parts) == 1:
+		res.Action = optStr(parts[0])
+		return res, nil
+	case parts[0] == "status" || parts[0] == "health":
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("usage: /plugin %s", parts[0])}
 	case parts[0] == "list":
 		return nil, &SlashCommandParseError{Message: "usage: /plugin list"}
 	case parts[0] == "install" && len(parts) == 1:
@@ -738,7 +767,7 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 		return nil, &SlashCommandParseError{Message: fmt.Sprintf("unexpected arguments for /plugin %s", parts[0])}
 	default:
 		return nil, &SlashCommandParseError{
-			Message: fmt.Sprintf("unknown /plugin action %q — use list, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
+			Message: fmt.Sprintf("unknown /plugin action %q — use list, status, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
 		}
 	}
 }

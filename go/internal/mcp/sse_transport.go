@@ -299,6 +299,47 @@ func (c *SSEClient) Call(ctx context.Context, method string, params json.RawMess
 	return &result, nil
 }
 
+// Notify sends a JSON-RPC notification to the server via the message endpoint.
+func (c *SSEClient) Notify(ctx context.Context, method string, params json.RawMessage) error {
+	c.mu.Lock()
+	state := c.state
+	c.mu.Unlock()
+
+	if state != StateRunning && state != StateDegraded {
+		return fmt.Errorf("server is not running (state: %s)", c.state.String())
+	}
+	requestBody := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"method":  method,
+		"params":  params,
+	}
+	msgBytes, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("marshal notification: %w", err)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.config.Timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, "POST", c.getMessageEndpoint(), bytes.NewReader(msgBytes))
+	if err != nil {
+		return fmt.Errorf("create request: %w", err)
+	}
+	for k, v := range c.config.Headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("HTTP notification failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
 // getMessageEndpoint returns the full message endpoint URL.
 func (c *SSEClient) getMessageEndpoint() string {
 	if c.baseURL != "" && !strings.HasPrefix(c.baseURL, "http") {

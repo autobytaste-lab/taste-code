@@ -280,6 +280,106 @@ func TestPluginManagerExternalDefaultsDisabled(t *testing.T) {
 	}
 }
 
+func TestPluginManagerInitializeMarksFailedAndHidesTools(t *testing.T) {
+	root := t.TempDir()
+	externalDir := filepath.Join(root, "external")
+	pluginRoot := filepath.Join(externalDir, "broken")
+	toolsDir := filepath.Join(pluginRoot, "tools")
+	if err := os.MkdirAll(toolsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(toolsDir, "echo.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "name": "broken",
+  "version": "1.0.0",
+  "description": "broken plugin",
+  "lifecycle": {"init": ["printf init failed >&2; exit 1"]},
+  "tools": [{
+    "name": "broken_tool",
+    "description": "hidden after init failure",
+    "inputSchema": {"type":"object"},
+    "command": "./tools/echo.sh"
+  }]
+}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := NewManagerConfig(root)
+	cfg.ExternalDirs = []string{externalDir}
+	cfg.EnabledPlugins["broken@external"] = true
+	mgr := NewPluginManagerWithConfig(cfg)
+	if _, failures := mgr.DiscoverConfigured(); len(failures) != 0 {
+		t.Fatalf("unexpected discovery failures: %v", failures)
+	}
+	if len(mgr.EnabledTools()) != 1 {
+		t.Fatalf("enabled plugin tool should be visible before init")
+	}
+	err := mgr.Initialize()
+	if err == nil || !strings.Contains(err.Error(), "init failed") {
+		t.Fatalf("expected init failure, got %v", err)
+	}
+	if len(mgr.EnabledTools()) != 0 {
+		t.Fatalf("failed plugin tools should be hidden")
+	}
+	health := mgr.Health()
+	if len(health) != 1 || health[0].State != PluginStateFailed || !strings.Contains(health[0].LastError, "init failed") {
+		t.Fatalf("unexpected plugin health: %#v", health)
+	}
+}
+
+func TestPluginManagerInitializeHealthyAndCleanupStopped(t *testing.T) {
+	root := t.TempDir()
+	externalDir := filepath.Join(root, "external")
+	pluginRoot := filepath.Join(externalDir, "healthy")
+	if err := os.MkdirAll(pluginRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(pluginRoot, "marker.txt")
+	manifest := fmt.Sprintf(`{
+  "name": "healthy",
+  "version": "1.0.0",
+  "description": "healthy plugin",
+  "lifecycle": {
+    "init": ["printf init > %s"],
+    "shutdown": ["printf shutdown > %s"]
+  }
+}`, marker, marker)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := NewManagerConfig(root)
+	cfg.ExternalDirs = []string{externalDir}
+	cfg.EnabledPlugins["healthy@external"] = true
+	mgr := NewPluginManagerWithConfig(cfg)
+	mgr.DiscoverConfigured()
+	if err := mgr.Initialize(); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	health := mgr.Health()
+	if len(health) != 1 || health[0].State != PluginStateHealthy {
+		t.Fatalf("expected healthy state, got %#v", health)
+	}
+	if err := mgr.Cleanup(); err != nil {
+		t.Fatalf("Cleanup: %v", err)
+	}
+	health = mgr.Health()
+	if len(health) != 1 || health[0].State != PluginStateStopped {
+		t.Fatalf("expected stopped state, got %#v", health)
+	}
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "shutdown" {
+		t.Fatalf("shutdown hook should update marker, got %q", data)
+	}
+}
+
 func TestPluginManagerInstallAndUninstallLocalPlugin(t *testing.T) {
 	root := t.TempDir()
 	sourceRoot := filepath.Join(root, "source", "demo")
@@ -572,5 +672,57 @@ func TestPluginManifest_JSON(t *testing.T) {
 	}
 	if len(manifest.Tools) != 1 {
 		t.Error("tools not parsed")
+	}
+}
+
+func TestPluginManifestRustStyleHooksAndLifecycleKeys(t *testing.T) {
+	data := []byte(`{
+		"name": "rust-style",
+		"version": "1.0.0",
+		"description": "A test plugin",
+		"hooks": {"PreToolUse": ["echo pre"], "PostToolUseFailure": ["echo fail"]},
+		"lifecycle": {"Init": ["echo init"], "Shutdown": ["echo shutdown"]}
+	}`)
+
+	var manifest PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if len(manifest.Hooks.PreToolUse) != 1 || manifest.Hooks.PreToolUse[0] != "echo pre" {
+		t.Fatalf("Rust-style PreToolUse was not parsed: %#v", manifest.Hooks)
+	}
+	if len(manifest.Hooks.PostToolUseFailure) != 1 || manifest.Hooks.PostToolUseFailure[0] != "echo fail" {
+		t.Fatalf("Rust-style PostToolUseFailure was not parsed: %#v", manifest.Hooks)
+	}
+	if len(manifest.Lifecycle.Init) != 1 || manifest.Lifecycle.Init[0] != "echo init" {
+		t.Fatalf("Rust-style Init was not parsed: %#v", manifest.Lifecycle)
+	}
+	if len(manifest.Lifecycle.Shutdown) != 1 || manifest.Lifecycle.Shutdown[0] != "echo shutdown" {
+		t.Fatalf("Rust-style Shutdown was not parsed: %#v", manifest.Lifecycle)
+	}
+}
+
+func TestPluginManifestValidationRejectsInvalidPermissionsAndMissingPathCommands(t *testing.T) {
+	root := t.TempDir()
+	badPermission := filepath.Join(root, "bad-permission")
+	if err := os.MkdirAll(badPermission, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badPermission, "plugin.json"), []byte(`{"name":"bad","version":"1.0.0","description":"bad","permissions":["admin"]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPluginManifest(badPermission); err == nil || !strings.Contains(err.Error(), "must be one of read, write, or execute") {
+		t.Fatalf("expected invalid permission error, got %v", err)
+	}
+
+	missingPath := filepath.Join(root, "missing-path")
+	if err := os.MkdirAll(missingPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(missingPath, "plugin.json"), []byte(`{"name":"bad-path","version":"1.0.0","description":"bad","tools":[{"name":"bad_tool","description":"bad","inputSchema":{"type":"object"},"command":"./missing.sh"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPluginManifest(missingPath); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("expected missing command path error, got %v", err)
 	}
 }

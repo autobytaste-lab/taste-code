@@ -188,11 +188,13 @@ func TestMcpServerConfigsFromConfigSurfacesRemoteUnsupported(t *testing.T) {
 }
 
 func TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth(t *testing.T) {
+	helper := "printf '{\"X-Dynamic\":\"yes\"}'"
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"remote": {
 			Config: config.McpRemoteServerConfig{
-				URL:     "https://example.test/mcp",
-				Headers: map[string]string{"Authorization": "Bearer test"},
+				URL:           "https://example.test/mcp",
+				Headers:       map[string]string{"Authorization": "Bearer test"},
+				HeadersHelper: &helper,
 			},
 		},
 	}}
@@ -209,6 +211,81 @@ func TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth(t *testing.T) 
 	}
 	if configs[0].Headers["Authorization"] != "Bearer test" {
 		t.Fatalf("remote headers not preserved: %+v", configs[0].Headers)
+	}
+	if configs[0].HeadersHelper != helper {
+		t.Fatalf("remote headers helper not preserved: %+v", configs[0])
+	}
+}
+
+func TestMcpServerConfigsFromConfigPreservesSSETransport(t *testing.T) {
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"remote": {
+			Config: config.McpRemoteServerConfig{
+				Transport: "sse",
+				URL:       "https://example.test/sse",
+			},
+		},
+	}}
+
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
+	}
+	if len(configs) != 1 {
+		t.Fatalf("configs len = %d, want 1: %+v", len(configs), configs)
+	}
+	if configs[0].Transport != "sse" || configs[0].URL != "https://example.test/sse" {
+		t.Fatalf("unexpected SSE config: %+v", configs[0])
+	}
+}
+
+func TestMcpServerConfigsFromConfigSupportsWebSocket(t *testing.T) {
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"remote": {
+			Config: config.McpWebSocketServerConfig{
+				URL:     "wss://example.test/mcp",
+				Headers: map[string]string{"Authorization": "Bearer test"},
+			},
+		},
+	}}
+
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
+	}
+	if len(configs) != 1 {
+		t.Fatalf("configs len = %d, want 1: %+v", len(configs), configs)
+	}
+	if configs[0].Transport != "websocket" || configs[0].URL != "wss://example.test/mcp" {
+		t.Fatalf("unexpected websocket config: %+v", configs[0])
+	}
+	if configs[0].Headers["Authorization"] != "Bearer test" {
+		t.Fatalf("websocket headers not preserved: %+v", configs[0].Headers)
+	}
+}
+
+func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"proxy": {
+			Config: config.McpManagedProxyServerConfig{
+				URL: "https://proxy.example.test/mcp",
+				ID:  "server-123",
+			},
+		},
+	}}
+
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
+	}
+	if len(configs) != 1 {
+		t.Fatalf("configs len = %d, want 1: %+v", len(configs), configs)
+	}
+	if configs[0].Transport != "managed_proxy" || configs[0].URL != "https://proxy.example.test/mcp" {
+		t.Fatalf("unexpected managed proxy config: %+v", configs[0])
+	}
+	if configs[0].Headers["X-TasteCode-MCP-Proxy-ID"] != "server-123" {
+		t.Fatalf("managed proxy id header not preserved: %+v", configs[0].Headers)
 	}
 }
 
