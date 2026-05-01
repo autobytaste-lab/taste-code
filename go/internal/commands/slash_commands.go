@@ -47,6 +47,8 @@ type CommandContext struct {
 	SessionPath         func() string
 	SaveSession         func() error
 	LoadSession         func(reference string) (*session.Session, string, error)
+	ListSessions        func() ([]session.ManagedSessionSummary, error)
+	ForkSession         func(branchName string) (*session.Session, string, error)
 }
 
 // CommandRegistry manages registered slash commands.
@@ -113,6 +115,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "exit", Description: "Exit the application", Handler: reg.handleQuit})
 	reg.Register(&SlashCommand{Name: "branch", Description: "Show or switch git branch", Handler: reg.handleBranch})
 	reg.Register(&SlashCommand{Name: "rewind", Description: "Rewind to a previous message in the session", Handler: reg.handleRewind})
+	reg.Register(&SlashCommand{Name: "undo", Description: "Undo the last assistant response in session history", Handler: reg.handleUndo})
+	reg.Register(&SlashCommand{Name: "retry", Description: "Prepare the last user message for retry", Handler: reg.handleRetry})
 	reg.Register(&SlashCommand{Name: "summary", Description: "Generate a summary of the current session", Handler: reg.handleSummary})
 
 	return reg
@@ -226,6 +230,8 @@ func (r *CommandRegistry) handleSandbox(args string, ctx *CommandContext) (strin
 
 func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (string, error) {
 	if sess := activeSession(ctx); sess != nil {
+		beforeMessages := len(sess.Messages)
+		beforeTokens := session.EstimateTokens(sess.Messages)
 		result, err := session.CompactSession(sess, session.CompactionConfig{PreserveRecentMessages: 4})
 		if err != nil {
 			return fmt.Sprintf("compact error: %v", err), nil
@@ -233,12 +239,85 @@ func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (strin
 		if err := saveActiveSession(ctx); err != nil {
 			return fmt.Sprintf("compact save error: %v", err), nil
 		}
-		return fmt.Sprintf("Compacted session: removed %d messages", result.RemovedMessageCount), nil
+		return renderCompactResult(sess, result, beforeMessages, beforeTokens, activeSessionPath(ctx)), nil
 	}
 	if ctx.SessionControl == nil {
 		return "Session control not available for compaction", nil
 	}
 	return "Compact: session compaction triggered (placeholder — requires full session context)", nil
+}
+
+func renderCompactResult(sess *session.Session, result *session.CompactResult, beforeMessages int, beforeTokens int, path string) string {
+	afterMessages := 0
+	afterTokens := 0
+	if sess != nil {
+		afterMessages = len(sess.Messages)
+		afterTokens = session.EstimateTokens(sess.Messages)
+	}
+	var sb strings.Builder
+	sb.WriteString("Compaction\n")
+	if result == nil || result.RemovedMessageCount == 0 {
+		sb.WriteString("  Result           no compaction needed\n")
+	} else {
+		sb.WriteString("  Result           compacted session\n")
+	}
+	sb.WriteString(fmt.Sprintf("  Messages         %d -> %d\n", beforeMessages, afterMessages))
+	sb.WriteString(fmt.Sprintf("  Removed          %d\n", removedMessageCount(result)))
+	sb.WriteString(fmt.Sprintf("  Preserved        %d\n", maxInt(afterMessages-1, 0)))
+	sb.WriteString(fmt.Sprintf("  Estimated tokens %d -> %d\n", beforeTokens, afterTokens))
+	if sess != nil && sess.Compaction != nil {
+		sb.WriteString(fmt.Sprintf("  Count            %d\n", sess.Compaction.Count))
+	}
+	if path != "" {
+		sb.WriteString(fmt.Sprintf("  Autosave         %s\n", path))
+	}
+	if result != nil && strings.TrimSpace(result.FormattedSummary) != "" {
+		sb.WriteString("  Summary preview\n")
+		for _, line := range compactSummaryPreview(result.FormattedSummary, 4) {
+			sb.WriteString(fmt.Sprintf("    %s\n", line))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func removedMessageCount(result *session.CompactResult) int {
+	if result == nil {
+		return 0
+	}
+	return result.RemovedMessageCount
+}
+
+func compactSummaryPreview(summary string, limit int) []string {
+	var lines []string
+	for _, line := range strings.Split(summary, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "Summary:" || line == "Conversation summary:" {
+			continue
+		}
+		lines = append(lines, truncateForDisplay(line, 140))
+		if len(lines) >= limit {
+			break
+		}
+	}
+	return lines
+}
+
+func truncateForDisplay(value string, maxRunes int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if maxRunes <= 0 || len(runes) <= maxRunes {
+		return string(runes)
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return string(runes[:maxRunes-3]) + "..."
+}
+
+func maxInt(a int, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func (r *CommandRegistry) handleModel(args string, ctx *CommandContext) (string, error) {
@@ -836,11 +915,6 @@ func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string, error) {
-	filename := "session_export.txt"
-	if args != "" {
-		filename = strings.TrimSpace(args)
-	}
-
 	sess := activeSession(ctx)
 	if sess == nil {
 		if ctx.SessionControl == nil {
@@ -848,9 +922,19 @@ func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string
 		}
 		return "Conversation export requires active JSONL session context", nil
 	}
-	markdown := renderSessionMarkdown(sess)
-	if strings.EqualFold(filename, "-") || strings.EqualFold(filename, "stdout") || strings.TrimSpace(args) == "" {
-		return markdown, nil
+	format, filename, err := parseSessionExportArgs(args)
+	if err != nil {
+		return fmt.Sprintf("export error: %v", err), nil
+	}
+	if filename != "" {
+		format = session.InferExportFormat(filename, format)
+	}
+	data, err := session.RenderExport(sess, format)
+	if err != nil {
+		return fmt.Sprintf("export error: %v", err), nil
+	}
+	if strings.EqualFold(filename, "-") || strings.EqualFold(filename, "stdout") || filename == "" {
+		return string(data), nil
 	}
 
 	if !filepath.IsAbs(filename) {
@@ -860,10 +944,52 @@ func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string
 		}
 		filename = filepath.Join(cwd, filename)
 	}
-	if err := os.WriteFile(filename, []byte(markdown), 0644); err != nil {
+	if err := os.WriteFile(filename, data, 0644); err != nil {
 		return fmt.Sprintf("export error: %v", err), nil
 	}
-	return fmt.Sprintf("Export\n  Result           wrote markdown transcript\n  File             %s\n  Session          %s\n  Messages         %d", filename, sess.SessionID, len(sess.Messages)), nil
+	return fmt.Sprintf("Export\n  Result           wrote %s transcript\n  File             %s\n  Session          %s\n  Messages         %d", format, filename, sess.SessionID, len(sess.Messages)), nil
+}
+
+func parseSessionExportArgs(args string) (session.ExportFormat, string, error) {
+	format := session.ExportFormatMarkdown
+	filename := ""
+	fields := strings.Fields(args)
+	for i := 0; i < len(fields); i++ {
+		field := fields[i]
+		switch {
+		case field == "--format" || field == "-f":
+			if i+1 >= len(fields) {
+				return "", "", fmt.Errorf("missing value for %s", field)
+			}
+			parsed, err := session.ParseExportFormat(fields[i+1])
+			if err != nil {
+				return "", "", err
+			}
+			format = parsed
+			i++
+		case strings.HasPrefix(field, "--format="):
+			parsed, err := session.ParseExportFormat(strings.TrimPrefix(field, "--format="))
+			if err != nil {
+				return "", "", err
+			}
+			format = parsed
+		case field == "--output" || field == "-o":
+			if i+1 >= len(fields) {
+				return "", "", fmt.Errorf("missing value for %s", field)
+			}
+			filename = fields[i+1]
+			i++
+		case strings.HasPrefix(field, "--output="):
+			filename = strings.TrimPrefix(field, "--output=")
+		default:
+			if filename == "" {
+				filename = field
+			} else {
+				filename += " " + field
+			}
+		}
+	}
+	return format, strings.TrimSpace(filename), nil
 }
 
 func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (string, error) {
@@ -878,8 +1004,44 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 			return "Usage: /session load <session-id|recent|path>", nil
 		}
 		return r.handleResume(strings.Join(parts[1:], " "), ctx)
+	case "fork":
+		branchName := ""
+		if len(parts) > 1 {
+			branchName = strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
+		}
+		if ctx != nil && ctx.ForkSession != nil {
+			forked, path, err := ctx.ForkSession(branchName)
+			if err != nil {
+				return fmt.Sprintf("Failed to fork session: %v", err), nil
+			}
+			return fmt.Sprintf("Forked session %s\nAutosave: %s\nParent: %s\nMessages: %d", forked.SessionID, path, forkParentID(forked), len(forked.Messages)), nil
+		}
+		return "Session fork not available without an active managed session store", nil
+	case "show", "current":
+		if sess := activeSession(ctx); sess != nil {
+			var sb strings.Builder
+			sb.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
+			if sess.Title != "" {
+				sb.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
+			}
+			if sess.Model != "" {
+				sb.WriteString(fmt.Sprintf("Model: %s\n", sess.Model))
+			}
+			if path := activeSessionPath(ctx); path != "" {
+				sb.WriteString(fmt.Sprintf("Autosave: %s\n", path))
+			}
+			sb.WriteString(fmt.Sprintf("Messages: %d", len(sess.Messages)))
+			return sb.String(), nil
+		}
 	}
-	if ctx.SessionControl == nil {
+	if ctx != nil && ctx.ListSessions != nil && (action == "" || action == "list" || action == "ls") {
+		summaries, err := ctx.ListSessions()
+		if err != nil {
+			return fmt.Sprintf("session list error: %v", err), nil
+		}
+		return renderManagedSessionSummaries(summaries), nil
+	}
+	if ctx == nil || ctx.SessionControl == nil {
 		return "Session management not available", nil
 	}
 
@@ -906,8 +1068,37 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 		}
 		return fmt.Sprintf("Created session '%s' (id: %s)", session.Title, session.ID), nil
 	default:
-		return "Usage: /session [list|new <title>|load <session-id|recent|path>]", nil
+		return "Usage: /session [list|show|new <title>|load <session-id|recent|path>|fork [branch-name]]", nil
 	}
+}
+
+func forkParentID(sess *session.Session) string {
+	if sess == nil || sess.ForkInfo == nil {
+		return ""
+	}
+	return sess.ForkInfo.ParentSessionID
+}
+
+func renderManagedSessionSummaries(summaries []session.ManagedSessionSummary) string {
+	if len(summaries) == 0 {
+		return "No sessions found"
+	}
+	var sb strings.Builder
+	sb.WriteString("Sessions:\n")
+	for _, summary := range summaries {
+		sb.WriteString(fmt.Sprintf("  %s  messages=%d", summary.ID, summary.MessageCount))
+		if summary.BranchName != nil && *summary.BranchName != "" {
+			sb.WriteString(fmt.Sprintf("  branch=%s", *summary.BranchName))
+		}
+		if summary.ParentSessionID != nil && *summary.ParentSessionID != "" {
+			sb.WriteString(fmt.Sprintf("  parent=%s", *summary.ParentSessionID))
+		}
+		if summary.Path != "" {
+			sb.WriteString(fmt.Sprintf("\n    %s", summary.Path))
+		}
+		sb.WriteString("\n")
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 func (r *CommandRegistry) handleAgents(args string, ctx *CommandContext) (string, error) {
@@ -1239,8 +1430,11 @@ func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string,
 	}
 
 	path := filepath.Join(shareDir, filename)
-	markdown := renderSessionMarkdown(sess)
-	if err := os.WriteFile(path, []byte(markdown), 0644); err != nil {
+	markdown, err := session.RenderExport(sess, session.ExportFormatMarkdown)
+	if err != nil {
+		return fmt.Sprintf("share error: %v", err), nil
+	}
+	if err := os.WriteFile(path, markdown, 0644); err != nil {
 		return fmt.Sprintf("share error: %v", err), nil
 	}
 	return fmt.Sprintf("Share created\n  File             %s\n  Session          %s\n  Messages         %d", path, sess.SessionID, len(sess.Messages)), nil
@@ -1420,25 +1614,69 @@ func (r *CommandRegistry) handleBranch(args string, ctx *CommandContext) (string
 
 func (r *CommandRegistry) handleRewind(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Usage: /rewind <message-index>\nRewinds the session to a previous message.", nil
+		return "Usage: /rewind <message-index>|--steps <count>|last-turn\nRewinds the session to a previous message.", nil
 	}
 	sess := activeSession(ctx)
 	if sess == nil {
 		return "Rewind not available without active session context", nil
 	}
-	index, err := strconv.Atoi(strings.TrimSpace(args))
-	if err != nil || index < 0 {
-		return "Usage: /rewind <message-index>\nmessage-index must be a non-negative number", nil
+	index, mode, usage := parseRewindTarget(args, sess)
+	if usage != "" {
+		return usage, nil
 	}
 	if index > len(sess.Messages) {
 		return fmt.Sprintf("Cannot rewind to %d; session has %d messages", index, len(sess.Messages)), nil
 	}
 	removed := len(sess.Messages) - index
+	if removed == 0 {
+		return fmt.Sprintf("Rewind made no changes; session already has %d messages", len(sess.Messages)), nil
+	}
 	sess.Messages = append([]types.ConversationMessage(nil), sess.Messages[:index]...)
 	if err := saveActiveSession(ctx); err != nil {
 		return fmt.Sprintf("rewind save error: %v", err), nil
 	}
+	if mode != "" {
+		return fmt.Sprintf("Rewound session (%s) to %d messages; removed %d messages", mode, index, removed), nil
+	}
 	return fmt.Sprintf("Rewound session to %d messages; removed %d messages", index, removed), nil
+}
+
+func (r *CommandRegistry) handleUndo(args string, ctx *CommandContext) (string, error) {
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Undo not available without active session context", nil
+	}
+	index := lastAssistantResponseStart(sess.Messages)
+	if index < 0 {
+		return "Undo found no assistant response to remove", nil
+	}
+	removed := len(sess.Messages) - index
+	sess.Messages = append([]types.ConversationMessage(nil), sess.Messages[:index]...)
+	if err := saveActiveSession(ctx); err != nil {
+		return fmt.Sprintf("undo save error: %v", err), nil
+	}
+	return fmt.Sprintf("Undid last assistant response; removed %d messages\nNote: filesystem changes made by tools are not reverted.", removed), nil
+}
+
+func (r *CommandRegistry) handleRetry(args string, ctx *CommandContext) (string, error) {
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Retry not available without active session context", nil
+	}
+	index := lastAssistantResponseStart(sess.Messages)
+	if index < 0 {
+		return "Retry found no assistant response to remove", nil
+	}
+	lastUser := lastUserTextBefore(sess.Messages, index)
+	removed := len(sess.Messages) - index
+	sess.Messages = append([]types.ConversationMessage(nil), sess.Messages[:index]...)
+	if err := saveActiveSession(ctx); err != nil {
+		return fmt.Sprintf("retry save error: %v", err), nil
+	}
+	if lastUser == "" {
+		return fmt.Sprintf("Prepared retry by removing %d assistant/tool messages", removed), nil
+	}
+	return fmt.Sprintf("Prepared retry by removing %d assistant/tool messages\nLast user prompt: %s", removed, firstLine(lastUser)), nil
 }
 
 func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (string, error) {
@@ -1485,6 +1723,99 @@ func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (strin
 		writeTaskField(&sb, "Compact", firstLine(sess.Compaction.Summary))
 	}
 	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func parseRewindTarget(args string, sess *session.Session) (int, string, string) {
+	usage := "Usage: /rewind <message-index>|--steps <count>|last-turn"
+	trimmed := strings.TrimSpace(args)
+	if trimmed == "" || trimmed == "-h" || trimmed == "--help" || trimmed == "help" {
+		return 0, "", usage
+	}
+	fields := strings.Fields(trimmed)
+	if len(fields) > 0 {
+		switch strings.ToLower(fields[0]) {
+		case "--steps", "-n", "steps":
+			if len(fields) < 2 {
+				return 0, "", usage + "\nmissing step count"
+			}
+			steps, err := strconv.Atoi(fields[1])
+			if err != nil || steps < 0 {
+				return 0, "", usage + "\nstep count must be a non-negative number"
+			}
+			index := len(sess.Messages) - steps
+			if index < 0 {
+				index = 0
+			}
+			return index, fmt.Sprintf("steps=%d", steps), ""
+		case "--to", "to", "index":
+			if len(fields) < 2 {
+				return 0, "", usage + "\nmissing message index"
+			}
+			index, err := strconv.Atoi(fields[1])
+			if err != nil || index < 0 {
+				return 0, "", usage + "\nmessage-index must be a non-negative number"
+			}
+			return index, "", ""
+		case "last", "turn", "last-turn":
+			index := lastConversationTurnStart(sess.Messages)
+			if index < 0 {
+				return len(sess.Messages), "last-turn", ""
+			}
+			return index, "last-turn", ""
+		}
+	}
+	if strings.HasPrefix(trimmed, "-") && len(trimmed) > 1 {
+		steps, err := strconv.Atoi(strings.TrimPrefix(trimmed, "-"))
+		if err != nil || steps < 0 {
+			return 0, "", usage + "\nstep count must be a non-negative number"
+		}
+		index := len(sess.Messages) - steps
+		if index < 0 {
+			index = 0
+		}
+		return index, fmt.Sprintf("steps=%d", steps), ""
+	}
+	index, err := strconv.Atoi(trimmed)
+	if err != nil || index < 0 {
+		return 0, "", usage + "\nmessage-index must be a non-negative number"
+	}
+	return index, "", ""
+}
+
+func lastConversationTurnStart(messages []types.ConversationMessage) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return i
+		}
+	}
+	if len(messages) == 0 {
+		return -1
+	}
+	return len(messages) - 1
+}
+
+func lastAssistantResponseStart(messages []types.ConversationMessage) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		switch messages[i].Role {
+		case types.MessageRoleAssistant:
+			return i
+		case types.MessageRoleUser:
+			return -1
+		}
+	}
+	return -1
+}
+
+func lastUserTextBefore(messages []types.ConversationMessage, before int) string {
+	if before > len(messages) {
+		before = len(messages)
+	}
+	for i := before - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return firstTextBlock(messages[i])
+		}
+	}
+	return ""
 }
 
 func executeRuntimeTool(ctx *CommandContext, toolName string, input string) (string, error) {
@@ -1692,54 +2023,6 @@ func clampUint64ToUint32(v uint64) uint32 {
 		return ^uint32(0)
 	}
 	return uint32(v)
-}
-
-func renderSessionMarkdown(sess *session.Session) string {
-	var b strings.Builder
-	b.WriteString("# Conversation Export\n\n")
-	b.WriteString(fmt.Sprintf("Session: %s\n\n", sess.SessionID))
-	for i, msg := range sess.Messages {
-		b.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, roleLabel(msg.Role)))
-		for _, block := range msg.Blocks {
-			switch block.Type {
-			case "text":
-				if strings.TrimSpace(block.Text) != "" {
-					b.WriteString(block.Text + "\n")
-				}
-			case "tool_use":
-				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_\n", block.ToolName, block.ToolUseID))
-				if strings.TrimSpace(block.ToolInput) != "" {
-					b.WriteString("```json\n" + block.ToolInput + "\n```\n")
-				}
-			case "tool_result":
-				status := "ok"
-				if block.IsError {
-					status = "error"
-				}
-				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_\n", block.ToolName, block.ToolUseID, status))
-				if strings.TrimSpace(block.Output) != "" {
-					b.WriteString("```\n" + block.Output + "\n```\n")
-				}
-			}
-		}
-		b.WriteString("---\n\n")
-	}
-	return b.String()
-}
-
-func roleLabel(role types.MessageRole) string {
-	switch role {
-	case types.MessageRoleSystem:
-		return "System"
-	case types.MessageRoleUser:
-		return "User"
-	case types.MessageRoleAssistant:
-		return "Assistant"
-	case types.MessageRoleTool:
-		return "Tool"
-	default:
-		return "Unknown"
-	}
 }
 
 func renderMcpServerList(manager *mcppkg.McpServerManager) string {

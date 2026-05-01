@@ -139,9 +139,9 @@ func formatUSD(amount float64) string {
 
 // UsageTracker accumulates token usage across conversation turns.
 type UsageTracker struct {
-	LatestTurn  types.TokenUsage
-	Cumulative  types.CumulativeUsage
-	TurnCount   uint32
+	LatestTurn types.TokenUsage
+	Cumulative types.CumulativeUsage
+	TurnCount  uint32
 }
 
 // NewUsageTracker creates an empty tracker.
@@ -162,6 +162,7 @@ func (t *UsageTracker) Record(u types.TokenUsage) {
 		t.Cumulative.TotalTokens += uint64(u.TotalTokens)
 	}
 	t.TurnCount++
+	t.Cumulative.TurnCount = t.TurnCount
 }
 
 // CurrentTurnUsage returns the most recent turn's usage.

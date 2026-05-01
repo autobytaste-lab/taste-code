@@ -98,6 +98,156 @@ func TestCommandRegistryClearRewindAndSaveActiveSession(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryRewindRelativeForms(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "session.jsonl")
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("one"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("two")}),
+		types.NewUserText("three"),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
+		types.NewToolResult("call-1", "bash", "/tmp\n", false),
+	}
+	saveCount := 0
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		SaveSession: func() error {
+			saveCount++
+			return sess.SaveToPath(path)
+		},
+	})
+
+	out, err := reg.Execute("/rewind --steps 2")
+	if err != nil {
+		t.Fatalf("execute rewind --steps: %v", err)
+	}
+	if !strings.Contains(out, "steps=2") || !strings.Contains(out, "removed 2 messages") {
+		t.Fatalf("unexpected relative rewind output: %s", out)
+	}
+	if len(sess.Messages) != 3 {
+		t.Fatalf("messages after relative rewind = %d, want 3", len(sess.Messages))
+	}
+
+	out, err = reg.Execute("/rewind last-turn")
+	if err != nil {
+		t.Fatalf("execute rewind last-turn: %v", err)
+	}
+	if !strings.Contains(out, "last-turn") || !strings.Contains(out, "removed 1 messages") {
+		t.Fatalf("unexpected last-turn rewind output: %s", out)
+	}
+	if len(sess.Messages) != 2 {
+		t.Fatalf("messages after last-turn rewind = %d, want 2", len(sess.Messages))
+	}
+	if saveCount != 2 {
+		t.Fatalf("save count = %d, want 2", saveCount)
+	}
+}
+
+func TestCommandRegistryUndoAndRetryTrimAssistantResponse(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "session.jsonl")
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("first"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first response")}),
+		types.NewUserText("run pwd"),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
+		types.NewToolResult("call-1", "bash", "/tmp\n", false),
+	}
+	saveCount := 0
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		SaveSession: func() error {
+			saveCount++
+			return sess.SaveToPath(path)
+		},
+	})
+
+	out, err := reg.Execute("/undo")
+	if err != nil {
+		t.Fatalf("execute undo: %v", err)
+	}
+	if !strings.Contains(out, "Undid last assistant response") || !strings.Contains(out, "filesystem changes") {
+		t.Fatalf("unexpected undo output: %s", out)
+	}
+	if len(sess.Messages) != 3 || sess.Messages[2].TextContent() != "run pwd" {
+		t.Fatalf("undo should leave last user prompt for retry: %#v", sess.Messages)
+	}
+
+	sess.Messages = append(sess.Messages,
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("failed")}),
+	)
+	out, err = reg.Execute("/retry")
+	if err != nil {
+		t.Fatalf("execute retry: %v", err)
+	}
+	if !strings.Contains(out, "Prepared retry") || !strings.Contains(out, "Last user prompt: run pwd") {
+		t.Fatalf("unexpected retry output: %s", out)
+	}
+	if len(sess.Messages) != 3 || sess.Messages[2].TextContent() != "run pwd" {
+		t.Fatalf("retry should leave last user prompt: %#v", sess.Messages)
+	}
+	if saveCount != 2 {
+		t.Fatalf("save count = %d, want 2", saveCount)
+	}
+}
+
+func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "session.jsonl")
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("first request about README.md"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first response")}),
+		types.NewUserText("second request"),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
+		types.NewToolResult("call-1", "bash", "/tmp/project\n", false),
+		types.NewUserText("third request"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("third response")}),
+	}
+	saveCount := 0
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		SessionPath: func() string {
+			return path
+		},
+		SaveSession: func() error {
+			saveCount++
+			return sess.SaveToPath(path)
+		},
+	})
+
+	out, err := reg.Execute("/compact")
+	if err != nil {
+		t.Fatalf("execute compact: %v", err)
+	}
+	for _, want := range []string{"Compaction", "Result           compacted session", "Messages", "Removed", "Preserved", "Estimated tokens", "Summary preview", "Autosave"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("compact output missing %q:\n%s", want, out)
+		}
+	}
+	if saveCount != 1 {
+		t.Fatalf("save count = %d, want 1", saveCount)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("session compaction metadata missing: %#v", sess.Compaction)
+	}
+	loaded, err := session.LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("load compacted session: %v", err)
+	}
+	if loaded.Compaction == nil || loaded.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("persisted compaction metadata missing: %#v", loaded.Compaction)
+	}
+}
+
 func TestCommandRegistryRenameUpdatesAndPersistsActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -174,6 +324,49 @@ func TestCommandRegistryExportActiveSession(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("export missing %q:\n%s", want, string(data))
 		}
+	}
+}
+
+func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
+	tmp := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(tmp)
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("hello formats"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("format response")}),
+	}
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		CWD: tmp,
+	})
+
+	out, err := reg.Execute("/export --format text -")
+	if err != nil {
+		t.Fatalf("execute text export: %v", err)
+	}
+	if !strings.Contains(out, "Conversation Export") || !strings.Contains(out, "[1] User") || !strings.Contains(out, "hello formats") {
+		t.Fatalf("unexpected text export:\n%s", out)
+	}
+
+	jsonPath := filepath.Join(tmp, "export.json")
+	out, err = reg.Execute("/export --format json " + jsonPath)
+	if err != nil {
+		t.Fatalf("execute json export: %v", err)
+	}
+	if !strings.Contains(out, "wrote json transcript") {
+		t.Fatalf("unexpected json export output: %s", out)
+	}
+	data, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read json export: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatalf("json export invalid: %v\n%s", err, data)
+	}
+	if payload["session_id"] != sess.SessionID {
+		t.Fatalf("session_id = %v, want %s", payload["session_id"], sess.SessionID)
 	}
 }
 
@@ -625,6 +818,70 @@ func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 	for _, want := range []string{"Loaded session session-loaded", "Autosave: /tmp/session-loaded.jsonl", "Messages: 1"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("/resume output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistrySessionListAndForkUseManagedCallbacks(t *testing.T) {
+	branch := "feature/session-fork"
+	parent := "session-parent"
+	forked := session.New()
+	forked.SessionID = "session-forked"
+	forked.Messages = []types.ConversationMessage{types.NewUserText("fork me")}
+	forked.ForkInfo = &session.SessionFork{ParentSessionID: parent, BranchName: &branch}
+	listCalled := false
+	forkCalled := false
+	reg := NewCommandRegistry(&CommandContext{
+		ListSessions: func() ([]session.ManagedSessionSummary, error) {
+			listCalled = true
+			return []session.ManagedSessionSummary{
+				{
+					ID:              parent,
+					Path:            "/tmp/session-parent.jsonl",
+					MessageCount:    3,
+					ParentSessionID: nil,
+				},
+				{
+					ID:              forked.SessionID,
+					Path:            "/tmp/session-forked.jsonl",
+					MessageCount:    1,
+					ParentSessionID: &parent,
+					BranchName:      &branch,
+				},
+			}, nil
+		},
+		ForkSession: func(branchName string) (*session.Session, string, error) {
+			forkCalled = true
+			if branchName != branch {
+				t.Fatalf("branchName = %q, want %q", branchName, branch)
+			}
+			return forked, "/tmp/session-forked.jsonl", nil
+		},
+	})
+
+	out, err := reg.Execute("/session list")
+	if err != nil {
+		t.Fatalf("execute /session list: %v", err)
+	}
+	if !listCalled {
+		t.Fatal("expected ListSessions callback")
+	}
+	for _, want := range []string{"Sessions:", parent, "messages=3", forked.SessionID, "branch=feature/session-fork", "parent=session-parent"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/session list missing %q:\n%s", want, out)
+		}
+	}
+
+	out, err = reg.Execute("/session fork " + branch)
+	if err != nil {
+		t.Fatalf("execute /session fork: %v", err)
+	}
+	if !forkCalled {
+		t.Fatal("expected ForkSession callback")
+	}
+	for _, want := range []string{"Forked session session-forked", "Autosave: /tmp/session-forked.jsonl", "Parent: session-parent", "Messages: 1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/session fork missing %q:\n%s", want, out)
 		}
 	}
 }

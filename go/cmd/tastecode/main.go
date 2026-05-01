@@ -1145,6 +1145,54 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			)
 			return sess, handle.Path, nil
 		},
+		ListSessions: func() ([]session.ManagedSessionSummary, error) {
+			return store.ListSessions()
+		},
+		ForkSession: func(branchName string) (*session.Session, string, error) {
+			if err := sess.SaveToPath(handle.Path); err != nil {
+				return nil, "", fmt.Errorf("save current session: %w", err)
+			}
+			branchName = strings.TrimSpace(branchName)
+			var branch *string
+			if branchName != "" {
+				branch = &branchName
+			}
+			forked, err := store.ForkSession(sess, branch)
+			if err != nil {
+				return nil, "", err
+			}
+			if monitor != nil && monitor != processMonitor {
+				_ = monitor.Close()
+			}
+			nextMonitor := logger.Default()
+			if processMonitor != nil {
+				if sessionMonitor, logErr := processMonitor.ForSession(forked.Session.SessionID); logErr != nil {
+					processMonitor.Error("repl.session_logger_failed", logErr, "session_id", forked.Session.SessionID)
+				} else {
+					nextMonitor = sessionMonitor
+					monitor = sessionMonitor
+				}
+			}
+			forked.Session.Model = client.Model()
+			forked.Session.WithWorkspaceRoot(store.WorkspaceRoot()).WithPersistencePath(forked.Handle.Path)
+			sess = forked.Session
+			handle = forked.Handle
+			rt = runtimepkg.New(
+				sess,
+				client,
+				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), askHandler, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+			)
+			nextMonitor.Info("repl.session_forked",
+				"session_id", sess.SessionID,
+				"parent_session_id", forked.ParentSessionID,
+				"model", client.Model(),
+				"provider", client.Provider().String(),
+				"cwd", cwd,
+				"autosave_path", handle.Path,
+				"log_path", nextMonitor.Path(),
+			)
+			return sess, handle.Path, nil
+		},
 	})
 
 	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -2132,15 +2180,21 @@ func handleReplSlashCommand(
 				return err.Error(), true
 			}
 			return strings.TrimRight(output, "\n"), true
+		case "fork":
+			output, err := registry.Execute(input)
+			if err != nil {
+				return err.Error(), true
+			}
+			return strings.TrimRight(output, "\n"), true
 		case "", "show":
 			return fmt.Sprintf("Session: %s\nAutosave: %s\nMessages: %d", (*sess).SessionID, handle.Path, len((*sess).Messages)), true
 		}
 	case "compact":
-		result, err := session.CompactSession(*sess, session.CompactionConfig{PreserveRecentMessages: 4})
+		output, err := registry.Execute("/compact")
 		if err != nil {
-			return fmt.Sprintf("compact error: %v", err), true
+			return err.Error(), true
 		}
-		return fmt.Sprintf("Compacted session: removed %d messages", result.RemovedMessageCount), true
+		return strings.TrimRight(output, "\n"), true
 	case "help", "h", "?":
 		output, err := registry.Execute("/help" + optionalCommandArgs(args))
 		if err != nil {
@@ -2353,56 +2407,32 @@ func exportSession(sessionReference string, outputPath string, format cli.Output
 		os.Exit(1)
 	}
 
-	// Generate markdown export
-	var b strings.Builder
-	b.WriteString("# Conversation Export\n\n")
-	for i, msg := range sess.Messages {
-		role := "unknown"
-		switch msg.Role {
-		case types.MessageRoleSystem:
-			role = "System"
-		case types.MessageRoleUser:
-			role = "User"
-		case types.MessageRoleAssistant:
-			role = "Assistant"
-		case types.MessageRoleTool:
-			role = "Tool"
-		}
-		b.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, role))
-
-		for _, block := range msg.Blocks {
-			switch block.Type {
-			case "text":
-				b.WriteString(block.Text + "\n")
-			case "tool_use":
-				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_\n", block.ToolName, block.ToolUseID))
-			case "tool_result":
-				status := "ok"
-				if block.IsError {
-					status = "error"
-				}
-				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_\n", block.ToolName, block.ToolUseID, status))
-			}
-		}
-		b.WriteString("---\n\n")
+	exportFormat := session.ExportFormatMarkdown
+	if outputPath != "" {
+		exportFormat = session.InferExportFormat(outputPath, exportFormat)
+	}
+	exportData, err := session.RenderExport(sess, exportFormat)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error rendering export: %v\n", err)
+		os.Exit(1)
 	}
 
 	if outputPath != "" {
-		if err := os.WriteFile(outputPath, []byte(b.String()), 0644); err != nil {
+		if err := os.WriteFile(outputPath, exportData, 0644); err != nil {
 			fmt.Fprintf(os.Stderr, "error writing export: %v\n", err)
 			os.Exit(1)
 		}
 		if format == cli.OutputJSON {
-			fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","messages":%d}`+"\n",
-				sess.SessionID, outputPath, len(sess.Messages))
+			fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","format":"%s","messages":%d}`+"\n",
+				sess.SessionID, outputPath, exportFormat, len(sess.Messages))
 		} else {
-			fmt.Printf("Export\n  Result           wrote markdown transcript\n  File             %s\n  Session          %s\n  Messages         %d\n",
-				outputPath, sess.SessionID, len(sess.Messages))
+			fmt.Printf("Export\n  Result           wrote %s transcript\n  File             %s\n  Session          %s\n  Messages         %d\n",
+				exportFormat, outputPath, sess.SessionID, len(sess.Messages))
 		}
 	} else if format == cli.OutputJSON {
 		fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","messages":%d,"markdown":%s}`+"\n",
-			sess.SessionID, resolvedPath, len(sess.Messages), jsonString(b.String()))
+			sess.SessionID, resolvedPath, len(sess.Messages), jsonString(string(exportData)))
 	} else {
-		fmt.Print(b.String())
+		fmt.Print(string(exportData))
 	}
 }

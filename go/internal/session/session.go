@@ -176,6 +176,7 @@ func LoadFromPath(path string) (*Session, error) {
 		}
 	}
 
+	sess.Messages = RepairMalformedMessages(sess.Messages)
 	sess.persistencePath = path
 	return sess, nil
 }
@@ -487,7 +488,100 @@ func parseLegacyJSON(content string) (*Session, error) {
 	if sess.SessionID == "" {
 		sess.SessionID = generateSessionID()
 	}
+	sess.Messages = RepairMalformedMessages(sess.Messages)
 	return &sess, nil
+}
+
+// RepairMalformedMessages removes malformed streamed tool-call fragments and
+// orphaned tool results from loaded sessions before they can poison future
+// provider requests.
+func RepairMalformedMessages(messages []types.ConversationMessage) []types.ConversationMessage {
+	if len(messages) == 0 {
+		return nil
+	}
+	repaired := make([]types.ConversationMessage, 0, len(messages))
+	for _, msg := range messages {
+		cleaned := repairMalformedBlocks(msg)
+		if len(cleaned.Blocks) == 0 {
+			continue
+		}
+		repaired = append(repaired, cleaned)
+	}
+	return dropOrphanToolResults(repaired)
+}
+
+func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMessage {
+	blocks := make([]types.ContentBlock, 0, len(msg.Blocks))
+	switch msg.Role {
+	case types.MessageRoleAssistant:
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "text":
+				if strings.TrimSpace(block.Text) != "" {
+					blocks = append(blocks, block)
+				}
+			case "tool_use":
+				if block.ToolUseID != "" && block.ToolName != "" {
+					blocks = append(blocks, block)
+				}
+			default:
+				blocks = append(blocks, block)
+			}
+		}
+	case types.MessageRoleTool:
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_result" && block.ToolUseID != "" {
+				blocks = append(blocks, block)
+			}
+		}
+	default:
+		blocks = append(blocks, msg.Blocks...)
+	}
+	msg.Blocks = blocks
+	return msg
+}
+
+func dropOrphanToolResults(messages []types.ConversationMessage) []types.ConversationMessage {
+	result := make([]types.ConversationMessage, 0, len(messages))
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleTool {
+			result = append(result, msg)
+			continue
+		}
+		assistantIdx := nearestPrecedingNonToolMessage(messages, i)
+		if assistantIdx < 0 || messages[assistantIdx].Role != types.MessageRoleAssistant {
+			continue
+		}
+		validToolUseIDs := make(map[string]bool)
+		for _, block := range messages[assistantIdx].Blocks {
+			if block.Type == "tool_use" && block.ToolUseID != "" && block.ToolName != "" {
+				validToolUseIDs[block.ToolUseID] = true
+			}
+		}
+		if len(validToolUseIDs) == 0 {
+			continue
+		}
+		cleaned := msg
+		cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_result" && validToolUseIDs[block.ToolUseID] {
+				cleaned.Blocks = append(cleaned.Blocks, block)
+			}
+		}
+		if len(cleaned.Blocks) > 0 {
+			result = append(result, cleaned)
+		}
+	}
+	return result
+}
+
+func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index int) int {
+	for i := index - 1; i >= 0; i-- {
+		if messages[i].Role != types.MessageRoleTool {
+			return i
+		}
+	}
+	return -1
 }
 
 // --- Persistence helpers ---

@@ -358,3 +358,37 @@ func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing
 		t.Fatalf("maxTokens = %d, want provider fallback %d", rt.maxTokens, api.MaxTokensForModel(model))
 	}
 }
+
+func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T) {
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("first"),
+		types.NewAssistantWithUsage(
+			[]types.ContentBlock{types.NewTextBlock("first response")},
+			&types.TokenUsage{InputTokens: 100, OutputTokens: 40, TotalTokens: 140},
+		),
+		types.NewUserText("second"),
+		types.NewAssistantWithUsage(
+			[]types.ContentBlock{types.NewTextBlock("second response")},
+			&types.TokenUsage{InputTokens: 50, OutputTokens: 25},
+		),
+	}
+
+	rt := New(sess, nil)
+	cumulative := rt.CumulativeUsage()
+	if cumulative.InputTokens != 150 {
+		t.Fatalf("input tokens = %d, want 150", cumulative.InputTokens)
+	}
+	if cumulative.OutputTokens != 65 {
+		t.Fatalf("output tokens = %d, want 65", cumulative.OutputTokens)
+	}
+	if cumulative.TotalTokens != 215 {
+		t.Fatalf("total tokens = %d, want 215", cumulative.TotalTokens)
+	}
+	if cumulative.TurnCount != 2 {
+		t.Fatalf("turn count = %d, want 2", cumulative.TurnCount)
+	}
+	if rt.UsageTracker().Turns() != 2 {
+		t.Fatalf("tracker turns = %d, want 2", rt.UsageTracker().Turns())
+	}
+}
