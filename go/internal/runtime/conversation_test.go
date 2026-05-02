@@ -422,6 +422,16 @@ func TestConversationRuntimeAutoCompactionThresholdOption(t *testing.T) {
 	if rt.autoCompactionThreshold != DefaultAutoCompactionThreshold() {
 		t.Fatalf("zero autoCompactionThreshold = %d, want %d", rt.autoCompactionThreshold, DefaultAutoCompactionThreshold())
 	}
+
+	rt.SetAutoCompactionThreshold(UnlimitedAutoCompactionThreshold)
+	if got := rt.AutoCompactionThreshold(); got != UnlimitedAutoCompactionThreshold {
+		t.Fatalf("AutoCompactionThreshold = %d, want %d", got, UnlimitedAutoCompactionThreshold)
+	}
+
+	rt.SetAutoCompactionThreshold(0)
+	if got := rt.AutoCompactionThreshold(); got != DefaultAutoCompactionThreshold() {
+		t.Fatalf("zero SetAutoCompactionThreshold = %d, want %d", got, DefaultAutoCompactionThreshold())
+	}
 }
 
 func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
@@ -486,6 +496,72 @@ func TestMaybePostTurnCompactionBelowThresholdNoops(t *testing.T) {
 	}
 	if sess.Compaction != nil {
 		t.Fatalf("unexpected compaction metadata below threshold: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionCompactsUnrelatedOldContext(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("stripe checkout payment webhook invoice subscription billing ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("payment task %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("payment answer %d %s", i, oldBody))}))
+	}
+	recentBody := strings.Repeat("lsp typescript diagnostics language server hover symbols ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("typescript recent %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("typescript response %d %s", i, recentBody))}))
+	}
+	before := sess.MessageCount()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	if !rt.maybeRelevanceCompaction("continue the TypeScript LSP diagnostics and hover symbol work") {
+		t.Fatal("expected relevance compaction for unrelated old payment context")
+	}
+	if sess.MessageCount() >= before {
+		t.Fatalf("message count = %d, want less than %d", sess.MessageCount(), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("missing compaction metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionKeepsRelatedOldContext(t *testing.T) {
+	sess := session.New()
+	body := strings.Repeat("typescript lsp diagnostics language server hover symbols ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("lsp task %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("lsp answer %d %s", i, body))}))
+	}
+	recentBody := strings.Repeat("typescript diagnostics hover ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("recent lsp %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	if rt.maybeRelevanceCompaction("continue TypeScript LSP diagnostics hover symbol implementation") {
+		t.Fatal("did not expect relevance compaction for related old context")
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("legacy payment checkout billing ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, oldBody))}))
+	}
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText("recent lsp diagnostics")
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent lsp diagnostics")}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(UnlimitedAutoCompactionThreshold))
+
+	if rt.maybeRelevanceCompaction("new task: improve TypeScript LSP diagnostics") {
+		t.Fatal("relevance compaction should be disabled for unlimited threshold")
 	}
 }
 
@@ -640,12 +716,44 @@ func (e blockingToolExecutor) Execute(ctx context.Context, toolName string, inpu
 	return "ok " + toolName, nil
 }
 
+type releaseByToolExecutor struct {
+	started  chan<- string
+	releases map[string]<-chan struct{}
+}
+
+func (e releaseByToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	select {
+	case e.started <- toolName:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	if release := e.releases[toolName]; release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return "ok " + toolName, nil
+}
+
 func waitForToolStart(t *testing.T, started <-chan string) {
 	t.Helper()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for parallel tool start")
+	}
+}
+
+func waitForToolResult(t *testing.T, results <-chan string) string {
+	t.Helper()
+	select {
+	case result := <-results:
+		return result
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for streamed tool result")
+		return ""
 	}
 }
 
@@ -728,5 +836,75 @@ func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("executeToolUses did not finish after release")
+	}
+}
+
+func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
+	started := make(chan string, 2)
+	readRelease := make(chan struct{})
+	grepRelease := make(chan struct{})
+	rt := New(session.New(), nil,
+		WithToolExecutor(releaseByToolExecutor{
+			started: started,
+			releases: map[string]<-chan struct{}{
+				"read_file":   readRelease,
+				"grep_search": grepRelease,
+			},
+		}),
+		WithParallelismConfig(ParallelismConfig{Enabled: true, ToolReadParallelism: 2}),
+	)
+
+	streamed := make(chan string, 2)
+	done := make(chan []types.ConversationMessage, 1)
+	errs := make(chan error, 1)
+	go func() {
+		results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+			{Type: types.EventToolUse, ToolUseID: "tool-1", ToolName: "read_file", ToolInput: `{"path":"a.txt"}`},
+			{Type: types.EventToolUse, ToolUseID: "tool-2", ToolName: "grep_search", ToolInput: `{"pattern":"x"}`},
+		}, NewHookAbortSignal(), func(event types.AssistantEvent) {
+			if event.Type == types.EventToolResult {
+				streamed <- event.ToolUseID
+			}
+		})
+		if err != nil {
+			errs <- err
+			return
+		}
+		done <- results
+	}()
+
+	waitForToolStart(t, started)
+	waitForToolStart(t, started)
+	close(grepRelease)
+	if got := waitForToolResult(t, streamed); got != "tool-2" {
+		t.Fatalf("first streamed result = %q, want completed grep result tool-2", got)
+	}
+
+	select {
+	case <-done:
+		t.Fatal("executeToolUses finished before slower parallel tool completed")
+	default:
+	}
+
+	close(readRelease)
+	if got := waitForToolResult(t, streamed); got != "tool-1" {
+		t.Fatalf("second streamed result = %q, want slower read result tool-1", got)
+	}
+
+	select {
+	case err := <-errs:
+		t.Fatalf("executeToolUses: %v", err)
+	case results := <-done:
+		if len(results) != 2 {
+			t.Fatalf("results = %d, want 2", len(results))
+		}
+		if got := results[0].ToolResults()[0].ToolUseID; got != "tool-1" {
+			t.Fatalf("first result ID = %q, want original order tool-1", got)
+		}
+		if got := results[1].ToolResults()[0].ToolUseID; got != "tool-2" {
+			t.Fatalf("second result ID = %q, want original order tool-2", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("executeToolUses did not finish after all releases")
 	}
 }

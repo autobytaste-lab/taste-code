@@ -75,6 +75,8 @@ func isHostCompatibleToolName(name string) bool {
 	switch NormalizeToolName(name) {
 	case "powershell":
 		return goruntime.GOOS == "windows"
+	case "macos_system_profiler", "macos_spotlight_search", "macos_app_list", "macos_open":
+		return goruntime.GOOS == "darwin"
 	default:
 		return true
 	}

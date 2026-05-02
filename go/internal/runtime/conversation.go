@@ -21,6 +21,7 @@ import (
 const (
 	defaultAutoCompactionInputTokensThreshold = 100_000
 	defaultMaxOutputTokens                    = 64000
+	UnlimitedAutoCompactionThreshold          = ^uint32(0)
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
@@ -96,6 +97,29 @@ func WithAutoCompactionThreshold(t uint32) Option {
 		}
 		r.autoCompactionThreshold = t
 	}
+}
+
+// AutoCompactionThreshold returns the active input-token threshold.
+func (r *ConversationRuntime) AutoCompactionThreshold() uint32 {
+	if r == nil {
+		return defaultAutoCompactionInputTokensThreshold
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.autoCompactionThreshold
+}
+
+// SetAutoCompactionThreshold updates the input-token threshold for future turns.
+func (r *ConversationRuntime) SetAutoCompactionThreshold(t uint32) {
+	if r == nil {
+		return
+	}
+	if t == 0 {
+		t = defaultAutoCompactionInputTokensThreshold
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.autoCompactionThreshold = t
 }
 
 // WithParallelismConfig sets bounded parallelism for safe runtime operations.
@@ -329,6 +353,17 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			MinCharsAtEnd:       300,
 		}
 		session.HandleOversizedFirstInput(r.session, config)
+	}
+
+	// Relevance pre-flight: if this turn is clearly about a different task than
+	// older preserved context, compact the old context before waiting for the
+	// fixed threshold. The hard threshold below remains the provider safety net.
+	if r.maybeRelevanceCompaction(userInput) {
+		r.logInfo("turn.relevance_compacted",
+			"session_id", r.session.SessionID,
+			"estimated_tokens", r.EstimatedTokens(),
+			"message_count", len(r.session.Messages),
+		)
 	}
 
 	// Pre-flight: compact if the estimated session token count already
@@ -702,25 +737,23 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 			j++
 		}
 
-		batch, err := r.executeToolUseBatchParallel(ctx, toolUses[i:j], abortSignal)
+		batch, err := r.executeToolUseBatchParallel(ctx, toolUses[i:j], abortSignal, streamCallback)
 		if err != nil {
 			return nil, err
 		}
-		for _, result := range batch {
-			emitToolResult(streamCallback, result)
-			results = append(results, result)
-		}
+		results = append(results, batch...)
 		i = j
 	}
 	return results, nil
 }
 
-func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal) ([]types.ConversationMessage, error) {
+func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
 	if len(toolUses) == 1 {
 		result, err := r.executeTool(ctx, toolUses[0], abortSignal)
 		if err != nil {
 			return nil, fmt.Errorf("execute tool %s: %w", toolUses[0].ToolName, err)
 		}
+		emitToolResult(streamCallback, result)
 		return []types.ConversationMessage{result}, nil
 	}
 
@@ -732,6 +765,7 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 			if err != nil {
 				return nil, fmt.Errorf("execute tool %s: %w", toolUse.ToolName, err)
 			}
+			emitToolResult(streamCallback, result)
 			results = append(results, result)
 		}
 		return results, nil
@@ -767,15 +801,21 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 			out <- toolResult{index: i, result: result, err: err}
 		}()
 	}
-	wg.Wait()
-	close(out)
+	go func() {
+		wg.Wait()
+		close(out)
+	}()
 
 	results := make([]types.ConversationMessage, len(toolUses))
 	var firstErr error
 	for item := range out {
-		if item.err != nil && firstErr == nil {
-			firstErr = item.err
+		if item.err != nil {
+			if firstErr == nil {
+				firstErr = item.err
+			}
+			continue
 		}
+		emitToolResult(streamCallback, item.result)
 		results[item.index] = item.result
 	}
 	if firstErr != nil {
@@ -797,7 +837,8 @@ func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEven
 func isParallelReadOnlyTool(toolName string) bool {
 	switch canonicalExecutorToolName(toolName) {
 	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "lsp", "sleep",
-		"list_mcp_resources", "read_mcp_resource", "task_get", "task_list", "task_output", "cron_list":
+		"list_mcp_resources", "read_mcp_resource", "task_get", "task_list", "task_output", "team_list", "team_get", "cron_list",
+		"macos_system_profiler", "macos_spotlight_search", "macos_app_list":
 		return true
 	default:
 		return false
@@ -1053,6 +1094,167 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	// Break out of the loop so the API call proceeds with
 	// whatever context remains instead of looping forever.
 	return true
+}
+
+const (
+	relevanceCompactionPreserveRecentMessages = 8
+	relevanceCompactionMinMessages            = 14
+	relevanceCompactionMinCompactableTokens   = 1200
+	relevanceCompactionMaxSimilarity          = 0.08
+	relevanceCompactionMinOldTokenShare       = 0.45
+)
+
+func (r *ConversationRuntime) maybeRelevanceCompaction(userInput string) bool {
+	if r == nil || r.session == nil || r.autoCompactionThreshold == UnlimitedAutoCompactionThreshold {
+		return false
+	}
+	if len(r.session.Messages) < relevanceCompactionMinMessages {
+		return false
+	}
+	currentTerms := relevanceTerms(userInput)
+	if len(currentTerms) < 2 {
+		return false
+	}
+	preserve := relevanceCompactionPreserveRecentMessages
+	if len(r.session.Messages) <= preserve {
+		return false
+	}
+	compactableEnd := len(r.session.Messages) - preserve
+	start := relevanceCompactionStart(r.session.Messages)
+	if compactableEnd <= start {
+		return false
+	}
+	compactable := r.session.Messages[start:compactableEnd]
+	recent := r.session.Messages[compactableEnd:]
+	compactableTokens := session.EstimateTokens(compactable)
+	totalTokens := session.EstimateTokens(r.session.Messages)
+	if compactableTokens < relevanceCompactionMinCompactableTokens || totalTokens == 0 {
+		return false
+	}
+	if float64(compactableTokens)/float64(totalTokens) < relevanceCompactionMinOldTokenShare {
+		return false
+	}
+	oldTerms := relevanceTerms(messagesRelevanceText(compactable))
+	recentTerms := relevanceTerms(messagesRelevanceText(recent))
+	oldSimilarity := jaccardSimilarity(currentTerms, oldTerms)
+	recentSimilarity := jaccardSimilarity(currentTerms, recentTerms)
+	taskShift := relevanceTaskShiftSignal(userInput)
+	if oldSimilarity > relevanceCompactionMaxSimilarity && !taskShift {
+		return false
+	}
+	if recentSimilarity > 0 && oldSimilarity >= recentSimilarity && !taskShift {
+		return false
+	}
+	result, err := session.CompactSession(r.session, session.CompactionConfig{
+		PreserveRecentMessages: preserve,
+		MaxEstimatedTokens:     0,
+	})
+	return err == nil && result.RemovedMessageCount > 0
+}
+
+func relevanceCompactionStart(messages []types.ConversationMessage) int {
+	if len(messages) == 0 || messages[0].Role != types.MessageRoleSystem {
+		return 0
+	}
+	if strings.Contains(messages[0].TextContent(), "This session is being continued from a previous conversation that ran out of context.") {
+		return 1
+	}
+	return 0
+}
+
+func messagesRelevanceText(messages []types.ConversationMessage) string {
+	var b strings.Builder
+	for _, msg := range messages {
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "text":
+				b.WriteString(block.Text)
+				b.WriteByte('\n')
+			case "tool_use":
+				b.WriteString(block.ToolName)
+				b.WriteByte(' ')
+				b.WriteString(block.ToolInput)
+				b.WriteByte('\n')
+			case "tool_result":
+				b.WriteString(block.ToolName)
+				b.WriteByte(' ')
+				if len(block.Output) > 1200 {
+					b.WriteString(block.Output[:1200])
+				} else {
+					b.WriteString(block.Output)
+				}
+				b.WriteByte('\n')
+			}
+		}
+	}
+	return b.String()
+}
+
+func relevanceTerms(text string) map[string]struct{} {
+	terms := map[string]struct{}{}
+	var b strings.Builder
+	flush := func() {
+		if b.Len() == 0 {
+			return
+		}
+		token := b.String()
+		b.Reset()
+		if len(token) < 3 || relevanceStopWords[token] {
+			return
+		}
+		terms[token] = struct{}{}
+	}
+	for _, r := range strings.ToLower(text) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			flush()
+		}
+	}
+	flush()
+	return terms
+}
+
+func jaccardSimilarity(left, right map[string]struct{}) float64 {
+	if len(left) == 0 || len(right) == 0 {
+		return 0
+	}
+	intersection := 0
+	for term := range left {
+		if _, ok := right[term]; ok {
+			intersection++
+		}
+	}
+	union := len(left) + len(right) - intersection
+	if union == 0 {
+		return 0
+	}
+	return float64(intersection) / float64(union)
+}
+
+func relevanceTaskShiftSignal(input string) bool {
+	lower := strings.ToLower(input)
+	for _, phrase := range []string{
+		"new task", "different task", "another task", "unrelated", "switch to",
+		"now work on", "let's work on", "start new", "next task",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+var relevanceStopWords = map[string]bool{
+	"the": true, "and": true, "for": true, "you": true, "that": true, "this": true,
+	"with": true, "from": true, "have": true, "has": true, "are": true, "was": true,
+	"were": true, "will": true, "would": true, "could": true, "should": true,
+	"not": true, "but": true, "can": true, "all": true, "any": true, "into": true,
+	"when": true, "then": true, "than": true, "there": true, "their": true,
+	"about": true, "current": true, "context": true, "task": true, "work": true,
+	"feature": true, "issue": true, "fix": true, "build": true, "make": true,
+	"update": true, "change": true, "code": true, "file": true, "files": true,
 }
 
 // maybePostTurnCompaction checks if we need to compact after completing a turn.

@@ -139,8 +139,14 @@ def phase_sort_key(value: str) -> tuple:
 
 
 def is_complete_status(value: str) -> bool:
-    lower = value.lower()
-    return any(marker in lower for marker in ("complete", "completed", "done", "[x]", "passed"))
+    lower = re.sub(r"\s+", " ", value.lower()).strip()
+    if not lower:
+        return False
+    if re.search(r"\[[x✓]\]", lower):
+        return True
+    if re.search(r"\b(incomplete|not complete|not done|blocked|pending|todo|to do|in progress|executing|running|failed|fail|needs work)\b", lower):
+        return False
+    return bool(re.search(r"\b(complete|completed|done|passed|verified)\b", lower))
 
 
 def parse_roadmap(content: str) -> list[dict]:
@@ -1586,6 +1592,15 @@ def complete_phase(input_data: dict) -> dict:
     if not number or number == "none":
         fail("phase number is required")
     phase = next((item for item in summary["phases"] if item["number"] == number), {"number": number, "name": f"Phase {number}"})
+    current_state = phase_state({**input_data, "phase": number})
+    force = bool(input_data.get("force") or input_data.get("force_complete"))
+    if not force and not current_state["ready_to_complete"]:
+        missing = [name for name, exists in current_state["artifacts"].items() if name in {"SUMMARY.md", "VERIFICATION.md"} and not exists]
+        fail(
+            "phase is not ready to complete; missing "
+            + ", ".join(missing)
+            + ". Create SUMMARY.md and VERIFICATION.md after implementation/verification, or pass force=true."
+        )
     roadmap = paths["roadmap"].read_text(encoding="utf-8")
     updated, changed = mark_roadmap_complete(roadmap, number)
     if changed:
@@ -1696,6 +1711,32 @@ def autonomous_next(input_data: dict) -> dict:
     summary = roadmap_summary(input_data)
     run = load_run(paths, input_data.get("run_id"))
     if run is None:
+        state = read_state(paths)
+        state_phase_number = str(state.get("Current Phase") or "").strip()
+        state_phase = next((phase for phase in summary["phases"] if phase["number"] == state_phase_number), None)
+        if state_phase and not state_phase["complete"]:
+            run_id = str(input_data.get("run_id") or f"gsd-{int(time.time() * 1000)}")
+            run = {
+                "run_id": run_id,
+                "status": "running",
+                "workspace": str(paths["workspace"]),
+                "planning_dir": str(paths["planning"]),
+                "created_at": utc_now(),
+                "updated_at": utc_now(),
+                "current_phase": state_phase,
+                "completed_phases": [],
+                "remaining_phases": [phase for phase in summary["phases"] if not phase["complete"]],
+                "resumed_from_state": True,
+            }
+            write_run(paths, run)
+            current_state = phase_state({**input_data, "phase": state_phase_number})
+            return {
+                "action": "autonomous_next",
+                "run": run,
+                "status": "continue_current_phase",
+                "current_phase_state": current_state,
+                "next_step": phase_instructions(state_phase, current_state["phase_dir"]),
+            }
         return autonomous_start(input_data)
     current_number = str(run.get("current_phase", {}).get("number") or "")
     current = next((phase for phase in summary["phases"] if phase["number"] == current_number), None)

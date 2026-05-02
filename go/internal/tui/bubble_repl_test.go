@@ -44,6 +44,53 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "done"}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	view := model.View()
+	if !strings.Contains(view, "Thinking") {
+		t.Fatalf("view should show thinking immediately after submit:\n%s", view)
+	}
+	if !model.hasStreamingAssistant() {
+		t.Fatal("submit should create a streaming assistant placeholder")
+	}
+}
+
+func TestBubbleREPLRemovesEmptyThinkingPlaceholderWhenToolStarts(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("inspect")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "read_file",
+		Input:     `{"path":"README.md"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if strings.Contains(view, "Thinking") {
+		t.Fatalf("empty thinking placeholder should be removed after tool starts:\n%s", view)
+	}
+	if !strings.Contains(view, "tool running: read_file") {
+		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
+	}
+}
+
 func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	logo := pixelRobotTigerLogo()
 	lines := strings.Split(logo, "\n")
@@ -341,10 +388,38 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	if !strings.Contains(joined, "tool: write_file") ||
 		!strings.Contains(joined, "README.md  wrote 2 lines") ||
 		!strings.Contains(joined, "@@ -1,1 +1,3 @@") ||
-		!strings.Contains(joined, "+old") ||
-		!strings.Contains(joined, "+new") ||
+		!strings.Contains(joined, "+    1 | old") ||
+		!strings.Contains(joined, "+    2 | new") ||
 		strings.Contains(joined, "output hidden") {
 		t.Fatalf("write_file should show file-change diff preview by default:\n%s", joined)
+	}
+}
+
+func TestBubbleREPLFileChangeDiffShowsLineNumbersAndThreeLineContext(t *testing.T) {
+	output := `{"filePath":"app.go","structuredPatch":[{"oldStart":1,"oldLines":11,"newStart":1,"newLines":11,"lines":[" alpha"," bravo"," charlie"," delta"," echo","-old value","+new value"," foxtrot"," golf"," hotel"," india"," juliet"]}]}`
+	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
+	view := strings.Join(renderToolBlock(entry, 120, true), "\n")
+
+	for _, want := range []string{
+		"   3 | charlie",
+		"   5 | echo",
+		"-    6 | old value",
+		"+    6 | new value",
+		"   9 | hotel",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("numbered diff missing %q:\n%s", want, view)
+		}
+	}
+	for _, unwanted := range []string{
+		"   1 | alpha",
+		"   2 | bravo",
+		"  10 | india",
+		"  11 | juliet",
+	} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("diff should hide context beyond three lines, found %q:\n%s", unwanted, view)
+		}
 	}
 }
 
@@ -357,14 +432,14 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
 	view := strings.Join(renderToolBlock(entry, 100, false), "\n")
 	if !strings.Contains(view, "app.go  updated with 1 hunks") ||
-		!strings.Contains(view, "+line 01") ||
+		!strings.Contains(view, "+    1 | line 01") ||
 		!strings.Contains(view, "diff lines hidden (ctrl+o)") ||
-		strings.Contains(view, "+line 24") {
+		strings.Contains(view, "+   24 | line 24") {
 		t.Fatalf("file change should show collapsed diff preview:\n%s", view)
 	}
 
 	view = strings.Join(renderToolBlock(entry, 100, true), "\n")
-	if !strings.Contains(view, "+line 24") || strings.Contains(view, "diff lines hidden (ctrl+o)") {
+	if !strings.Contains(view, "+   24 | line 24") || strings.Contains(view, "diff lines hidden (ctrl+o)") {
 		t.Fatalf("ctrl+o should expand full file change diff:\n%s", view)
 	}
 }
@@ -787,7 +862,8 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	view := model.View()
 	if !strings.Contains(view, "tool running: read_file") ||
 		!strings.Contains(view, "tool running: grep_search") ||
-		strings.Count(view, "parallel") < 2 ||
+		!strings.Contains(view, "parallel 1/2") ||
+		!strings.Contains(view, "parallel 2/2") ||
 		!strings.Contains(view, "parallel tools 2") {
 		t.Fatalf("parallel running tools should be visible in body and footer:\n%s", view)
 	}
@@ -799,7 +875,7 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "tool: read_file") || !strings.Contains(view, "parallel") {
+	if !strings.Contains(view, "tool: read_file") || !strings.Contains(view, "parallel 1/2") {
 		t.Fatalf("completed result should preserve parallel marker:\n%s", view)
 	}
 }

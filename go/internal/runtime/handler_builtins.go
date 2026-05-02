@@ -488,9 +488,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
 	}
-	if params.Name == "" {
-		return "", fmt.Errorf("team_create requires name")
-	}
+	params.Name = strings.TrimSpace(params.Name)
 
 	type teamAgentLaunch struct {
 		TaskID       string
@@ -586,6 +584,28 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	if len(taskIDs) == 0 {
 		return "", fmt.Errorf("team_create requires at least one task prompt or task_id")
 	}
+	if params.Name == "" {
+		for _, launch := range launches {
+			for _, candidate := range []string{launch.Name, launch.Description, launch.Prompt, launch.TaskID} {
+				if name := compactTeamName(candidate); name != "" {
+					params.Name = name
+					break
+				}
+			}
+			if params.Name != "" {
+				break
+			}
+		}
+		for _, taskID := range taskIDs {
+			if params.Name != "" {
+				break
+			}
+			params.Name = compactTeamName(taskID)
+		}
+		if params.Name == "" {
+			params.Name = "team"
+		}
+	}
 
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
@@ -664,6 +684,25 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	return result, nil
 }
 
+func compactTeamName(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	words := strings.Fields(value)
+	if len(words) > 6 {
+		words = words[:6]
+	}
+	name := strings.Join(words, " ")
+	if len(name) > 48 {
+		name = strings.TrimSpace(name[:48])
+	}
+	if name == "" {
+		return ""
+	}
+	return name
+}
+
 // handleTeamGetBuiltin returns a team status snapshot with aggregated agent lane state.
 func handleTeamGetBuiltin(input string) (string, error) {
 	var params struct {
@@ -692,6 +731,35 @@ func handleTeamGetBuiltin(input string) (string, error) {
 		snapshot.UpdatedAt = updated.UpdatedAt
 	}
 	return toJSON(snapshot)
+}
+
+// handleTeamListBuiltin returns all teams with aggregate status for each team.
+func handleTeamListBuiltin() (string, error) {
+	teams := defaultTeamRegistry.List()
+	snapshots := make([]teamStatusSnapshot, 0, len(teams))
+	for _, team := range teams {
+		snapshot := buildTeamStatusSnapshot(team)
+		status := TeamCreated
+		switch snapshot.Status {
+		case TeamRunning.String():
+			status = TeamRunning
+		case TeamCompleted.String():
+			status = TeamCompleted
+		case TeamFailed.String():
+			status = TeamFailed
+		case TeamDeleted.String():
+			status = TeamDeleted
+		}
+		if updated, ok := defaultTeamRegistry.UpdateStatus(team.TeamID, status); ok {
+			snapshot.UpdatedAt = updated.UpdatedAt
+		}
+		snapshots = append(snapshots, snapshot)
+	}
+	result, _ := toJSON(map[string]interface{}{
+		"teams": snapshots,
+		"count": len(snapshots),
+	})
+	return result, nil
 }
 
 // handleTeamDeleteBuiltin handles team deletion.

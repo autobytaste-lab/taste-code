@@ -371,6 +371,7 @@ func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 	for _, want := range []string{
 		"Start executing the current phase",
 		"tool",
+		"no local token budget cap",
 		"CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md",
 		"action=complete_phase",
 		"autonomous_next",
@@ -671,15 +672,20 @@ func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
 func TestRegisterLspServersFromConfig(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	defer reg.Disconnect("go")
+	defer reg.Disconnect("typescript")
 
 	root := t.TempDir()
 	registered := registerLspServersFromConfig(config.LspConfigCollection{
 		Servers: map[string]config.LspServerConfig{
-			"go": {
+			"golang": {
 				Command:      "gopls",
 				Args:         []string{"serve"},
 				RootPath:     ".",
 				Capabilities: []string{"hover"},
+			},
+			"ts": {
+				Command: "typescript-language-server",
+				Args:    []string{"--stdio"},
 			},
 			"python": {
 				Command:  "pyright-langserver",
@@ -688,8 +694,8 @@ func TestRegisterLspServersFromConfig(t *testing.T) {
 		},
 	}, root)
 
-	if len(registered) != 1 || registered[0] != "go" {
-		t.Fatalf("registered = %v, want [go]", registered)
+	if strings.Join(registered, ",") != "go,typescript" {
+		t.Fatalf("registered = %v, want [go typescript]", registered)
 	}
 	server := reg.Get("go")
 	if server == nil {
@@ -706,6 +712,9 @@ func TestRegisterLspServersFromConfig(t *testing.T) {
 	}
 	if reg.Get("python") != nil {
 		t.Error("disabled python server should not be registered")
+	}
+	if reg.Get("typescript") == nil {
+		t.Error("ts alias should register as typescript")
 	}
 }
 
@@ -749,6 +758,84 @@ func TestRegisterDefaultLspServersDiscoversInstalledCommands(t *testing.T) {
 	if reg.Get("python") != nil {
 		t.Fatal("python should be skipped when explicitly configured")
 	}
+}
+
+func TestRegisterDefaultLspServersDiscoversProjectLocalTypeScriptServer(t *testing.T) {
+	reg := runtimepkg.GetLspRegistry()
+	for _, language := range []string{"go", "rust", "typescript", "javascript", "python", "lua"} {
+		reg.Disconnect(language)
+		defer reg.Disconnect(language)
+	}
+
+	root := t.TempDir()
+	binDir := filepath.Join(root, "node_modules", ".bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	tsServer := filepath.Join(binDir, "typescript-language-server")
+	if err := os.WriteFile(tsServer, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(command string) (string, error) {
+		return "", os.ErrNotExist
+	}
+
+	registered := registerDefaultLspServers(root, map[string]bool{}, lookup)
+	if !containsString(registered, "typescript") || !containsString(registered, "javascript") {
+		t.Fatalf("registered = %v, want typescript and javascript from local server", registered)
+	}
+	server := reg.Get("typescript")
+	if server == nil {
+		t.Fatal("typescript default LSP server should be registered")
+	}
+	if server.CommandPath != tsServer {
+		t.Fatalf("typescript CommandPath = %q, want %q", server.CommandPath, tsServer)
+	}
+}
+
+func TestRegisterDefaultLspServersDiscoversGoplsFromGOBIN(t *testing.T) {
+	reg := runtimepkg.GetLspRegistry()
+	reg.Disconnect("go")
+	defer reg.Disconnect("go")
+
+	root := t.TempDir()
+	goBin := filepath.Join(root, "go-bin")
+	if err := os.MkdirAll(goBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	gopls := filepath.Join(goBin, "gopls")
+	if err := os.WriteFile(gopls, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOBIN", goBin)
+	t.Setenv("GOPATH", "")
+	lookup := func(command string) (string, error) {
+		return "", os.ErrNotExist
+	}
+
+	registered := registerDefaultLspServers(root, map[string]bool{
+		"rust":       true,
+		"typescript": true,
+		"javascript": true,
+		"python":     true,
+		"lua":        true,
+	}, lookup)
+	if strings.Join(registered, ",") != "go" {
+		t.Fatalf("registered = %v, want [go]", registered)
+	}
+	server := reg.Get("go")
+	if server == nil || server.CommandPath != gopls {
+		t.Fatalf("go server = %+v, want command %q", server, gopls)
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // ─── TestInitCommand_FreshRepo creates all expected artifacts ───────────────

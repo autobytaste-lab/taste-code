@@ -40,36 +40,55 @@ type automationPhase struct {
 }
 
 type automationState struct {
-	RunID       string            `json:"run_id"`
-	Objective   string            `json:"objective,omitempty"`
-	CWD         string            `json:"cwd"`
-	PlanningDir string            `json:"planning_dir"`
-	Status      string            `json:"status"`
-	Current     *automationPhase  `json:"current_phase,omitempty"`
-	TeamID      string            `json:"team_id,omitempty"`
-	FromPhase   string            `json:"from_phase,omitempty"`
-	ToPhase     string            `json:"to_phase,omitempty"`
-	OnlyPhase   string            `json:"only_phase,omitempty"`
-	Interactive bool              `json:"interactive,omitempty"`
-	Phases      []automationPhase `json:"phases"`
-	Warnings    []string          `json:"warnings,omitempty"`
-	CreatedAt   string            `json:"created_at"`
-	UpdatedAt   string            `json:"updated_at"`
+	RunID       string                 `json:"run_id"`
+	Objective   string                 `json:"objective,omitempty"`
+	CWD         string                 `json:"cwd"`
+	PlanningDir string                 `json:"planning_dir"`
+	Status      string                 `json:"status"`
+	Current     *automationPhase       `json:"current_phase,omitempty"`
+	TeamID      string                 `json:"team_id,omitempty"`
+	FromPhase   string                 `json:"from_phase,omitempty"`
+	ToPhase     string                 `json:"to_phase,omitempty"`
+	OnlyPhase   string                 `json:"only_phase,omitempty"`
+	Interactive bool                   `json:"interactive,omitempty"`
+	Phases      []automationPhase      `json:"phases"`
+	Profile     *automationTaskProfile `json:"profile,omitempty"`
+	WorkerIDs   []string               `json:"worker_ids,omitempty"`
+	Warnings    []string               `json:"warnings,omitempty"`
+	CreatedAt   string                 `json:"created_at"`
+	UpdatedAt   string                 `json:"updated_at"`
+}
+
+type automationTaskProfile struct {
+	Kind        string   `json:"kind"`
+	Complexity  string   `json:"complexity"`
+	LaneCount   int      `json:"lane_count"`
+	WorkerCount int      `json:"worker_count"`
+	Reasons     []string `json:"reasons,omitempty"`
+}
+
+type automationPhaseLaunch struct {
+	Team      map[string]interface{}
+	Profile   automationTaskProfile
+	WorkerIDs []string
 }
 
 type automationResult struct {
-	Mode      string                 `json:"mode"`
-	Action    string                 `json:"action"`
-	RunID     string                 `json:"run_id,omitempty"`
-	Status    string                 `json:"status"`
-	Objective string                 `json:"objective,omitempty"`
-	Current   *automationPhase       `json:"current_phase,omitempty"`
-	TeamID    string                 `json:"team_id,omitempty"`
-	Team      map[string]interface{} `json:"team,omitempty"`
-	Phases    []automationPhase      `json:"phases,omitempty"`
-	StatePath string                 `json:"state_path,omitempty"`
-	Warnings  []string               `json:"warnings,omitempty"`
-	Next      []string               `json:"next,omitempty"`
+	Mode      string                   `json:"mode"`
+	Action    string                   `json:"action"`
+	RunID     string                   `json:"run_id,omitempty"`
+	Status    string                   `json:"status"`
+	Objective string                   `json:"objective,omitempty"`
+	Current   *automationPhase         `json:"current_phase,omitempty"`
+	TeamID    string                   `json:"team_id,omitempty"`
+	Team      map[string]interface{}   `json:"team,omitempty"`
+	Profile   *automationTaskProfile   `json:"profile,omitempty"`
+	WorkerIDs []string                 `json:"worker_ids,omitempty"`
+	Workers   []map[string]interface{} `json:"workers,omitempty"`
+	Phases    []automationPhase        `json:"phases,omitempty"`
+	StatePath string                   `json:"state_path,omitempty"`
+	Warnings  []string                 `json:"warnings,omitempty"`
+	Next      []string                 `json:"next,omitempty"`
 }
 
 func handleAutomationBuiltin(input string) (string, error) {
@@ -135,22 +154,24 @@ func startAutomationRun(params automationInput) (string, error) {
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	team, err := launchAutomationPhase(state, params)
+	launched, err := launchAutomationPhase(state, params)
 	if err != nil {
 		state.Status = "failed"
 		state.Warnings = append(state.Warnings, err.Error())
 		_ = saveAutomationState(state)
 		return "", err
 	}
-	state.TeamID = stringValue(team["team_id"])
-	state.Status = stringValue(team["status"])
+	state.TeamID = stringValue(launched.Team["team_id"])
+	state.Status = stringValue(launched.Team["status"])
 	if state.Status == "" {
 		state.Status = "running"
 	}
+	state.Profile = &launched.Profile
+	state.WorkerIDs = append([]string(nil), launched.WorkerIDs...)
 	if err := saveAutomationState(state); err != nil {
 		return "", err
 	}
-	return automationResultFromState(state, "start", team)
+	return automationResultFromState(state, "start", launched.Team)
 }
 
 func automationStatus(params automationInput) (string, error) {
@@ -220,20 +241,22 @@ func continueAutomationRun(params automationInput) (string, error) {
 		_ = saveAutomationState(state)
 		return "", err
 	}
-	state.TeamID = stringValue(launched["team_id"])
-	if status := stringValue(launched["status"]); status != "" {
+	state.TeamID = stringValue(launched.Team["team_id"])
+	if status := stringValue(launched.Team["status"]); status != "" {
 		state.Status = status
 	}
+	state.Profile = &launched.Profile
+	state.WorkerIDs = append([]string(nil), launched.WorkerIDs...)
 	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := saveAutomationState(state); err != nil {
 		return "", err
 	}
-	return automationResultFromState(state, "continue", launched)
+	return automationResultFromState(state, "continue", launched.Team)
 }
 
-func launchAutomationPhase(state automationState, params automationInput) (map[string]interface{}, error) {
+func launchAutomationPhase(state automationState, params automationInput) (automationPhaseLaunch, error) {
 	if state.Current == nil {
-		return nil, fmt.Errorf("automation has no current phase")
+		return automationPhaseLaunch{}, fmt.Errorf("automation has no current phase")
 	}
 	objective := strings.TrimSpace(params.Objective)
 	if objective == "" {
@@ -241,6 +264,11 @@ func launchAutomationPhase(state automationState, params automationInput) (map[s
 	}
 	if objective == "" {
 		objective = fmt.Sprintf("Complete Phase %s: %s", state.Current.Number, state.Current.Name)
+	}
+	profile := profileAutomationPhase(objective, state, params)
+	workerIDs, err := createAutomationWorkers(state, profile)
+	if err != nil {
+		return automationPhaseLaunch{}, err
 	}
 	payload := autonomousInput{
 		Action:           "start",
@@ -251,22 +279,345 @@ func launchAutomationPhase(state automationState, params automationInput) (map[s
 		BaseURL:          params.BaseURL,
 		BaseURLCamel:     params.BaseURLCamel,
 		LaneCount:        params.LaneCount,
+		Lanes:            automationProfileLanes(objective, state, profile, params),
 		IsolateWorkspace: params.IsolateWorkspace,
 		Wait:             params.Wait,
 		TimeoutSeconds:   params.TimeoutSeconds,
 	}
 	raw, err := startAutonomousTeam(payload)
 	if err != nil {
-		return nil, err
+		return automationPhaseLaunch{}, err
 	}
 	var result autonomousLaunchResult
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		return nil, fmt.Errorf("decode autonomous output: %w", err)
+		return automationPhaseLaunch{}, fmt.Errorf("decode autonomous output: %w", err)
 	}
+	launch := automationPhaseLaunch{Profile: profile, WorkerIDs: workerIDs}
 	if result.Team != nil {
-		return result.Team, nil
+		launch.Team = result.Team
+		return launch, nil
 	}
-	return map[string]interface{}{"team_id": result.TeamID, "status": result.Status}, nil
+	launch.Team = map[string]interface{}{"team_id": result.TeamID, "status": result.Status}
+	return launch, nil
+}
+
+func profileAutomationPhase(objective string, state automationState, params automationInput) automationTaskProfile {
+	text := strings.ToLower(strings.Join([]string{
+		objective,
+		state.Objective,
+		automationPhaseText(state.Current),
+	}, " "))
+	kind := automationTaskKind(text)
+	score, reasons := automationComplexityScore(text, state)
+	complexity := "simple"
+	switch {
+	case score >= 8:
+		complexity = "very_high"
+	case score >= 5:
+		complexity = "high"
+	case score >= 3:
+		complexity = "medium"
+	}
+	laneCount := 2
+	switch complexity {
+	case "medium":
+		laneCount = 3
+	case "high":
+		laneCount = 4
+	case "very_high":
+		laneCount = 5
+	}
+	if kind == "verification_release" && laneCount < 3 {
+		laneCount = 3
+	}
+	if kind == "architecture_discovery" && laneCount < 3 {
+		laneCount = 3
+	}
+	maxLanes := DetectParallelism().AgentLaneParallelism
+	if maxLanes < 3 {
+		maxLanes = 3
+	}
+	if laneCount > maxLanes {
+		laneCount = maxLanes
+	}
+	if params.LaneCount > 0 {
+		laneCount = params.LaneCount
+		if laneCount > maxLanes {
+			laneCount = maxLanes
+		}
+		if laneCount < 1 {
+			laneCount = 1
+		}
+		reasons = append(reasons, "lane_count overridden by automation input")
+	}
+	workerCount := 0
+	if complexity == "high" || complexity == "very_high" {
+		workerCount = 1
+	}
+	if complexity == "very_high" && laneCount >= 5 {
+		workerCount = 2
+	}
+	return automationTaskProfile{
+		Kind:        kind,
+		Complexity:  complexity,
+		LaneCount:   laneCount,
+		WorkerCount: workerCount,
+		Reasons:     reasons,
+	}
+}
+
+func automationTaskKind(text string) string {
+	switch {
+	case containsAny(text, "security", "auth", "permission", "vulnerability", "secrets", "oauth"):
+		return "security"
+	case containsAny(text, "ui", "ux", "frontend", "screen", "tui", "layout", "design"):
+		return "ui"
+	case containsAny(text, "performance", "perf", "latency", "parallel", "concurrent", "scale", "memory"):
+		return "performance"
+	case containsAny(text, "test", "verify", "verification", "qa", "review", "release", "readiness"):
+		return "verification_release"
+	case containsAny(text, "integration", "provider", "api", "database", "persistence", "config", "mcp", "plugin"):
+		return "integration_hardening"
+	case containsAny(text, "architecture", "baseline", "stack", "design system", "discovery", "research", "roadmap"):
+		return "architecture_discovery"
+	case containsAny(text, "docs", "documentation", "readme", "guide", "tutorial"):
+		return "documentation"
+	default:
+		return "implementation"
+	}
+}
+
+func automationComplexityScore(text string, state automationState) (int, []string) {
+	score := 1
+	reasons := []string{"default phase execution requires at least a small team"}
+	if len(text) > 900 {
+		score += 2
+		reasons = append(reasons, "long objective/phase context")
+	} else if len(text) > 450 {
+		score++
+		reasons = append(reasons, "moderate objective/phase context")
+	}
+	if containsAny(text, "multi", "multiple", "end to end", "e2e", "cross", "migration", "production", "hardening") {
+		score += 2
+		reasons = append(reasons, "cross-cutting or production-hardening language")
+	}
+	if containsAny(text, "security", "auth", "oauth", "database", "persistence", "mcp", "provider", "streaming", "concurrent", "parallel") {
+		score += 2
+		reasons = append(reasons, "integration/security/concurrency risk")
+	}
+	if countContainsAny(text, "provider", "streaming", "persistence", "config", "recovery", "database", "oauth", "mcp", "plugin") >= 3 {
+		score += 2
+		reasons = append(reasons, "multiple integration surfaces")
+	}
+	if containsAny(text, "ui", "ux", "frontend", "tui", "docs", "test", "qa", "review") {
+		score++
+		reasons = append(reasons, "requires specialized validation or presentation work")
+	}
+	if state.Current != nil {
+		switch strings.TrimSpace(state.Current.Number) {
+		case "3", "4":
+			score++
+			reasons = append(reasons, "later roadmap phase needs hardening or release verification")
+		}
+	}
+	if len(state.Phases) >= 4 {
+		score++
+		reasons = append(reasons, "roadmap has multiple phases")
+	}
+	return score, reasons
+}
+
+func automationProfileLanes(objective string, state automationState, profile automationTaskProfile, params automationInput) []autonomousLaneIn {
+	baseObjective := automationPhasePrompt(objective, state)
+	templates := automationLaneTemplates(profile.Kind)
+	if profile.LaneCount < len(templates) {
+		templates = templates[:profile.LaneCount]
+	}
+	for len(templates) < profile.LaneCount {
+		templates = append(templates, autonomousLaneIn{
+			Name:         fmt.Sprintf("implement-%d", len(templates)+1),
+			Description:  "Implement a scoped slice of the phase and coordinate with the other lanes.",
+			SubagentType: "general-purpose",
+		})
+	}
+	lanes := make([]autonomousLaneIn, 0, len(templates))
+	for _, lane := range templates {
+		lane.Prompt = automationLanePrompt(baseObjective, state, profile, lane)
+		if lane.Model == "" {
+			lane.Model = params.Model
+		}
+		if lane.Provider == "" {
+			lane.Provider = params.Provider
+		}
+		if lane.BaseURL == "" {
+			lane.BaseURL = firstNonEmpty(params.BaseURL, params.BaseURLCamel)
+		}
+		lanes = append(lanes, lane)
+	}
+	return lanes
+}
+
+func automationLaneTemplates(kind string) []autonomousLaneIn {
+	switch kind {
+	case "architecture_discovery":
+		return []autonomousLaneIn{
+			{Name: "researcher", Description: "Research requirements, existing code, constraints, and unknowns before design decisions.", SubagentType: "Explore"},
+			{Name: "system-engineer", Description: "Design the system shape, integration boundaries, and operational constraints.", SubagentType: "Plan"},
+			{Name: "architect", Description: "Select implementation approach, interfaces, data flow, and technology stack tradeoffs.", SubagentType: "Plan"},
+			{Name: "implementer", Description: "Apply the chosen baseline or architecture changes in scoped files.", SubagentType: "general-purpose"},
+			{Name: "reviewer", Description: "Review architecture decisions, risks, and missing verification.", SubagentType: "Verification"},
+		}
+	case "verification_release":
+		return []autonomousLaneIn{
+			{Name: "qa", Description: "Run and expand focused verification for the completed workflow.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review changes for regressions, missing tests, and release blockers.", SubagentType: "Verification"},
+			{Name: "docs", Description: "Update usage notes, release notes, and residual risk documentation.", SubagentType: "general-purpose"},
+			{Name: "fixer", Description: "Fix issues found by QA and reviewer lanes without broad refactors.", SubagentType: "general-purpose"},
+			{Name: "release-check", Description: "Confirm final commands, changed files, and handoff readiness.", SubagentType: "Verification"},
+		}
+	case "integration_hardening":
+		return []autonomousLaneIn{
+			{Name: "system-engineer", Description: "Map integration boundaries, config, persistence, and failure modes.", SubagentType: "Plan"},
+			{Name: "implementer", Description: "Implement integration and hardening work in scoped increments.", SubagentType: "general-purpose"},
+			{Name: "qa", Description: "Verify integration behavior, error handling, and recovery paths.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review operational risks, compatibility, and missing tests.", SubagentType: "Verification"},
+			{Name: "docs", Description: "Document configuration, operations, and migration notes.", SubagentType: "general-purpose"},
+		}
+	case "security":
+		return []autonomousLaneIn{
+			{Name: "security-auditor", Description: "Inspect trust boundaries, permissions, secrets, and abuse cases.", SubagentType: "Verification"},
+			{Name: "implementer", Description: "Apply scoped security fixes and validation behavior.", SubagentType: "general-purpose"},
+			{Name: "qa", Description: "Verify negative paths, permission boundaries, and regression coverage.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review residual security risks and required follow-ups.", SubagentType: "Verification"},
+		}
+	case "ui":
+		return []autonomousLaneIn{
+			{Name: "ui-researcher", Description: "Inspect current UI patterns, states, and interaction constraints.", SubagentType: "Explore"},
+			{Name: "ui-implementer", Description: "Implement the UI behavior with responsive layout and stable states.", SubagentType: "general-purpose"},
+			{Name: "qa", Description: "Verify UI behavior, screenshots where available, and edge states.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review UX consistency, accessibility risks, and regressions.", SubagentType: "Verification"},
+		}
+	case "performance":
+		return []autonomousLaneIn{
+			{Name: "profiler", Description: "Find bottlenecks and concurrency opportunities with evidence.", SubagentType: "Explore"},
+			{Name: "optimizer", Description: "Implement focused performance and concurrency improvements.", SubagentType: "general-purpose"},
+			{Name: "qa", Description: "Verify correctness, race risks, and benchmark or timing evidence.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review algorithmic tradeoffs and operational risks.", SubagentType: "Verification"},
+		}
+	case "documentation":
+		return []autonomousLaneIn{
+			{Name: "doc-researcher", Description: "Inspect implementation, commands, and user-facing behavior to document accurately.", SubagentType: "Explore"},
+			{Name: "doc-writer", Description: "Update documentation and examples in the appropriate files.", SubagentType: "general-purpose"},
+			{Name: "reviewer", Description: "Verify docs against current behavior and flag stale claims.", SubagentType: "Verification"},
+		}
+	default:
+		return []autonomousLaneIn{
+			{Name: "explorer", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore"},
+			{Name: "implementer", Description: "Implement the requested phase work in the relevant files.", SubagentType: "general-purpose"},
+			{Name: "qa", Description: "Run focused validation and inspect failures.", SubagentType: "Verification"},
+			{Name: "reviewer", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "Verification"},
+			{Name: "docs", Description: "Update documentation and migration notes when behavior changes.", SubagentType: "general-purpose"},
+		}
+	}
+}
+
+func automationLanePrompt(baseObjective string, state automationState, profile automationTaskProfile, lane autonomousLaneIn) string {
+	phase := automationPhaseText(state.Current)
+	return fmt.Sprintf(`%s
+
+Automation team profile:
+- Kind: %s
+- Complexity: %s
+- Lane count: %d
+
+Current phase:
+%s
+
+Your lane:
+- Name: %s
+- Responsibility: %s
+
+Worker/team contract:
+- Treat this as one lane in an automatically planned team.
+- Coordinate through changed files, explicit blockers, and verification notes.
+- Do not undo another lane's work.
+- Keep the result production-focused for this phase.`, baseObjective, profile.Kind, profile.Complexity, profile.LaneCount, phase, lane.Name, lane.Description)
+}
+
+func createAutomationWorkers(state automationState, profile automationTaskProfile) ([]string, error) {
+	if profile.WorkerCount <= 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, profile.WorkerCount)
+	for i := 0; i < profile.WorkerCount; i++ {
+		raw, err := handleWorkerCreate(mustJSON(map[string]interface{}{
+			"cwd":                             state.CWD,
+			"trusted_roots":                   []string{state.CWD},
+			"auto_recover_prompt_misdelivery": true,
+		}))
+		if err != nil {
+			return nil, err
+		}
+		var worker map[string]interface{}
+		if json.Unmarshal([]byte(raw), &worker) != nil {
+			continue
+		}
+		if id := stringValue(worker["worker_id"]); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func automationWorkerSnapshots(workerIDs []string) []map[string]interface{} {
+	workers := make([]map[string]interface{}, 0, len(workerIDs))
+	for _, workerID := range workerIDs {
+		raw, err := handleWorkerGet(mustJSON(map[string]interface{}{"worker_id": workerID}))
+		if err != nil {
+			workers = append(workers, map[string]interface{}{"worker_id": workerID, "status": "unknown", "error": err.Error()})
+			continue
+		}
+		var worker map[string]interface{}
+		if json.Unmarshal([]byte(raw), &worker) == nil {
+			workers = append(workers, worker)
+		}
+	}
+	return workers
+}
+
+func automationPhaseText(phase *automationPhase) string {
+	if phase == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join([]string{phase.Number, phase.Name, phase.Status}, " "))
+}
+
+func containsAny(text string, needles ...string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func countContainsAny(text string, needles ...string) int {
+	count := 0
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			count++
+		}
+	}
+	return count
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 func automationPhasePrompt(objective string, state automationState) string {
@@ -791,6 +1142,9 @@ func automationResultFromState(state automationState, action string, team map[st
 		Current:   state.Current,
 		TeamID:    state.TeamID,
 		Team:      team,
+		Profile:   state.Profile,
+		WorkerIDs: append([]string(nil), state.WorkerIDs...),
+		Workers:   automationWorkerSnapshots(state.WorkerIDs),
 		Phases:    state.Phases,
 		StatePath: path,
 		Warnings:  state.Warnings,

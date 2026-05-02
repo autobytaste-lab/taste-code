@@ -80,6 +80,37 @@ func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	}
 }
 
+func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-list-a", "completed", nil)
+	writeAgentManifestForTeamTest(t, "agent-list-b", "running", nil)
+	completed := defaultTeamRegistry.Create("done", []string{"task-a"}, []string{"agent-list-a"})
+	running := defaultTeamRegistry.Create("active", []string{"task-b"}, []string{"agent-list-b"})
+
+	raw, err := handleTeamListBuiltin()
+	if err != nil {
+		t.Fatalf("team_list failed: %v", err)
+	}
+	var got struct {
+		Teams []teamStatusSnapshot `json:"teams"`
+		Count int                  `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_list output should decode: %v; output=%s", err, raw)
+	}
+	if got.Count != 2 || len(got.Teams) != 2 {
+		t.Fatalf("team_list count = %d len=%d output=%s", got.Count, len(got.Teams), raw)
+	}
+	statuses := map[string]string{}
+	for _, team := range got.Teams {
+		statuses[team.TeamID] = team.Status
+	}
+	if statuses[completed.TeamID] != "completed" || statuses[running.TeamID] != "running" {
+		t.Fatalf("unexpected team statuses: %+v output=%s", statuses, raw)
+	}
+}
+
 func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

@@ -36,6 +36,7 @@ func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	defaultWorkerRegistry = NewWorkerRegistry()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
@@ -60,14 +61,15 @@ func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 		t.Fatalf("start automation: %v", err)
 	}
 	var got struct {
-		Mode      string            `json:"mode"`
-		Action    string            `json:"action"`
-		RunID     string            `json:"run_id"`
-		Status    string            `json:"status"`
-		TeamID    string            `json:"team_id"`
-		StatePath string            `json:"state_path"`
-		Current   automationPhase   `json:"current_phase"`
-		Phases    []automationPhase `json:"phases"`
+		Mode      string                `json:"mode"`
+		Action    string                `json:"action"`
+		RunID     string                `json:"run_id"`
+		Status    string                `json:"status"`
+		TeamID    string                `json:"team_id"`
+		StatePath string                `json:"state_path"`
+		Current   automationPhase       `json:"current_phase"`
+		Phases    []automationPhase     `json:"phases"`
+		Profile   automationTaskProfile `json:"profile"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("decode automation output: %v; %s", err, raw)
@@ -81,8 +83,87 @@ func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 	if len(got.Phases) != 1 {
 		t.Fatalf("expected only filtered phase, got %+v", got.Phases)
 	}
+	if got.Profile.Kind != "implementation" || got.Profile.LaneCount == 0 {
+		t.Fatalf("expected automation profile in result, got %+v", got.Profile)
+	}
 	if _, err := os.Stat(got.StatePath); err != nil {
 		t.Fatalf("state file not written: %v", err)
+	}
+}
+
+func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultWorkerRegistry = NewWorkerRegistry()
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	planning := filepath.Join(tmp, ".planning")
+	if err := os.MkdirAll(planning, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(planning, "ROADMAP.md"), []byte(`| Phase | Name | Status |
+| --- | --- | --- |
+| 3 | Production integration hardening for provider streaming persistence config and recovery | Todo |
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := handleAutomationBuiltin(`{"action":"start","cwd":"` + tmp + `","objective":"Implement multi-provider streaming persistence config recovery and production hardening"}`)
+	if err != nil {
+		t.Fatalf("start automation: %v", err)
+	}
+	var got struct {
+		Profile   automationTaskProfile `json:"profile"`
+		WorkerIDs []string              `json:"worker_ids"`
+		Team      struct {
+			Agents []struct {
+				Name string `json:"name"`
+			} `json:"agents"`
+		} `json:"team"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("decode automation output: %v; %s", err, raw)
+	}
+	if got.Profile.Kind != "integration_hardening" || got.Profile.Complexity != "very_high" {
+		t.Fatalf("unexpected profile: %+v raw=%s", got.Profile, raw)
+	}
+	if got.Profile.LaneCount < 4 || got.Profile.WorkerCount == 0 || len(got.WorkerIDs) != got.Profile.WorkerCount {
+		t.Fatalf("expected complex profile to create workers and multiple lanes: %+v workers=%v", got.Profile, got.WorkerIDs)
+	}
+	names := []string{}
+	for _, agent := range got.Team.Agents {
+		names = append(names, agent.Name)
+	}
+	joined := strings.Join(names, ",")
+	if !strings.Contains(joined, "system-engineer") || !strings.Contains(joined, "qa") {
+		t.Fatalf("expected specialized integration lanes, got %v raw=%s", names, raw)
+	}
+}
+
+func TestAutomationProfilesVerificationPhase(t *testing.T) {
+	state := automationState{
+		Objective: "Ship production feature",
+		Current:   &automationPhase{Number: "4", Name: "Verification and release readiness", Status: "Todo"},
+		Phases: []automationPhase{
+			{Number: "1", Name: "Baseline"},
+			{Number: "2", Name: "Implementation"},
+			{Number: "3", Name: "Hardening"},
+			{Number: "4", Name: "Verification and release readiness"},
+		},
+	}
+	profile := profileAutomationPhase("Run QA review tests docs and release verification", state, automationInput{})
+	if profile.Kind != "verification_release" || profile.LaneCount < 3 {
+		t.Fatalf("unexpected verification profile: %+v", profile)
+	}
+	lanes := automationProfileLanes("Run QA review tests docs and release verification", state, profile, automationInput{})
+	if len(lanes) != profile.LaneCount || lanes[0].Name != "qa" || lanes[1].Name != "reviewer" {
+		t.Fatalf("unexpected verification lanes: %+v profile=%+v", lanes, profile)
 	}
 }
 
@@ -91,6 +172,7 @@ func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	defaultWorkerRegistry = NewWorkerRegistry()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
@@ -131,6 +213,7 @@ func TestAutomationStatusLoadsLatestRun(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	defaultWorkerRegistry = NewWorkerRegistry()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
