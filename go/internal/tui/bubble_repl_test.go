@@ -967,8 +967,50 @@ func TestBubbleREPLSelectsAskPromptOptionWithArrowKeys(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLSelectsMultipleAskPromptOptions(t *testing.T) {
+	reply := make(chan string, 1)
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		t.Fatalf("submit should not run while selecting ask prompt answer")
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 1)
+
+	next, _ := model.Update(bubbleAskPromptMsg{Prompt: BubbleREPLAskPrompt{
+		Question: "Who should use it first?",
+		Options:  []string{"Solo developers", "Small teams", "Custom answer"},
+		Multiple: true,
+		Reply:    reply,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeySpace})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeySpace})
+	model = next.(bubbleREPLModel)
+
+	if footer := model.footer(); !strings.Contains(footer, "space toggle") || !strings.Contains(footer, "[x] 1. Solo developers") || !strings.Contains(footer, "[x] 2. Small teams") {
+		t.Fatalf("footer should show selected multi-answer options:\n%s", footer)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if model.askPrompt != nil {
+		t.Fatal("ask prompt should clear after selecting options")
+	}
+	select {
+	case got := <-reply:
+		if got != "Solo developers; Small teams" {
+			t.Fatalf("reply = %q, want selected option text joined", got)
+		}
+	default:
+		t.Fatal("expected selected options to be sent")
+	}
+}
+
 func TestBubbleREPLHighlightsGuideCommands(t *testing.T) {
-	commandLine := "    - /gsd answer 1"
+	commandLine := "    - /gsd discovery status"
 	if got, want := renderAssistantTextLine(commandLine), guideCommandStyle.Render(commandLine); got != want {
 		t.Fatalf("guide command line should use command style:\ngot:  %q\nwant: %q", got, want)
 	}

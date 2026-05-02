@@ -675,6 +675,20 @@ func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
+	tmp := t.TempDir()
+	manager := pluginManagerWithEchoTool(t, tmp, "gsd", "gsd")
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+
+	out, err := reg.Execute(`/gsd action=autonomous_start objective="ship it now"`)
+	if err != nil {
+		t.Fatalf("execute /gsd action=autonomous_start: %v", err)
+	}
+	if !strings.Contains(out, "Plugin tool: gsd") || !strings.Contains(out, `"action": "autonomous_start"`) || !strings.Contains(out, `"objective": "ship it now"`) {
+		t.Fatalf("unexpected /gsd key-value output:\n%s", out)
+	}
+}
+
 func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
 		`/gsd complete 2`:          {`"action": "complete_phase"`, `"phase": "2"`},
@@ -722,33 +736,51 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /gsd new: %v", err)
 	}
-	for _, want := range []string{"GSD new project", "interactive discovery", "project_vision", "Ask", "Recommended answers", "/gsd answer"} {
+	for _, want := range []string{"GSD new project", "interactive discovery", "project_vision", "Ask", "Recommended answers"} {
 		if !strings.Contains(start, want) {
 			t.Fatalf("unexpected bundled gsd new output missing %q:\n%s", want, start)
 		}
 	}
+	if strings.Contains(start, "/gsd answer") {
+		t.Fatalf("interactive /gsd new should not advertise /gsd answer:\n%s", start)
+	}
+	for _, unwanted := range []string{"Discovery fields", "Tips", "/gsd new auto=true", "/gsd discovery reset"} {
+		if strings.Contains(start, unwanted) {
+			t.Fatalf("interactive /gsd new should not show tutorial item %q:\n%s", unwanted, start)
+		}
+	}
+	if !strings.Contains(start, "Guide") || !strings.Contains(start, "/gsd discovery status") {
+		t.Fatalf("interactive /gsd new should show the current-step guide command:\n%s", start)
+	}
 	if _, err := os.Stat(filepath.Join(workspace, ".planning", "ROADMAP.md")); !os.IsNotExist(err) {
 		t.Fatalf("interactive /gsd new should not create ROADMAP.md before discovery, err=%v", err)
 	}
-	clarify, err := reg.Execute(`/gsd answer yes`)
+	legacyAnswer, err := reg.Execute(`/gsd answer yes`)
 	if err != nil {
-		t.Fatalf("execute /gsd answer vague: %v", err)
+		t.Fatalf("execute legacy /gsd answer: %v", err)
+	}
+	if !strings.Contains(legacyAnswer, "/gsd answer has been removed") {
+		t.Fatalf("legacy /gsd answer should be removed:\n%s", legacyAnswer)
+	}
+	clarify, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"yes"}`)
+	if err != nil {
+		t.Fatalf("execute internal gsd answer vague: %v", err)
 	}
 	if !strings.Contains(clarify, "Clarify") || !strings.Contains(clarify, "too short") {
 		t.Fatalf("expected clarification for vague answer:\n%s", clarify)
 	}
-	nextQuestion, err := reg.Execute(`/gsd answer "A local CLI notes app that helps developers capture and search project notes quickly"`)
+	nextQuestion, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"A local CLI notes app that helps developers capture and search project notes quickly"}`)
 	if err != nil {
-		t.Fatalf("execute /gsd answer clear: %v", err)
+		t.Fatalf("execute internal gsd answer clear: %v", err)
 	}
 	if !strings.Contains(nextQuestion, "target_users") || !strings.Contains(nextQuestion, "Progress") {
 		t.Fatalf("expected next discovery question:\n%s", nextQuestion)
 	}
-	numberedChoice, err := reg.Execute(`/gsd answer 1`)
+	numberedChoice, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"1"}`)
 	if err != nil {
-		t.Fatalf("execute /gsd answer numeric choice: %v", err)
+		t.Fatalf("execute internal gsd answer numeric choice: %v", err)
 	}
-	if !strings.Contains(numberedChoice, "core_workflows") || !strings.Contains(numberedChoice, "Recommended answers") {
+	if !strings.Contains(numberedChoice, "business_context") || !strings.Contains(numberedChoice, "Recommended answers") {
 		t.Fatalf("expected numeric answer to select a recommended answer and advance:\n%s", numberedChoice)
 	}
 	start, err = reg.Execute(`/gsd new auto=true "Build a CLI notes app"`)
@@ -758,7 +790,7 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if !strings.Contains(start, "GSD new project") || !strings.Contains(start, "Build a CLI notes app") || !strings.Contains(start, "ROADMAP.md") {
 		t.Fatalf("unexpected bundled gsd auto new output:\n%s", start)
 	}
-	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md"} {
+	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md", "BUSINESS_ANALYSIS.md", "SYSTEM_ENGINEERING.md", "ARCHITECTURE.md", "DESIGN_SYSTEM.md", filepath.Join("research", "PROJECT_RESEARCH.md")} {
 		if _, err := os.Stat(filepath.Join(workspace, ".planning", name)); err != nil {
 			t.Fatalf("expected bundled gsd to create %s: %v", name, err)
 		}
@@ -767,8 +799,129 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /gsd roadmap: %v", err)
 	}
-	if !strings.Contains(roadmap, "GSD roadmap") || !strings.Contains(roadmap, "Project baseline and architecture") {
+	if !strings.Contains(roadmap, "GSD roadmap") || !strings.Contains(roadmap, "Project baseline, stack, and architecture") {
 		t.Fatalf("unexpected bundled gsd roadmap output:\n%s", roadmap)
+	}
+	begin, err := reg.Execute(`/gsd begin 1`)
+	if err != nil {
+		t.Fatalf("execute /gsd begin: %v", err)
+	}
+	for _, want := range []string{"Quality agents", "gsd-qa-engineer", "gsd-code-reviewer", "gsd-verifier"} {
+		if !strings.Contains(begin, want) {
+			t.Fatalf("begin phase output missing %q:\n%s", want, begin)
+		}
+	}
+}
+
+func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	if _, err := reg.Execute(`/gsd new auto=true "Build an old notes app"`); err != nil {
+		t.Fatalf("create initial planning docs: %v", err)
+	}
+	choice, err := reg.Execute(`/gsd new "Build a team meal planner"`)
+	if err != nil {
+		t.Fatalf("start discovery: %v", err)
+	}
+	if !strings.Contains(choice, "planning_choice") || !strings.Contains(choice, "Update existing .planning documents") || !strings.Contains(choice, "Create a new planning directory") || !strings.Contains(choice, "Existing planning") {
+		t.Fatalf("expected planning strategy prompt when .planning exists:\n%s", choice)
+	}
+	if _, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"Create a new planning directory"}`); err != nil {
+		t.Fatalf("choose new planning directory: %v", err)
+	}
+	answers := []string{
+		"A refreshed web app that helps teams plan meals and grocery lists together",
+		"Busy families who need weekly meal planning and shopping coordination",
+		"Validate weekly active planning and reduce missed grocery items for families",
+		"TypeScript web app with local storage first and documented npm run test commands",
+		"Single deployable app with clear UI, domain, persistence, and integration boundaries",
+		"Use accessible reusable components with simple tokens for color, spacing, and states",
+		"Create weekly meal plans; generate grocery lists; mark purchased items",
+		"Persist meal plans locally; group grocery items by aisle; show clear validation errors",
+		"Use local storage first and avoid paid external APIs for version one",
+		"Run tests; complete a demo creating a plan and grocery list; update usage docs",
+		"No unresolved risks for the first version right now",
+	}
+	var final string
+	for _, answer := range answers {
+		out, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":` + strconv.Quote(answer) + `}`)
+		if err != nil {
+			t.Fatalf("answer discovery: %v", err)
+		}
+		final = out
+	}
+	if !strings.Contains(final, "100%") || !strings.Contains(final, "Created") {
+		t.Fatalf("final discovery output should show completed progress and new docs:\n%s", final)
+	}
+	oldProjectBytes, err := os.ReadFile(filepath.Join(workspace, ".planning", "PROJECT.md"))
+	if err != nil {
+		t.Fatalf("read old PROJECT.md: %v", err)
+	}
+	if !strings.Contains(string(oldProjectBytes), "Build an old notes app") {
+		t.Fatalf("existing .planning docs should remain unchanged:\n%s", string(oldProjectBytes))
+	}
+	newProjects, err := filepath.Glob(filepath.Join(workspace, ".planning-*", "PROJECT.md"))
+	if err != nil || len(newProjects) != 1 {
+		t.Fatalf("expected one new planning PROJECT.md, projects=%v err=%v", newProjects, err)
+	}
+	projectBytes, err := os.ReadFile(newProjects[0])
+	if err != nil {
+		t.Fatalf("read new PROJECT.md: %v", err)
+	}
+	if !strings.Contains(string(projectBytes), "Build a team meal planner") || strings.Contains(string(projectBytes), "Build an old notes app") {
+		t.Fatalf("new planning docs should reflect finalized discovery objective:\n%s", string(projectBytes))
+	}
+	newPlanningDir := filepath.Dir(newProjects[0])
+	for _, name := range []string{"BUSINESS_ANALYSIS.md", "SYSTEM_ENGINEERING.md", "ARCHITECTURE.md", "DESIGN_SYSTEM.md", filepath.Join("research", "PROJECT_RESEARCH.md")} {
+		if _, err := os.Stat(filepath.Join(newPlanningDir, name)); err != nil {
+			t.Fatalf("expected detailed planning artifact %s: %v", name, err)
+		}
+	}
+}
+
+func TestCommandRegistryGSDNormalizesPlanningDirCWD(t *testing.T) {
+	workspace := t.TempDir()
+	planning := filepath.Join(workspace, ".planning")
+	if err := os.MkdirAll(planning, 0o755); err != nil {
+		t.Fatalf("create planning dir: %v", err)
+	}
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: planning, PluginManager: manager})
+
+	out, err := reg.Execute(`/gsd new auto=true "Build a puzzle game"`)
+	if err != nil {
+		t.Fatalf("execute /gsd from .planning cwd: %v", err)
+	}
+	resolvedWorkspace, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	resolvedPlanning, err := filepath.EvalSymlinks(planning)
+	if err != nil {
+		t.Fatalf("resolve planning: %v", err)
+	}
+	if !strings.Contains(out, "Workspace       "+resolvedWorkspace) || !strings.Contains(out, "Planning        "+resolvedPlanning) {
+		t.Fatalf("GSD should normalize .planning cwd to project workspace:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(planning, ".planning")); !os.IsNotExist(err) {
+		t.Fatalf("GSD should not create nested .planning directory, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(planning, "PROJECT.md")); err != nil {
+		t.Fatalf("GSD should create PROJECT.md in existing .planning dir: %v", err)
 	}
 }
 

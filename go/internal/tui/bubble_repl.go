@@ -47,6 +47,7 @@ type BubbleREPLEmit func(event BubbleREPLStreamEvent)
 type BubbleREPLAskPrompt struct {
 	Question string
 	Options  []string
+	Multiple bool
 	Reply    chan<- string
 }
 
@@ -88,29 +89,30 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 }
 
 type bubbleREPLModel struct {
-	ctx            context.Context
-	cfg            BubbleREPLConfig
-	submit         BubbleREPLSubmit
-	width          int
-	height         int
-	input          []rune
-	cursor         int
-	history        []bubbleEntry
-	status         string
-	busy           bool
-	frame          int
-	finish         string
-	streamCh       chan tea.Msg
-	ctxUsed        uint32
-	ctxMax         uint32
-	scroll         int
-	followTail     bool
-	showToolOutput bool
-	askPrompt      *BubbleREPLAskPrompt
-	askSelected    int
-	slashSelected  int
-	errText        string
-	quitting       bool
+	ctx              context.Context
+	cfg              BubbleREPLConfig
+	submit           BubbleREPLSubmit
+	width            int
+	height           int
+	input            []rune
+	cursor           int
+	history          []bubbleEntry
+	status           string
+	busy             bool
+	frame            int
+	finish           string
+	streamCh         chan tea.Msg
+	ctxUsed          uint32
+	ctxMax           uint32
+	scroll           int
+	followTail       bool
+	showToolOutput   bool
+	askPrompt        *BubbleREPLAskPrompt
+	askSelected      int
+	askMultiSelected map[int]bool
+	slashSelected    int
+	errText          string
+	quitting         bool
 }
 
 type bubbleEntry struct {
@@ -269,6 +271,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bubbleAskPromptMsg:
 		m.askPrompt = &msg.Prompt
 		m.askSelected = 0
+		m.askMultiSelected = map[int]bool{}
 		m.input = nil
 		m.cursor = 0
 		m.scrollAfterHistoryChange()
@@ -298,11 +301,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.busy && m.askPrompt != nil {
 				answer := strings.TrimSpace(string(m.input))
 				if answer == "" && len(m.askPrompt.Options) > 0 {
-					selected := m.askSelected
-					if selected < 0 || selected >= len(m.askPrompt.Options) {
-						selected = 0
-					}
-					answer = strings.TrimSpace(m.askPrompt.Options[selected])
+					answer = m.selectedAskAnswer()
 				}
 				if answer == "" {
 					return m, nil
@@ -313,6 +312,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.askPrompt = nil
 				m.askSelected = 0
+				m.askMultiSelected = nil
 				m.input = nil
 				m.cursor = 0
 				return m, nil
@@ -402,6 +402,10 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeySpace:
 			if m.busy && m.askPrompt == nil {
+				return m, nil
+			}
+			if m.askPrompt != nil && m.askPrompt.Multiple && len(m.input) == 0 && len(m.askPrompt.Options) > 0 {
+				m.toggleAskSelection()
 				return m, nil
 			}
 			m.insertRunes([]rune{' '})
@@ -627,7 +631,11 @@ func (m bubbleREPLModel) askPromptLines() []string {
 		return nil
 	}
 	width := max(20, m.width)
-	lines := []string{fitLine("  "+guideCommandStyle.Render("answer  ↑/↓ select  enter accept  type custom"), width)}
+	help := "answer  ↑/↓ select  enter accept  type custom"
+	if m.askPrompt.Multiple {
+		help = "answer  ↑/↓ select  space toggle  enter accept  type custom"
+	}
+	lines := []string{fitLine("  "+guideCommandStyle.Render(help), width)}
 	question := strings.TrimSpace(m.askPrompt.Question)
 	if question != "" {
 		lines = append(lines, fitLine("  "+accentStyle.Render("? "+question), width))
@@ -647,7 +655,14 @@ func (m bubbleREPLModel) askPromptLines() []string {
 			prefix = "› "
 			style = slashSuggestionSelectedStyle
 		}
-		lines = append(lines, fitLine("  "+style.Render(fmt.Sprintf("%s%d. %s", prefix, i+1, option)), width))
+		marker := ""
+		if m.askPrompt.Multiple {
+			marker = "[ ] "
+			if m.askMultiSelected[i] {
+				marker = "[x] "
+			}
+		}
+		lines = append(lines, fitLine("  "+style.Render(fmt.Sprintf("%s%s%d. %s", prefix, marker, i+1, option)), width))
 	}
 	return lines
 }
@@ -794,6 +809,50 @@ func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
 		m.askSelected = 0
 	}
 	return true
+}
+
+func (m *bubbleREPLModel) toggleAskSelection() {
+	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
+		return
+	}
+	selected := m.askSelected
+	if selected < 0 || selected >= len(m.askPrompt.Options) {
+		selected = 0
+		m.askSelected = 0
+	}
+	if m.askMultiSelected == nil {
+		m.askMultiSelected = map[int]bool{}
+	}
+	if m.askMultiSelected[selected] {
+		delete(m.askMultiSelected, selected)
+		return
+	}
+	m.askMultiSelected[selected] = true
+}
+
+func (m bubbleREPLModel) selectedAskAnswer() string {
+	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
+		return ""
+	}
+	if m.askPrompt.Multiple && len(m.askMultiSelected) > 0 {
+		answers := make([]string, 0, len(m.askMultiSelected))
+		for i, option := range m.askPrompt.Options {
+			if !m.askMultiSelected[i] {
+				continue
+			}
+			if option = strings.TrimSpace(option); option != "" {
+				answers = append(answers, option)
+			}
+		}
+		if len(answers) > 0 {
+			return strings.Join(answers, "; ")
+		}
+	}
+	selected := m.askSelected
+	if selected < 0 || selected >= len(m.askPrompt.Options) {
+		selected = 0
+	}
+	return strings.TrimSpace(m.askPrompt.Options[selected])
 }
 
 func (m bubbleREPLModel) providerStatus() string {

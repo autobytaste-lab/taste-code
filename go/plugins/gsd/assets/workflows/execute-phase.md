@@ -36,6 +36,8 @@ These are the valid GSD subagent types registered in .claude/agents/ (or equival
 Always use the exact name from this list — do not fall back to 'general-purpose' or other built-in types:
 
 - gsd-executor — Executes plan tasks, commits, creates SUMMARY.md
+- gsd-qa-engineer — Performs QA checks for user flows, regressions, edge cases, and coverage gaps
+- gsd-code-reviewer — Reviews developed code for bugs, security issues, and quality defects
 - gsd-verifier — Verifies phase completion, checks quality gates
 - gsd-planner — Creates detailed plans from phase scope
 - gsd-phase-researcher — Researches technical approaches for a phase
@@ -1345,6 +1347,12 @@ spawn template, and the two `workflow.drift_*` config keys.
 </step>
 
 <step name="verify_phase_goal">
+Before final verification, run quality checks for developed features:
+
+1. Spawn `gsd-qa-engineer` for user-flow QA, regression risk, edge cases, accessibility basics, and test coverage gaps.
+2. Spawn `gsd-code-reviewer` for implementation quality, security, and maintainability review of changed files.
+3. Fix blocking QA/review findings before `gsd-verifier`.
+
 Verify phase achieved its GOAL, not just completed tasks.
 
 ```bash

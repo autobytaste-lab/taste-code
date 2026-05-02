@@ -836,14 +836,19 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 		})
 	}
 
-	if choice.Message.Content != "" {
-		events = append(events, types.AssistantEvent{Type: "text_delta", TextDelta: choice.Message.Content})
+	if content := textFromOpenAIContent(choice.Message.Content); content != "" {
+		events = append(events, types.AssistantEvent{Type: "text_delta", TextDelta: content})
+	} else if content := questionFromReasoningContent(choice.Message.ReasoningContent); content != "" {
+		events = append(events, types.AssistantEvent{Type: "text_delta", TextDelta: content})
 	}
 
 	stopReason := normalizeFinishReason(choice.FinishReason)
-	usage := types.TokenUsage{
-		InputTokens:  uint32(resp.Usage.PromptTokens),
-		OutputTokens: uint32(resp.Usage.CompletionTokens),
+	var usage types.TokenUsage
+	if resp.Usage != nil {
+		usage = types.TokenUsage{
+			InputTokens:  uint32(resp.Usage.PromptTokens),
+			OutputTokens: uint32(resp.Usage.CompletionTokens),
+		}
 	}
 
 	events = append(events, types.AssistantEvent{Type: "message_delta", StopReason: stopReason})
@@ -963,9 +968,10 @@ type chatChoice struct {
 }
 
 type chatMessage struct {
-	Role      string             `json:"role"`
-	Content   string             `json:"content,omitempty"`
-	ToolCalls []responseToolCall `json:"tool_calls,omitempty"`
+	Role             string             `json:"role"`
+	Content          json.RawMessage    `json:"content,omitempty"`
+	ReasoningContent string             `json:"reasoning_content,omitempty"`
+	ToolCalls        []responseToolCall `json:"tool_calls,omitempty"`
 }
 
 type responseToolCall struct {

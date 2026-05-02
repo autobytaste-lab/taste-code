@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -68,7 +71,7 @@ func TestParseGSDDiscoveryPrompt(t *testing.T) {
     - 1. Solo developers
     - 2. Small engineering teams
   Guide
-    - /gsd answer 1`
+    - /gsd discovery status`
 
 	prompt, ok := parseGSDDiscoveryPrompt(output)
 	if !ok {
@@ -79,6 +82,147 @@ func TestParseGSDDiscoveryPrompt(t *testing.T) {
 	}
 	if len(prompt.Options) != 2 || prompt.Options[0] != "Solo developers" || prompt.Options[1] != "Small engineering teams" {
 		t.Fatalf("options = %#v", prompt.Options)
+	}
+}
+
+func TestBuildGSDQuestionAgentPromptUsesRenderedContext(t *testing.T) {
+	rendered := `GSD new project
+  Objective seed  Build a CLI notes app
+  Discovery field project_vision
+    captures: project purpose and product direction
+  Ask             For Build a CLI notes app, what first usable version should we build?`
+	prompt := buildGSDQuestionAgentPrompt(rendered, gsdDiscoveryPrompt{
+		Question: "fallback question",
+		Options:  []string{"Solo developers", "Small teams"},
+	})
+	for _, want := range []string{
+		"product planning agent",
+		"Build a CLI notes app",
+		"Discovery field project_vision",
+		"recommended_answers",
+		"compact JSON",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("agent prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	for _, unwanted := range []string{
+		"For Build a CLI notes app, what first usable version should we build?",
+		"Fallback question",
+		"fallback question",
+		"Solo developers",
+		"Small teams",
+	} {
+		if strings.Contains(prompt, unwanted) {
+			t.Fatalf("agent prompt should not include static question %q:\n%s", unwanted, prompt)
+		}
+	}
+}
+
+func TestParseGeneratedGSDDiscoveryPrompt(t *testing.T) {
+	got, ok := parseGeneratedGSDDiscoveryPrompt(`{"question":"Which capture workflow should v1 optimize first?","recommended_answers":["Quick terminal capture with tags","Search notes by project and keyword","Sync notes across workspaces"]}`)
+	if !ok {
+		t.Fatal("expected generated prompt to parse")
+	}
+	if got.Question != "Which capture workflow should v1 optimize first?" {
+		t.Fatalf("question = %q", got.Question)
+	}
+	if len(got.Options) != 3 || got.Options[0] != "Quick terminal capture with tags" {
+		t.Fatalf("options = %#v", got.Options)
+	}
+}
+
+func TestRemoveStaticGSDDiscoveryLinesRemovesQuestionAndRecommendations(t *testing.T) {
+	rendered := `GSD new project
+  Objective seed  Build a CLI notes app
+  Ask             Static question?
+  Recommended answers
+    - 1. Solo developers
+    - 2. Small teams
+  Discovery fields
+    - project_vision`
+	got := removeStaticGSDDiscoveryLines(rendered)
+	for _, unwanted := range []string{"Static question", "Solo developers", "Small teams", "Recommended answers"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("sanitized context should not contain %q:\n%s", unwanted, got)
+		}
+	}
+	if !strings.Contains(got, "Build a CLI notes app") || !strings.Contains(got, "Discovery fields") {
+		t.Fatalf("sanitized context dropped useful context:\n%s", got)
+	}
+}
+
+func TestCleanGeneratedGSDQuestion(t *testing.T) {
+	got := cleanGeneratedGSDQuestion("`- Which users should the CLI notes app serve first?`")
+	want := "Which users should the CLI notes app serve first?"
+	if got != want {
+		t.Fatalf("cleaned question = %q, want %q", got, want)
+	}
+}
+
+func TestEmptyGeneratedGSDQuestionStaysEmptyForRetry(t *testing.T) {
+	if got := cleanGeneratedGSDQuestion(" \n\t "); got != "" {
+		t.Fatalf("empty generated question should stay empty for retry handling, got %q", got)
+	}
+}
+
+func TestSanitizeGSDDiscoveryOutputHidesStaticAsk(t *testing.T) {
+	output := `GSD new project
+  Ask             Static fallback question?
+  Recommended answers
+    - 1. Solo developers`
+	got := sanitizeGSDDiscoveryOutput(output)
+	if strings.Contains(got, "Static fallback question") {
+		t.Fatalf("sanitized output should hide static fallback question:\n%s", got)
+	}
+	if !strings.Contains(got, "generating with provider") {
+		t.Fatalf("sanitized output should show provider generation status:\n%s", got)
+	}
+}
+
+func TestGenerateGSDDiscoveryQuestionWaitsAfterEmptyProviderResponse(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":0}}`))
+	}))
+	defer server.Close()
+
+	oldDelay := gsdQuestionRetryDelay
+	gsdQuestionRetryDelay = time.Millisecond
+	defer func() { gsdQuestionRetryDelay = oldDelay }()
+
+	model := "gpt-4.1-mini"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &server.URL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+
+	got, err := generateGSDDiscoveryQuestion(ctx, client, "GSD new project", gsdDiscoveryPrompt{
+		Question: "For this project, what should the first usable version prove?",
+		Options:  []string{"Option one", "Option two"},
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("generateGSDDiscoveryQuestion error = %v, want context deadline", err)
+	}
+	if got != "" {
+		t.Fatalf("question = %q, want no static fallback", got)
+	}
+	if calls < 1 {
+		t.Fatalf("provider calls = %d, want at least one retry attempt", calls)
 	}
 }
 
@@ -194,11 +338,56 @@ func TestResolveAskUserQuestionAnswerMapsNumericOption(t *testing.T) {
 	if got := resolveAskUserQuestionAnswer("2", options); got != "global" {
 		t.Fatalf("answer = %q, want global", got)
 	}
+	if got := resolveAskUserQuestionAnswer("1, 2", options); got != "local; global" {
+		t.Fatalf("answer = %q, want multi-option answer", got)
+	}
 	if got := resolveAskUserQuestionAnswer("custom", options); got != "custom" {
 		t.Fatalf("answer = %q, want custom", got)
 	}
 	if got := resolveAskUserQuestionAnswer("1", nil); got != "1" {
 		t.Fatalf("answer = %q, want raw numeric answer without options", got)
+	}
+}
+
+func TestShouldRunGSDAutonomousLive(t *testing.T) {
+	output := `GSD autonomous start
+  Run             gsd-1
+  Status          running
+  Current         1  Project baseline, stack, and architecture  Todo
+  Phase dir       /tmp/project/.planning/phases/01-project-baseline`
+	if !shouldRunGSDAutonomousLive("/gsd start", output) {
+		t.Fatal("expected /gsd start autonomous output to trigger live execution")
+	}
+	if shouldRunGSDAutonomousLive("/gsd status", output) {
+		t.Fatal("status should not trigger live execution")
+	}
+	if shouldRunGSDAutonomousLive("/gsd next", "GSD next\n  Status          complete") {
+		t.Fatal("complete autonomous next output should not trigger live execution")
+	}
+}
+
+func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
+	prompt := buildGSDAutonomousLivePrompt("/gsd start", "GSD autonomous start\n  Phase dir       /tmp/phase")
+	for _, want := range []string{
+		"Start executing the current phase",
+		"tool",
+		"CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md",
+		"action=complete_phase",
+		"autonomous_next",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestEstimatedTUIContextWindowIncludesSlashOutput(t *testing.T) {
+	got := estimatedTUIContextWindow(nil, "unknown-local-model", 40)
+	if got.Used != 11 {
+		t.Fatalf("used = %d, want estimated tokens for extra chars", got.Used)
+	}
+	if got.Max != defaultUnknownModelContextWindowTokens {
+		t.Fatalf("max = %d, want default context window", got.Max)
 	}
 }
 
