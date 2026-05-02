@@ -494,6 +494,14 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleReplBuiltin(input)
 	case "powershell":
 		return handlePowershellBuiltin(input)
+	case "macos_system_profiler":
+		return handleMacOSSystemProfilerBuiltin(input)
+	case "macos_spotlight_search":
+		return handleMacOSSpotlightSearchBuiltin(input)
+	case "macos_app_list":
+		return handleMacOSAppListBuiltin(input)
+	case "macos_open":
+		return handleMacOSOpenBuiltin(input)
 
 	// User interaction
 	case "ask_user_question":
@@ -538,6 +546,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 	// Teams
 	case "team_create":
 		return handleTeamCreateBuiltin(input)
+	case "team_list":
+		return handleTeamListBuiltin()
 	case "team_get":
 		return handleTeamGetBuiltin(input)
 	case "team_delete":

@@ -429,6 +429,65 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
+			Name:               "macos_system_profiler",
+			Description:        "Run macOS system_profiler for selected data types and return JSON output.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"data_types":      map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "system_profiler data types such as SPSoftwareDataType or SPHardwareDataType."},
+					"detail_level":    map[string]interface{}{"type": "string", "enum": []string{"mini", "basic", "full"}},
+					"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "macos_spotlight_search",
+			Description:        "Search files on macOS with Spotlight metadata indexing, scoped to the workspace by default.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"query"},
+				"properties": map[string]interface{}{
+					"query":           map[string]interface{}{"type": "string"},
+					"path":            map[string]interface{}{"type": "string", "description": "Optional directory to search. Relative paths are resolved from the workspace."},
+					"max_results":     map[string]interface{}{"type": "integer", "minimum": 1},
+					"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "macos_app_list",
+			Description:        "List installed macOS .app bundles from standard Applications directories.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"max_results": map[string]interface{}{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "macos_open",
+			Description:        "Open a file, directory, URL, or reveal a path in Finder on macOS.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"target"},
+				"properties": map[string]interface{}{
+					"target":          map[string]interface{}{"type": "string"},
+					"app":             map[string]interface{}{"type": "string", "description": "Optional app name passed to open -a."},
+					"reveal":          map[string]interface{}{"type": "boolean", "description": "Reveal the target in Finder instead of opening it."},
+					"background":      map[string]interface{}{"type": "boolean", "description": "Do not bring the opened app to the foreground."},
+					"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:               "ask_user_question",
 			Description:        "Ask the user a question and wait for their response.",
 			RequiredPermission: PermissionReadOnly,
@@ -680,9 +739,9 @@ func mvpToolSpecs() []ToolSpec {
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
-				"required": []string{"name", "tasks"},
+				"required": []string{"tasks"},
 				"properties": map[string]interface{}{
-					"name": map[string]interface{}{"type": "string"},
+					"name": map[string]interface{}{"type": "string", "description": "Optional team name. If omitted, a name is generated from the first task."},
 					"tasks": map[string]interface{}{
 						"type": "array",
 						"items": map[string]interface{}{
@@ -720,6 +779,16 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"team_id": map[string]interface{}{"type": "string"},
 				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "team_list",
+			Description:        "List teams and aggregate status for their parallel agent lanes.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":                 "object",
+				"properties":           map[string]interface{}{},
 				"additionalProperties": false,
 			},
 		},

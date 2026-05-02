@@ -170,7 +170,7 @@ func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *Hoo
 
 		// Merge updated_input if provided
 		if len(hookResult.PermissionRaw) > 0 && hookResult.PermissionRaw["command"] != nil {
-			result.ModifyInput = func(s string) string { return s } // placeholder; actual input update handled by caller
+			result.ModifyInput = func(s string) string { return s } // command update is applied by the caller after hook evaluation
 		}
 
 		// Apply ModifyOutput if set (for informational messages to prepend)

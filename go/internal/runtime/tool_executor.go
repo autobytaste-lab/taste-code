@@ -131,6 +131,14 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleREPL(ctx, input)
 	case "powershell":
 		return t.handlePowerShell(ctx, input)
+	case "macos_system_profiler":
+		return handleMacOSSystemProfiler(ctx, input)
+	case "macos_spotlight_search":
+		return handleMacOSSpotlightSearch(ctx, input, t.baseDir)
+	case "macos_app_list":
+		return handleMacOSAppList(input)
+	case "macos_open":
+		return handleMacOSOpen(ctx, input, t.baseDir)
 	case "ask_user_question":
 		if t.askUserQuestion != nil {
 			return t.askUserQuestion(ctx, input)
@@ -141,7 +149,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	case "autonomous", "automation":
 		return executeBuiltinTool(canonicalName, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
-		"team_create", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
+		"team_create", "team_list", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
 		return executeBuiltinTool(canonicalName, input)
 	case "list_mcp_resources":
@@ -222,6 +230,10 @@ func canonicalExecutorToolName(toolName string) string {
 		"toolsearch":              "tool_search",
 		"listmcpresources":        "list_mcp_resources",
 		"mcpauth":                 "mcp_auth",
+		"macosapplist":            "macos_app_list",
+		"macosopen":               "macos_open",
+		"macosspotlightsearch":    "macos_spotlight_search",
+		"macossystemprofiler":     "macos_system_profiler",
 		"remotetrigger":           "remote_trigger",
 		"runtaskpacket":           "run_task_packet",
 		"taskcreate":              "task_create",
@@ -240,6 +252,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"workerterminate":         "worker_terminate",
 		"workerobservecompletion": "worker_observe_completion",
 		"teamcreate":              "team_create",
+		"teamlist":                "team_list",
 		"teamget":                 "team_get",
 		"teamstatus":              "team_get",
 		"teamdelete":              "team_delete",

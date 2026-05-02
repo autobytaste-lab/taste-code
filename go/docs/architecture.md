@@ -60,6 +60,8 @@ Foundational types shared across the codebase:
 ### `internal/runtime/` — Core Engine (~45 files)
 The largest and most important package. Contains the **ConversationRuntime** struct and all supporting infrastructure:
 
+See [`runtime-package.md`](runtime-package.md) for a current implementation-level document covering turn orchestration, tools, parallel execution, teams, automation, MCP/plugins, macOS tools, compaction, and testing.
+
 | Sub-module | Purpose |
 |---|---|
 | `conversation.go` | `ConversationRuntime.RunTurn()` — the main loop: LLM request → stream events → tool execution → iteration |

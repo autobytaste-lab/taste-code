@@ -51,6 +51,32 @@ func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
+	reg := NewCommandRegistry(&CommandContext{})
+	out, err := reg.Execute("/team help")
+	if err != nil {
+		t.Fatalf("execute team help: %v", err)
+	}
+	if !strings.Contains(out, "Usage: /team") || !strings.Contains(out, "status <team-id>") {
+		t.Fatalf("unexpected team help output: %s", out)
+	}
+}
+
+func TestRenderTeamListAndDetail(t *testing.T) {
+	list := renderTeamList(`{"count":1,"teams":[{"team_id":"team_1","name":"ship","status":"running","task_count":2,"agent_count":2}]}`)
+	for _, want := range []string{"Teams (1):", "team_1", "running", "tasks:2", "agents:2", "ship"} {
+		if !strings.Contains(list, want) {
+			t.Fatalf("team list missing %q:\n%s", want, list)
+		}
+	}
+	detail := renderTeamDetail("Team", `{"team_id":"team_1","name":"ship","status":"completed","task_count":2,"agent_count":2,"summary":{"running":0,"completed":2,"failed":0,"unknown":0}}`)
+	for _, want := range []string{"Team:", "ID:", "team_1", "Status:", "completed", "Summary:", "completed:2"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("team detail missing %q:\n%s", want, detail)
+		}
+	}
+}
+
 func TestCommandRegistryClearRewindAndSaveActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")

@@ -116,17 +116,19 @@ type bubbleREPLModel struct {
 }
 
 type bubbleEntry struct {
-	Role      string
-	Content   string
-	ToolUseID string
-	ToolName  string
-	ToolInput string
-	IsError   bool
-	Running   bool
-	Parallel  bool
-	Duration  time.Duration
-	Streaming bool
-	Finish    string
+	Role          string
+	Content       string
+	ToolUseID     string
+	ToolName      string
+	ToolInput     string
+	IsError       bool
+	Running       bool
+	Parallel      bool
+	ParallelIndex int
+	ParallelTotal int
+	Duration      time.Duration
+	Streaming     bool
+	Finish        string
 }
 
 type bubbleResponseMsg struct {
@@ -236,9 +238,19 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
+			m.removeEmptyStreamingAssistant()
 			m.history = append(m.history, bubbleEntry{Role: "error", Content: msg.Err.Error(), Duration: msg.Duration})
 		} else if m.hasStreamingAssistant() {
 			m.errText = ""
+			if m.streamingAssistantContentEmpty() && strings.TrimSpace(msg.Result.Output) != "" {
+				m.history[len(m.history)-1].Content = strings.TrimRight(msg.Result.Output, "\n")
+			} else if m.streamingAssistantContentEmpty() {
+				m.removeEmptyStreamingAssistant()
+				m.appendToolEntries(msg.Result.Tools, msg.Duration)
+				m.finish = ""
+				m.scrollAfterHistoryChange()
+				return m, nil
+			}
 			m.finishStreamingAssistant(msg.Duration, finish)
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else if strings.TrimSpace(msg.Result.Output) != "" {
@@ -330,6 +342,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 			m.history = append(m.history, bubbleEntry{Role: "user", Content: text})
+			m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 			m.input = nil
 			m.cursor = 0
 			m.slashSelected = 0
@@ -982,7 +995,11 @@ func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duratio
 
 func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration time.Duration) {
 	if m.hasStreamingAssistant() {
-		m.finishStreamingAssistant(duration, "")
+		if m.streamingAssistantContentEmpty() {
+			m.removeEmptyStreamingAssistant()
+		} else {
+			m.finishStreamingAssistant(duration, "")
+		}
 	}
 	name := strings.TrimSpace(tool.Name)
 	if name == "" {
@@ -1016,6 +1033,8 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 					entry.ToolInput = m.history[i].ToolInput
 				}
 				entry.Parallel = m.history[i].Parallel
+				entry.ParallelIndex = m.history[i].ParallelIndex
+				entry.ParallelTotal = m.history[i].ParallelTotal
 				m.history[i] = entry
 				m.markParallelRunningTools()
 				return
@@ -1031,9 +1050,13 @@ func (m *bubbleREPLModel) markParallelRunningTools() {
 	if count < 2 {
 		return
 	}
+	index := 0
 	for i := range m.history {
 		if m.history[i].Role == "tool" && m.history[i].Running {
+			index++
 			m.history[i].Parallel = true
+			m.history[i].ParallelIndex = index
+			m.history[i].ParallelTotal = count
 		}
 	}
 }
@@ -1050,6 +1073,17 @@ func (m bubbleREPLModel) runningToolCount() int {
 
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
 	return len(m.history) > 0 && m.history[len(m.history)-1].Role == "assistant" && m.history[len(m.history)-1].Streaming
+}
+
+func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
+	return m.hasStreamingAssistant() && strings.TrimSpace(m.history[len(m.history)-1].Content) == ""
+}
+
+func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
+	if !m.streamingAssistantContentEmpty() {
+		return
+	}
+	m.history = m.history[:len(m.history)-1]
 }
 
 func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWindow) {
@@ -1175,6 +1209,12 @@ func renderAssistantBlock(entry bubbleEntry, width int) []string {
 func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	content := normalizeAssistantDisplayContent(entry.Content)
 	if content == "" {
+		if entry.Streaming && entry.Finish == "" {
+			return []string{
+				assistantBullet(entry, frame) + " " + animatedPhaseLabel("Thinking", frame),
+				"",
+			}
+		}
 		return nil
 	}
 	entry.Content = content
@@ -1365,7 +1405,7 @@ func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, fra
 		header = glyph + " tool running: " + name
 		header += "  " + animatedPhaseLabel(toolPhaseLabel(name), frame)
 		if entry.Parallel {
-			header += "  " + toolParallelStyle.Render("parallel")
+			header += "  " + toolParallelStyle.Render(toolParallelLabel(entry))
 		}
 		headerStyle = toolHeaderStyle
 		if askWaiting {
@@ -1373,7 +1413,7 @@ func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, fra
 			headerStyle = askUserQuestionHeaderStyle(frame)
 		}
 	} else if entry.Parallel {
-		header += "  " + toolParallelDoneStyle.Render("parallel")
+		header += "  " + toolParallelDoneStyle.Render(toolParallelLabel(entry))
 	}
 	lines := []string{headerStyle.Render(header)}
 	contentWidth := max(1, width-2)
@@ -1394,6 +1434,13 @@ func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, fra
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+func toolParallelLabel(entry bubbleEntry) string {
+	if entry.ParallelIndex > 0 && entry.ParallelTotal > 1 {
+		return fmt.Sprintf("parallel %d/%d", entry.ParallelIndex, entry.ParallelTotal)
+	}
+	return "parallel"
 }
 
 func runningToolGlyph(frame int) string {
@@ -1834,10 +1881,12 @@ func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []
 		if len(hunkLines) == 0 {
 			continue
 		}
+		oldStart := intField(hunk, "oldStart", "old_start")
+		newStart := intField(hunk, "newStart", "new_start")
 		meta := fmt.Sprintf("@@ -%d,%d +%d,%d @@",
-			intField(hunk, "oldStart", "old_start"),
+			oldStart,
 			intField(hunk, "oldLines", "old_lines"),
-			intField(hunk, "newStart", "new_start"),
+			newStart,
 			intField(hunk, "newLines", "new_lines"),
 		)
 		if len(lines) < limit {
@@ -1845,9 +1894,11 @@ func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []
 		} else {
 			hidden++
 		}
-		for _, patchLine := range hunkLines {
+		numberedLines := numberStructuredPatchLines(hunkLines, oldStart, newStart)
+		numberedLines = trimStructuredPatchContext(numberedLines, 3)
+		for _, patchLine := range numberedLines {
 			if len(lines) < limit {
-				lines = append(lines, patchLine)
+				lines = append(lines, patchLine.display())
 			} else {
 				hidden++
 			}
@@ -1857,6 +1908,117 @@ func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []
 		lines = append(lines, fmt.Sprintf("... %d diff lines hidden (ctrl+o)", hidden))
 	}
 	return lines
+}
+
+type structuredPatchLine struct {
+	kind    byte
+	oldLine int
+	newLine int
+	content string
+	hidden  int
+}
+
+func numberStructuredPatchLines(lines []string, oldStart int, newStart int) []structuredPatchLine {
+	if oldStart <= 0 {
+		oldStart = 1
+	}
+	if newStart <= 0 {
+		newStart = 1
+	}
+	oldLine := oldStart
+	newLine := newStart
+	result := make([]structuredPatchLine, 0, len(lines))
+	for _, line := range lines {
+		kind := byte(' ')
+		content := line
+		if line != "" {
+			switch line[0] {
+			case '+', '-', ' ':
+				kind = line[0]
+				content = line[1:]
+			}
+		}
+		item := structuredPatchLine{kind: kind, content: content}
+		switch kind {
+		case '+':
+			item.newLine = newLine
+			newLine++
+		case '-':
+			item.oldLine = oldLine
+			oldLine++
+		default:
+			item.oldLine = oldLine
+			item.newLine = newLine
+			oldLine++
+			newLine++
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func trimStructuredPatchContext(lines []structuredPatchLine, padding int) []structuredPatchLine {
+	if padding < 0 {
+		padding = 0
+	}
+	changed := make([]int, 0)
+	for idx, line := range lines {
+		if line.kind == '+' || line.kind == '-' {
+			changed = append(changed, idx)
+		}
+	}
+	if len(changed) == 0 {
+		return lines
+	}
+	keep := make([]bool, len(lines))
+	for _, idx := range changed {
+		start := idx - padding
+		if start < 0 {
+			start = 0
+		}
+		end := idx + padding
+		if end >= len(lines) {
+			end = len(lines) - 1
+		}
+		for i := start; i <= end; i++ {
+			keep[i] = true
+		}
+	}
+	result := make([]structuredPatchLine, 0, len(lines))
+	hidden := 0
+	for idx, line := range lines {
+		if keep[idx] {
+			if hidden > 0 {
+				result = append(result, structuredPatchLine{hidden: hidden})
+				hidden = 0
+			}
+			result = append(result, line)
+			continue
+		}
+		hidden++
+	}
+	if hidden > 0 {
+		result = append(result, structuredPatchLine{hidden: hidden})
+	}
+	return result
+}
+
+func (line structuredPatchLine) display() string {
+	if line.hidden > 0 {
+		return fmt.Sprintf("... %d unchanged lines hidden", line.hidden)
+	}
+	switch line.kind {
+	case '+':
+		return fmt.Sprintf("+ %4d | %s", line.newLine, line.content)
+	case '-':
+		return fmt.Sprintf("- %4d | %s", line.oldLine, line.content)
+	default:
+		number := line.newLine
+		if number == 0 {
+			number = line.oldLine
+		}
+		return fmt.Sprintf("  %4d | %s", number, line.content)
+	}
 }
 
 func formatReadToolOutput(parsed map[string]interface{}) []string {

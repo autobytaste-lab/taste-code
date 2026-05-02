@@ -317,3 +317,29 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 		t.Fatalf("task list should include packet task and assigned team tasks: %s", listJSON)
 	}
 }
+
+func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
+	installStubAgentRunner(t)
+	t.Setenv("HOME", t.TempDir())
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltin(`{"tasks":[{"prompt":"research payment provider options for checkout"},{"prompt":"draft implementation plan"}]}`)
+	if err != nil {
+		t.Fatalf("team_create without name failed: %v", err)
+	}
+	var teamResult struct {
+		Name      string   `json:"name"`
+		TaskIDs   []string `json:"task_ids"`
+		TaskCount int      `json:"task_count"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; %s", err, teamJSON)
+	}
+	if teamResult.Name != "research payment provider options for checkout" {
+		t.Fatalf("generated name = %q; output=%s", teamResult.Name, teamJSON)
+	}
+	if teamResult.TaskCount != 2 || len(teamResult.TaskIDs) != 2 {
+		t.Fatalf("team should still include all tasks: %+v; output=%s", teamResult, teamJSON)
+	}
+}

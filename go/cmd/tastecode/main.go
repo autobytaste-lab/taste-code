@@ -1351,6 +1351,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 					}
 					if shouldRunGSDAutonomousLive(input, output) {
 						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD autonomous execution...\n\n"})
+						previousThreshold := rt.AutoCompactionThreshold()
+						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
+						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDAutonomousLivePrompt(input, output), emit)
 					}
 				}
@@ -1744,6 +1747,7 @@ func buildGSDAutonomousLivePrompt(command string, output string) string {
 	b.WriteString("- Do not only summarize the GSD output. Start executing the current phase.\n")
 	b.WriteString("- Use available shell, file, search, and plugin tools so the TUI shows live assistant/tool/edit activity.\n")
 	b.WriteString("- Read the referenced planning and phase files before changing code.\n")
+	b.WriteString("- Treat GSD as having no local token budget cap. If provider context pressure becomes high, persist current progress into the phase artifacts and continue from the saved GSD state instead of stopping.\n")
 	b.WriteString("- Implement the phase work in small verifiable steps.\n")
 	b.WriteString("- Create or update phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md as appropriate.\n")
 	b.WriteString("- Run QA and code review checks for developed features before final verification when the relevant agents/tools are available.\n")
@@ -2730,9 +2734,9 @@ func registerLspServersFromConfig(collection config.LspConfigCollection, cwd str
 		if cfg.Disabled || strings.TrimSpace(cfg.Command) == "" {
 			continue
 		}
-		lang := cfg.Language
+		lang := normalizeLspLanguage(cfg.Language)
 		if lang == "" {
-			lang = language
+			lang = normalizeLspLanguage(language)
 		}
 		var rootPath *string
 		if cfg.RootPath != "" {
@@ -2773,13 +2777,13 @@ var defaultLspServers = []lspDefaultServer{
 	},
 	{
 		Language:          "typescript",
-		CommandCandidates: []string{"typescript-language-server"},
+		CommandCandidates: []string{"typescript-language-server", "vtsls"},
 		Args:              []string{"--stdio"},
 		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
 	},
 	{
 		Language:          "javascript",
-		CommandCandidates: []string{"typescript-language-server"},
+		CommandCandidates: []string{"typescript-language-server", "vtsls"},
 		Args:              []string{"--stdio"},
 		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
 	},
@@ -2801,9 +2805,9 @@ type lspCommandLookup func(string) (string, error)
 func configuredLspLanguageSet(collection config.LspConfigCollection) map[string]bool {
 	result := make(map[string]bool, len(collection.Servers))
 	for key, cfg := range collection.Servers {
-		language := cfg.Language
+		language := normalizeLspLanguage(cfg.Language)
 		if language == "" {
-			language = key
+			language = normalizeLspLanguage(key)
 		}
 		if language != "" {
 			result[language] = true
@@ -2819,26 +2823,89 @@ func registerDefaultLspServers(cwd string, skip map[string]bool, lookup lspComma
 	registered := make([]string, 0)
 	registry := runtimepkg.GetLspRegistry()
 	for _, candidate := range defaultLspServers {
-		if skip[candidate.Language] || registry.Get(candidate.Language) != nil {
+		language := normalizeLspLanguage(candidate.Language)
+		if skip[language] || registry.Get(language) != nil {
 			continue
 		}
-		commandPath := ""
-		for _, command := range candidate.CommandCandidates {
-			if path, err := lookup(command); err == nil && strings.TrimSpace(path) != "" {
-				commandPath = path
-				break
-			}
-		}
+		commandPath := resolveDefaultLspCommand(cwd, candidate.CommandCandidates, lookup)
 		if commandPath == "" {
 			continue
 		}
 		root := cwd
 		args := append([]string(nil), candidate.Args...)
-		registry.RegisterWithCommandArgs(candidate.Language, lsp.LspServerStatusConnected, &root, append([]string(nil), candidate.Capabilities...), commandPath, args)
-		registered = append(registered, candidate.Language)
+		registry.RegisterWithCommandArgs(language, lsp.LspServerStatusConnected, &root, append([]string(nil), candidate.Capabilities...), commandPath, args)
+		registered = append(registered, language)
 	}
 	sort.Strings(registered)
 	return registered
+}
+
+func normalizeLspLanguage(language string) string {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "golang":
+		return "go"
+	case "ts", "tsx":
+		return "typescript"
+	case "js", "jsx":
+		return "javascript"
+	default:
+		return strings.ToLower(strings.TrimSpace(language))
+	}
+}
+
+func resolveDefaultLspCommand(cwd string, candidates []string, lookup lspCommandLookup) string {
+	for _, command := range candidates {
+		if path, err := lookup(command); err == nil && strings.TrimSpace(path) != "" {
+			return path
+		}
+		if path := projectLocalLspCommand(cwd, command); path != "" {
+			return path
+		}
+		if path := userLocalLspCommand(command); path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+func projectLocalLspCommand(cwd string, command string) string {
+	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(command) == "" {
+		return ""
+	}
+	candidates := []string{filepath.Join(cwd, "node_modules", ".bin", command)}
+	if goruntime.GOOS == "windows" {
+		candidates = append(candidates, filepath.Join(cwd, "node_modules", ".bin", command+".cmd"))
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err == nil && !info.IsDir() {
+			return path
+		}
+	}
+	return ""
+}
+
+func userLocalLspCommand(command string) string {
+	if command != "gopls" {
+		return ""
+	}
+	candidates := make([]string, 0, 3)
+	if gobin := strings.TrimSpace(os.Getenv("GOBIN")); gobin != "" {
+		candidates = append(candidates, filepath.Join(gobin, command))
+	}
+	if gopath := strings.TrimSpace(os.Getenv("GOPATH")); gopath != "" {
+		candidates = append(candidates, filepath.Join(gopath, "bin", command))
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		candidates = append(candidates, filepath.Join(home, "go", "bin", command))
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err == nil && !info.IsDir() {
+			return path
+		}
+	}
+	return ""
 }
 
 func cloneStringMap(values map[string]string) map[string]string {

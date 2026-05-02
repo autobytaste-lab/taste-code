@@ -1,0 +1,238 @@
+# Runtime Package Implementation
+
+This document describes the current implementation of `go/internal/runtime`. The runtime package is the orchestration layer between the CLI/TUI, session state, provider API client, built-in tools, plugins, MCP tools, agents, teams, cron automation, and telemetry.
+
+## Runtime Role
+
+`ConversationRuntime` is the main turn engine. It owns:
+
+- The active `session.Session`.
+- The configured `api.Client`.
+- Tool execution policy and the active `ToolExecutor`.
+- Plugin and MCP tool exposure.
+- Streaming callbacks used by the TUI.
+- Token usage tracking and auto-compaction thresholds.
+- Per-turn iteration limits, empty-stream retry behavior, and telemetry.
+
+The REPL in `go/cmd/tastecode` constructs this runtime with `replRuntimeOptions`, then calls `RunTurn` for normal assistant turns. Slash commands may also route into runtime tools through `internal/commands` or directly through `handleReplSlashCommand`.
+
+## Turn Lifecycle
+
+The core loop is implemented in `conversation.go`.
+
+1. The runtime appends the user input to the active session unless the session already ends with pending user or tool work from a failed prior turn.
+2. Oversized first inputs may be truncated through `session.HandleOversizedFirstInput`.
+3. The runtime checks estimated tokens and compacts the session if the active threshold is exceeded.
+4. The runtime sends a streaming request through `api.Client.SendMessage`.
+5. Stream events are assembled into an assistant message by `buildAssistantMessage`.
+6. Text deltas are emitted to the TUI callback immediately.
+7. Tool-use events are executed, results are appended to the session, and the loop continues.
+8. Usage events update cumulative token accounting.
+9. When the assistant stops requesting tools, the runtime returns a `types.TurnSummary`.
+
+The default max iteration count is effectively unbounded by policy via `DefaultMaxIterations`. The runtime still stops when the provider finishes the turn, the context is canceled, a tool error is terminal, or provider/API errors occur.
+
+## Token and Compaction Behavior
+
+The runtime has two compaction paths:
+
+- Relevance-aware pre-flight compaction: before a provider request, the runtime compares the new task text with older compactable history and recent preserved messages. If the older history has weak lexical overlap with the current task, dominates the prompt, and recent messages are more relevant, the runtime compacts the older history before the fixed threshold is reached.
+- Threshold safety compaction: the default auto-compaction input threshold is `100_000` estimated tokens. The threshold can be configured with `WithAutoCompactionThreshold` or the `TASTECODE_AUTO_COMPACT_INPUT_TOKENS` environment variable.
+
+This makes unrelated task switches cheaper for provider prompt processing while preserving the fixed threshold as a context-window safety net.
+
+The runtime now also exposes:
+
+- `AutoCompactionThreshold()`
+- `SetAutoCompactionThreshold(uint32)`
+- `UnlimitedAutoCompactionThreshold`
+
+These are used by the REPL to temporarily remove TasteCode's local GSD autonomous token cap during live GSD execution. This does not bypass provider model context windows or provider max output limits.
+
+Compaction behavior is split across:
+
+- `conversation.go`: pre-flight and post-turn compaction triggers.
+- `compact.go`: runtime-level compaction helpers.
+- `summary_compression.go`: target summary budgets.
+- `threshold_engine.go`: dynamic threshold calculations.
+- `internal/session`: message pruning and persisted compaction metadata.
+
+## Tool Execution
+
+`tool_executor.go` is the main built-in tool dispatcher. It canonicalizes tool names, enforces permissions, runs hooks, dispatches to handlers, and returns string output for the model.
+
+Tool metadata is declared in `mvp_tool_specs.go`. The runtime exposes the specs through the global tool registry in `tool_registry.go`.
+
+The current built-in surfaces include:
+
+- Shell and process tools: `bash`, `powershell`, `repl`.
+- File tools: `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`.
+- Web tools: `web_fetch`, `web_search`.
+- Code intelligence: `lsp`.
+- User interaction: `ask_user_question`.
+- Agent and task tools: `agent`, `task_create`, `task_get`, `task_list`, `task_stop`, `task_update`, `task_output`, `run_task_packet`.
+- Team tools: `team_create`, `team_list`, `team_get`, `team_delete`.
+- Worker tools: `worker_create`, `worker_get`, `worker_observe`, `worker_await_ready`, `worker_send_prompt`, `worker_restart`, `worker_terminate`, `worker_observe_completion`.
+- Automation tools: `autonomous`, `automation`, cron tools, and remote trigger.
+- MCP tools: resource listing and resource reads, plus bridged server tools.
+- Plugin tools from bundled or configured plugins.
+- macOS tools: `macos_system_profiler`, `macos_spotlight_search`, `macos_app_list`, `macos_open`.
+
+Tool aliases preserve compatibility with Rust/PascalCase names, for example `TeamCreate` maps to `team_create` and `TeamList` maps to `team_list`.
+
+## Parallel Tool Execution
+
+Read-only tool calls can execute concurrently in batches. The logic is in `conversation.go` and `parallelism.go`.
+
+The runtime checks each pending tool use with `canExecuteToolUseInParallel`. Consecutive read-only tools are grouped into a batch. Results are streamed to the TUI as each tool completes, while the final tool-result messages are still returned in the original assistant-requested order.
+
+Read-only parallel-safe tools currently include:
+
+- File/search reads: `read_file`, `glob_search`, `grep_search`.
+- Web reads: `web_fetch`, `web_search`.
+- Discovery and code intelligence: `tool_search`, `lsp`.
+- MCP reads: `list_mcp_resources`, `read_mcp_resource`.
+- Task/team/cron reads: `task_get`, `task_list`, `task_output`, `team_list`, `team_get`, `cron_list`.
+- Utility reads: `sleep`.
+- macOS reads: `macos_system_profiler`, `macos_spotlight_search`, `macos_app_list`.
+
+Mutating tools are kept sequential.
+
+## Permissions and Hooks
+
+Permissions are modeled by `PermissionMode`:
+
+- `readOnly`
+- `workspaceWrite`
+- `dangerFullAccess`
+
+`permission_enforcer.go` gates every tool call against the active policy and the required permission declared in the tool spec. `permission_prompter.go` adapts permission prompts for interactive callers.
+
+Hooks live in `hooks.go`. Pre-tool and post-tool hooks can inspect tool calls, return output, and abort execution when configured matchers fire. Hook progress can be reported back into the runtime through `HookProgressReporter`.
+
+## Agents, Workers, Teams, and Automation
+
+The runtime has several related execution surfaces:
+
+- `agent_runner.go` launches sub-agent work and records output manifests.
+- `handler_worker.go` manages worker boot lifecycle and prompt delivery.
+- `worker_boot.go` models trust gates, readiness, and prompt delivery state.
+- `team_cron_registry.go` stores in-memory team and cron lifecycle records.
+- `team_status.go` aggregates agent manifests into team status snapshots.
+- `team_cleanup.go` removes managed git worktrees and branches on team deletion.
+- `autonomous.go` starts and monitors multi-agent cowork teams.
+- `automation.go` runs roadmap-driven phase automation on top of autonomous teams.
+
+Automation profiles each phase before launching work. The profile classifies task kind and complexity from the objective, roadmap phase, and phase status, then chooses specialized lanes and coordination workers:
+
+- Architecture/discovery phases use researcher, system engineer, architect, implementer, and reviewer lanes.
+- Implementation phases use explorer, implementer, QA, reviewer, and docs lanes as complexity grows.
+- Integration hardening phases use system engineer, implementer, QA, reviewer, and docs lanes.
+- Verification/release phases use QA, reviewer, docs, fixer, and release-check lanes.
+- UI, security, performance, and documentation phases get domain-specific lane sets.
+- High and very-high complexity phases create worker lifecycle records for coordination and observability.
+
+Team runtime is production-oriented rather than just Rust parity:
+
+- `team_create` accepts existing `task_id` entries or inline task prompts.
+- Omitted team names are generated from the first useful task prompt, description, lane name, or task ID.
+- Prompt-backed team tasks are stored in the task registry.
+- Each launchable task gets an agent lane.
+- `team_get` reads agent manifests and aggregates `running`, `completed`, `failed`, and `unknown`.
+- `team_list` returns aggregate snapshots for all teams.
+- `team_delete` deletes the registry entry and cleans managed worktrees when available.
+
+The slash command layer registers `/team` for list/status/delete, while creation is done by `team_create` or `/autonomous start <objective>`.
+
+## MCP and Plugin Integration
+
+MCP integration is split between the runtime package and `internal/mcp`.
+
+- `mcp.go` provides runtime-facing MCP helper types.
+- `mcp_lifecycle_hardened.go` handles server lifecycle state.
+- `mcp_tool_bridge.go` exposes MCP tools as runtime tool specs.
+
+Plugin integration is handled through:
+
+- `plugin_tools.go`: runtime tool representation and provider integration.
+- `plugin_registry.go`: local instruction/context file loading.
+- `tool_executor.go`: dispatch for plugin tool calls supplied by `PluginToolProvider`.
+
+The GSD plugin is not implemented in `go/internal/runtime`, but the REPL routes `/gsd` command output into runtime assistant turns for live autonomous execution when appropriate.
+
+## macOS Built-ins
+
+`macos_tools.go` implements platform-specific tools for Darwin hosts:
+
+- `macos_system_profiler`: JSON output from `system_profiler`.
+- `macos_spotlight_search`: Spotlight-backed file discovery.
+- `macos_app_list`: installed application listing.
+- `macos_open`: open/reveal files, directories, apps, or URLs.
+
+The read-only macOS tools are parallel-safe. `macos_open` is danger-full because it causes host-side side effects.
+
+## LSP Integration
+
+The runtime exposes LSP through the `lsp` tool. The command layer and `cmd/tastecode` register configured and default language servers, including Go and TypeScript defaults when available.
+
+Runtime LSP handling is split across:
+
+- `tool_executor.go`: dispatch.
+- `tool_executor_lsp_test.go`: runtime behavior tests.
+- `internal/lsp`: stdio client implementation.
+- `cmd/tastecode`: default server discovery and registration.
+
+## Session, Prompt, and Context
+
+The runtime consumes `internal/session` but does not own session persistence directly. The caller provides the active session and save/load behavior.
+
+Prompt context enters through:
+
+- `WithPromptContextProvider`
+- `WithWorkspacePromptContext`
+- `prompt_builder.go`
+- `internal/prompt.NewExplorerContextProvider`
+
+The context provider injects workspace information such as git status, file tree, and instruction files, depending on configuration and budget.
+
+## Telemetry and Usage
+
+Usage is tracked inside the runtime with `UsageTracker` and `types.CumulativeUsage`. `telemetry.go` and `telemetry_types.go` implement JSONL session tracing for tool calls, API usage, and runtime events.
+
+The TUI receives context window updates from `cmd/tastecode` by combining runtime-estimated session tokens with streamed generated text/tool output estimates during a turn.
+
+## Recovery and Resilience
+
+Runtime recovery helpers include:
+
+- `recovery_recipes.go`: maps known error strings to recovery categories.
+- `health_probe.go`: verifies tool executor health after compaction.
+- Empty-stream retry support in `conversation.go`.
+- Oversized first-input handling before provider requests are built.
+- Worker trust prompt detection in `trust_resolver.go`.
+
+## Testing Coverage
+
+The runtime package has focused tests for:
+
+- Conversation streaming and compaction.
+- Tool execution, aliases, permissions, and registry behavior.
+- Parallel read-only tool execution and streaming.
+- macOS built-ins.
+- Hooks.
+- LSP executor behavior.
+- Agent, team, autonomous, automation, and cron flows.
+- Lane completion and lane events.
+- Recovery recipes and task packets.
+
+The expected verification command for package-level runtime work is:
+
+```bash
+go test ./internal/runtime
+```
+
+For cross-package changes involving commands, TUI, or CLI wiring, run:
+
+```bash
+go test ./...
+```

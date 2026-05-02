@@ -473,6 +473,14 @@ func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 		t.Fatalf("agent_count = %v; want 1; output=%s", created["agent_count"], createdRaw)
 	}
 
+	listRaw, err := exec.Execute(context.Background(), "TeamList", `{}`)
+	if err != nil {
+		t.Fatalf("team list failed: %v", err)
+	}
+	if !strings.Contains(listRaw, teamID) || !strings.Contains(listRaw, `"count":1`) {
+		t.Fatalf("team list should include created team: %s", listRaw)
+	}
+
 	deletedRaw, err := exec.Execute(context.Background(), "TeamDelete", fmt.Sprintf(`{"team_id":%q}`, teamID))
 	if err != nil {
 		t.Fatalf("team delete failed: %v", err)
@@ -672,6 +680,8 @@ func nonExecutingProbeInput(toolName string) string {
 		return `{}`
 	case "team_create":
 		return `{}`
+	case "team_list":
+		return `{}`
 	case "team_get":
 		return `{}`
 	case "team_delete":
@@ -743,6 +753,7 @@ func rustToolNameAliases() map[string]string {
 		"WorkerTerminate":         "worker_terminate",
 		"WorkerObserveCompletion": "worker_observe_completion",
 		"TeamCreate":              "team_create",
+		"TeamList":                "team_list",
 		"TeamGet":                 "team_get",
 		"TeamStatus":              "team_get",
 		"TeamDelete":              "team_delete",

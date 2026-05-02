@@ -96,6 +96,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "export", Description: "Export conversation to file", Handler: reg.handleExport})
 	reg.Register(&SlashCommand{Name: "session", Description: "List or manage sessions", Handler: reg.handleSession})
 	reg.Register(&SlashCommand{Name: "agents", Description: "Inspect available agents and tasks", Handler: reg.handleAgents})
+	reg.Register(&SlashCommand{Name: "team", Description: "Manage agent teams", Handler: reg.handleTeam})
 	reg.Register(&SlashCommand{Name: "autonomous", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
 	reg.Register(&SlashCommand{Name: "auto", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
 	reg.Register(&SlashCommand{Name: "automation", Description: "Run roadmap-driven automation mode", Handler: reg.handleAutomation})
@@ -251,7 +252,7 @@ func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (strin
 	if ctx.SessionControl == nil {
 		return "Session control not available for compaction", nil
 	}
-	return "Compact: session compaction triggered (placeholder — requires full session context)", nil
+	return "Compaction\n  Result           unavailable\n  Reason           active session context is required", nil
 }
 
 func renderCompactResult(sess *session.Session, result *session.CompactResult, beforeMessages int, beforeTokens int, path string) string {
@@ -2048,6 +2049,46 @@ func (r *CommandRegistry) handleAgents(args string, ctx *CommandContext) (string
 	}
 }
 
+func (r *CommandRegistry) handleTeam(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(args)
+	action := "list"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "", "list", "ls":
+		raw, err := executeRuntimeTool(ctx, "team_list", `{}`)
+		if err != nil {
+			return fmt.Sprintf("team list error: %v", err), nil
+		}
+		return renderTeamList(raw), nil
+	case "get", "show", "status":
+		if len(parts) < 2 {
+			return "Usage: /team status <team-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "team_get", map[string]interface{}{"team_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("team status error: %v", err), nil
+		}
+		return renderTeamDetail("Team", raw), nil
+	case "delete", "remove", "rm":
+		if len(parts) < 2 {
+			return "Usage: /team delete <team-id>", nil
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "team_delete", map[string]interface{}{"team_id": parts[1]})
+		if err != nil {
+			return fmt.Sprintf("team delete error: %v", err), nil
+		}
+		return renderTeamDelete(raw), nil
+	case "create", "new":
+		return "Use the team_create tool for structured team creation, or /autonomous start <objective> for a production cowork team.", nil
+	case "help", "-h", "--help":
+		return "Usage: /team [list|status <team-id>|delete <team-id>]\nCreate teams with /autonomous start <objective> or the team_create tool.", nil
+	default:
+		return fmt.Sprintf("Unknown team action: %s. Use /team help", action), nil
+	}
+}
+
 func (r *CommandRegistry) handleAutonomous(args string, ctx *CommandContext) (string, error) {
 	parts := strings.Fields(args)
 	action := "start"
@@ -3209,6 +3250,82 @@ func renderTaskDetail(title string, raw string) string {
 	}
 	if output := strings.TrimSpace(stringValue(task, "output")); output != "" {
 		writeTaskField(&sb, "Output", firstLine(output))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderTeamList(raw string) string {
+	var payload struct {
+		Teams []map[string]interface{} `json:"teams"`
+		Count int                      `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	if payload.Count == 0 || len(payload.Teams) == 0 {
+		return "Teams: none"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Teams (%d):\n", payload.Count))
+	for _, team := range payload.Teams {
+		id := stringValue(team, "team_id")
+		status := stringValue(team, "status")
+		name := stringValue(team, "name")
+		taskCount := stringValue(team, "task_count")
+		agentCount := stringValue(team, "agent_count")
+		if name == "" {
+			name = "(unnamed)"
+		}
+		sb.WriteString(fmt.Sprintf("  %s  %s  tasks:%s agents:%s  %s\n", id, status, taskCount, agentCount, name))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderTeamDetail(title string, raw string) string {
+	var team map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &team); err != nil {
+		return raw
+	}
+	var sb strings.Builder
+	sb.WriteString(title + ":\n")
+	writeTaskField(&sb, "ID", stringValue(team, "team_id"))
+	writeTaskField(&sb, "Name", stringValue(team, "name"))
+	writeTaskField(&sb, "Status", stringValue(team, "status"))
+	writeTaskField(&sb, "Tasks", stringValue(team, "task_count"))
+	writeTaskField(&sb, "Agents", stringValue(team, "agent_count"))
+	if summary, ok := team["summary"].(map[string]interface{}); ok {
+		sb.WriteString(fmt.Sprintf("  %-11s running:%s completed:%s failed:%s unknown:%s\n",
+			"Summary:",
+			stringValue(summary, "running"),
+			stringValue(summary, "completed"),
+			stringValue(summary, "failed"),
+			stringValue(summary, "unknown"),
+		))
+	}
+	if rawWarnings, ok := team["warnings"].([]interface{}); ok && len(rawWarnings) > 0 {
+		sb.WriteString("  Warnings:\n")
+		for _, warning := range rawWarnings {
+			sb.WriteString(fmt.Sprintf("    %s\n", strings.TrimSpace(fmt.Sprintf("%v", warning))))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderTeamDelete(raw string) string {
+	var team map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &team); err != nil {
+		return raw
+	}
+	var sb strings.Builder
+	sb.WriteString("Deleted team:\n")
+	writeTaskField(&sb, "ID", stringValue(team, "team_id"))
+	writeTaskField(&sb, "Name", stringValue(team, "name"))
+	writeTaskField(&sb, "Status", stringValue(team, "status"))
+	if rawWarnings, ok := team["warnings"].([]interface{}); ok && len(rawWarnings) > 0 {
+		sb.WriteString("  Warnings:\n")
+		for _, warning := range rawWarnings {
+			sb.WriteString(fmt.Sprintf("    %s\n", strings.TrimSpace(fmt.Sprintf("%v", warning))))
+		}
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
