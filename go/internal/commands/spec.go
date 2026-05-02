@@ -532,7 +532,6 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Start interactive project discovery before creating .planning files"},
-		{Command: "/gsd answer", Hint: "1|\"<custom answer>\"", Summary: "Select a recommended answer or type a custom discovery answer"},
 		{Command: "/gsd discovery status", Summary: "Show current GSD discovery progress and next question"},
 		{Command: "/gsd start", Hint: "[objective]", Summary: "Start autonomous GSD execution"},
 		{Command: "/gsd status", Summary: "Show current GSD automation state"},

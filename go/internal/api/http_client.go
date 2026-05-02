@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const providerResponseHeaderTimeout = 10 * time.Minute
+
 // ProxyConfig holds proxy-related environment variable settings.
 type ProxyConfig struct {
 	HTTPProxy  string `json:"http_proxy,omitempty"`
@@ -49,7 +51,7 @@ func BuildHTTPClient(config ProxyConfig) (*http.Client, error) {
 		MaxIdleConnsPerHost:   5,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 60 * time.Second,
+		ResponseHeaderTimeout: providerResponseHeaderTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
@@ -93,7 +95,7 @@ func BuildHTTPClientOrDefault() *http.Client {
 				MaxIdleConnsPerHost:   5,
 				IdleConnTimeout:       90 * time.Second,
 				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 60 * time.Second,
+				ResponseHeaderTimeout: providerResponseHeaderTimeout,
 				ExpectContinueTimeout: 1 * time.Second,
 			},
 		}

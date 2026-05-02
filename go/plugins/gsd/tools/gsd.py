@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
 
@@ -101,17 +102,24 @@ def workspace_path(input_data: dict) -> Path:
 
 
 def planning_paths(input_data: dict) -> dict:
-    workspace = workspace_path(input_data)
+    raw_workspace = workspace_path(input_data)
+    workspace_from_planning_dir = raw_workspace.name == ".planning"
+    workspace = raw_workspace.parent if workspace_from_planning_dir else raw_workspace
     planning_value = str(input_data.get("planning_dir") or ".planning")
     planning_dir = Path(planning_value).expanduser()
     if not planning_dir.is_absolute():
         planning_dir = workspace / planning_dir
+    planning_dir = planning_dir.resolve()
+    if workspace_from_planning_dir and (planning_value == ".planning" or planning_dir == raw_workspace / ".planning"):
+        planning_dir = raw_workspace
+    if planning_dir.name == ".planning" and planning_dir.parent.name == ".planning":
+        planning_dir = planning_dir.parent
     return {
         "workspace": workspace,
-        "planning": planning_dir.resolve(),
-        "state": planning_dir.resolve() / "STATE.md",
-        "roadmap": planning_dir.resolve() / "ROADMAP.md",
-        "phases": planning_dir.resolve() / "phases",
+        "planning": planning_dir,
+        "state": planning_dir / "STATE.md",
+        "roadmap": planning_dir / "ROADMAP.md",
+        "phases": planning_dir / "phases",
         "gsd": workspace / ".tastecode" / "gsd",
         "discovery": workspace / ".tastecode" / "gsd" / "discovery.json",
         "runs": workspace / ".tastecode" / "gsd" / "automation",
@@ -249,6 +257,26 @@ DISCOVERY_QUESTIONS = [
         "captures": "audience, primary jobs, and v1 success",
     },
     {
+        "id": "business_context",
+        "question": "What business outcome, positioning, or metric should shape the first plan?",
+        "captures": "business goal, value proposition, positioning, and success metric",
+    },
+    {
+        "id": "tech_stack",
+        "question": "Which tech stack or platform constraints should guide implementation?",
+        "captures": "framework, language, runtime, database, hosting, and stack preferences",
+    },
+    {
+        "id": "system_architecture",
+        "question": "What system architecture, boundaries, or quality attributes matter for v1?",
+        "captures": "architecture style, service boundaries, data flow, reliability, security, and scalability",
+    },
+    {
+        "id": "design_system",
+        "question": "What design system, UI framework, or visual product direction should shape the experience?",
+        "captures": "design system, component library, UI style, accessibility, and interaction constraints",
+    },
+    {
         "id": "core_workflows",
         "question": "What are the 2-4 core workflows or screens/commands/APIs that must work end to end?",
         "captures": "roadmap-driving workflows",
@@ -340,6 +368,27 @@ def write_discovery(input_data: dict, state: dict) -> None:
     path.write_text(json.dumps(json_safe(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def existing_planning_docs(paths: dict) -> list[str]:
+    result = []
+    for filename in ("PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md"):
+        path = paths["planning"] / filename
+        if path.is_file() and path.read_text(encoding="utf-8").strip():
+            result.append(str(path))
+    return result
+
+
+def next_planning_dir(paths: dict) -> Path:
+    workspace = paths["workspace"]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    base = workspace / f".planning-{stamp}"
+    candidate = base
+    suffix = 2
+    while candidate.exists():
+        candidate = workspace / f"{base.name}-{suffix}"
+        suffix += 1
+    return candidate
+
+
 def objective_focus(objective: str) -> str:
     lower = objective.lower()
     matches = [description for key, description in OBJECTIVE_KEYWORDS.items() if key in lower]
@@ -408,6 +457,14 @@ def discovery_question_text(state: dict, question: dict | None, clarification: s
         return f"For {subject}, what first usable version should we build, and which problem should it solve first?"
     if question_id == "target_users":
         return f"Who should use {subject} first, and what successful result should they get from v1?"
+    if question_id == "business_context":
+        return f"What business outcome, positioning, or metric should shape the first plan for {subject}?"
+    if question_id == "tech_stack":
+        return f"Which tech stack, framework, runtime, database, or hosting constraints should guide {subject}?"
+    if question_id == "system_architecture":
+        return f"What architecture boundaries, data flow, security, reliability, or scalability needs matter for {subject} v1?"
+    if question_id == "design_system":
+        return f"What design system, UI framework, accessibility, or visual product direction should shape {subject}?"
     if question_id == "core_workflows":
         return f"Which 2-4 workflows must work end to end for {subject}? Consider {focus}."
     if question_id == "must_have_requirements":
@@ -431,6 +488,14 @@ def recommendation_answers(subject: str, focus: str, question_id: str) -> list[s
         ]
     if question_id == "target_users":
         return ["Solo developers", "Small engineering teams", "Internal operations users"]
+    if question_id == "business_context":
+        return ["Validate demand with a polished v1 and clear retention signal", "Reduce manual work for a specific team or customer segment", "Custom answer"]
+    if question_id == "tech_stack":
+        return ["Use the existing repo stack and avoid unnecessary new dependencies", "Choose a modern TypeScript web stack with documented run/test commands", "Custom answer"]
+    if question_id == "system_architecture":
+        return ["Single deployable app with clear UI, domain, persistence, and integration boundaries", "API-first architecture with explicit auth, data, and observability boundaries", "Custom answer"]
+    if question_id == "design_system":
+        return ["Use an existing component system and keep the UI accessible and responsive", "Define lightweight tokens for color, type, spacing, states, and reusable components", "Custom answer"]
     if question_id == "core_workflows":
         if "cli" in lower:
             return ["init/configure; create item; list/search; export/report", "install; run command; inspect output; handle errors", "Custom answer"]
@@ -492,16 +557,12 @@ def current_discovery_question(state: dict) -> dict | None:
 
 
 def discovery_guide() -> list[str]:
-    return [
-        "/gsd answer 1",
-        '/gsd answer "<your custom answer>"',
-        "/gsd discovery status",
-        '/gsd new auto=true "<objective>" to skip discovery',
-        "/gsd discovery reset to restart",
-    ]
+    return ["/gsd discovery status"]
 
 
 def discovery_response(state: dict, extra: dict | None = None) -> dict:
+    if state.get("status") == "planning_choice":
+        return planning_choice_response(state, extra)
     current = current_discovery_question(state)
     clarification = ""
     if extra and isinstance(extra.get("clarification"), str):
@@ -522,15 +583,41 @@ def discovery_response(state: dict, extra: dict | None = None) -> dict:
         "questions": state.get("questions", []),
         "answers": state.get("answers", {}),
         "guide_commands": discovery_guide(),
-        "tips": [
-            "Answer with concrete product details. Short or vague answers will trigger a follow-up.",
-            "Use semicolons or separate lines for multiple workflows, requirements, or success criteria.",
-        ],
         "assistant_instructions": [
             "Ask only the current question now.",
             "If the user's answer is unclear, ask a focused follow-up before advancing.",
             "When all required questions are answered, the plugin creates .planning files automatically.",
         ],
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def planning_choice_response(state: dict, extra: dict | None = None) -> dict:
+    existing = state.get("existing_planning_docs") if isinstance(state.get("existing_planning_docs"), list) else []
+    payload = {
+        "action": "new_project",
+        "mode": "interactive",
+        "requires_interaction": True,
+        "status": "planning_choice",
+        "workspace": state.get("workspace", ""),
+        "planning_dir": state.get("planning_dir", ""),
+        "objective_seed": state.get("objective", ""),
+        "progress": {"answered": 0, "required": 1, "percent": 0},
+        "current_question": {
+            "id": "planning_strategy",
+            "captures": "how to handle existing planning documents",
+        },
+        "assistant_question": "Existing planning documents were found. Should GSD update them or create a new planning directory for this objective?",
+        "recommended_answers": [
+            "Update existing .planning documents",
+            "Create a new planning directory",
+        ],
+        "existing_planning_docs": existing,
+        "answers": {},
+        "guide_commands": ["/gsd discovery status"],
+        "next": ["Choose how GSD should handle the existing planning documents."],
     }
     if extra:
         payload.update(extra)
@@ -544,6 +631,10 @@ def project_brief(input_data: dict) -> dict:
     aliases = {
         "project_vision": ["project_vision", "vision", "idea", "summary"],
         "target_users": ["target_users", "users", "audience"],
+        "business_context": ["business_context", "business", "business_goal", "positioning", "metric"],
+        "tech_stack": ["tech_stack", "stack", "framework", "platform"],
+        "system_architecture": ["system_architecture", "architecture", "system_design", "quality_attributes"],
+        "design_system": ["design_system", "ui_system", "component_system", "visual_direction"],
         "core_workflows": ["core_workflows", "workflows", "flows"],
         "must_have_requirements": ["must_have_requirements", "requirements", "must_haves"],
         "constraints": ["constraints", "technical_constraints"],
@@ -580,8 +671,9 @@ def has_project_discovery(input_data: dict) -> bool:
 def interactive_new_project(input_data: dict) -> dict:
     paths = planning_paths(input_data)
     objective = str(input_data.get("objective") or "").strip()
+    existing_docs = existing_planning_docs(paths)
     state = {
-        "status": "collecting",
+        "status": "planning_choice" if existing_docs else "collecting",
         "created_at": utc_now(),
         "updated_at": utc_now(),
         "workspace": str(paths["workspace"]),
@@ -592,12 +684,14 @@ def interactive_new_project(input_data: dict) -> dict:
         "current_index": 0,
         "clarification_count": 0,
     }
+    if existing_docs:
+        state["existing_planning_docs"] = existing_docs
     write_discovery(input_data, state)
     return discovery_response(
         state,
         {
             "started": True,
-            "next": ['Answer the current question with /gsd answer "<your answer>".'],
+            "next": ["Answer the current question in the TUI prompt."],
         },
     )
 
@@ -621,6 +715,7 @@ def finalize_discovery(input_data: dict, state: dict | None = None) -> dict:
         "planning_dir": state.get("planning_dir") or input_data.get("planning_dir"),
         "answers": state.get("answers", {}),
         "confirmed": True,
+        "update_existing": truthy(state.get("update_existing")),
     }
     result = bootstrap_project(merged)
     state["status"] = "complete"
@@ -629,7 +724,7 @@ def finalize_discovery(input_data: dict, state: dict | None = None) -> dict:
     write_discovery(input_data, state)
     result["mode"] = "interactive_complete"
     result["discovery_progress"] = discovery_progress(state)
-    result["guide_commands"] = ["/gsd roadmap", "/gsd start", "/automation"]
+    result["guide_commands"] = ["/gsd roadmap"]
     return result
 
 
@@ -640,6 +735,8 @@ def answer_discovery(input_data: dict) -> dict:
     answer = str(input_data.get("answer") or input_data.get("response") or input_data.get("args") or "").strip()
     if not answer:
         return discovery_response(state, {"needs_clarification": True, "clarification": "Answer text is required."})
+    if state.get("status") == "planning_choice":
+        return answer_planning_choice(input_data, state, answer)
     question = current_discovery_question(state)
     if question is None:
         return finalize_discovery(input_data, state)
@@ -655,7 +752,7 @@ def answer_discovery(input_data: dict) -> dict:
                     {
                         "needs_clarification": True,
                         "clarification": "Choice requires a custom answer.",
-                        "next": ['Type /gsd answer "<your custom answer>".'],
+                        "next": ["Type a custom answer in the TUI prompt."],
                     },
                 )
     unclear, reason = answer_is_unclear(question_id, answer)
@@ -668,7 +765,7 @@ def answer_discovery(input_data: dict) -> dict:
             {
                 "needs_clarification": True,
                 "clarification": reason,
-                "next": [f'Please answer again with /gsd answer "<more specific {question_id} details>".'],
+                "next": [f"Please answer again in the TUI prompt with more specific {question_id} details."],
             },
         )
     answers = state.setdefault("answers", {})
@@ -679,7 +776,36 @@ def answer_discovery(input_data: dict) -> dict:
         write_discovery(input_data, state)
         return finalize_discovery(input_data, state)
     write_discovery(input_data, state)
-    return discovery_response(state, {"recorded": question_id, "next": ['Answer the current question with /gsd answer "<your answer>".']})
+    return discovery_response(state, {"recorded": question_id, "next": ["Answer the current question in the TUI prompt."]})
+
+
+def answer_planning_choice(input_data: dict, state: dict, answer: str) -> dict:
+    normalized = re.sub(r"\s+", " ", answer or "").strip().lower()
+    if normalized == "1":
+        normalized = "update existing .planning documents"
+    elif normalized == "2":
+        normalized = "create a new planning directory"
+    if "update" in normalized or "overwrite" in normalized or "existing" in normalized:
+        state["update_existing"] = True
+        state["status"] = "collecting"
+        state["updated_at"] = utc_now()
+        write_discovery(input_data, state)
+        return discovery_response(state, {"recorded": "planning_strategy", "next": ["Answer the current question in the TUI prompt."]})
+    if "create" in normalized or "new" in normalized or "separate" in normalized:
+        paths = planning_paths(state)
+        state["planning_dir"] = str(next_planning_dir(paths))
+        state["update_existing"] = False
+        state["status"] = "collecting"
+        state["updated_at"] = utc_now()
+        write_discovery(input_data, state)
+        return discovery_response(state, {"recorded": "planning_strategy", "next": ["Answer the current question in the TUI prompt."]})
+    return planning_choice_response(
+        state,
+        {
+            "needs_clarification": True,
+            "clarification": "Choose whether to update the existing .planning documents or create a new planning directory.",
+        },
+    )
 
 
 def reset_discovery(input_data: dict) -> dict:
@@ -697,7 +823,6 @@ def reset_discovery(input_data: dict) -> dict:
         "planning_dir": str(planning_paths(input_data)["planning"]),
         "reset": removed,
         "guide_commands": ['/gsd new "<objective>"'],
-        "tips": ["Start a fresh discovery session with /gsd new <objective>."],
     }
 
 
@@ -708,6 +833,249 @@ def brief_text(brief: dict, key: str, fallback: str = "Not specified yet.") -> s
         return "\n".join(f"- {item}" for item in values) if values else fallback
     text = str(value or "").strip()
     return text or fallback
+
+
+def brief_bullets(brief: dict, key: str, fallback: str = "Not specified yet.") -> str:
+    values = list_from_value(brief.get(key))
+    if not values:
+        return f"- {fallback}"
+    return "\n".join(f"- {item}" for item in values)
+
+
+def research_brief_doc(name: str, objective: str, brief: dict, signals: list[str], now: str) -> str:
+    return f"""# {name} Research Brief
+
+Generated: {now}
+
+## Research Agent
+
+Recommended agent: `gsd-project-researcher`
+
+## Objective
+
+{objective}
+
+## Research Scope
+
+- Validate the product/domain assumptions behind the objective.
+- Identify stack, architecture, integration, and delivery risks before Phase 1.
+- Check implementation patterns for the core workflows before detailed planning.
+- Feed confirmed findings into `REQUIREMENTS.md`, `ROADMAP.md`, and phase plans.
+
+## Project Signals
+
+{chr(10).join(f"- {signal}" for signal in signals)}
+
+## Questions For Researcher
+
+- Which implementation patterns best fit the target users and workflows?
+- Which libraries, platform APIs, or services are likely to be required?
+- What should not be hand-rolled for this project?
+- What are common failure modes for this product category?
+- Which assumptions need verification before autonomous execution?
+
+## Discovery Inputs
+
+**Vision:** {brief_text(brief, "project_vision", objective)}
+
+**Target users:** {brief_text(brief, "target_users")}
+
+**Business context:** {brief_text(brief, "business_context")}
+
+**Core workflows:**
+
+{brief_bullets(brief, "core_workflows")}
+
+**Constraints:**
+
+{brief_bullets(brief, "constraints")}
+
+## Expected Research Output
+
+- Stack recommendation with tradeoffs.
+- Feature and workflow decomposition.
+- Architecture notes for data, UI/API boundaries, integrations, and validation.
+- Pitfalls, unknowns, and explicit assumptions.
+"""
+
+
+def business_analysis_doc(name: str, objective: str, brief: dict, now: str) -> str:
+    return f"""# {name} Business Analysis
+
+Generated: {now}
+
+## Business Analysis Agent
+
+Recommended agent: `gsd-business-analyst`
+
+## Objective
+
+{objective}
+
+## Value Proposition
+
+{brief_text(brief, "business_context", brief_text(brief, "project_vision", objective))}
+
+## Primary Users
+
+{brief_bullets(brief, "target_users")}
+
+## Jobs To Be Done
+
+{brief_bullets(brief, "core_workflows")}
+
+## Success Metrics
+
+{brief_bullets(brief, "success_criteria")}
+
+## Requirements Implications
+
+- Prioritize workflows that prove user value quickly.
+- Keep the first release scoped to measurable outcomes.
+- Preserve room for research findings to refine roadmap sequencing.
+- Treat unclear business assumptions as risks in phase planning.
+
+## Risks And Assumptions
+
+{brief_bullets(brief, "open_questions", "No unresolved business risks captured.")}
+
+## Analyst Checklist
+
+- Confirm target user segment and first-use scenario.
+- Validate why this solution is better than the current workaround.
+- Define one observable adoption, retention, efficiency, or quality metric.
+- Map each v1 requirement to a business or user outcome.
+"""
+
+
+def system_engineering_doc(name: str, objective: str, brief: dict, signals: list[str], now: str) -> str:
+    return f"""# {name} System Engineering
+
+Generated: {now}
+
+## System Engineering Agent
+
+Recommended agent: `gsd-system-engineer`
+
+## Objective
+
+{objective}
+
+## Tech Stack Direction
+
+{brief_text(brief, "tech_stack")}
+
+## System Architecture Direction
+
+{brief_text(brief, "system_architecture")}
+
+## Detected Workspace Signals
+
+{chr(10).join(f"- {signal}" for signal in signals)}
+
+## Quality Attributes
+
+- Reliability: define failure modes for primary workflows and make errors recoverable.
+- Security: identify trust boundaries, credentials, auth, and data exposure risks.
+- Observability: keep local run/test/debug commands documented and repeatable.
+- Maintainability: separate UI, domain logic, persistence, and integration boundaries.
+- Performance: define acceptable latency or responsiveness for the core workflow.
+
+## Engineering Decisions To Validate
+
+- Runtime, framework, database, and hosting fit.
+- Data ownership and migration strategy.
+- Configuration and environment management.
+- Error handling and recovery behavior.
+- Test strategy for workflow, integration, and release readiness.
+"""
+
+
+def architecture_doc(name: str, objective: str, brief: dict, now: str) -> str:
+    return f"""# {name} Software Architecture
+
+Generated: {now}
+
+## Software Architecture Agent
+
+Recommended agent: `gsd-software-architect`
+
+## Objective
+
+{objective}
+
+## Architecture Inputs
+
+**Architecture direction:** {brief_text(brief, "system_architecture")}
+
+**Tech stack:** {brief_text(brief, "tech_stack")}
+
+**Core workflows:**
+
+{brief_bullets(brief, "core_workflows")}
+
+**Constraints:**
+
+{brief_bullets(brief, "constraints")}
+
+## Proposed Logical Boundaries
+
+- Presentation or interface layer for user interaction.
+- Domain layer for business rules and workflow orchestration.
+- Persistence layer for durable state.
+- Integration layer for external APIs, providers, files, or devices.
+- Verification layer for tests, smoke checks, and release gates.
+
+## Architecture Questions
+
+- Which boundaries must be explicit in v1 to avoid costly rewrites?
+- Which dependencies are reversible versus hard to replace?
+- What data model is needed for the primary workflows?
+- What failures should be handled locally before introducing infrastructure?
+- What should remain out of scope until research validates demand?
+"""
+
+
+def design_system_doc(name: str, objective: str, brief: dict, now: str) -> str:
+    return f"""# {name} Design System
+
+Generated: {now}
+
+## Design-System Agents
+
+Recommended agents: `gsd-ui-researcher`, `gsd-framework-selector`
+
+## Objective
+
+{objective}
+
+## Design Direction
+
+{brief_text(brief, "design_system")}
+
+## User And Workflow Context
+
+**Target users:** {brief_text(brief, "target_users")}
+
+**Core workflows:**
+
+{brief_bullets(brief, "core_workflows")}
+
+## UI System Contract
+
+- Define tokens for color, type, spacing, radius, elevation, and interaction states.
+- Choose or confirm a component library before building repeated UI.
+- Keep accessibility, keyboard paths, contrast, and responsive behavior in scope.
+- Prefer reusable primitives for forms, navigation, lists, dashboards, and feedback states.
+- Document empty, loading, error, and success states for every core workflow.
+
+## Design Questions
+
+- Which components are required for the first usable flow?
+- Which visual tone fits the target users and business context?
+- What responsive breakpoints matter for v1?
+- What interaction states need explicit design before implementation?
+"""
 
 
 def requirements_from_brief(brief: dict) -> list[tuple[str, str, str]]:
@@ -735,6 +1103,8 @@ def bootstrap_project(input_data: dict) -> dict:
     paths = planning_paths(input_data)
     paths["planning"].mkdir(parents=True, exist_ok=True)
     paths["phases"].mkdir(parents=True, exist_ok=True)
+    research_dir = paths["planning"] / "research"
+    research_dir.mkdir(parents=True, exist_ok=True)
     name = project_name(paths)
     brief = project_brief(input_data)
     objective = str(input_data.get("objective") or "").strip()
@@ -767,6 +1137,22 @@ Workspace: {paths["workspace"]}
 
 {brief_text(brief, "target_users")}
 
+## Business Context
+
+{brief_text(brief, "business_context")}
+
+## Tech Stack
+
+{brief_text(brief, "tech_stack")}
+
+## System Architecture
+
+{brief_text(brief, "system_architecture")}
+
+## Design System
+
+{brief_text(brief, "design_system")}
+
 ## Core Workflows
 
 {brief_text(brief, "core_workflows")}
@@ -787,6 +1173,14 @@ Workspace: {paths["workspace"]}
 
 - """ + "\n- ".join(signals) + """
 
+## Discovery Agents
+
+- `gsd-project-researcher`: validate stack, architecture, feature, and pitfall assumptions before detailed execution.
+- `gsd-business-analyst`: validate user segment, value proposition, success metrics, and business risks.
+- `gsd-system-engineer`: validate runtime, deployment, reliability, security, and operability choices.
+- `gsd-software-architect`: define system boundaries, data flow, module structure, and dependency decisions.
+- `gsd-framework-selector`: compare and choose the tech stack and design-system approach.
+
 ## Operating Rules
 
 - Use automation-first execution: the assistant performs file, shell, test, and verification work directly.
@@ -804,6 +1198,14 @@ Generated: {now}
 ## Discovery Summary
 
 **Target users:** {brief_text(brief, "target_users")}
+
+**Business context:** {brief_text(brief, "business_context")}
+
+**Tech stack:** {brief_text(brief, "tech_stack")}
+
+**Architecture:** {brief_text(brief, "system_architecture")}
+
+**Design system:** {brief_text(brief, "design_system")}
 
 **Core workflows:**
 
@@ -829,16 +1231,28 @@ Objective: {objective}
 
 Planning source: interactive GSD project discovery.
 
+Research source: `.planning/research/PROJECT_RESEARCH.md`
+
+Business source: `.planning/BUSINESS_ANALYSIS.md`
+
+System engineering source: `.planning/SYSTEM_ENGINEERING.md`
+
+Architecture source: `.planning/ARCHITECTURE.md`
+
+Design system source: `.planning/DESIGN_SYSTEM.md`
+
 | Phase | Name | Status | Success Criteria |
 | --- | --- | --- | --- |
-| 1 | Project baseline and architecture | Todo | Local commands are known; architecture, users, requirements, and constraints are documented. |
+| 1 | Project baseline, stack, and architecture | Todo | Local commands are known; stack, architecture, users, requirements, and constraints are documented. |
 | 2 | Core workflow implementation | Todo | Primary workflows from REQUIREMENTS.md work end to end and fail clearly. |
 | 3 | Production integration hardening | Todo | Configuration, persistence, integrations, and recovery paths behave predictably. |
 | 4 | Verification and release readiness | Todo | Success criteria are verified; docs explain usage; remaining risks are recorded. |
 
-## Phase 1: Project baseline and architecture
+## Phase 1: Project baseline, stack, and architecture
 
 - Map the current workspace and decide the implementation stack.
+- Confirm system engineering constraints and software architecture boundaries.
+- Confirm the design-system or UI component approach before building repeated UI.
 - Create or update the runnable project skeleton.
 - Document local build/test/run commands.
 
@@ -873,14 +1287,34 @@ Last Activity: {now} -- New-project planning bootstrapped.
 - Use /automation to start or continue autonomous execution.
 - Use /automation status to inspect the current run.
 """,
+        "BUSINESS_ANALYSIS.md": business_analysis_doc(name, objective, brief, now),
+        "SYSTEM_ENGINEERING.md": system_engineering_doc(name, objective, brief, signals, now),
+        "ARCHITECTURE.md": architecture_doc(name, objective, brief, now),
+        "DESIGN_SYSTEM.md": design_system_doc(name, objective, brief, now),
+        "research/PROJECT_RESEARCH.md": research_brief_doc(name, objective, brief, signals, now),
     }
     created = []
+    updated = []
     preserved = []
+    backups = []
+    update_existing = truthy(input_data.get("update_existing") or input_data.get("overwrite_existing"))
+    backup_dir = paths["planning"] / "backups" / now.replace(":", "").replace("-", "")
     for filename, content in files.items():
         path = paths["planning"] / filename
         if path.exists():
-            preserved.append(str(path))
-            continue
+            previous = path.read_text(encoding="utf-8")
+            if update_existing and previous != content:
+                backup_dir.mkdir(parents=True, exist_ok=True)
+                backup_path = backup_dir / filename
+                backup_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, backup_path)
+                path.write_text(content, encoding="utf-8")
+                updated.append(str(path))
+                backups.append(str(backup_path))
+                continue
+            else:
+                preserved.append(str(path))
+                continue
         path.write_text(content, encoding="utf-8")
         created.append(str(path))
     return {
@@ -890,7 +1324,17 @@ Last Activity: {now} -- New-project planning bootstrapped.
         "objective": objective,
         "discovery_captured": bool(brief),
         "created": created,
+        "updated": updated,
         "preserved": preserved,
+        "backups": backups,
+        "recommended_assets": [
+            {"type": "agent", "name": "gsd-project-researcher"},
+            {"type": "agent", "name": "gsd-business-analyst"},
+            {"type": "agent", "name": "gsd-system-engineer"},
+            {"type": "agent", "name": "gsd-software-architect"},
+            {"type": "agent", "name": "gsd-framework-selector"},
+            {"type": "agent", "name": "gsd-research-synthesizer"},
+        ],
         "next": [
             "Call gsd action=autonomous_start to begin phase execution.",
             "Use gsd action=run name=autonomous to load detailed upstream GSD workflow instructions.",
@@ -1059,6 +1503,7 @@ def phase_instructions(phase: dict, directory: str) -> dict:
             "Load GSD workflow assets with action=run name=autonomous when detailed workflow instructions are needed.",
             "Keep phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, VERIFICATION.md.",
             "Use TasteCode built-in shell/file/search/agent tools to implement, verify, and summarize the phase.",
+            "After feature development, run QA and code review before final verification: use gsd-qa-engineer for test coverage and user-flow checks, gsd-code-reviewer for implementation quality, then gsd-verifier for goal-backward phase verification.",
             "When verification passes, call gsd action=complete_phase for this phase, then action=autonomous_next.",
         ],
         "recommended_assets": [
@@ -1066,6 +1511,9 @@ def phase_instructions(phase: dict, directory: str) -> dict:
             {"type": "workflow", "name": "plan-phase"},
             {"type": "workflow", "name": "execute-phase"},
             {"type": "agent", "name": "gsd-executor"},
+            {"type": "agent", "name": "gsd-qa-engineer"},
+            {"type": "agent", "name": "gsd-code-reviewer"},
+            {"type": "agent", "name": "gsd-verifier"},
         ],
     }
 
@@ -1309,7 +1757,7 @@ def main() -> None:
         search_assets(input_data)
     elif action in {"roadmap", "roadmap_analyze"}:
         ok({"action": "roadmap_analyze", **roadmap_summary(input_data)})
-    elif action in {"new_project_answer", "answer", "discovery_answer"}:
+    elif action == "new_project_answer":
         ok(answer_discovery(input_data))
     elif action in {"new_project_status", "discovery_status"}:
         ok(discovery_status(input_data))

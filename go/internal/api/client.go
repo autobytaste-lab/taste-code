@@ -152,6 +152,9 @@ func (c *Client) providerAPIKey() string {
 // SendMessage sends a message to the LLM and streams back events via the provided channel.
 // The caller must drain the channel until it is closed.
 func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	events := make(chan types.AssistantEvent, 64)
 
 	go func() {
@@ -264,6 +267,280 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 	}()
 
 	return events, nil
+}
+
+// GenerateText sends a non-streaming request and returns the concatenated text.
+// Use this for short internal planning prompts where an empty or malformed SSE
+// stream should not prevent providers that support normal chat completions from
+// answering.
+func (c *Client) GenerateText(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("api client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	model := c.model
+	if opts.Model != "" {
+		model = opts.Model
+	}
+	reqBody, err := c.buildRequestWithStream(messages, opts, false)
+	if err != nil {
+		return "", fmt.Errorf("build request: %w", err)
+	}
+	preflightReq := &MessageRequest{
+		Model:     model,
+		MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
+	}
+	switch c.provider {
+	case config.ProviderAnthropic:
+		if opts.SystemPrompt != "" {
+			preflightReq.System = &opts.SystemPrompt
+		}
+		preflightReq.Messages = messagesToInputMessages(messages)
+	default:
+		if opts.SystemPrompt != "" {
+			sysMsg := InputMessage{
+				Role:    "system",
+				Content: []InputContentBlock{{Type: "text", Text: &opts.SystemPrompt}},
+			}
+			inputMessages := make([]InputMessage, 0, len(messages)+1)
+			inputMessages = append(inputMessages, sysMsg)
+			for _, msg := range messages {
+				inputMessages = append(inputMessages, conversationToInputMessage(msg))
+			}
+			preflightReq.Messages = inputMessages
+		} else {
+			preflightReq.Messages = messagesToInputMessages(messages)
+		}
+	}
+	if err := PreflightMessageRequest(preflightReq); err != nil {
+		return "", fmt.Errorf("preflight check failed: %w", err)
+	}
+
+	var resp *http.Response
+	switch c.provider {
+	case config.ProviderAnthropic:
+		resp, err = c.doAnthropicRequest(ctx, reqBody)
+	default:
+		resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
+	}
+	if err != nil {
+		return "", fmt.Errorf("API error: %w", err)
+	}
+	defer resp.Body.Close()
+	bodyBytes, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return "", readErr
+	}
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))
+	}
+	if isSSEPayload(resp.Header.Get("Content-Type"), bodyBytes) {
+		return textFromStreamingPayload(bodyBytes)
+	}
+	switch c.provider {
+	case config.ProviderAnthropic:
+		return textFromAnthropicMessageResponse(bodyBytes)
+	default:
+		events, err := parseChatCompletionResponse(string(bodyBytes), opts.MaxTokens)
+		if err != nil {
+			return "", err
+		}
+		return textFromAssistantEvents(events), nil
+	}
+}
+
+func isSSEPayload(contentType string, body []byte) bool {
+	if strings.Contains(strings.ToLower(contentType), "text/event-stream") {
+		return true
+	}
+	return strings.HasPrefix(strings.TrimSpace(string(body)), "data:")
+}
+
+func textFromStreamingPayload(body []byte) (string, error) {
+	scanner := bufio.NewScanner(bytes.NewReader(body))
+	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+	var out strings.Builder
+	var dataLines []string
+	flush := func() error {
+		if len(dataLines) == 0 {
+			return nil
+		}
+		payload := strings.TrimSpace(strings.Join(dataLines, "\n"))
+		dataLines = nil
+		if payload == "" || payload == "[DONE]" {
+			return nil
+		}
+		text, err := textFromStreamingJSONFrame(payload)
+		if err != nil {
+			return err
+		}
+		out.WriteString(text)
+		return nil
+	}
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			if err := flush(); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("stream error: %w", err)
+	}
+	if err := flush(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func textFromStreamingJSONFrame(payload string) (string, error) {
+	var frame map[string]interface{}
+	if err := json.Unmarshal([]byte(payload), &frame); err != nil {
+		return "", fmt.Errorf("SSE parse error: %w", err)
+	}
+	if message := providerErrorMessage(frame["error"]); message != "" {
+		return "", fmt.Errorf("provider stream error: %s", message)
+	}
+
+	eventType, _ := frame["type"].(string)
+	switch eventType {
+	case "content_block_delta":
+		if delta, ok := frame["delta"].(map[string]interface{}); ok {
+			return textFromUntypedProviderContent(delta["text"]), nil
+		}
+	case "response.output_text.delta", "response.text.delta":
+		return textFromUntypedProviderContent(frame["delta"]), nil
+	}
+
+	var out strings.Builder
+	if choices, ok := frame["choices"].([]interface{}); ok {
+		for _, item := range choices {
+			choice, _ := item.(map[string]interface{})
+			if delta, ok := choice["delta"].(map[string]interface{}); ok {
+				out.WriteString(textFromUntypedProviderContent(delta["content"]))
+				out.WriteString(textFromUntypedProviderContent(delta["text"]))
+			}
+			if message, ok := choice["message"].(map[string]interface{}); ok {
+				content := textFromUntypedProviderContent(message["content"])
+				if content == "" {
+					content = questionFromReasoningContent(textFromUntypedProviderContent(message["reasoning_content"]))
+				}
+				out.WriteString(content)
+			}
+		}
+	}
+	if delta, ok := frame["delta"].(map[string]interface{}); ok {
+		out.WriteString(textFromUntypedProviderContent(delta["text"]))
+		out.WriteString(textFromUntypedProviderContent(delta["content"]))
+	}
+	out.WriteString(textFromUntypedProviderContent(frame["delta"]))
+	out.WriteString(textFromUntypedProviderContent(frame["text"]))
+	out.WriteString(textFromUntypedProviderContent(frame["content"]))
+	return out.String(), nil
+}
+
+func providerErrorMessage(value interface{}) string {
+	switch errValue := value.(type) {
+	case string:
+		return strings.TrimSpace(errValue)
+	case map[string]interface{}:
+		for _, key := range []string{"message", "error", "detail"} {
+			if text := textFromUntypedProviderContent(errValue[key]); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func textFromUntypedProviderContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []interface{}:
+		var out strings.Builder
+		for _, item := range v {
+			out.WriteString(textFromUntypedProviderContent(item))
+		}
+		return out.String()
+	case map[string]interface{}:
+		for _, key := range []string{"text", "content", "delta"} {
+			if text := textFromUntypedProviderContent(v[key]); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func questionFromReasoningContent(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	lines := strings.Split(value, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := cleanReasoningQuestionLine(lines[i])
+		if line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func cleanReasoningQuestionLine(line string) string {
+	line = strings.TrimSpace(line)
+	if line == "" || !strings.Contains(line, "?") {
+		return ""
+	}
+	line = strings.TrimPrefix(line, "*")
+	line = strings.TrimSpace(line)
+	if idx := strings.LastIndex(line, ":"); idx >= 0 && strings.Contains(line[idx+1:], "?") {
+		line = strings.TrimSpace(line[idx+1:])
+	}
+	line = strings.Trim(line, "\"'`*_ ")
+	if idx := strings.Index(line, "?"); idx >= 0 {
+		line = strings.TrimSpace(line[:idx+1])
+	}
+	if len([]rune(line)) < 8 {
+		return ""
+	}
+	return line
+}
+
+func textFromAnthropicMessageResponse(body []byte) (string, error) {
+	var resp MessageResponse
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+	var out strings.Builder
+	for _, block := range resp.Content {
+		if block.Text != nil {
+			out.WriteString(*block.Text)
+		}
+	}
+	return out.String(), nil
+}
+
+func textFromAssistantEvents(events []types.AssistantEvent) string {
+	var out strings.Builder
+	for _, event := range events {
+		if event.TextDelta != "" {
+			out.WriteString(event.TextDelta)
+		}
+	}
+	return out.String()
 }
 
 // buildRequest constructs the JSON request body for the configured provider.
@@ -907,7 +1184,7 @@ func newStreamingTransport() *http.Transport {
 		MaxIdleConnsPerHost:    5,
 		IdleConnTimeout:        90 * time.Second,
 		TLSHandshakeTimeout:    10 * time.Second,
-		ResponseHeaderTimeout:  60 * time.Second,
+		ResponseHeaderTimeout:  providerResponseHeaderTimeout,
 		ExpectContinueTimeout:  1 * time.Second,
 		MaxResponseHeaderBytes: 1 << 20,
 	}

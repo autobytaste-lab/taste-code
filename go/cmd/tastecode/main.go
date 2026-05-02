@@ -1225,39 +1225,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		},
 	})
 
-	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-		input = strings.TrimSpace(input)
-		if input == "" {
-			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
-		}
-		if strings.HasPrefix(input, "/") {
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
-				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
-				if strings.HasPrefix(strings.ToLower(input), "/gsd ") {
-					if err := runGSDInteractiveDiscovery(ctx, output, commandRegistry, emit); err != nil {
-						return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
-					}
-					if gsdOutputHasInteractivePrompt(output) {
-						return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
-					}
-				}
-				return tui.BubbleREPLSubmitResult{
-					Output:        output,
-					ContextWindow: tuiContextWindow(rt, client.Model()),
-				}, nil
-			}
-		}
-		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
-			if err != nil {
-				monitor.Error("repl.direct_file_request_failed", err, "session_id", sess.SessionID)
-			} else {
-				monitor.Info("repl.direct_file_request_completed", "session_id", sess.SessionID)
-			}
-			return tui.BubbleREPLSubmitResult{
-				Output:        message,
-				ContextWindow: tuiContextWindow(rt, client.Model()),
-			}, err
-		}
+	runAssistantTurn := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 		var sysPrompt string
 		if cfg.FeatureConfig.SystemPrompt != nil {
 			sysPrompt = *cfg.FeatureConfig.SystemPrompt
@@ -1354,6 +1322,56 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		}
 		result.Output = strings.TrimRight(out.String(), "\n")
 		return result, nil
+	}
+
+	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		input = strings.TrimSpace(input)
+		if input == "" {
+			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, nil
+		}
+		emitEstimatedContextWindow := func(extraChars int) {
+			emitEstimatedTUIContextWindow(emit, rt, client.Model(), extraChars)
+		}
+		if strings.HasPrefix(input, "/") {
+			emitEstimatedContextWindow(len(input))
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
+				emitEstimatedContextWindow(len(input) + len(output))
+				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
+				if strings.HasPrefix(strings.ToLower(input), "/gsd ") {
+					liveGSDChars := 0
+					updateGSDContext := func(extraChars int) {
+						liveGSDChars = max(liveGSDChars, extraChars)
+						emitEstimatedContextWindow(len(input) + len(output) + liveGSDChars)
+					}
+					if err := runGSDInteractiveDiscovery(ctx, output, commandRegistry, client, emit, updateGSDContext); err != nil {
+						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)+liveGSDChars)}, err
+					}
+					if gsdOutputHasInteractivePrompt(output) {
+						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
+					}
+					if shouldRunGSDAutonomousLive(input, output) {
+						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD autonomous execution...\n\n"})
+						return runAssistantTurn(ctx, buildGSDAutonomousLivePrompt(input, output), emit)
+					}
+				}
+				return tui.BubbleREPLSubmitResult{
+					Output:        output,
+					ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)),
+				}, nil
+			}
+		}
+		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
+			if err != nil {
+				monitor.Error("repl.direct_file_request_failed", err, "session_id", sess.SessionID)
+			} else {
+				monitor.Info("repl.direct_file_request_completed", "session_id", sess.SessionID)
+			}
+			return tui.BubbleREPLSubmitResult{
+				Output:        message,
+				ContextWindow: tuiContextWindow(rt, client.Model()),
+			}, err
+		}
+		return runAssistantTurn(ctx, input, emit)
 	}
 
 	if interactive {
@@ -1491,6 +1509,20 @@ func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.Bubb
 	}
 }
 
+func estimatedTUIContextWindow(rt *runtimepkg.ConversationRuntime, model string, extraChars int) tui.BubbleREPLContextWindow {
+	contextWindow := tuiContextWindow(rt, model)
+	contextWindow.Used = saturatingAddUint32(contextWindow.Used, uint32FromNonNegativeInt(estimateTextTokens(extraChars)))
+	return contextWindow
+}
+
+func emitEstimatedTUIContextWindow(emit tui.BubbleREPLEmit, rt *runtimepkg.ConversationRuntime, model string, extraChars int) {
+	if emit == nil {
+		return
+	}
+	contextWindow := estimatedTUIContextWindow(rt, model, extraChars)
+	emit(tui.BubbleREPLStreamEvent{ContextWindow: &contextWindow})
+}
+
 func contextWindowMaxForModel(model string) uint32 {
 	if limit := api.GetModelTokenLimit(model); limit != nil {
 		return limit.ContextWindowTokens
@@ -1594,19 +1626,34 @@ func askUserQuestionViaTUI(ctx context.Context, input string, emit tui.BubbleREP
 type gsdDiscoveryPrompt struct {
 	Question string
 	Options  []string
+	Multiple bool
+	Direct   bool
 }
 
-func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, registry *commandspkg.CommandRegistry, emit tui.BubbleREPLEmit) error {
-	if registry == nil || emit == nil {
+const gsdQuestionGenerationErrorAttempts = 3
+const gsdQuestionMaxTokens = 2048
+
+var gsdQuestionRetryDelay = 600 * time.Millisecond
+
+func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, registry *commandspkg.CommandRegistry, client *api.Client, emit tui.BubbleREPLEmit, emitContext func(extraChars int)) error {
+	if registry == nil || client == nil || emit == nil {
 		return nil
 	}
 	output := strings.TrimRight(initialOutput, "\n")
 	started := false
+	liveChars := 0
+	emitText := func(text string) {
+		emit(tui.BubbleREPLStreamEvent{Text: text})
+		liveChars += len(text)
+		if emitContext != nil {
+			emitContext(liveChars)
+		}
+	}
 	for step := 0; step < 32; step++ {
 		prompt, ok := parseGSDDiscoveryPrompt(output)
 		if !ok {
 			if started && strings.TrimSpace(output) != "" {
-				emit(tui.BubbleREPLStreamEvent{Text: "\n\n" + output + "\n"})
+				emitText("\n\n" + output + "\n")
 			}
 			return nil
 		}
@@ -1616,7 +1663,15 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 			if step > 0 {
 				prefix = "\n\n"
 			}
-			emit(tui.BubbleREPLStreamEvent{Text: prefix + output + "\n"})
+			emitText(prefix + sanitizeGSDDiscoveryOutput(output) + "\n")
+		}
+		if !prompt.Direct {
+			emitText("\n* Waiting for provider to generate the next GSD question...\n")
+			generatedPrompt, err := generateGSDDiscoveryPrompt(ctx, client, output, prompt)
+			if err != nil {
+				return err
+			}
+			prompt = generatedPrompt
 		}
 		answer, err := askGSDDiscoveryAnswerViaTUI(ctx, prompt, emit)
 		if err != nil {
@@ -1626,13 +1681,30 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 		if answer == "" {
 			return nil
 		}
-		next, err := registry.Execute("/gsd answer " + strconv.Quote(answer))
+		if emitContext != nil {
+			emitContext(liveChars + len(answer))
+		}
+		next, err := registry.Execute(gsdInternalAnswerCommand(answer))
 		if err != nil {
 			return err
 		}
 		output = strings.TrimRight(next, "\n")
+		if emitContext != nil {
+			emitContext(liveChars + len(answer) + len(output))
+		}
 	}
 	return fmt.Errorf("gsd discovery exceeded interactive step limit")
+}
+
+func gsdInternalAnswerCommand(answer string) string {
+	payload, err := json.Marshal(map[string]interface{}{
+		"action": "new_project_answer",
+		"answer": answer,
+	})
+	if err != nil {
+		return `/plugin run gsd {"action":"new_project_answer","answer":""}`
+	}
+	return "/plugin run gsd " + string(payload)
 }
 
 func gsdOutputHasInteractivePrompt(output string) bool {
@@ -1640,13 +1712,65 @@ func gsdOutputHasInteractivePrompt(output string) bool {
 	return ok
 }
 
+func shouldRunGSDAutonomousLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !(strings.HasPrefix(lower, "/gsd start") ||
+		strings.HasPrefix(lower, "/gsd run-auto") ||
+		strings.HasPrefix(lower, "/gsd autonomous") ||
+		strings.HasPrefix(lower, "/gsd action=autonomous_start") ||
+		strings.HasPrefix(lower, "/gsd next") ||
+		strings.HasPrefix(lower, "/gsd continue") ||
+		strings.HasPrefix(lower, "/gsd resume") ||
+		strings.HasPrefix(lower, "/gsd begin")) {
+		return false
+	}
+	trimmed := strings.TrimSpace(output)
+	if strings.Contains(trimmed, "Status          complete") {
+		return false
+	}
+	return strings.HasPrefix(trimmed, "GSD autonomous start") ||
+		strings.HasPrefix(trimmed, "GSD next") ||
+		strings.HasPrefix(trimmed, "GSD begin phase")
+}
+
+func buildGSDAutonomousLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Continue live GSD autonomous execution now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nGSD returned this phase state and execution guidance:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the GSD output. Start executing the current phase.\n")
+	b.WriteString("- Use available shell, file, search, and plugin tools so the TUI shows live assistant/tool/edit activity.\n")
+	b.WriteString("- Read the referenced planning and phase files before changing code.\n")
+	b.WriteString("- Implement the phase work in small verifiable steps.\n")
+	b.WriteString("- Create or update phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md as appropriate.\n")
+	b.WriteString("- Run QA and code review checks for developed features before final verification when the relevant agents/tools are available.\n")
+	b.WriteString("- When the phase is genuinely complete and verified, call the GSD plugin with action=complete_phase for the current phase, then action=autonomous_next.\n")
+	b.WriteString("- If blocked by missing credentials, external access, or an irreversible product decision, ask one focused question.\n")
+	return b.String()
+}
+
 func parseGSDDiscoveryPrompt(output string) (gsdDiscoveryPrompt, bool) {
 	lines := strings.Split(output, "\n")
 	var prompt gsdDiscoveryPrompt
 	inOptions := false
+	status := ""
+	field := ""
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "Status") {
+			status = strings.TrimSpace(strings.TrimPrefix(trimmed, "Status"))
+			inOptions = false
+			continue
+		}
+		if strings.HasPrefix(trimmed, "Discovery field") {
+			field = strings.TrimSpace(strings.TrimPrefix(trimmed, "Discovery field"))
+			inOptions = false
 			continue
 		}
 		if strings.HasPrefix(trimmed, "Ask") {
@@ -1670,7 +1794,220 @@ func parseGSDDiscoveryPrompt(output string) (gsdDiscoveryPrompt, bool) {
 			}
 		}
 	}
+	prompt.Direct = status == "planning_choice" || field == "planning_strategy"
+	prompt.Multiple = !prompt.Direct
 	return prompt, prompt.Question != "" && len(prompt.Options) > 0
+}
+
+func sanitizeGSDDiscoveryOutput(output string) string {
+	lines := strings.Split(output, "\n")
+	sanitized := make([]string, 0, len(lines))
+	inStaticOptions := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "Ask") {
+			sanitized = append(sanitized, "  Ask             generating with provider...")
+			inStaticOptions = false
+			continue
+		}
+		if trimmed == "Recommended answers" {
+			sanitized = append(sanitized, "  Recommended answers")
+			sanitized = append(sanitized, "    generating with provider...")
+			inStaticOptions = true
+			continue
+		}
+		if inStaticOptions {
+			if strings.HasPrefix(trimmed, "- ") {
+				continue
+			}
+			inStaticOptions = false
+		}
+		sanitized = append(sanitized, line)
+	}
+	return strings.TrimRight(strings.Join(sanitized, "\n"), "\n")
+}
+
+func generateGSDDiscoveryPrompt(ctx context.Context, client *api.Client, renderedState string, prompt gsdDiscoveryPrompt) (gsdDiscoveryPrompt, error) {
+	if client == nil {
+		return gsdDiscoveryPrompt{}, fmt.Errorf("generate gsd discovery prompt: provider client is not available")
+	}
+	agentPrompt := buildGSDDiscoveryAgentPrompt(renderedState, prompt)
+	temperature := 0.2
+	var lastErr error
+	errorAttempts := 0
+	for attempt := 1; ; attempt++ {
+		text, err := client.GenerateText(ctx, []types.ConversationMessage{
+			types.NewUserText(agentPrompt),
+		}, api.SendOptions{
+			MaxTokens:   gsdQuestionMaxTokens,
+			Temperature: &temperature,
+		})
+		if err != nil {
+			lastErr = err
+			errorAttempts++
+			if errorAttempts >= gsdQuestionGenerationErrorAttempts {
+				return gsdDiscoveryPrompt{}, fmt.Errorf("generate gsd discovery prompt after %d provider errors: %w", errorAttempts, lastErr)
+			}
+		} else {
+			errorAttempts = 0
+			generated, ok := parseGeneratedGSDDiscoveryPrompt(text)
+			if ok {
+				return generated, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return gsdDiscoveryPrompt{}, ctx.Err()
+		case <-time.After(gsdQuestionRetryBackoff(attempt)):
+		}
+	}
+}
+
+func generateGSDDiscoveryQuestion(ctx context.Context, client *api.Client, renderedState string, prompt gsdDiscoveryPrompt) (string, error) {
+	generated, err := generateGSDDiscoveryPrompt(ctx, client, renderedState, prompt)
+	if err != nil {
+		return "", err
+	}
+	return generated.Question, nil
+}
+
+func parseGeneratedGSDDiscoveryPrompt(value string) (gsdDiscoveryPrompt, bool) {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "`")
+	if strings.HasPrefix(value, "json") {
+		value = strings.TrimSpace(strings.TrimPrefix(value, "json"))
+	}
+	start := strings.Index(value, "{")
+	end := strings.LastIndex(value, "}")
+	if start >= 0 && end > start {
+		value = value[start : end+1]
+	}
+	var payload struct {
+		Question           string   `json:"question"`
+		RecommendedAnswers []string `json:"recommended_answers"`
+		Options            []string `json:"options"`
+	}
+	if err := json.Unmarshal([]byte(value), &payload); err == nil {
+		options := payload.RecommendedAnswers
+		if len(options) == 0 {
+			options = payload.Options
+		}
+		prompt := gsdDiscoveryPrompt{
+			Question: cleanGeneratedGSDQuestion(payload.Question),
+			Options:  cleanGeneratedGSDOptions(options),
+		}
+		return prompt, prompt.Question != "" && len(prompt.Options) > 0
+	}
+	question := cleanGeneratedGSDQuestion(value)
+	if question == "" {
+		return gsdDiscoveryPrompt{}, false
+	}
+	return gsdDiscoveryPrompt{Question: question}, false
+}
+
+func cleanGeneratedGSDOptions(options []string) []string {
+	cleaned := make([]string, 0, len(options))
+	seen := make(map[string]struct{}, len(options))
+	for _, option := range options {
+		option = cleanGeneratedGSDQuestion(option)
+		option = strings.TrimSuffix(option, "?")
+		option = strings.TrimSpace(option)
+		if option == "" {
+			continue
+		}
+		key := strings.ToLower(option)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		cleaned = append(cleaned, option)
+		if len(cleaned) == 3 {
+			break
+		}
+	}
+	return cleaned
+}
+
+func gsdQuestionRetryBackoff(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > 10 {
+		attempt = 10
+	}
+	return time.Duration(attempt) * gsdQuestionRetryDelay
+}
+
+func buildGSDDiscoveryAgentPrompt(renderedState string, prompt gsdDiscoveryPrompt) string {
+	var b strings.Builder
+	b.WriteString("You are a product planning agent inside TasteCode GSD new-project discovery.\n")
+	b.WriteString("Create the next user-facing discovery prompt by reasoning from the objective, current discovery field, progress, and clarification.\n")
+	b.WriteString("Generate both the question and 2-3 recommended answers from the project context. Do not reuse static questionnaire text or static recommendations.\n")
+	b.WriteString("Output only compact JSON with this schema: {\"question\":\"...\",\"recommended_answers\":[\"...\",\"...\"]}. No markdown.\n")
+	b.WriteString("The question must be concise and specific. Each recommended answer must be a plausible answer the user could select, specific to this project. The user may select one or more recommended answers.\n\n")
+	b.WriteString("Current rendered GSD state:\n")
+	b.WriteString(strings.TrimSpace(removeStaticGSDDiscoveryLines(renderedState)))
+	return b.String()
+}
+
+func buildGSDQuestionAgentPrompt(renderedState string, prompt gsdDiscoveryPrompt) string {
+	return buildGSDDiscoveryAgentPrompt(renderedState, prompt)
+}
+
+func removeStaticGSDDiscoveryLines(output string) string {
+	lines := strings.Split(output, "\n")
+	filtered := make([]string, 0, len(lines))
+	inStaticOptions := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "Ask") {
+			inStaticOptions = false
+			continue
+		}
+		if trimmed == "Recommended answers" {
+			inStaticOptions = true
+			continue
+		}
+		if inStaticOptions {
+			if strings.HasPrefix(trimmed, "- ") {
+				continue
+			}
+			inStaticOptions = false
+		}
+		filtered = append(filtered, line)
+	}
+	return strings.TrimRight(strings.Join(filtered, "\n"), "\n")
+}
+
+func removeStaticGSDAskLine(output string) string {
+	lines := strings.Split(output, "\n")
+	filtered := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "Ask") {
+			continue
+		}
+		filtered = append(filtered, line)
+	}
+	return strings.TrimRight(strings.Join(filtered, "\n"), "\n")
+}
+
+func cleanGeneratedGSDQuestion(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "`")
+	lines := strings.Split(value, "\n")
+	cleaned := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(line, "- ")
+		line = strings.TrimPrefix(line, "* ")
+		line = strings.TrimSpace(line)
+		if line != "" {
+			cleaned = append(cleaned, line)
+		}
+	}
+	value = strings.Join(cleaned, " ")
+	value = strings.Trim(value, "\"'")
+	return strings.TrimSpace(value)
 }
 
 func stripNumberedAnswerPrefix(value string) string {
@@ -1691,6 +2028,7 @@ func askGSDDiscoveryAnswerViaTUI(ctx context.Context, prompt gsdDiscoveryPrompt,
 	emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
 		Question: prompt.Question,
 		Options:  prompt.Options,
+		Multiple: prompt.Multiple,
 		Reply:    reply,
 	}})
 	select {
@@ -1823,6 +2161,22 @@ func resolveAskUserQuestionAnswer(answer string, options []string) string {
 	answer = strings.TrimSpace(answer)
 	if len(options) == 0 {
 		return answer
+	}
+	if strings.ContainsAny(answer, ",;") {
+		parts := strings.FieldsFunc(answer, func(r rune) bool {
+			return r == ',' || r == ';'
+		})
+		resolved := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			resolved = append(resolved, resolveAskUserQuestionAnswer(part, options))
+		}
+		if len(resolved) > 0 {
+			return strings.Join(resolved, "; ")
+		}
 	}
 	if idx, err := strconv.Atoi(answer); err == nil && idx >= 1 && idx <= len(options) {
 		return options[idx-1]

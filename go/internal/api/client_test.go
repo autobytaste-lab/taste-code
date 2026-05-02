@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,8 +97,8 @@ func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	if !ok {
 		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
 	}
-	if transport.ResponseHeaderTimeout == 0 {
-		t.Fatal("streaming client should still have a response-header timeout")
+	if transport.ResponseHeaderTimeout != 10*time.Minute {
+		t.Fatalf("streaming client response-header timeout = %v, want 10m", transport.ResponseHeaderTimeout)
 	}
 }
 
@@ -647,6 +648,177 @@ func TestClientStreamingOpenAI(t *testing.T) {
 				t.Errorf("delta[%d] = %q, want %q", i, got, expected[i])
 			}
 		}
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleUsesNonStreamingAPI(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Which users should use the CLI first?"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":8}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should send stream=false")
+	}
+	if got != "Which users should use the CLI first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"Which workflow should v1 prove first?"}]},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Which workflow should v1 prove first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze\n2. Final Selection:\n\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "What single friction point should the CLI notes app remove first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Which users\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\" should v1 serve?\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"total_tokens\":11}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should request stream=false")
+	}
+	if got != "Which users should v1 serve?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Which workflow\"}\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" should GSD plan first?\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Which workflow should GSD plan first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProvider(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: message_start\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\"}\n\n")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Who should\"}}\n\n")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" use v1 first?\"}}\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Who should use v1 first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextAnthropicUsesNonStreamingAPI(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"What should v1 prove?"}],"model":"claude-test","usage":{"input_tokens":5,"output_tokens":6}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderAnthropic, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should send stream=false")
+	}
+	if got != "What should v1 prove?" {
+		t.Fatalf("text = %q", got)
 	}
 }
 
