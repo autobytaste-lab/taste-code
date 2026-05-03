@@ -51,6 +51,39 @@ type CommandContext struct {
 	LoadSession         func(reference string) (*session.Session, string, error)
 	ListSessions        func() ([]session.ManagedSessionSummary, error)
 	ForkSession         func(branchName string) (*session.Session, string, error)
+	ListProviders       func() []ProviderChoice
+	SwitchProvider      func(ProviderSwitchRequest) (ProviderSwitchResult, error)
+}
+
+// ProviderChoice describes one selectable model provider profile in the TUI.
+type ProviderChoice struct {
+	ID        string
+	Label     string
+	Provider  string
+	Model     string
+	BaseURL   string
+	Auth      string
+	Available bool
+	Active    bool
+	Detail    string
+}
+
+// ProviderSwitchRequest asks the host runtime to switch the active provider.
+type ProviderSwitchRequest struct {
+	ID      string
+	Model   string
+	BaseURL string
+}
+
+// ProviderSwitchResult reports the live provider after a successful switch.
+type ProviderSwitchResult struct {
+	ID           string
+	Label        string
+	Provider     string
+	Model        string
+	BaseURL      string
+	Auth         string
+	SettingsPath string
 }
 
 // CommandRegistry manages registered slash commands.
@@ -77,6 +110,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "compact", Description: "Compact local session history", Handler: reg.handleCompact})
 	reg.Register(&SlashCommand{Name: "model", Description: "Show or switch the active model", Handler: reg.handleModel})
 	reg.Register(&SlashCommand{Name: "models", Description: "Inspect model routing and preview model assignment", Handler: reg.handleModels})
+	reg.Register(&SlashCommand{Name: "provider", Description: "List or switch active provider", Handler: reg.handleProvider})
+	reg.Register(&SlashCommand{Name: "providers", Description: "List or switch active provider", Handler: reg.handleProvider})
 	reg.Register(&SlashCommand{Name: "permissions", Description: "Show or switch permission mode", Handler: reg.handlePermissions})
 	reg.Register(&SlashCommand{Name: "clear", Description: "Start a fresh local session", Handler: reg.handleClear})
 	reg.Register(&SlashCommand{Name: "cost", Description: "Show cumulative token usage for this session", Handler: reg.handleCost})
@@ -479,6 +514,124 @@ func (r *CommandRegistry) handleModel(args string, ctx *CommandContext) (string,
 		return "Current model: default\nUsage: /model <provider/model>", nil
 	}
 	return fmt.Sprintf("Model switched to: %s (requires restart to take effect)", args), nil
+}
+
+func (r *CommandRegistry) handleProvider(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(strings.TrimSpace(args))
+	if len(parts) == 0 || isProviderListAction(parts[0]) {
+		return renderProviderChoices(ctx), nil
+	}
+	targetIndex := 0
+	if strings.EqualFold(parts[0], "use") || strings.EqualFold(parts[0], "switch") || strings.EqualFold(parts[0], "select") {
+		targetIndex = 1
+	}
+	if targetIndex >= len(parts) {
+		return "Usage: /provider [list|use <codex|local|openai|configured-id>] [model] [baseURL]", nil
+	}
+	if ctx == nil || ctx.SwitchProvider == nil {
+		return "Provider switching is not available in this session.", nil
+	}
+	req := ProviderSwitchRequest{ID: parts[targetIndex]}
+	remaining := parts[targetIndex+1:]
+	for i := 0; i < len(remaining); i++ {
+		item := remaining[i]
+		switch {
+		case item == "--model" && i+1 < len(remaining):
+			req.Model = remaining[i+1]
+			i++
+		case strings.HasPrefix(item, "--model="):
+			req.Model = strings.TrimPrefix(item, "--model=")
+		case item == "--base-url" && i+1 < len(remaining):
+			req.BaseURL = remaining[i+1]
+			i++
+		case strings.HasPrefix(item, "--base-url="):
+			req.BaseURL = strings.TrimPrefix(item, "--base-url=")
+		case strings.HasPrefix(item, "http://") || strings.HasPrefix(item, "https://"):
+			req.BaseURL = item
+		case req.Model == "":
+			req.Model = item
+		default:
+			return "Usage: /provider use <codex|local|openai|configured-id> [model] [--base-url URL]", nil
+		}
+	}
+	result, err := ctx.SwitchProvider(req)
+	if err != nil {
+		return fmt.Sprintf("Provider switch failed: %v", err), nil
+	}
+	ctx.ModelName = result.Model
+	ctx.ProviderName = result.Provider
+	if ctx.Config != nil {
+		model := result.Model
+		ctx.Config.Model = &model
+		provider := result.ID
+		if provider == "" {
+			provider = result.Provider
+		}
+		ctx.Config.DefaultProvider = &provider
+		if result.BaseURL != "" {
+			ctx.Config.BaseURL = &result.BaseURL
+		}
+		ctx.Config.Auth = result.Auth
+	}
+	ctx.ContextWindowTokens = 0
+	var sb strings.Builder
+	sb.WriteString("Provider switched\n")
+	writeProviderField(&sb, "Profile", firstNonEmpty(result.Label, result.ID))
+	writeProviderField(&sb, "Provider", result.Provider)
+	writeProviderField(&sb, "Model", result.Model)
+	writeProviderField(&sb, "Base URL", result.BaseURL)
+	writeProviderField(&sb, "Auth", result.Auth)
+	writeProviderField(&sb, "Saved", result.SettingsPath)
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func isProviderListAction(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "", "list", "ls", "status", "show", "choices":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderProviderChoices(ctx *CommandContext) string {
+	var choices []ProviderChoice
+	if ctx != nil && ctx.ListProviders != nil {
+		choices = ctx.ListProviders()
+	}
+	if len(choices) == 0 {
+		return "Providers\n  No selectable provider profiles are available.\nUsage: /provider use <codex|local|openai|configured-id> [model]"
+	}
+	var sb strings.Builder
+	sb.WriteString("Providers\n")
+	for _, choice := range choices {
+		marker := " "
+		if choice.Active {
+			marker = "*"
+		}
+		status := "available"
+		if !choice.Available {
+			status = "unavailable"
+		}
+		label := firstNonEmpty(choice.Label, choice.ID)
+		fmt.Fprintf(&sb, "  %s %-12s %-11s model=%s auth=%s\n", marker, label, status, firstNonEmpty(choice.Model, "-"), firstNonEmpty(choice.Auth, "-"))
+		if choice.Provider != "" || choice.BaseURL != "" {
+			fmt.Fprintf(&sb, "      provider=%s url=%s\n", firstNonEmpty(choice.Provider, "-"), firstNonEmpty(choice.BaseURL, "-"))
+		}
+		if choice.Detail != "" {
+			fmt.Fprintf(&sb, "      %s\n", choice.Detail)
+		}
+	}
+	sb.WriteString("Usage: /provider use <codex|local|openai|configured-id> [model] [--base-url URL]")
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func writeProviderField(sb *strings.Builder, label string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return
+	}
+	sb.WriteString(fmt.Sprintf("  %-12s %s\n", label, value))
 }
 
 func (r *CommandRegistry) handlePermissions(args string, ctx *CommandContext) (string, error) {

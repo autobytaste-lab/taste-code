@@ -273,6 +273,20 @@ func TestSuggestSlashCommandArgumentsModels(t *testing.T) {
 	}
 }
 
+func TestSuggestSlashCommandArgumentsProvider(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/provider ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/provider list" {
+		t.Fatalf("suggestions = %#v, want /provider list first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/provider use co", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/provider use codex" || suggestions[0].Hint != "[model]" {
+		t.Fatalf("suggestions = %#v, want /provider use codex hint", suggestions)
+	}
+	if err := ValidateSlashCommandInput("/provider use local qwopus"); err != nil {
+		t.Fatalf("/provider should validate: %v", err)
+	}
+}
+
 // --- RenderSlashCommandHelp ---
 
 func TestRenderSlashCommandHelpNonEmpty(t *testing.T) {

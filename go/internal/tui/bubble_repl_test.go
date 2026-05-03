@@ -566,6 +566,62 @@ func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLCopyTextSelection(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		t.Fatalf("copy command should not submit to provider")
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.history = []bubbleEntry{
+		{Role: "user", Content: "hello"},
+		{Role: "assistant", Content: "first answer"},
+		{Role: "tool", ToolName: "read_file", Content: "tool output"},
+		{Role: "assistant", Content: "final answer\n"},
+	}
+
+	if got := model.latestCopyableText(); got != "final answer" {
+		t.Fatalf("latest copy text = %q, want final answer", got)
+	}
+	if got := model.copyCommandText("/copy all"); !strings.Contains(got, "User:\nhello") || !strings.Contains(got, "Assistant:\nfinal answer") {
+		t.Fatalf("copy all transcript missing content:\n%s", got)
+	}
+
+	model.history = append(model.history, bubbleEntry{Role: "tool", ToolName: "bash", Content: "latest tool output"})
+	if got := model.latestCopyableText(); got != "final answer" {
+		t.Fatalf("hidden tool output should not be copied by default, got %q", got)
+	}
+	model.showToolOutput = true
+	if got := model.latestCopyableText(); got != "latest tool output" {
+		t.Fatalf("visible tool output should be copyable, got %q", got)
+	}
+}
+
+func TestBubbleREPLCopyFeedback(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyCtrlY})
+	model = next.(bubbleREPLModel)
+	if cmd != nil {
+		t.Fatal("copy with no text should not invoke clipboard command")
+	}
+	if footer := model.footer(); !strings.Contains(footer, "nothing to copy") {
+		t.Fatalf("footer should show empty copy feedback:\n%s", footer)
+	}
+
+	next, _ = model.Update(bubbleClipboardMsg{Label: "output", Bytes: 12})
+	model = next.(bubbleREPLModel)
+	if footer := model.footer(); !strings.Contains(footer, "copied output (12 chars)") {
+		t.Fatalf("footer should show copy success:\n%s", footer)
+	}
+
+	next, _ = model.Update(bubbleClipboardMsg{Label: "output", Err: fmt.Errorf("pbcopy missing")})
+	model = next.(bubbleREPLModel)
+	if footer := model.footer(); !strings.Contains(footer, "copy failed: pbcopy missing") {
+		t.Fatalf("footer should show copy failure:\n%s", footer)
+	}
+}
+
 func TestBubbleREPLDisplaysContextWindowMaxBeforeUsage(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:      "custom-openai-model",

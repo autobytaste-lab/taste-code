@@ -67,6 +67,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "compact", Summary: "Compact local session history", ArgumentHint: strPtr("[status|backups|restore <id>]"), ResumeSupported: true},
 	{Name: "model", Summary: "Show or switch the active model", ArgumentHint: strPtr("[model]")},
 	{Name: "models", Summary: "Inspect model routing and preview model assignment", ArgumentHint: strPtr("[status|health|route <responsibility> [task]]"), ResumeSupported: true},
+	{Name: "provider", Aliases: []string{"providers"}, Summary: "List or switch the active provider", ArgumentHint: strPtr("[list|use <codex|local|openai|configured-id>] [model]")},
 	{Name: "permissions", Summary: "Show or switch the active permission mode", ArgumentHint: strPtr("[read-only|workspace-write|danger-full-access]")},
 	{Name: "clear", Summary: "Start a fresh local session", ArgumentHint: strPtr("[--confirm]"), ResumeSupported: true},
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
@@ -527,9 +528,32 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 		return suggestGSDArguments(remainder, limit)
 	case "models":
 		return suggestModelsArguments(remainder, limit)
+	case "provider", "providers":
+		return suggestProviderArguments(remainder, limit)
 	default:
 		return nil
 	}
+}
+
+func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/provider list", Summary: "Show selectable provider profiles"},
+		{Command: "/provider use codex", Hint: "[model]", Summary: "Switch live session to Codex/ChatGPT OAuth"},
+		{Command: "/provider use local", Hint: "[model] [--base-url URL]", Summary: "Switch live session to local OpenAI-compatible provider"},
+		{Command: "/provider use openai", Hint: "[model]", Summary: "Switch live session to OpenAI API-key provider"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/provider ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {

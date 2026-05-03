@@ -113,6 +113,60 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryProviderListAndSwitch(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{}
+	var captured ProviderSwitchRequest
+	reg := NewCommandRegistry(&CommandContext{
+		Config: cfg,
+		ListProviders: func() []ProviderChoice {
+			return []ProviderChoice{
+				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus3.6-27b-v1-preview", BaseURL: "http://127.0.0.1:1234/v1", Auth: "none", Available: true, Active: true},
+				{ID: "codex", Label: "codex", Provider: "openai", Model: "gpt-5.5", BaseURL: "https://api.openai.com/v1", Auth: "oauth", Available: true},
+			}
+		},
+		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
+			captured = req
+			return ProviderSwitchResult{
+				ID:       "codex",
+				Label:    "codex",
+				Provider: "codex",
+				Model:    "gpt-5.5",
+				BaseURL:  "https://api.openai.com/v1",
+				Auth:     "oauth",
+			}, nil
+		},
+	})
+
+	list, err := reg.Execute("/provider list")
+	if err != nil {
+		t.Fatalf("execute /provider list: %v", err)
+	}
+	for _, want := range []string{"Providers", "* local", "codex", "Usage: /provider use"} {
+		if !strings.Contains(list, want) {
+			t.Fatalf("provider list missing %q:\n%s", want, list)
+		}
+	}
+
+	out, err := reg.Execute("/provider use codex gpt-5.5 --base-url https://api.openai.com/v1")
+	if err != nil {
+		t.Fatalf("execute /provider use: %v", err)
+	}
+	if captured.ID != "codex" || captured.Model != "gpt-5.5" || captured.BaseURL != "https://api.openai.com/v1" {
+		t.Fatalf("captured provider request = %#v", captured)
+	}
+	for _, want := range []string{"Provider switched", "Profile", "codex", "Model", "gpt-5.5", "Auth", "oauth"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("provider switch output missing %q:\n%s", want, out)
+		}
+	}
+	if cfg.Model == nil || *cfg.Model != "gpt-5.5" {
+		t.Fatalf("config model not updated: %#v", cfg.Model)
+	}
+	if cfg.DefaultProvider == nil || *cfg.DefaultProvider != "codex" {
+		t.Fatalf("config provider not updated: %#v", cfg.DefaultProvider)
+	}
+}
+
 func TestRenderTeamListAndDetail(t *testing.T) {
 	list := renderTeamList(`{"count":1,"teams":[{"team_id":"team_1","name":"ship","status":"running","task_count":2,"agent_count":2}]}`)
 	for _, want := range []string{"Teams (1):", "team_1", "running", "tasks:2", "agents:2", "ship"} {

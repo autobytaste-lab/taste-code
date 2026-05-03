@@ -44,7 +44,7 @@ func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.
 	if timeoutMS <= 0 {
 		timeoutMS = 2000
 	}
-	cacheKey := strings.Join([]string{provider.ID, provider.Provider.String(), provider.BaseURL}, "\x00")
+	cacheKey := strings.Join([]string{provider.ID, provider.Provider.String(), provider.BaseURL, provider.OpenAIAPI}, "\x00")
 	now := time.Now()
 	modelProviderHealthCache.Lock()
 	if cached, ok := modelProviderHealthCache.values[cacheKey]; ok && now.Before(cached.expiresAt) {
@@ -97,6 +97,12 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	if baseURL != "" {
 		feature.BaseURL = &baseURL
 	}
+	feature.OpenAIAPI = strings.TrimSpace(provider.OpenAIAPI)
+	feature.APIKeyEnv = strings.TrimSpace(provider.APIKeyEnv)
+	feature.Auth = strings.TrimSpace(provider.Auth)
+	feature.OAuthProvider = strings.TrimSpace(provider.OAuthProvider)
+	feature.OAuthTokenEnv = strings.TrimSpace(provider.OAuthTokenEnv)
+	feature.OAuthTokenPath = strings.TrimSpace(provider.OAuthTokenPath)
 	if feature.HTTPClient.TimeoutMS <= 0 || timeout > 0 {
 		feature.HTTPClient.TimeoutMS = int(timeout / time.Millisecond)
 	}

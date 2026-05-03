@@ -33,6 +33,9 @@ func TestParseProvider(t *testing.T) {
 		{"anthropic", ProviderAnthropic},
 		{"Anthropic", ProviderAnthropic},
 		{"openai", ProviderOpenAI},
+		{"openai-compatible", ProviderOpenAI},
+		{"chatgpt", ProviderOpenAI},
+		{"codex", ProviderOpenAI},
 		{"xai", ProviderXAI},
 		{"xAI", ProviderXAI},
 		{"dashscope", ProviderDashScope},
@@ -263,6 +266,81 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 }
 
+func TestSetProviderSelectionInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "local",
+  "permissionMode": "danger-full-access",
+  "providers": {
+    "local": {"type": "openai-compatible", "baseURL": "http://127.0.0.1:1234/v1"}
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	enabled := true
+	state, err := SetProviderSelectionInSettings(configDir, ProviderSelectionSettings{
+		ID:             "codex",
+		Model:          "gpt-5.5",
+		BaseURL:        "https://api.openai.com/v1",
+		OpenAIAPI:      "responses",
+		Auth:           "oauth",
+		OAuthProvider:  "codex",
+		OAuthTokenPath: "/tmp/auth.json",
+		Endpoint: &ProviderEndpointConfig{
+			Type:           "codex",
+			BaseURL:        "https://api.openai.com/v1",
+			OpenAIAPI:      "responses",
+			Auth:           "oauth",
+			OAuthProvider:  "codex",
+			OAuthTokenPath: "/tmp/auth.json",
+			Enabled:        &enabled,
+			Priority:       100,
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+	if state == nil || !state.Changed {
+		t.Fatalf("state should report changed: %#v", state)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	for key, want := range map[string]string{
+		"defaultProvider": "codex",
+		"model":           "gpt-5.5",
+		"baseURL":         "https://api.openai.com/v1",
+		"openAIAPI":       "responses",
+		"auth":            "oauth",
+		"oauthProvider":   "codex",
+		"oauthTokenPath":  "/tmp/auth.json",
+		"permissionMode":  "danger-full-access",
+	} {
+		if got, _ := settings[key].(string); got != want {
+			t.Fatalf("%s = %q, want %q in %+v", key, got, want, settings)
+		}
+	}
+	providers := settings["providers"].(map[string]interface{})
+	if _, ok := providers["local"]; !ok {
+		t.Fatalf("existing provider should be preserved: %+v", providers)
+	}
+	codex := providers["codex"].(map[string]interface{})
+	if codex["type"] != "codex" || codex["auth"] != "oauth" || codex["enabled"] != true {
+		t.Fatalf("codex provider not persisted correctly: %+v", codex)
+	}
+}
+
 func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -489,9 +567,22 @@ func TestLoadFromDir(t *testing.T) {
 					"type": "openai-compatible",
 					"baseURL": "http://127.0.0.1:1234/v1",
 					"apiKeyEnv": "",
+					"auth": "none",
 					"enabled": true,
 					"priority": 80,
 					"local": true
+				},
+				"openai-chatgpt": {
+					"type": "openai",
+					"baseURL": "https://api.openai.com/v1",
+					"api": "responses",
+					"apiKeyEnv": "OPENAI_API_KEY",
+					"auth": "oauth",
+					"oauthProvider": "chatgpt",
+					"oauthTokenEnv": "OPENAI_AUTH_TOKEN",
+					"oauthTokenPath": "~/.codex/auth.json",
+					"enabled": true,
+					"priority": 70
 				}
 			},
 			"models": {
@@ -580,8 +671,12 @@ func TestLoadFromDir(t *testing.T) {
 		t.Errorf("unexpected model capabilities override: %+v", got)
 	}
 	provider := cfg.FeatureConfig.Providers["local-lmstudio"]
-	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
+	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
 		t.Errorf("unexpected provider routing config: %+v", provider)
+	}
+	chatgptProvider := cfg.FeatureConfig.Providers["openai-chatgpt"]
+	if chatgptProvider.OpenAIAPI != "responses" || chatgptProvider.Auth != "oauth" || chatgptProvider.OAuthProvider != "chatgpt" || chatgptProvider.OAuthTokenEnv != "OPENAI_AUTH_TOKEN" || chatgptProvider.OAuthTokenPath != "~/.codex/auth.json" {
+		t.Errorf("unexpected provider OAuth config: %+v", chatgptProvider)
 	}
 	modelEntry := cfg.FeatureConfig.Models["local-qwopus"]
 	if modelEntry.Provider != "local-lmstudio" || modelEntry.Model != "qwopus3.6-27b-v1-preview" || modelEntry.ContextWindow != 256000 || modelEntry.MaxOutputTokens != 16000 {

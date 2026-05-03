@@ -2,9 +2,13 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"time"
@@ -43,6 +47,7 @@ type BubbleREPLStreamEvent struct {
 	TokenSpeed    *BubbleREPLTokenSpeed
 	Compaction    *BubbleREPLCompactionEvent
 	Workforce     *BubbleREPLWorkforceEvent
+	Provider      *BubbleREPLProviderInfo
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -83,6 +88,15 @@ type BubbleREPLWorkforceEvent struct {
 	Source string
 	Teams  []BubbleREPLTeamStatus
 	Agents []BubbleREPLAgentStatus
+}
+
+// BubbleREPLProviderInfo updates the active provider/model shown by the TUI.
+type BubbleREPLProviderInfo struct {
+	Model          string
+	Provider       string
+	ProviderHealth string
+	ProviderError  string
+	ContextMax     uint32
 }
 
 // BubbleREPLTeamStatus is a compact TUI snapshot of a team lane group.
@@ -130,6 +144,7 @@ type BubbleREPLSubmitResult struct {
 	Output        string
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow
+	Provider      *BubbleREPLProviderInfo
 }
 
 // BubbleREPLSubmit handles one submitted prompt or slash command.
@@ -165,6 +180,7 @@ type bubbleREPLModel struct {
 	llmOutputTokens   uint32
 	llmTokenSpeed     float64
 	compactionNotice  string
+	copyNotice        string
 	workforceTeams    map[string]BubbleREPLTeamStatus
 	workforceAgents   map[string]BubbleREPLAgentStatus
 	lastWorkforcePoll time.Time
@@ -238,6 +254,16 @@ type bubbleWorkforceMsg struct {
 	Silent    bool
 }
 
+type bubbleProviderMsg struct {
+	Provider BubbleREPLProviderInfo
+}
+
+type bubbleClipboardMsg struct {
+	Label string
+	Bytes int
+	Err   error
+}
+
 type bubbleSubmitDoneMsg struct {
 	Result   BubbleREPLSubmitResult
 	Err      error
@@ -299,6 +325,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finish = ""
 		m.llmOutputTokens = 0
 		m.llmTokenSpeed = 0
+		m.updateProviderInfo(msg.Result.Provider)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -325,6 +352,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "ready"
 		finish := m.finish
 		m.streamCh = nil
+		m.updateProviderInfo(msg.Result.Provider)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -402,6 +430,16 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleProviderMsg:
+		m.updateProviderInfo(&msg.Provider)
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleClipboardMsg:
+		if msg.Err != nil {
+			m.copyNotice = "copy failed: " + msg.Err.Error()
+		} else {
+			m.copyNotice = fmt.Sprintf("copied %s (%d chars)", defaultString(msg.Label, "output"), msg.Bytes)
+		}
+		return m, waitBubbleStreamCmd(m.streamCh)
 	case tea.MouseMsg:
 		switch msg.Type {
 		case tea.MouseWheelUp:
@@ -420,6 +458,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showToolOutput = !m.showToolOutput
 			m.clampScroll()
 			return m, nil
+		case tea.KeyCtrlY:
+			return m, m.prepareClipboardCopy(m.latestCopyableText(), "output")
 		case tea.KeyEnter:
 			if m.busy && m.askPrompt != nil {
 				answer := strings.TrimSpace(string(m.input))
@@ -451,6 +491,12 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if lower == "quit" || lower == "exit" || lower == "/quit" || lower == "/exit" {
 				m.quitting = true
 				return m, tea.Quit
+			}
+			if isBubbleCopyCommand(text) {
+				m.input = nil
+				m.cursor = 0
+				m.slashSelected = 0
+				return m, m.prepareClipboardCopy(m.copyCommandText(text), copyCommandLabel(text))
 			}
 			m.history = append(m.history, bubbleEntry{Role: "user", Content: text})
 			m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
@@ -552,6 +598,161 @@ func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	m.cursor += len(runes)
 }
 
+func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cmd {
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		m.copyNotice = "nothing to copy"
+		return nil
+	}
+	m.copyNotice = "copying " + defaultString(label, "output") + "..."
+	return copyTextToClipboardCmd(text, label)
+}
+
+func (m bubbleREPLModel) latestCopyableText() string {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		entry := m.history[i]
+		switch entry.Role {
+		case "assistant", "error", "system", "workforce":
+			if text := strings.TrimRight(entry.Content, "\n"); strings.TrimSpace(text) != "" {
+				return text
+			}
+		case "tool":
+			if !m.showToolOutput {
+				continue
+			}
+			if text := strings.TrimRight(entry.Content, "\n"); strings.TrimSpace(text) != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func (m bubbleREPLModel) transcriptCopyText() string {
+	var out strings.Builder
+	for _, entry := range m.history {
+		text := strings.TrimRight(entry.Content, "\n")
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		switch entry.Role {
+		case "user":
+			fmt.Fprintf(&out, "User:\n%s\n\n", text)
+		case "assistant":
+			fmt.Fprintf(&out, "Assistant:\n%s\n\n", text)
+		case "tool":
+			fmt.Fprintf(&out, "Tool %s:\n%s\n\n", defaultString(entry.ToolName, "tool"), text)
+		case "error":
+			fmt.Fprintf(&out, "Error:\n%s\n\n", text)
+		case "system":
+			fmt.Fprintf(&out, "System:\n%s\n\n", text)
+		case "workforce":
+			fmt.Fprintf(&out, "Workforce:\n%s\n\n", text)
+		}
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+func (m bubbleREPLModel) copyCommandText(command string) string {
+	switch copyCommandScope(command) {
+	case "all":
+		return m.transcriptCopyText()
+	default:
+		return m.latestCopyableText()
+	}
+}
+
+func isBubbleCopyCommand(command string) bool {
+	fields := strings.Fields(strings.TrimSpace(command))
+	return len(fields) > 0 && strings.EqualFold(fields[0], "/copy")
+}
+
+func copyCommandScope(command string) string {
+	fields := strings.Fields(strings.TrimSpace(command))
+	if len(fields) < 2 {
+		return "last"
+	}
+	switch strings.ToLower(fields[1]) {
+	case "all", "transcript", "conversation":
+		return "all"
+	default:
+		return "last"
+	}
+}
+
+func copyCommandLabel(command string) string {
+	if copyCommandScope(command) == "all" {
+		return "conversation"
+	}
+	return "output"
+}
+
+func copyTextToClipboardCmd(text string, label string) tea.Cmd {
+	return func() tea.Msg {
+		err := copyTextToSystemClipboard(text)
+		return bubbleClipboardMsg{Label: label, Bytes: len([]rune(text)), Err: err}
+	}
+}
+
+func copyTextToSystemClipboard(text string) error {
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("nothing to copy")
+	}
+	switch goruntime.GOOS {
+	case "darwin":
+		return runClipboardCommand(clipboardCommand{Name: "pbcopy"}, text)
+	case "windows":
+		return runClipboardCommand(clipboardCommand{Name: "cmd", Args: []string{"/c", "clip"}}, text)
+	default:
+		return runFirstClipboardCommand([]clipboardCommand{
+			{Name: "wl-copy"},
+			{Name: "xclip", Args: []string{"-selection", "clipboard"}},
+			{Name: "xsel", Args: []string{"--clipboard", "--input"}},
+		}, text)
+	}
+}
+
+type clipboardCommand struct {
+	Name string
+	Args []string
+}
+
+func runFirstClipboardCommand(commands []clipboardCommand, text string) error {
+	var failures []string
+	for _, candidate := range commands {
+		if _, err := exec.LookPath(candidate.Name); err != nil {
+			failures = append(failures, candidate.Name+" not found")
+			continue
+		}
+		if err := runClipboardCommand(candidate, text); err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		return nil
+	}
+	return errors.New(strings.Join(failures, "; "))
+}
+
+func runClipboardCommand(candidate clipboardCommand, text string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, candidate.Name, candidate.Args...)
+	cmd.Stdin = strings.NewReader(text)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("%s timed out", candidate.Name)
+		}
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return fmt.Errorf("%s: %s", candidate.Name, detail)
+		}
+		return fmt.Errorf("%s: %w", candidate.Name, err)
+	}
+	return nil
+}
+
 func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
@@ -588,6 +789,9 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 				}
 				if event.Workforce != nil {
 					streamCh <- bubbleWorkforceMsg{Workforce: *event.Workforce}
+				}
+				if event.Provider != nil {
+					streamCh <- bubbleProviderMsg{Provider: *event.Provider}
 				}
 			})
 			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
@@ -769,6 +973,13 @@ func (m bubbleREPLModel) footer() string {
 	}
 	if m.compactionNotice != "" {
 		topStatus += mutedStyle.Render(" | ") + contextWarnStyle.Render(m.compactionNotice)
+	}
+	if m.copyNotice != "" {
+		style := providerStatusStyle
+		if strings.HasPrefix(strings.ToLower(m.copyNotice), "copy failed") {
+			style = errorStyle
+		}
+		topStatus += mutedStyle.Render(" | ") + style.Render(m.copyNotice)
 	}
 	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
 	help := ""
@@ -1433,6 +1644,24 @@ func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWin
 	}
 	if contextWindow.Max > 0 {
 		m.ctxMax = contextWindow.Max
+	}
+}
+
+func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
+	if info == nil {
+		return
+	}
+	if strings.TrimSpace(info.Model) != "" {
+		m.cfg.Model = strings.TrimSpace(info.Model)
+	}
+	if strings.TrimSpace(info.Provider) != "" {
+		m.cfg.Provider = strings.TrimSpace(info.Provider)
+	}
+	m.cfg.ProviderHealth = strings.TrimSpace(info.ProviderHealth)
+	m.cfg.ProviderError = strings.TrimSpace(info.ProviderError)
+	if info.ContextMax > 0 {
+		m.ctxMax = info.ContextMax
+		m.cfg.ContextMax = info.ContextMax
 	}
 }
 

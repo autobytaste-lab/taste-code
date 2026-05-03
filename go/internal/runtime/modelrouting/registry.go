@@ -28,12 +28,18 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 		defaultProviderType = defaultProviderName
 	}
 	reg.Providers["default"] = ProviderEndpoint{
-		ID:       "default",
-		Type:     defaultProviderType,
-		Provider: defaultProvider,
-		BaseURL:  defaultBaseURLString(cfg),
-		Enabled:  true,
-		Priority: 50,
+		ID:             "default",
+		Type:           defaultProviderType,
+		Provider:       defaultProvider,
+		BaseURL:        defaultBaseURLString(cfg),
+		OpenAIAPI:      strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI),
+		APIKeyEnv:      strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv),
+		Auth:           strings.TrimSpace(cfg.FeatureConfig.Auth),
+		OAuthProvider:  strings.TrimSpace(cfg.FeatureConfig.OAuthProvider),
+		OAuthTokenEnv:  strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv),
+		OAuthTokenPath: strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath),
+		Enabled:        true,
+		Priority:       50,
 	}
 
 	for id, providerCfg := range cfg.FeatureConfig.Providers {
@@ -55,14 +61,19 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 			priority = 50
 		}
 		reg.Providers[id] = ProviderEndpoint{
-			ID:        id,
-			Type:      typ,
-			Provider:  provider,
-			BaseURL:   providerCfg.BaseURL,
-			APIKeyEnv: providerCfg.APIKeyEnv,
-			Enabled:   enabled,
-			Priority:  priority,
-			Local:     providerCfg.Local,
+			ID:             id,
+			Type:           typ,
+			Provider:       provider,
+			BaseURL:        providerCfg.BaseURL,
+			OpenAIAPI:      providerCfg.OpenAIAPI,
+			APIKeyEnv:      providerCfg.APIKeyEnv,
+			Auth:           providerCfg.Auth,
+			OAuthProvider:  providerCfg.OAuthProvider,
+			OAuthTokenEnv:  providerCfg.OAuthTokenEnv,
+			OAuthTokenPath: providerCfg.OAuthTokenPath,
+			Enabled:        enabled,
+			Priority:       priority,
+			Local:          providerCfg.Local,
 		}
 	}
 

@@ -85,6 +85,14 @@ type Skills struct {
 
 func (*Skills) isCliAction() {}
 
+// Auth handles provider authentication commands.
+type Auth struct {
+	Args         string
+	OutputFormat OutputFormat
+}
+
+func (*Auth) isCliAction() {}
+
 // PrintSystemPrompt prints the system prompt.
 type PrintSystemPrompt struct {
 	Cwd          string
@@ -517,6 +525,9 @@ func ParseArgs(args []string) (CliAction, error) {
 		}
 		return &Skills{Args: args, OutputFormat: outputFormat}, nil
 
+	case "auth":
+		return &Auth{Args: joinOptionalArgs(rest[1:]), OutputFormat: outputFormat}, nil
+
 	case "system-prompt":
 		return parseSystemPromptArgs(rest[1:], outputFormat)
 
@@ -583,7 +594,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth":
 		return true
 	default:
 		return false
@@ -593,7 +604,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"system-prompt", "acp", "init", "export", "prompt", "chat":
+		"auth", "system-prompt", "acp", "init", "export", "prompt", "chat":
 		return true
 	default:
 		return false
@@ -621,6 +632,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "agents"}, nil
 	case "skills":
 		return &HelpTopic{Topic: "skills"}, nil
+	case "auth":
+		return &HelpTopic{Topic: "auth"}, nil
 	default:
 		return nil, fmt.Errorf("unknown help topic: %s", topic)
 	}

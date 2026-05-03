@@ -35,14 +35,18 @@ func handleModelRegistryStatusBuiltin(input string) (string, error) {
 	for _, id := range providerIDs {
 		provider := reg.Providers[id]
 		entry := map[string]interface{}{
-			"id":          provider.ID,
-			"type":        provider.Type,
-			"provider":    provider.Provider.String(),
-			"base_url":    provider.BaseURL,
-			"api_key_env": provider.APIKeyEnv,
-			"enabled":     provider.Enabled,
-			"priority":    provider.Priority,
-			"local":       provider.Local,
+			"id":              provider.ID,
+			"type":            provider.Type,
+			"provider":        provider.Provider.String(),
+			"base_url":        provider.BaseURL,
+			"api":             provider.OpenAIAPI,
+			"api_key_env":     provider.APIKeyEnv,
+			"auth":            provider.Auth,
+			"oauth_provider":  provider.OAuthProvider,
+			"oauth_token_env": provider.OAuthTokenEnv,
+			"enabled":         provider.Enabled,
+			"priority":        provider.Priority,
+			"local":           provider.Local,
 		}
 		if params.CheckHealth {
 			entry["health"] = cachedModelProviderHealth(cfg, provider, providerModels[provider.ID], params.HealthTimeoutMS, reg.Policy.HealthCacheTTLSeconds)
@@ -168,6 +172,11 @@ func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interfa
 		"provider":               decision.Provider,
 		"model":                  decision.Model,
 		"base_url":               decision.BaseURL,
+		"api":                    decision.OpenAIAPI,
+		"api_key_env":            decision.APIKeyEnv,
+		"auth":                   decision.Auth,
+		"oauth_provider":         decision.OAuthProvider,
+		"oauth_token_env":        decision.OAuthTokenEnv,
 		"responsibility":         string(decision.Responsibility),
 		"privacy":                string(decision.Privacy),
 		"required_capabilities":  capabilityStrings(decision.RequiredCapabilities),
