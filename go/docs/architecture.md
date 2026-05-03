@@ -62,6 +62,8 @@ The largest and most important package. Contains the **ConversationRuntime** str
 
 See [`runtime-package.md`](runtime-package.md) for a current implementation-level document covering turn orchestration, tools, parallel execution, teams, automation, MCP/plugins, macOS tools, compaction, and testing.
 
+See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persistent code knowledge graph implementation, REPL data flow, GSD/automation integration, and remaining roadmap.
+
 | Sub-module | Purpose |
 |---|---|
 | `conversation.go` | `ConversationRuntime.RunTurn()` — the main loop: LLM request → stream events → tool execution → iteration |

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/knowledgegraph"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
@@ -164,6 +165,37 @@ func TestAutomationProfilesVerificationPhase(t *testing.T) {
 	lanes := automationProfileLanes("Run QA review tests docs and release verification", state, profile, automationInput{})
 	if len(lanes) != profile.LaneCount || lanes[0].Name != "qa" || lanes[1].Name != "reviewer" {
 		t.Fatalf("unexpected verification lanes: %+v profile=%+v", lanes, profile)
+	}
+}
+
+func TestAutomationProfileIncludesKnowledgeGraphAndLaneGuidance(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "main.go"), []byte(`package main
+
+func Run() {}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := knowledgegraph.Build(tmp); err != nil {
+		t.Fatalf("build graph: %v", err)
+	}
+	state := automationState{
+		CWD:     tmp,
+		Current: &automationPhase{Number: "2", Name: "Implement graph review guidance", Status: "Todo"},
+	}
+	profile := profileAutomationPhase("Run QA review for graph-guided feature", state, automationInput{})
+	profile.Graph = automationGraphProfileForCWD(tmp)
+	if profile.Graph == nil || !profile.Graph.Exists || profile.Graph.NodeCount == 0 {
+		t.Fatalf("expected graph profile, got %+v", profile.Graph)
+	}
+	prompt := automationLanePrompt("Complete phase", state, profile, autonomousLaneIn{
+		Name:        "reviewer",
+		Description: "Review changes",
+	})
+	for _, want := range []string{"Knowledge graph: fresh", "knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_review_context", "QA/reviewer"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("automation lane prompt missing %q:\n%s", want, prompt)
+		}
 	}
 }
 

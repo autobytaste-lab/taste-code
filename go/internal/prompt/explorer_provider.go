@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/explorer"
+	"github.com/autobytaste-lab/tastecode-go/internal/knowledgegraph"
 )
 
 // ExplorerContextProvider supplies prompt context from a parallel codebase snapshot.
@@ -124,6 +125,48 @@ func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
 			sb.WriteString("- " + file + "\n")
 		}
 	}
+	if graphInfo := p.graphWorkspaceInfo(); graphInfo != "" {
+		sb.WriteString("Knowledge graph:\n")
+		sb.WriteString(graphInfo + "\n")
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return "", nil
+	}
+	stats, err := knowledgegraph.Status(p.rootDir)
+	if err != nil || !stats.Exists {
+		return "", err
+	}
+	related, err := knowledgegraph.RelatedContextFor(p.rootDir, query, 8, 8)
+	if err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Knowledge graph task context for: %s\n", singleLine(query, 180)))
+	if stats.Stale {
+		sb.WriteString("Graph status: stale; use this as a hint and verify with file reads.\n")
+	} else {
+		sb.WriteString("Graph status: fresh.\n")
+	}
+	if len(related.Matches) > 0 {
+		sb.WriteString("Matched symbols:\n")
+		for i, match := range related.Matches {
+			if i >= 6 {
+				break
+			}
+			sb.WriteString(fmt.Sprintf("- %s %s (%s:%d)\n", match.Node.Kind, match.Node.QualifiedName, displayGraphPath(p.rootDir, match.Node.FilePath), match.Node.LineStart))
+		}
+	}
+	if len(related.SuggestedReads) > 0 {
+		sb.WriteString("Graph suggested reads:\n")
+		for _, file := range related.SuggestedReads {
+			sb.WriteString("- " + displayGraphPath(p.rootDir, file) + "\n")
+		}
+	}
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
@@ -134,6 +177,41 @@ func (p *ExplorerContextProvider) Invalidate() {
 	if p.runner != nil {
 		p.runner.Invalidate(p.rootDir)
 	}
+}
+
+func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
+	stats, err := knowledgegraph.Status(p.rootDir)
+	if err != nil || !stats.Exists {
+		return ""
+	}
+	freshness := "fresh"
+	if stats.Stale {
+		freshness = "stale"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("- Status: %s\n", freshness))
+	sb.WriteString(fmt.Sprintf("- Nodes: %d\n", stats.NodeCount))
+	sb.WriteString(fmt.Sprintf("- Edges: %d\n", stats.EdgeCount))
+	if stats.BuiltAt != "" {
+		sb.WriteString(fmt.Sprintf("- Built at: %s\n", stats.BuiltAt))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func displayGraphPath(root, path string) string {
+	if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(path)
+}
+
+func singleLine(value string, limit int) string {
+	value = strings.Join(strings.Fields(value), " ")
+	if limit > 0 && len([]rune(value)) > limit {
+		runes := []rune(value)
+		return string(runes[:limit]) + "..."
+	}
+	return value
 }
 
 func (p *ExplorerContextProvider) snapshot() (*explorer.CodebaseSnapshot, error) {

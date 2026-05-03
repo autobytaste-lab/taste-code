@@ -252,6 +252,24 @@ done
 REVIEW_FILES=("${FILTERED_FILES[@]}")
 ```
 
+**Knowledge graph review context (preferred when available):**
+
+Before broad Grep/Read scans, use TasteCode's graph tools when present in the current runtime:
+
+1. Call `knowledge_graph_status` to check whether a graph exists and whether it is stale.
+2. If the graph is stale and workspace-write tools are allowed, call `knowledge_graph_update` before review context.
+3. If a graph exists, call `knowledge_graph_review_context` with `files=REVIEW_FILES`, `depth` based on review depth, and a conservative `max_files`.
+4. Use returned `suggested_reads`, impacted files, affected tests, and risk signals as the first review scope.
+5. If the graph is stale, still use it as a hint but verify every finding with direct file reads.
+6. If graph tools are unavailable or the graph is missing, continue with the existing file-scope workflow unchanged.
+
+Depth mapping:
+- quick -> graph depth 1, max_files 8
+- standard -> graph depth 2, max_files 16
+- deep -> graph depth 3, max_files 30
+
+Reviewer agents should cite whether graph context was used in REVIEW.md.
+
 2. **Filter deleted files:** Remove paths that don't exist on disk
 ```bash
 EXISTING_FILES=()

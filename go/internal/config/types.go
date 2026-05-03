@@ -31,6 +31,22 @@ const DefaultSettingsJSON = `{
     "agentLaneParallelism": 0,
     "mcpParallelismPerServer": 0
   },
+  "knowledgeGraph": {
+    "enabled": true,
+    "autoBuild": false,
+    "autoUpdate": true,
+    "storageDir": ".tastecode/graph",
+    "maxImpactDepth": 2,
+    "maxContextFiles": 20,
+    "maxContextTokens": 4000,
+    "languages": ["go", "typescript", "javascript", "python"],
+    "embeddings": {
+      "enabled": false,
+      "provider": "local-hash",
+      "model": "lexical-v1",
+      "dimensions": 128
+    }
+  },
   "mcpServers": {
     "github": {
       "type": "stdio",
@@ -587,6 +603,28 @@ type PerformanceConfig struct {
 	MCPParallelismPerServer int   `json:"mcpParallelismPerServer,omitempty"`
 }
 
+// KnowledgeGraphEmbeddingConfig configures optional semantic embeddings for the local graph.
+type KnowledgeGraphEmbeddingConfig struct {
+	Enabled    bool
+	Provider   string
+	Model      string
+	BaseURL    string
+	Dimensions int
+}
+
+// KnowledgeGraphConfig holds code graph indexing and retrieval settings.
+type KnowledgeGraphConfig struct {
+	Enabled          *bool
+	AutoBuild        bool
+	AutoUpdate       bool
+	StorageDir       string
+	MaxImpactDepth   int
+	MaxContextFiles  int
+	MaxContextTokens int
+	Languages        []string
+	Embeddings       KnowledgeGraphEmbeddingConfig
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
@@ -602,6 +640,7 @@ type RuntimeFeatureConfig struct {
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
 	Performance       PerformanceConfig
+	KnowledgeGraph    KnowledgeGraphConfig
 	PlanMode          PlanModeConfig
 	MaxIterations     int
 	Aliases           map[string]string
@@ -884,6 +923,12 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 
+	if kgRaw, ok := merged["knowledgeGraph"]; ok {
+		if kg, ok := kgRaw.(map[string]interface{}); ok {
+			featureConfig.KnowledgeGraph = parseKnowledgeGraphConfig(kg)
+		}
+	}
+
 	// Parse permission mode
 	if permModeRaw, ok := merged["permissionMode"]; ok {
 		if s, ok := permModeRaw.(string); ok {
@@ -1112,6 +1157,81 @@ func parseLspServerConfig(language string, val interface{}) LspServerConfig {
 		}
 	}
 	return cfg
+}
+
+func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
+	var cfg KnowledgeGraphConfig
+	if enabled, ok := kg["enabled"].(bool); ok {
+		cfg.Enabled = &enabled
+	}
+	if autoBuild, ok := kg["autoBuild"].(bool); ok {
+		cfg.AutoBuild = autoBuild
+	}
+	if autoUpdate, ok := kg["autoUpdate"].(bool); ok {
+		cfg.AutoUpdate = autoUpdate
+	}
+	if storageDir, ok := kg["storageDir"].(string); ok {
+		cfg.StorageDir = strings.TrimSpace(storageDir)
+	}
+	if n, ok := kg["maxImpactDepth"].(float64); ok {
+		cfg.MaxImpactDepth = int(n)
+	}
+	if n, ok := kg["maxContextFiles"].(float64); ok {
+		cfg.MaxContextFiles = int(n)
+	}
+	if n, ok := kg["maxContextTokens"].(float64); ok {
+		cfg.MaxContextTokens = int(n)
+	}
+	if raw, ok := kg["languages"].([]interface{}); ok {
+		cfg.Languages = parseStringList(raw)
+	}
+	if raw, ok := kg["embeddings"].(map[string]interface{}); ok {
+		cfg.Embeddings = parseKnowledgeGraphEmbeddingConfig(raw)
+	}
+	return cfg
+}
+
+func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGraphEmbeddingConfig {
+	var cfg KnowledgeGraphEmbeddingConfig
+	if enabled, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = enabled
+	}
+	if provider, ok := raw["provider"].(string); ok {
+		cfg.Provider = strings.TrimSpace(provider)
+	}
+	if model, ok := raw["model"].(string); ok {
+		cfg.Model = strings.TrimSpace(model)
+	}
+	if baseURL, ok := raw["baseUrl"].(string); ok {
+		cfg.BaseURL = strings.TrimSpace(baseURL)
+	}
+	if cfg.BaseURL == "" {
+		if baseURL, ok := raw["baseURL"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		}
+	}
+	if n, ok := raw["dimensions"].(float64); ok {
+		cfg.Dimensions = int(n)
+	}
+	return cfg
+}
+
+func parseStringList(raw []interface{}) []string {
+	seen := map[string]bool{}
+	var values []string
+	for _, item := range raw {
+		value, ok := item.(string)
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		values = append(values, value)
+	}
+	return values
 }
 
 func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {

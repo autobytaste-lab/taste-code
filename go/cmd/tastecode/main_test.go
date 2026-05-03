@@ -361,6 +361,14 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	if shouldRunGSDAutonomousLive("/gsd status", output) {
 		t.Fatal("status should not trigger live execution")
 	}
+	nextOutput := `GSD next
+  Status          continue_current_phase
+  Run             gsd-1
+  Current         1  Project baseline, stack, and architecture  Todo
+  Phase dir       /tmp/project/.planning/phases/01-project-baseline`
+	if !shouldRunGSDAutonomousLive("/gsd next", nextOutput) {
+		t.Fatal("expected /gsd next continuation output to trigger live execution")
+	}
 	if shouldRunGSDAutonomousLive("/gsd next", "GSD next\n  Status          complete") {
 		t.Fatal("complete autonomous next output should not trigger live execution")
 	}
@@ -372,6 +380,11 @@ func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 		"Start executing the current phase",
 		"tool",
 		"no local token budget cap",
+		"graph preflight",
+		"knowledge_graph_status",
+		"knowledge_graph_update",
+		"knowledge_graph_architecture",
+		"knowledge_graph_review_context",
 		"CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md",
 		"action=complete_phase",
 		"autonomous_next",

@@ -837,6 +837,71 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 			t.Fatalf("begin phase output missing %q:\n%s", want, begin)
 		}
 	}
+	next, err := reg.Execute(`/gsd next`)
+	if err != nil {
+		t.Fatalf("execute /gsd next: %v", err)
+	}
+	for _, want := range []string{"GSD next", "continue_current_phase", "Execute Phase 1", "Quality agents", "gsd-executor"} {
+		if !strings.Contains(next, want) {
+			t.Fatalf("next output missing %q:\n%s", want, next)
+		}
+	}
+}
+
+func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
+	tests := []struct {
+		name    string
+		roadmap string
+		wants   []string
+	}{
+		{
+			name: "complete roadmap",
+			roadmap: strings.Join([]string{
+				"| Phase | Name | Status |",
+				"| --- | --- | --- |",
+				"| 1 | Done | Complete |",
+				"",
+			}, "\n"),
+			wants: []string{"GSD autonomous start", "Status          complete", "All roadmap phases are already marked complete."},
+		},
+		{
+			name:    "unparseable roadmap",
+			roadmap: "# Roadmap\n\nNo parseable phase table yet.\n",
+			wants:   []string{"GSD autonomous start", "Status          blocked", "ROADMAP.md exists"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			planning := filepath.Join(workspace, ".planning")
+			if err := os.MkdirAll(planning, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(planning, "ROADMAP.md"), []byte(tt.roadmap), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := pluginpkg.NewManagerConfig(t.TempDir())
+			cfg.BundledRoot = repoPluginsRoot(t)
+			manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+			_, failures := manager.DiscoverConfigured()
+			if len(failures) > 0 {
+				t.Fatalf("discover bundled plugins failures: %+v", failures)
+			}
+			reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+			out, err := reg.Execute(`/gsd start`)
+			if err != nil {
+				t.Fatalf("execute /gsd start: %v", err)
+			}
+			if strings.Contains(out, "Status           failed") || strings.Contains(out, "exit status 1") {
+				t.Fatalf("/gsd start should not fail for terminal planning states:\n%s", out)
+			}
+			for _, want := range tt.wants {
+				if !strings.Contains(out, want) {
+					t.Fatalf("output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
 }
 
 func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t *testing.T) {

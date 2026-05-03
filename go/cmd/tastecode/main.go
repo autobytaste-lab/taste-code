@@ -1747,6 +1747,7 @@ func buildGSDAutonomousLivePrompt(command string, output string) string {
 	b.WriteString("- Do not only summarize the GSD output. Start executing the current phase.\n")
 	b.WriteString("- Use available shell, file, search, and plugin tools so the TUI shows live assistant/tool/edit activity.\n")
 	b.WriteString("- Read the referenced planning and phase files before changing code.\n")
+	b.WriteString("- Run a graph preflight before broad reads: knowledge_graph_status, knowledge_graph_update when stale and allowed, knowledge_graph_architecture for architecture/discovery, then knowledge_graph_related_context for the current task. Use knowledge_graph_impact and knowledge_graph_review_context for QA and review.\n")
 	b.WriteString("- Treat GSD as having no local token budget cap. If provider context pressure becomes high, persist current progress into the phase artifacts and continue from the saved GSD state instead of stopping.\n")
 	b.WriteString("- Implement the phase work in small verifiable steps.\n")
 	b.WriteString("- Create or update phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md as appropriate.\n")

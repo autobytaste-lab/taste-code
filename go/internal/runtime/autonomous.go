@@ -290,6 +290,8 @@ Coordination contract:
 - You are one coworker lane in a multi-agent autonomous team.
 - Work only on your lane responsibility and do not undo changes from other lanes.
 - Prefer direct code edits and concrete verification when your lane type allows it.
+- Before broad grep/read scans, use knowledge graph tools when available: knowledge_graph_status, knowledge_graph_update when stale and allowed, knowledge_graph_architecture for architecture/discovery, knowledge_graph_related_context, knowledge_graph_impact, and knowledge_graph_review_context.
+- QA and review lanes should use knowledge_graph_review_context for changed files before final verification.
 - Report changed files, commands run, blockers, and residual risks.
 - If another lane should handle a concern, note the handoff clearly instead of expanding scope.
 

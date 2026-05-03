@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/knowledgegraph"
 )
 
 type automationInput struct {
@@ -60,11 +62,20 @@ type automationState struct {
 }
 
 type automationTaskProfile struct {
-	Kind        string   `json:"kind"`
-	Complexity  string   `json:"complexity"`
-	LaneCount   int      `json:"lane_count"`
-	WorkerCount int      `json:"worker_count"`
-	Reasons     []string `json:"reasons,omitempty"`
+	Kind        string                  `json:"kind"`
+	Complexity  string                  `json:"complexity"`
+	LaneCount   int                     `json:"lane_count"`
+	WorkerCount int                     `json:"worker_count"`
+	Reasons     []string                `json:"reasons,omitempty"`
+	Graph       *automationGraphProfile `json:"graph,omitempty"`
+}
+
+type automationGraphProfile struct {
+	Exists    bool   `json:"exists"`
+	Stale     bool   `json:"stale"`
+	NodeCount int    `json:"node_count"`
+	EdgeCount int    `json:"edge_count"`
+	BuiltAt   string `json:"built_at,omitempty"`
 }
 
 type automationPhaseLaunch struct {
@@ -266,6 +277,7 @@ func launchAutomationPhase(state automationState, params automationInput) (autom
 		objective = fmt.Sprintf("Complete Phase %s: %s", state.Current.Number, state.Current.Name)
 	}
 	profile := profileAutomationPhase(objective, state, params)
+	profile.Graph = automationGraphProfileForCWD(state.CWD)
 	workerIDs, err := createAutomationWorkers(state, profile)
 	if err != nil {
 		return automationPhaseLaunch{}, err
@@ -529,6 +541,7 @@ Automation team profile:
 - Kind: %s
 - Complexity: %s
 - Lane count: %d
+%s
 
 Current phase:
 %s
@@ -541,7 +554,38 @@ Worker/team contract:
 - Treat this as one lane in an automatically planned team.
 - Coordinate through changed files, explicit blockers, and verification notes.
 - Do not undo another lane's work.
-- Keep the result production-focused for this phase.`, baseObjective, profile.Kind, profile.Complexity, profile.LaneCount, phase, lane.Name, lane.Description)
+- Before broad grep/read scans, use knowledge graph tools when available:
+  - Use knowledge_graph_status to check freshness.
+  - Use knowledge_graph_update when the graph is stale and workspace-write tools are allowed.
+  - Use knowledge_graph_architecture for architecture/discovery lanes.
+  - Use knowledge_graph_related_context for implementation/research lanes.
+  - Use knowledge_graph_impact and knowledge_graph_review_context for QA/reviewer lanes and changed-file verification.
+- Keep the result production-focused for this phase.`, baseObjective, profile.Kind, profile.Complexity, profile.LaneCount, automationGraphPromptLine(profile.Graph), phase, lane.Name, lane.Description)
+}
+
+func automationGraphProfileForCWD(cwd string) *automationGraphProfile {
+	stats, err := knowledgegraph.Status(cwd)
+	if err != nil || !stats.Exists {
+		return nil
+	}
+	return &automationGraphProfile{
+		Exists:    true,
+		Stale:     stats.Stale,
+		NodeCount: stats.NodeCount,
+		EdgeCount: stats.EdgeCount,
+		BuiltAt:   stats.BuiltAt,
+	}
+}
+
+func automationGraphPromptLine(profile *automationGraphProfile) string {
+	if profile == nil || !profile.Exists {
+		return "- Knowledge graph: not built; build or fall back to focused file/search tools when useful."
+	}
+	status := "fresh"
+	if profile.Stale {
+		status = "stale"
+	}
+	return fmt.Sprintf("- Knowledge graph: %s (%d nodes, %d edges).", status, profile.NodeCount, profile.EdgeCount)
 }
 
 func createAutomationWorkers(state automationState, profile automationTaskProfile) ([]string, error) {

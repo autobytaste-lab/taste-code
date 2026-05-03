@@ -478,12 +478,28 @@ func TestLoadFromDir(t *testing.T) {
 	content := `{
 		"defaultProvider": "openai",
 		"model": "gpt-4o",
-		"compaction": {"input_token_threshold": 100000},
-		"httpClient": {"timeoutMs": 45000},
-		"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
-		"maxIterations": 7,
-		"systemPrompt": "You are helpful."
-	}`
+			"compaction": {"input_token_threshold": 100000},
+			"httpClient": {"timeoutMs": 45000},
+			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
+			"knowledgeGraph": {
+				"enabled": true,
+				"autoUpdate": true,
+				"storageDir": ".tastecode/custom-graph",
+				"maxImpactDepth": 3,
+				"maxContextFiles": 12,
+				"maxContextTokens": 6000,
+				"languages": ["go", "typescript"],
+				"embeddings": {
+					"enabled": true,
+					"provider": "openai-compatible",
+					"baseURL": "http://127.0.0.1:1234/v1",
+					"model": "text-embedding-test",
+					"dimensions": 384
+				}
+			},
+			"maxIterations": 7,
+			"systemPrompt": "You are helpful."
+		}`
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	if err := os.WriteFile(configPath, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to write config: %v", err)
@@ -517,6 +533,22 @@ func TestLoadFromDir(t *testing.T) {
 	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.Enabled == nil || !*cfg.FeatureConfig.KnowledgeGraph.Enabled {
+		t.Fatalf("expected knowledge graph enabled, got %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if !cfg.FeatureConfig.KnowledgeGraph.AutoUpdate || cfg.FeatureConfig.KnowledgeGraph.StorageDir != ".tastecode/custom-graph" {
+		t.Errorf("unexpected knowledge graph config: %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.MaxImpactDepth != 3 || cfg.FeatureConfig.KnowledgeGraph.MaxContextFiles != 12 || cfg.FeatureConfig.KnowledgeGraph.MaxContextTokens != 6000 {
+		t.Errorf("unexpected knowledge graph limits: %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if len(cfg.FeatureConfig.KnowledgeGraph.Languages) != 2 || cfg.FeatureConfig.KnowledgeGraph.Languages[1] != "typescript" {
+		t.Errorf("unexpected knowledge graph languages: %+v", cfg.FeatureConfig.KnowledgeGraph.Languages)
+	}
+	embeddings := cfg.FeatureConfig.KnowledgeGraph.Embeddings
+	if !embeddings.Enabled || embeddings.Provider != "openai-compatible" || embeddings.Model != "text-embedding-test" || embeddings.BaseURL == "" || embeddings.Dimensions != 384 {
+		t.Errorf("unexpected knowledge graph embeddings: %+v", embeddings)
 	}
 }
 
