@@ -74,6 +74,10 @@ type promptContextInvalidator interface {
 	Invalidate()
 }
 
+type promptTaskContextProvider interface {
+	GetTaskContext(query string) (string, error)
+}
+
 // Option configures a ConversationRuntime.
 type Option func(*ConversationRuntime)
 
@@ -539,7 +543,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	tools := apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools)))
 
 	opts := api.SendOptions{
-		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt),
+		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt, latestUserText(messages)),
 		Tools:         tools,
 		Temperature:   r.temperature,
 		MaxTokens:     r.maxTokens,
@@ -836,7 +840,8 @@ func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEven
 
 func isParallelReadOnlyTool(toolName string) bool {
 	switch canonicalExecutorToolName(toolName) {
-	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "lsp", "sleep",
+	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "knowledge_graph_status", "knowledge_graph_search",
+		"knowledge_graph_query", "knowledge_graph_impact", "knowledge_graph_review_context", "knowledge_graph_related_context", "knowledge_graph_architecture", "knowledge_graph_semantic_search", "knowledge_graph_export", "knowledge_graph_multi_search", "knowledge_graph_mcp_manifest", "lsp", "sleep",
 		"list_mcp_resources", "read_mcp_resource", "task_get", "task_list", "task_output", "team_list", "team_get", "cron_list",
 		"macos_system_profiler", "macos_spotlight_search", "macos_app_list":
 		return true
@@ -1033,7 +1038,7 @@ func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string)
 
 func toolMayMutateWorkspace(toolName string) bool {
 	switch NormalizeToolName(toolName) {
-	case "bash", "powershell", "write_file", "edit_file", "notebook_edit", "config":
+	case "bash", "powershell", "write_file", "edit_file", "notebook_edit", "config", "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_embed":
 		return true
 	default:
 		return false
@@ -1136,6 +1141,14 @@ func (r *ConversationRuntime) maybeRelevanceCompaction(userInput string) bool {
 	}
 	oldTerms := relevanceTerms(messagesRelevanceText(compactable))
 	recentTerms := relevanceTerms(messagesRelevanceText(recent))
+	graphTerms := r.taskGraphRelevanceTerms(userInput)
+	if len(graphTerms) >= 2 {
+		oldGraphOverlap := termIntersectionCount(oldTerms, graphTerms)
+		recentGraphOverlap := termIntersectionCount(recentTerms, graphTerms)
+		if oldGraphOverlap >= 2 && oldGraphOverlap >= recentGraphOverlap {
+			return false
+		}
+	}
 	oldSimilarity := jaccardSimilarity(currentTerms, oldTerms)
 	recentSimilarity := jaccardSimilarity(currentTerms, recentTerms)
 	taskShift := relevanceTaskShiftSignal(userInput)
@@ -1150,6 +1163,37 @@ func (r *ConversationRuntime) maybeRelevanceCompaction(userInput string) bool {
 		MaxEstimatedTokens:     0,
 	})
 	return err == nil && result.RemovedMessageCount > 0
+}
+
+func (r *ConversationRuntime) taskGraphRelevanceTerms(userInput string) map[string]struct{} {
+	if r == nil || r.promptContextProvider == nil || strings.TrimSpace(userInput) == "" {
+		return nil
+	}
+	provider, ok := r.promptContextProvider.(promptTaskContextProvider)
+	if !ok {
+		return nil
+	}
+	taskContext, err := provider.GetTaskContext(userInput)
+	if err != nil || strings.TrimSpace(taskContext) == "" {
+		return nil
+	}
+	return relevanceTerms(taskContext)
+}
+
+func termIntersectionCount(a, b map[string]struct{}) int {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	count := 0
+	for term := range a {
+		if _, ok := b[term]; ok {
+			count++
+		}
+	}
+	return count
 }
 
 func relevanceCompactionStart(messages []types.ConversationMessage) int {
@@ -1311,7 +1355,7 @@ func (r *ConversationRuntime) IntoSession() *session.Session {
 	return r.session
 }
 
-func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string) string {
+func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuery string) string {
 	if r == nil || r.promptContextProvider == nil {
 		return appendHostEnvironmentContext(systemPrompt)
 	}
@@ -1324,7 +1368,29 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string) string {
 		r.logError("prompt.context_build_failed", err, "session_id", sessionID)
 		return appendHostEnvironmentContext(systemPrompt)
 	}
-	return appendHostEnvironmentContext(req.System)
+	enriched := req.System
+	if provider, ok := r.promptContextProvider.(promptTaskContextProvider); ok && strings.TrimSpace(taskQuery) != "" {
+		taskContext, err := provider.GetTaskContext(taskQuery)
+		if err != nil {
+			sessionID := ""
+			if r.session != nil {
+				sessionID = r.session.SessionID
+			}
+			r.logError("prompt.task_context_build_failed", err, "session_id", sessionID)
+		} else if strings.TrimSpace(taskContext) != "" {
+			enriched += "\n\n## Task Context\n" + strings.TrimSpace(taskContext)
+		}
+	}
+	return appendHostEnvironmentContext(enriched)
+}
+
+func latestUserText(messages []types.ConversationMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return messages[i].TextContent()
+		}
+	}
+	return ""
 }
 
 // recordTurnFailed records a turn failure event for telemetry.

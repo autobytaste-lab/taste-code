@@ -1229,7 +1229,7 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDPhaseLine(&sb, "Current", gsdMap(run["current_phase"]))
 		next := gsdMap(result["next_step"])
 		writeGSDLine(&sb, "Phase dir", gsdString(next["phase_dir"]))
-		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Next", firstNonEmptyStringSlice(gsdStringSlice(next["assistant_instructions"]), gsdStringSlice(result["assistant_instructions"])))
 		writeGSDStringList(&sb, "Quality agents", gsdAssetNames(next["recommended_assets"]))
 	case "begin_phase":
 		sb.WriteString("GSD begin phase\n")
@@ -1543,6 +1543,15 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func firstNonEmptyStringSlice(values ...[]string) []string {
+	for _, value := range values {
+		if len(value) > 0 {
+			return value
+		}
+	}
+	return nil
 }
 
 func prettyJSONString(value string) string {

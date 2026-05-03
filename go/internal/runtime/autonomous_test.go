@@ -98,6 +98,15 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	}
 }
 
+func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
+	prompt := autonomousLanePrompt("ship feature", "review", "review final changes", "verification")
+	for _, want := range []string{"knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_related_context", "knowledge_graph_review_context", "QA and review lanes"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("autonomous lane prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
 func TestAutonomousLanesCarryProviderRouting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()

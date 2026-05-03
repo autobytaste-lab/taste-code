@@ -188,6 +188,7 @@ var topLevelFields = []fieldSpec{
 	{"aliases", FieldTypeObject},
 	{"providerFallbacks", FieldTypeObject},
 	{"trustedRoots", FieldTypeStringArray},
+	{"knowledgeGraph", FieldTypeObject},
 }
 
 var hooksFields = []fieldSpec{
@@ -230,6 +231,27 @@ var performanceFields = []fieldSpec{
 	{"explorerParallelism", FieldTypeNumber},
 	{"agentLaneParallelism", FieldTypeNumber},
 	{"mcpParallelismPerServer", FieldTypeNumber},
+}
+
+var knowledgeGraphFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"autoBuild", FieldTypeBool},
+	{"autoUpdate", FieldTypeBool},
+	{"storageDir", FieldTypeString},
+	{"maxImpactDepth", FieldTypeNumber},
+	{"maxContextFiles", FieldTypeNumber},
+	{"maxContextTokens", FieldTypeNumber},
+	{"languages", FieldTypeStringArray},
+	{"embeddings", FieldTypeObject},
+}
+
+var knowledgeGraphEmbeddingFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"provider", FieldTypeString},
+	{"model", FieldTypeString},
+	{"baseUrl", FieldTypeString},
+	{"baseURL", FieldTypeString},
+	{"dimensions", FieldTypeNumber},
 }
 
 var sandboxFields = []fieldSpec{
@@ -447,6 +469,13 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
 		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+	}
+	if kgVal, ok := object["knowledgeGraph"]; ok && kgVal.Type == JsonObject {
+		kgObject := kgVal.AsObject()
+		result.merge(validateObjectKeys(kgObject, knowledgeGraphFields, "knowledgeGraph", source, pathDisplay))
+		if embeddingsVal, ok := kgObject["embeddings"]; ok && embeddingsVal.Type == JsonObject {
+			result.merge(validateObjectKeys(embeddingsVal.AsObject(), knowledgeGraphEmbeddingFields, "knowledgeGraph.embeddings", source, pathDisplay))
+		}
 	}
 	if sandboxVal, ok := object["sandbox"]; ok && sandboxVal.Type == JsonObject {
 		result.merge(validateObjectKeys(sandboxVal.AsObject(), sandboxFields, "sandbox", source, pathDisplay))

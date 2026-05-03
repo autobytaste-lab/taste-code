@@ -170,7 +170,7 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 
 func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *testing.T) {
 	rt := New(session.New(), nil)
-	got := rt.enrichedSystemPrompt("base instructions")
+	got := rt.enrichedSystemPrompt("base instructions", "")
 	for _, want := range []string{
 		"base instructions",
 		"## Host Environment",
@@ -178,6 +178,20 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 		"Default shell:",
 		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
 	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
+	provider := staticPromptContextProvider{
+		info:        "Root directory: /repo",
+		taskContext: "Knowledge graph task context for: update Run\nGraph suggested reads:\n- main.go",
+	}
+	rt := New(session.New(), nil, WithPromptContextProvider(provider))
+	got := rt.enrichedSystemPrompt("base instructions", "update Run")
+	for _, want := range []string{"## Task Context", "Knowledge graph task context for: update Run", "Graph suggested reads:", "main.go"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("system prompt missing %q:\n%s", want, got)
 		}
@@ -547,6 +561,30 @@ func TestMaybeRelevanceCompactionKeepsRelatedOldContext(t *testing.T) {
 	}
 }
 
+func TestMaybeRelevanceCompactionUsesGraphTaskContext(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("service run main go handler orchestration graph symbol ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old implementation %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, oldBody))}))
+	}
+	recentBody := strings.Repeat("unrelated checkout payment webhook billing ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("recent unrelated %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithPromptContextProvider(staticPromptContextProvider{
+		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
+	}))
+
+	if rt.maybeRelevanceCompaction("update Run behavior") {
+		t.Fatal("graph task context should keep older related implementation context")
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata: %#v", sess.Compaction)
+	}
+}
+
 func TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold(t *testing.T) {
 	sess := session.New()
 	oldBody := strings.Repeat("legacy payment checkout billing ", 18)
@@ -654,9 +692,10 @@ func appendCompactableConversation(sess *session.Session, pairs int) {
 }
 
 type staticPromptContextProvider struct {
-	branch string
-	status string
-	info   string
+	branch      string
+	status      string
+	info        string
+	taskContext string
 }
 
 func (p staticPromptContextProvider) GetGitBranch() (string, error) {
@@ -677,6 +716,10 @@ func (p staticPromptContextProvider) GetRecentFiles(limit int) ([]string, error)
 
 func (p staticPromptContextProvider) GetWorkspaceInfo() (string, error) {
 	return p.info, nil
+}
+
+func (p staticPromptContextProvider) GetTaskContext(query string) (string, error) {
+	return p.taskContext, nil
 }
 
 type invalidatingPromptContextProvider struct {

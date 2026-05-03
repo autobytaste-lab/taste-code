@@ -37,6 +37,8 @@ AGENT_SKILLS_CHECKER=$(gsd-sdk query agent-skills gsd-plan-checker)
 ```
 
 Parse JSON for: `planner_model`, `checker_model`, `commit_docs`, `phase_found`, `phase_dir`, `phase_number`, `phase_name`, `has_verification`, `uat_path`.
+
+If knowledge graph tools are available, call `knowledge_graph_status`, call `knowledge_graph_update` when stale and workspace-write tools are allowed, then use `knowledge_graph_impact` or `knowledge_graph_review_context` for phase files before broad scans. Use graph impacted tests and suggested reads to seed QA checkpoints, but verify stale graph hints with direct file reads.
 </step>
 
 <step name="check_active_session">

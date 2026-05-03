@@ -1664,10 +1664,62 @@ def autonomous_start(input_data: dict) -> dict:
     if not paths["roadmap"].is_file():
         bootstrapped = bootstrap_project(input_data)
     summary = roadmap_summary(input_data)
+    run_id = str(input_data.get("run_id") or f"gsd-{int(time.time() * 1000)}")
+    if not summary["phases"]:
+        run = {
+            "run_id": run_id,
+            "status": "blocked",
+            "workspace": str(paths["workspace"]),
+            "planning_dir": str(paths["planning"]),
+            "created_at": utc_now(),
+            "updated_at": utc_now(),
+            "current_phase": {},
+            "completed_phases": [],
+            "remaining_phases": [],
+        }
+        write_run(paths, run)
+        return {
+            "action": "autonomous_start",
+            "bootstrapped": bootstrapped,
+            "run": run,
+            "roadmap": summary,
+            "next_step": {
+                "assistant_instructions": [
+                    f"ROADMAP.md exists at {summary['roadmap']} but has no parseable phases.",
+                    "Inspect ROADMAP.md and add a phase table with Phase, Name, and Status columns, or run /gsd new to create a new plan.",
+                ],
+                "recommended_assets": [
+                    {"type": "workflow", "name": "new-project"},
+                    {"type": "agent", "name": "gsd-roadmapper"},
+                ],
+            },
+        }
     next_phase = summary["next_phase"]
     if next_phase is None:
-        fail("roadmap has no incomplete phases")
-    run_id = str(input_data.get("run_id") or f"gsd-{int(time.time() * 1000)}")
+        run = {
+            "run_id": run_id,
+            "status": "complete",
+            "workspace": str(paths["workspace"]),
+            "planning_dir": str(paths["planning"]),
+            "created_at": utc_now(),
+            "updated_at": utc_now(),
+            "current_phase": {},
+            "completed_phases": summary["phases"],
+            "remaining_phases": [],
+        }
+        write_run(paths, run)
+        return {
+            "action": "autonomous_start",
+            "bootstrapped": bootstrapped,
+            "run": run,
+            "roadmap": summary,
+            "next_step": {
+                "assistant_instructions": [
+                    "All roadmap phases are already marked complete.",
+                    "Run /gsd status to inspect the latest state or /gsd new to create a new plan.",
+                ]
+            },
+        }
     run = {
         "run_id": run_id,
         "status": "running",

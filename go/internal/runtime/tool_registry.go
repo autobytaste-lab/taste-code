@@ -472,6 +472,34 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleAutomationBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "knowledge_graph_build":
+		return handleKnowledgeGraphBuildBuiltin(input)
+	case "knowledge_graph_update":
+		return handleKnowledgeGraphUpdateBuiltin(input)
+	case "knowledge_graph_status":
+		return handleKnowledgeGraphStatusBuiltin(input)
+	case "knowledge_graph_search":
+		return handleKnowledgeGraphSearchBuiltin(input)
+	case "knowledge_graph_query":
+		return handleKnowledgeGraphQueryBuiltin(input)
+	case "knowledge_graph_impact":
+		return handleKnowledgeGraphImpactBuiltin(input)
+	case "knowledge_graph_review_context":
+		return handleKnowledgeGraphReviewContextBuiltin(input)
+	case "knowledge_graph_related_context":
+		return handleKnowledgeGraphRelatedContextBuiltin(input)
+	case "knowledge_graph_architecture":
+		return handleKnowledgeGraphArchitectureBuiltin(input)
+	case "knowledge_graph_embed":
+		return handleKnowledgeGraphEmbedBuiltin(input)
+	case "knowledge_graph_semantic_search":
+		return handleKnowledgeGraphSemanticSearchBuiltin(input)
+	case "knowledge_graph_export":
+		return handleKnowledgeGraphExportBuiltin(input)
+	case "knowledge_graph_multi_search":
+		return handleKnowledgeGraphMultiSearchBuiltin(input)
+	case "knowledge_graph_mcp_manifest":
+		return handleKnowledgeGraphMCPManifestBuiltin(input)
 	case "notebook_edit":
 		return handleNotebookEditBuiltin(input)
 	case "sleep":

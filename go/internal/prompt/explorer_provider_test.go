@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/knowledgegraph"
 )
 
 func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
@@ -36,6 +38,43 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	}
 	if !strings.Contains(tree, "main.go") || strings.Contains(tree, ".git/") {
 		t.Fatalf("unexpected file tree:\n%s", tree)
+	}
+}
+
+func TestExplorerContextProviderIncludesKnowledgeGraphTaskContext(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package main
+
+type Service struct{}
+
+func (s *Service) Run() {}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := knowledgegraph.Build(root); err != nil {
+		t.Fatalf("build graph: %v", err)
+	}
+
+	provider := NewExplorerContextProvider(root)
+	info, err := provider.GetWorkspaceInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(info, "Knowledge graph:") || !strings.Contains(info, "- Nodes:") {
+		t.Fatalf("workspace info should include graph status:\n%s", info)
+	}
+
+	taskContext, err := provider.GetTaskContext("Service.Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Knowledge graph task context", "Graph status: fresh.", "Matched symbols:", "Graph suggested reads:", "main.go"} {
+		if !strings.Contains(taskContext, want) {
+			t.Fatalf("task context missing %q:\n%s", want, taskContext)
+		}
 	}
 }
 
