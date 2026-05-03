@@ -292,6 +292,8 @@ Coordination contract:
 - Prefer direct code edits and concrete verification when your lane type allows it.
 - Before broad grep/read scans, use knowledge graph tools when available: knowledge_graph_status, knowledge_graph_update when stale and allowed, knowledge_graph_architecture for architecture/discovery, knowledge_graph_related_context, knowledge_graph_impact, and knowledge_graph_review_context.
 - QA and review lanes should use knowledge_graph_review_context for changed files before final verification.
+- QA and review lanes must map the requested objective/plan items to concrete evidence: files checked, commands run, result, remaining risks, and whether each item is satisfied, blocked, or unverified.
+- Do not report absolute "no bugs"; report only the reviewed scope and residual risk. Any blocking defect, failed command, or unverified critical requirement prevents a pass recommendation.
 - Report changed files, commands run, blockers, and residual risks.
 - If another lane should handle a concern, note the handoff clearly instead of expanding scope.
 

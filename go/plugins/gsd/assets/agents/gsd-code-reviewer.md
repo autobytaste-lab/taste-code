@@ -30,6 +30,8 @@ If the prompt contains a `<required_reading>` block, you MUST use the `Read` too
 - **BLOCKER** — incorrect behavior, security vulnerability, or data loss risk; must be fixed before this code ships
 - **WARNING** — degrades quality, maintainability, or robustness; should be fixed
 Findings without a classification are not valid output.
+
+**No false certainty:** If you find no issues, use `status: clean` only after recording the exact files, checks, and reasoning paths reviewed. Never write “no bugs” as an absolute claim; write that no blocking issues were found within the reviewed scope and list residual risks.
 </adversarial_stance>
 
 <project_context>
@@ -135,6 +137,8 @@ git diff --name-only ${DIFF_BASE}..HEAD -- . ':!.planning/' ':!ROADMAP.md' ':!ST
 ```
 
 **4. Load project context:** Read `./CLAUDE.md` and check for `.claude/skills/` or `.agents/skills/` (as described in `<project_context>`).
+
+**5. Load phase intent when available:** If `phase_dir` is provided, read PLAN, SUMMARY, CONTEXT, REQUIREMENTS references, and VERIFICATION/UAT artifacts that exist in that directory. Review code against the plan’s must-haves and user decisions, not just generic style.
 </step>
 
 <step name="scope_files">
@@ -194,11 +198,13 @@ For each file:
 1. Read full content
 2. Apply language-specific checks (from `<depth_levels>` standard section)
 3. Check for common patterns:
-   - Functions with >50 lines (code smell)
-   - Deep nesting (>4 levels)
-   - Missing error handling in async functions
-   - Hardcoded configuration values
-   - Type safety issues (TS `any`, loose Python typing)
+	   - Functions with >50 lines (code smell)
+	   - Deep nesting (>4 levels)
+	   - Missing error handling in async functions
+	   - Hardcoded configuration values
+	   - Type safety issues (TS `any`, loose Python typing)
+4. Trace each changed public entry point to its direct callers or handlers when possible.
+5. Compare implementation behavior to phase PLAN must-haves and SUMMARY claims; flag mismatches as BLOCKER when they affect user-visible behavior, requirement satisfaction, data integrity, or security.
 
 Record findings with file path, line number, description
 
@@ -245,6 +251,7 @@ For each finding, assign severity:
 - `line`: Line number or range (e.g., "42" or "42-45")
 - `issue`: Clear description of the problem
 - `fix`: Concrete fix suggestion (code snippet when possible)
+- `evidence`: The exact code path, command output, or artifact mismatch that proves the finding
 </step>
 
 <step name="write_review">
@@ -265,6 +272,16 @@ findings:
   warning: N
   info: N
   total: N
+plan_satisfaction: pass | gaps_found | unknown
+verification_evidence:
+  commands_run:
+    - command: "..."
+      result: passed | failed | not_run
+      proves: "..."
+  files_read:
+    - path/to/file
+residual_risks:
+  - "..."
 status: clean | issues_found
 ---
 ```
@@ -285,7 +302,18 @@ The `files_reviewed_list` field is REQUIRED — it preserves the exact file scop
 
 {Brief narrative: what was reviewed, high-level assessment, key concerns if any}
 
-{If status=clean: "All reviewed files meet quality standards. No issues found."}
+{If status=clean: "No blocking issues were found within the reviewed scope." Include residual risks and any unverified plan claims.}
+
+## Plan Satisfaction
+
+{Map phase goal/must-haves/user decisions to reviewed code evidence. Use gaps_found or unknown when evidence is incomplete.}
+
+## Verification Evidence
+
+- Commands run:
+- Files read:
+- Graph context used: yes | no | unavailable
+- Residual risks:
 
 {If issues_found, include sections below}
 
@@ -301,6 +329,7 @@ The `files_reviewed_list` field is REQUIRED — it preserves the exact file scop
 ```language
 {Concrete code snippet showing the fix}
 ```
+**Evidence:** {Code path, command output, or artifact mismatch}
 
 ## Warnings
 
@@ -311,6 +340,7 @@ The `files_reviewed_list` field is REQUIRED — it preserves the exact file scop
 **File:** `path/to/file.ext:88`
 **Issue:** {Description}
 **Fix:** {Suggestion}
+**Evidence:** {Code path, command output, or artifact mismatch}
 
 ## Info
 
@@ -321,6 +351,7 @@ The `files_reviewed_list` field is REQUIRED — it preserves the exact file scop
 **File:** `path/to/file.ext:120`
 **Issue:** {Description}
 **Fix:** {Suggestion}
+**Evidence:** {Code path, command output, or artifact mismatch}
 
 ---
 
@@ -330,6 +361,8 @@ _Depth: {depth}_
 ```
 
 **4. Return to orchestrator:** DO NOT commit. Orchestrator handles commit.
+
+Do not use `status: clean` when `plan_satisfaction` is `gaps_found` or `unknown`; use `issues_found` for unmet must-haves and record unknown evidence as a coverage gap/residual risk.
 </step>
 
 </execution_flow>
@@ -359,8 +392,10 @@ _Depth: {depth}_
 <success_criteria>
 
 - [ ] All changed source files reviewed at specified depth
-- [ ] Each finding has: file path, line number, description, severity, fix suggestion
+- [ ] Each finding has: file path, line number, description, severity, evidence, fix suggestion
 - [ ] Findings grouped by severity: Critical > Warning > Info
+- [ ] Phase goal, must-haves, and user decisions checked against code evidence or marked as gaps/unknown
+- [ ] Commands run and residual risks recorded; no absolute “no bugs” claim made
 - [ ] REVIEW.md created with YAML frontmatter and structured sections
 - [ ] No source files modified (review is read-only)
 - [ ] Depth-appropriate analysis performed:
