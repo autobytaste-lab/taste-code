@@ -76,6 +76,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "sandbox", Description: "Show sandbox isolation status", Handler: reg.handleSandbox})
 	reg.Register(&SlashCommand{Name: "compact", Description: "Compact local session history", Handler: reg.handleCompact})
 	reg.Register(&SlashCommand{Name: "model", Description: "Show or switch the active model", Handler: reg.handleModel})
+	reg.Register(&SlashCommand{Name: "models", Description: "Inspect model routing and preview model assignment", Handler: reg.handleModels})
 	reg.Register(&SlashCommand{Name: "permissions", Description: "Show or switch permission mode", Handler: reg.handlePermissions})
 	reg.Register(&SlashCommand{Name: "clear", Description: "Start a fresh local session", Handler: reg.handleClear})
 	reg.Register(&SlashCommand{Name: "cost", Description: "Show cumulative token usage for this session", Handler: reg.handleCost})
@@ -237,7 +238,32 @@ func (r *CommandRegistry) handleSandbox(args string, ctx *CommandContext) (strin
 }
 
 func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (string, error) {
+	args = strings.TrimSpace(args)
 	if sess := activeSession(ctx); sess != nil {
+		switch compactSubcommand(args) {
+		case "", "run":
+			return r.runManualCompact(sess, ctx)
+		case "status":
+			return renderCompactStatus(sess, ctx), nil
+		case "backups", "backup":
+			return renderCompactBackups(sess, ctx)
+		case "restore":
+			id := strings.TrimSpace(strings.TrimPrefix(args, compactSubcommand(args)))
+			return restoreCompactBackup(sess, ctx, id)
+		case "help":
+			return compactHelp(), nil
+		default:
+			return compactHelp(), nil
+		}
+	}
+	if ctx.SessionControl == nil {
+		return "Session control not available for compaction", nil
+	}
+	return "Compaction\n  Result           unavailable\n  Reason           active session context is required", nil
+}
+
+func (r *CommandRegistry) runManualCompact(sess *session.Session, ctx *CommandContext) (string, error) {
+	if sess != nil {
 		beforeMessages := len(sess.Messages)
 		beforeTokens := session.EstimateTokens(sess.Messages)
 		result, err := session.CompactSession(sess, session.CompactionConfig{PreserveRecentMessages: 4})
@@ -249,10 +275,127 @@ func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (strin
 		}
 		return renderCompactResult(sess, result, beforeMessages, beforeTokens, activeSessionPath(ctx)), nil
 	}
-	if ctx.SessionControl == nil {
-		return "Session control not available for compaction", nil
-	}
 	return "Compaction\n  Result           unavailable\n  Reason           active session context is required", nil
+}
+
+func compactSubcommand(args string) string {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.ToLower(fields[0])
+}
+
+func compactHelp() string {
+	return strings.Join([]string{
+		"Compaction",
+		"  /compact                 compact local session history",
+		"  /compact status          show compaction state and backup count",
+		"  /compact backups         list metadata-only context backups",
+		"  /compact restore <id>    restore active transcript from a backup",
+	}, "\n")
+}
+
+func renderCompactStatus(sess *session.Session, ctx *CommandContext) string {
+	root := compactWorkspaceRoot(sess, ctx)
+	backups, _ := session.ListContextBackups(root, sess.SessionID)
+	var sb strings.Builder
+	sb.WriteString("Compaction status\n")
+	sb.WriteString(fmt.Sprintf("  Messages         %d\n", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  Estimated tokens %d\n", session.EstimateTokens(sess.Messages)))
+	if sess.Compaction != nil {
+		sb.WriteString(fmt.Sprintf("  Last compaction  count=%d removed=%d\n", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
+	} else {
+		sb.WriteString("  Last compaction  none\n")
+	}
+	sb.WriteString(fmt.Sprintf("  Backups          %d\n", len(backups)))
+	if len(backups) > 0 {
+		sb.WriteString(fmt.Sprintf("  Latest backup    %s reason=%s messages=%d\n", backups[0].ID, backups[0].Reason, backups[0].MessageCount))
+	}
+	sb.WriteString("  Commands         /compact backups, /compact restore <id>\n")
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderCompactBackups(sess *session.Session, ctx *CommandContext) (string, error) {
+	root := compactWorkspaceRoot(sess, ctx)
+	backups, err := session.ListContextBackups(root, sess.SessionID)
+	if err != nil {
+		return fmt.Sprintf("context backup list error: %v", err), nil
+	}
+	var sb strings.Builder
+	sb.WriteString("Context backups\n")
+	sb.WriteString(fmt.Sprintf("  Workspace        %s\n", root))
+	sb.WriteString(fmt.Sprintf("  Session          %s\n", sess.SessionID))
+	if len(backups) == 0 {
+		sb.WriteString("  Result           no backups\n")
+		return strings.TrimRight(sb.String(), "\n"), nil
+	}
+	sb.WriteString(fmt.Sprintf("  Count            %d\n", len(backups)))
+	for _, backup := range backups {
+		sb.WriteString(fmt.Sprintf("  - %s\n", backup.ID))
+		sb.WriteString(fmt.Sprintf("    created=%s reason=%s task=%s messages=%d tokens=%d required_free=%d\n",
+			displayBackupField(backup.CreatedAt),
+			displayBackupField(backup.Reason),
+			displayBackupField(backup.TaskKind),
+			backup.MessageCount,
+			backup.CurrentTokens,
+			backup.RequiredFreeTokens,
+		))
+		sb.WriteString(fmt.Sprintf("    path=%s\n", backup.Path))
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func restoreCompactBackup(sess *session.Session, ctx *CommandContext, id string) (string, error) {
+	if strings.TrimSpace(id) == "" {
+		return "compact restore error: backup id is required\nUse /compact backups to list backup ids.", nil
+	}
+	root := compactWorkspaceRoot(sess, ctx)
+	backup, err := session.FindContextBackup(root, sess.SessionID, id)
+	if err != nil {
+		return fmt.Sprintf("compact restore error: %v", err), nil
+	}
+	snapshot, err := session.ReadContextBackupSnapshot(backup.Path)
+	if err != nil {
+		return fmt.Sprintf("compact restore read error: %v", err), nil
+	}
+	beforeMessages := len(sess.Messages)
+	if err := session.RestoreContextBackup(sess, snapshot); err != nil {
+		return fmt.Sprintf("compact restore error: %v", err), nil
+	}
+	if err := saveActiveSession(ctx); err != nil {
+		return fmt.Sprintf("compact restore save error: %v", err), nil
+	}
+	return fmt.Sprintf("Compaction restore\n  Result           restored transcript\n  Backup           %s\n  Messages         %d -> %d\n  Autosave         %s",
+		backup.ID,
+		beforeMessages,
+		len(sess.Messages),
+		activeSessionPath(ctx),
+	), nil
+}
+
+func compactWorkspaceRoot(sess *session.Session, ctx *CommandContext) string {
+	if sess != nil && strings.TrimSpace(sess.WorkspaceRoot()) != "" {
+		return sess.WorkspaceRoot()
+	}
+	if ctx != nil && strings.TrimSpace(ctx.CWD) != "" {
+		return ctx.CWD
+	}
+	if path := activeSessionPath(ctx); path != "" {
+		return filepath.Dir(path)
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		return cwd
+	}
+	return "."
+}
+
+func displayBackupField(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "-"
+	}
+	return value
 }
 
 func renderCompactResult(sess *session.Session, result *session.CompactResult, beforeMessages int, beforeTokens int, path string) string {
@@ -522,6 +665,53 @@ func (r *CommandRegistry) handleConfig(args string, ctx *CommandContext) (string
 		return "No model configured", nil
 	default:
 		return fmt.Sprintf("Config section '%s' not found. Available: all, env, model", args), nil
+	}
+}
+
+func (r *CommandRegistry) handleModels(args string, ctx *CommandContext) (string, error) {
+	parts := strings.Fields(strings.TrimSpace(args))
+	action := "status"
+	if len(parts) > 0 {
+		action = strings.ToLower(parts[0])
+	}
+	switch action {
+	case "", "status", "list", "ls":
+		raw, err := executeRuntimeToolJSON(ctx, "model_registry_status", map[string]interface{}{"cwd": commandWorkspace(ctx)})
+		if err != nil {
+			return fmt.Sprintf("models status error: %v", err), nil
+		}
+		return renderModelRegistryStatus(raw), nil
+	case "health", "check":
+		raw, err := executeRuntimeToolJSON(ctx, "model_registry_status", map[string]interface{}{
+			"cwd":               commandWorkspace(ctx),
+			"check_health":      true,
+			"health_timeout_ms": 2000,
+		})
+		if err != nil {
+			return fmt.Sprintf("models health error: %v", err), nil
+		}
+		return renderModelRegistryStatus(raw), nil
+	case "route", "preview":
+		if len(parts) < 2 {
+			return "Usage: /models route <responsibility> [task description]", nil
+		}
+		payload := map[string]interface{}{
+			"cwd":            commandWorkspace(ctx),
+			"responsibility": parts[1],
+			"tool_using":     true,
+		}
+		if len(parts) > 2 {
+			payload["prompt"] = strings.Join(parts[2:], " ")
+		}
+		raw, err := executeRuntimeToolJSON(ctx, "model_route_preview", payload)
+		if err != nil {
+			return fmt.Sprintf("models route error: %v", err), nil
+		}
+		return renderModelRoutePreview(raw), nil
+	case "help", "-h", "--help":
+		return "Usage: /models [status|health|route <responsibility> [task]]\nExamples:\n  /models\n  /models health\n  /models route implement \"fix provider streaming\"\nDocs: docs/multi-provider-agent-routing-plan.md and docs/multi-provider-agent-routing-migration.md", nil
+	default:
+		return fmt.Sprintf("Unknown models action: %s. Use /models help", action), nil
 	}
 }
 
@@ -806,7 +996,7 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd start\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
+		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd explore\n  /gsd map\n  /gsd start\n  /gsd improve \"Find and build the next best project improvement\"\n  /gsd collaborate setup auth\n  /gsd workstreams github auth\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd debug \"login fails after release\"\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
 	}
 	payload, err := gsdPayloadFromText(args)
 	if err != nil {
@@ -841,6 +1031,10 @@ func gsdPayloadFromText(input string) (string, error) {
 		payload := map[string]interface{}{"action": "new_project"}
 		applyGSDArgs(payload, fields[1:], "objective")
 		return marshalPluginPayload(payload)
+	case "explore", "scan", "map", "map-codebase", "codebase", "init-codebase", "codebase-init":
+		payload := map[string]interface{}{"action": "explore_codebase"}
+		applyGSDArgs(payload, fields[1:], "focus")
+		return marshalPluginPayload(payload)
 	case "answer", "reply":
 		return "", fmt.Errorf("/gsd answer has been removed; answer GSD discovery questions in the TUI prompt")
 	case "discovery":
@@ -858,6 +1052,10 @@ func gsdPayloadFromText(input string) (string, error) {
 		return marshalPluginPayload(payload)
 	case "start", "run-auto", "autonomous":
 		payload := map[string]interface{}{"action": "autonomous_start"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "improve", "improvement", "improve-project", "improve_project":
+		payload := map[string]interface{}{"action": "improve"}
 		applyGSDArgs(payload, fields[1:], "objective")
 		return marshalPluginPayload(payload)
 	case "status":
@@ -879,6 +1077,24 @@ func gsdPayloadFromText(input string) (string, error) {
 	case "roadmap":
 		payload := map[string]interface{}{"action": "roadmap_analyze"}
 		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "debug", "debugger":
+		payload := map[string]interface{}{"action": "debug"}
+		applyGSDArgs(payload, fields[1:], "args")
+		return marshalPluginPayload(payload)
+	case "collaborate", "collaboration", "multi-dev", "multi-developer":
+		payload := map[string]interface{}{"action": "run", "name": "collaborate"}
+		applyGSDArgs(payload, fields[1:], "")
+		if _, ok := payload["args"]; !ok && len(fields) > 1 {
+			payload["args"] = strings.Join(fields[1:], " ")
+		}
+		return marshalPluginPayload(payload)
+	case "workstreams", "workstream":
+		payload := map[string]interface{}{"action": "run", "name": "workstreams"}
+		applyGSDArgs(payload, fields[1:], "")
+		if _, ok := payload["args"]; !ok && len(fields) > 1 {
+			payload["args"] = strings.Join(fields[1:], " ")
+		}
 		return marshalPluginPayload(payload)
 	case "workflow":
 		payload := map[string]interface{}{"action": "run"}
@@ -1196,6 +1412,52 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDLine(&sb, "Phases", fmt.Sprintf("%d total, %d incomplete", gsdInt(result["phase_count"]), gsdInt(result["incomplete_count"])))
 		writeGSDPhaseLine(&sb, "Next phase", gsdMap(result["next_phase"]))
 		writeGSDPhaseList(&sb, "Phase plan", gsdMapSlice(result["phases"]), "")
+	case "explore_codebase":
+		sb.WriteString("GSD codebase explore\n")
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Codebase map", gsdString(result["codebase_dir"]))
+		writeGSDLine(&sb, "Metadata", gsdString(result["metadata"]))
+		writeGSDLine(&sb, "Files", fmt.Sprint(gsdInt(result["file_count"])))
+		writeGSDLanguages(&sb, "Languages", gsdMapSlice(result["languages"]))
+		writeGSDStringList(&sb, "Frameworks", gsdStringSlice(result["frameworks"]))
+		writeGSDStringList(&sb, "Run commands", gsdStringSlice(result["run_commands"]))
+		writeGSDUseCases(&sb, "Use cases", gsdMapSlice(result["use_cases"]))
+		writeGSDStringList(&sb, "Created", gsdStringSlice(result["created"]))
+		writeGSDStringList(&sb, "Updated", gsdStringSlice(result["updated"]))
+		writeGSDStringList(&sb, "Preserved", firstGSDStrings(gsdStringSlice(result["preserved"])))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Mapper agents", gsdAssetNames(result["recommended_assets"]))
+		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
+	case "improve":
+		sb.WriteString("GSD improve\n")
+		run := gsdMap(result["run"])
+		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
+		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
+		writeGSDLine(&sb, "Status", firstNonEmpty(gsdString(result["status"]), gsdString(run["status"])))
+		writeGSDLine(&sb, "Objective", firstNonEmpty(gsdString(result["objective"]), gsdString(run["objective"])))
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Improve dir", gsdString(result["improvement_dir"]))
+		writeGSDLine(&sb, "Session", gsdString(result["session"]))
+		roadmap := gsdMap(result["roadmap"])
+		if len(roadmap) > 0 {
+			writeGSDLine(&sb, "Roadmap", fmt.Sprintf("%d phases, %d incomplete", gsdInt(roadmap["phase_count"]), gsdInt(roadmap["incomplete_count"])))
+			writeGSDPhaseLine(&sb, "Next phase", gsdMap(roadmap["next_phase"]))
+		}
+		writeGSDStringList(&sb, "Signals", gsdStringSlice(result["signals"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Thinking agents", gsdAssetNames(result["recommended_assets"]))
+		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
+	case "debug":
+		sb.WriteString("GSD debug\n")
+		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
+		writeGSDLine(&sb, "Issue", gsdString(result["issue"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Debug dir", gsdString(result["debug_dir"]))
+		writeGSDLine(&sb, "Roadmap complete", fmt.Sprint(result["roadmap_complete"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Debug agents", gsdAssetNames(result["recommended_assets"]))
 	case "autonomous_start":
 		sb.WriteString("GSD autonomous start\n")
 		run := gsdMap(result["run"])
@@ -1411,6 +1673,41 @@ func writeGSDQuestionList(sb *strings.Builder, label string, questions []map[str
 	}
 }
 
+func writeGSDLanguages(sb *strings.Builder, label string, languages []map[string]interface{}) {
+	if len(languages) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for _, language := range languages {
+		name := gsdString(language["name"])
+		files := gsdInt(language["files"])
+		if name != "" {
+			sb.WriteString(fmt.Sprintf("    - %s: %d files\n", name, files))
+		}
+	}
+}
+
+func writeGSDUseCases(sb *strings.Builder, label string, useCases []map[string]interface{}) {
+	if len(useCases) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for _, useCase := range useCases {
+		name := gsdString(useCase["name"])
+		source := gsdString(useCase["source"])
+		evidence := gsdString(useCase["evidence"])
+		if name == "" {
+			continue
+		}
+		detail := strings.TrimSpace(strings.Join(nonEmptyStrings(source, evidence), " · "))
+		if detail != "" {
+			sb.WriteString(fmt.Sprintf("    - %s (%s)\n", name, detail))
+			continue
+		}
+		sb.WriteString("    - " + name + "\n")
+	}
+}
+
 func writeGSDArtifacts(sb *strings.Builder, artifacts map[string]interface{}) {
 	if len(artifacts) == 0 {
 		return
@@ -1519,6 +1816,9 @@ func gsdAssetNames(value interface{}) []string {
 			continue
 		}
 		if gsdString(mapped["type"]) == "agent" {
+			if responsibility := gsdString(mapped["responsibility"]); responsibility != "" {
+				name = fmt.Sprintf("%s (%s)", name, responsibility)
+			}
 			result = append(result, name)
 		}
 	}
@@ -2390,9 +2690,20 @@ func renderAutomationResult(raw string) string {
 
 func autonomousLaneRoute(lane map[string]interface{}) string {
 	parts := []string{}
-	for _, key := range []string{"model", "provider", "base_url"} {
-		if value := stringFromMap(lane, key); value != "" && value != "<nil>" {
-			parts = append(parts, value)
+	for _, item := range []struct {
+		key   string
+		label string
+	}{
+		{"responsibility", "role"},
+		{"privacy", "privacy"},
+		{"model_entry_id", "entry"},
+		{"model", "model"},
+		{"provider", "provider"},
+		{"base_url", "url"},
+		{"selected_by", "selected"},
+	} {
+		if value := stringFromMap(lane, item.key); value != "" && value != "<nil>" {
+			parts = append(parts, item.label+"="+value)
 		}
 	}
 	return strings.Join(parts, " | ")
@@ -3311,6 +3622,28 @@ func renderTeamDetail(title string, raw string) string {
 			stringValue(summary, "unknown"),
 		))
 	}
+	if agents := mapSliceValue(team["agents"]); len(agents) > 0 {
+		sb.WriteString("  Agents:\n")
+		for _, agent := range agents {
+			route := autonomousLaneRoute(agent)
+			if route != "" {
+				route = "  " + route
+			}
+			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+				stringValue(agent, "agent_id"),
+				stringValue(agent, "name"),
+				stringValue(agent, "status"),
+				route,
+			))
+			if fallbacks := rawStringList(agent["fallback_chain"]); len(fallbacks) > 0 {
+				sb.WriteString(fmt.Sprintf("      fallback: %s\n", strings.Join(fallbacks, ", ")))
+			}
+			if attempts := mapSliceValue(agent["fallback_attempts"]); len(attempts) > 0 {
+				latest := attempts[len(attempts)-1]
+				sb.WriteString(fmt.Sprintf("      fallback attempt: %s %s\n", stringValue(latest, "model_entry_id"), firstLine(stringValue(latest, "reason"))))
+			}
+		}
+	}
 	if rawWarnings, ok := team["warnings"].([]interface{}); ok && len(rawWarnings) > 0 {
 		sb.WriteString("  Warnings:\n")
 		for _, warning := range rawWarnings {
@@ -3334,6 +3667,106 @@ func renderTeamDelete(raw string) string {
 		sb.WriteString("  Warnings:\n")
 		for _, warning := range rawWarnings {
 			sb.WriteString(fmt.Sprintf("    %s\n", strings.TrimSpace(fmt.Sprintf("%v", warning))))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderModelRegistryStatus(raw string) string {
+	var payload map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	var sb strings.Builder
+	sb.WriteString("Model routing\n")
+	writeTaskField(&sb, "CWD", stringValue(payload, "cwd"))
+	writeTaskField(&sb, "Enabled", stringValue(payload, "enabled"))
+	writeTaskField(&sb, "Default", stringValue(payload, "default_id"))
+	if policy, ok := payload["policy"].(map[string]interface{}); ok {
+		writeTaskField(&sb, "Profile", stringValue(policy, "default_profile"))
+		writeTaskField(&sb, "Local first", stringValue(policy, "local_first"))
+		writeTaskField(&sb, "Fallbacks", stringValue(policy, "max_fallbacks"))
+	}
+	if providers := mapSliceValue(payload["providers"]); len(providers) > 0 {
+		sb.WriteString("  Providers:\n")
+		for _, provider := range providers {
+			parts := nonEmptyStrings(
+				stringValue(provider, "id"),
+				stringValue(provider, "type"),
+				stringValue(provider, "provider"),
+				"enabled="+stringValue(provider, "enabled"),
+			)
+			if stringValue(provider, "local") == "true" {
+				parts = append(parts, "local")
+			}
+			if baseURL := stringValue(provider, "base_url"); baseURL != "" {
+				parts = append(parts, baseURL)
+			}
+			if health, ok := provider["health"].(map[string]interface{}); ok {
+				parts = append(parts, "health="+stringValue(health, "status"))
+				if stringValue(health, "cached") == "true" {
+					parts = append(parts, "cached")
+				}
+			}
+			sb.WriteString("    - " + strings.Join(parts, "  ") + "\n")
+		}
+	}
+	if models := mapSliceValue(payload["models"]); len(models) > 0 {
+		sb.WriteString("  Models:\n")
+		for _, model := range models {
+			parts := nonEmptyStrings(
+				stringValue(model, "id"),
+				stringValue(model, "model"),
+				"provider="+stringValue(model, "provider_id"),
+			)
+			if responsibilities := rawStringList(model["responsibilities"]); len(responsibilities) > 0 {
+				parts = append(parts, "roles="+strings.Join(responsibilities, ","))
+			}
+			if capabilities := rawStringList(model["capabilities"]); len(capabilities) > 0 {
+				parts = append(parts, "caps="+strings.Join(capabilities, ","))
+			}
+			sb.WriteString("    - " + strings.Join(parts, "  ") + "\n")
+		}
+	}
+	if diagnostics := mapSliceValue(payload["diagnostics"]); len(diagnostics) > 0 {
+		sb.WriteString("  Diagnostics:\n")
+		for _, diagnostic := range diagnostics {
+			sb.WriteString(fmt.Sprintf("    - %s %s: %s\n", stringValue(diagnostic, "kind"), stringValue(diagnostic, "field"), stringValue(diagnostic, "message")))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderModelRoutePreview(raw string) string {
+	var payload map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return raw
+	}
+	decision, ok := payload["decision"].(map[string]interface{})
+	if !ok {
+		return raw
+	}
+	var sb strings.Builder
+	sb.WriteString("Model route preview\n")
+	writeTaskField(&sb, "CWD", stringValue(payload, "cwd"))
+	writeTaskField(&sb, "Responsibility", stringValue(decision, "responsibility"))
+	writeTaskField(&sb, "Privacy", stringValue(decision, "privacy"))
+	writeTaskField(&sb, "Model entry", stringValue(decision, "model_entry_id"))
+	writeTaskField(&sb, "Model", stringValue(decision, "model"))
+	writeTaskField(&sb, "Provider", stringValue(decision, "provider"))
+	writeTaskField(&sb, "Base URL", stringValue(decision, "base_url"))
+	writeTaskField(&sb, "Selected by", stringValue(decision, "selected_by"))
+	writeTaskField(&sb, "Reason", stringValue(decision, "selection_reason"))
+	if caps := rawStringList(decision["required_capabilities"]); len(caps) > 0 {
+		writeTaskField(&sb, "Required", strings.Join(caps, ", "))
+	}
+	if fallbacks := rawStringList(decision["fallback_chain"]); len(fallbacks) > 0 {
+		writeTaskField(&sb, "Fallbacks", strings.Join(fallbacks, ", "))
+	}
+	if warnings := rawStringList(decision["warnings"]); len(warnings) > 0 {
+		sb.WriteString("  Warnings:\n")
+		for _, warning := range warnings {
+			sb.WriteString("    " + warning + "\n")
 		}
 	}
 	return strings.TrimRight(sb.String(), "\n")
@@ -3372,6 +3805,35 @@ func stringValue(values map[string]interface{}, key string) string {
 	default:
 		return fmt.Sprintf("%v", v)
 	}
+}
+
+func rawStringList(value interface{}) []string {
+	items, ok := value.([]interface{})
+	if !ok {
+		return nil
+	}
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		text := strings.TrimSpace(fmt.Sprint(item))
+		if text != "" && text != "<nil>" {
+			result = append(result, text)
+		}
+	}
+	return result
+}
+
+func mapSliceValue(value interface{}) []map[string]interface{} {
+	items, ok := value.([]interface{})
+	if !ok {
+		return nil
+	}
+	result := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		if mapped, ok := item.(map[string]interface{}); ok {
+			result = append(result, mapped)
+		}
+	}
+	return result
 }
 
 func firstLine(value string) string {

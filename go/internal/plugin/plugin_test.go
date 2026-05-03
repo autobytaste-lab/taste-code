@@ -96,6 +96,28 @@ func TestPluginRegistry_ToolConflict(t *testing.T) {
 	}
 }
 
+func TestPluginToolFailureIncludesStdoutWhenStderrEmpty(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "tool.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '{\"ok\":false,\"error\":\"unknown action: map\"}'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tool := &PluginTool{
+		PluginID:   "gsd@bundled",
+		PluginName: "gsd",
+		Name:       "gsd",
+		Command:    script,
+		Root:       dir,
+	}
+	_, err := tool.ExecuteJSONWithWorkspace(`{"action":"map"}`, t.TempDir())
+	if err == nil {
+		t.Fatal("expected plugin failure")
+	}
+	if !strings.Contains(err.Error(), "unknown action: map") {
+		t.Fatalf("expected stdout JSON error in failure message, got %v", err)
+	}
+}
+
 func TestFindManifestPath(t *testing.T) {
 	dir := t.TempDir()
 

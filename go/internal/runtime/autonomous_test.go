@@ -107,6 +107,25 @@ func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	}
 }
 
+func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
+	lanes := buildAutonomousLanes(autonomousInput{Objective: "ship feature", LaneCount: 5})
+	if len(lanes) < 5 {
+		t.Fatalf("expected default lanes, got %+v", lanes)
+	}
+	wants := map[string]string{
+		"explore":   "research",
+		"implement": "implement",
+		"verify":    "qa",
+		"docs":      "docs",
+		"review":    "review",
+	}
+	for _, lane := range lanes {
+		if wants[lane.Name] != lane.Responsibility {
+			t.Fatalf("lane %s responsibility = %q, want %q; lanes=%+v", lane.Name, lane.Responsibility, wants[lane.Name], lanes)
+		}
+	}
+}
+
 func TestAutonomousLanesCarryProviderRouting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()

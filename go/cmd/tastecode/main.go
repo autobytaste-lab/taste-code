@@ -1241,11 +1241,33 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		streamedText := false
 		streamedToolResults := false
 		liveGeneratedChars := 0
+		llmTaskStarted := time.Now()
+		llmTaskOutputTokens := uint32(0)
 		emitContextWindow := func(used uint32) {
 			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{
 				Used: used,
 				Max:  contextWindowMaxForModel(client.Model()),
 			}})
+		}
+		emitTokenSpeed := func(outputTokens uint32) {
+			if outputTokens == 0 {
+				return
+			}
+			elapsed := time.Since(llmTaskStarted).Seconds()
+			if elapsed <= 0 {
+				return
+			}
+			emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{
+				OutputTokens:    outputTokens,
+				TokensPerSecond: float64(outputTokens) / elapsed,
+			}})
+		}
+		addEstimatedOutputTokens := func(chars int) {
+			if chars <= 0 {
+				return
+			}
+			llmTaskOutputTokens = saturatingAddUint32(llmTaskOutputTokens, uint32FromNonNegativeInt(estimateTextTokens(chars)))
+			emitTokenSpeed(llmTaskOutputTokens)
 		}
 		liveContextUsed := func() uint32 {
 			base := uint32FromNonNegativeInt(rt.EstimatedTokens())
@@ -1259,14 +1281,21 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		summary, err := rt.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
+				if event.Type == types.EventMessageStart {
+					llmTaskStarted = time.Now()
+					llmTaskOutputTokens = 0
+					emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{}})
+				}
 				if event.IsText() && event.TextDelta != "" {
 					streamedText = true
 					liveGeneratedChars += len(event.TextDelta)
+					addEstimatedOutputTokens(len(event.TextDelta))
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
 					emitContextWindow(liveContextUsed())
 				}
 				if event.Type == types.EventToolUse {
 					liveGeneratedChars += len(event.ToolInput)
+					addEstimatedOutputTokens(len(event.ToolName) + len(event.ToolInput))
 					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 						ToolUseID: event.ToolUseID,
 						Name:      event.ToolName,
@@ -1284,9 +1313,16 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 						Output:    event.ToolOutput,
 						IsError:   event.IsError,
 					}})
+					if workforce, ok := tui.WorkforceEventFromToolResult(event.ToolName, event.ToolOutput); ok {
+						emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
+					}
 					emitContextWindow(liveContextUsed())
 				}
 				if event.Type == types.EventUsage && event.Usage != nil {
+					if event.Usage.OutputTokens > 0 {
+						llmTaskOutputTokens = event.Usage.OutputTokens
+						emitTokenSpeed(llmTaskOutputTokens)
+					}
 					usageUsed := event.Usage.TotalTokens
 					if usageUsed == 0 {
 						usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
@@ -1302,11 +1338,22 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			monitor.Error("repl.turn_failed", err, "session_id", sess.SessionID)
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
 		}
+		if summary.AutoCompaction != nil && (summary.AutoCompaction.RemovedMessageCount > 0 || summary.AutoCompaction.BackupPath != "") {
+			emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
+				Reason:              summary.AutoCompaction.Reason,
+				TaskKind:            summary.AutoCompaction.TaskKind,
+				BackupID:            backupIDFromPath(summary.AutoCompaction.BackupPath),
+				RemovedMessageCount: summary.AutoCompaction.RemovedMessageCount,
+				BeforeTokens:        summary.AutoCompaction.BeforeTokens,
+				AfterTokens:         summary.AutoCompaction.AfterTokens,
+			}})
+		}
 		result := tui.BubbleREPLSubmitResult{
 			ContextWindow: tuiContextWindow(rt, client.Model()),
 		}
 		if !streamedToolResults {
 			result.Tools = tuiToolBlocks(summary.ToolResults)
+			emitWorkforceEventsFromToolBlocks(result.Tools, emit)
 		}
 		if streamedText {
 			return result, nil
@@ -1349,12 +1396,26 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 					if gsdOutputHasInteractivePrompt(output) {
 						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
 					}
+					if shouldRunGSDImproveLive(input, output) {
+						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD improvement loop...\n\n"})
+						previousThreshold := rt.AutoCompactionThreshold()
+						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
+						defer rt.SetAutoCompactionThreshold(previousThreshold)
+						return runAssistantTurn(ctx, buildGSDImproveLivePrompt(input, output), emit)
+					}
 					if shouldRunGSDAutonomousLive(input, output) {
 						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD autonomous execution...\n\n"})
 						previousThreshold := rt.AutoCompactionThreshold()
 						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
 						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDAutonomousLivePrompt(input, output), emit)
+					}
+					if shouldRunGSDDebugLive(input, output) {
+						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD debug investigation...\n\n"})
+						previousThreshold := rt.AutoCompactionThreshold()
+						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
+						defer rt.SetAutoCompactionThreshold(previousThreshold)
+						return runAssistantTurn(ctx, buildGSDDebugLivePrompt(input, output), emit)
 					}
 				}
 				return tui.BubbleREPLSubmitResult{
@@ -1407,6 +1468,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			BroadCWDAllowed: allowBroadCwd,
 			ContextUsed:     tuiContextWindow(rt, client.Model()).Used,
 			ContextMax:      tuiContextWindow(rt, client.Model()).Max,
+			WorkforceStatus: tuiWorkforceStatusProvider(cwd),
 		}, submit)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
@@ -1535,6 +1597,15 @@ func contextWindowMaxForModel(model string) uint32 {
 
 const defaultUnknownModelContextWindowTokens uint32 = 256_000
 
+func backupIDFromPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	base := filepath.Base(path)
+	return strings.TrimSuffix(base, filepath.Ext(base))
+}
+
 func uint32FromNonNegativeInt(value int) uint32 {
 	if value <= 0 {
 		return 0
@@ -1582,6 +1653,32 @@ func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlo
 		}
 	}
 	return blocks
+}
+
+func emitWorkforceEventsFromToolBlocks(blocks []tui.BubbleREPLToolBlock, emit tui.BubbleREPLEmit) {
+	if emit == nil {
+		return
+	}
+	for _, block := range blocks {
+		if workforce, ok := tui.WorkforceEventFromToolResult(block.Name, block.Output); ok {
+			emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
+		}
+	}
+}
+
+func tuiWorkforceStatusProvider(cwd string) func() *tui.BubbleREPLWorkforceEvent {
+	return func() *tui.BubbleREPLWorkforceEvent {
+		executor := runtimepkg.NewToolExecutor(cwd)
+		raw, err := executor.Execute(context.Background(), "team_list", `{}`)
+		if err != nil {
+			return nil
+		}
+		event, ok := tui.WorkforceEventFromToolResult("team_list", raw)
+		if !ok {
+			return nil
+		}
+		return event
+	}
 }
 
 func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
@@ -1736,6 +1833,86 @@ func shouldRunGSDAutonomousLive(input string, output string) bool {
 		strings.HasPrefix(trimmed, "GSD begin phase")
 }
 
+func shouldRunGSDImproveLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !(strings.HasPrefix(lower, "/gsd improve") ||
+		strings.HasPrefix(lower, "/gsd improvement") ||
+		strings.HasPrefix(lower, "/gsd improve-project") ||
+		strings.HasPrefix(lower, "/gsd improve_project") ||
+		strings.HasPrefix(lower, "/gsd action=improve") ||
+		strings.HasPrefix(lower, "/gsd action=autonomous_improve") ||
+		strings.HasPrefix(lower, "/gsd action=improve_project")) {
+		return false
+	}
+	trimmed := strings.TrimSpace(output)
+	if strings.Contains(trimmed, "Status          complete") {
+		return false
+	}
+	return strings.HasPrefix(trimmed, "GSD improve")
+}
+
+func shouldRunGSDDebugLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !(strings.HasPrefix(lower, "/gsd debug") ||
+		strings.HasPrefix(lower, "/gsd debugger") ||
+		strings.HasPrefix(lower, "/gsd action=debug") ||
+		strings.HasPrefix(lower, "/gsd action=debugger")) {
+		return false
+	}
+	if strings.HasPrefix(lower, "/gsd debug list") ||
+		strings.HasPrefix(lower, "/gsd debug status") ||
+		strings.HasPrefix(lower, "/gsd debugger list") ||
+		strings.HasPrefix(lower, "/gsd debugger status") {
+		return false
+	}
+	trimmed := strings.TrimSpace(output)
+	if !strings.HasPrefix(trimmed, "GSD debug") {
+		return false
+	}
+	return !strings.Contains(trimmed, "Mode            list") &&
+		!strings.Contains(trimmed, "Mode            status")
+}
+
+func buildGSDDebugLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Start live GSD debugging now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nGSD returned this debug state and execution guidance:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the GSD debug output. Start investigating the issue immediately from the user's description.\n")
+	b.WriteString("- Treat the issue text as the initial symptom report. Infer likely reproduction paths from the workspace, routing, tests, logs, config, and recent planning artifacts.\n")
+	b.WriteString("- Use available shell, file, search, git, knowledge graph, and runtime tools so the TUI shows live assistant/tool/edit activity.\n")
+	b.WriteString("- Create or update a .planning/debug/<slug>.md session file with symptoms, hypotheses, evidence, eliminated causes, fix attempt, verification commands, and residual risks.\n")
+	b.WriteString("- Run a graph preflight before broad reads when knowledge graph tools are available: knowledge_graph_status, knowledge_graph_update if the graph or embeddings are stale/missing and allowed, then knowledge_graph_related_context or knowledge_graph_review_context for likely affected files.\n")
+	b.WriteString("- Follow a scientific debugging loop: reproduce or localize the failure, form hypotheses, test them, eliminate wrong causes, implement the smallest fix, and verify with targeted regression checks.\n")
+	b.WriteString("- Ask the user only when a required external input is impossible to infer or reproduce locally. Do not ask generic setup questions before first analysis.\n")
+	b.WriteString("- If the issue is fixed, record the fix and verification in the debug session. Do not reopen or mark roadmap phases incomplete just to debug a completed roadmap.\n")
+	return b.String()
+}
+
+func buildGSDImproveLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Start live GSD autonomous project improvement now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nGSD returned this improvement state and execution guidance:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the GSD output. Start analyzing the project and building the selected improvement loop now.\n")
+	b.WriteString("- Treat the provided objective as a seed, not a final answer. If no objective is specific enough, generate 3-5 candidate improvements from current project context, planning docs, code health, recent changes, and user value.\n")
+	b.WriteString("- Use available shell, file, search, git, plugin, knowledge graph, agent, worker, and team tools so the TUI shows live assistant/tool/edit activity.\n")
+	b.WriteString("- Run a graph preflight before broad reads when knowledge graph tools are available: knowledge_graph_status, knowledge_graph_update if the graph or embeddings are stale/missing and allowed, knowledge_graph_architecture, then knowledge_graph_related_context for likely improvement areas.\n")
+	b.WriteString("- Use role perspectives explicitly: researcher for project and codebase facts, business analyst for user value, system engineer for runtime and operational constraints, software architect for design and tech stack fit, executor for implementation, QA for verification, and reviewer for code quality.\n")
+	b.WriteString("- Pick one high-confidence objective using value, evidence, risk, effort, and fit. Ask the user only for an irreversible product choice or unavailable external information.\n")
+	b.WriteString("- Create or update improvement artifacts in the referenced improvement directory: IDEAS.md, OBJECTIVE.md, PLAN.md, EXECUTION.md, QA.md, REVIEW.md, and SUMMARY.md as appropriate.\n")
+	b.WriteString("- Keep implementation small and verifiable. If the improvement is too large for one session, add or update a ROADMAP.md phase and then use GSD autonomous execution for that phase.\n")
+	b.WriteString("- Run tests or targeted checks, then do QA and review. Record commands, file evidence, defects found/fixed, residual risks, and satisfied/blocked/unverified status.\n")
+	b.WriteString("- Finish by summarizing the chosen idea, files changed, verification evidence, and any follow-up phase or task created.\n")
+	return b.String()
+}
+
 func buildGSDAutonomousLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Continue live GSD autonomous execution now.\n\n")
@@ -1747,7 +1924,7 @@ func buildGSDAutonomousLivePrompt(command string, output string) string {
 	b.WriteString("- Do not only summarize the GSD output. Start executing the current phase.\n")
 	b.WriteString("- Use available shell, file, search, and plugin tools so the TUI shows live assistant/tool/edit activity.\n")
 	b.WriteString("- Read the referenced planning and phase files before changing code.\n")
-	b.WriteString("- Run a graph preflight before broad reads: knowledge_graph_status, knowledge_graph_update when stale and allowed, knowledge_graph_architecture for architecture/discovery, then knowledge_graph_related_context for the current task. Use knowledge_graph_impact and knowledge_graph_review_context for QA and review.\n")
+	b.WriteString("- Run a graph preflight before broad reads: knowledge_graph_status, knowledge_graph_update when the graph or embeddings are stale/missing and allowed, knowledge_graph_architecture for architecture/discovery, then knowledge_graph_related_context for the current task. Use knowledge_graph_impact and knowledge_graph_review_context for QA and review.\n")
 	b.WriteString("- Treat GSD as having no local token budget cap. If provider context pressure becomes high, persist current progress into the phase artifacts and continue from the saved GSD state instead of stopping.\n")
 	b.WriteString("- Implement the phase work in small verifiable steps.\n")
 	b.WriteString("- Create or update phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md as appropriate.\n")

@@ -33,16 +33,27 @@ func (s TaskScope) String() string {
 
 // TaskPacket defines a unit of work with scope, validation rules, and policies.
 type TaskPacket struct {
-	Objective           string
-	Scope               TaskScope
-	ScopePath           *string // Required for Module/SingleFile/Custom scopes
-	Repo                string
-	Worktree            *string // Optional worktree path
-	BranchPolicy        string
-	AcceptanceTests     []string
-	CommitPolicy        string
-	ReportingContract   string
-	EscalationPolicy    string
+	Objective             string
+	Scope                 TaskScope
+	ScopePath             *string // Required for Module/SingleFile/Custom scopes
+	Repo                  string
+	Worktree              *string // Optional worktree path
+	BranchPolicy          string
+	AcceptanceTests       []string
+	CommitPolicy          string
+	ReportingContract     string
+	EscalationPolicy      string
+	Responsibility        string
+	Privacy               string
+	Complexity            string
+	ModelEntryID          string
+	Provider              string
+	Model                 string
+	BaseURL               string
+	RequiredCapabilities  []string
+	PreferredCapabilities []string
+	Capabilities          []string
+	FallbackChain         []string
 }
 
 // TaskPacketValidationError holds validation errors for a task packet.

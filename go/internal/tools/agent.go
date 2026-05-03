@@ -16,43 +16,73 @@ import (
 
 // AgentInput is the input payload for the Agent tool.
 type AgentInput struct {
-	Description      string  `json:"description"`
-	Prompt           string  `json:"prompt"`
-	SubagentType     *string `json:"subagent_type,omitempty"`
-	Name             *string `json:"name,omitempty"`
-	Model            *string `json:"model,omitempty"`
-	Provider         *string `json:"provider,omitempty"`
-	BaseURL          *string `json:"base_url,omitempty"`
-	BaseURLCamel     *string `json:"baseURL,omitempty"`
-	IsolateWorkspace *bool   `json:"isolate_workspace,omitempty"`
-	WorkspaceDir     *string `json:"workspace_dir,omitempty"`
+	Description           string                 `json:"description"`
+	Prompt                string                 `json:"prompt"`
+	SubagentType          *string                `json:"subagent_type,omitempty"`
+	Name                  *string                `json:"name,omitempty"`
+	Model                 *string                `json:"model,omitempty"`
+	Provider              *string                `json:"provider,omitempty"`
+	BaseURL               *string                `json:"base_url,omitempty"`
+	BaseURLCamel          *string                `json:"baseURL,omitempty"`
+	Responsibility        *string                `json:"responsibility,omitempty"`
+	Privacy               *string                `json:"privacy,omitempty"`
+	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
+	SelectedBy            *string                `json:"selected_by,omitempty"`
+	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
+	Capabilities          []string               `json:"capabilities,omitempty"`
+	FallbackChain         []string               `json:"fallback_chain,omitempty"`
+	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	IsolateWorkspace      *bool                  `json:"isolate_workspace,omitempty"`
+	WorkspaceDir          *string                `json:"workspace_dir,omitempty"`
 }
 
 // AgentOutput is the manifest written for each spawned agent.
 type AgentOutput struct {
-	AgentID          string            `json:"agentId"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description"`
-	SubagentType     *string           `json:"subagent_type,omitempty"`
-	Model            *string           `json:"model,omitempty"`
-	Provider         *string           `json:"provider,omitempty"`
-	BaseURL          *string           `json:"base_url,omitempty"`
-	WorkspaceDir     string            `json:"workspace_dir,omitempty"`
-	WorkspaceMode    string            `json:"workspace_mode,omitempty"`
-	WorkspaceRepo    string            `json:"workspace_repo,omitempty"`
-	WorkspaceBranch  string            `json:"workspace_branch,omitempty"`
-	WorkspaceManaged bool              `json:"workspace_managed,omitempty"`
-	WorkspaceNote    *string           `json:"workspace_note,omitempty"`
-	Status           string            `json:"status"`
-	OutputFile       string            `json:"outputFile"`
-	ManifestFile     string            `json:"manifestFile"`
-	CreatedAt        string            `json:"createdAt"`
-	StartedAt        *string           `json:"startedAt,omitempty"`
-	CompletedAt      *string           `json:"completedAt,omitempty"`
-	LaneEvents       []LaneEvent       `json:"lane_events,omitempty"`
-	CurrentBlocker   *LaneEventBlocker `json:"current_blocker,omitempty"`
-	DerivedState     string            `json:"derivedState"`
-	Error            *string           `json:"error,omitempty"`
+	AgentID               string                 `json:"agentId"`
+	Name                  string                 `json:"name"`
+	Description           string                 `json:"description"`
+	SubagentType          *string                `json:"subagent_type,omitempty"`
+	Model                 *string                `json:"model,omitempty"`
+	Provider              *string                `json:"provider,omitempty"`
+	BaseURL               *string                `json:"base_url,omitempty"`
+	Responsibility        *string                `json:"responsibility,omitempty"`
+	Privacy               *string                `json:"privacy,omitempty"`
+	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
+	SelectedBy            *string                `json:"selected_by,omitempty"`
+	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
+	Capabilities          []string               `json:"capabilities,omitempty"`
+	FallbackChain         []string               `json:"fallback_chain,omitempty"`
+	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	WorkspaceDir          string                 `json:"workspace_dir,omitempty"`
+	WorkspaceMode         string                 `json:"workspace_mode,omitempty"`
+	WorkspaceRepo         string                 `json:"workspace_repo,omitempty"`
+	WorkspaceBranch       string                 `json:"workspace_branch,omitempty"`
+	WorkspaceManaged      bool                   `json:"workspace_managed,omitempty"`
+	WorkspaceNote         *string                `json:"workspace_note,omitempty"`
+	Status                string                 `json:"status"`
+	OutputFile            string                 `json:"outputFile"`
+	ManifestFile          string                 `json:"manifestFile"`
+	CreatedAt             string                 `json:"createdAt"`
+	StartedAt             *string                `json:"startedAt,omitempty"`
+	CompletedAt           *string                `json:"completedAt,omitempty"`
+	LaneEvents            []LaneEvent            `json:"lane_events,omitempty"`
+	CurrentBlocker        *LaneEventBlocker      `json:"current_blocker,omitempty"`
+	DerivedState          string                 `json:"derivedState"`
+	Error                 *string                `json:"error,omitempty"`
+}
+
+// AgentFallbackAttempt records a safe pre-work model fallback attempt.
+type AgentFallbackAttempt struct {
+	ModelEntryID string `json:"model_entry_id,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	BaseURL      string `json:"base_url,omitempty"`
+	Reason       string `json:"reason"`
+	At           string `json:"at"`
 }
 
 // LaneEvent represents a lifecycle event on an agent lane.
@@ -282,6 +312,11 @@ func writeAgentManifest(manifest *AgentOutput) error {
 	return nil
 }
 
+// SaveAgentManifest persists a manifest after runtime-owned metadata changes.
+func SaveAgentManifest(manifest *AgentOutput) error {
+	return writeAgentManifest(manifest)
+}
+
 // AgentManifestPath returns the default manifest path for an agent ID.
 func AgentManifestPath(agentID string) (string, error) {
 	agentID = strings.TrimSpace(agentID)
@@ -411,6 +446,30 @@ func laneEventStarted() LaneEvent {
 	return LaneEvent{Name: "started", At: iso8601Now()}
 }
 
+func laneEventRouteSelected(input AgentInput) *LaneEvent {
+	if input.ModelEntryID == nil && input.SelectedBy == nil && input.SelectionReason == nil {
+		return nil
+	}
+	data := map[string]interface{}{}
+	addString := func(key string, value *string) {
+		if value != nil && strings.TrimSpace(*value) != "" {
+			data[key] = strings.TrimSpace(*value)
+		}
+	}
+	addString("responsibility", input.Responsibility)
+	addString("privacy", input.Privacy)
+	addString("model_entry_id", input.ModelEntryID)
+	addString("selected_by", input.SelectedBy)
+	addString("selection_reason", input.SelectionReason)
+	addString("model", input.Model)
+	addString("provider", input.Provider)
+	addString("base_url", normalizeAgentBaseURL(input))
+	if len(input.FallbackChain) > 0 {
+		data["fallback_chain"] = append([]string(nil), input.FallbackChain...)
+	}
+	return &LaneEvent{Name: "route_selected", At: iso8601Now(), Data: data}
+}
+
 func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspaceDir string, mode string, repo string, branch string, managed bool, note *string) {
 	if input.WorkspaceDir != nil && strings.TrimSpace(*input.WorkspaceDir) != "" {
 		abs, err := filepath.Abs(strings.TrimSpace(*input.WorkspaceDir))
@@ -532,8 +591,8 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Write output file.
 	outputContents := fmt.Sprintf(
-		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
-		agentID, agentName, input.Description, normalizedSubagentType, createdAt, input.Prompt,
+		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- responsibility: %s\n- privacy: %s\n- model_entry_id: %s\n- selected_by: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
+		agentID, agentName, input.Description, normalizedSubagentType, agentInputString(input.Responsibility), agentInputString(input.Privacy), agentInputString(input.ModelEntryID), agentInputString(input.SelectedBy), createdAt, input.Prompt,
 	)
 	if err := os.WriteFile(outputFile, []byte(outputContents), 0644); err != nil {
 		return nil, fmt.Errorf("write output file: %w", err)
@@ -541,30 +600,44 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Build and persist initial manifest.
 	createdAtStr := createdAt
+	laneEvents := []LaneEvent{laneEventStarted()}
+	if routeEvent := laneEventRouteSelected(input); routeEvent != nil {
+		laneEvents = append(laneEvents, *routeEvent)
+	}
 	output := AgentOutput{
-		AgentID:          agentID,
-		Name:             agentName,
-		Description:      input.Description,
-		SubagentType:     &normalizedSubagentType,
-		Model:            &model,
-		Provider:         provider,
-		BaseURL:          baseURL,
-		WorkspaceDir:     workspaceDir,
-		WorkspaceMode:    workspaceMode,
-		WorkspaceRepo:    workspaceRepo,
-		WorkspaceBranch:  workspaceBranch,
-		WorkspaceManaged: workspaceManaged,
-		WorkspaceNote:    workspaceNote,
-		Status:           "running",
-		OutputFile:       outputFile,
-		ManifestFile:     manifestFile,
-		CreatedAt:        createdAtStr,
-		StartedAt:        &createdAtStr,
-		CompletedAt:      nil,
-		LaneEvents:       []LaneEvent{laneEventStarted()},
-		CurrentBlocker:   nil,
-		DerivedState:     "working",
-		Error:            nil,
+		AgentID:               agentID,
+		Name:                  agentName,
+		Description:           input.Description,
+		SubagentType:          &normalizedSubagentType,
+		Model:                 &model,
+		Provider:              provider,
+		BaseURL:               baseURL,
+		Responsibility:        normalizeOptionalString(input.Responsibility),
+		Privacy:               normalizeOptionalString(input.Privacy),
+		ModelEntryID:          normalizeOptionalString(input.ModelEntryID),
+		SelectedBy:            normalizeOptionalString(input.SelectedBy),
+		SelectionReason:       normalizeOptionalString(input.SelectionReason),
+		RequiredCapabilities:  append([]string(nil), input.RequiredCapabilities...),
+		PreferredCapabilities: append([]string(nil), input.PreferredCapabilities...),
+		Capabilities:          append([]string(nil), input.Capabilities...),
+		FallbackChain:         append([]string(nil), input.FallbackChain...),
+		FallbackAttempts:      append([]AgentFallbackAttempt(nil), input.FallbackAttempts...),
+		WorkspaceDir:          workspaceDir,
+		WorkspaceMode:         workspaceMode,
+		WorkspaceRepo:         workspaceRepo,
+		WorkspaceBranch:       workspaceBranch,
+		WorkspaceManaged:      workspaceManaged,
+		WorkspaceNote:         workspaceNote,
+		Status:                "running",
+		OutputFile:            outputFile,
+		ManifestFile:          manifestFile,
+		CreatedAt:             createdAtStr,
+		StartedAt:             &createdAtStr,
+		CompletedAt:           nil,
+		LaneEvents:            laneEvents,
+		CurrentBlocker:        nil,
+		DerivedState:          "working",
+		Error:                 nil,
 	}
 	if err := writeAgentManifest(&output); err != nil {
 		return nil, fmt.Errorf("write initial manifest: %w", err)
@@ -610,6 +683,13 @@ func normalizeOptionalString(value *string) *string {
 		return nil
 	}
 	return &trimmed
+}
+
+func agentInputString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
 }
 
 func normalizeAgentBaseURL(input AgentInput) *string {

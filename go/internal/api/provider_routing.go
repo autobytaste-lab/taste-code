@@ -11,6 +11,8 @@ import (
 // ProviderKind identifies the LLM provider backend.
 type ProviderKind int
 
+const ProviderUnknown ProviderKind = -1
+
 const (
 	ProviderAnthropic ProviderKind = iota
 	ProviderXAI
@@ -218,32 +220,7 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 // IsReasoningModel returns true for models that reject tuning parameters
 // like temperature, top_p, frequency_penalty, and presence_penalty.
 func IsReasoningModel(model string) bool {
-	lowered := strings.ToLower(model)
-	canonical := lowered
-	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
-		canonical = lowered[idx+1:]
-	}
-
-	// OpenAI reasoning models
-	if strings.HasPrefix(canonical, "o1") ||
-		strings.HasPrefix(canonical, "o3") ||
-		strings.HasPrefix(canonical, "o4") {
-		return true
-	}
-
-	// xAI reasoning: grok-3-mini always uses reasoning mode
-	if canonical == "grok-3-mini" {
-		return true
-	}
-
-	// Alibaba DashScope reasoning variants (QwQ + Qwen3-Thinking family)
-	if strings.HasPrefix(canonical, "qwen-qwq") ||
-		strings.HasPrefix(canonical, "qwq") ||
-		strings.Contains(canonical, "thinking") {
-		return true
-	}
-
-	return false
+	return CapabilitiesForModel(model).Has(CapabilityReasoning)
 }
 
 // ModelRejectsIsErrorField returns true for models that do NOT support the
@@ -254,7 +231,7 @@ func ModelRejectsIsErrorField(model string) bool {
 	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
 		canonical = lowered[idx+1:]
 	}
-	return strings.HasPrefix(canonical, "kimi")
+	return strings.HasPrefix(lowered, "kimi") || strings.HasPrefix(canonical, "kimi")
 }
 
 // stripRoutingPrefix removes provider prefix (e.g., "openai/gpt-4" → "gpt-4").

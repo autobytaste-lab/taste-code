@@ -78,14 +78,16 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 }
 
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
-	exec := NewToolExecutor(t.TempDir())
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
 
 	for _, spec := range mvpToolSpecs() {
 		t.Run(spec.Name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 			defer cancel()
 
-			_, err := exec.Execute(ctx, spec.Name, nonExecutingProbeInput(spec.Name))
+			_, err := exec.Execute(ctx, spec.Name, nonExecutingProbeInput(spec.Name, baseDir))
 			if err != nil && strings.Contains(err.Error(), "unknown tool") {
 				t.Fatalf("canonical tool %q has no conversation dispatch path: %v", spec.Name, err)
 			}
@@ -94,14 +96,16 @@ func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 }
 
 func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
-	exec := NewToolExecutor(t.TempDir())
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
 
 	for rustName, canonicalName := range rustToolNameAliases() {
 		t.Run(rustName, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 			defer cancel()
 
-			_, err := exec.Execute(ctx, rustName, nonExecutingProbeInput(canonicalName))
+			_, err := exec.Execute(ctx, rustName, nonExecutingProbeInput(canonicalName, baseDir))
 			if err != nil && strings.Contains(err.Error(), "unknown tool") {
 				t.Fatalf("Rust tool name %q should alias to canonical %q: %v", rustName, canonicalName, err)
 			}
@@ -600,7 +604,23 @@ func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
 	}
 }
 
-func nonExecutingProbeInput(toolName string) string {
+func nonExecutingProbeInput(toolName string, roots ...string) string {
+	root := ""
+	if len(roots) > 0 {
+		root = roots[0]
+	}
+	kgInput := func(fields string) string {
+		if strings.TrimSpace(root) == "" {
+			if strings.TrimSpace(fields) == "" {
+				return `{}`
+			}
+			return "{" + fields + "}"
+		}
+		if strings.TrimSpace(fields) == "" {
+			return fmt.Sprintf(`{"cwd":%q}`, root)
+		}
+		return fmt.Sprintf(`{"cwd":%q,%s}`, root, fields)
+	}
 	switch toolName {
 	case "bash", "web_fetch":
 		return ""
@@ -627,33 +647,36 @@ func nonExecutingProbeInput(toolName string) string {
 	case "tool_search":
 		return `{}`
 	case "knowledge_graph_build":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_update":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_status":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_search":
-		return `{"query":"probe"}`
+		return kgInput(`"query":"probe"`)
 	case "knowledge_graph_query":
-		return `{"query":"probe"}`
+		return kgInput(`"query":"probe"`)
 	case "knowledge_graph_impact":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_review_context":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_related_context":
-		return `{"query":"probe"}`
+		return kgInput(`"query":"probe"`)
 	case "knowledge_graph_architecture":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_embed":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_semantic_search":
-		return `{"query":"probe"}`
+		return kgInput(`"query":"probe"`)
 	case "knowledge_graph_export":
-		return `{}`
+		return kgInput("")
 	case "knowledge_graph_multi_search":
-		return `{"roots":["."],"query":"probe"}`
+		if strings.TrimSpace(root) == "" {
+			return `{"roots":["."],"query":"probe"}`
+		}
+		return fmt.Sprintf(`{"roots":[%q],"query":"probe"}`, root)
 	case "knowledge_graph_mcp_manifest":
-		return `{}`
+		return kgInput("")
 	case "notebook_edit":
 		return `{}`
 	case "sleep":
@@ -753,6 +776,8 @@ func rustToolNameAliases() map[string]string {
 		"Skill":                        "skill",
 		"Agent":                        "agent",
 		"ToolSearch":                   "tool_search",
+		"ModelRegistryStatus":          "model_registry_status",
+		"ModelRoutePreview":            "model_route_preview",
 		"KnowledgeGraphBuild":          "knowledge_graph_build",
 		"KnowledgeGraphUpdate":         "knowledge_graph_update",
 		"KnowledgeGraphStatus":         "knowledge_graph_status",

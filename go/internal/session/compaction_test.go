@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -254,4 +255,106 @@ func TestCompactSessionMultipleTimes(t *testing.T) {
 	if sess.Compaction.Count != 2 {
 		t.Errorf("expected compaction count 2, got %d", sess.Compaction.Count)
 	}
+}
+
+func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("old billing checkout context"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("old billing answer")}))
+	preservedStart := len(sess.Messages)
+	sess.Messages = append(sess.Messages, types.NewUserText("keep internal/runtime/context_planner.go decision"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("important planner decision")}))
+	preservedEnd := len(sess.Messages)
+	sess.Messages = append(sess.Messages, types.NewUserText("more unrelated legacy context"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("more unrelated answer")}))
+	sess.Messages = append(sess.Messages, types.NewUserText("recent task"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent answer")}))
+
+	result, err := CompactSessionWithPlan(sess, CompactionPlan{
+		Reason:                 "reserve_compact",
+		TaskKind:               "debug",
+		CurrentTask:            "debug planner issue",
+		BackupPath:             "/tmp/context-backup.json",
+		PreserveRecentMessages: 2,
+		CompactRanges:          []MessageRange{{Start: 0, End: 6}},
+		PreserveRanges:         []MessageRange{{Start: preservedStart, End: preservedEnd}},
+	})
+	if err != nil {
+		t.Fatalf("CompactSessionWithPlan: %v", err)
+	}
+	if result.RemovedMessageCount != 4 {
+		t.Fatalf("removed = %d, want 4", result.RemovedMessageCount)
+	}
+	text := messagesText(sess.Messages[1:])
+	if !strings.Contains(text, "important planner decision") {
+		t.Fatalf("selected range was not preserved:\n%s", text)
+	}
+	if !strings.Contains(text, "recent answer") {
+		t.Fatalf("recent tail was not preserved:\n%s", text)
+	}
+	if strings.Contains(text, "old billing answer") || strings.Contains(text, "more unrelated answer") {
+		t.Fatalf("unrelated compact ranges leaked into preserved transcript:\n%s", text)
+	}
+	if sess.Compaction == nil || !strings.Contains(sess.Compaction.Summary, "Context capsule:") || !strings.Contains(sess.Compaction.Summary, "/tmp/context-backup.json") {
+		t.Fatalf("task capsule missing backup metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestCompactSessionWithPlanDoesNotSplitToolPairs(t *testing.T) {
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("old context"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("old answer")}))
+	toolUseIndex := len(sess.Messages)
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("tool-1", "bash", `{"command":"go test"}`)}))
+	sess.Messages = append(sess.Messages, types.NewToolResult("tool-1", "bash", "PASS", false))
+	sess.Messages = append(sess.Messages, types.NewUserText("recent task"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent answer")}))
+
+	result, err := CompactSessionWithPlan(sess, CompactionPlan{
+		Reason:                 "task_shift_compact",
+		CurrentTask:            "continue test result work",
+		PreserveRecentMessages: 2,
+		CompactRanges:          []MessageRange{{Start: 0, End: 4}},
+		PreserveRanges:         []MessageRange{{Start: toolUseIndex + 1, End: toolUseIndex + 2}},
+	})
+	if err != nil {
+		t.Fatalf("CompactSessionWithPlan: %v", err)
+	}
+	if result.RemovedMessageCount != 2 {
+		t.Fatalf("removed = %d, want only old user/assistant removed", result.RemovedMessageCount)
+	}
+	if !sessionHasToolUse(sess, "tool-1") || !sessionHasToolResult(sess, "tool-1") {
+		t.Fatalf("tool use/result pair should both be preserved: %#v", sess.Messages)
+	}
+}
+
+func messagesText(messages []types.ConversationMessage) string {
+	var b strings.Builder
+	for _, msg := range messages {
+		b.WriteString(msg.TextContent())
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func sessionHasToolUse(sess *Session, id string) bool {
+	for _, msg := range sess.Messages {
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_use" && block.ToolUseID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sessionHasToolResult(sess *Session, id string) bool {
+	for _, msg := range sess.Messages {
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_result" && block.ToolUseID == id {
+				return true
+			}
+		}
+	}
+	return false
 }

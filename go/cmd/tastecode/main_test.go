@@ -374,6 +374,85 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	}
 }
 
+func TestShouldRunGSDImproveLive(t *testing.T) {
+	output := `GSD improve
+  Mode            autonomous_improve
+  Run             improve-1
+  Status          ready
+  Objective       Find the next best improvement
+  Improve dir     /tmp/project/.planning/improvements/improve-1`
+	if !shouldRunGSDImproveLive(`/gsd improve "Find the next best improvement"`, output) {
+		t.Fatal("expected /gsd improve output to trigger live improvement")
+	}
+	if !shouldRunGSDImproveLive(`/gsd action=improve objective="Find the next best improvement"`, output) {
+		t.Fatal("expected /gsd action=improve output to trigger live improvement")
+	}
+	if shouldRunGSDImproveLive(`/gsd status`, output) {
+		t.Fatal("status should not trigger live improvement")
+	}
+	if shouldRunGSDImproveLive(`/gsd improve`, "GSD improve\n  Status          complete") {
+		t.Fatal("complete improve output should not trigger live improvement")
+	}
+}
+
+func TestShouldRunGSDDebugLive(t *testing.T) {
+	output := `GSD debug
+  Mode            start
+  Issue           home page return 404
+  Planning        /tmp/project/.planning
+  Debug dir       /tmp/project/.planning/debug`
+	if !shouldRunGSDDebugLive(`/gsd debug "home page return 404"`, output) {
+		t.Fatal("expected /gsd debug issue to trigger live debugging")
+	}
+	if !shouldRunGSDDebugLive(`/gsd debug continue home-page-return-404`, strings.Replace(output, "Mode            start", "Mode            continue", 1)) {
+		t.Fatal("expected /gsd debug continue to trigger live debugging")
+	}
+	if shouldRunGSDDebugLive(`/gsd debug list`, strings.Replace(output, "Mode            start", "Mode            list", 1)) {
+		t.Fatal("debug list should not trigger live debugging")
+	}
+	if shouldRunGSDDebugLive(`/gsd debug status home-page-return-404`, strings.Replace(output, "Mode            start", "Mode            status", 1)) {
+		t.Fatal("debug status should not trigger live debugging")
+	}
+}
+
+func TestBuildGSDDebugLivePrompt(t *testing.T) {
+	prompt := buildGSDDebugLivePrompt(`/gsd debug "home page return 404"`, "GSD debug\n  Issue           home page return 404")
+	for _, want := range []string{
+		"Start live GSD debugging now",
+		"Start investigating the issue immediately",
+		"initial symptom report",
+		".planning/debug/<slug>.md",
+		"scientific debugging loop",
+		"smallest fix",
+		"Do not ask generic setup questions",
+		"Do not reopen or mark roadmap phases incomplete",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestBuildGSDImproveLivePrompt(t *testing.T) {
+	prompt := buildGSDImproveLivePrompt(`/gsd improve "Find the next best improvement"`, "GSD improve\n  Improve dir     /tmp/improve")
+	for _, want := range []string{
+		"Start live GSD autonomous project improvement now",
+		"generate 3-5 candidate improvements",
+		"knowledge_graph_status",
+		"researcher",
+		"business analyst",
+		"system engineer",
+		"software architect",
+		"IDEAS.md, OBJECTIVE.md, PLAN.md, EXECUTION.md, QA.md, REVIEW.md, and SUMMARY.md",
+		"too large for one session",
+		"satisfied/blocked/unverified status",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
 func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 	prompt := buildGSDAutonomousLivePrompt("/gsd start", "GSD autonomous start\n  Phase dir       /tmp/phase")
 	for _, want := range []string{

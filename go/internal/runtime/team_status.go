@@ -8,22 +8,32 @@ import (
 )
 
 type teamAgentSnapshot struct {
-	AgentID          string                  `json:"agent_id"`
-	Name             string                  `json:"name,omitempty"`
-	Status           string                  `json:"status"`
-	OutputFile       string                  `json:"output_file,omitempty"`
-	ManifestFile     string                  `json:"manifest_file,omitempty"`
-	WorkspaceDir     string                  `json:"workspace_dir,omitempty"`
-	WorkspaceMode    string                  `json:"workspace_mode,omitempty"`
-	WorkspaceRepo    string                  `json:"workspace_repo,omitempty"`
-	WorkspaceBranch  string                  `json:"workspace_branch,omitempty"`
-	WorkspaceManaged bool                    `json:"workspace_managed,omitempty"`
-	WorkspaceNote    *string                 `json:"workspace_note,omitempty"`
-	StartedAt        *string                 `json:"started_at,omitempty"`
-	CompletedAt      *string                 `json:"completed_at,omitempty"`
-	DerivedState     string                  `json:"derived_state,omitempty"`
-	Error            *string                 `json:"error,omitempty"`
-	CurrentBlocker   *tools.LaneEventBlocker `json:"current_blocker,omitempty"`
+	AgentID          string                       `json:"agent_id"`
+	Name             string                       `json:"name,omitempty"`
+	Status           string                       `json:"status"`
+	OutputFile       string                       `json:"output_file,omitempty"`
+	ManifestFile     string                       `json:"manifest_file,omitempty"`
+	Responsibility   *string                      `json:"responsibility,omitempty"`
+	Privacy          *string                      `json:"privacy,omitempty"`
+	ModelEntryID     *string                      `json:"model_entry_id,omitempty"`
+	Model            *string                      `json:"model,omitempty"`
+	Provider         *string                      `json:"provider,omitempty"`
+	BaseURL          *string                      `json:"base_url,omitempty"`
+	SelectedBy       *string                      `json:"selected_by,omitempty"`
+	SelectionReason  *string                      `json:"selection_reason,omitempty"`
+	FallbackChain    []string                     `json:"fallback_chain,omitempty"`
+	FallbackAttempts []tools.AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	WorkspaceDir     string                       `json:"workspace_dir,omitempty"`
+	WorkspaceMode    string                       `json:"workspace_mode,omitempty"`
+	WorkspaceRepo    string                       `json:"workspace_repo,omitempty"`
+	WorkspaceBranch  string                       `json:"workspace_branch,omitempty"`
+	WorkspaceManaged bool                         `json:"workspace_managed,omitempty"`
+	WorkspaceNote    *string                      `json:"workspace_note,omitempty"`
+	StartedAt        *string                      `json:"started_at,omitempty"`
+	CompletedAt      *string                      `json:"completed_at,omitempty"`
+	DerivedState     string                       `json:"derived_state,omitempty"`
+	Error            *string                      `json:"error,omitempty"`
+	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
 }
 
 type teamStatusSummary struct {
@@ -86,6 +96,16 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			Status:           status,
 			OutputFile:       agent.OutputFile,
 			ManifestFile:     agent.ManifestFile,
+			Responsibility:   agent.Responsibility,
+			Privacy:          agent.Privacy,
+			ModelEntryID:     agent.ModelEntryID,
+			Model:            agent.Model,
+			Provider:         agent.Provider,
+			BaseURL:          agent.BaseURL,
+			SelectedBy:       agent.SelectedBy,
+			SelectionReason:  agent.SelectionReason,
+			FallbackChain:    append([]string(nil), agent.FallbackChain...),
+			FallbackAttempts: append([]tools.AgentFallbackAttempt(nil), agent.FallbackAttempts...),
 			WorkspaceDir:     agent.WorkspaceDir,
 			WorkspaceMode:    agent.WorkspaceMode,
 			WorkspaceRepo:    agent.WorkspaceRepo,

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -89,5 +90,108 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "agents", "agent-test.session.jsonl")); err != nil {
 		t.Fatalf("agent session should be persisted: %v", err)
+	}
+}
+
+func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "test-key")
+
+	var requestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requestBody = string(body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"fallback result"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	cwd := filepath.Join(tmp, "workspace")
+	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"openai",
+		"model":"bad-model",
+		"baseURL":"http://127.0.0.1:1",
+		"providers":{
+			"good":{"type":"openai-compatible","baseURL":"` + server.URL + `","enabled":true}
+		},
+		"models":{
+			"good-model":{"provider":"good","model":"gpt-test","capabilities":["tool_call"],"responsibilities":["implement"],"enabled":true}
+		},
+		"agentModelRouting":{"enabled":true,"responsibilities":{"implement":["good-model"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(cwd, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	model := "bad-model"
+	provider := "openai"
+	badBaseURL := "http://127.0.0.1:1"
+	modelEntryID := "bad-model"
+	manifestFile := filepath.Join(tmp, "agents", "agent-fallback.json")
+	outputFile := filepath.Join(tmp, "agents", "agent-fallback.md")
+	if err := os.MkdirAll(filepath.Dir(manifestFile), 0755); err != nil {
+		t.Fatal(err)
+	}
+	job := &tools.AgentJob{
+		Manifest: tools.AgentOutput{
+			AgentID:              "agent-fallback",
+			ModelEntryID:         &modelEntryID,
+			Model:                &model,
+			Provider:             &provider,
+			BaseURL:              &badBaseURL,
+			RequiredCapabilities: []string{"tool_call"},
+			Capabilities:         []string{"tool_call"},
+			FallbackChain:        []string{"good-model"},
+			OutputFile:           outputFile,
+			ManifestFile:         manifestFile,
+		},
+		Prompt:       "do the task",
+		SystemPrompt: []string{"agent system prompt"},
+		AllowedTools: map[string]struct{}{"read_file": {}},
+		WorkspaceDir: cwd,
+	}
+
+	if err := runRuntimeBackedAgent(tools.NewAgentStore(filepath.Join(tmp, "agents")), job); err != nil {
+		t.Fatalf("runRuntimeBackedAgent failed: %v", err)
+	}
+	if job.Result != "fallback result" {
+		t.Fatalf("job result = %q; want fallback result", job.Result)
+	}
+	if !strings.Contains(requestBody, "do the task") {
+		t.Fatalf("fallback provider was not called: %s", requestBody)
+	}
+	data, err := os.ReadFile(manifestFile)
+	if err != nil {
+		t.Fatalf("fallback manifest should be written: %v", err)
+	}
+	var manifest tools.AgentOutput
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("manifest should decode: %v\n%s", err, data)
+	}
+	if len(manifest.FallbackAttempts) != 1 || manifest.FallbackAttempts[0].ModelEntryID != "bad-model" {
+		t.Fatalf("expected primary fallback attempt, got %+v", manifest.FallbackAttempts)
+	}
+}
+
+func TestAgentRunTrackerBlocksFallbackAfterMutatingTool(t *testing.T) {
+	tracker := &agentRunTracker{}
+	if !tracker.canFallback() {
+		t.Fatal("fresh tracker should allow fallback")
+	}
+	tracker.markTool("read_file")
+	if !tracker.canFallback() {
+		t.Fatal("read-only tool should not block fallback")
+	}
+	tracker.markTool("write_file")
+	if tracker.canFallback() {
+		t.Fatal("mutating tool should block fallback")
 	}
 }

@@ -4,23 +4,48 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 )
 
 // --- Worker tool handlers ---
 
+type workerCreateParams struct {
+	Cwd               string   `json:"cwd"`
+	TrustedRoots      []string `json:"trusted_roots,omitempty"`
+	AutoRecoverPrompt bool     `json:"auto_recover_prompt_misdelivery,omitempty"`
+
+	Description           string   `json:"description,omitempty"`
+	Prompt                string   `json:"prompt,omitempty"`
+	Responsibility        string   `json:"responsibility,omitempty"`
+	Privacy               string   `json:"privacy,omitempty"`
+	Complexity            string   `json:"complexity,omitempty"`
+	Model                 string   `json:"model,omitempty"`
+	Provider              string   `json:"provider,omitempty"`
+	BaseURL               string   `json:"base_url,omitempty"`
+	BaseURLCamel          string   `json:"baseURL,omitempty"`
+	RequiredCapabilities  []string `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string `json:"preferred_capabilities,omitempty"`
+}
+
 func handleWorkerCreate(input string) (string, error) {
-	var params struct {
-		Cwd               string   `json:"cwd"`
-		TrustedRoots      []string `json:"trusted_roots,omitempty"`
-		AutoRecoverPrompt bool     `json:"auto_recover_prompt_misdelivery,omitempty"`
-	}
+	var params workerCreateParams
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid worker_create input: %w", err)
 	}
 	if params.Cwd == "" {
 		return "", fmt.Errorf("worker_create requires cwd")
 	}
-	worker := defaultWorkerRegistry.Create(params.Cwd, params.TrustedRoots, params.AutoRecoverPrompt)
+	if strings.TrimSpace(params.BaseURL) == "" {
+		params.BaseURL = params.BaseURLCamel
+	}
+	route, err := resolveWorkerModelRoute(params)
+	if err != nil {
+		return "", err
+	}
+	worker := defaultWorkerRegistry.CreateWithRoute(params.Cwd, params.TrustedRoots, params.AutoRecoverPrompt, route)
 	return toJSON(worker)
 }
 
@@ -39,6 +64,63 @@ func handleWorkerGet(input string) (string, error) {
 		return "", err
 	}
 	return toJSON(worker)
+}
+
+func resolveWorkerModelRoute(params workerCreateParams) (*WorkerModelRoute, error) {
+	cfg, err := config.LoadFromDir(params.Cwd)
+	if err != nil {
+		return nil, fmt.Errorf("worker route skipped: load config: %w", err)
+	}
+	explicit := strings.TrimSpace(params.Model) != "" ||
+		strings.TrimSpace(params.Provider) != "" ||
+		strings.TrimSpace(params.BaseURL) != ""
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled && !explicit {
+		return nil, nil
+	}
+	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
+		Responsibility: modelrouting.NormalizeResponsibility(params.Responsibility),
+		Description:    params.Description,
+		Prompt:         params.Prompt,
+		Complexity:     params.Complexity,
+		Privacy:        modelrouting.NormalizePrivacyHint(params.Privacy),
+		ToolUsing:      true,
+		Required:       parseRouteCapabilities(params.RequiredCapabilities),
+		Preferred:      parseRouteCapabilities(params.PreferredCapabilities),
+		Explicit: modelrouting.ExplicitModelOverride{
+			Provider: params.Provider,
+			Model:    params.Model,
+			BaseURL:  params.BaseURL,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("worker route failed: %w", err)
+	}
+	return workerModelRouteFromDecision(decision), nil
+}
+
+func workerModelRouteFromDecision(decision modelrouting.RouteDecision) *WorkerModelRoute {
+	route := &WorkerModelRoute{
+		RequiredCapabilities:  capabilityStrings(decision.RequiredCapabilities),
+		PreferredCapabilities: capabilityStrings(decision.PreferredCapabilities),
+		Capabilities:          capabilityStrings(decision.Capabilities),
+		FallbackChain:         append([]string(nil), decision.FallbackChain...),
+	}
+	set := func(value string) *string {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil
+		}
+		return &value
+	}
+	route.Responsibility = set(string(decision.Responsibility))
+	route.Privacy = set(string(decision.Privacy))
+	route.ModelEntryID = set(decision.ModelEntryID)
+	route.SelectedBy = set(decision.SelectedBy)
+	route.SelectionReason = set(decision.SelectionReason)
+	route.Provider = set(decision.Provider)
+	route.Model = set(decision.Model)
+	route.BaseURL = set(decision.BaseURL)
+	return route
 }
 
 func handleWorkerObserve(input string) (string, error) {

@@ -168,6 +168,10 @@ var topLevelFields = []fieldSpec{
 	{"model", FieldTypeString},
 	{"defaultProvider", FieldTypeString},
 	{"baseURL", FieldTypeString},
+	{"modelCapabilities", FieldTypeObject},
+	{"providers", FieldTypeObject},
+	{"models", FieldTypeObject},
+	{"agentModelRouting", FieldTypeObject},
 	{"systemPrompt", FieldTypeString},
 	{"temperature", FieldTypeNumber},
 	{"compaction", FieldTypeObject},
@@ -249,9 +253,25 @@ var knowledgeGraphEmbeddingFields = []fieldSpec{
 	{"enabled", FieldTypeBool},
 	{"provider", FieldTypeString},
 	{"model", FieldTypeString},
+	{"base_url", FieldTypeString},
 	{"baseUrl", FieldTypeString},
 	{"baseURL", FieldTypeString},
 	{"dimensions", FieldTypeNumber},
+}
+
+var agentModelRoutingFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"defaultProfile", FieldTypeString},
+	{"default_profile", FieldTypeString},
+	{"localFirst", FieldTypeBool},
+	{"local_first", FieldTypeBool},
+	{"fallbackPolicy", FieldTypeString},
+	{"fallback_policy", FieldTypeString},
+	{"maxFallbacks", FieldTypeNumber},
+	{"max_fallbacks", FieldTypeNumber},
+	{"healthCacheTTLSeconds", FieldTypeNumber},
+	{"health_cache_ttl_seconds", FieldTypeNumber},
+	{"responsibilities", FieldTypeObject},
 }
 
 var sandboxFields = []fieldSpec{
@@ -469,6 +489,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
 		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+	}
+	if routingVal, ok := object["agentModelRouting"]; ok && routingVal.Type == JsonObject {
+		result.merge(validateObjectKeys(routingVal.AsObject(), agentModelRoutingFields, "agentModelRouting", source, pathDisplay))
 	}
 	if kgVal, ok := object["knowledgeGraph"]; ok && kgVal.Type == JsonObject {
 		kgObject := kgVal.AsObject()

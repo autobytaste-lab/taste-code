@@ -504,41 +504,17 @@ func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]
 
 // isReasoningModel returns true for models that reject tuning parameters.
 func isReasoningModel(model string) bool {
-	lowered := strings.ToLower(model)
-	canonical := lowered
-	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
-		canonical = lowered[idx+1:]
-	}
-
-	return strings.HasPrefix(canonical, "o1") ||
-		strings.HasPrefix(canonical, "o3") ||
-		strings.HasPrefix(canonical, "o4") ||
-		canonical == "grok-3-mini" ||
-		strings.HasPrefix(canonical, "qwen-qwq") ||
-		strings.HasPrefix(canonical, "qwq") ||
-		strings.Contains(canonical, "thinking")
+	return IsReasoningModel(model)
 }
 
 // modelRejectsIsErrorField returns true for models that don't support is_error in tool results.
 func modelRejectsIsErrorField(model string) bool {
-	lowered := strings.ToLower(model)
-	canonical := lowered
-	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
-		canonical = lowered[idx+1:]
-	}
-	return strings.HasPrefix(lowered, "kimi") || strings.HasPrefix(canonical, "kimi")
+	return ModelRejectsIsErrorField(model)
 }
 
 // stripRoutingPrefix removes provider prefix (e.g., "openai/gpt-4" → "gpt-4").
 func stripRoutingPrefix(model string) string {
-	if idx := strings.Index(model, "/"); idx >= 0 {
-		prefix := model[:idx]
-		switch prefix {
-		case "openai", "xai", "grok", "qwen", "kimi":
-			return model[idx+1:]
-		}
-	}
-	return model
+	return StripRoutingPrefix(model)
 }
 
 // readBaseURLOrDefault reads the base URL from env or returns the default.

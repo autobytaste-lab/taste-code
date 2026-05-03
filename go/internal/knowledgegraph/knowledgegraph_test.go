@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -268,6 +269,53 @@ func GoOnly() {}
 	}
 }
 
+func TestKnowledgeGraphConfigMergesUserProjectAndLocalSettings(t *testing.T) {
+	configHome := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(configHome, "settings.json"), `{
+		"knowledgeGraph": {
+			"enabled": true,
+			"storageDir": ".tastecode/user-graph",
+			"languages": ["go", "typescript"],
+			"embeddings": {
+				"enabled": true,
+				"provider": "openai-compatible",
+				"baseUrl": "http://127.0.0.1:1234/v1",
+				"model": "text-embedding-embeddinggemma-300m",
+				"dimensions": 768
+			}
+		}
+	}`)
+	writeTestFile(t, filepath.Join(root, ".tastecode", "settings.json"), `{
+		"knowledgeGraph": {
+			"languages": ["go"],
+			"embeddings": {
+				"model": "project-embedding-model"
+			}
+		}
+	}`)
+	writeTestFile(t, filepath.Join(root, ".tastecode", "settings.local.json"), `{
+		"knowledgeGraph": {
+			"embeddings": {
+				"base_url": "http://localhost:9999/v1"
+			}
+		}
+	}`)
+
+	cfg := ConfigForRoot(root)
+	if !cfg.Enabled || cfg.StorageDir != ".tastecode/user-graph" || len(cfg.Languages) != 1 || cfg.Languages[0] != "go" {
+		t.Fatalf("unexpected merged knowledge graph config: %+v", cfg)
+	}
+	if !cfg.Embeddings.Enabled ||
+		cfg.Embeddings.Provider != "openai-compatible" ||
+		cfg.Embeddings.Model != "project-embedding-model" ||
+		cfg.Embeddings.BaseURL != "http://localhost:9999/v1" ||
+		cfg.Embeddings.Dimensions != 768 {
+		t.Fatalf("unexpected merged embedding config: %+v", cfg.Embeddings)
+	}
+}
+
 func TestMultiRepoSearch(t *testing.T) {
 	rootA := t.TempDir()
 	rootB := t.TempDir()
@@ -359,6 +407,171 @@ func (s *Service) Run() {}
 	}
 	if search.Count == 0 || search.Dimensions != 3 || requests < 2 {
 		t.Fatalf("unexpected semantic search result=%+v requests=%d", search, requests)
+	}
+}
+
+func TestRelatedContextUsesProviderEmbeddingsWithSourceSnippets(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "routes.go"), `package sample
+
+import "net/http"
+
+func Handler(w http.ResponseWriter, r *http.Request) {
+	// landing route returns missing page when the home page is not registered
+	http.NotFound(w, r)
+}
+
+func OtherHandler(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNoContent)
+}
+`)
+	if _, _, err := Build(root); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	sawSourceContext := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode embedding request: %v", err)
+		}
+		if request.Model != "text-embedding-test" {
+			t.Fatalf("unexpected model: %s", request.Model)
+		}
+		response := struct {
+			Data []struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}{}
+		for i, input := range request.Input {
+			lower := strings.ToLower(input)
+			vector := []float64{0, 1, 0}
+			if strings.Contains(lower, "landing route returns missing page") || strings.Contains(lower, "missing landing registered home") {
+				vector = []float64{1, 0, 0}
+			}
+			if strings.Contains(lower, "source:") && strings.Contains(lower, "landing route returns missing page") {
+				sawSourceContext = true
+			}
+			response.Data = append(response.Data, struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			}{Index: i, Embedding: vector})
+		}
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+
+	if _, err := BuildEmbeddingsWithOptions(root, "openai-compatible", "text-embedding-test", server.URL+"/v1", 0); err != nil {
+		t.Fatalf("BuildEmbeddingsWithOptions failed: %v", err)
+	}
+	if !sawSourceContext {
+		t.Fatalf("provider embedding request never received source snippet context")
+	}
+	lexical, err := RelatedContextFor(root, "missing landing registered home", 5, 3)
+	if err != nil {
+		t.Fatalf("RelatedContextFor lexical failed: %v", err)
+	}
+	if len(lexical.Matches) != 0 {
+		t.Fatalf("lexical related context unexpectedly matched natural-language source-only query: %+v", lexical.Matches)
+	}
+	related, err := RelatedContextForWithOptions(root, "missing landing registered home", 5, 3, RelatedContextOptions{
+		UseEmbeddings: true,
+		Provider:      "openai-compatible",
+		Model:         "text-embedding-test",
+		BaseURL:       server.URL + "/v1",
+	})
+	if err != nil {
+		t.Fatalf("RelatedContextForWithOptions failed: %v", err)
+	}
+	if len(related.Matches) == 0 || len(related.SuggestedReads) == 0 {
+		t.Fatalf("semantic related context should include matches and reads: %+v", related)
+	}
+	if !containsString(related.SearchModes, "semantic") {
+		t.Fatalf("semantic related context should record semantic mode: %+v", related.SearchModes)
+	}
+	foundRoutes := false
+	for _, file := range related.SuggestedReads {
+		if strings.HasSuffix(file, "routes.go") {
+			foundRoutes = true
+		}
+	}
+	if !foundRoutes {
+		t.Fatalf("semantic related context should suggest routes.go: %+v", related.SuggestedReads)
+	}
+}
+
+func TestUpdateAutoBuildsConfiguredProviderEmbeddingsWhenMissing(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
+
+func RunSemanticSearch() {}
+`)
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode embedding request: %v", err)
+		}
+		if request.Model != "text-embedding-auto" || len(request.Input) == 0 {
+			t.Fatalf("unexpected embedding request: %+v", request)
+		}
+		requests++
+		response := struct {
+			Data []struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}{}
+		for i := range request.Input {
+			response.Data = append(response.Data, struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			}{Index: i, Embedding: []float64{1, 0, 0}})
+		}
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+	writeTestFile(t, filepath.Join(root, ".tastecode", "settings.json"), `{
+		"knowledgeGraph": {
+			"enabled": true,
+			"autoUpdate": true,
+			"embeddings": {
+				"enabled": true,
+				"provider": "openai-compatible",
+				"baseUrl": "`+server.URL+`/v1",
+				"model": "text-embedding-auto"
+			}
+		}
+	}`)
+	if _, _, err := Build(root); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+	before, err := Status(root)
+	if err != nil {
+		t.Fatalf("Status failed: %v", err)
+	}
+	if before.Embeddings == nil || !before.Embeddings.Stale || before.Embeddings.Reason != "missing" {
+		t.Fatalf("expected missing embedding status before update: %+v", before.Embeddings)
+	}
+	update, err := Update(root, false)
+	if err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+	if !update.Updated || update.Reason != "embeddings_missing" || update.EmbeddingBuild == nil || update.EmbeddingError != "" {
+		t.Fatalf("expected embedding-only update: %+v", update)
+	}
+	if update.StatusAfter.Embeddings == nil || !update.StatusAfter.Embeddings.Exists || update.StatusAfter.Embeddings.Stale {
+		t.Fatalf("expected fresh embedding status after update: %+v", update.StatusAfter.Embeddings)
+	}
+	if requests == 0 {
+		t.Fatalf("expected embedding provider requests")
 	}
 }
 

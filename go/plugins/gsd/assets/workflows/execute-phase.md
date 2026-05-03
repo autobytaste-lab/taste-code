@@ -29,7 +29,25 @@ Read STATE.md before any operation to load project context.
 @~/.claude/get-shit-done/references/agent-contracts.md
 @~/.claude/get-shit-done/references/context-budget.md
 @~/.claude/get-shit-done/references/gates.md
+@~/.claude/get-shit-done/references/multi-developer-github.md
 </required_reading>
+
+<multi_developer_git_guard>
+If this phase is running while other developers, agents, or GitHub PRs are active,
+the orchestrator must verify ownership before spawning writers:
+
+1. Read `.planning/collaboration/OWNERSHIP.md` when present.
+2. Map each plan's intended files to an owner/workstream row.
+3. Block concurrent plans that overlap the same owned path unless one is explicitly
+   marked as the integration owner for that path.
+4. Treat shared files as serial resources: lockfiles, migrations, schemas, generated
+   registries, CI/config, and `.planning/STATE.md`/`ROADMAP.md`.
+5. For each worktree branch, require the pre-push gate from
+   `references/multi-developer-github.md` before a PR is marked ready.
+
+If ownership is missing or ambiguous, ask one focused coordination question before
+editing. Do not allow two agents to write the same shared file in the same wave.
+</multi_developer_git_guard>
 
 <available_agent_types>
 These are the valid GSD subagent types registered in .claude/agents/ (or equivalent for your runtime).

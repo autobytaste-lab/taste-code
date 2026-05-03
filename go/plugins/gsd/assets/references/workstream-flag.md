@@ -5,6 +5,10 @@
 The `--ws <name>` flag scopes GSD operations to a specific workstream, enabling
 parallel milestone work by multiple Claude Code instances on the same codebase.
 
+For GitHub collaboration, a workstream is also the coordination unit for branch
+ownership, PR ownership, and conflict prevention. Pair each active workstream with
+a branch and owner row in `.planning/collaboration/OWNERSHIP.md`.
+
 ## Resolution Priority
 
 1. `--ws <name>` flag (explicit, highest priority)
@@ -109,3 +113,27 @@ gsd-sdk query workstream.list
 gsd-sdk query workstream.status <name>
 gsd-sdk query workstream.complete <name>
 ```
+
+## GitHub Collaboration Usage
+
+Use this pairing when multiple developers are active:
+
+```text
+GSD workstream:  <name>
+Git branch:      gsd/<name>/<owner>/<objective>
+Ownership row:   .planning/collaboration/OWNERSHIP.md
+PR body:         .planning/workstreams/<name>/PR.md
+Conflict log:    .planning/workstreams/<name>/CONFLICTS.md
+```
+
+Before a developer edits code in a workstream:
+
+```bash
+git fetch --all --prune
+git status --short
+git diff --name-only origin/main...HEAD
+```
+
+Block work if the intended files overlap another active workstream's owned paths
+or if a shared file has no named owner. See `references/multi-developer-github.md`
+for the full branch, PR, and conflict recovery protocol.

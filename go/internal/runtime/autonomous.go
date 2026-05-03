@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"strings"
 	"time"
 )
@@ -17,6 +18,7 @@ type autonomousInput struct {
 	Provider         string             `json:"provider,omitempty"`
 	BaseURL          string             `json:"base_url,omitempty"`
 	BaseURLCamel     string             `json:"baseURL,omitempty"`
+	Privacy          string             `json:"privacy,omitempty"`
 	LaneCount        int                `json:"lane_count,omitempty"`
 	Lanes            []autonomousLaneIn `json:"lanes,omitempty"`
 	IsolateWorkspace *bool              `json:"isolate_workspace,omitempty"`
@@ -25,14 +27,22 @@ type autonomousInput struct {
 }
 
 type autonomousLaneIn struct {
-	Name         string `json:"name,omitempty"`
-	Description  string `json:"description,omitempty"`
-	Prompt       string `json:"prompt,omitempty"`
-	SubagentType string `json:"subagent_type,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	BaseURL      string `json:"base_url,omitempty"`
-	BaseURLCamel string `json:"baseURL,omitempty"`
+	Name                  string   `json:"name,omitempty"`
+	Description           string   `json:"description,omitempty"`
+	Prompt                string   `json:"prompt,omitempty"`
+	SubagentType          string   `json:"subagent_type,omitempty"`
+	Responsibility        string   `json:"responsibility,omitempty"`
+	Privacy               string   `json:"privacy,omitempty"`
+	Complexity            string   `json:"complexity,omitempty"`
+	RequiredCapabilities  []string `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string `json:"preferred_capabilities,omitempty"`
+	HasImageInput         bool     `json:"has_image_input,omitempty"`
+	OutputKind            string   `json:"output_kind,omitempty"`
+	ToolUsing             *bool    `json:"tool_using,omitempty"`
+	Model                 string   `json:"model,omitempty"`
+	Provider              string   `json:"provider,omitempty"`
+	BaseURL               string   `json:"base_url,omitempty"`
+	BaseURLCamel          string   `json:"baseURL,omitempty"`
 }
 
 type autonomousLaunchResult struct {
@@ -81,7 +91,33 @@ func startAutonomousTeam(params autonomousInput) (string, error) {
 			"description":       lane.Description,
 			"prompt":            lane.Prompt,
 			"subagent_type":     lane.SubagentType,
+			"responsibility":    autonomousLaneResponsibility(lane),
 			"isolate_workspace": true,
+		}
+		if strings.TrimSpace(lane.Complexity) != "" {
+			task["complexity"] = strings.TrimSpace(lane.Complexity)
+		}
+		privacy := strings.TrimSpace(lane.Privacy)
+		if privacy == "" {
+			privacy = strings.TrimSpace(params.Privacy)
+		}
+		if privacy != "" {
+			task["privacy"] = privacy
+		}
+		if len(lane.RequiredCapabilities) > 0 {
+			task["required_capabilities"] = lane.RequiredCapabilities
+		}
+		if len(lane.PreferredCapabilities) > 0 {
+			task["preferred_capabilities"] = lane.PreferredCapabilities
+		}
+		if lane.HasImageInput {
+			task["has_image_input"] = true
+		}
+		if strings.TrimSpace(lane.OutputKind) != "" {
+			task["output_kind"] = strings.TrimSpace(lane.OutputKind)
+		}
+		if lane.ToolUsing != nil {
+			task["tool_using"] = *lane.ToolUsing
 		}
 		if params.IsolateWorkspace != nil {
 			task["isolate_workspace"] = *params.IsolateWorkspace
@@ -234,6 +270,10 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 			lane.Provider = strings.TrimSpace(lane.Provider)
 			lane.BaseURL = strings.TrimSpace(lane.BaseURL)
 			lane.BaseURLCamel = strings.TrimSpace(lane.BaseURLCamel)
+			lane.Responsibility = strings.TrimSpace(lane.Responsibility)
+			lane.Privacy = strings.TrimSpace(lane.Privacy)
+			lane.Complexity = strings.TrimSpace(lane.Complexity)
+			lane.OutputKind = strings.TrimSpace(lane.OutputKind)
 			if lane.Prompt == "" {
 				lane.Prompt = autonomousLanePrompt(params.Objective, lane.Name, lane.Description, lane.SubagentType)
 			}
@@ -245,6 +285,12 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 			}
 			if lane.SubagentType == "" {
 				lane.SubagentType = "general-purpose"
+			}
+			if lane.Responsibility == "" {
+				lane.Responsibility = autonomousLaneResponsibility(lane)
+			}
+			if lane.Privacy == "" {
+				lane.Privacy = strings.TrimSpace(params.Privacy)
 			}
 			lanes = append(lanes, lane)
 		}
@@ -262,19 +308,33 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 		count = maxLanes
 	}
 	defaults := []autonomousLaneIn{
-		{Name: "explore", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore"},
-		{Name: "implement", Description: "Implement the requested change in the relevant files and keep edits scoped.", SubagentType: "general-purpose"},
-		{Name: "verify", Description: "Run focused validation, inspect failures, and report remaining risks.", SubagentType: "verification"},
-		{Name: "docs", Description: "Update documentation, usage notes, and migration status when behavior changes.", SubagentType: "general-purpose"},
-		{Name: "review", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "verification"},
+		{Name: "explore", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore", Responsibility: "research"},
+		{Name: "implement", Description: "Implement the requested change in the relevant files and keep edits scoped.", SubagentType: "general-purpose", Responsibility: "implement"},
+		{Name: "verify", Description: "Run focused validation, inspect failures, and report remaining risks.", SubagentType: "verification", Responsibility: "qa"},
+		{Name: "docs", Description: "Update documentation, usage notes, and migration status when behavior changes.", SubagentType: "general-purpose", Responsibility: "docs"},
+		{Name: "review", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "verification", Responsibility: "review"},
 	}
 	lanes := make([]autonomousLaneIn, 0, count)
 	for i := 0; i < count && i < len(defaults); i++ {
 		lane := defaults[i]
+		lane.Privacy = strings.TrimSpace(params.Privacy)
 		lane.Prompt = autonomousLanePrompt(params.Objective, lane.Name, lane.Description, lane.SubagentType)
 		lanes = append(lanes, lane)
 	}
 	return lanes
+}
+
+func autonomousLaneResponsibility(lane autonomousLaneIn) string {
+	if normalized := modelrouting.NormalizeResponsibility(lane.Responsibility); normalized != "" {
+		return string(normalized)
+	}
+	return string(modelrouting.ClassifyResponsibility(modelrouting.ResponsibilityInput{
+		SubagentType: lane.SubagentType,
+		LaneName:     lane.Name,
+		Description:  lane.Description,
+		Prompt:       lane.Prompt,
+		ToolUsing:    true,
+	}))
 }
 
 func autonomousLanePrompt(objective, name, description, subagentType string) string {
@@ -290,7 +350,7 @@ Coordination contract:
 - You are one coworker lane in a multi-agent autonomous team.
 - Work only on your lane responsibility and do not undo changes from other lanes.
 - Prefer direct code edits and concrete verification when your lane type allows it.
-- Before broad grep/read scans, use knowledge graph tools when available: knowledge_graph_status, knowledge_graph_update when stale and allowed, knowledge_graph_architecture for architecture/discovery, knowledge_graph_related_context, knowledge_graph_impact, and knowledge_graph_review_context.
+- Before broad grep/read scans, use knowledge graph tools when available: knowledge_graph_status, knowledge_graph_update when the graph or embeddings are stale/missing and allowed, knowledge_graph_architecture for architecture/discovery, knowledge_graph_related_context, knowledge_graph_impact, and knowledge_graph_review_context.
 - QA and review lanes should use knowledge_graph_review_context for changed files before final verification.
 - QA and review lanes must map the requested objective/plan items to concrete evidence: files checked, commands run, result, remaining risks, and whether each item is satisfied, blocked, or unverified.
 - Do not report absolute "no bugs"; report only the reviewed scope and residual risk. Any blocking defect, failed command, or unverified critical requirement prevents a pass recommendation.

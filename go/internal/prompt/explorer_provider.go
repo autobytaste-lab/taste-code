@@ -141,7 +141,24 @@ func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 	if err != nil || !stats.Exists {
 		return "", err
 	}
-	related, err := knowledgegraph.RelatedContextFor(p.rootDir, query, 8, 8)
+	cfg := knowledgegraph.ConfigForRoot(p.rootDir)
+	maxFiles := cfg.MaxContextFiles
+	if maxFiles <= 0 {
+		maxFiles = 8
+	}
+	if maxFiles > 20 {
+		maxFiles = 20
+	}
+	maxResults := maxFiles
+	if maxResults < 8 {
+		maxResults = 8
+	}
+	related, err := knowledgegraph.RelatedContextForWithOptions(p.rootDir, query, maxResults, maxFiles, knowledgegraph.RelatedContextOptions{
+		UseEmbeddings: cfg.Embeddings.Enabled,
+		Provider:      cfg.Embeddings.Provider,
+		Model:         cfg.Embeddings.Model,
+		BaseURL:       cfg.Embeddings.BaseURL,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -151,6 +168,17 @@ func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 		sb.WriteString("Graph status: stale; use this as a hint and verify with file reads.\n")
 	} else {
 		sb.WriteString("Graph status: fresh.\n")
+	}
+	if stats.Embeddings != nil {
+		if stats.Embeddings.Exists {
+			status := "fresh"
+			if stats.Embeddings.Stale {
+				status = "stale"
+			}
+			sb.WriteString(fmt.Sprintf("Embedding context: %s %s/%s (%s, %d vectors).\n", status, stats.Embeddings.Provider, stats.Embeddings.Model, strings.Join(related.SearchModes, "+"), stats.Embeddings.NodeCount))
+		} else if stats.Embeddings.Enabled {
+			sb.WriteString("Embedding context: configured but not built; run knowledge_graph_update or knowledge_graph_embed before relying on semantic context.\n")
+		}
 	}
 	if len(related.Matches) > 0 {
 		sb.WriteString("Matched symbols:\n")
@@ -194,6 +222,16 @@ func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
 	sb.WriteString(fmt.Sprintf("- Edges: %d\n", stats.EdgeCount))
 	if stats.BuiltAt != "" {
 		sb.WriteString(fmt.Sprintf("- Built at: %s\n", stats.BuiltAt))
+	}
+	if stats.Embeddings != nil && stats.Embeddings.Enabled {
+		embeddingStatus := "missing"
+		if stats.Embeddings.Exists {
+			embeddingStatus = "fresh"
+			if stats.Embeddings.Stale {
+				embeddingStatus = "stale"
+			}
+		}
+		sb.WriteString(fmt.Sprintf("- Embeddings: %s %s/%s (%d vectors)\n", embeddingStatus, stats.Embeddings.Provider, stats.Embeddings.Model, stats.Embeddings.NodeCount))
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }

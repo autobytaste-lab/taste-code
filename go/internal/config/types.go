@@ -14,6 +14,12 @@ const DefaultSettingsJSON = `{
   "defaultProvider": "anthropic",
   "model": "",
   "baseURL": "",
+  "modelCapabilities": {},
+  "providers": {},
+  "models": {},
+  "agentModelRouting": {
+    "enabled": false
+  },
   "compaction": {
     "input_token_threshold": 100000,
     "output_token_threshold": 32768,
@@ -625,6 +631,49 @@ type KnowledgeGraphConfig struct {
 	Embeddings       KnowledgeGraphEmbeddingConfig
 }
 
+// ModelCapabilityOverride configures provider/capability metadata for a custom model.
+type ModelCapabilityOverride struct {
+	Provider     string
+	Capabilities []string
+}
+
+// ProviderEndpointConfig configures a named LLM provider endpoint used by
+// multi-provider agent routing. Type accepts provider names such as
+// anthropic, openai, openai-compatible, xai, and dashscope.
+type ProviderEndpointConfig struct {
+	Type      string
+	BaseURL   string
+	APIKeyEnv string
+	Enabled   *bool
+	Priority  int
+	Local     bool
+}
+
+// ModelRegistryEntryConfig configures one named model entry for agent routing.
+type ModelRegistryEntryConfig struct {
+	Provider         string
+	Model            string
+	Capabilities     []string
+	Responsibilities []string
+	Quality          int
+	Speed            int
+	Cost             int
+	ContextWindow    uint32
+	MaxOutputTokens  uint32
+	Enabled          *bool
+}
+
+// AgentModelRoutingConfig controls responsibility-aware model routing.
+type AgentModelRoutingConfig struct {
+	Enabled               bool
+	DefaultProfile        string
+	LocalFirst            bool
+	FallbackPolicy        string
+	MaxFallbacks          int
+	HealthCacheTTLSeconds int
+	Responsibilities      map[string][]string
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
@@ -637,6 +686,10 @@ type RuntimeFeatureConfig struct {
 	Temperature       *float64
 	BaseURL           *string
 	DefaultProvider   *string
+	ModelCapabilities map[string]ModelCapabilityOverride
+	Providers         map[string]ProviderEndpointConfig
+	Models            map[string]ModelRegistryEntryConfig
+	AgentModelRouting AgentModelRoutingConfig
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
 	Performance       PerformanceConfig
@@ -850,6 +903,25 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	if dpRaw, ok := merged["defaultProvider"]; ok {
 		if s, ok := dpRaw.(string); ok && s != "" {
 			featureConfig.DefaultProvider = &s
+		}
+	}
+
+	if capsRaw, ok := merged["modelCapabilities"]; ok {
+		featureConfig.ModelCapabilities = parseModelCapabilityOverrides(capsRaw)
+	}
+	if providersRaw, ok := merged["providers"]; ok {
+		if providers, ok := providersRaw.(map[string]interface{}); ok {
+			featureConfig.Providers = parseProviderEndpointConfigs(providers)
+		}
+	}
+	if modelsRaw, ok := merged["models"]; ok {
+		if models, ok := modelsRaw.(map[string]interface{}); ok {
+			featureConfig.Models = parseModelRegistryEntryConfigs(models)
+		}
+	}
+	if routingRaw, ok := merged["agentModelRouting"]; ok {
+		if routing, ok := routingRaw.(map[string]interface{}); ok {
+			featureConfig.AgentModelRouting = parseAgentModelRoutingConfig(routing)
 		}
 	}
 
@@ -1202,6 +1274,9 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 	if model, ok := raw["model"].(string); ok {
 		cfg.Model = strings.TrimSpace(model)
 	}
+	if baseURL, ok := raw["base_url"].(string); ok {
+		cfg.BaseURL = strings.TrimSpace(baseURL)
+	}
 	if baseURL, ok := raw["baseUrl"].(string); ok {
 		cfg.BaseURL = strings.TrimSpace(baseURL)
 	}
@@ -1212,6 +1287,195 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 	}
 	if n, ok := raw["dimensions"].(float64); ok {
 		cfg.Dimensions = int(n)
+	}
+	return cfg
+}
+
+func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOverride {
+	models, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	overrides := make(map[string]ModelCapabilityOverride)
+	for model, value := range models {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			continue
+		}
+		var override ModelCapabilityOverride
+		switch typed := value.(type) {
+		case []interface{}:
+			override.Capabilities = parseStringList(typed)
+		case string:
+			override.Capabilities = []string{strings.TrimSpace(typed)}
+		case map[string]interface{}:
+			if provider, ok := typed["provider"].(string); ok {
+				override.Provider = strings.TrimSpace(provider)
+			}
+			if caps, ok := typed["capabilities"].([]interface{}); ok {
+				override.Capabilities = parseStringList(caps)
+			} else if cap, ok := typed["capability"].(string); ok {
+				override.Capabilities = []string{strings.TrimSpace(cap)}
+			}
+		}
+		if override.Provider == "" && len(override.Capabilities) == 0 {
+			continue
+		}
+		overrides[model] = override
+	}
+	if len(overrides) == 0 {
+		return nil
+	}
+	return overrides
+}
+
+func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]ProviderEndpointConfig {
+	providers := make(map[string]ProviderEndpointConfig)
+	for id, value := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		obj, ok := value.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		var cfg ProviderEndpointConfig
+		if typ, ok := obj["type"].(string); ok {
+			cfg.Type = strings.TrimSpace(typ)
+		}
+		if baseURL, ok := obj["baseURL"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		} else if baseURL, ok := obj["baseUrl"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		} else if baseURL, ok := obj["base_url"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		}
+		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
+			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {
+			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+		}
+		if enabled, ok := obj["enabled"].(bool); ok {
+			cfg.Enabled = &enabled
+		}
+		if priority, ok := obj["priority"].(float64); ok {
+			cfg.Priority = int(priority)
+		}
+		if local, ok := obj["local"].(bool); ok {
+			cfg.Local = local
+		}
+		providers[id] = cfg
+	}
+	if len(providers) == 0 {
+		return nil
+	}
+	return providers
+}
+
+func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]ModelRegistryEntryConfig {
+	models := make(map[string]ModelRegistryEntryConfig)
+	for id, value := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		obj, ok := value.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		var cfg ModelRegistryEntryConfig
+		if provider, ok := obj["provider"].(string); ok {
+			cfg.Provider = strings.TrimSpace(provider)
+		}
+		if model, ok := obj["model"].(string); ok {
+			cfg.Model = strings.TrimSpace(model)
+		}
+		if caps, ok := obj["capabilities"].([]interface{}); ok {
+			cfg.Capabilities = parseStringList(caps)
+		}
+		if responsibilities, ok := obj["responsibilities"].([]interface{}); ok {
+			cfg.Responsibilities = parseStringList(responsibilities)
+		}
+		if quality, ok := obj["quality"].(float64); ok {
+			cfg.Quality = int(quality)
+		}
+		if speed, ok := obj["speed"].(float64); ok {
+			cfg.Speed = int(speed)
+		}
+		if cost, ok := obj["cost"].(float64); ok {
+			cfg.Cost = int(cost)
+		}
+		if contextWindow, ok := obj["contextWindow"].(float64); ok {
+			cfg.ContextWindow = uint32(contextWindow)
+		} else if contextWindow, ok := obj["context_window"].(float64); ok {
+			cfg.ContextWindow = uint32(contextWindow)
+		}
+		if maxOutputTokens, ok := obj["maxOutputTokens"].(float64); ok {
+			cfg.MaxOutputTokens = uint32(maxOutputTokens)
+		} else if maxOutputTokens, ok := obj["max_output_tokens"].(float64); ok {
+			cfg.MaxOutputTokens = uint32(maxOutputTokens)
+		}
+		if enabled, ok := obj["enabled"].(bool); ok {
+			cfg.Enabled = &enabled
+		}
+		models[id] = cfg
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	return models
+}
+
+func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingConfig {
+	var cfg AgentModelRoutingConfig
+	if enabled, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = enabled
+	}
+	if defaultProfile, ok := raw["defaultProfile"].(string); ok {
+		cfg.DefaultProfile = strings.TrimSpace(defaultProfile)
+	} else if defaultProfile, ok := raw["default_profile"].(string); ok {
+		cfg.DefaultProfile = strings.TrimSpace(defaultProfile)
+	}
+	if localFirst, ok := raw["localFirst"].(bool); ok {
+		cfg.LocalFirst = localFirst
+	} else if localFirst, ok := raw["local_first"].(bool); ok {
+		cfg.LocalFirst = localFirst
+	}
+	if fallbackPolicy, ok := raw["fallbackPolicy"].(string); ok {
+		cfg.FallbackPolicy = strings.TrimSpace(fallbackPolicy)
+	} else if fallbackPolicy, ok := raw["fallback_policy"].(string); ok {
+		cfg.FallbackPolicy = strings.TrimSpace(fallbackPolicy)
+	}
+	if maxFallbacks, ok := raw["maxFallbacks"].(float64); ok {
+		cfg.MaxFallbacks = int(maxFallbacks)
+	} else if maxFallbacks, ok := raw["max_fallbacks"].(float64); ok {
+		cfg.MaxFallbacks = int(maxFallbacks)
+	}
+	if ttl, ok := raw["healthCacheTTLSeconds"].(float64); ok {
+		cfg.HealthCacheTTLSeconds = int(ttl)
+	} else if ttl, ok := raw["health_cache_ttl_seconds"].(float64); ok {
+		cfg.HealthCacheTTLSeconds = int(ttl)
+	}
+	if responsibilities, ok := raw["responsibilities"].(map[string]interface{}); ok {
+		cfg.Responsibilities = make(map[string][]string)
+		for responsibility, value := range responsibilities {
+			responsibility = strings.TrimSpace(responsibility)
+			if responsibility == "" {
+				continue
+			}
+			switch typed := value.(type) {
+			case []interface{}:
+				cfg.Responsibilities[responsibility] = parseStringList(typed)
+			case string:
+				if model := strings.TrimSpace(typed); model != "" {
+					cfg.Responsibilities[responsibility] = []string{model}
+				}
+			}
+		}
+		if len(cfg.Responsibilities) == 0 {
+			cfg.Responsibilities = nil
+		}
 	}
 	return cfg
 }

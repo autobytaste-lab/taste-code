@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -360,6 +361,66 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 			sess.Messages[2].Role,
 			sess.Messages[3].Role,
 		})
+	}
+}
+
+func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
+	largeOutput := strings.Repeat("head-", 18000) + "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT" + strings.Repeat("tail-", 18000)
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_large","name":"read_file","input":{"path":"big.txt"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read second request body: %v", err)
+			}
+			secondRequestBody = string(data)
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(fakeToolExecutor{output: largeOutput}),
+		WithAllowedTools([]string{"read_file"}),
+		WithMaxIterations(3),
+	)
+	var streamedToolOutput string
+	summary, err := rt.RunTurn(context.Background(), "read big file", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolOutput = event.ToolOutput
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if !strings.Contains(streamedToolOutput, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("streamed tool output should remain full for the TUI")
+	}
+	if !strings.Contains(summary.ToolResults[0].ToolResults()[0].Output, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("turn summary should keep the full tool result")
+	}
+	if strings.Contains(secondRequestBody, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("second provider request repeated omitted middle of oversized tool output")
+	}
+	if !strings.Contains(secondRequestBody, "tool output compacted for provider context") {
+		t.Fatalf("second provider request missing compaction marker: %s", secondRequestBody)
+	}
+	if strings.Contains(sess.Messages[2].ToolResults()[0].Output, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("persisted session should store compacted provider-facing tool output")
 	}
 }
 

@@ -8,6 +8,10 @@ Drive milestone phases autonomously — all remaining phases, a range via `--fro
 
 Read all files referenced by the invoking prompt's execution_context before starting.
 
+If multiple developers, agents, or GitHub PRs are active, apply the coordination
+rules from `references/multi-developer-github.md`: one workstream branch per owner,
+explicit file ownership, draft PRs early, and no direct protected-branch pushes.
+
 </required_reading>
 
 <process>

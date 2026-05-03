@@ -168,13 +168,14 @@ func ReviewContextFor(root string, files []string, symbols []string, depth int, 
 	if maxFiles <= 0 {
 		maxFiles = 12
 	}
-	ctx := ReviewContext{Impact: impact}
+	ctx := ReviewContext{}
 	for i, file := range impact.Files {
 		if i >= maxFiles {
 			break
 		}
 		ctx.SuggestedReads = append(ctx.SuggestedReads, file.FilePath)
 	}
+	ctx.Impact = compactImpactForContext(impact, ctx.SuggestedReads, maxFiles*8, maxFiles*12)
 	if len(impact.Tests) == 0 {
 		ctx.RiskSignals = append(ctx.RiskSignals, "No directly related test nodes found in graph impact radius.")
 	}
@@ -184,11 +185,97 @@ func ReviewContextFor(root string, files []string, symbols []string, depth int, 
 	return ctx, nil
 }
 
+func compactImpactForContext(impact ImpactResult, suggestedReads []string, maxNodes int, maxEdges int) ImpactResult {
+	if maxNodes <= 0 {
+		maxNodes = 96
+	}
+	if maxEdges <= 0 {
+		maxEdges = 144
+	}
+	allowedFiles := map[string]bool{}
+	for _, file := range suggestedReads {
+		if file != "" {
+			allowedFiles[file] = true
+		}
+	}
+	compact := impact
+	if len(suggestedReads) > 0 {
+		files := make([]ImpactFile, 0, len(suggestedReads))
+		for _, file := range impact.Files {
+			if allowedFiles[file.FilePath] {
+				files = append(files, file)
+			}
+		}
+		compact.Files = files
+	}
+	nodeSeen := map[string]bool{}
+	compact.Nodes = make([]Node, 0, kgMinInt(len(impact.Nodes), maxNodes))
+	compact.Tests = nil
+	for _, node := range impact.Nodes {
+		if len(allowedFiles) > 0 && !allowedFiles[node.FilePath] && !node.IsTest {
+			continue
+		}
+		if nodeSeen[node.QualifiedName] {
+			continue
+		}
+		compact.Nodes = append(compact.Nodes, node)
+		nodeSeen[node.QualifiedName] = true
+		if node.IsTest {
+			compact.Tests = append(compact.Tests, node)
+		}
+		if len(compact.Nodes) >= maxNodes {
+			break
+		}
+	}
+	compact.Edges = make([]Edge, 0, kgMinInt(len(impact.Edges), maxEdges))
+	for _, edge := range impact.Edges {
+		if len(compact.Edges) >= maxEdges {
+			break
+		}
+		if len(allowedFiles) > 0 && !allowedFiles[edge.FilePath] {
+			continue
+		}
+		if !nodeSeen[edge.SourceQualified] && !nodeSeen[edge.TargetQualified] {
+			continue
+		}
+		compact.Edges = append(compact.Edges, edge)
+	}
+	return compact
+}
+
+func kgMinInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
 func RelatedContextFor(root, query string, maxResults int, maxFiles int) (RelatedContext, error) {
+	return RelatedContextForWithOptions(root, query, maxResults, maxFiles, RelatedContextOptions{})
+}
+
+func RelatedContextForWithOptions(root, query string, maxResults int, maxFiles int, options RelatedContextOptions) (RelatedContext, error) {
 	matches, err := Search(root, query, maxResults)
 	if err != nil {
 		return RelatedContext{}, err
 	}
+	modes := []string{"lexical"}
+	warnings := []string{}
+	if options.UseEmbeddings {
+		semantic, semanticErr := SearchEmbeddingsWithOptions(root, query, options.Provider, options.Model, options.BaseURL, maxResults)
+		if semanticErr != nil {
+			warnings = append(warnings, "Semantic embedding search failed: "+semanticErr.Error())
+		} else if semantic.Count > 0 {
+			matches = mergeRelatedMatches(matches, semantic.Results, maxResults)
+			modes = append([]string{"semantic"}, modes...)
+		} else {
+			warnings = append(warnings, "Semantic embeddings are configured but no matching embedding rows were found; run knowledge_graph_update or knowledge_graph_embed.")
+		}
+	}
+	return relatedContextFromMatches(root, query, matches, maxResults, maxFiles, modes, warnings)
+}
+
+func relatedContextFromMatches(root, query string, matches []SearchResult, maxResults int, maxFiles int, modes []string, warnings []string) (RelatedContext, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
 		return RelatedContext{}, err
@@ -198,10 +285,17 @@ func RelatedContextFor(root, query string, maxResults int, maxFiles int) (Relate
 	}
 	index := newGraphIndex(graph)
 	ctx := RelatedContext{Query: strings.TrimSpace(query), Matches: matches}
+	maxExpandedNodes := maxFiles * 6
+	if maxExpandedNodes < maxResults {
+		maxExpandedNodes = maxResults
+	}
+	if maxExpandedNodes <= 0 {
+		maxExpandedNodes = 48
+	}
 	nodeSeen := map[string]bool{}
 	fileSeen := map[string]bool{}
 	for _, match := range matches {
-		if !nodeSeen[match.Node.QualifiedName] {
+		if !nodeSeen[match.Node.QualifiedName] && len(ctx.ExpandedNodes) < maxExpandedNodes {
 			ctx.ExpandedNodes = append(ctx.ExpandedNodes, match.Node)
 			nodeSeen[match.Node.QualifiedName] = true
 		}
@@ -215,6 +309,9 @@ func RelatedContextFor(root, query string, maxResults int, maxFiles int) (Relate
 				if !ok || nodeSeen[qn] {
 					continue
 				}
+				if len(ctx.ExpandedNodes) >= maxExpandedNodes {
+					continue
+				}
 				ctx.ExpandedNodes = append(ctx.ExpandedNodes, node)
 				nodeSeen[qn] = true
 				if node.FilePath != "" && !fileSeen[node.FilePath] && len(ctx.SuggestedReads) < maxFiles {
@@ -225,7 +322,88 @@ func RelatedContextFor(root, query string, maxResults int, maxFiles int) (Relate
 		}
 	}
 	sortNodes(ctx.ExpandedNodes)
+	ctx.SearchModes = dedupeModes(modes)
+	ctx.Warnings = warnings
 	return ctx, nil
+}
+
+func mergeRelatedMatches(lexical []SearchResult, semantic []SearchResult, limit int) []SearchResult {
+	if limit <= 0 {
+		limit = 20
+	}
+	type mergedResult struct {
+		result SearchResult
+		score  float64
+		modes  map[string]bool
+	}
+	merged := map[string]*mergedResult{}
+	add := func(results []SearchResult, mode string, base float64) {
+		for i, result := range results {
+			key := result.Node.QualifiedName
+			if key == "" {
+				key = result.Node.FilePath
+			}
+			if key == "" {
+				continue
+			}
+			item := merged[key]
+			if item == nil {
+				item = &mergedResult{result: result, modes: map[string]bool{}}
+				merged[key] = item
+			}
+			rankBoost := base / float64(i+1)
+			item.score += rankBoost
+			if mode == "lexical" {
+				item.score += result.Score / 20
+			} else {
+				item.score += result.Score
+			}
+			item.modes[mode] = true
+			if result.Score > item.result.Score {
+				item.result = result
+			}
+		}
+	}
+	add(semantic, "semantic", 120)
+	add(lexical, "lexical", 90)
+	items := make([]mergedResult, 0, len(merged))
+	for _, item := range merged {
+		if item.modes["semantic"] && item.modes["lexical"] {
+			item.result.Match = "semantic+lexical"
+		} else if item.modes["semantic"] {
+			item.result.Match = "semantic"
+		}
+		item.result.Score = item.score
+		items = append(items, *item)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].score == items[j].score {
+			return items[i].result.Node.QualifiedName < items[j].result.Node.QualifiedName
+		}
+		return items[i].score > items[j].score
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	results := make([]SearchResult, 0, len(items))
+	for _, item := range items {
+		results = append(results, item.result)
+	}
+	return results
+}
+
+func dedupeModes(modes []string) []string {
+	seen := map[string]bool{}
+	deduped := []string{}
+	for _, mode := range modes {
+		mode = strings.TrimSpace(mode)
+		if mode == "" || seen[mode] {
+			continue
+		}
+		seen[mode] = true
+		deduped = append(deduped, mode)
+	}
+	return deduped
 }
 
 func ArchitectureOverviewFor(root string, maxCommunities int, maxHubs int) (ArchitectureOverview, error) {

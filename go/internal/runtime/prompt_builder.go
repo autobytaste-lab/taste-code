@@ -19,11 +19,11 @@ type ContextFile struct {
 
 // ProjectContext is project-local context injected into the rendered system prompt.
 type ProjectContext struct {
-	CWD             string
-	CurrentDate     string
-	GitStatus       *string
-	GitDiff         *string
-	GitContext      *GitContext
+	CWD              string
+	CurrentDate      string
+	GitStatus        *string
+	GitDiff          *string
+	GitContext       *GitContext
 	InstructionFiles []ContextFile
 }
 
@@ -193,13 +193,13 @@ func runGitOutput(cwd string, args ...string) string {
 
 // SystemPromptBuilder assembles the full system prompt from static sections and dynamic context.
 type SystemPromptBuilder struct {
-	OutputStyleName  *string
+	OutputStyleName   *string
 	OutputStylePrompt *string
-	OSName           *string
-	OSVersion        *string
-	AppendSections   []string
-	ProjectContext   *ProjectContext
-	ConfigJSON       string // rendered config JSON for the prompt
+	OSName            *string
+	OSVersion         *string
+	AppendSections    []string
+	ProjectContext    *ProjectContext
+	ConfigJSON        string // rendered config JSON for the prompt
 }
 
 // NewSystemPromptBuilder creates a builder with defaults.
@@ -459,6 +459,7 @@ func getSystemSection() string {
 func getDoingTasksSection() string {
 	items := prependBullets([]string{
 		"Read relevant code before changing it and keep changes tightly scoped to the request.",
+		"For large or ambiguous work, split the job into small implementation steps, gather only the context needed for the current step, and avoid broad reads after the relevant files are known.",
 		"Do not add speculative abstractions, compatibility shims, or unrelated cleanup.",
 		"Do not create files unless they are required to complete the task.",
 		"If an approach fails, diagnose the failure before switching tactics.",

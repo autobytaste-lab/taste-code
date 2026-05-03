@@ -22,13 +22,13 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	budget := uint32(200_000)
 	branch := "main"
 	bar := StatusBar{
-		Model:           "claude-sonnet-4",
-		InputTokens:     12_000,
-		OutputTokens:    847,
-		TokenBudget:     &budget,
-		CostUSD:         0.042,
-		SessionID:       "abc123def456",
-		GitBranch:       &branch,
+		Model:             "claude-sonnet-4",
+		InputTokens:       12_000,
+		OutputTokens:      847,
+		TokenBudget:       &budget,
+		CostUSD:           0.042,
+		SessionID:         "abc123def456",
+		GitBranch:         &branch,
 		ContextWindowUsed: 0,
 	}
 	line := bar.FormatPlain(200)
@@ -46,6 +46,15 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	}
 	if !strings.Contains(line, "branch:main") {
 		t.Error("expected 'branch:main' in status line")
+	}
+}
+
+func TestFormatPlainShowsTokenSpeed(t *testing.T) {
+	bar := DefaultStatusBar()
+	bar.TokensPerSecond = 24.5
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "speed:24.5 tok/s") {
+		t.Fatalf("expected token speed in status line, got: %s", line)
 	}
 }
 

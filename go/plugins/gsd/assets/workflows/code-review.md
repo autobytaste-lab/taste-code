@@ -257,10 +257,10 @@ REVIEW_FILES=("${FILTERED_FILES[@]}")
 Before broad Grep/Read scans, use TasteCode's graph tools when present in the current runtime:
 
 1. Call `knowledge_graph_status` to check whether a graph exists and whether it is stale.
-2. If the graph is stale and workspace-write tools are allowed, call `knowledge_graph_update` before review context.
+2. If the graph or embeddings are stale/missing and workspace-write tools are allowed, call `knowledge_graph_update` before review context.
 3. If a graph exists, call `knowledge_graph_review_context` with `files=REVIEW_FILES`, `depth` based on review depth, and a conservative `max_files`.
 4. Use returned `suggested_reads`, impacted files, affected tests, and risk signals as the first review scope.
-5. If the graph is stale, still use it as a hint but verify every finding with direct file reads.
+5. If the graph or embedding context is stale, still use it as a hint but verify every finding with direct file reads.
 6. If graph tools are unavailable or the graph is missing, continue with the existing file-scope workflow unchanged.
 7. Record whether graph context was fresh, stale, unavailable, or not used in REVIEW.md verification evidence.
 

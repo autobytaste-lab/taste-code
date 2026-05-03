@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ const (
 	defaultEmbeddingDimensions = 128
 	openAICompatibleProvider   = "openai-compatible"
 	defaultEmbeddingBaseURL    = "http://127.0.0.1:1234/v1"
+	openAICompatibleBatchSize  = 16
+	maxEmbeddingSnippetChars   = 2400
+	maxEmbeddingSnippetLines   = 120
 )
 
 func BuildEmbeddings(root, provider, model string, dimensions int) (EmbeddingBuildResult, error) {
@@ -80,10 +84,11 @@ func BuildEmbeddingsWithOptions(root, provider, model, baseURL string, dimension
 	now := unixNow()
 	count := 0
 	actualDimensions := dimensions
+	sourceCache := newEmbeddingSourceCache(root)
 	switch provider {
 	case defaultEmbeddingProvider:
 		for _, node := range graph.Nodes {
-			vector := localHashEmbedding(nodeEmbeddingText(node), dimensions)
+			vector := localHashEmbedding(sourceCache.nodeText(node), dimensions)
 			if err := insertEmbeddingVector(stmt, node.ID, provider, model, vector, now); err != nil {
 				return EmbeddingBuildResult{}, err
 			}
@@ -91,14 +96,14 @@ func BuildEmbeddingsWithOptions(root, provider, model, baseURL string, dimension
 		}
 	case openAICompatibleProvider:
 		client := newOpenAIEmbeddingClient(baseURL)
-		for start := 0; start < len(graph.Nodes); start += 64 {
-			end := start + 64
+		for start := 0; start < len(graph.Nodes); start += openAICompatibleBatchSize {
+			end := start + openAICompatibleBatchSize
 			if end > len(graph.Nodes) {
 				end = len(graph.Nodes)
 			}
 			texts := make([]string, 0, end-start)
 			for _, node := range graph.Nodes[start:end] {
-				texts = append(texts, nodeEmbeddingText(node))
+				texts = append(texts, sourceCache.nodeText(node))
 			}
 			vectors, err := client.embed(texts, model)
 			if err != nil {
@@ -147,6 +152,71 @@ func BuildEmbeddingsWithOptions(root, provider, model, baseURL string, dimension
 		NodeCount:  count,
 		BuiltAt:    nowRFC3339(),
 	}, nil
+}
+
+func embeddingStatusForConfig(root string, cfg Config, graphNodeCount int, graphStale bool) (EmbeddingStats, error) {
+	embeddings := cfg.Embeddings
+	provider := strings.TrimSpace(embeddings.Provider)
+	if provider == "" {
+		provider = defaultEmbeddingProvider
+	}
+	model := strings.TrimSpace(embeddings.Model)
+	if model == "" {
+		model = defaultEmbeddingModel
+	}
+	status := EmbeddingStats{
+		Enabled:  embeddings.Enabled,
+		Provider: provider,
+		Model:    model,
+	}
+	if provider == openAICompatibleProvider {
+		status.BaseURL = normalizedEmbeddingBaseURL(embeddings.BaseURL)
+	}
+	if !embeddings.Enabled {
+		return status, nil
+	}
+	if _, err := os.Stat(DefaultDBPath(root)); err != nil {
+		if os.IsNotExist(err) {
+			status.Stale = true
+			status.Reason = "missing"
+			return status, nil
+		}
+		return status, err
+	}
+	db, err := sql.Open("sqlite", DefaultDBPath(root))
+	if err != nil {
+		return status, err
+	}
+	defer db.Close()
+	var maxUpdated int64
+	if err := db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(dimensions), 0), COALESCE(MAX(updated_at), 0)
+		FROM node_embeddings
+		WHERE provider = ? AND model = ?`, provider, model).Scan(&status.NodeCount, &status.Dimensions, &maxUpdated); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such table") {
+			status.Stale = true
+			status.Reason = "missing"
+			return status, nil
+		}
+		return status, err
+	}
+	status.Exists = status.NodeCount > 0
+	if maxUpdated > 0 {
+		status.BuiltAt = time.Unix(maxUpdated, 0).UTC().Format(time.RFC3339)
+	}
+	switch {
+	case !status.Exists:
+		status.Stale = true
+		status.Reason = "missing"
+	case graphStale:
+		status.Stale = true
+		status.Reason = "graph_stale"
+	case graphNodeCount > 0 && status.NodeCount != graphNodeCount:
+		status.Stale = true
+		status.Reason = "partial"
+	default:
+		status.Stale = false
+	}
+	return status, nil
 }
 
 func SearchEmbeddings(root, query, provider, model string, limit int) (EmbeddingSearchResult, error) {
@@ -281,8 +351,91 @@ func embeddingQueryVector(provider, model, baseURL, query string, dimensions int
 	}
 }
 
-func nodeEmbeddingText(node Node) string {
-	return strings.Join([]string{node.Kind, node.Name, node.QualifiedName, node.FilePath, node.Language, node.Signature}, " ")
+type embeddingSourceCache struct {
+	root  string
+	files map[string][]string
+}
+
+func newEmbeddingSourceCache(root string) *embeddingSourceCache {
+	return &embeddingSourceCache{root: root, files: map[string][]string{}}
+}
+
+func (c *embeddingSourceCache) nodeText(node Node) string {
+	parts := []string{
+		"kind: " + node.Kind,
+		"name: " + node.Name,
+		"qualified_name: " + node.QualifiedName,
+		"file_path: " + displayPath(c.root, node.FilePath),
+		"language: " + node.Language,
+	}
+	if strings.TrimSpace(node.Signature) != "" {
+		parts = append(parts, "signature: "+node.Signature)
+	}
+	if snippet := c.nodeSnippet(node); snippet != "" {
+		parts = append(parts, "source:\n"+snippet)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (c *embeddingSourceCache) nodeSnippet(node Node) string {
+	if c == nil || strings.TrimSpace(node.FilePath) == "" {
+		return ""
+	}
+	lines, ok := c.fileLines(node.FilePath)
+	if !ok || len(lines) == 0 {
+		return ""
+	}
+	start := 1
+	end := len(lines)
+	if node.LineStart > 0 {
+		start = node.LineStart - 3
+		if start < 1 {
+			start = 1
+		}
+		end = node.LineEnd + 3
+		if node.LineEnd < node.LineStart {
+			end = node.LineStart + maxEmbeddingSnippetLines - 1
+		}
+	} else if len(lines) > maxEmbeddingSnippetLines {
+		end = maxEmbeddingSnippetLines
+	}
+	if end > len(lines) {
+		end = len(lines)
+	}
+	if end-start+1 > maxEmbeddingSnippetLines {
+		end = start + maxEmbeddingSnippetLines - 1
+	}
+	if start > end || start > len(lines) {
+		return ""
+	}
+	text := strings.TrimSpace(strings.Join(lines[start-1:end], "\n"))
+	return truncateRunes(text, maxEmbeddingSnippetChars)
+}
+
+func (c *embeddingSourceCache) fileLines(path string) ([]string, bool) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, false
+	}
+	if c.root != "" {
+		rel, relErr := filepath.Rel(c.root, abs)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			return nil, false
+		}
+	}
+	if lines, ok := c.files[abs]; ok {
+		return lines, len(lines) > 0
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		c.files[abs] = nil
+		return nil, false
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	lines := strings.Split(text, "\n")
+	c.files[abs] = lines
+	return lines, true
 }
 
 func localHashEmbedding(text string, dimensions int) []float64 {
@@ -440,4 +593,15 @@ func truncateString(value string, limit int) string {
 		return value
 	}
 	return value[:limit]
+}
+
+func truncateRunes(value string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
 }

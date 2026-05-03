@@ -62,6 +62,57 @@ func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider": "openai",
+		"model": "gpt-4o",
+		"baseURL": "https://api.openai.com/v1",
+		"providers": {
+			"local-lmstudio": {"type":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","enabled":true,"local":true}
+		},
+		"models": {
+			"local-qwopus": {"provider":"local-lmstudio","model":"qwopus3.6-27b-v1-preview","capabilities":["tool_call","reasoning"],"responsibilities":["implement"],"enabled":true}
+		},
+		"agentModelRouting": {"enabled": true, "responsibilities": {"implement":["local-qwopus"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	status, err := reg.Execute("/models")
+	if err != nil {
+		t.Fatalf("execute /models: %v", err)
+	}
+	for _, want := range []string{"Model routing", "local-lmstudio", "local-qwopus"} {
+		if !strings.Contains(status, want) {
+			t.Fatalf("/models output missing %q:\n%s", want, status)
+		}
+	}
+	route, err := reg.Execute(`/models route implement "fix provider streaming"`)
+	if err != nil {
+		t.Fatalf("execute /models route: %v", err)
+	}
+	for _, want := range []string{"Model route preview", "implement", "local-qwopus", "qwopus3.6-27b-v1-preview"} {
+		if !strings.Contains(route, want) {
+			t.Fatalf("/models route output missing %q:\n%s", want, route)
+		}
+	}
+	help, err := reg.Execute("/models help")
+	if err != nil {
+		t.Fatalf("execute /models help: %v", err)
+	}
+	for _, want := range []string{"Usage: /models", "docs/multi-provider-agent-routing-plan.md", "docs/multi-provider-agent-routing-migration.md"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("/models help output missing %q:\n%s", want, help)
+		}
+	}
+}
+
 func TestRenderTeamListAndDetail(t *testing.T) {
 	list := renderTeamList(`{"count":1,"teams":[{"team_id":"team_1","name":"ship","status":"running","task_count":2,"agent_count":2}]}`)
 	for _, want := range []string{"Teams (1):", "team_1", "running", "tasks:2", "agents:2", "ship"} {
@@ -73,6 +124,33 @@ func TestRenderTeamListAndDetail(t *testing.T) {
 	for _, want := range []string{"Team:", "ID:", "team_1", "Status:", "completed", "Summary:", "completed:2"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("team detail missing %q:\n%s", want, detail)
+		}
+	}
+
+	routeDetail := renderTeamDetail("Team", `{
+		"team_id":"team_1",
+		"name":"ship",
+		"status":"running",
+		"task_count":1,
+		"agent_count":1,
+		"summary":{"running":1,"completed":0,"failed":0,"unknown":0},
+		"agents":[{
+			"agent_id":"agent_1",
+			"name":"implementer",
+			"status":"running",
+			"responsibility":"implement",
+			"privacy":"local_only",
+			"model_entry_id":"local-qwopus",
+			"model":"qwopus3.6-27b-v1-preview",
+			"provider":"openai",
+			"base_url":"http://127.0.0.1:1234/v1",
+			"selected_by":"model_router",
+			"fallback_chain":["planner-opus"]
+		}]
+	}`)
+	for _, want := range []string{"role=implement", "privacy=local_only", "entry=local-qwopus", "model=qwopus3.6-27b-v1-preview", "provider=openai", "selected=model_router", "fallback: planner-opus"} {
+		if !strings.Contains(routeDetail, want) {
+			t.Fatalf("team route detail missing %q:\n%s", want, routeDetail)
 		}
 	}
 }
@@ -273,6 +351,85 @@ func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
 	}
 	if loaded.Compaction == nil || loaded.Compaction.RemovedMessageCount == 0 {
 		t.Fatalf("persisted compaction metadata missing: %#v", loaded.Compaction)
+	}
+}
+
+func TestCommandRegistryCompactBackupsStatusAndRestore(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "session.jsonl")
+	sess := session.New().WithWorkspaceRoot(tmp)
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("current compacted message"),
+	}
+	backupDir := filepath.Join(session.ContextBackupBaseDir(tmp), "session-"+sess.SessionID)
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatalf("mkdir backup dir: %v", err)
+	}
+	snapshot := session.ContextBackupSnapshot{
+		SessionID:          sess.SessionID,
+		CreatedAt:          "2026-05-03T00:00:00Z",
+		Reason:             "reserve_compact",
+		TaskKind:           "debug",
+		CurrentTokens:      9000,
+		RequiredFreeTokens: 12000,
+		MessageCount:       1,
+		Messages: []types.ConversationMessage{
+			types.NewUserText("restored secret transcript"),
+		},
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal backup: %v", err)
+	}
+	backupPath := filepath.Join(backupDir, "20260503T000000.000000000Z-reserve-compact.json")
+	if err := os.WriteFile(backupPath, data, 0o600); err != nil {
+		t.Fatalf("write backup: %v", err)
+	}
+	saveCount := 0
+	reg := NewCommandRegistry(&CommandContext{
+		CWD: tmp,
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		SessionPath: func() string {
+			return path
+		},
+		SaveSession: func() error {
+			saveCount++
+			return sess.SaveToPath(path)
+		},
+	})
+
+	statusOut, err := reg.Execute("/compact status")
+	if err != nil {
+		t.Fatalf("compact status: %v", err)
+	}
+	if !strings.Contains(statusOut, "Backups          1") || !strings.Contains(statusOut, "Latest backup") {
+		t.Fatalf("status output missing backup metadata:\n%s", statusOut)
+	}
+
+	backupsOut, err := reg.Execute("/compact backups")
+	if err != nil {
+		t.Fatalf("compact backups: %v", err)
+	}
+	for _, want := range []string{"Context backups", "reserve_compact", "debug", "messages=1", "tokens=9000"} {
+		if !strings.Contains(backupsOut, want) {
+			t.Fatalf("backups output missing %q:\n%s", want, backupsOut)
+		}
+	}
+	if strings.Contains(backupsOut, "restored secret transcript") {
+		t.Fatalf("backup list leaked transcript content:\n%s", backupsOut)
+	}
+
+	restoreOut, err := reg.Execute("/compact restore 20260503T000000.000000000Z-reserve-compact")
+	if err != nil {
+		t.Fatalf("compact restore: %v", err)
+	}
+	if !strings.Contains(restoreOut, "restored transcript") || !strings.Contains(sess.Messages[0].TextContent(), "restored secret transcript") {
+		t.Fatalf("restore failed output=%q messages=%#v", restoreOut, sess.Messages)
+	}
+	if saveCount != 1 {
+		t.Fatalf("save count = %d, want 1", saveCount)
 	}
 }
 
@@ -717,10 +874,13 @@ func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
 
 func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
-		`/gsd complete 2`:          {`"action": "complete_phase"`, `"phase": "2"`},
-		`/gsd begin phase=3`:       {`"action": "begin_phase"`, `"phase": 3`},
-		`/gsd roadmap`:             {`"action": "roadmap_analyze"`},
-		`/gsd workflow autonomous`: {`"action": "run"`, `"name": "autonomous"`},
+		`/gsd complete 2`:               {`"action": "complete_phase"`, `"phase": "2"`},
+		`/gsd begin phase=3`:            {`"action": "begin_phase"`, `"phase": 3`},
+		`/gsd improve "make it faster"`: {`"action": "improve"`, `"objective": "make it faster"`},
+		`/gsd collaborate setup auth`:   {`"action": "run"`, `"name": "collaborate"`, `"args": "setup auth"`},
+		`/gsd workstreams github auth`:  {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
+		`/gsd roadmap`:                  {`"action": "roadmap_analyze"`},
+		`/gsd workflow autonomous`:      {`"action": "run"`, `"name": "autonomous"`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -846,6 +1006,36 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 			t.Fatalf("next output missing %q:\n%s", want, next)
 		}
 	}
+	improve, err := reg.Execute(`/gsd improve "Find the next best improvement"`)
+	if err != nil {
+		t.Fatalf("execute /gsd improve: %v", err)
+	}
+	for _, want := range []string{"GSD improve", "autonomous_improve", "Find the next best improvement", "Improve dir", "Thinking agents", "gsd-business-analyst", "gsd-software-architect"} {
+		if !strings.Contains(improve, want) {
+			t.Fatalf("improve output missing %q:\n%s", want, improve)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".planning", "improvements")); err != nil {
+		t.Fatalf("expected bundled gsd improve to create improvements dir: %v", err)
+	}
+	collaborate, err := reg.Execute(`/gsd collaborate status`)
+	if err != nil {
+		t.Fatalf("execute /gsd collaborate: %v", err)
+	}
+	for _, want := range []string{"GSD workflow", "collaborate", "References"} {
+		if !strings.Contains(collaborate, want) {
+			t.Fatalf("collaborate output missing %q:\n%s", want, collaborate)
+		}
+	}
+	workstreams, err := reg.Execute(`/gsd workstreams github auth`)
+	if err != nil {
+		t.Fatalf("execute /gsd workstreams: %v", err)
+	}
+	for _, want := range []string{"GSD workflow", "workstreams", "References"} {
+		if !strings.Contains(workstreams, want) {
+			t.Fatalf("workstreams output missing %q:\n%s", want, workstreams)
+		}
+	}
 }
 
 func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
@@ -862,7 +1052,7 @@ func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 				"| 1 | Done | Complete |",
 				"",
 			}, "\n"),
-			wants: []string{"GSD autonomous start", "Status          complete", "All roadmap phases are already marked complete."},
+			wants: []string{"GSD autonomous start", "Status          complete", "All roadmap phases are already marked complete.", "/gsd debug <issue>"},
 		},
 		{
 			name:    "unparseable roadmap",
@@ -901,6 +1091,43 @@ func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCommandRegistryGSDDebugWorksWhenRoadmapComplete(t *testing.T) {
+	workspace := t.TempDir()
+	planning := filepath.Join(workspace, ".planning")
+	if err := os.MkdirAll(planning, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	roadmap := strings.Join([]string{
+		"| Phase | Name | Status |",
+		"| --- | --- | --- |",
+		"| 1 | Done | Complete |",
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(planning, "ROADMAP.md"), []byte(roadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+	out, err := reg.Execute(`/gsd debug "save button fails after complete roadmap"`)
+	if err != nil {
+		t.Fatalf("execute /gsd debug: %v", err)
+	}
+	for _, want := range []string{"GSD debug", "Roadmap complete true", "gsd-debugger", "gsd-debug-session-manager", "do not reopen"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("debug output missing %q:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(planning, "debug")); err != nil {
+		t.Fatalf("expected debug directory to be created: %v", err)
 	}
 }
 
@@ -1013,6 +1240,76 @@ func TestCommandRegistryGSDNormalizesPlanningDirCWD(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(planning, "PROJECT.md")); err != nil {
 		t.Fatalf("GSD should create PROJECT.md in existing .planning dir: %v", err)
+	}
+}
+
+func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, "src", "app", "api", "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Notes API\n\nA small app for capturing and searching developer notes.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "package.json"), []byte(`{"scripts":{"dev":"vite --host 0.0.0.0","test":"vitest run","build":"vite build"},"dependencies":{"@vitejs/plugin-react":"latest","react":"latest","vite":"latest","tailwindcss":"latest"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.ts"), []byte("export async function GET() { return Response.json([]) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.test.ts"), []byte("test('notes', () => {})\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	out, err := reg.Execute(`/gsd explore`)
+	if err != nil {
+		t.Fatalf("execute /gsd explore: %v", err)
+	}
+	for _, want := range []string{"GSD codebase explore", "Codebase map", "Use cases", "Mapper agents", "gsd-codebase-mapper", "Frameworks", "Vite", "React", "Guide", "/gsd explore", "/gsd map"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("explore output missing %q:\n%s", want, out)
+		}
+	}
+	pluginAliasOut, err := reg.Execute(`/plugin run gsd map`)
+	if err != nil {
+		t.Fatalf("execute /plugin run gsd map: %v", err)
+	}
+	if !strings.Contains(pluginAliasOut, "GSD codebase explore") || !strings.Contains(pluginAliasOut, "/gsd explore") {
+		t.Fatalf("direct plugin map alias should render codebase explore guide:\n%s", pluginAliasOut)
+	}
+	for _, name := range []string{
+		filepath.Join(".planning", "PROJECT.md"),
+		filepath.Join(".planning", "REQUIREMENTS.md"),
+		filepath.Join(".planning", "ROADMAP.md"),
+		filepath.Join(".planning", "STATE.md"),
+		filepath.Join(".planning", "USE_CASES.md"),
+		filepath.Join(".planning", "codebase", "STACK.md"),
+		filepath.Join(".planning", "codebase", "STRUCTURE.md"),
+		filepath.Join(".planning", "codebase", "ARCHITECTURE.md"),
+		filepath.Join(".planning", "codebase", "INTEGRATIONS.md"),
+		filepath.Join(".planning", "codebase", "TESTING.md"),
+		filepath.Join(".planning", "codebase", "CONVENTIONS.md"),
+		filepath.Join(".planning", "codebase", "CONCERNS.md"),
+		filepath.Join(".tastecode", "gsd", "codebase-map.json"),
+	} {
+		if _, err := os.Stat(filepath.Join(workspace, name)); err != nil {
+			t.Fatalf("expected GSD explore to create %s: %v", name, err)
+		}
+	}
+	useCases, err := os.ReadFile(filepath.Join(workspace, ".planning", "USE_CASES.md"))
+	if err != nil {
+		t.Fatalf("read USE_CASES.md: %v", err)
+	}
+	if !strings.Contains(string(useCases), "capturing and searching developer notes") || !strings.Contains(string(useCases), "route.ts") {
+		t.Fatalf("USE_CASES.md should include README and route evidence:\n%s", string(useCases))
 	}
 }
 
@@ -1253,7 +1550,7 @@ func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
 	if !strings.Contains(out, "Autonomous cowork mode") || !strings.Contains(out, "Coworker lanes") || !strings.Contains(out, "/autonomous status") {
 		t.Fatalf("unexpected autonomous output:\n%s", out)
 	}
-	if !strings.Contains(out, "gpt-test | openai | http://localhost:8080/v1") {
+	if !strings.Contains(out, "model=gpt-test") || !strings.Contains(out, "provider=openai") || !strings.Contains(out, "url=http://localhost:8080/v1") {
 		t.Fatalf("autonomous output should show provider routing:\n%s", out)
 	}
 }
