@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -49,8 +50,63 @@ def fail(message: str) -> None:
 
 
 def ok(payload: dict) -> None:
-    payload = {"ok": True, **payload}
+    payload = with_agent_responsibilities({"ok": True, **payload})
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+AGENT_RESPONSIBILITIES = {
+    "gsd-project-researcher": "research",
+    "gsd-phase-researcher": "research",
+    "gsd-codebase-mapper": "research",
+    "gsd-ui-researcher": "research",
+    "gsd-intel-updater": "research",
+    "gsd-advisor-researcher": "research",
+    "gsd-business-analyst": "business_analysis",
+    "gsd-user-profiler": "business_analysis",
+    "gsd-assumptions-analyzer": "business_analysis",
+    "gsd-planner": "plan",
+    "gsd-roadmapper": "plan",
+    "gsd-system-engineer": "architecture",
+    "gsd-software-architect": "architecture",
+    "gsd-framework-selector": "architecture",
+    "gsd-architect": "architecture",
+    "gsd-executor": "implement",
+    "gsd-implementer": "implement",
+    "gsd-fixer": "implement",
+    "gsd-code-fixer": "implement",
+    "gsd-ui-implementer": "implement",
+    "gsd-qa": "qa",
+    "gsd-qa-engineer": "qa",
+    "gsd-verifier": "qa",
+    "gsd-plan-checker": "qa",
+    "gsd-integration-checker": "qa",
+    "gsd-doc-verifier": "qa",
+    "gsd-ui-checker": "qa",
+    "gsd-reviewer": "review",
+    "gsd-code-reviewer": "review",
+    "gsd-security-auditor": "review",
+    "gsd-ui-auditor": "review",
+    "gsd-nyquist-auditor": "review",
+    "gsd-eval-auditor": "review",
+    "gsd-debugger": "debug",
+    "gsd-debug-session-manager": "debug",
+    "gsd-research-synthesizer": "summary",
+    "gsd-doc-writer": "docs",
+}
+
+
+def with_agent_responsibilities(value):
+    if isinstance(value, dict):
+        result = {str(k): with_agent_responsibilities(v) for k, v in value.items()}
+        if result.get("type") == "agent" and not result.get("responsibility"):
+            name = str(result.get("name") or "").strip()
+            responsibility = AGENT_RESPONSIBILITIES.get(name)
+            if responsibility:
+                result["responsibility"] = responsibility
+        return result
+    if isinstance(value, list):
+        return [with_agent_responsibilities(item) for item in value]
+    return value
 
 
 def utc_now() -> str:
@@ -120,9 +176,11 @@ def planning_paths(input_data: dict) -> dict:
         "state": planning_dir / "STATE.md",
         "roadmap": planning_dir / "ROADMAP.md",
         "phases": planning_dir / "phases",
+        "improvements": planning_dir / "improvements",
         "gsd": workspace / ".tastecode" / "gsd",
         "discovery": workspace / ".tastecode" / "gsd" / "discovery.json",
         "runs": workspace / ".tastecode" / "gsd" / "automation",
+        "improvement_runs": workspace / ".tastecode" / "gsd" / "improvements",
     }
 
 
@@ -217,6 +275,24 @@ def roadmap_summary(input_data: dict) -> dict:
     }
 
 
+def optional_roadmap_summary(input_data: dict) -> dict | None:
+    paths = planning_paths(input_data)
+    if not paths["roadmap"].is_file():
+        return None
+    content = paths["roadmap"].read_text(encoding="utf-8", errors="replace")
+    phases = parse_roadmap(content)
+    incomplete = [phase for phase in phases if not phase["complete"]]
+    return {
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "roadmap": str(paths["roadmap"]),
+        "phase_count": len(phases),
+        "incomplete_count": len(incomplete),
+        "phases": phases,
+        "next_phase": incomplete[0] if incomplete else None,
+    }
+
+
 def project_name(paths: dict) -> str:
     name = paths["workspace"].name.strip()
     return name or "new project"
@@ -249,6 +325,723 @@ def project_signals(paths: dict) -> list[str]:
         if name in interesting or name.endswith((".sln", ".csproj")):
             signals.append(name)
     return signals[:12]
+
+
+IGNORE_DIRS = {
+    ".git",
+    ".hg",
+    ".svn",
+    ".planning",
+    ".tastecode",
+    ".codex",
+    ".claude",
+    ".agents",
+    "node_modules",
+    "vendor",
+    "dist",
+    "build",
+    "coverage",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+    "__pycache__",
+    "target",
+    "bin",
+    "obj",
+}
+
+LANGUAGE_EXTENSIONS = {
+    ".go": "Go",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript React",
+    ".js": "JavaScript",
+    ".jsx": "JavaScript React",
+    ".py": "Python",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".cs": "C#",
+    ".php": "PHP",
+    ".rb": "Ruby",
+    ".swift": "Swift",
+    ".html": "HTML",
+    ".css": "CSS",
+    ".scss": "SCSS",
+    ".sql": "SQL",
+    ".md": "Markdown",
+}
+
+ENTRYPOINT_NAMES = {
+    "main.go",
+    "main.ts",
+    "main.tsx",
+    "main.js",
+    "index.ts",
+    "index.tsx",
+    "index.js",
+    "app.ts",
+    "app.tsx",
+    "app.js",
+    "server.ts",
+    "server.js",
+    "manage.py",
+    "main.py",
+    "app.py",
+    "Dockerfile",
+}
+
+PACKAGE_FILES = {
+    "package.json",
+    "go.mod",
+    "Cargo.toml",
+    "pyproject.toml",
+    "requirements.txt",
+    "Pipfile",
+    "poetry.lock",
+    "pom.xml",
+    "build.gradle",
+    "settings.gradle",
+    "composer.json",
+    "Gemfile",
+}
+
+CONFIG_FILE_HINTS = (
+    "tsconfig",
+    "vite.config",
+    "next.config",
+    "nuxt.config",
+    "webpack.config",
+    "rollup.config",
+    "eslint",
+    "prettier",
+    "biome",
+    "tailwind",
+    "docker-compose",
+    "Makefile",
+    ".env.example",
+)
+
+
+def repo_relative(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
+
+
+def short_list(items: list[str], limit: int = 24) -> list[str]:
+    result = []
+    for item in items:
+        text = str(item).strip()
+        if text and text not in result:
+            result.append(text)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def safe_read_text(path: Path, max_chars: int = 20000) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[:max_chars]
+    except OSError:
+        return ""
+
+
+def run_git(workspace: Path, args: list[str]) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(workspace),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def read_package_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def scan_codebase(paths: dict, max_files: int = 2500) -> dict:
+    workspace = paths["workspace"]
+    files: list[str] = []
+    directories: set[str] = set()
+    language_counts: dict[str, int] = {}
+    package_files: list[str] = []
+    config_files: list[str] = []
+    docs: list[str] = []
+    tests: list[str] = []
+    entrypoints: list[str] = []
+    route_like: list[str] = []
+    concern_hits: list[str] = []
+    package_scripts: dict[str, str] = {}
+    dependencies: dict[str, list[str]] = {}
+
+    for root, dirs, names in os.walk(workspace):
+        root_path = Path(root)
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE_DIRS and not d.startswith(".venv"))
+        rel_dir = repo_relative(root_path, workspace)
+        if rel_dir != ".":
+            directories.add(rel_dir)
+        for name in sorted(names):
+            if len(files) >= max_files:
+                break
+            if name.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".lock", ".map")):
+                continue
+            path = root_path / name
+            rel = repo_relative(path, workspace)
+            files.append(rel)
+            suffix = path.suffix.lower()
+            if suffix in LANGUAGE_EXTENSIONS:
+                lang = LANGUAGE_EXTENSIONS[suffix]
+                language_counts[lang] = language_counts.get(lang, 0) + 1
+            if name in PACKAGE_FILES or name.endswith((".csproj", ".sln")):
+                package_files.append(rel)
+            if name == "package.json" and path.parent == workspace:
+                package = read_package_json(path)
+                scripts = package.get("scripts")
+                if isinstance(scripts, dict):
+                    package_scripts = {str(k): str(v) for k, v in scripts.items() if isinstance(k, str)}
+                for key in ("dependencies", "devDependencies"):
+                    values = package.get(key)
+                    if isinstance(values, dict):
+                        dependencies[key] = sorted(str(k) for k in values.keys())[:40]
+            if name.startswith("README") or suffix in {".md", ".mdx", ".rst"}:
+                docs.append(rel)
+            if any(hint in name for hint in CONFIG_FILE_HINTS) or name.startswith(".env"):
+                config_files.append(rel)
+            if name in ENTRYPOINT_NAMES or rel.startswith(("cmd/", "app/", "pages/", "src/main", "src/app", "src/server")):
+                entrypoints.append(rel)
+            lowered = rel.lower()
+            if any(token in lowered for token in ("/route.", "/routes/", "/api/", "controller", "handler", "page.", "screen.")):
+                route_like.append(rel)
+            if re.search(r"(\.test|\.spec|_test)\.", name) or name.endswith("_test.go") or "/test/" in lowered or "/tests/" in lowered:
+                tests.append(rel)
+            if suffix in {".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs"}:
+                text = safe_read_text(path, 12000)
+                for idx, line in enumerate(text.splitlines(), start=1):
+                    if re.search(r"\b(TODO|FIXME|HACK|XXX)\b", line):
+                        concern_hits.append(f"{rel}:{idx}: {line.strip()[:160]}")
+                        break
+        if len(files) >= max_files:
+            break
+
+    readme = ""
+    for candidate in ("README.md", "README.mdx", "README.rst", "README"):
+        path = workspace / candidate
+        if path.is_file():
+            readme = safe_read_text(path, 12000)
+            break
+
+    languages = sorted(language_counts.items(), key=lambda item: (-item[1], item[0]))
+    return {
+        "workspace": str(workspace),
+        "scanned_at": utc_now(),
+        "file_count": len(files),
+        "max_files": max_files,
+        "truncated": len(files) >= max_files,
+        "directories": short_list(sorted(directories), 60),
+        "files": short_list(files, 200),
+        "languages": [{"name": name, "files": count} for name, count in languages],
+        "package_files": short_list(package_files, 30),
+        "config_files": short_list(config_files, 40),
+        "docs": short_list(docs, 30),
+        "tests": short_list(tests, 50),
+        "entrypoints": short_list(entrypoints, 40),
+        "route_like": short_list(route_like, 60),
+        "concern_hits": short_list(concern_hits, 30),
+        "package_scripts": package_scripts,
+        "dependencies": dependencies,
+        "readme_excerpt": readme[:2500].strip(),
+        "git": {
+            "remote": run_git(workspace, ["remote", "get-url", "origin"]),
+            "branch": run_git(workspace, ["rev-parse", "--abbrev-ref", "HEAD"]),
+            "head": run_git(workspace, ["rev-parse", "--short", "HEAD"]),
+        },
+    }
+
+
+def detect_frameworks(scan: dict) -> list[str]:
+    files = set(scan.get("files") or [])
+    packages = set(scan.get("package_files") or [])
+    deps = set()
+    for values in (scan.get("dependencies") or {}).values():
+        if isinstance(values, list):
+            deps.update(str(item) for item in values)
+    frameworks = []
+    if "go.mod" in packages:
+        frameworks.append("Go module")
+    if "package.json" in packages:
+        frameworks.append("Node.js package")
+    if "next" in deps or "next.config.js" in files or "next.config.ts" in files:
+        frameworks.append("Next.js")
+    if "react" in deps:
+        frameworks.append("React")
+    if "vite" in deps or "vite.config.ts" in files or "vite.config.js" in files:
+        frameworks.append("Vite")
+    if "express" in deps:
+        frameworks.append("Express")
+    if "fastify" in deps:
+        frameworks.append("Fastify")
+    if "tailwindcss" in deps or any("tailwind" in item for item in scan.get("config_files", [])):
+        frameworks.append("Tailwind CSS")
+    if "Cargo.toml" in packages:
+        frameworks.append("Rust/Cargo")
+    if "pyproject.toml" in packages or "requirements.txt" in packages:
+        frameworks.append("Python")
+    if "pom.xml" in packages or "build.gradle" in packages:
+        frameworks.append("JVM project")
+    if "Dockerfile" in files or any("docker-compose" in item for item in files):
+        frameworks.append("Dockerized runtime")
+    return short_list(frameworks, 20)
+
+
+def infer_run_commands(scan: dict) -> list[str]:
+    scripts = scan.get("package_scripts") if isinstance(scan.get("package_scripts"), dict) else {}
+    commands = []
+    for name in ("dev", "start", "build", "test", "lint", "typecheck"):
+        if name in scripts:
+            commands.append(f"npm run {name}")
+    packages = set(scan.get("package_files") or [])
+    if "go.mod" in packages:
+        commands.extend(["go test ./...", "go run ./..."])
+    if "Cargo.toml" in packages:
+        commands.extend(["cargo test", "cargo run"])
+    if "pyproject.toml" in packages or "requirements.txt" in packages:
+        commands.extend(["python -m pytest", "python -m pip install -r requirements.txt"])
+    if "Makefile" in set(scan.get("files") or []):
+        commands.append("make")
+    return short_list(commands, 16)
+
+
+def infer_use_cases(paths: dict, scan: dict, frameworks: list[str]) -> list[dict]:
+    name = project_name(paths)
+    readme = scan.get("readme_excerpt") or ""
+    use_cases: list[dict] = []
+    if readme:
+        first_lines = [line.strip(" #-\t") for line in readme.splitlines() if line.strip(" #-\t")]
+        for line in first_lines[:5]:
+            if len(line) >= 18 and not line.lower().startswith(("install", "usage", "license")):
+                use_cases.append(
+                    {
+                        "name": f"Understand current product promise",
+                        "evidence": line[:180],
+                        "source": "README",
+                    }
+                )
+                break
+    for rel in scan.get("route_like") or []:
+        base = Path(rel).stem.replace("_", " ").replace("-", " ")
+        use_cases.append({"name": f"Exercise {base} flow", "evidence": rel, "source": "route/file"})
+        if len(use_cases) >= 5:
+            break
+    if not use_cases:
+        if any("CLI" in item or "Go module" in item or "Rust" in item for item in frameworks):
+            use_cases.append({"name": f"Run {name} from the command line", "evidence": "entrypoint/package scan", "source": "detected stack"})
+        else:
+            use_cases.append({"name": f"Run and verify the primary {name} workflow", "evidence": "repository scan", "source": "default"})
+    use_cases.append({"name": "Install, run, and verify the project locally", "evidence": ", ".join(infer_run_commands(scan)[:4]) or "local commands not detected", "source": "tooling"})
+    return use_cases[:8]
+
+
+def md_list(values: list[str], fallback: str = "Not detected.") -> str:
+    values = [str(value).strip() for value in values if str(value).strip()]
+    if not values:
+        return f"- {fallback}"
+    return "\n".join(f"- `{value}`" if "/" in value or "." in value else f"- {value}" for value in values)
+
+
+def codebase_map_docs(paths: dict, scan: dict) -> dict[str, str]:
+    now = scan["scanned_at"]
+    name = project_name(paths)
+    frameworks = detect_frameworks(scan)
+    commands = infer_run_commands(scan)
+    use_cases = infer_use_cases(paths, scan, frameworks)
+    language_lines = "\n".join(f"- {item['name']}: {item['files']} files" for item in scan["languages"]) or "- Not detected."
+    scripts = scan.get("package_scripts") if isinstance(scan.get("package_scripts"), dict) else {}
+    script_lines = "\n".join(f"- `{key}`: `{value}`" for key, value in sorted(scripts.items())) or "- Not detected."
+    dependency_lines = []
+    for group, values in sorted((scan.get("dependencies") or {}).items()):
+        dependency_lines.append(f"- {group}: " + ", ".join(f"`{item}`" for item in values[:24]))
+    use_case_lines = "\n".join(f"| {idx} | {item['name']} | {item['source']} | {str(item['evidence']).replace('|', '/')} |" for idx, item in enumerate(use_cases, start=1))
+    git = scan.get("git") if isinstance(scan.get("git"), dict) else {}
+    return {
+        "codebase/STACK.md": f"""# Codebase Stack
+
+Generated: {now}
+Workspace: {paths["workspace"]}
+
+## Languages
+
+{language_lines}
+
+## Framework And Runtime Signals
+
+{md_list(frameworks)}
+
+## Package And Build Manifests
+
+{md_list(scan.get("package_files") or [])}
+
+## Package Scripts
+
+{script_lines}
+
+## Local Commands To Verify
+
+{md_list(commands)}
+
+## Dependencies
+
+{chr(10).join(dependency_lines) if dependency_lines else "- Not detected."}
+""",
+        "codebase/STRUCTURE.md": f"""# Codebase Structure
+
+Generated: {now}
+
+## Top Directories
+
+{md_list(scan.get("directories") or [])}
+
+## Entry Points
+
+{md_list(scan.get("entrypoints") or [])}
+
+## Route, Page, Handler, Or API-Like Files
+
+{md_list(scan.get("route_like") or [])}
+
+## Documentation Files
+
+{md_list(scan.get("docs") or [])}
+
+## Structure Guidance
+
+- Add new code beside the closest existing entry point or feature directory.
+- Keep generated GSD planning artifacts under `.planning/`.
+- Keep TasteCode runtime metadata under `.tastecode/`.
+""",
+        "codebase/ARCHITECTURE.md": f"""# Codebase Architecture
+
+Generated: {now}
+
+## Current Architecture Signals
+
+- Frameworks: {", ".join(frameworks) if frameworks else "not detected"}
+- Entry points: {", ".join(f"`{item}`" for item in (scan.get("entrypoints") or [])[:8]) or "not detected"}
+- Route/API-like files: {len(scan.get("route_like") or [])}
+- Test files: {len(scan.get("tests") or [])}
+
+## Likely Boundaries
+
+- Interface boundary: files under route/page/entrypoint paths.
+- Domain boundary: infer from feature directories during phase planning.
+- Integration boundary: confirm from package manifests and imports before changes.
+- Verification boundary: use detected tests and scripts before marking GSD phases complete.
+
+## Architecture Follow-Up For GSD
+
+- Use `gsd-codebase-mapper` for deeper architecture mapping before large refactors.
+- Use `gsd-system-engineer` to verify runtime, deployment, reliability, and security constraints.
+- Use `gsd-software-architect` to convert this map into phase-specific design decisions.
+""",
+        "codebase/INTEGRATIONS.md": f"""# Codebase Integrations
+
+Generated: {now}
+
+## External Dependency Signals
+
+{chr(10).join(dependency_lines) if dependency_lines else "- Not detected."}
+
+## Config And Environment Files
+
+{md_list(scan.get("config_files") or [])}
+
+## Integration Risks
+
+- Do not read `.env` files directly during discovery; record existence only.
+- Confirm credentials, API endpoints, auth providers, databases, and webhooks before autonomous changes.
+- Treat integration behavior as unverified until local tests or smoke checks exercise it.
+""",
+        "codebase/TESTING.md": f"""# Codebase Testing
+
+Generated: {now}
+
+## Test Files
+
+{md_list(scan.get("tests") or [])}
+
+## Test And Quality Commands
+
+{md_list([cmd for cmd in commands if any(token in cmd for token in ("test", "lint", "typecheck"))], "No test command detected. Add one during Phase 1.")}
+
+## Verification Guidance
+
+- Run the most specific test command before broad test suites.
+- If no tests exist, Phase 1 should document a smoke test and Phase 4 should add automated checks.
+- Record exact commands and outputs in GSD phase `VERIFICATION.md`.
+""",
+        "codebase/CONVENTIONS.md": f"""# Codebase Conventions
+
+Generated: {now}
+
+## Formatting And Tooling Config
+
+{md_list(scan.get("config_files") or [])}
+
+## Existing Source Languages
+
+{language_lines}
+
+## Implementation Guidance
+
+- Match existing language, directory, import, and naming patterns before adding abstractions.
+- Prefer existing package scripts and test commands over new tooling.
+- Keep unrelated rewrites out of GSD phase implementation.
+""",
+        "codebase/CONCERNS.md": f"""# Codebase Concerns
+
+Generated: {now}
+
+## TODO/FIXME/HACK Signals
+
+{md_list(scan.get("concern_hits") or [], "No TODO/FIXME/HACK comments detected in scanned files.")}
+
+## Discovery Limits
+
+- Scanned files: {scan["file_count"]}{' (truncated)' if scan.get("truncated") else ''}
+- This is a deterministic first-pass map. Run live mapper agents for deeper code semantics when planning large work.
+
+## Risks To Validate Before Build
+
+- Missing or unclear local run/test commands.
+- Hidden dependency on credentials or external services.
+- Architecture boundaries inferred from file names rather than confirmed by implementation reads.
+""",
+        "USE_CASES.md": f"""# {name} Use Cases From Codebase
+
+Generated: {now}
+
+## Candidate Use Cases
+
+| # | Use Case | Source | Evidence |
+| --- | --- | --- | --- |
+{use_case_lines}
+
+## README Signal
+
+{(scan.get("readme_excerpt") or "No README content detected.")[:1200]}
+
+## Git Metadata
+
+- Remote: {git.get("remote") or "not detected"}
+- Branch: {git.get("branch") or "not detected"}
+- HEAD: {git.get("head") or "not detected"}
+
+## GSD Planning Use
+
+- Use these use cases to seed `REQUIREMENTS.md`.
+- Convert important use cases into roadmap phases or phase acceptance criteria.
+- Ask the user only when the codebase does not reveal product intent.
+""",
+    }
+
+
+def initial_planning_docs_from_codebase(paths: dict, scan: dict) -> dict[str, str]:
+    now = scan["scanned_at"]
+    name = project_name(paths)
+    frameworks = detect_frameworks(scan)
+    commands = infer_run_commands(scan)
+    use_cases = infer_use_cases(paths, scan, frameworks)
+    objective = f"Understand, stabilize, and extend the cloned {name} codebase"
+    use_case_bullets = "\n".join(f"- {item['name']} ({item['source']}: {item['evidence']})" for item in use_cases)
+    return {
+        "PROJECT.md": f"""# {name} Project Context
+
+Generated: {now}
+Workspace: {paths["workspace"]}
+
+## Objective
+
+{objective}
+
+## Codebase Origin
+
+This planning set was initialized from an existing cloned repository by GSD codebase exploration.
+
+## Detected Stack
+
+{md_list(frameworks)}
+
+## Candidate Use Cases
+
+{use_case_bullets}
+
+## Local Commands
+
+{md_list(commands)}
+
+## Codebase Map
+
+- `.planning/codebase/STACK.md`
+- `.planning/codebase/STRUCTURE.md`
+- `.planning/codebase/ARCHITECTURE.md`
+- `.planning/codebase/INTEGRATIONS.md`
+- `.planning/codebase/TESTING.md`
+- `.planning/codebase/CONVENTIONS.md`
+- `.planning/codebase/CONCERNS.md`
+- `.planning/USE_CASES.md`
+""",
+        "REQUIREMENTS.md": f"""# {name} Requirements
+
+Generated: {now}
+
+## Goal
+
+Make the cloned codebase understandable, runnable, and ready for safe feature development.
+
+## Inferred Requirements
+
+| ID | Requirement | Priority | Status |
+| --- | --- | --- | --- |
+| REQ-01 | Document detected stack, project structure, use cases, and verification commands. | P0 | Todo |
+| REQ-02 | Confirm the primary use case with the user before changing product behavior. | P0 | Todo |
+| REQ-03 | Establish reliable local run/test commands for future phases. | P0 | Todo |
+| REQ-04 | Preserve existing behavior while introducing new work. | P0 | Todo |
+| REQ-05 | Convert confirmed use cases into implementation acceptance criteria. | P1 | Todo |
+""",
+        "ROADMAP.md": f"""# Project Roadmap
+
+Generated: {now}
+
+Project: {name}
+
+Planning source: GSD codebase exploration for a cloned repository.
+
+| Phase | Name | Status | Success Criteria |
+| --- | --- | --- | --- |
+| 1 | Codebase orientation and runnable baseline | Todo | Codebase map is reviewed; local run/test commands are verified; product intent is confirmed. |
+| 2 | Use-case and architecture planning | Todo | Primary use cases, system boundaries, and implementation risks are converted into phase plans. |
+| 3 | First safe improvement | Todo | A small, high-confidence improvement is implemented without regressing existing behavior. |
+| 4 | QA, review, and documentation | Todo | Tests or smoke checks pass; docs explain setup, usage, and residual risks. |
+""",
+        "STATE.md": f"""# {name} State
+
+Status: Ready
+Current Phase: none
+Current Phase Name: none
+Last Activity: {now} -- GSD initialized planning from codebase exploration.
+
+## Notes
+
+- This workspace was treated as a cloned existing repository.
+- Review `.planning/codebase/` and `.planning/USE_CASES.md` before autonomous implementation.
+- Use `/gsd start` to begin roadmap execution after confirming the primary use case.
+""",
+    }
+
+
+def write_planning_files(paths: dict, files: dict[str, str], update_existing: bool = False) -> tuple[list[str], list[str], list[str], list[str]]:
+    created: list[str] = []
+    updated: list[str] = []
+    preserved: list[str] = []
+    backups: list[str] = []
+    backup_dir = paths["planning"] / "backups" / utc_now().replace(":", "").replace("-", "")
+    for filename, content in files.items():
+        path = paths["planning"] / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            previous = path.read_text(encoding="utf-8", errors="replace")
+            if update_existing and previous != content:
+                backup_path = backup_dir / filename
+                backup_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, backup_path)
+                path.write_text(content, encoding="utf-8")
+                updated.append(str(path))
+                backups.append(str(backup_path))
+            else:
+                preserved.append(str(path))
+            continue
+        path.write_text(content, encoding="utf-8")
+        created.append(str(path))
+    return created, updated, preserved, backups
+
+
+def explore_codebase_action(input_data: dict) -> dict:
+    paths = planning_paths(input_data)
+    paths["planning"].mkdir(parents=True, exist_ok=True)
+    codebase_dir = paths["planning"] / "codebase"
+    codebase_dir.mkdir(parents=True, exist_ok=True)
+    paths["gsd"].mkdir(parents=True, exist_ok=True)
+    scan = scan_codebase(paths)
+    frameworks = detect_frameworks(scan)
+    use_cases = infer_use_cases(paths, scan, frameworks)
+    codebase_docs = codebase_map_docs(paths, scan)
+    init_planning = not (input_data.get("init_planning") is False or str(input_data.get("init_planning")).lower() == "false")
+    update_existing = truthy(input_data.get("update_existing") or input_data.get("overwrite_existing") or input_data.get("refresh"))
+    files = dict(codebase_docs)
+    if init_planning:
+        for filename, content in initial_planning_docs_from_codebase(paths, scan).items():
+            files.setdefault(filename, content)
+    created, updated, preserved, backups = write_planning_files(paths, files, update_existing=update_existing)
+    metadata_path = paths["gsd"] / "codebase-map.json"
+    metadata = {
+        "action": "explore_codebase",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "codebase_dir": str(codebase_dir),
+        "metadata": str(metadata_path),
+        "scan": scan,
+        "frameworks": frameworks,
+        "run_commands": infer_run_commands(scan),
+        "use_cases": use_cases,
+        "created": created,
+        "updated": updated,
+        "preserved": preserved,
+        "backups": backups,
+    }
+    metadata_path.write_text(json.dumps(json_safe(metadata), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {
+        "action": "explore_codebase",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "codebase_dir": str(codebase_dir),
+        "metadata": str(metadata_path),
+        "file_count": scan["file_count"],
+        "languages": scan["languages"],
+        "frameworks": frameworks,
+        "run_commands": metadata["run_commands"],
+        "use_cases": use_cases,
+        "created": created,
+        "updated": updated,
+        "preserved": preserved,
+        "backups": backups,
+        "recommended_assets": [
+            {"type": "workflow", "name": "map-codebase"},
+            {"type": "agent", "name": "gsd-codebase-mapper"},
+            {"type": "agent", "name": "gsd-project-researcher"},
+            {"type": "agent", "name": "gsd-system-engineer"},
+            {"type": "agent", "name": "gsd-software-architect"},
+            {"type": "agent", "name": "gsd-qa-engineer"},
+        ],
+        "assistant_instructions": [
+            "Review the generated .planning/codebase documents before changing code.",
+            "Confirm the primary use case if README and route evidence are ambiguous.",
+            "Run detected local commands or establish them during Phase 1.",
+            "Use /gsd start to execute the initialized roadmap after the codebase map is accepted.",
+        ],
+        "guide_commands": ["/gsd explore", "/gsd map", "/gsd start", "/gsd roadmap"],
+    }
 
 
 DISCOVERY_QUESTIONS = [
@@ -1372,7 +2165,7 @@ def run_workflow(input_data: dict) -> None:
     workflow_path = KINDS["workflow"] / f"{clean_name(name)}.md"
     workflow = read_asset("workflow", name) if workflow_path.is_file() else None
     references = []
-    for ref in ("agent-contracts", "context-budget", "gates", "ui-brand"):
+    for ref in ("agent-contracts", "context-budget", "gates", "ui-brand", "multi-developer-github"):
         ref_path = KINDS["reference"] / f"{ref}.md"
         if ref_path.is_file():
             references.append(read_asset("reference", ref))
@@ -1716,6 +2509,7 @@ def autonomous_start(input_data: dict) -> dict:
             "next_step": {
                 "assistant_instructions": [
                     "All roadmap phases are already marked complete.",
+                    "Run /gsd debug <issue> to investigate bugs without reopening roadmap phases.",
                     "Run /gsd status to inspect the latest state or /gsd new to create a new plan.",
                 ]
             },
@@ -1812,6 +2606,7 @@ def autonomous_next(input_data: dict) -> dict:
             "status": "complete",
             "assistant_instructions": [
                 "All roadmap phases are marked complete.",
+                "Use /gsd debug <issue> for post-completion bug investigation without changing roadmap completion state.",
                 "Run final verification, update project documentation, and summarize completed work.",
             ],
         }
@@ -1824,6 +2619,131 @@ def autonomous_next(input_data: dict) -> dict:
     return {"action": "autonomous_next", "run": run, "status": "started_next_phase", "next_step": begin}
 
 
+def improvement_objective(input_data: dict, paths: dict) -> str:
+    value = (
+        input_data.get("objective")
+        or input_data.get("idea")
+        or input_data.get("goal")
+        or input_data.get("args")
+        or input_data.get("description")
+        or ""
+    )
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if text:
+        return text
+    return f"Autonomously discover, choose, and build the highest-impact improvement for {project_name(paths)}."
+
+
+def write_improvement_session(paths: dict, session_dir: Path, run: dict, roadmap: dict | None) -> Path:
+    session_dir.mkdir(parents=True, exist_ok=True)
+    session_path = session_dir / "IMPROVEMENT.md"
+    if not session_path.is_file():
+        roadmap_line = "none"
+        if roadmap:
+            roadmap_line = f"{roadmap['phase_count']} phases, {roadmap['incomplete_count']} incomplete"
+        session_path.write_text(
+            "\n".join(
+                [
+                    "# GSD Improvement Session",
+                    "",
+                    f"Run: {run['run_id']}",
+                    f"Status: {run['status']}",
+                    f"Created: {run['created_at']}",
+                    f"Workspace: {run['workspace']}",
+                    f"Planning: {run['planning_dir']}",
+                    f"Objective seed: {run['objective']}",
+                    f"Roadmap: {roadmap_line}",
+                    "",
+                    "## Live Loop Contract",
+                    "",
+                    "- Discover current project behavior, planning state, code health, user value gaps, and technical leverage points.",
+                    "- Generate candidate improvements with evidence, value, risk, and effort notes.",
+                    "- Select one objective that can be built and verified in this session, or add a roadmap phase if the scope is too large.",
+                    "- Implement in small steps with QA and code review evidence.",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+    return session_path
+
+
+def improve_action(input_data: dict) -> dict:
+    paths = planning_paths(input_data)
+    paths["planning"].mkdir(parents=True, exist_ok=True)
+    paths["improvements"].mkdir(parents=True, exist_ok=True)
+    paths["improvement_runs"].mkdir(parents=True, exist_ok=True)
+    objective = improvement_objective(input_data, paths)
+    run_id = str(input_data.get("run_id") or f"improve-{int(time.time() * 1000)}")
+    slug = safe_slug(objective)
+    session_dir = paths["improvements"] / f"{run_id}-{slug}"
+    roadmap = optional_roadmap_summary(input_data)
+    created_state = ensure_state_file(paths)
+    state_content = paths["state"].read_text(encoding="utf-8")
+    state_content = upsert_field(state_content, "Status", "Improving project")
+    state_content = upsert_field(state_content, "Current Improvement", run_id)
+    state_content = upsert_field(state_content, "Current Improvement Objective", objective)
+    state_content = upsert_field(state_content, "Current Improvement Directory", str(session_dir))
+    state_content = upsert_field(state_content, "Last Activity", f"{utc_now()} -- Improvement session started.")
+    paths["state"].write_text(state_content, encoding="utf-8")
+    run = {
+        "run_id": run_id,
+        "status": "ready",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "improvement_dir": str(session_dir),
+        "objective": objective,
+        "created_at": utc_now(),
+        "updated_at": utc_now(),
+        "mode": str(input_data.get("mode") or "autonomous").strip() or "autonomous",
+        "signals": project_signals(paths),
+        "roadmap": roadmap,
+    }
+    session_path = write_improvement_session(paths, session_dir, run, roadmap)
+    (paths["improvement_runs"] / f"{run_id}.json").write_text(
+        json.dumps(json_safe(run), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        "action": "improve",
+        "status": "ready",
+        "mode": "autonomous_improve",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "state": str(paths["state"]),
+        "state_created": created_state,
+        "improvement_dir": str(session_dir),
+        "session": str(session_path),
+        "run": run,
+        "objective": objective,
+        "signals": project_signals(paths),
+        "roadmap": roadmap,
+        "assistant_instructions": [
+            "Start live autonomous improvement now; do not only summarize this GSD output.",
+            "Analyze the current project, planning docs, roadmap, codebase signals, recent changes, and knowledge graph context when available.",
+            "Use researcher, business analysis, system engineering, and software architecture perspectives to propose 3-5 new improvement ideas.",
+            "Choose the highest-confidence objective using value, risk, effort, evidence, and fit with the current project.",
+            "Create or update improvement artifacts in the improvement directory: IDEAS.md, OBJECTIVE.md, PLAN.md, EXECUTION.md, QA.md, REVIEW.md, and SUMMARY.md as needed.",
+            "Autonomously build the selected improvement in small verified steps. If the chosen idea is too large, add or update a ROADMAP.md phase instead of doing unbounded work.",
+            "Run QA and code review before finalizing. Record commands, files checked, bugs found, fixes, residual risk, and satisfied/blocked/unverified status.",
+        ],
+        "recommended_assets": [
+            {"type": "workflow", "name": "improve"},
+            {"type": "workflow", "name": "autonomous"},
+            {"type": "agent", "name": "gsd-project-researcher"},
+            {"type": "agent", "name": "gsd-business-analyst"},
+            {"type": "agent", "name": "gsd-system-engineer"},
+            {"type": "agent", "name": "gsd-software-architect"},
+            {"type": "agent", "name": "gsd-roadmapper"},
+            {"type": "agent", "name": "gsd-executor"},
+            {"type": "agent", "name": "gsd-qa-engineer"},
+            {"type": "agent", "name": "gsd-code-reviewer"},
+            {"type": "agent", "name": "gsd-verifier"},
+        ],
+        "guide_commands": ["/gsd improve [objective]"],
+    }
+
+
 def state_action(input_data: dict) -> dict:
     paths = planning_paths(input_data)
     created = ensure_state_file(paths)
@@ -1834,6 +2754,63 @@ def state_action(input_data: dict) -> dict:
         "created": created,
         "fields": read_state(paths),
         "content": paths["state"].read_text(encoding="utf-8"),
+    }
+
+
+def debug_action(input_data: dict) -> dict:
+    paths = planning_paths(input_data)
+    debug_dir = paths["planning"] / "debug"
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    args = str(input_data.get("args") or input_data.get("issue") or input_data.get("description") or "").strip()
+    subcommand = str(input_data.get("subcommand") or "").strip().lower()
+    slug = str(input_data.get("slug") or "").strip()
+    if not subcommand:
+        first = args.split(maxsplit=1)[0].lower() if args else ""
+        if first in {"list", "status", "continue"}:
+            subcommand = first
+            remainder = args.split(maxsplit=1)[1].strip() if len(args.split(maxsplit=1)) > 1 else ""
+            if remainder:
+                slug = remainder
+        else:
+            subcommand = "start"
+    roadmap = None
+    roadmap_complete = False
+    if paths["roadmap"].is_file():
+        try:
+            roadmap = roadmap_summary(input_data)
+            roadmap_complete = bool(roadmap["phases"]) and roadmap["incomplete_count"] == 0
+        except SystemExit:
+            roadmap = None
+    instructions = [
+        "Use the bundled gsd:debug workflow and gsd-debugger agents for a persistent debug session.",
+        "Debugging is allowed even when all roadmap phases are complete; do not reopen or mark roadmap phases incomplete just to investigate a bug.",
+        "Create or update session files under .planning/debug/ and keep evidence, hypotheses, eliminated causes, fix, and verification there.",
+        "Prefer diagnose-only mode when the user asks to find root cause before applying a fix.",
+    ]
+    if subcommand == "list":
+        instructions.append("List active .planning/debug/*.md sessions and stop without spawning a debugger.")
+    elif subcommand == "status":
+        instructions.append(f"Show debug session status for {slug or '<slug>'} and stop without changing files.")
+    elif subcommand == "continue":
+        instructions.append(f"Resume .planning/debug/{slug or '<slug>'}.md through gsd-debug-session-manager.")
+    else:
+        instructions.append("Start a new debug session from the issue description, gather missing symptoms, then delegate to gsd-debug-session-manager.")
+    return {
+        "action": "debug",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "debug_dir": str(debug_dir),
+        "mode": subcommand,
+        "issue": args,
+        "slug": slug,
+        "roadmap_complete": roadmap_complete,
+        "roadmap": roadmap,
+        "assistant_instructions": instructions,
+        "recommended_assets": [
+            {"type": "command", "name": "debug"},
+            {"type": "agent", "name": "gsd-debug-session-manager"},
+            {"type": "agent", "name": "gsd-debugger"},
+        ],
     }
 
 
@@ -1863,8 +2840,14 @@ def main() -> None:
             ok(bootstrap_project(input_data))
         else:
             ok(interactive_new_project(input_data))
+    elif action in {"explore", "scan", "map", "explore_codebase", "map_codebase", "codebase_explore", "codebase", "codebase_init", "init_codebase"}:
+        ok(explore_codebase_action(input_data))
     elif action == "state":
         ok(state_action(input_data))
+    elif action in {"improve", "autonomous_improve", "improve_project"}:
+        ok(improve_action(input_data))
+    elif action in {"debug", "debugger"}:
+        ok(debug_action(input_data))
     elif action in {"phase", "phase_status"}:
         ok({"action": "phase_status", **phase_state(input_data)})
     elif action in {"begin_phase", "phase_begin"}:

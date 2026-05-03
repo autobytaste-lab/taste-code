@@ -10,6 +10,10 @@ allowed-tools:
 
 Manage parallel workstreams for concurrent milestone work.
 
+When several developers or agents are contributing through GitHub, workstreams
+also control file ownership and PR conflict prevention. Use `/gsd collaborate`
+to initialize `.planning/collaboration/OWNERSHIP.md` and per-workstream PR notes.
+
 ## Usage
 
 `/gsd-workstreams [subcommand] [args]`
@@ -25,6 +29,7 @@ Manage parallel workstreams for concurrent milestone work.
 | `progress` | Progress summary across all workstreams |
 | `complete <name>` | Archive a completed workstream |
 | `resume <name>` | Resume work in a workstream |
+| `github <name>` | Show GitHub branch, ownership, sync, and PR checklist for a workstream |
 
 ## Step 1: Parse Subcommand
 
@@ -62,6 +67,15 @@ Archive the workstream to milestones/.
 
 ### resume
 Set the workstream as active and suggest `/gsd-resume-work --ws <name>`.
+
+### github
+Load `references/multi-developer-github.md`, inspect `.planning/collaboration/OWNERSHIP.md`,
+and show:
+- recommended branch: `gsd/<workstream>/<owner>/<objective>`
+- owned paths and shared files
+- sync command: `git fetch origin && git rebase <base>`
+- draft PR command using `.planning/workstreams/<name>/PR.md`
+- conflict blockers that must be resolved before continuing
 
 ## Step 3: Display Results
 

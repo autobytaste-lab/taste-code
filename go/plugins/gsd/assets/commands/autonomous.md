@@ -28,6 +28,7 @@ Uses ROADMAP.md phase discovery and Skill() flat invocations for each phase comm
 <execution_context>
 @~/.claude/get-shit-done/workflows/autonomous.md
 @~/.claude/get-shit-done/references/ui-brand.md
+@~/.claude/get-shit-done/references/multi-developer-github.md
 </execution_context>
 
 <context>

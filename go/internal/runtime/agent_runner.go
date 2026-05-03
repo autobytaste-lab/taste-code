@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -43,28 +45,46 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	if job.Manifest.Model != nil && strings.TrimSpace(*job.Manifest.Model) != "" {
-		model := strings.TrimSpace(*job.Manifest.Model)
-		cfg.FeatureConfig.Model = &model
-	}
-	if job.Manifest.Provider != nil && strings.TrimSpace(*job.Manifest.Provider) != "" {
-		provider := strings.TrimSpace(*job.Manifest.Provider)
-		cfg.FeatureConfig.DefaultProvider = &provider
-	} else if job.Manifest.Model != nil && strings.TrimSpace(*job.Manifest.Model) != "" {
-		if meta := api.MetadataForModel(strings.TrimSpace(*job.Manifest.Model)); meta != nil {
-			provider := meta.Provider.String()
-			cfg.FeatureConfig.DefaultProvider = &provider
+	attempts := agentRunAttempts(cfg, job.Manifest)
+	var lastErr error
+	for idx, attempt := range attempts {
+		attemptCfg := applyAgentRunAttempt(cfg, attempt)
+		client, err := api.NewClient(attemptCfg)
+		if err != nil {
+			lastErr = fmt.Errorf("create api client: %w", err)
+			if idx+1 < len(attempts) {
+				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
+				continue
+			}
+			return lastErr
 		}
+		if missing := missingAgentRequiredCapabilities(client, attempt); len(missing) > 0 {
+			lastErr = fmt.Errorf("model %s is missing required capabilities: %s", client.Model(), strings.Join(missing, ", "))
+			if idx+1 < len(attempts) {
+				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
+				continue
+			}
+			return lastErr
+		}
+		tracker := &agentRunTracker{}
+		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if idx+1 < len(attempts) && tracker.canFallback() {
+			recordAgentFallbackAttempt(&job.Manifest, attempt, err)
+			continue
+		}
+		return err
 	}
-	if job.Manifest.BaseURL != nil && strings.TrimSpace(*job.Manifest.BaseURL) != "" {
-		baseURL := strings.TrimSpace(*job.Manifest.BaseURL)
-		cfg.FeatureConfig.BaseURL = &baseURL
+	if lastErr != nil {
+		return lastErr
 	}
-	client, err := api.NewClient(cfg)
-	if err != nil {
-		return fmt.Errorf("create api client: %w", err)
-	}
+	return fmt.Errorf("agent has no runnable model route")
+}
 
+func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
 	agentSession := session.New()
 	agentSession.WithWorkspaceRoot(workspaceDir)
 	if job.Manifest.ManifestFile != "" {
@@ -74,9 +94,10 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 
 	allowedTools := allowedToolNamesForAgentJob(job.AllowedTools)
 	subagentExecutor := NewSubagentToolExecutorForWorkspace(workspaceDir, allowedTools)
+	trackingExecutor := &mutationTrackingToolExecutor{inner: subagentExecutor, tracker: tracker}
 	rt := New(agentSession, client,
 		WithAllowedTools(allowedTools),
-		WithToolExecutor(subagentExecutor),
+		WithToolExecutor(trackingExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
 		WithWorkspacePromptContext(workspaceDir),
 		WithMaxIterations(8),
@@ -89,6 +110,9 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	summary, err := rt.RunTurn(ctx, job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
+			if tracker != nil {
+				tracker.observeEvent(event)
+			}
 			if event.IsText() {
 				streamed.WriteString(event.TextDelta)
 			}
@@ -113,6 +137,204 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 		}
 	}
 	return nil
+}
+
+type agentRunAttempt struct {
+	ModelEntryID string
+	Provider     string
+	Model        string
+	BaseURL      string
+	Required     []string
+	Preferred    []string
+	Capabilities []string
+}
+
+func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []agentRunAttempt {
+	manifestModel := stringPtrTrim(manifest.Model)
+	primary := agentRunAttempt{
+		ModelEntryID: stringPtrTrim(manifest.ModelEntryID),
+		Provider:     stringPtrTrim(manifest.Provider),
+		Model:        manifestModel,
+		BaseURL:      stringPtrTrim(manifest.BaseURL),
+		Required:     append([]string(nil), manifest.RequiredCapabilities...),
+		Preferred:    append([]string(nil), manifest.PreferredCapabilities...),
+		Capabilities: append([]string(nil), manifest.Capabilities...),
+	}
+	if primary.Model == "" && cfg != nil && cfg.FeatureConfig.Model != nil {
+		primary.Model = strings.TrimSpace(*cfg.FeatureConfig.Model)
+	}
+	if primary.Provider == "" && manifestModel == "" && cfg != nil && cfg.FeatureConfig.DefaultProvider != nil {
+		primary.Provider = strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+	}
+	if primary.BaseURL == "" && cfg != nil && cfg.FeatureConfig.BaseURL != nil {
+		primary.BaseURL = strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
+	}
+	attempts := []agentRunAttempt{primary}
+	if len(manifest.FallbackChain) == 0 {
+		return attempts
+	}
+	reg, _ := modelrouting.LoadRegistry(cfg)
+	seen := map[string]bool{primary.ModelEntryID: true}
+	for _, id := range manifest.FallbackChain {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		entry, ok := reg.Models[id]
+		if !ok || !entry.Enabled {
+			continue
+		}
+		provider, ok := reg.Providers[entry.ProviderID]
+		if !ok || !provider.Enabled {
+			continue
+		}
+		attempts = append(attempts, agentRunAttempt{
+			ModelEntryID: entry.ID,
+			Provider:     provider.Provider.String(),
+			Model:        entry.Model,
+			BaseURL:      provider.BaseURL,
+			Required:     append([]string(nil), manifest.RequiredCapabilities...),
+			Preferred:    append([]string(nil), manifest.PreferredCapabilities...),
+			Capabilities: capabilityStrings(entry.Capabilities),
+		})
+		seen[id] = true
+	}
+	return attempts
+}
+
+func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *config.RuntimeConfig {
+	if cfg == nil {
+		cfg = &config.RuntimeConfig{}
+	}
+	copyCfg := *cfg
+	copyFeature := cfg.FeatureConfig
+	if strings.TrimSpace(attempt.Model) != "" {
+		model := strings.TrimSpace(attempt.Model)
+		copyFeature.Model = &model
+	}
+	if strings.TrimSpace(attempt.Provider) != "" {
+		provider := strings.TrimSpace(attempt.Provider)
+		copyFeature.DefaultProvider = &provider
+	} else if strings.TrimSpace(attempt.Model) != "" {
+		if meta := api.MetadataForModel(strings.TrimSpace(attempt.Model)); meta != nil {
+			provider := meta.Provider.String()
+			copyFeature.DefaultProvider = &provider
+		}
+	}
+	if strings.TrimSpace(attempt.BaseURL) != "" {
+		baseURL := strings.TrimSpace(attempt.BaseURL)
+		copyFeature.BaseURL = &baseURL
+	}
+	copyCfg.FeatureConfig = copyFeature
+	return &copyCfg
+}
+
+func missingAgentRequiredCapabilities(client *api.Client, attempt agentRunAttempt) []string {
+	required := parseRouteCapabilities(attempt.Required)
+	if len(required) == 0 {
+		return nil
+	}
+	available := parseRouteCapabilities(attempt.Capabilities)
+	if len(available) == 0 && client != nil {
+		available = client.Capabilities().Capabilities
+	}
+	missing := []string{}
+	for _, requiredCap := range required {
+		found := false
+		for _, cap := range available {
+			if cap == requiredCap {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, string(requiredCap))
+		}
+	}
+	sort.Strings(missing)
+	return missing
+}
+
+func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAttempt, cause error) {
+	if manifest == nil {
+		return
+	}
+	reason := "unknown error"
+	if cause != nil {
+		reason = cause.Error()
+	}
+	manifest.FallbackAttempts = append(manifest.FallbackAttempts, tools.AgentFallbackAttempt{
+		ModelEntryID: attempt.ModelEntryID,
+		Provider:     attempt.Provider,
+		Model:        attempt.Model,
+		BaseURL:      attempt.BaseURL,
+		Reason:       reason,
+		At:           time.Now().UTC().Format(time.RFC3339),
+	})
+	_ = tools.SaveAgentManifest(manifest)
+}
+
+func stringPtrTrim(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
+type agentRunTracker struct {
+	mu              sync.Mutex
+	assistantEvent  bool
+	mutatingToolRun bool
+}
+
+func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
+	if t == nil {
+		return
+	}
+	switch event.Type {
+	case "", types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone:
+		return
+	}
+	t.mu.Lock()
+	t.assistantEvent = true
+	t.mu.Unlock()
+}
+
+func (t *agentRunTracker) markTool(toolName string) {
+	if t == nil {
+		return
+	}
+	if isParallelReadOnlyTool(toolName) {
+		return
+	}
+	t.mu.Lock()
+	t.mutatingToolRun = true
+	t.assistantEvent = true
+	t.mu.Unlock()
+}
+
+func (t *agentRunTracker) canFallback() bool {
+	if t == nil {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return !t.assistantEvent && !t.mutatingToolRun
+}
+
+type mutationTrackingToolExecutor struct {
+	inner   ToolExecutor
+	tracker *agentRunTracker
+}
+
+func (e *mutationTrackingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	if e != nil && e.tracker != nil {
+		e.tracker.markTool(toolName)
+	}
+	if e == nil || e.inner == nil {
+		return "", fmt.Errorf("tool executor is not configured")
+	}
+	return e.inner.Execute(ctx, toolName, input)
 }
 
 func allowedToolNamesForAgentJob(allowed map[string]struct{}) []string {

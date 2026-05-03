@@ -9,6 +9,21 @@ Git integration for GSD framework.
 The git log should read like a changelog of what shipped, not a diary of planning activity.
 </core_principle>
 
+<multi_developer_principle>
+
+**Protect the shared GitHub base.**
+
+When multiple developers, agents, or terminals are contributing at the same time:
+- use one branch per developer/workstream
+- use explicit file ownership before editing
+- do not push directly to protected branches
+- open draft PRs early so GitHub can report conflicts
+- rebase or merge the agreed base branch before marking a PR ready
+- coordinate shared files through `.planning/collaboration/OWNERSHIP.md`
+
+Follow `references/multi-developer-github.md` whenever work is concurrent or expected to become a GitHub PR.
+</multi_developer_principle>
+
 <commit_points>
 
 | Event                   | Commit? | Why                                              |

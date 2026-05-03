@@ -10,6 +10,9 @@ tools. It can also drive a `.planning` roadmap loop:
 - `roadmap_analyze` reads `.planning/ROADMAP.md` and detects remaining phases.
 - `new_project` / `bootstrap_project` creates PROJECT.md, REQUIREMENTS.md,
   ROADMAP.md, and STATE.md for a fresh project.
+- `explore_codebase` scans a cloned repository, creates `.planning/codebase/`
+  maps, infers use cases, writes `.planning/USE_CASES.md`, and initializes
+  missing planning metadata without overwriting existing docs by default.
 - `state` creates or reads `.planning/STATE.md`.
 - `begin_phase` opens `.planning/phases/<phase>` and updates current state.
 - `complete_phase` marks the phase complete in roadmap/state.
@@ -35,6 +38,10 @@ Example tool payloads:
 ```
 
 ```json
+{"action":"explore_codebase"}
+```
+
+```json
 {"action":"autonomous_start"}
 ```
 
@@ -47,6 +54,8 @@ In the TasteCode REPL, call the plugin live with slash commands:
 ```text
 /gsd new_project
 /gsd new "Build a CLI notes app"
+/gsd explore
+/gsd map
 /gsd autonomous_start
 /gsd start
 /gsd complete 1

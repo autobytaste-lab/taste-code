@@ -472,6 +472,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleAutomationBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "model_registry_status":
+		return handleModelRegistryStatusBuiltin(input)
+	case "model_route_preview":
+		return handleModelRoutePreviewBuiltin(input)
 	case "knowledge_graph_build":
 		return handleKnowledgeGraphBuildBuiltin(input)
 	case "knowledge_graph_update":

@@ -109,7 +109,15 @@ type PromptCacheEvent struct {
 
 // AutoCompactionEvent holds details about automatic session compaction applied during a turn.
 type AutoCompactionEvent struct {
-	RemovedMessageCount int `json:"removed_message_count"`
+	RemovedMessageCount int     `json:"removed_message_count"`
+	Reason              string  `json:"reason,omitempty"`
+	TaskKind            string  `json:"task_kind,omitempty"`
+	BackupPath          string  `json:"backup_path,omitempty"`
+	BeforeTokens        int     `json:"before_tokens,omitempty"`
+	AfterTokens         int     `json:"after_tokens,omitempty"`
+	RequiredFreeTokens  int     `json:"required_free_tokens,omitempty"`
+	AvailableFreeTokens int     `json:"available_free_tokens,omitempty"`
+	Pressure            float64 `json:"pressure,omitempty"`
 }
 
 // TurnSummary summarizes one completed runtime turn.

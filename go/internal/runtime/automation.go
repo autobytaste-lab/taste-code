@@ -28,6 +28,7 @@ type automationInput struct {
 	Provider         string `json:"provider,omitempty"`
 	BaseURL          string `json:"base_url,omitempty"`
 	BaseURLCamel     string `json:"baseURL,omitempty"`
+	Privacy          string `json:"privacy,omitempty"`
 	LaneCount        int    `json:"lane_count,omitempty"`
 	IsolateWorkspace *bool  `json:"isolate_workspace,omitempty"`
 	Wait             bool   `json:"wait,omitempty"`
@@ -447,13 +448,21 @@ func automationProfileLanes(objective string, state automationState, profile aut
 	}
 	for len(templates) < profile.LaneCount {
 		templates = append(templates, autonomousLaneIn{
-			Name:         fmt.Sprintf("implement-%d", len(templates)+1),
-			Description:  "Implement a scoped slice of the phase and coordinate with the other lanes.",
-			SubagentType: "general-purpose",
+			Name:           fmt.Sprintf("implement-%d", len(templates)+1),
+			Description:    "Implement a scoped slice of the phase and coordinate with the other lanes.",
+			SubagentType:   "general-purpose",
+			Responsibility: "implement",
 		})
 	}
 	lanes := make([]autonomousLaneIn, 0, len(templates))
 	for _, lane := range templates {
+		if lane.Responsibility == "" {
+			lane.Responsibility = autonomousLaneResponsibility(lane)
+		}
+		lane.Complexity = profile.Complexity
+		if lane.Privacy == "" {
+			lane.Privacy = strings.TrimSpace(params.Privacy)
+		}
 		lane.Prompt = automationLanePrompt(baseObjective, state, profile, lane)
 		if lane.Model == "" {
 			lane.Model = params.Model
@@ -473,62 +482,62 @@ func automationLaneTemplates(kind string) []autonomousLaneIn {
 	switch kind {
 	case "architecture_discovery":
 		return []autonomousLaneIn{
-			{Name: "researcher", Description: "Research requirements, existing code, constraints, and unknowns before design decisions.", SubagentType: "Explore"},
-			{Name: "system-engineer", Description: "Design the system shape, integration boundaries, and operational constraints.", SubagentType: "Plan"},
-			{Name: "architect", Description: "Select implementation approach, interfaces, data flow, and technology stack tradeoffs.", SubagentType: "Plan"},
-			{Name: "implementer", Description: "Apply the chosen baseline or architecture changes in scoped files.", SubagentType: "general-purpose"},
-			{Name: "reviewer", Description: "Review architecture decisions, risks, and missing verification.", SubagentType: "Verification"},
+			{Name: "researcher", Description: "Research requirements, existing code, constraints, and unknowns before design decisions.", SubagentType: "Explore", Responsibility: "research"},
+			{Name: "system-engineer", Description: "Design the system shape, integration boundaries, and operational constraints.", SubagentType: "Plan", Responsibility: "architecture"},
+			{Name: "architect", Description: "Select implementation approach, interfaces, data flow, and technology stack tradeoffs.", SubagentType: "Plan", Responsibility: "architecture"},
+			{Name: "implementer", Description: "Apply the chosen baseline or architecture changes in scoped files.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "reviewer", Description: "Review architecture decisions, risks, and missing verification.", SubagentType: "Verification", Responsibility: "review"},
 		}
 	case "verification_release":
 		return []autonomousLaneIn{
-			{Name: "qa", Description: "Run and expand focused verification for the completed workflow.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review changes for regressions, missing tests, and release blockers.", SubagentType: "Verification"},
-			{Name: "docs", Description: "Update usage notes, release notes, and residual risk documentation.", SubagentType: "general-purpose"},
-			{Name: "fixer", Description: "Fix issues found by QA and reviewer lanes without broad refactors.", SubagentType: "general-purpose"},
-			{Name: "release-check", Description: "Confirm final commands, changed files, and handoff readiness.", SubagentType: "Verification"},
+			{Name: "qa", Description: "Run and expand focused verification for the completed workflow.", SubagentType: "Verification", Responsibility: "qa"},
+			{Name: "reviewer", Description: "Review changes for regressions, missing tests, and release blockers.", SubagentType: "Verification", Responsibility: "review"},
+			{Name: "docs", Description: "Update usage notes, release notes, and residual risk documentation.", SubagentType: "general-purpose", Responsibility: "docs"},
+			{Name: "fixer", Description: "Fix issues found by QA and reviewer lanes without broad refactors.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "release-check", Description: "Confirm final commands, changed files, and handoff readiness.", SubagentType: "Verification", Responsibility: "qa"},
 		}
 	case "integration_hardening":
 		return []autonomousLaneIn{
-			{Name: "system-engineer", Description: "Map integration boundaries, config, persistence, and failure modes.", SubagentType: "Plan"},
-			{Name: "implementer", Description: "Implement integration and hardening work in scoped increments.", SubagentType: "general-purpose"},
-			{Name: "qa", Description: "Verify integration behavior, error handling, and recovery paths.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review operational risks, compatibility, and missing tests.", SubagentType: "Verification"},
-			{Name: "docs", Description: "Document configuration, operations, and migration notes.", SubagentType: "general-purpose"},
+			{Name: "system-engineer", Description: "Map integration boundaries, config, persistence, and failure modes.", SubagentType: "Plan", Responsibility: "architecture"},
+			{Name: "implementer", Description: "Implement integration and hardening work in scoped increments.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "qa", Description: "Verify integration behavior, error handling, and recovery paths.", SubagentType: "Verification", Responsibility: "qa"},
+			{Name: "reviewer", Description: "Review operational risks, compatibility, and missing tests.", SubagentType: "Verification", Responsibility: "review"},
+			{Name: "docs", Description: "Document configuration, operations, and migration notes.", SubagentType: "general-purpose", Responsibility: "docs"},
 		}
 	case "security":
 		return []autonomousLaneIn{
-			{Name: "security-auditor", Description: "Inspect trust boundaries, permissions, secrets, and abuse cases.", SubagentType: "Verification"},
-			{Name: "implementer", Description: "Apply scoped security fixes and validation behavior.", SubagentType: "general-purpose"},
-			{Name: "qa", Description: "Verify negative paths, permission boundaries, and regression coverage.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review residual security risks and required follow-ups.", SubagentType: "Verification"},
+			{Name: "security-auditor", Description: "Inspect trust boundaries, permissions, secrets, and abuse cases.", SubagentType: "Verification", Responsibility: "review"},
+			{Name: "implementer", Description: "Apply scoped security fixes and validation behavior.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "qa", Description: "Verify negative paths, permission boundaries, and regression coverage.", SubagentType: "Verification", Responsibility: "qa"},
+			{Name: "reviewer", Description: "Review residual security risks and required follow-ups.", SubagentType: "Verification", Responsibility: "review"},
 		}
 	case "ui":
 		return []autonomousLaneIn{
-			{Name: "ui-researcher", Description: "Inspect current UI patterns, states, and interaction constraints.", SubagentType: "Explore"},
-			{Name: "ui-implementer", Description: "Implement the UI behavior with responsive layout and stable states.", SubagentType: "general-purpose"},
-			{Name: "qa", Description: "Verify UI behavior, screenshots where available, and edge states.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review UX consistency, accessibility risks, and regressions.", SubagentType: "Verification"},
+			{Name: "ui-researcher", Description: "Inspect current UI patterns, states, and interaction constraints.", SubagentType: "Explore", Responsibility: "research", HasImageInput: true},
+			{Name: "ui-implementer", Description: "Implement the UI behavior with responsive layout and stable states.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "qa", Description: "Verify UI behavior, screenshots where available, and edge states.", SubagentType: "Verification", Responsibility: "qa", HasImageInput: true},
+			{Name: "reviewer", Description: "Review UX consistency, accessibility risks, and regressions.", SubagentType: "Verification", Responsibility: "review", HasImageInput: true},
 		}
 	case "performance":
 		return []autonomousLaneIn{
-			{Name: "profiler", Description: "Find bottlenecks and concurrency opportunities with evidence.", SubagentType: "Explore"},
-			{Name: "optimizer", Description: "Implement focused performance and concurrency improvements.", SubagentType: "general-purpose"},
-			{Name: "qa", Description: "Verify correctness, race risks, and benchmark or timing evidence.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review algorithmic tradeoffs and operational risks.", SubagentType: "Verification"},
+			{Name: "profiler", Description: "Find bottlenecks and concurrency opportunities with evidence.", SubagentType: "Explore", Responsibility: "research"},
+			{Name: "optimizer", Description: "Implement focused performance and concurrency improvements.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "qa", Description: "Verify correctness, race risks, and benchmark or timing evidence.", SubagentType: "Verification", Responsibility: "qa"},
+			{Name: "reviewer", Description: "Review algorithmic tradeoffs and operational risks.", SubagentType: "Verification", Responsibility: "review"},
 		}
 	case "documentation":
 		return []autonomousLaneIn{
-			{Name: "doc-researcher", Description: "Inspect implementation, commands, and user-facing behavior to document accurately.", SubagentType: "Explore"},
-			{Name: "doc-writer", Description: "Update documentation and examples in the appropriate files.", SubagentType: "general-purpose"},
-			{Name: "reviewer", Description: "Verify docs against current behavior and flag stale claims.", SubagentType: "Verification"},
+			{Name: "doc-researcher", Description: "Inspect implementation, commands, and user-facing behavior to document accurately.", SubagentType: "Explore", Responsibility: "research"},
+			{Name: "doc-writer", Description: "Update documentation and examples in the appropriate files.", SubagentType: "general-purpose", Responsibility: "docs"},
+			{Name: "reviewer", Description: "Verify docs against current behavior and flag stale claims.", SubagentType: "Verification", Responsibility: "review"},
 		}
 	default:
 		return []autonomousLaneIn{
-			{Name: "explorer", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore"},
-			{Name: "implementer", Description: "Implement the requested phase work in the relevant files.", SubagentType: "general-purpose"},
-			{Name: "qa", Description: "Run focused validation and inspect failures.", SubagentType: "Verification"},
-			{Name: "reviewer", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "Verification"},
-			{Name: "docs", Description: "Update documentation and migration notes when behavior changes.", SubagentType: "general-purpose"},
+			{Name: "explorer", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore", Responsibility: "research"},
+			{Name: "implementer", Description: "Implement the requested phase work in the relevant files.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "qa", Description: "Run focused validation and inspect failures.", SubagentType: "Verification", Responsibility: "qa"},
+			{Name: "reviewer", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "Verification", Responsibility: "review"},
+			{Name: "docs", Description: "Update documentation and migration notes when behavior changes.", SubagentType: "general-purpose", Responsibility: "docs"},
 		}
 	}
 }
@@ -556,7 +565,7 @@ Worker/team contract:
 - Do not undo another lane's work.
 - Before broad grep/read scans, use knowledge graph tools when available:
   - Use knowledge_graph_status to check freshness.
-  - Use knowledge_graph_update when the graph is stale and workspace-write tools are allowed.
+  - Use knowledge_graph_update when the graph or embeddings are stale/missing and workspace-write tools are allowed.
   - Use knowledge_graph_architecture for architecture/discovery lanes.
   - Use knowledge_graph_related_context for implementation/research lanes.
   - Use knowledge_graph_impact and knowledge_graph_review_context for QA/reviewer lanes and changed-file verification.
@@ -596,10 +605,25 @@ func createAutomationWorkers(state automationState, profile automationTaskProfil
 	}
 	ids := make([]string, 0, profile.WorkerCount)
 	for i := 0; i < profile.WorkerCount; i++ {
+		responsibility := "implement"
+		switch {
+		case profile.Kind == "architecture_discovery" && i == 0:
+			responsibility = "architecture"
+		case profile.Kind == "verification_release" || i%3 == 1:
+			responsibility = "qa"
+		case i%3 == 2:
+			responsibility = "review"
+		}
+		description := fmt.Sprintf("%s worker %d for %s", responsibility, i+1, profile.Kind)
+		prompt := automationPhaseText(state.Current)
 		raw, err := handleWorkerCreate(mustJSON(map[string]interface{}{
 			"cwd":                             state.CWD,
 			"trusted_roots":                   []string{state.CWD},
 			"auto_recover_prompt_misdelivery": true,
+			"description":                     description,
+			"prompt":                          prompt,
+			"responsibility":                  responsibility,
+			"complexity":                      profile.Complexity,
 		}))
 		if err != nil {
 			return nil, err

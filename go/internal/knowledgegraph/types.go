@@ -37,20 +37,21 @@ type Graph struct {
 }
 
 type Stats struct {
-	Exists         bool           `json:"exists"`
-	Root           string         `json:"root,omitempty"`
-	IndexPath      string         `json:"index_path,omitempty"`
-	DBPath         string         `json:"db_path,omitempty"`
-	BuiltAt        string         `json:"built_at,omitempty"`
-	FileCount      int            `json:"file_count"`
-	NodeCount      int            `json:"node_count"`
-	EdgeCount      int            `json:"edge_count"`
-	Languages      map[string]int `json:"languages,omitempty"`
-	Stale          bool           `json:"stale"`
-	Disabled       bool           `json:"disabled,omitempty"`
-	MissingFiles   int            `json:"missing_files,omitempty"`
-	ChangedFiles   int            `json:"changed_files,omitempty"`
-	UntrackedFiles int            `json:"untracked_files,omitempty"`
+	Exists         bool            `json:"exists"`
+	Root           string          `json:"root,omitempty"`
+	IndexPath      string          `json:"index_path,omitempty"`
+	DBPath         string          `json:"db_path,omitempty"`
+	BuiltAt        string          `json:"built_at,omitempty"`
+	FileCount      int             `json:"file_count"`
+	NodeCount      int             `json:"node_count"`
+	EdgeCount      int             `json:"edge_count"`
+	Languages      map[string]int  `json:"languages,omitempty"`
+	Stale          bool            `json:"stale"`
+	Disabled       bool            `json:"disabled,omitempty"`
+	MissingFiles   int             `json:"missing_files,omitempty"`
+	ChangedFiles   int             `json:"changed_files,omitempty"`
+	UntrackedFiles int             `json:"untracked_files,omitempty"`
+	Embeddings     *EmbeddingStats `json:"embeddings,omitempty"`
 }
 
 type SearchResult struct {
@@ -70,14 +71,16 @@ type BuildResult struct {
 }
 
 type UpdateResult struct {
-	Root         string       `json:"root"`
-	IndexPath    string       `json:"index_path"`
-	DBPath       string       `json:"db_path"`
-	Updated      bool         `json:"updated"`
-	Reason       string       `json:"reason"`
-	StatusBefore Stats        `json:"status_before"`
-	StatusAfter  Stats        `json:"status_after"`
-	Build        *BuildResult `json:"build,omitempty"`
+	Root           string                `json:"root"`
+	IndexPath      string                `json:"index_path"`
+	DBPath         string                `json:"db_path"`
+	Updated        bool                  `json:"updated"`
+	Reason         string                `json:"reason"`
+	StatusBefore   Stats                 `json:"status_before"`
+	StatusAfter    Stats                 `json:"status_after"`
+	Build          *BuildResult          `json:"build,omitempty"`
+	EmbeddingBuild *EmbeddingBuildResult `json:"embedding_build,omitempty"`
+	EmbeddingError string                `json:"embedding_error,omitempty"`
 }
 
 type QueryResult struct {
@@ -125,6 +128,8 @@ type RelatedContext struct {
 	Matches        []SearchResult `json:"matches"`
 	ExpandedNodes  []Node         `json:"expanded_nodes,omitempty"`
 	SuggestedReads []string       `json:"suggested_reads"`
+	SearchModes    []string       `json:"search_modes,omitempty"`
+	Warnings       []string       `json:"warnings,omitempty"`
 }
 
 type ArchitectureOverview struct {
@@ -163,6 +168,19 @@ type EmbeddingBuildResult struct {
 	BuiltAt    string `json:"built_at"`
 }
 
+type EmbeddingStats struct {
+	Enabled    bool   `json:"enabled"`
+	Exists     bool   `json:"exists"`
+	Provider   string `json:"provider,omitempty"`
+	Model      string `json:"model,omitempty"`
+	BaseURL    string `json:"base_url,omitempty"`
+	Dimensions int    `json:"dimensions,omitempty"`
+	NodeCount  int    `json:"node_count,omitempty"`
+	BuiltAt    string `json:"built_at,omitempty"`
+	Stale      bool   `json:"stale"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 type EmbeddingSearchResult struct {
 	Query      string         `json:"query"`
 	Provider   string         `json:"provider"`
@@ -170,6 +188,13 @@ type EmbeddingSearchResult struct {
 	Dimensions int            `json:"dimensions"`
 	Results    []SearchResult `json:"results"`
 	Count      int            `json:"count"`
+}
+
+type RelatedContextOptions struct {
+	UseEmbeddings bool
+	Provider      string
+	Model         string
+	BaseURL       string
 }
 
 type GraphExport struct {

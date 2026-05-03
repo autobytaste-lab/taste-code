@@ -347,10 +347,16 @@ func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string
 	duration := time.Since(start)
 
 	if err != nil {
+		stderrText := strings.TrimSpace(stderr.String())
+		stdoutText := strings.TrimSpace(stdout.String())
+		outputText := stderrText
+		if outputText == "" {
+			outputText = stdoutText
+		}
 		return "", fmt.Errorf(
-			"plugin tool `%s` from `%s` failed for `%s`: %v (stderr: %s, duration: %s)",
+			"plugin tool `%s` from `%s` failed for `%s`: %v (output: %s, duration: %s)",
 			t.Name, t.PluginID, t.Command,
-			err, strings.TrimSpace(stderr.String()), duration,
+			err, outputText, duration,
 		)
 	}
 

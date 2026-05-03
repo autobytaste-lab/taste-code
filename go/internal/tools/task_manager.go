@@ -22,37 +22,44 @@ const (
 
 // TaskPacket defines a structured task specification.
 type TaskPacket struct {
-	AcceptanceTests []string          // Test cases the task must pass
-	BranchPolicy    string            // Branch naming/creation policy
-	CommitPolicy    string            // Commit message/formatting policy
-	EscalationPolicy string           // When/how to escalate issues
-	Objective       string            // High-level goal description
-	Repo            string            // Repository path or URL
-	Scope           string            // What the task should accomplish
+	AcceptanceTests   []string          // Test cases the task must pass
+	BranchPolicy      string            // Branch naming/creation policy
+	CommitPolicy      string            // Commit message/formatting policy
+	EscalationPolicy  string            // When/how to escalate issues
+	Objective         string            // High-level goal description
+	Repo              string            // Repository path or URL
+	Scope             string            // What the task should accomplish
 	ReportingContract map[string]string // Key-value reporting requirements
+	Responsibility    string            // Optional model routing responsibility
+	Privacy           string            // Optional model routing privacy hint
+	ModelEntryID      string            // Selected model registry entry
+	Provider          string            // Selected provider name
+	Model             string            // Selected model name
+	BaseURL           string            // Selected provider base URL
+	FallbackChain     []string          // Ordered fallback model entry IDs
 }
 
 // TaskInfo holds metadata about a managed task.
 type TaskInfo struct {
-	ID          string     `json:"id"`
-	Objective   string     `json:"objective"`
-	Status      TaskStatus `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	AcceptanceTests []string `json:"acceptance_tests,omitempty"`
+	ID              string     `json:"id"`
+	Objective       string     `json:"objective"`
+	Status          TaskStatus `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	AcceptanceTests []string   `json:"acceptance_tests,omitempty"`
 }
 
 // Manager handles task lifecycle and persistence.
 type Manager struct {
-	mu     sync.Mutex
-	tasks  map[string]*TaskInfo
+	mu        sync.Mutex
+	tasks     map[string]*TaskInfo
 	storePath string
 }
 
 // NewManager creates a new task manager with the given store path.
 func NewManager(storePath string) *Manager {
 	return &Manager{
-		tasks:   make(map[string]*TaskInfo),
+		tasks:     make(map[string]*TaskInfo),
 		storePath: storePath,
 	}
 }
@@ -68,11 +75,11 @@ func (m *Manager) CreateTask(packet TaskPacket) (string, error) {
 
 	id := generateID()
 	task := &TaskInfo{
-		ID:            id,
-		Objective:     packet.Objective,
-		Status:        TaskPending,
-		CreatedAt:     time.Now(),
-		UpdatedAt:     time.Now(),
+		ID:              id,
+		Objective:       packet.Objective,
+		Status:          TaskPending,
+		CreatedAt:       time.Now(),
+		UpdatedAt:       time.Now(),
 		AcceptanceTests: packet.AcceptanceTests,
 	}
 

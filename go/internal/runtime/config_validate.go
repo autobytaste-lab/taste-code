@@ -156,6 +156,10 @@ var topLevelFields = []FieldSpec{
 	{"env", FieldObject},
 	{"aliases", FieldObject},
 	{"providerFallbacks", FieldObject},
+	{"modelCapabilities", FieldObject},
+	{"providers", FieldObject},
+	{"models", FieldObject},
+	{"agentModelRouting", FieldObject},
 	{"httpClient", FieldObject},
 	{"trustedRoots", FieldStringArray},
 }
@@ -207,6 +211,21 @@ var oauthFields = []FieldSpec{
 	{"callbackPort", FieldNumber},
 	{"manualRedirectUrl", FieldString},
 	{"scopes", FieldStringArray},
+}
+
+var agentModelRoutingFields = []FieldSpec{
+	{"enabled", FieldBool},
+	{"defaultProfile", FieldString},
+	{"default_profile", FieldString},
+	{"localFirst", FieldBool},
+	{"local_first", FieldBool},
+	{"fallbackPolicy", FieldString},
+	{"fallback_policy", FieldString},
+	{"maxFallbacks", FieldNumber},
+	{"max_fallbacks", FieldNumber},
+	{"healthCacheTTLSeconds", FieldNumber},
+	{"health_cache_ttl_seconds", FieldNumber},
+	{"responsibilities", FieldObject},
 }
 
 var deprecatedFields = []DeprecatedField{
@@ -409,6 +428,11 @@ func ValidateConfigFile(
 	}
 	if httpClient, ok := object["httpClient"].(map[string]interface{}); ok {
 		sub := validateObjectKeys(httpClient, httpClientFields, "httpClient", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
+	if routing, ok := object["agentModelRouting"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(routing, agentModelRoutingFields, "agentModelRouting", source, pathDisplay)
 		result.Errors = append(result.Errors, sub.Errors...)
 		result.Warnings = append(result.Warnings, sub.Warnings...)
 	}

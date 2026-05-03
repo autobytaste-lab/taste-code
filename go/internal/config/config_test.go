@@ -478,6 +478,48 @@ func TestLoadFromDir(t *testing.T) {
 	content := `{
 		"defaultProvider": "openai",
 		"model": "gpt-4o",
+			"modelCapabilities": {
+				"local-multimodal": {
+					"provider": "openai",
+					"capabilities": ["tool all", "vision", "text to image"]
+				}
+			},
+			"providers": {
+				"local-lmstudio": {
+					"type": "openai-compatible",
+					"baseURL": "http://127.0.0.1:1234/v1",
+					"apiKeyEnv": "",
+					"enabled": true,
+					"priority": 80,
+					"local": true
+				}
+			},
+			"models": {
+				"local-qwopus": {
+					"provider": "local-lmstudio",
+					"model": "qwopus3.6-27b-v1-preview",
+					"capabilities": ["tool_call", "reasoning", "vision"],
+					"responsibilities": ["implement", "qa", "review"],
+					"quality": 8,
+					"speed": 6,
+					"cost": 1,
+					"contextWindow": 256000,
+					"maxOutputTokens": 16000,
+					"enabled": true
+				}
+			},
+			"agentModelRouting": {
+				"enabled": true,
+				"defaultProfile": "balanced",
+				"localFirst": true,
+				"fallbackPolicy": "same_responsibility_then_default",
+				"maxFallbacks": 3,
+				"healthCacheTTLSeconds": 300,
+				"responsibilities": {
+					"implement": ["local-qwopus"],
+					"qa": "local-qwopus"
+				}
+			},
 			"compaction": {"input_token_threshold": 100000},
 			"httpClient": {"timeoutMs": 45000},
 			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
@@ -534,6 +576,33 @@ func TestLoadFromDir(t *testing.T) {
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
 	}
+	if got := cfg.FeatureConfig.ModelCapabilities["local-multimodal"]; got.Provider != "openai" || len(got.Capabilities) != 3 || got.Capabilities[0] != "tool all" {
+		t.Errorf("unexpected model capabilities override: %+v", got)
+	}
+	provider := cfg.FeatureConfig.Providers["local-lmstudio"]
+	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
+		t.Errorf("unexpected provider routing config: %+v", provider)
+	}
+	modelEntry := cfg.FeatureConfig.Models["local-qwopus"]
+	if modelEntry.Provider != "local-lmstudio" || modelEntry.Model != "qwopus3.6-27b-v1-preview" || modelEntry.ContextWindow != 256000 || modelEntry.MaxOutputTokens != 16000 {
+		t.Errorf("unexpected model routing entry: %+v", modelEntry)
+	}
+	if len(modelEntry.Capabilities) != 3 || modelEntry.Capabilities[0] != "tool_call" || len(modelEntry.Responsibilities) != 3 || modelEntry.Responsibilities[0] != "implement" {
+		t.Errorf("unexpected model route metadata: %+v", modelEntry)
+	}
+	if modelEntry.Enabled == nil || !*modelEntry.Enabled || modelEntry.Quality != 8 || modelEntry.Speed != 6 || modelEntry.Cost != 1 {
+		t.Errorf("unexpected model route scores: %+v", modelEntry)
+	}
+	routing := cfg.FeatureConfig.AgentModelRouting
+	if !routing.Enabled || routing.DefaultProfile != "balanced" || !routing.LocalFirst || routing.FallbackPolicy != "same_responsibility_then_default" || routing.MaxFallbacks != 3 || routing.HealthCacheTTLSeconds != 300 {
+		t.Errorf("unexpected agent routing policy: %+v", routing)
+	}
+	if got := routing.Responsibilities["implement"]; len(got) != 1 || got[0] != "local-qwopus" {
+		t.Errorf("unexpected implement route preference: %+v", got)
+	}
+	if got := routing.Responsibilities["qa"]; len(got) != 1 || got[0] != "local-qwopus" {
+		t.Errorf("unexpected qa route preference: %+v", got)
+	}
 	if cfg.FeatureConfig.KnowledgeGraph.Enabled == nil || !*cfg.FeatureConfig.KnowledgeGraph.Enabled {
 		t.Fatalf("expected knowledge graph enabled, got %+v", cfg.FeatureConfig.KnowledgeGraph)
 	}
@@ -549,6 +618,49 @@ func TestLoadFromDir(t *testing.T) {
 	embeddings := cfg.FeatureConfig.KnowledgeGraph.Embeddings
 	if !embeddings.Enabled || embeddings.Provider != "openai-compatible" || embeddings.Model != "text-embedding-test" || embeddings.BaseURL == "" || embeddings.Dimensions != 384 {
 		t.Errorf("unexpected knowledge graph embeddings: %+v", embeddings)
+	}
+}
+
+func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.T) {
+	_, result, err := ParseConfigFileWithValidation([]byte(`{
+		"defaultProvider": "openai",
+		"baseURL": "http://127.0.0.1:1234/v1",
+		"providers": {
+			"local-lmstudio": {
+				"type": "openai-compatible",
+				"baseURL": "http://127.0.0.1:1234/v1",
+				"apiKeyEnv": "",
+				"enabled": true,
+				"priority": 80,
+				"local": true
+			}
+		},
+		"models": {
+			"local-qwopus": {
+				"provider": "local-lmstudio",
+				"model": "qwopus3.6-27b-v1-preview",
+				"capabilities": ["tool_call"],
+				"responsibilities": ["implement"],
+				"quality": 8,
+				"speed": 6,
+				"cost": 1
+			}
+		},
+		"agentModelRouting": {
+			"enabled": true,
+			"defaultProfile": "balanced",
+			"localFirst": true,
+			"fallbackPolicy": "same_responsibility_then_default",
+			"maxFallbacks": 2,
+			"healthCacheTTLSeconds": 300,
+			"responsibilities": {"implement": ["local-qwopus"]}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseConfigFileWithValidation failed: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("routing schema should not produce validation errors: %+v", result.Errors)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 )
 
 func TestKnowledgeGraphBuiltinsBuildStatusAndSearch(t *testing.T) {
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
 
@@ -209,5 +210,173 @@ func RunSemanticSearch() {}
 	}
 	if !strings.Contains(searchJSON, `"provider":"openai-compatible"`) || !strings.Contains(searchJSON, `"results"`) {
 		t.Fatalf("unexpected semantic search output: %s", searchJSON)
+	}
+}
+
+func TestKnowledgeGraphRelatedContextUsesConfiguredProviderEmbeddings(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "routes.go"), []byte(`package sample
+
+func Handler() {
+	// landing route returns missing page when the home page is not registered
+}
+`), 0o644); err != nil {
+		t.Fatalf("write fixture failed: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if request.Model != "text-embedding-context" || len(request.Input) == 0 {
+			t.Fatalf("unexpected request: %+v", request)
+		}
+		response := struct {
+			Data []struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}{}
+		for i, input := range request.Input {
+			vector := []float64{0, 1, 0}
+			lower := strings.ToLower(input)
+			if strings.Contains(lower, "landing route returns missing page") || strings.Contains(lower, "missing landing registered home") {
+				vector = []float64{1, 0, 0}
+			}
+			response.Data = append(response.Data, struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			}{Index: i, Embedding: vector})
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Fatalf("encode response: %v", err)
+		}
+	}))
+	defer server.Close()
+	settingsDir := filepath.Join(root, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatalf("create settings dir: %v", err)
+	}
+	settings := `{"knowledgeGraph":{"embeddings":{"enabled":true,"provider":"openai-compatible","baseUrl":"` + server.URL + `/v1","model":"text-embedding-context"}}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	if _, err := handleKnowledgeGraphBuildBuiltin(`{"cwd":"` + root + `"}`); err != nil {
+		t.Fatalf("knowledge_graph_build failed: %v", err)
+	}
+	if _, err := handleKnowledgeGraphEmbedBuiltin(`{"cwd":"` + root + `"}`); err != nil {
+		t.Fatalf("knowledge_graph_embed failed: %v", err)
+	}
+	relatedJSON, err := handleKnowledgeGraphRelatedContextBuiltin(`{"cwd":"` + root + `","query":"missing landing registered home","max_results":5,"max_files":3}`)
+	if err != nil {
+		t.Fatalf("knowledge_graph_related_context failed: %v", err)
+	}
+	if !strings.Contains(relatedJSON, `"semantic"`) || !strings.Contains(relatedJSON, `routes.go`) || strings.Contains(relatedJSON, `Semantic embeddings are configured but no matching`) {
+		t.Fatalf("related context should use configured provider embeddings: %s", relatedJSON)
+	}
+}
+
+func TestKnowledgeGraphEmbeddingToolsUseUserSettings(t *testing.T) {
+	configHome := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
+
+func RunSemanticSearch() {}
+`), 0o644); err != nil {
+		t.Fatalf("write fixture failed: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if request.Model != "text-embedding-user" || len(request.Input) == 0 {
+			t.Fatalf("unexpected request: %+v", request)
+		}
+		response := struct {
+			Data []struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}{}
+		for i := range request.Input {
+			response.Data = append(response.Data, struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			}{Index: i, Embedding: []float64{float64(i + 1), 0.5, 0.125}})
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Fatalf("encode response: %v", err)
+		}
+	}))
+	defer server.Close()
+	settings := `{"knowledgeGraph":{"embeddings":{"enabled":true,"provider":"openai-compatible","baseUrl":"` + server.URL + `/v1","model":"text-embedding-user"}}}`
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatalf("write user settings: %v", err)
+	}
+	if _, err := handleKnowledgeGraphBuildBuiltin(`{"cwd":"` + root + `"}`); err != nil {
+		t.Fatalf("knowledge_graph_build failed: %v", err)
+	}
+	embedJSON, err := handleKnowledgeGraphEmbedBuiltin(`{"cwd":"` + root + `"}`)
+	if err != nil {
+		t.Fatalf("knowledge_graph_embed failed: %v", err)
+	}
+	if !strings.Contains(embedJSON, `"provider":"openai-compatible"`) || !strings.Contains(embedJSON, `"model":"text-embedding-user"`) {
+		t.Fatalf("unexpected embed output from user settings: %s", embedJSON)
+	}
+}
+
+func TestKnowledgeGraphEmbeddingToolsAcceptBaseUrlInput(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
+
+func RunSemanticSearch() {}
+`), 0o644); err != nil {
+		t.Fatalf("write fixture failed: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if request.Model != "text-embedding-direct" || len(request.Input) == 0 {
+			t.Fatalf("unexpected request: %+v", request)
+		}
+		response := struct {
+			Data []struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}{}
+		for i := range request.Input {
+			response.Data = append(response.Data, struct {
+				Index     int       `json:"index"`
+				Embedding []float64 `json:"embedding"`
+			}{Index: i, Embedding: []float64{float64(i + 1), 0.25, 0.75}})
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Fatalf("encode response: %v", err)
+		}
+	}))
+	defer server.Close()
+	if _, err := handleKnowledgeGraphBuildBuiltin(`{"cwd":"` + root + `"}`); err != nil {
+		t.Fatalf("knowledge_graph_build failed: %v", err)
+	}
+	embedJSON, err := handleKnowledgeGraphEmbedBuiltin(`{"cwd":"` + root + `","provider":"openai-compatible","model":"text-embedding-direct","baseUrl":"` + server.URL + `/v1"}`)
+	if err != nil {
+		t.Fatalf("knowledge_graph_embed failed: %v", err)
+	}
+	if !strings.Contains(embedJSON, `"provider":"openai-compatible"`) || !strings.Contains(embedJSON, `"model":"text-embedding-direct"`) {
+		t.Fatalf("unexpected embed output from baseUrl input: %s", embedJSON)
 	}
 }

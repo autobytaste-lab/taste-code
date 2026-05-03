@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type BubbleREPLConfig struct {
 	BroadCWDAllowed bool
 	ContextUsed     uint32
 	ContextMax      uint32
+	WorkforceStatus func() *BubbleREPLWorkforceEvent
 }
 
 // BubbleREPLStreamEvent streams assistant deltas and finish state into the active TUI response.
@@ -38,6 +40,9 @@ type BubbleREPLStreamEvent struct {
 	Tool          *BubbleREPLToolBlock
 	Ask           *BubbleREPLAskPrompt
 	ContextWindow *BubbleREPLContextWindow
+	TokenSpeed    *BubbleREPLTokenSpeed
+	Compaction    *BubbleREPLCompactionEvent
+	Workforce     *BubbleREPLWorkforceEvent
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -55,6 +60,59 @@ type BubbleREPLAskPrompt struct {
 type BubbleREPLContextWindow struct {
 	Used uint32
 	Max  uint32
+}
+
+// BubbleREPLTokenSpeed carries the live output-token generation rate for the active LLM request.
+type BubbleREPLTokenSpeed struct {
+	OutputTokens    uint32
+	TokensPerSecond float64
+}
+
+// BubbleREPLCompactionEvent describes proactive or threshold compaction during a turn.
+type BubbleREPLCompactionEvent struct {
+	Reason              string
+	TaskKind            string
+	BackupID            string
+	RemovedMessageCount int
+	BeforeTokens        int
+	AfterTokens         int
+}
+
+// BubbleREPLWorkforceEvent describes active agent and team work.
+type BubbleREPLWorkforceEvent struct {
+	Source string
+	Teams  []BubbleREPLTeamStatus
+	Agents []BubbleREPLAgentStatus
+}
+
+// BubbleREPLTeamStatus is a compact TUI snapshot of a team lane group.
+type BubbleREPLTeamStatus struct {
+	TeamID     string
+	Name       string
+	Status     string
+	TaskCount  int
+	AgentCount int
+	Summary    BubbleREPLTeamSummary
+	Agents     []BubbleREPLAgentStatus
+}
+
+// BubbleREPLTeamSummary aggregates agent status counts for one team.
+type BubbleREPLTeamSummary struct {
+	Running   int
+	Completed int
+	Failed    int
+	Unknown   int
+}
+
+// BubbleREPLAgentStatus is a compact TUI snapshot of an agent lane.
+type BubbleREPLAgentStatus struct {
+	AgentID        string
+	Name           string
+	Status         string
+	Responsibility string
+	Model          string
+	Provider       string
+	WorkspaceMode  string
 }
 
 // BubbleREPLToolBlock carries one tool execution result for the conversation view.
@@ -89,30 +147,36 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 }
 
 type bubbleREPLModel struct {
-	ctx              context.Context
-	cfg              BubbleREPLConfig
-	submit           BubbleREPLSubmit
-	width            int
-	height           int
-	input            []rune
-	cursor           int
-	history          []bubbleEntry
-	status           string
-	busy             bool
-	frame            int
-	finish           string
-	streamCh         chan tea.Msg
-	ctxUsed          uint32
-	ctxMax           uint32
-	scroll           int
-	followTail       bool
-	showToolOutput   bool
-	askPrompt        *BubbleREPLAskPrompt
-	askSelected      int
-	askMultiSelected map[int]bool
-	slashSelected    int
-	errText          string
-	quitting         bool
+	ctx               context.Context
+	cfg               BubbleREPLConfig
+	submit            BubbleREPLSubmit
+	width             int
+	height            int
+	input             []rune
+	cursor            int
+	history           []bubbleEntry
+	status            string
+	busy              bool
+	frame             int
+	finish            string
+	streamCh          chan tea.Msg
+	ctxUsed           uint32
+	ctxMax            uint32
+	llmOutputTokens   uint32
+	llmTokenSpeed     float64
+	compactionNotice  string
+	workforceTeams    map[string]BubbleREPLTeamStatus
+	workforceAgents   map[string]BubbleREPLAgentStatus
+	lastWorkforcePoll time.Time
+	scroll            int
+	followTail        bool
+	showToolOutput    bool
+	askPrompt         *BubbleREPLAskPrompt
+	askSelected       int
+	askMultiSelected  map[int]bool
+	slashSelected     int
+	errText           string
+	quitting          bool
 }
 
 type bubbleEntry struct {
@@ -129,6 +193,8 @@ type bubbleEntry struct {
 	Duration      time.Duration
 	Streaming     bool
 	Finish        string
+	OutputTokens  uint32
+	TokenSpeed    float64
 }
 
 type bubbleResponseMsg struct {
@@ -159,6 +225,19 @@ type bubbleContextWindowMsg struct {
 	ContextWindow BubbleREPLContextWindow
 }
 
+type bubbleTokenSpeedMsg struct {
+	TokenSpeed BubbleREPLTokenSpeed
+}
+
+type bubbleCompactionMsg struct {
+	Compaction BubbleREPLCompactionEvent
+}
+
+type bubbleWorkforceMsg struct {
+	Workforce BubbleREPLWorkforceEvent
+	Silent    bool
+}
+
 type bubbleSubmitDoneMsg struct {
 	Result   BubbleREPLSubmitResult
 	Err      error
@@ -167,18 +246,22 @@ type bubbleSubmitDoneMsg struct {
 
 type bubbleAnimationTickMsg time.Time
 
+const workforcePollInterval = 2 * time.Second
+
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
 	return bubbleREPLModel{
-		ctx:        ctx,
-		cfg:        cfg,
-		submit:     submit,
-		width:      80,
-		height:     24,
-		status:     "ready",
-		ctxUsed:    cfg.ContextUsed,
-		ctxMax:     cfg.ContextMax,
-		followTail: true,
-		history:    nil,
+		ctx:             ctx,
+		cfg:             cfg,
+		submit:          submit,
+		width:           80,
+		height:          24,
+		status:          "ready",
+		ctxUsed:         cfg.ContextUsed,
+		ctxMax:          cfg.ContextMax,
+		followTail:      true,
+		history:         nil,
+		workforceTeams:  map[string]BubbleREPLTeamStatus{},
+		workforceAgents: map[string]BubbleREPLAgentStatus{},
 	}
 }
 
@@ -193,7 +276,12 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.frame++
-		return m, bubbleAnimationTickCmd()
+		cmd := bubbleAnimationTickCmd()
+		if m.cfg.WorkforceStatus != nil && time.Since(m.lastWorkforcePoll) >= workforcePollInterval {
+			m.lastWorkforcePoll = time.Now()
+			return m, tea.Batch(cmd, bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
+		}
+		return m, cmd
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -209,6 +297,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		m.status = "ready"
 		m.finish = ""
+		m.llmOutputTokens = 0
+		m.llmTokenSpeed = 0
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -262,6 +352,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		}
 		m.finish = ""
+		m.llmOutputTokens = 0
+		m.llmTokenSpeed = 0
 		m.scrollAfterHistoryChange()
 		return m, nil
 	case bubbleStreamFinishMsg:
@@ -290,6 +382,25 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case bubbleContextWindowMsg:
 		m.updateContextWindow(msg.ContextWindow)
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleTokenSpeedMsg:
+		m.updateTokenSpeed(msg.TokenSpeed)
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleCompactionMsg:
+		m.compactionNotice = formatCompactionNotice(msg.Compaction)
+		if m.compactionNotice != "" {
+			m.history = append(m.history, bubbleEntry{Role: "system", Content: m.compactionNotice})
+			m.scrollAfterHistoryChange()
+		}
+		return m, waitBubbleStreamCmd(m.streamCh)
+	case bubbleWorkforceMsg:
+		m.mergeWorkforceEvent(msg.Workforce)
+		if !msg.Silent {
+			if notice := formatWorkforceEventNotice(msg.Workforce); notice != "" {
+				m.history = append(m.history, bubbleEntry{Role: "workforce", Content: notice})
+				m.scrollAfterHistoryChange()
+			}
+		}
 		return m, waitBubbleStreamCmd(m.streamCh)
 	case tea.MouseMsg:
 		switch msg.Type {
@@ -351,6 +462,9 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "running"
 			m.finish = ""
 			m.errText = ""
+			m.compactionNotice = ""
+			m.llmOutputTokens = 0
+			m.llmTokenSpeed = 0
 			m.scrollToBottom()
 			return m, tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, text, m.streamCh), waitBubbleStreamCmd(m.streamCh))
 		case tea.KeyBackspace, tea.KeyDelete:
@@ -466,6 +580,15 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 				if event.ContextWindow != nil {
 					streamCh <- bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}
 				}
+				if event.TokenSpeed != nil {
+					streamCh <- bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed}
+				}
+				if event.Compaction != nil {
+					streamCh <- bubbleCompactionMsg{Compaction: *event.Compaction}
+				}
+				if event.Workforce != nil {
+					streamCh <- bubbleWorkforceMsg{Workforce: *event.Workforce}
+				}
 			})
 			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
 			close(streamCh)
@@ -491,6 +614,19 @@ func bubbleAnimationTickCmd() tea.Cmd {
 	return tea.Tick(220*time.Millisecond, func(t time.Time) tea.Msg {
 		return bubbleAnimationTickMsg(t)
 	})
+}
+
+func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
+	return func() tea.Msg {
+		if provider == nil {
+			return nil
+		}
+		event := provider()
+		if event == nil || workforceEventEmpty(*event) {
+			return nil
+		}
+		return bubbleWorkforceMsg{Workforce: *event, Silent: true}
+	}
 }
 
 func (m bubbleREPLModel) View() string {
@@ -578,6 +714,8 @@ func (m bubbleREPLModel) historyLines() []string {
 				lines = append(lines, mutedStyle.Render(line))
 			}
 			lines = append(lines, "")
+		case "workforce":
+			lines = append(lines, renderWorkforceBlock(entry.Content, max(20, m.width-4))...)
 		}
 	}
 	if len(lines) == 0 {
@@ -613,8 +751,24 @@ func (m bubbleREPLModel) footer() string {
 	if phase := m.activePhaseLabel(); phase != "" {
 		topStatus += mutedStyle.Render(" | ") + animatedPhaseLabel(phase, m.frame)
 	}
+	if speed := formatTokenSpeed(m.llmTokenSpeed); speed != "" {
+		topStatus += mutedStyle.Render(" | ") + providerStatusStyle.Render(speed)
+	}
 	if running := m.runningToolCount(); running > 1 {
 		topStatus += mutedStyle.Render(" | ") + toolParallelStyle.Render(fmt.Sprintf("parallel tools %d", running))
+	}
+	if teams, agents := m.activeWorkforceCounts(); teams > 0 || agents > 0 {
+		var parts []string
+		if teams > 0 {
+			parts = append(parts, fmt.Sprintf("teams %d", teams))
+		}
+		if agents > 0 {
+			parts = append(parts, fmt.Sprintf("agents %d working", agents))
+		}
+		topStatus += mutedStyle.Render(" | ") + workforceStatusStyle.Render(strings.Join(parts, " · "))
+	}
+	if m.compactionNotice != "" {
+		topStatus += mutedStyle.Render(" | ") + contextWarnStyle.Render(m.compactionNotice)
 	}
 	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
 	help := ""
@@ -634,6 +788,9 @@ func (m bubbleREPLModel) footer() string {
 	)
 	for _, contextStatus := range m.contextWindowFooterLines() {
 		lines = append(lines, fitLine("  "+contextStatus, m.width))
+	}
+	for _, workforceStatus := range m.workforceFooterLines() {
+		lines = append(lines, fitLine("  "+workforceStatus, m.width))
 	}
 	lines = append(lines, fitLine("  "+session+help, m.width))
 	return strings.Join(lines, "\n")
@@ -985,6 +1142,8 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 	}
 	m.history[len(m.history)-1].Content += delta
+	m.history[len(m.history)-1].OutputTokens = m.llmOutputTokens
+	m.history[len(m.history)-1].TokenSpeed = m.llmTokenSpeed
 }
 
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
@@ -1071,12 +1230,194 @@ func (m bubbleREPLModel) runningToolCount() int {
 	return count
 }
 
+func (m *bubbleREPLModel) mergeWorkforceEvent(event BubbleREPLWorkforceEvent) {
+	if m.workforceTeams == nil {
+		m.workforceTeams = map[string]BubbleREPLTeamStatus{}
+	}
+	if m.workforceAgents == nil {
+		m.workforceAgents = map[string]BubbleREPLAgentStatus{}
+	}
+	if normalizeWorkforceToolName(event.Source) == "team_list" {
+		m.workforceTeams = map[string]BubbleREPLTeamStatus{}
+	}
+	for _, team := range event.Teams {
+		team = normalizeWorkforceTeam(team)
+		if team.TeamID == "" {
+			continue
+		}
+		m.workforceTeams[team.TeamID] = team
+		for _, agent := range team.Agents {
+			agent = normalizeWorkforceAgent(agent)
+			if agent.AgentID != "" {
+				m.workforceAgents[agent.AgentID] = agent
+			}
+		}
+	}
+	for _, agent := range event.Agents {
+		agent = normalizeWorkforceAgent(agent)
+		if agent.AgentID != "" {
+			m.workforceAgents[agent.AgentID] = agent
+		}
+	}
+}
+
+func (m bubbleREPLModel) activeWorkforceCounts() (int, int) {
+	activeTeams := 0
+	activeAgents := 0
+	teamAgentIDs := map[string]bool{}
+	for _, team := range m.workforceTeams {
+		if isActiveWorkforceStatus(team.Status) {
+			activeTeams++
+		}
+		teamActiveAgents := 0
+		for _, agent := range team.Agents {
+			if agent.AgentID != "" {
+				teamAgentIDs[agent.AgentID] = true
+			}
+			if isActiveWorkforceStatus(agent.Status) {
+				teamActiveAgents++
+			}
+		}
+		if teamActiveAgents > 0 {
+			activeAgents += teamActiveAgents
+		} else if isActiveWorkforceStatus(team.Status) && team.AgentCount > 0 {
+			activeAgents += team.AgentCount
+		}
+	}
+	for _, agent := range m.workforceAgents {
+		if agent.AgentID != "" && teamAgentIDs[agent.AgentID] {
+			continue
+		}
+		if isActiveWorkforceStatus(agent.Status) {
+			activeAgents++
+		}
+	}
+	return activeTeams, activeAgents
+}
+
+func (m bubbleREPLModel) workforceFooterLines() []string {
+	teams := m.sortedWorkforceTeams()
+	agents := m.sortedStandaloneWorkforceAgents()
+	var activeTeams []BubbleREPLTeamStatus
+	for _, team := range teams {
+		if isActiveWorkforceStatus(team.Status) {
+			activeTeams = append(activeTeams, team)
+		}
+	}
+	var activeAgents []BubbleREPLAgentStatus
+	for _, agent := range agents {
+		if isActiveWorkforceStatus(agent.Status) {
+			activeAgents = append(activeAgents, agent)
+		}
+	}
+	if len(activeTeams) == 0 && len(activeAgents) == 0 {
+		return nil
+	}
+	var lines []string
+	for i, team := range activeTeams {
+		if i >= 2 {
+			lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("... %d more active teams", len(activeTeams)-i)))
+			break
+		}
+		lines = append(lines, workforceStatusStyle.Render(formatWorkforceTeamFooter(team)))
+	}
+	if len(activeAgents) > 0 {
+		names := make([]string, 0, min(3, len(activeAgents)))
+		for i, agent := range activeAgents {
+			if i >= 3 {
+				break
+			}
+			names = append(names, workforceAgentLabel(agent))
+		}
+		suffix := ""
+		if len(activeAgents) > len(names) {
+			suffix = fmt.Sprintf(" +%d", len(activeAgents)-len(names))
+		}
+		lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("agents working %d · %s%s", len(activeAgents), strings.Join(names, ", "), suffix)))
+	}
+	return lines
+}
+
+func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
+	if len(m.workforceTeams) == 0 {
+		return nil
+	}
+	teams := make([]BubbleREPLTeamStatus, 0, len(m.workforceTeams))
+	for _, team := range m.workforceTeams {
+		teams = append(teams, normalizeWorkforceTeam(team))
+	}
+	sort.SliceStable(teams, func(i, j int) bool {
+		iActive := isActiveWorkforceStatus(teams[i].Status)
+		jActive := isActiveWorkforceStatus(teams[j].Status)
+		if iActive != jActive {
+			return iActive
+		}
+		return teams[i].TeamID < teams[j].TeamID
+	})
+	return teams
+}
+
+func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStatus {
+	if len(m.workforceAgents) == 0 {
+		return nil
+	}
+	teamAgentIDs := map[string]bool{}
+	for _, team := range m.workforceTeams {
+		for _, agent := range team.Agents {
+			if agent.AgentID != "" {
+				teamAgentIDs[agent.AgentID] = true
+			}
+		}
+	}
+	agents := make([]BubbleREPLAgentStatus, 0, len(m.workforceAgents))
+	for _, agent := range m.workforceAgents {
+		agent = normalizeWorkforceAgent(agent)
+		if agent.AgentID == "" || teamAgentIDs[agent.AgentID] {
+			continue
+		}
+		agents = append(agents, agent)
+	}
+	sort.SliceStable(agents, func(i, j int) bool {
+		iActive := isActiveWorkforceStatus(agents[i].Status)
+		jActive := isActiveWorkforceStatus(agents[j].Status)
+		if iActive != jActive {
+			return iActive
+		}
+		return agents[i].AgentID < agents[j].AgentID
+	})
+	return agents
+}
+
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
 	return len(m.history) > 0 && m.history[len(m.history)-1].Role == "assistant" && m.history[len(m.history)-1].Streaming
 }
 
 func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
 	return m.hasStreamingAssistant() && strings.TrimSpace(m.history[len(m.history)-1].Content) == ""
+}
+
+func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
+	if speed.OutputTokens == 0 && speed.TokensPerSecond == 0 {
+		m.llmOutputTokens = 0
+		m.llmTokenSpeed = 0
+		if m.hasStreamingAssistant() {
+			idx := len(m.history) - 1
+			m.history[idx].OutputTokens = 0
+			m.history[idx].TokenSpeed = 0
+		}
+		return
+	}
+	if speed.OutputTokens > 0 {
+		m.llmOutputTokens = speed.OutputTokens
+	}
+	if speed.TokensPerSecond > 0 {
+		m.llmTokenSpeed = speed.TokensPerSecond
+	}
+	if m.hasStreamingAssistant() {
+		idx := len(m.history) - 1
+		m.history[idx].OutputTokens = m.llmOutputTokens
+		m.history[idx].TokenSpeed = m.llmTokenSpeed
+	}
 }
 
 func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
@@ -1102,6 +1443,8 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 	idx := len(m.history) - 1
 	m.history[idx].Streaming = false
 	m.history[idx].Duration = duration
+	m.history[idx].OutputTokens = m.llmOutputTokens
+	m.history[idx].TokenSpeed = m.llmTokenSpeed
 	if finish != "" {
 		m.history[idx].Finish = finish
 	}
@@ -1192,6 +1535,9 @@ var (
 	toolErrorHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	toolParallelStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	toolParallelDoneStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8")).Bold(true)
+	workforceStatusStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
+	workforceHeaderStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	workforceAgentStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	askToolHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
 	askToolHeaderAltStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	askToolStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
@@ -1235,14 +1581,14 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	lines = append(lines, "")
 	if entry.Streaming {
 		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
+			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
 		} else {
-			lines = append(lines, animatedPhaseLabel("Writing", frame))
+			lines = append(lines, animatedPhaseLabel("Writing", frame)+assistantSpeedSuffix(entry))
 		}
 	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
+		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)))
+		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	}
 	lines = append(lines, "")
 	return lines
@@ -1317,14 +1663,14 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 	lines = append(lines, "")
 	if entry.Streaming {
 		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"))
+			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
 		} else {
-			lines = append(lines, animatedPhaseLabel("Writing", frame))
+			lines = append(lines, animatedPhaseLabel("Writing", frame)+assistantSpeedSuffix(entry))
 		}
 	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)))
+		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)))
+		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	}
 	lines = append(lines, "")
 	return lines
@@ -1392,18 +1738,19 @@ func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
 }
 
 func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
-	name := defaultString(entry.ToolName, "tool")
-	askWaiting := entry.Running && isAskUserQuestionTool(name)
+	rawName := defaultString(entry.ToolName, "tool")
+	name := displayToolName(rawName)
+	askWaiting := entry.Running && isAskUserQuestionTool(rawName)
 	glyph := "◆"
-	header := glyph + " tool: " + name
+	header := glyph + " " + name
 	headerStyle := toolDoneHeaderStyle
 	if entry.IsError {
-		header = "◆ tool error: " + name
+		header = "◆ " + name + " error"
 		headerStyle = toolErrorHeaderStyle
 	} else if entry.Running {
 		glyph = runningToolGlyph(frame)
-		header = glyph + " tool running: " + name
-		header += "  " + animatedPhaseLabel(toolPhaseLabel(name), frame)
+		header = glyph + " " + name + " running"
+		header += "  " + animatedPhaseLabel(toolPhaseLabel(rawName), frame)
 		if entry.Parallel {
 			header += "  " + toolParallelStyle.Render(toolParallelLabel(entry))
 		}
@@ -1596,6 +1943,10 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 	}
 
 	switch strings.ToLower(entry.ToolName) {
+	case "team_create", "team_get", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist", "autonomous", "automation", "agent":
+		if lines := formatWorkforceToolOutput(entry.ToolName, content); len(lines) > 0 {
+			return lines
+		}
 	case "todowrite", "todo_write", "todos":
 		if lines := formatTodoToolOutput(parsed); len(lines) > 0 {
 			return lines
@@ -1644,6 +1995,18 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 	case "bash":
 		if command := bashCommandForDisplay(nil, entry.ToolInput); command != "" {
 			lines = append(lines, "$ "+command)
+		}
+	case "team_create", "team_get", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist", "autonomous", "automation", "agent":
+		if entry.Running {
+			if strings.TrimSpace(entry.ToolInput) != "" {
+				lines = append(lines, "coordinating "+summarizeToolInput(entry.ToolInput))
+			} else {
+				lines = append(lines, "coordinating agents")
+			}
+		} else if content != "" {
+			if workforceLines := formatWorkforceToolOutput(entry.ToolName, content); len(workforceLines) > 0 {
+				return workforceLines
+			}
 		}
 	case "todowrite", "todo_write", "todos":
 		if entry.Running {
@@ -2147,6 +2510,55 @@ func formatCookedDuration(d time.Duration) string {
 		return fmt.Sprintf("%.1fs", float64(d.Round(100*time.Millisecond))/float64(time.Second))
 	}
 	return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
+}
+
+func assistantSpeedSuffix(entry bubbleEntry) string {
+	speed := formatTokenSpeed(entry.TokenSpeed)
+	if speed == "" {
+		return ""
+	}
+	if entry.OutputTokens > 0 {
+		return fmt.Sprintf(" · %s (%d out)", speed, entry.OutputTokens)
+	}
+	return " · " + speed
+}
+
+func formatTokenSpeed(tokensPerSecond float64) string {
+	if tokensPerSecond <= 0 {
+		return ""
+	}
+	switch {
+	case tokensPerSecond >= 100:
+		return fmt.Sprintf("%.0f tok/s", tokensPerSecond)
+	case tokensPerSecond >= 10:
+		return fmt.Sprintf("%.1f tok/s", tokensPerSecond)
+	default:
+		return fmt.Sprintf("%.2f tok/s", tokensPerSecond)
+	}
+}
+
+func formatCompactionNotice(event BubbleREPLCompactionEvent) string {
+	var parts []string
+	parts = append(parts, "context compacted")
+	if event.Reason != "" {
+		parts = append(parts, event.Reason)
+	}
+	if event.TaskKind != "" {
+		parts = append(parts, "task="+event.TaskKind)
+	}
+	if event.RemovedMessageCount > 0 {
+		parts = append(parts, fmt.Sprintf("removed=%d", event.RemovedMessageCount))
+	}
+	if saved := event.BeforeTokens - event.AfterTokens; saved > 0 {
+		parts = append(parts, fmt.Sprintf("saved=%d tokens", saved))
+	}
+	if event.BackupID != "" {
+		parts = append(parts, "backup="+event.BackupID)
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return strings.Join(parts, " · ")
 }
 
 func formatCompactCount(value uint64) string {

@@ -166,6 +166,9 @@ func TestAutomationProfilesVerificationPhase(t *testing.T) {
 	if len(lanes) != profile.LaneCount || lanes[0].Name != "qa" || lanes[1].Name != "reviewer" {
 		t.Fatalf("unexpected verification lanes: %+v profile=%+v", lanes, profile)
 	}
+	if lanes[0].Responsibility != "qa" || lanes[1].Responsibility != "review" || lanes[0].Complexity != profile.Complexity {
+		t.Fatalf("verification lanes should carry route metadata: %+v profile=%+v", lanes, profile)
+	}
 }
 
 func TestAutomationProfileIncludesKnowledgeGraphAndLaneGuidance(t *testing.T) {

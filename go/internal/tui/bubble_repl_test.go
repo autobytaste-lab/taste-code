@@ -86,7 +86,7 @@ func TestBubbleREPLRemovesEmptyThinkingPlaceholderWhenToolStarts(t *testing.T) {
 	if strings.Contains(view, "Thinking") {
 		t.Fatalf("empty thinking placeholder should be removed after tool starts:\n%s", view)
 	}
-	if !strings.Contains(view, "tool running: read_file") {
+	if !strings.Contains(view, "read running") {
 		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
 	}
 }
@@ -207,6 +207,23 @@ func TestBubbleREPLSuggestsGSDSubcommands(t *testing.T) {
 	view := model.View()
 	if !strings.Contains(view, "/gsd new") || !strings.Contains(view, "interactive project discovery") {
 		t.Fatalf("view should show gsd subcommand suggestions:\n%s", view)
+	}
+}
+
+func TestBubbleREPLSuggestsGSDDebugSubcommand(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/gsd deb")})
+	model = next.(bubbleREPLModel)
+	suggestions := model.slashSuggestions()
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd debug" {
+		t.Fatalf("suggestions = %#v, want /gsd debug first", suggestions)
+	}
+	view := model.View()
+	if !strings.Contains(view, "/gsd debug") || !strings.Contains(view, ".planning/debug") {
+		t.Fatalf("view should show gsd debug suggestion:\n%s", view)
 	}
 }
 
@@ -385,7 +402,7 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 		Content:  output,
 	}, 100, false)
 	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "tool: write_file") ||
+	if !strings.Contains(joined, "◆ write") ||
 		!strings.Contains(joined, "README.md  wrote 2 lines") ||
 		!strings.Contains(joined, "@@ -1,1 +1,3 @@") ||
 		!strings.Contains(joined, "+    1 | old") ||
@@ -634,6 +651,159 @@ func TestBubbleREPLUpdatesContextWindowProgressFromStream(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model: "qwopus3.6-27b-v1-preview",
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 4)
+
+	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "hello"})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(bubbleTokenSpeedMsg{TokenSpeed: BubbleREPLTokenSpeed{
+		OutputTokens:    12,
+		TokensPerSecond: 24.5,
+	}})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("stream token speed update should keep waiting for stream messages")
+	}
+
+	view := model.View()
+	if !strings.Contains(view, "24.5 tok/s") || !strings.Contains(view, "12 out") {
+		t.Fatalf("view should display live token speed and output tokens:\n%s", view)
+	}
+
+	next, _ = model.Update(bubbleSubmitDoneMsg{
+		Result:   BubbleREPLSubmitResult{},
+		Duration: 2 * time.Second,
+	})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "Cooked for 2.0s") || !strings.Contains(view, "24.5 tok/s") {
+		t.Fatalf("completed assistant entry should preserve token speed:\n%s", view)
+	}
+}
+
+func TestBubbleREPLResetsTokenSpeedForNextLLMTask(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 4)
+	model.llmOutputTokens = 20
+	model.llmTokenSpeed = 30
+
+	next, _ := model.Update(bubbleTokenSpeedMsg{TokenSpeed: BubbleREPLTokenSpeed{}})
+	model = next.(bubbleREPLModel)
+
+	if model.llmOutputTokens != 0 || model.llmTokenSpeed != 0 {
+		t.Fatalf("token speed should reset for next llm task, got tokens=%d speed=%f", model.llmOutputTokens, model.llmTokenSpeed)
+	}
+	if strings.Contains(model.View(), "tok/s") {
+		t.Fatalf("view should not show stale token speed after reset:\n%s", model.View())
+	}
+}
+
+func TestBubbleREPLDisplaysCompactionNoticeFromStream(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 2)
+
+	next, cmd := model.Update(bubbleCompactionMsg{Compaction: BubbleREPLCompactionEvent{
+		Reason:              "reserve_compact",
+		TaskKind:            "debug",
+		BackupID:            "backup-123",
+		RemovedMessageCount: 7,
+		BeforeTokens:        12000,
+		AfterTokens:         8000,
+	}})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("compaction update should keep waiting for stream messages")
+	}
+
+	view := model.View()
+	for _, want := range []string{"context compacted", "reserve_compact", "task=debug", "removed=7", "saved=4000", "backup=backup-123"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
+	raw := `{
+		"team_id":"team_1",
+		"name":"ship feature",
+		"status":"running",
+		"task_count":2,
+		"agent_count":2,
+		"agents":[
+			{"agent_id":"agent_1","name":"researcher","status":"running","responsibility":"research","model":"qwopus","provider":"openai"},
+			{"agent_id":"agent_2","name":"builder","status":"running","responsibility":"implement"}
+		]
+	}`
+	event, ok := WorkforceEventFromToolResult("team_create", raw)
+	if !ok {
+		t.Fatal("team_create output should produce a workforce event")
+	}
+	if len(event.Teams) != 1 || event.Teams[0].TeamID != "team_1" || event.Teams[0].AgentCount != 2 {
+		t.Fatalf("team event = %#v", event)
+	}
+	if event.Teams[0].Summary.Running != 2 || len(event.Teams[0].Agents) != 2 {
+		t.Fatalf("team summary should count running agents: %#v", event.Teams[0])
+	}
+	if lines := formatWorkforceToolOutput("team_create", raw); len(lines) == 0 || !strings.Contains(strings.Join(lines, "\n"), "researcher") {
+		t.Fatalf("team tool output should render agent names, got %#v", lines)
+	}
+}
+
+func TestBubbleREPLDisplaysWorkforceStatusFromStream(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+	model.streamCh = make(chan tea.Msg, 1)
+
+	next, cmd := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_create",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_1",
+			Name:       "ship feature",
+			Status:     "running",
+			TaskCount:  2,
+			AgentCount: 2,
+			Agents: []BubbleREPLAgentStatus{
+				{AgentID: "agent_1", Name: "researcher", Status: "running", Responsibility: "research"},
+				{AgentID: "agent_2", Name: "builder", Status: "running", Responsibility: "implement"},
+			},
+		}},
+	}})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("workforce update should keep waiting for stream messages")
+	}
+
+	view := model.View()
+	for _, want := range []string{
+		"Team and agent work",
+		"team ship feature  running  agents:2",
+		"researcher",
+		"builder",
+		"teams 1",
+		"agents 2 working",
+		"team ship feature running",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("workforce view missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{
@@ -655,10 +825,10 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := model.View()
-	if !strings.Contains(view, "tool: bash") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
+	if !strings.Contains(view, "◆ bash") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
 		t.Fatalf("view should include hidden tool block and assistant response:\n%s", view)
 	}
-	if strings.Index(view, "● done") > strings.Index(view, "tool: bash") {
+	if strings.Index(view, "● done") > strings.Index(view, "◆ bash") {
 		t.Fatalf("tool block should render below assistant response:\n%s", view)
 	}
 
@@ -712,7 +882,7 @@ func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if strings.Index(view, "● done") > strings.Index(view, "tool: todo_write") {
+	if strings.Index(view, "● done") > strings.Index(view, "◆ todo") {
 		t.Fatalf("streamed tool block should render below assistant response:\n%s", view)
 	}
 	if !strings.Contains(view, "todos updated") || !strings.Contains(view, "✓ Write tests") {
@@ -740,7 +910,7 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "tool running: todo_write") ||
+	if !strings.Contains(view, "todo running") ||
 		!strings.Contains(view, "updating todo list") ||
 		!strings.Contains(view, "todos updated  2 tasks") ||
 		!strings.Contains(view, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
@@ -755,7 +925,7 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "tool: todo_write") ||
+	if !strings.Contains(view, "◆ todo") ||
 		!strings.Contains(view, "todos updated  2 tasks") ||
 		!strings.Contains(view, "✓ Implement TUI todo list") ||
 		!strings.Contains(view, "✓ Run tests") {
@@ -779,7 +949,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "tool running: bash") || !strings.Contains(view, "$ ls -la") {
+	if !strings.Contains(view, "bash running") || !strings.Contains(view, "$ ls -la") {
 		t.Fatalf("running tool block should be visible and non-empty:\n%s", view)
 	}
 	if !strings.Contains(view, "● I will inspect the workspace.") {
@@ -794,16 +964,16 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view = model.View()
-	if strings.Contains(view, "tool running: bash") || strings.Contains(view, "command=ls -la") {
+	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
 		t.Fatalf("tool result should render command and hide output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if strings.Count(view, "tool: bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
 		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
 	}
 }
@@ -860,8 +1030,8 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "tool running: read_file") ||
-		!strings.Contains(view, "tool running: grep_search") ||
+	if !strings.Contains(view, "read running") ||
+		!strings.Contains(view, "grep running") ||
 		!strings.Contains(view, "parallel 1/2") ||
 		!strings.Contains(view, "parallel 2/2") ||
 		!strings.Contains(view, "parallel tools 2") {
@@ -875,7 +1045,7 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "tool: read_file") || !strings.Contains(view, "parallel 1/2") {
+	if !strings.Contains(view, "◆ read") || !strings.Contains(view, "parallel 1/2") {
 		t.Fatalf("completed result should preserve parallel marker:\n%s", view)
 	}
 }
@@ -889,10 +1059,10 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	}
 	frame0 := strings.Join(renderToolBlockWithFrame(running, 80, false, 0), "\n")
 	frame1 := strings.Join(renderToolBlockWithFrame(running, 80, false, 1), "\n")
-	if !strings.Contains(frame0, "◆ tool running: bash") {
+	if !strings.Contains(frame0, "◆ bash running") {
 		t.Fatalf("running frame 0 should use filled diamond:\n%s", frame0)
 	}
-	if !strings.Contains(frame1, "◇ tool running: bash") {
+	if !strings.Contains(frame1, "◇ bash running") {
 		t.Fatalf("running frame 1 should animate diamond:\n%s", frame1)
 	}
 
@@ -900,7 +1070,7 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	done.Running = false
 	done.Content = `{"exitCode":0,"stdout":""}`
 	doneFrame := strings.Join(renderToolBlockWithFrame(done, 80, false, 1), "\n")
-	if !strings.Contains(doneFrame, "◆ tool: bash") || strings.Contains(doneFrame, "◇ tool: bash") || strings.Contains(doneFrame, "tool running") {
+	if !strings.Contains(doneFrame, "◆ bash") || strings.Contains(doneFrame, "◇ bash") || strings.Contains(doneFrame, "bash running") {
 		t.Fatalf("completed tool should stop animation and use fixed done header:\n%s", doneFrame)
 	}
 }
@@ -919,7 +1089,7 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "tool running: ask_user_question") ||
+	if !strings.Contains(view, "ask running") ||
 		!strings.Contains(view, "answer needed") ||
 		!strings.Contains(view, "type a choice below") ||
 		!strings.Contains(view, "? Which install target should I use?") ||
@@ -955,7 +1125,7 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "tool: ask_user_question") ||
+	if !strings.Contains(view, "◆ ask") ||
 		!strings.Contains(view, "? Which install target should I use?") ||
 		!strings.Contains(view, "answer: local") ||
 		strings.Contains(view, "type a choice below") ||
@@ -1116,7 +1286,7 @@ func TestBubbleREPLToolBlockOmitsNoOutputPlaceholder(t *testing.T) {
 	if strings.Contains(view, "(no output)") {
 		t.Fatalf("empty tool output should not render no-output placeholder:\n%s", view)
 	}
-	if !strings.Contains(view, "tool: bash") {
+	if !strings.Contains(view, "◆ bash") {
 		t.Fatalf("tool header should still render:\n%s", view)
 	}
 }

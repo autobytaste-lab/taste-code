@@ -1095,6 +1095,33 @@ func TestClientBaseURLFromConfig(t *testing.T) {
 	}
 }
 
+func TestClientCapabilitiesFromConfigOverride(t *testing.T) {
+	model := "local-multimodal"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			ModelCapabilities: map[string]config.ModelCapabilityOverride{
+				"local-multimodal": {
+					Provider:     "openai",
+					Capabilities: []string{"tool all", "reasoning", "text to image", "image to text", "text to audio"},
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	caps := client.Capabilities()
+	for _, cap := range []ModelCapability{CapabilityToolCall, CapabilityReasoning, CapabilityTextToImage, CapabilityImageOutput, CapabilityImageToText, CapabilityVision, CapabilityTextToAudio, CapabilityAudioOutput} {
+		if !caps.Has(cap) {
+			t.Fatalf("client capabilities missing %s: %+v", cap, caps.Capabilities)
+		}
+	}
+}
+
 func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
 	configURL := "https://settings.example.com/v1"
 	envURL := "http://localhost:12345/v1"

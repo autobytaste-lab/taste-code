@@ -24,12 +24,13 @@ const defaultMaxOutputTokens = 4096
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
 type Client struct {
-	httpClient *http.Client
-	cfg        *config.RuntimeConfig
-	provider   config.Provider
-	baseURL    string
-	apiKey     string
-	model      string
+	httpClient   *http.Client
+	cfg          *config.RuntimeConfig
+	provider     config.Provider
+	baseURL      string
+	apiKey       string
+	model        string
+	capabilities map[string]ModelCapabilityRegistration
 }
 
 // NewClient creates a new API client from the given runtime configuration.
@@ -60,12 +61,13 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	}
 
 	return &Client{
-		httpClient: newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
-		cfg:        cfg,
-		provider:   provider,
-		baseURL:    baseURL,
-		apiKey:     "", // set via env or config
-		model:      model,
+		httpClient:   newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
+		cfg:          cfg,
+		provider:     provider,
+		baseURL:      baseURL,
+		apiKey:       "", // set via env or config
+		model:        model,
+		capabilities: modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
 	}, nil
 }
 
@@ -75,8 +77,81 @@ func (c *Client) Provider() config.Provider { return c.provider }
 // Model returns the configured model name.
 func (c *Client) Model() string { return c.model }
 
+// Capabilities returns the resolved capability profile for the configured model.
+func (c *Client) Capabilities() ModelCapabilities {
+	if c == nil {
+		return CapabilitiesForModel("")
+	}
+	caps := CapabilitiesForModelWithOverrides(c.model, c.capabilities)
+	caps.Provider = providerKindFromConfig(c.provider)
+	return caps
+}
+
+// SupportsCapability reports whether the configured model supports a capability.
+func (c *Client) SupportsCapability(capability ModelCapability) bool {
+	return c.Capabilities().Has(capability)
+}
+
 // BaseURL returns the API base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCapabilityOverride) map[string]ModelCapabilityRegistration {
+	if len(overrides) == 0 {
+		return nil
+	}
+	registrations := make(map[string]ModelCapabilityRegistration)
+	for model, override := range overrides {
+		key := modelCapabilityKey(model)
+		if key == "" {
+			continue
+		}
+		registration := ModelCapabilityRegistration{
+			Provider:     providerKindFromString(override.Provider),
+			Capabilities: modelCapabilitiesFromNames(override.Capabilities),
+		}
+		registrations[key] = registration
+	}
+	if len(registrations) == 0 {
+		return nil
+	}
+	return registrations
+}
+
+func modelCapabilitiesFromNames(names []string) []ModelCapability {
+	capabilities := make([]ModelCapability, 0, len(names))
+	for _, name := range names {
+		if capability, ok := ParseModelCapability(name); ok {
+			capabilities = append(capabilities, capability)
+		}
+	}
+	return capabilities
+}
+
+func providerKindFromString(provider string) ProviderKind {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "anthropic", "claude":
+		return ProviderAnthropic
+	case "xai", "grok":
+		return ProviderXAI
+	case "openai", "dashscope", "openai-compatible", "openai_compatible":
+		return ProviderOpenAI
+	default:
+		return ProviderUnknown
+	}
+}
+
+func providerKindFromConfig(provider config.Provider) ProviderKind {
+	switch provider {
+	case config.ProviderAnthropic:
+		return ProviderAnthropic
+	case config.ProviderXAI:
+		return ProviderXAI
+	case config.ProviderOpenAI, config.ProviderDashScope:
+		return ProviderOpenAI
+	default:
+		return ProviderUnknown
+	}
+}
 
 // CheckHealth verifies that the configured provider endpoint is reachable.
 // It uses the provider's models endpoint so startup health checks do not spend

@@ -34,12 +34,19 @@ The default max iteration count is effectively unbounded by policy via `DefaultM
 
 ## Token and Compaction Behavior
 
-The runtime has two compaction paths:
+The runtime has three compaction paths:
 
+- Proactive context planning: before a provider request, the runtime classifies the next task, forecasts required free context from the model context window, max output tokens, expected tool output, and task complexity, then compacts or checkpoints older history before the fixed threshold is reached.
 - Relevance-aware pre-flight compaction: before a provider request, the runtime compares the new task text with older compactable history and recent preserved messages. If the older history has weak lexical overlap with the current task, dominates the prompt, and recent messages are more relevant, the runtime compacts the older history before the fixed threshold is reached.
 - Threshold safety compaction: the default auto-compaction input threshold is `100_000` estimated tokens. The threshold can be configured with `WithAutoCompactionThreshold` or the `TASTECODE_AUTO_COMPACT_INPUT_TOKENS` environment variable.
 
-This makes unrelated task switches cheaper for provider prompt processing while preserving the fixed threshold as a context-window safety net.
+Proactive compaction uses provider routing metadata when the model has a known context window. It can still protect provider context when the fixed threshold is configured as unlimited, because unlimited app threshold does not change the model's real context limit. Aggressive proactive compaction writes a recoverable checkpoint under `.tastecode/context-backups/session-<id>/`.
+
+Planned compaction scores older ranges by lexical overlap, knowledge-graph terms, file/symbol mentions, recency, and tool/error evidence. Low-score ranges are summarized while high-score ranges and the recent tail are preserved verbatim. The compacted summary includes a task-aware capsule with the active task, compaction reason, task kind, and backup checkpoint.
+
+Users can inspect and recover checkpoints with `/compact status`, `/compact backups`, and `/compact restore <id>`. Backup listing is metadata-only and does not print the full transcript.
+
+This makes unrelated task switches and large debug/review/automation turns cheaper for provider prompt processing while preserving the fixed threshold as a final context-window safety net.
 
 The runtime now also exposes:
 

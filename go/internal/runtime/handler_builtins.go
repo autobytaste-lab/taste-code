@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
 )
@@ -463,8 +465,19 @@ func handleTaskOutputBuiltin(input string) (string, error) {
 // handleRunTaskPacketBuiltin handles structured task packet creation.
 func handleRunTaskPacketBuiltin(input string) (string, error) {
 	var params struct {
-		Objective string `json:"objective"`
-		Scope     string `json:"scope"`
+		Objective             string   `json:"objective"`
+		Scope                 string   `json:"scope"`
+		Repo                  string   `json:"repo,omitempty"`
+		Cwd                   string   `json:"cwd,omitempty"`
+		Responsibility        string   `json:"responsibility,omitempty"`
+		Privacy               string   `json:"privacy,omitempty"`
+		Complexity            string   `json:"complexity,omitempty"`
+		Model                 string   `json:"model,omitempty"`
+		Provider              string   `json:"provider,omitempty"`
+		BaseURL               string   `json:"base_url,omitempty"`
+		BaseURLCamel          string   `json:"baseURL,omitempty"`
+		RequiredCapabilities  []string `json:"required_capabilities,omitempty"`
+		PreferredCapabilities []string `json:"preferred_capabilities,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid run_task_packet input: %w", err)
@@ -472,11 +485,112 @@ func handleRunTaskPacketBuiltin(input string) (string, error) {
 	if params.Objective == "" || params.Scope == "" {
 		return "", fmt.Errorf("run_task_packet requires objective and scope")
 	}
-	task, err := defaultTaskRegistry.CreateFromPacket(params.Objective, params.Scope)
+	if strings.TrimSpace(params.BaseURL) == "" {
+		params.BaseURL = params.BaseURLCamel
+	}
+	route, err := resolveTaskPacketRoute(taskPacketRouteInput{
+		Objective:             params.Objective,
+		Scope:                 params.Scope,
+		Repo:                  params.Repo,
+		Cwd:                   params.Cwd,
+		Responsibility:        params.Responsibility,
+		Privacy:               params.Privacy,
+		Complexity:            params.Complexity,
+		Model:                 params.Model,
+		Provider:              params.Provider,
+		BaseURL:               params.BaseURL,
+		RequiredCapabilities:  params.RequiredCapabilities,
+		PreferredCapabilities: params.PreferredCapabilities,
+	})
+	if err != nil {
+		return "", err
+	}
+	task, err := defaultTaskRegistry.CreateFromPacketWithRoute(params.Objective, params.Scope, route)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(task)
+}
+
+type taskPacketRouteInput struct {
+	Objective             string
+	Scope                 string
+	Repo                  string
+	Cwd                   string
+	Responsibility        string
+	Privacy               string
+	Complexity            string
+	Model                 string
+	Provider              string
+	BaseURL               string
+	RequiredCapabilities  []string
+	PreferredCapabilities []string
+}
+
+func resolveTaskPacketRoute(params taskPacketRouteInput) (map[string]interface{}, error) {
+	workspaceDir := strings.TrimSpace(firstNonEmpty(params.Cwd, params.Repo))
+	if workspaceDir == "" {
+		var err error
+		workspaceDir, err = os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("task packet route failed: get cwd: %w", err)
+		}
+	}
+	if st, err := os.Stat(workspaceDir); err != nil || !st.IsDir() {
+		if cwd, err := os.Getwd(); err == nil {
+			workspaceDir = cwd
+		}
+	}
+	cfg, err := config.LoadFromDir(workspaceDir)
+	if err != nil {
+		return nil, fmt.Errorf("task packet route failed: load config: %w", err)
+	}
+	explicit := strings.TrimSpace(params.Model) != "" ||
+		strings.TrimSpace(params.Provider) != "" ||
+		strings.TrimSpace(params.BaseURL) != ""
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled && !explicit {
+		return nil, nil
+	}
+	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
+		Responsibility: modelrouting.NormalizeResponsibility(params.Responsibility),
+		Description:    params.Scope,
+		Prompt:         params.Objective,
+		Complexity:     params.Complexity,
+		Privacy:        modelrouting.NormalizePrivacyHint(params.Privacy),
+		ToolUsing:      true,
+		Required:       parseRouteCapabilities(params.RequiredCapabilities),
+		Preferred:      parseRouteCapabilities(params.PreferredCapabilities),
+		Explicit: modelrouting.ExplicitModelOverride{
+			Provider: params.Provider,
+			Model:    params.Model,
+			BaseURL:  params.BaseURL,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("task packet route failed: %w", err)
+	}
+	return routeDecisionOutput(decision), nil
+}
+
+type teamAgentLaunch struct {
+	TaskID                string
+	Prompt                string
+	Description           string
+	SubagentType          string
+	Name                  string
+	Model                 string
+	Provider              string
+	BaseURL               string
+	Responsibility        string
+	Privacy               string
+	Complexity            string
+	RequiredCapabilities  []string
+	PreferredCapabilities []string
+	HasImageInput         bool
+	OutputKind            string
+	ToolUsing             *bool
+	Isolate               *bool
+	WorkspaceDir          string
 }
 
 // handleTeamCreateBuiltin handles team creation.
@@ -489,19 +603,6 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
 	}
 	params.Name = strings.TrimSpace(params.Name)
-
-	type teamAgentLaunch struct {
-		TaskID       string
-		Prompt       string
-		Description  string
-		SubagentType string
-		Name         string
-		Model        string
-		Provider     string
-		BaseURL      string
-		Isolate      *bool
-		WorkspaceDir string
-	}
 
 	taskIDs := make([]string, 0, len(params.Tasks))
 	launches := make([]teamAgentLaunch, 0, len(params.Tasks))
@@ -520,6 +621,14 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			if strings.TrimSpace(baseURL) == "" {
 				baseURL = stringValue(taskMap["baseURL"])
 			}
+			responsibility, _ := taskMap["responsibility"].(string)
+			privacy, _ := taskMap["privacy"].(string)
+			complexity, _ := taskMap["complexity"].(string)
+			requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
+			preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
+			hasImageInput, _ := taskMap["has_image_input"].(bool)
+			outputKind, _ := taskMap["output_kind"].(string)
+			toolUsing := optionalBool(taskMap["tool_using"])
 			workspaceDir, _ := taskMap["workspace_dir"].(string)
 			isolate := true
 			if raw, ok := taskMap["isolate_workspace"].(bool); ok {
@@ -532,16 +641,24 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 					description = *existing.Description
 				}
 				launches = append(launches, teamAgentLaunch{
-					TaskID:       taskID,
-					Prompt:       existing.Prompt,
-					Description:  description,
-					SubagentType: subagentType,
-					Name:         name,
-					Model:        model,
-					Provider:     provider,
-					BaseURL:      baseURL,
-					Isolate:      &isolate,
-					WorkspaceDir: workspaceDir,
+					TaskID:                taskID,
+					Prompt:                existing.Prompt,
+					Description:           description,
+					SubagentType:          subagentType,
+					Name:                  name,
+					Model:                 model,
+					Provider:              provider,
+					BaseURL:               baseURL,
+					Responsibility:        responsibility,
+					Privacy:               privacy,
+					Complexity:            complexity,
+					RequiredCapabilities:  requiredCapabilities,
+					PreferredCapabilities: preferredCapabilities,
+					HasImageInput:         hasImageInput,
+					OutputKind:            outputKind,
+					ToolUsing:             toolUsing,
+					Isolate:               &isolate,
+					WorkspaceDir:          workspaceDir,
 				})
 			} else {
 				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; skipped agent launch", taskID))
@@ -561,6 +678,14 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		if strings.TrimSpace(baseURL) == "" {
 			baseURL = stringValue(taskMap["baseURL"])
 		}
+		responsibility, _ := taskMap["responsibility"].(string)
+		privacy, _ := taskMap["privacy"].(string)
+		complexity, _ := taskMap["complexity"].(string)
+		requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
+		preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
+		hasImageInput, _ := taskMap["has_image_input"].(bool)
+		outputKind, _ := taskMap["output_kind"].(string)
+		toolUsing := optionalBool(taskMap["tool_using"])
 		workspaceDir, _ := taskMap["workspace_dir"].(string)
 		isolate := true
 		if raw, ok := taskMap["isolate_workspace"].(bool); ok {
@@ -569,16 +694,24 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		created := defaultTaskRegistry.Create(prompt, description)
 		taskIDs = append(taskIDs, created.TaskID)
 		launches = append(launches, teamAgentLaunch{
-			TaskID:       created.TaskID,
-			Prompt:       prompt,
-			Description:  description,
-			SubagentType: subagentType,
-			Name:         name,
-			Model:        model,
-			Provider:     provider,
-			BaseURL:      baseURL,
-			Isolate:      &isolate,
-			WorkspaceDir: workspaceDir,
+			TaskID:                created.TaskID,
+			Prompt:                prompt,
+			Description:           description,
+			SubagentType:          subagentType,
+			Name:                  name,
+			Model:                 model,
+			Provider:              provider,
+			BaseURL:               baseURL,
+			Responsibility:        responsibility,
+			Privacy:               privacy,
+			Complexity:            complexity,
+			RequiredCapabilities:  requiredCapabilities,
+			PreferredCapabilities: preferredCapabilities,
+			HasImageInput:         hasImageInput,
+			OutputKind:            outputKind,
+			ToolUsing:             toolUsing,
+			Isolate:               &isolate,
+			WorkspaceDir:          workspaceDir,
 		})
 	}
 	if len(taskIDs) == 0 {
@@ -628,6 +761,14 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		if strings.TrimSpace(launch.Name) != "" {
 			agentInput.Name = &launch.Name
 		}
+		if responsibility := teamLaunchResponsibility(launch); responsibility != "" {
+			agentInput.Responsibility = &responsibility
+		}
+		if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
+			agentInput.Privacy = &privacy
+		}
+		agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
+		agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
 		if strings.TrimSpace(launch.Model) != "" {
 			agentInput.Model = &launch.Model
 		}
@@ -637,6 +778,11 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		if strings.TrimSpace(launch.BaseURL) != "" {
 			agentInput.BaseURL = &launch.BaseURL
 		}
+		routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
+		warnings = append(warnings, routeWarnings...)
+		if routeDecision != nil {
+			applyTeamRouteToAgentInput(&agentInput, *routeDecision)
+		}
 		agent, err := tools.ExecuteAgent(agentInput)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
@@ -644,21 +790,30 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 		agentIDs = append(agentIDs, agent.AgentID)
 		agents = append(agents, map[string]interface{}{
-			"task_id":           launch.TaskID,
-			"agent_id":          agent.AgentID,
-			"name":              agent.Name,
-			"status":            agent.Status,
-			"model":             agent.Model,
-			"provider":          agent.Provider,
-			"base_url":          agent.BaseURL,
-			"workspace_dir":     agent.WorkspaceDir,
-			"workspace_mode":    agent.WorkspaceMode,
-			"workspace_repo":    agent.WorkspaceRepo,
-			"workspace_branch":  agent.WorkspaceBranch,
-			"workspace_managed": agent.WorkspaceManaged,
-			"workspace_note":    agent.WorkspaceNote,
-			"output_file":       agent.OutputFile,
-			"manifest_file":     agent.ManifestFile,
+			"task_id":                launch.TaskID,
+			"agent_id":               agent.AgentID,
+			"name":                   agent.Name,
+			"status":                 agent.Status,
+			"model":                  agent.Model,
+			"provider":               agent.Provider,
+			"base_url":               agent.BaseURL,
+			"responsibility":         agent.Responsibility,
+			"privacy":                agent.Privacy,
+			"model_entry_id":         agent.ModelEntryID,
+			"selected_by":            agent.SelectedBy,
+			"selection_reason":       agent.SelectionReason,
+			"required_capabilities":  agent.RequiredCapabilities,
+			"preferred_capabilities": agent.PreferredCapabilities,
+			"capabilities":           agent.Capabilities,
+			"fallback_chain":         agent.FallbackChain,
+			"workspace_dir":          agent.WorkspaceDir,
+			"workspace_mode":         agent.WorkspaceMode,
+			"workspace_repo":         agent.WorkspaceRepo,
+			"workspace_branch":       agent.WorkspaceBranch,
+			"workspace_managed":      agent.WorkspaceManaged,
+			"workspace_note":         agent.WorkspaceNote,
+			"output_file":            agent.OutputFile,
+			"manifest_file":          agent.ManifestFile,
 		})
 	}
 
@@ -701,6 +856,165 @@ func compactTeamName(value string) string {
 		return ""
 	}
 	return name
+}
+
+func teamLaunchResponsibility(launch teamAgentLaunch) string {
+	if responsibility := modelrouting.NormalizeResponsibility(launch.Responsibility); responsibility != "" {
+		return string(responsibility)
+	}
+	return string(modelrouting.ClassifyResponsibility(modelrouting.ResponsibilityInput{
+		SubagentType: launch.SubagentType,
+		LaneName:     launch.Name,
+		Description:  launch.Description,
+		Prompt:       launch.Prompt,
+		ToolUsing:    true,
+	}))
+}
+
+func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
+	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
+	if workspaceDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, []string{fmt.Sprintf("task %s route skipped: get cwd: %v", launch.TaskID, err)}
+		}
+		workspaceDir = cwd
+	}
+	cfg, err := config.LoadFromDir(workspaceDir)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("task %s route skipped: load config: %v", launch.TaskID, err)}
+	}
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled &&
+		strings.TrimSpace(launch.Model) == "" &&
+		strings.TrimSpace(launch.Provider) == "" &&
+		strings.TrimSpace(launch.BaseURL) == "" {
+		return nil, nil
+	}
+	toolUsing := true
+	if launch.ToolUsing != nil {
+		toolUsing = *launch.ToolUsing
+	}
+	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
+		Responsibility: modelrouting.NormalizeResponsibility(launch.Responsibility),
+		SubagentType:   launch.SubagentType,
+		LaneName:       launch.Name,
+		Description:    launch.Description,
+		Prompt:         launch.Prompt,
+		Complexity:     launch.Complexity,
+		Privacy:        modelrouting.NormalizePrivacyHint(launch.Privacy),
+		ToolUsing:      toolUsing,
+		HasImageInput:  launch.HasImageInput,
+		OutputKind:     launch.OutputKind,
+		Required:       parseRouteCapabilities(launch.RequiredCapabilities),
+		Preferred:      parseRouteCapabilities(launch.PreferredCapabilities),
+		Explicit: modelrouting.ExplicitModelOverride{
+			Provider: launch.Provider,
+			Model:    launch.Model,
+			BaseURL:  launch.BaseURL,
+		},
+	})
+	if err != nil {
+		return nil, []string{fmt.Sprintf("task %s route skipped: %v", launch.TaskID, err)}
+	}
+	warnings := make([]string, 0, len(decision.Warnings))
+	for _, warning := range decision.Warnings {
+		warnings = append(warnings, fmt.Sprintf("task %s route warning: %s", launch.TaskID, warning))
+	}
+	return &decision, warnings
+}
+
+func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.RouteDecision) {
+	if input == nil {
+		return
+	}
+	if model := strings.TrimSpace(decision.Model); model != "" {
+		input.Model = &model
+	}
+	if provider := strings.TrimSpace(decision.Provider); provider != "" {
+		input.Provider = &provider
+	}
+	if baseURL := strings.TrimSpace(decision.BaseURL); baseURL != "" {
+		input.BaseURL = &baseURL
+	}
+	if responsibility := strings.TrimSpace(string(decision.Responsibility)); responsibility != "" {
+		input.Responsibility = &responsibility
+	}
+	if privacy := strings.TrimSpace(string(decision.Privacy)); privacy != "" {
+		input.Privacy = &privacy
+	}
+	if modelEntryID := strings.TrimSpace(decision.ModelEntryID); modelEntryID != "" {
+		input.ModelEntryID = &modelEntryID
+	}
+	if selectedBy := strings.TrimSpace(decision.SelectedBy); selectedBy != "" {
+		input.SelectedBy = &selectedBy
+	}
+	if reason := strings.TrimSpace(decision.SelectionReason); reason != "" {
+		input.SelectionReason = &reason
+	}
+	input.RequiredCapabilities = capabilityStrings(decision.RequiredCapabilities)
+	input.PreferredCapabilities = capabilityStrings(decision.PreferredCapabilities)
+	input.Capabilities = capabilityStrings(decision.Capabilities)
+	input.FallbackChain = append([]string(nil), decision.FallbackChain...)
+}
+
+func parseRawStringList(value interface{}) []string {
+	seen := map[string]bool{}
+	var values []string
+	add := func(raw string) {
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" || seen[part] {
+				continue
+			}
+			seen[part] = true
+			values = append(values, part)
+		}
+	}
+	switch typed := value.(type) {
+	case []interface{}:
+		for _, item := range typed {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	case []string:
+		for _, item := range typed {
+			add(item)
+		}
+	case string:
+		add(typed)
+	}
+	return values
+}
+
+func optionalBool(value interface{}) *bool {
+	if typed, ok := value.(bool); ok {
+		return &typed
+	}
+	return nil
+}
+
+func parseRouteCapabilities(values []string) []api.ModelCapability {
+	caps := make([]api.ModelCapability, 0, len(values))
+	for _, value := range values {
+		if cap, ok := api.ParseModelCapability(value); ok {
+			caps = append(caps, cap)
+		}
+	}
+	return caps
+}
+
+func capabilityStrings(values []api.ModelCapability) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" {
+			out = append(out, string(value))
+		}
+	}
+	return out
 }
 
 // handleTeamGetBuiltin returns a team status snapshot with aggregated agent lane state.
@@ -881,6 +1195,7 @@ func handleAgentBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid agent input: %w", err)
 	}
+	_ = routeAgentInputForWorkspace(&params, "")
 	output, err := tools.ExecuteAgent(params)
 	if err != nil {
 		return "", err

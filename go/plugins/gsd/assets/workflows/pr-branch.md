@@ -20,6 +20,8 @@ TARGET=${1:-main}
 Check preconditions:
 - Must be on a feature branch (not main/master)
 - Must have commits ahead of target
+- Must not include unresolved ownership conflicts from `.planning/collaboration/OWNERSHIP.md`
+- If multiple developer PRs are active, must be rebased or merged onto the latest target before filtering
 
 ```bash
 AHEAD=$(git rev-list --count "$TARGET".."$CURRENT_BRANCH" 2>/dev/null)
@@ -27,6 +29,8 @@ if [ "$AHEAD" = "0" ]; then
   echo "No commits ahead of $TARGET — nothing to filter."
   exit 0
 fi
+git fetch origin
+git merge-base --is-ancestor "$TARGET" HEAD || echo "Branch may not contain latest target; rebase before creating final PR branch."
 ```
 
 Display:
@@ -91,6 +95,10 @@ Commits to exclude: {N} (transient planning-only)
 Mixed commits: {N} (code + planning — included)
 Structural planning commits: {N} (STATE/ROADMAP/milestone updates — included)
 ```
+
+If `.planning/collaboration/OWNERSHIP.md` exists, compare the PR diff with owned
+paths. Block the final PR branch if the branch changes files outside its owner row
+or touches shared files without an owner.
 </step>
 
 <step name="create_pr_branch">
@@ -144,6 +152,14 @@ Next steps:
 
 Or use /gsd-ship to create the PR automatically.
 ```
+
+For multi-developer repositories, create the PR as draft first and include:
+- workstream name
+- owner
+- owned paths
+- shared files touched
+- tests run
+- conflict notes
 </step>
 
 </process>

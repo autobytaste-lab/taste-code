@@ -1,0 +1,236 @@
+package runtime
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
+)
+
+func handleModelRegistryStatusBuiltin(input string) (string, error) {
+	var params struct {
+		Cwd             string `json:"cwd,omitempty"`
+		CheckHealth     bool   `json:"check_health,omitempty"`
+		HealthTimeoutMS int    `json:"health_timeout_ms,omitempty"`
+	}
+	if err := decodeLooseJSON(input, &params); err != nil {
+		return "", fmt.Errorf("invalid model_registry_status input: %w", err)
+	}
+	cfg, cwd, err := loadRoutingConfig(params.Cwd)
+	if err != nil {
+		return "", err
+	}
+	reg, diagnostics := modelrouting.LoadRegistry(cfg)
+	providerIDs := make([]string, 0, len(reg.Providers))
+	for id := range reg.Providers {
+		providerIDs = append(providerIDs, id)
+	}
+	sort.Strings(providerIDs)
+	providers := make([]map[string]interface{}, 0, len(providerIDs))
+	providerModels := firstModelByProvider(reg.Models)
+	for _, id := range providerIDs {
+		provider := reg.Providers[id]
+		entry := map[string]interface{}{
+			"id":          provider.ID,
+			"type":        provider.Type,
+			"provider":    provider.Provider.String(),
+			"base_url":    provider.BaseURL,
+			"api_key_env": provider.APIKeyEnv,
+			"enabled":     provider.Enabled,
+			"priority":    provider.Priority,
+			"local":       provider.Local,
+		}
+		if params.CheckHealth {
+			entry["health"] = cachedModelProviderHealth(cfg, provider, providerModels[provider.ID], params.HealthTimeoutMS, reg.Policy.HealthCacheTTLSeconds)
+		}
+		providers = append(providers, entry)
+	}
+	modelIDs := make([]string, 0, len(reg.Models))
+	for id := range reg.Models {
+		modelIDs = append(modelIDs, id)
+	}
+	sort.Strings(modelIDs)
+	models := make([]map[string]interface{}, 0, len(modelIDs))
+	for _, id := range modelIDs {
+		model := reg.Models[id]
+		models = append(models, map[string]interface{}{
+			"id":                model.ID,
+			"provider_id":       model.ProviderID,
+			"model":             model.Model,
+			"capabilities":      capabilityStrings(model.Capabilities),
+			"responsibilities":  responsibilityStrings(model.Responsibilities),
+			"quality":           model.Quality,
+			"speed":             model.Speed,
+			"cost":              model.Cost,
+			"context_window":    model.ContextWindow,
+			"max_output_tokens": model.MaxOutputTokens,
+			"enabled":           model.Enabled,
+			"source":            model.Source,
+		})
+	}
+	return toJSON(map[string]interface{}{
+		"cwd":         cwd,
+		"enabled":     reg.Policy.Enabled,
+		"default_id":  reg.DefaultID,
+		"policy":      routingPolicyOutput(reg.Policy),
+		"providers":   providers,
+		"models":      models,
+		"diagnostics": diagnosticsOutput(diagnostics),
+	})
+}
+
+func handleModelRoutePreviewBuiltin(input string) (string, error) {
+	var params struct {
+		Cwd                   string   `json:"cwd,omitempty"`
+		Responsibility        string   `json:"responsibility,omitempty"`
+		SubagentType          string   `json:"subagent_type,omitempty"`
+		LaneName              string   `json:"lane_name,omitempty"`
+		Description           string   `json:"description,omitempty"`
+		Prompt                string   `json:"prompt,omitempty"`
+		Complexity            string   `json:"complexity,omitempty"`
+		Privacy               string   `json:"privacy,omitempty"`
+		ToolUsing             *bool    `json:"tool_using,omitempty"`
+		HasImageInput         bool     `json:"has_image_input,omitempty"`
+		OutputKind            string   `json:"output_kind,omitempty"`
+		RequiredCapabilities  []string `json:"required_capabilities,omitempty"`
+		PreferredCapabilities []string `json:"preferred_capabilities,omitempty"`
+		Model                 string   `json:"model,omitempty"`
+		Provider              string   `json:"provider,omitempty"`
+		BaseURL               string   `json:"base_url,omitempty"`
+		BaseURLCamel          string   `json:"baseURL,omitempty"`
+	}
+	if err := decodeLooseJSON(input, &params); err != nil {
+		return "", fmt.Errorf("invalid model_route_preview input: %w", err)
+	}
+	if strings.TrimSpace(params.BaseURL) == "" {
+		params.BaseURL = params.BaseURLCamel
+	}
+	cfg, cwd, err := loadRoutingConfig(params.Cwd)
+	if err != nil {
+		return "", err
+	}
+	toolUsing := false
+	if params.ToolUsing != nil {
+		toolUsing = *params.ToolUsing
+	}
+	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
+		Responsibility: modelrouting.NormalizeResponsibility(params.Responsibility),
+		SubagentType:   params.SubagentType,
+		LaneName:       params.LaneName,
+		Description:    params.Description,
+		Prompt:         params.Prompt,
+		Complexity:     params.Complexity,
+		Privacy:        modelrouting.NormalizePrivacyHint(params.Privacy),
+		ToolUsing:      toolUsing,
+		HasImageInput:  params.HasImageInput,
+		OutputKind:     params.OutputKind,
+		Required:       parseRouteCapabilities(params.RequiredCapabilities),
+		Preferred:      parseRouteCapabilities(params.PreferredCapabilities),
+		Explicit: modelrouting.ExplicitModelOverride{
+			Provider: params.Provider,
+			Model:    params.Model,
+			BaseURL:  params.BaseURL,
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	return toJSON(map[string]interface{}{
+		"cwd":      cwd,
+		"decision": routeDecisionOutput(decision),
+	})
+}
+
+func loadRoutingConfig(cwd string) (*config.RuntimeConfig, string, error) {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return nil, "", fmt.Errorf("get cwd: %w", err)
+		}
+	}
+	cfg, err := config.LoadFromDir(cwd)
+	if err != nil {
+		return nil, "", fmt.Errorf("load config: %w", err)
+	}
+	return cfg, cwd, nil
+}
+
+func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interface{} {
+	return map[string]interface{}{
+		"model_entry_id":         decision.ModelEntryID,
+		"provider_id":            decision.ProviderID,
+		"provider":               decision.Provider,
+		"model":                  decision.Model,
+		"base_url":               decision.BaseURL,
+		"responsibility":         string(decision.Responsibility),
+		"privacy":                string(decision.Privacy),
+		"required_capabilities":  capabilityStrings(decision.RequiredCapabilities),
+		"preferred_capabilities": capabilityStrings(decision.PreferredCapabilities),
+		"capabilities":           capabilityStrings(decision.Capabilities),
+		"context_window":         decision.ContextWindow,
+		"max_output_tokens":      decision.MaxOutputTokens,
+		"fallback_chain":         append([]string(nil), decision.FallbackChain...),
+		"selected_by":            decision.SelectedBy,
+		"selection_reason":       decision.SelectionReason,
+		"warnings":               append([]string(nil), decision.Warnings...),
+	}
+}
+
+func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface{} {
+	responsibilities := map[string][]string{}
+	for responsibility, models := range policy.Responsibilities {
+		responsibilities[string(responsibility)] = append([]string(nil), models...)
+	}
+	return map[string]interface{}{
+		"enabled":                  policy.Enabled,
+		"default_profile":          policy.DefaultProfile,
+		"local_first":              policy.LocalFirst,
+		"fallback_policy":          policy.FallbackPolicy,
+		"max_fallbacks":            policy.MaxFallbacks,
+		"health_cache_ttl_seconds": policy.HealthCacheTTLSeconds,
+		"responsibilities":         responsibilities,
+	}
+}
+
+func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string {
+	if len(diagnostics) == 0 {
+		return nil
+	}
+	out := make([]map[string]string, 0, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		out = append(out, map[string]string{
+			"kind":    diagnostic.Kind,
+			"field":   diagnostic.Field,
+			"message": diagnostic.Message,
+		})
+	}
+	return out
+}
+
+func responsibilityStrings(values []modelrouting.AgentResponsibility) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" {
+			out = append(out, string(value))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func decodeLooseJSON(input string, target interface{}) error {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		input = "{}"
+	}
+	return json.Unmarshal([]byte(input), target)
+}

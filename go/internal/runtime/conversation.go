@@ -66,6 +66,7 @@ type ConversationRuntime struct {
 	mu                      sync.Mutex
 	emptyStreamRetries      int
 	currentIteration        int
+	preflightAutoCompaction *types.AutoCompactionEvent
 	sessionTracer           *SessionTracer // optional telemetry tracer
 	logger                  *logger.Logger
 }
@@ -318,6 +319,9 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		"estimated_tokens", r.EstimatedTokens(),
 		"message_count", len(r.session.Messages),
 	)
+	r.mu.Lock()
+	r.preflightAutoCompaction = nil
+	r.mu.Unlock()
 
 	// Session-health canary: probe if context was compacted
 	if r.session.Compaction != nil {
@@ -359,15 +363,35 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		session.HandleOversizedFirstInput(r.session, config)
 	}
 
-	// Relevance pre-flight: if this turn is clearly about a different task than
-	// older preserved context, compact the old context before waiting for the
-	// fixed threshold. The hard threshold below remains the provider safety net.
-	if r.maybeRelevanceCompaction(userInput) {
-		r.logInfo("turn.relevance_compacted",
+	// Proactive pre-flight: forecast the next task's context demand and compact
+	// unrelated or reserve-heavy history before waiting for the fixed threshold.
+	// The hard threshold below remains the provider safety net.
+	if r.maybeProactiveContextCompaction(userInput) {
+		r.logInfo("turn.proactive_context_compacted",
 			"session_id", r.session.SessionID,
 			"estimated_tokens", r.EstimatedTokens(),
 			"message_count", len(r.session.Messages),
 		)
+	} else {
+		beforeTokens := r.EstimatedTokens()
+		if r.maybeRelevanceCompaction(userInput) {
+			afterTokens := r.EstimatedTokens()
+			removed := 0
+			if r.session.Compaction != nil {
+				removed = r.session.Compaction.RemovedMessageCount
+			}
+			r.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+				RemovedMessageCount: removed,
+				Reason:              string(ContextCompactionRelevance),
+				BeforeTokens:        beforeTokens,
+				AfterTokens:         afterTokens,
+			})
+			r.logInfo("turn.relevance_compacted",
+				"session_id", r.session.SessionID,
+				"estimated_tokens", r.EstimatedTokens(),
+				"message_count", len(r.session.Messages),
+			)
+		}
 	}
 
 	// Pre-flight: compact if the estimated session token count already
@@ -375,11 +399,18 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// This prevents oversized contexts from being sent when the session
 	// grows during tool-use iterations within a single turn.
 	if r.apiClient.EstimateTokens(r.session.Messages) >= int(r.autoCompactionThreshold) {
+		beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
 		result, err := session.CompactSession(r.session, session.CompactionConfig{
 			PreserveRecentMessages: 4,
 			MaxEstimatedTokens:     0, // aggressive — compact as much as possible (matching Rust)
 		})
 		if err == nil && result.RemovedMessageCount > 0 {
+			r.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+				RemovedMessageCount: result.RemovedMessageCount,
+				Reason:              string(ContextCompactionEmergency),
+				BeforeTokens:        beforeTokens,
+				AfterTokens:         r.apiClient.EstimateTokens(r.session.Messages),
+			})
 			// CompactSession mutates the active session and records compaction
 			// metadata; the request will be built from the reduced transcript.
 		}
@@ -472,7 +503,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			return &summary, err
 		}
 		for _, result := range toolResults {
-			if err := r.session.PushMessage(result); err != nil {
+			sessionResult, compacted := compactToolResultMessageForContext(result)
+			if compacted {
+				r.logInfo("tool.result_context_compacted",
+					"session_id", r.session.SessionID,
+					"iteration", r.currentIteration,
+				)
+			}
+			if err := r.session.PushMessage(sessionResult); err != nil {
 				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
 		}
@@ -490,7 +528,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	summary.Iterations = r.currentIteration
 
 	// Post-turn: check if we need to compact based on cumulative input tokens
-	autoCompaction := r.maybePostTurnCompaction()
+	r.mu.Lock()
+	preflightAutoCompaction := cloneAutoCompactionEvent(r.preflightAutoCompaction)
+	r.mu.Unlock()
+	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, r.maybePostTurnCompaction())
 
 	// Save session after turn completion
 	if r.session.PersistencePath() != "" {
@@ -1089,6 +1130,12 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	}
 
 	if result.RemovedMessageCount > 0 {
+		r.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+			RemovedMessageCount: result.RemovedMessageCount,
+			Reason:              string(ContextCompactionEmergency),
+			BeforeTokens:        estimatedTokens,
+			AfterTokens:         r.apiClient.EstimateTokens(r.session.Messages),
+		})
 		// CompactSession mutates the active session and records compaction
 		// metadata; continue with a reduced transcript.
 		return false
@@ -1308,6 +1355,7 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 		return nil
 	}
 
+	beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
 		PreserveRecentMessages: 4,
 		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
@@ -1322,6 +1370,9 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 
 	return &types.AutoCompactionEvent{
 		RemovedMessageCount: result.RemovedMessageCount,
+		Reason:              "post_turn_threshold_compact",
+		BeforeTokens:        beforeTokens,
+		AfterTokens:         r.apiClient.EstimateTokens(r.session.Messages),
 	}
 }
 

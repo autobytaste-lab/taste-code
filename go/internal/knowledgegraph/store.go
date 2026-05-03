@@ -150,6 +150,7 @@ func Update(root string, force bool) (UpdateResult, error) {
 	if err != nil {
 		return UpdateResult{}, err
 	}
+	cfg := ConfigForRoot(root)
 	before, err := Status(root)
 	if err != nil {
 		return UpdateResult{}, err
@@ -169,6 +170,22 @@ func Update(root string, force bool) (UpdateResult, error) {
 	case before.Stale:
 		reason = "stale"
 	default:
+		if embeddingShouldAutoUpdate(cfg, before.Embeddings, force) {
+			result.Reason = embeddingUpdateReason(before.Embeddings)
+			embeddingBuild, embeddingErr := BuildEmbeddingsWithOptions(root, cfg.Embeddings.Provider, cfg.Embeddings.Model, cfg.Embeddings.BaseURL, cfg.Embeddings.Dimensions)
+			if embeddingErr != nil {
+				result.EmbeddingError = embeddingErr.Error()
+			} else {
+				result.Updated = true
+				result.EmbeddingBuild = &embeddingBuild
+			}
+			after, statusErr := Status(root)
+			if statusErr != nil {
+				return UpdateResult{}, statusErr
+			}
+			result.StatusAfter = after
+			return result, nil
+		}
 		result.Reason = reason
 		result.StatusAfter = before
 		return result, nil
@@ -190,7 +207,42 @@ func Update(root string, force bool) (UpdateResult, error) {
 	result.Reason = reason
 	result.StatusAfter = after
 	result.Build = &build
+	if embeddingShouldAutoUpdate(cfg, after.Embeddings, force) {
+		embeddingBuild, embeddingErr := BuildEmbeddingsWithOptions(root, cfg.Embeddings.Provider, cfg.Embeddings.Model, cfg.Embeddings.BaseURL, cfg.Embeddings.Dimensions)
+		if embeddingErr != nil {
+			result.EmbeddingError = embeddingErr.Error()
+		} else {
+			result.EmbeddingBuild = &embeddingBuild
+			after, err = Status(root)
+			if err != nil {
+				return UpdateResult{}, err
+			}
+			result.StatusAfter = after
+		}
+	}
 	return result, nil
+}
+
+func embeddingShouldAutoUpdate(cfg Config, status *EmbeddingStats, force bool) bool {
+	if !cfg.Embeddings.Enabled || !cfg.AutoUpdate {
+		return false
+	}
+	if force {
+		return true
+	}
+	return status != nil && status.Stale
+}
+
+func embeddingUpdateReason(status *EmbeddingStats) string {
+	if status == nil || strings.TrimSpace(status.Reason) == "" {
+		return "embeddings_stale"
+	}
+	switch status.Reason {
+	case "missing":
+		return "embeddings_missing"
+	default:
+		return "embeddings_" + status.Reason
+	}
 }
 
 type graphChanges struct {
@@ -353,7 +405,8 @@ func Status(root string) (Stats, error) {
 	}
 	indexPath := DefaultIndexPath(root)
 	dbPath := DefaultDBPath(root)
-	if !GraphEnabled(root) {
+	cfg := ConfigForRoot(root)
+	if !cfg.Enabled {
 		return Stats{Exists: false, Disabled: true, Root: root, IndexPath: indexPath, DBPath: dbPath}, nil
 	}
 	graph, err := LoadGraphDefault(root)
@@ -382,6 +435,12 @@ func Status(root string) (Stats, error) {
 	stats.ChangedFiles = len(changes.Changed)
 	stats.MissingFiles = len(changes.Missing)
 	stats.Stale = stats.MissingFiles > 0 || stats.ChangedFiles > 0 || stats.UntrackedFiles > 0
+	if cfg.Embeddings.Enabled {
+		embeddingStats, embeddingErr := embeddingStatusForConfig(root, cfg, stats.NodeCount, stats.Stale)
+		if embeddingErr == nil {
+			stats.Embeddings = &embeddingStats
+		}
+	}
 	return stats, nil
 }
 

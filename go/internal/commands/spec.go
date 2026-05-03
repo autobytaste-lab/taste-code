@@ -64,8 +64,9 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "help", Summary: "Show available slash commands", ResumeSupported: true},
 	{Name: "status", Summary: "Show current session status", ResumeSupported: true},
 	{Name: "sandbox", Summary: "Show sandbox isolation status", ResumeSupported: true},
-	{Name: "compact", Summary: "Compact local session history", ResumeSupported: true},
+	{Name: "compact", Summary: "Compact local session history", ArgumentHint: strPtr("[status|backups|restore <id>]"), ResumeSupported: true},
 	{Name: "model", Summary: "Show or switch the active model", ArgumentHint: strPtr("[model]")},
+	{Name: "models", Summary: "Inspect model routing and preview model assignment", ArgumentHint: strPtr("[status|health|route <responsibility> [task]]"), ResumeSupported: true},
 	{Name: "permissions", Summary: "Show or switch the active permission mode", ArgumentHint: strPtr("[read-only|workspace-write|danger-full-access]")},
 	{Name: "clear", Summary: "Start a fresh local session", ArgumentHint: strPtr("[--confirm]"), ResumeSupported: true},
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
@@ -269,7 +270,7 @@ func slashCommandCategory(name string) string {
 		"tag", "thinkback", "copy", "share", "feedback", "rewind", "pin", "unpin",
 		"bookmarks", "context", "files", "focus", "unfocus", "retry", "stop", "undo":
 		return "Session"
-	case "model", "permissions", "config", "memory", "theme", "vim", "voice", "color",
+	case "model", "models", "permissions", "config", "memory", "theme", "vim", "voice", "color",
 		"effort", "fast", "brief", "output-style", "keybindings", "privacy-settings",
 		"stickers", "language", "profile", "max-tokens", "temperature", "system-prompt",
 		"api-key", "terminal-setup", "notifications", "telemetry", "providers", "env",
@@ -524,16 +525,47 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	switch command {
 	case "gsd":
 		return suggestGSDArguments(remainder, limit)
+	case "models":
+		return suggestModelsArguments(remainder, limit)
 	default:
 		return nil
 	}
 }
 
+func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/models status", Summary: "List configured providers, models, policy, and diagnostics"},
+		{Command: "/models health", Summary: "Check provider endpoints with cached /models probes"},
+		{Command: "/models route", Hint: "<responsibility> [task]", Summary: "Preview the selected model for a task responsibility"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/models ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
 func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Start interactive project discovery before creating .planning files"},
+		{Command: "/gsd explore", Hint: "[focus]", Summary: "Explore a cloned codebase and initialize .planning/codebase metadata"},
+		{Command: "/gsd map", Hint: "[focus]", Summary: "Map codebase stack, structure, use cases, tests, and risks"},
 		{Command: "/gsd discovery status", Summary: "Show current GSD discovery progress and next question"},
 		{Command: "/gsd start", Hint: "[objective]", Summary: "Start autonomous GSD execution"},
+		{Command: "/gsd improve", Hint: "[objective]", Summary: "Autonomously discover and build the next project improvement"},
+		{Command: "/gsd collaborate", Hint: "[setup|status|sync|pr] [workstream]", Summary: "Coordinate multi-developer GitHub work without conflicts"},
+		{Command: "/gsd workstreams", Hint: "[list|create|status|switch|github]", Summary: "Manage parallel GSD workstreams"},
+		{Command: "/gsd debug", Hint: "\"<issue>\"", Summary: "Debug an issue with persistent .planning/debug sessions"},
 		{Command: "/gsd status", Summary: "Show current GSD automation state"},
 		{Command: "/gsd next", Summary: "Advance to the next GSD phase"},
 		{Command: "/gsd complete", Hint: "<phase>", Summary: "Mark a phase complete"},

@@ -36,14 +36,20 @@ type knowledgeGraphImpactInput struct {
 }
 
 type knowledgeGraphContextInput struct {
-	CWD        string   `json:"cwd,omitempty"`
-	Root       string   `json:"root,omitempty"`
-	Query      string   `json:"query,omitempty"`
-	Files      []string `json:"files,omitempty"`
-	Symbols    []string `json:"symbols,omitempty"`
-	Depth      int      `json:"depth,omitempty"`
-	MaxResults int      `json:"max_results,omitempty"`
-	MaxFiles   int      `json:"max_files,omitempty"`
+	CWD          string   `json:"cwd,omitempty"`
+	Root         string   `json:"root,omitempty"`
+	Query        string   `json:"query,omitempty"`
+	Files        []string `json:"files,omitempty"`
+	Symbols      []string `json:"symbols,omitempty"`
+	Depth        int      `json:"depth,omitempty"`
+	MaxResults   int      `json:"max_results,omitempty"`
+	MaxFiles     int      `json:"max_files,omitempty"`
+	UseSemantic  *bool    `json:"use_semantic,omitempty"`
+	Provider     string   `json:"provider,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	BaseURL      string   `json:"base_url,omitempty"`
+	BaseURLAlt   string   `json:"baseURL,omitempty"`
+	BaseURLCamel string   `json:"baseUrl,omitempty"`
 }
 
 type knowledgeGraphArchitectureInput struct {
@@ -54,15 +60,16 @@ type knowledgeGraphArchitectureInput struct {
 }
 
 type knowledgeGraphEmbeddingInput struct {
-	CWD        string `json:"cwd,omitempty"`
-	Root       string `json:"root,omitempty"`
-	Query      string `json:"query,omitempty"`
-	Provider   string `json:"provider,omitempty"`
-	Model      string `json:"model,omitempty"`
-	BaseURL    string `json:"base_url,omitempty"`
-	BaseURLAlt string `json:"baseURL,omitempty"`
-	Dimensions int    `json:"dimensions,omitempty"`
-	MaxResults int    `json:"max_results,omitempty"`
+	CWD          string `json:"cwd,omitempty"`
+	Root         string `json:"root,omitempty"`
+	Query        string `json:"query,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	BaseURL      string `json:"base_url,omitempty"`
+	BaseURLAlt   string `json:"baseURL,omitempty"`
+	BaseURLCamel string `json:"baseUrl,omitempty"`
+	Dimensions   int    `json:"dimensions,omitempty"`
+	MaxResults   int    `json:"max_results,omitempty"`
 }
 
 type knowledgeGraphExportInput struct {
@@ -175,7 +182,14 @@ func handleKnowledgeGraphRelatedContextBuiltin(input string) (string, error) {
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("knowledge_graph_related_context requires JSON input: %w", err)
 	}
-	result, err := knowledgegraph.RelatedContextFor(firstKnowledgeGraphRoot(params.Root, params.CWD), params.Query, params.MaxResults, params.MaxFiles)
+	root := firstKnowledgeGraphRoot(params.Root, params.CWD)
+	options := knowledgeGraphRelatedContextOptions(root, params)
+	if params.MaxFiles <= 0 {
+		if maxFiles := knowledgegraph.ConfigForRoot(root).MaxContextFiles; maxFiles > 0 {
+			params.MaxFiles = maxFiles
+		}
+	}
+	result, err := knowledgegraph.RelatedContextForWithOptions(root, params.Query, params.MaxResults, params.MaxFiles, options)
 	if err != nil {
 		return "", err
 	}
@@ -201,7 +215,7 @@ func handleKnowledgeGraphEmbedBuiltin(input string) (string, error) {
 	}
 	root := firstKnowledgeGraphRoot(params.Root, params.CWD)
 	params = applyKnowledgeGraphEmbeddingSettings(root, params)
-	result, err := knowledgegraph.BuildEmbeddingsWithOptions(root, params.Provider, params.Model, firstKnowledgeGraphRoot(params.BaseURL, params.BaseURLAlt), params.Dimensions)
+	result, err := knowledgegraph.BuildEmbeddingsWithOptions(root, params.Provider, params.Model, firstKnowledgeGraphRoot(params.BaseURL, params.BaseURLAlt, params.BaseURLCamel), params.Dimensions)
 	if err != nil {
 		return "", err
 	}
@@ -215,7 +229,7 @@ func handleKnowledgeGraphSemanticSearchBuiltin(input string) (string, error) {
 	}
 	root := firstKnowledgeGraphRoot(params.Root, params.CWD)
 	params = applyKnowledgeGraphEmbeddingSettings(root, params)
-	result, err := knowledgegraph.SearchEmbeddingsWithOptions(root, params.Query, params.Provider, params.Model, firstKnowledgeGraphRoot(params.BaseURL, params.BaseURLAlt), params.MaxResults)
+	result, err := knowledgegraph.SearchEmbeddingsWithOptions(root, params.Query, params.Provider, params.Model, firstKnowledgeGraphRoot(params.BaseURL, params.BaseURLAlt, params.BaseURLCamel), params.MaxResults)
 	if err != nil {
 		return "", err
 	}
@@ -280,11 +294,37 @@ func applyKnowledgeGraphEmbeddingSettings(root string, params knowledgeGraphEmbe
 	if strings.TrimSpace(params.Model) == "" {
 		params.Model = settings.Model
 	}
-	if strings.TrimSpace(params.BaseURL) == "" && strings.TrimSpace(params.BaseURLAlt) == "" {
+	if strings.TrimSpace(params.BaseURL) == "" && strings.TrimSpace(params.BaseURLAlt) == "" && strings.TrimSpace(params.BaseURLCamel) == "" {
 		params.BaseURL = settings.BaseURL
 	}
 	if params.Dimensions <= 0 {
 		params.Dimensions = settings.Dimensions
 	}
 	return params
+}
+
+func knowledgeGraphRelatedContextOptions(root string, params knowledgeGraphContextInput) knowledgegraph.RelatedContextOptions {
+	cfg := knowledgegraph.ConfigForRoot(root)
+	useSemantic := cfg.Embeddings.Enabled
+	if params.UseSemantic != nil {
+		useSemantic = *params.UseSemantic
+	}
+	provider := params.Provider
+	model := params.Model
+	baseURL := firstKnowledgeGraphRoot(params.BaseURL, params.BaseURLAlt, params.BaseURLCamel)
+	if strings.TrimSpace(provider) == "" {
+		provider = cfg.Embeddings.Provider
+	}
+	if strings.TrimSpace(model) == "" {
+		model = cfg.Embeddings.Model
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = cfg.Embeddings.BaseURL
+	}
+	return knowledgegraph.RelatedContextOptions{
+		UseEmbeddings: useSemantic,
+		Provider:      provider,
+		Model:         model,
+		BaseURL:       baseURL,
+	}
 }

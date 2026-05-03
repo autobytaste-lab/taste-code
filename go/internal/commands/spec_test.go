@@ -227,12 +227,49 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
 		t.Fatalf("suggestions = %#v, want /gsd new first", suggestions)
 	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/gsd explore" || suggestions[2].Command != "/gsd map" {
+		t.Fatalf("suggestions = %#v, want /gsd explore and /gsd map in guide suggestions", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd exp", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd explore" || suggestions[0].Hint != "[focus]" {
+		t.Fatalf("suggestions = %#v, want /gsd explore [focus]", suggestions)
+	}
 	suggestions = SuggestSlashCommandArguments("/gsd com", 5)
 	if len(suggestions) != 1 || suggestions[0].Command != "/gsd complete" || suggestions[0].Hint != "<phase>" {
 		t.Fatalf("suggestions = %#v, want /gsd complete <phase>", suggestions)
 	}
+	suggestions = SuggestSlashCommandArguments("/gsd deb", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd debug" || suggestions[0].Hint != "\"<issue>\"" {
+		t.Fatalf("suggestions = %#v, want /gsd debug \"<issue>\"", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd imp", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd improve" || suggestions[0].Hint != "[objective]" {
+		t.Fatalf("suggestions = %#v, want /gsd improve [objective]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd col", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd collaborate" || suggestions[0].Hint != "[setup|status|sync|pr] [workstream]" {
+		t.Fatalf("suggestions = %#v, want /gsd collaborate [setup|status|sync|pr] [workstream]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd works", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd workstreams" {
+		t.Fatalf("suggestions = %#v, want /gsd workstreams", suggestions)
+	}
 	if suggestions := SuggestSlashCommandArguments("/plugin ", 5); len(suggestions) != 0 {
 		t.Fatalf("plugin argument suggestions = %#v, want none", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsModels(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/models ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/models status" {
+		t.Fatalf("suggestions = %#v, want /models status first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/models rou", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/models route" || suggestions[0].Hint != "<responsibility> [task]" {
+		t.Fatalf("suggestions = %#v, want /models route hint", suggestions)
+	}
+	if err := ValidateSlashCommandInput("/models route implement fix"); err != nil {
+		t.Fatalf("/models should validate: %v", err)
 	}
 }
 
