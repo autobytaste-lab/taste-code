@@ -118,9 +118,20 @@ Add optional rich routing config:
     "openai-main": {
       "type": "openai",
       "baseURL": "https://api.openai.com/v1",
+      "api": "responses",
       "apiKeyEnv": "OPENAI_API_KEY",
       "enabled": true,
       "priority": 60
+    },
+    "openai-chatgpt": {
+      "type": "chatgpt",
+      "baseURL": "https://api.openai.com/v1",
+      "api": "responses",
+      "auth": "oauth",
+      "oauthProvider": "codex",
+      "oauthTokenPath": "~/.codex/auth.json",
+      "enabled": true,
+      "priority": 65
     },
     "anthropic-main": {
       "type": "anthropic",
@@ -197,9 +208,14 @@ Add optional rich routing config:
 
 | Field | Rule |
 | --- | --- |
-| `providers.<id>.type` | Maps to runtime provider behavior. Accept `anthropic`, `openai`, `openai-compatible`, `xai`, `dashscope`. `openai-compatible` uses the OpenAI request path with a custom base URL. |
+| `providers.<id>.type` | Maps to runtime provider behavior. Accept `anthropic`, `openai`, `openai-compatible`, `chatgpt`, `codex`, `xai`, `dashscope`. `openai-compatible`, `chatgpt`, and `codex` use the OpenAI request path. |
 | `providers.<id>.baseURL` | Optional for known cloud providers, required for local OpenAI-compatible endpoints. Env overrides still apply when provider type has existing env behavior. |
+| `providers.<id>.api` | Optional OpenAI request API. Use `responses` for OpenAI `/v1/responses` or `chat_completions` for `/v1/chat/completions`. ChatGPT/Codex OAuth providers default to `responses`; API-key and local/custom OpenAI-compatible providers default to `chat_completions` unless configured. |
 | `providers.<id>.apiKeyEnv` | Optional. Empty string is valid for local providers. |
+| `providers.<id>.auth` | Optional. `oauth` uses a bearer token from OAuth login; `api_key` uses API key env only; `none` sends no auth header. |
+| `providers.<id>.oauthProvider` | Optional OAuth source label. `codex` and `chatgpt` reuse a local Codex/ChatGPT login token. |
+| `providers.<id>.oauthTokenEnv` | Optional env var containing an OAuth access token. |
+| `providers.<id>.oauthTokenPath` | Optional token file path. Codex defaults are `CODEX_HOME/auth.json`, `~/.codex/auth.json`, and `~/.config/codex/auth.json`. Codex/ChatGPT providers refresh expired access tokens from the saved refresh token and persist the rotated token pair. |
 | `models.<id>.provider` | Must reference a configured provider or the implicit default provider. |
 | `models.<id>.model` | Actual provider model name sent to the API. |
 | `models.<id>.capabilities` | Normalized through `api.ParseModelCapability`; unknown strings produce validation diagnostics. |
@@ -209,6 +225,32 @@ Add optional rich routing config:
 | `maxOutputTokens` | Used to cap per-lane output. Defaults to `api.MaxTokensForModel`. |
 | `agentModelRouting.enabled` | If false or missing, existing single-model behavior remains. |
 | `agentModelRouting.localFirst` | Prefer `providers.*.local=true` for equal candidates and for privacy-sensitive work. |
+
+OAuth safety rule: without explicit OAuth config, Codex/ChatGPT tokens are only auto-used for the official OpenAI base URL. TasteCode does not send a saved Codex token to local or arbitrary OpenAI-compatible endpoints unless the provider explicitly sets `auth: "oauth"`, `oauthProvider`, `oauthTokenEnv`, or `oauthTokenPath`.
+
+Codex OAuth compatibility follows the OpenClaw/pi-ai flow: TasteCode uses the same Codex OAuth client id, authorization parameters, `http://localhost:1455/auth/callback`, and `https://auth.openai.com/oauth/token` refresh-token rotation. TasteCode accepts both Codex-style `tokens.access_token`/`tokens.refresh_token` files and OpenClaw/pi-ai style `access`/`refresh` fields. TasteCode does not print saved OAuth tokens in diagnostics.
+
+Built-in login and maintenance commands:
+
+```bash
+tastecode auth status
+tastecode auth login
+tastecode auth refresh
+tastecode auth login --manual --token-path ~/.codex/auth.json
+```
+
+OpenAI OAuth and API-key auth use the same bearer header. For a provider with `api: "responses"`, TasteCode sends requests to `/v1/responses` with `input`, `max_output_tokens`, `stream`, and `store`, for example:
+
+```bash
+curl https://api.openai.com/v1/responses \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_AUTH_TOKEN" \
+  -d '{
+    "model": "gpt-5.5",
+    "input": "write a haiku about ai",
+    "store": true
+  }'
+```
 
 ## Compatibility Rules
 

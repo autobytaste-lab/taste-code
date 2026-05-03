@@ -108,7 +108,7 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai":
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil
@@ -412,6 +412,115 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	return nil
 }
 
+// ProviderSelectionSettings is the persisted subset of a live provider switch.
+type ProviderSelectionSettings struct {
+	ID             string
+	Model          string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Endpoint       *ProviderEndpointConfig
+}
+
+// ProviderSelectionSettingsState describes the persisted provider selection.
+type ProviderSelectionSettingsState struct {
+	SettingsPath string
+	Changed      bool
+}
+
+// SetProviderSelectionInSettings persists the active default provider and
+// optional provider endpoint to settings.json while preserving unrelated keys.
+func SetProviderSelectionInSettings(configDir string, selection ProviderSelectionSettings) (*ProviderSelectionSettingsState, error) {
+	id := strings.TrimSpace(selection.ID)
+	if id == "" {
+		return nil, fmt.Errorf("provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+	before, _ := json.Marshal(settings)
+
+	settings["defaultProvider"] = id
+	setOrDeleteStringSetting(settings, "model", selection.Model)
+	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
+	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
+	setOrDeleteStringSetting(settings, "apiKeyEnv", selection.APIKeyEnv)
+	setOrDeleteStringSetting(settings, "auth", selection.Auth)
+	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
+	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
+	setOrDeleteStringSetting(settings, "oauthTokenPath", selection.OAuthTokenPath)
+
+	if selection.Endpoint != nil {
+		providers, _ := settings["providers"].(map[string]interface{})
+		if providers == nil {
+			providers = make(map[string]interface{})
+			settings["providers"] = providers
+		}
+		providers[id] = providerEndpointSettingsMap(*selection.Endpoint)
+	}
+
+	if err := writeSettingsMap(settingsPath, settings); err != nil {
+		return nil, err
+	}
+	after, _ := json.Marshal(settings)
+	return &ProviderSelectionSettingsState{
+		SettingsPath: settingsPath,
+		Changed:      string(before) != string(after),
+	}, nil
+}
+
+func setOrDeleteStringSetting(settings map[string]interface{}, key string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		delete(settings, key)
+		return
+	}
+	settings[key] = value
+}
+
+func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]interface{} {
+	out := make(map[string]interface{})
+	if endpoint.Type != "" {
+		out["type"] = endpoint.Type
+	}
+	if endpoint.BaseURL != "" {
+		out["baseURL"] = endpoint.BaseURL
+	}
+	if endpoint.OpenAIAPI != "" {
+		out["openAIAPI"] = endpoint.OpenAIAPI
+	}
+	if endpoint.APIKeyEnv != "" {
+		out["apiKeyEnv"] = endpoint.APIKeyEnv
+	}
+	if endpoint.Auth != "" {
+		out["auth"] = endpoint.Auth
+	}
+	if endpoint.OAuthProvider != "" {
+		out["oauthProvider"] = endpoint.OAuthProvider
+	}
+	if endpoint.OAuthTokenEnv != "" {
+		out["oauthTokenEnv"] = endpoint.OAuthTokenEnv
+	}
+	if endpoint.OAuthTokenPath != "" {
+		out["oauthTokenPath"] = endpoint.OAuthTokenPath
+	}
+	if endpoint.Enabled != nil {
+		out["enabled"] = *endpoint.Enabled
+	}
+	if endpoint.Priority != 0 {
+		out["priority"] = endpoint.Priority
+	}
+	if endpoint.Local {
+		out["local"] = true
+	}
+	return out
+}
+
 // PlanModeSettingsState describes the persisted and effective planning-mode state.
 type PlanModeSettingsState struct {
 	Enabled                bool
@@ -639,14 +748,19 @@ type ModelCapabilityOverride struct {
 
 // ProviderEndpointConfig configures a named LLM provider endpoint used by
 // multi-provider agent routing. Type accepts provider names such as
-// anthropic, openai, openai-compatible, xai, and dashscope.
+// anthropic, openai, openai-compatible, chatgpt, codex, xai, and dashscope.
 type ProviderEndpointConfig struct {
-	Type      string
-	BaseURL   string
-	APIKeyEnv string
-	Enabled   *bool
-	Priority  int
-	Local     bool
+	Type           string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Enabled        *bool
+	Priority       int
+	Local          bool
 }
 
 // ModelRegistryEntryConfig configures one named model entry for agent routing.
@@ -686,6 +800,12 @@ type RuntimeFeatureConfig struct {
 	Temperature       *float64
 	BaseURL           *string
 	DefaultProvider   *string
+	OpenAIAPI         string
+	APIKeyEnv         string
+	Auth              string
+	OAuthProvider     string
+	OAuthTokenEnv     string
+	OAuthTokenPath    string
 	ModelCapabilities map[string]ModelCapabilityOverride
 	Providers         map[string]ProviderEndpointConfig
 	Models            map[string]ModelRegistryEntryConfig
@@ -904,6 +1024,34 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		if s, ok := dpRaw.(string); ok && s != "" {
 			featureConfig.DefaultProvider = &s
 		}
+	}
+	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
+	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
+		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+	} else if apiKeyEnv, ok := merged["api_key_env"].(string); ok {
+		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+	}
+	if auth, ok := merged["auth"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if auth, ok := merged["authMode"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if auth, ok := merged["auth_mode"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	}
+	if oauthProvider, ok := merged["oauthProvider"].(string); ok {
+		featureConfig.OAuthProvider = strings.TrimSpace(oauthProvider)
+	} else if oauthProvider, ok := merged["oauth_provider"].(string); ok {
+		featureConfig.OAuthProvider = strings.TrimSpace(oauthProvider)
+	}
+	if oauthTokenEnv, ok := merged["oauthTokenEnv"].(string); ok {
+		featureConfig.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+	} else if oauthTokenEnv, ok := merged["oauth_token_env"].(string); ok {
+		featureConfig.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+	}
+	if oauthTokenPath, ok := merged["oauthTokenPath"].(string); ok {
+		featureConfig.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+	} else if oauthTokenPath, ok := merged["oauth_token_path"].(string); ok {
+		featureConfig.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
 	}
 
 	if capsRaw, ok := merged["modelCapabilities"]; ok {
@@ -1351,10 +1499,33 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 		} else if baseURL, ok := obj["base_url"].(string); ok {
 			cfg.BaseURL = strings.TrimSpace(baseURL)
 		}
+		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
 		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
 			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
 		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {
 			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+		}
+		if auth, ok := obj["auth"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		} else if auth, ok := obj["authMode"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		} else if auth, ok := obj["auth_mode"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		}
+		if oauthProvider, ok := obj["oauthProvider"].(string); ok {
+			cfg.OAuthProvider = strings.TrimSpace(oauthProvider)
+		} else if oauthProvider, ok := obj["oauth_provider"].(string); ok {
+			cfg.OAuthProvider = strings.TrimSpace(oauthProvider)
+		}
+		if oauthTokenEnv, ok := obj["oauthTokenEnv"].(string); ok {
+			cfg.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+		} else if oauthTokenEnv, ok := obj["oauth_token_env"].(string); ok {
+			cfg.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+		}
+		if oauthTokenPath, ok := obj["oauthTokenPath"].(string); ok {
+			cfg.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+		} else if oauthTokenPath, ok := obj["oauth_token_path"].(string); ok {
+			cfg.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
 		}
 		if enabled, ok := obj["enabled"].(bool); ok {
 			cfg.Enabled = &enabled
@@ -1637,6 +1808,14 @@ func firstStringMapValue(values map[string]interface{}, keys ...string) (string,
 	}
 	s, ok := value.(string)
 	return s, ok
+}
+
+func firstStringValue(values map[string]interface{}, keys ...string) string {
+	value, ok := firstStringMapValue(values, keys...)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {

@@ -526,6 +526,49 @@ func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
 	}
 }
 
+func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":0,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"continuing task"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	appendCompactableConversation(sess, 6)
+	result, err := session.CompactSession(sess, session.CompactionConfig{
+		PreserveRecentMessages: 3,
+		MaxEstimatedTokens:     0,
+		Reason:                 string(ContextCompactionRelevance),
+		CurrentTask:            "continue compacted task",
+	})
+	if err != nil {
+		t.Fatalf("CompactSession: %v", err)
+	}
+	if result.RemovedMessageCount == 0 || sess.Compaction == nil {
+		t.Fatalf("expected prepared compacted session, result=%+v compaction=%+v", result, sess.Compaction)
+	}
+
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(sess.WorkspaceRoot())),
+		WithAutoCompactionThreshold(1),
+	)
+	summary, err := rt.RunTurn(context.Background(), "continue the compacted task")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1; relevance-compacted context must not stop the turn", requests.Load())
+	}
+	if len(summary.AssistantMessages) != 1 || summary.AssistantMessages[0].TextContent() != "continuing task" {
+		t.Fatalf("assistant messages = %+v, want continuing task", summary.AssistantMessages)
+	}
+}
+
 func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
 	sess := session.New()
 	appendCompactableConversation(sess, 10)

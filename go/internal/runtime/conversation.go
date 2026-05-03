@@ -437,9 +437,9 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		r.currentIteration++
 		r.mu.Unlock()
 
-		// Pre-flight: check if we need to compact before sending the request
-		// If compaction cannot remove any more messages, break out of the loop
-		// to proceed with whatever context remains (matching Rust behavior).
+		// Pre-flight: compact before sending the request when possible.
+		// If no more messages can be removed, continue with the remaining
+		// transcript instead of ending the turn before the provider request.
 		if r.maybePreflightCompaction(ctx) {
 			break
 		}
@@ -1105,8 +1105,9 @@ func mergeHookFeedback(messages []string, output string, isError bool) string {
 }
 
 // maybePreflightCompaction checks if we need to compact before sending the API request.
-// Returns a boolean indicating whether the loop should break (true) when compaction
-// cannot remove any more messages — matching Rust's break behavior to avoid infinite loops.
+// It returns true only when the caller should stop the turn. A compacted session
+// can still be over budget when only the summary and protected recent work remain;
+// in that case the correct behavior is to proceed with the provider request.
 func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool {
 	if r.session.MessageCount() == 0 {
 		return false
@@ -1122,11 +1123,7 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 		MaxEstimatedTokens:     0, // aggressive — compact as much as possible
 	})
 	if err != nil {
-		// Nothing to compact — we're at the boundary where
-		// compactable messages <= preserve_recent_messages.
-		// Break out of the loop so the API call proceeds with
-		// whatever context remains instead of looping forever.
-		return true
+		return false
 	}
 
 	if result.RemovedMessageCount > 0 {
@@ -1142,10 +1139,9 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	}
 
 	// Nothing to compact — we're at the boundary where
-	// compactable messages <= preserve_recent_messages.
-	// Break out of the loop so the API call proceeds with
-	// whatever context remains instead of looping forever.
-	return true
+	// compactable messages <= preserve_recent_messages. Keep going so
+	// relevance/proactive compaction never silently stops the active task.
+	return false
 }
 
 const (

@@ -31,6 +31,8 @@ func RenderHelp() string {
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
 	b.WriteString("  tastecode doctor\n")
 	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
+	b.WriteString("  tastecode auth [status|login|refresh]\n")
+	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("\n")
@@ -100,6 +102,14 @@ func RenderHelpTopic(topic string) string {
   Purpose          explain the current editor-facing ACP/Zed launch contract without starting the runtime
   Status           discoverability only; serve is a status alias and does not launch a daemon yet
   Related          Track ROADMAP for real ACP support`
+
+	case "auth":
+		return `Auth
+  Usage            tastecode auth [status|login|refresh] [--token-path PATH] [--manual]
+  Purpose          manage Codex/ChatGPT OAuth credentials for OpenAI Responses API providers
+  Login            opens OpenAI auth in a browser, listens on localhost:1455, and falls back to pasted redirect URLs
+  Storage          CODEX_HOME/auth.json or ~/.codex/auth.json
+  Related          providers with type chatgpt|codex and auth oauth`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)

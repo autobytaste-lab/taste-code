@@ -50,14 +50,19 @@ func (d Diagnostics) HasErrors() bool {
 }
 
 type ProviderEndpoint struct {
-	ID        string
-	Type      string
-	Provider  config.Provider
-	BaseURL   string
-	APIKeyEnv string
-	Enabled   bool
-	Priority  int
-	Local     bool
+	ID             string
+	Type           string
+	Provider       config.Provider
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Enabled        bool
+	Priority       int
+	Local          bool
 }
 
 type ModelEntry struct {
@@ -134,6 +139,12 @@ type RouteDecision struct {
 	Provider              string
 	Model                 string
 	BaseURL               string
+	OpenAIAPI             string
+	APIKeyEnv             string
+	Auth                  string
+	OAuthProvider         string
+	OAuthTokenEnv         string
+	OAuthTokenPath        string
 	Responsibility        AgentResponsibility
 	RequiredCapabilities  []api.ModelCapability
 	PreferredCapabilities []api.ModelCapability
@@ -165,6 +176,12 @@ func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *conf
 	if baseURL != "" {
 		copyFeature.BaseURL = &baseURL
 	}
+	copyFeature.APIKeyEnv = strings.TrimSpace(decision.APIKeyEnv)
+	copyFeature.OpenAIAPI = strings.TrimSpace(decision.OpenAIAPI)
+	copyFeature.Auth = strings.TrimSpace(decision.Auth)
+	copyFeature.OAuthProvider = strings.TrimSpace(decision.OAuthProvider)
+	copyFeature.OAuthTokenEnv = strings.TrimSpace(decision.OAuthTokenEnv)
+	copyFeature.OAuthTokenPath = strings.TrimSpace(decision.OAuthTokenPath)
 	copyCfg.FeatureConfig = copyFeature
 	return &copyCfg
 }

@@ -349,6 +349,14 @@ func chatCompletionsEndpoint(baseURL string) string {
 	return trimmed + "/chat/completions"
 }
 
+func openAIResponsesEndpoint(baseURL string) string {
+	trimmed := strings.TrimRight(baseURL, "/")
+	if strings.HasSuffix(trimmed, "/responses") {
+		return trimmed
+	}
+	return trimmed + "/responses"
+}
+
 // --- Message translation ---
 
 func translateMessage(msg *types.ConversationMessage, model string) []map[string]interface{} {

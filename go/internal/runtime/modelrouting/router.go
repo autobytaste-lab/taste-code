@@ -82,10 +82,12 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 	baseURL := strings.TrimSpace(req.Explicit.BaseURL)
 	providerID := ""
 	providerDisplay := providerValue
+	var providerAuth ProviderEndpoint
 	if providerValue != "" {
 		if provider, ok := reg.Providers[providerValue]; ok {
 			providerID = provider.ID
 			providerDisplay = provider.Provider.String()
+			providerAuth = provider
 			if baseURL == "" {
 				baseURL = provider.BaseURL
 			}
@@ -96,6 +98,7 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 			if provider, ok := reg.Providers[def.ProviderID]; ok {
 				providerID = provider.ID
 				providerDisplay = provider.Provider.String()
+				providerAuth = provider
 				if baseURL == "" {
 					baseURL = provider.BaseURL
 				}
@@ -109,6 +112,12 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 		Provider:              providerDisplay,
 		Model:                 model,
 		BaseURL:               baseURL,
+		OpenAIAPI:             providerAuth.OpenAIAPI,
+		APIKeyEnv:             providerAuth.APIKeyEnv,
+		Auth:                  providerAuth.Auth,
+		OAuthProvider:         providerAuth.OAuthProvider,
+		OAuthTokenEnv:         providerAuth.OAuthTokenEnv,
+		OAuthTokenPath:        providerAuth.OAuthTokenPath,
 		Responsibility:        req.Responsibility,
 		RequiredCapabilities:  plan.Required,
 		PreferredCapabilities: plan.Preferred,
@@ -156,6 +165,12 @@ func decisionForEntry(reg Registry, entry ModelEntry, responsibility AgentRespon
 		Provider:              provider.Provider.String(),
 		Model:                 entry.Model,
 		BaseURL:               provider.BaseURL,
+		OpenAIAPI:             provider.OpenAIAPI,
+		APIKeyEnv:             provider.APIKeyEnv,
+		Auth:                  provider.Auth,
+		OAuthProvider:         provider.OAuthProvider,
+		OAuthTokenEnv:         provider.OAuthTokenEnv,
+		OAuthTokenPath:        provider.OAuthTokenPath,
 		Responsibility:        responsibility,
 		RequiredCapabilities:  plan.Required,
 		PreferredCapabilities: plan.Preferred,

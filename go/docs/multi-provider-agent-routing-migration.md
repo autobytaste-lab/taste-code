@@ -28,6 +28,15 @@ Add local and cloud endpoints under `providers`. Mark local endpoints with `"loc
       "priority": 80,
       "local": true
     },
+    "openai-chatgpt": {
+      "type": "chatgpt",
+      "baseURL": "https://api.openai.com/v1",
+      "api": "responses",
+      "auth": "oauth",
+      "oauthProvider": "codex",
+      "enabled": true,
+      "priority": 70
+    },
     "anthropic-main": {
       "type": "anthropic",
       "baseURL": "https://api.anthropic.com",
@@ -36,6 +45,29 @@ Add local and cloud endpoints under `providers`. Mark local endpoints with `"loc
     }
   }
 }
+```
+
+For OpenAI/Codex/ChatGPT OAuth auth, login with Codex first so `~/.codex/auth.json` exists, then route models through a provider with `type: "chatgpt"` or `type: "codex"`. You can also set `oauthTokenEnv` or `oauthTokenPath` if your token is stored somewhere else. ChatGPT/Codex OAuth providers default to the Responses API; API-key and local OpenAI-compatible providers stay on chat completions unless you set `"api": "responses"`.
+
+TasteCode can create the Codex-compatible auth file directly:
+
+```bash
+tastecode auth login
+```
+
+The command opens the OpenAI Codex OAuth URL, listens on `http://localhost:1455/auth/callback`, and falls back to pasting the redirect URL or authorization code. TasteCode reads Codex-compatible auth files from `CODEX_HOME/auth.json`, `~/.codex/auth.json`, and `~/.config/codex/auth.json`. If the saved access token is expired and a refresh token is present, TasteCode refreshes it with the Codex OAuth client and persists the rotated access/refresh token pair back into the auth file while preserving unrelated fields.
+
+OAuth sends the access token in the same header shape as an OpenAI API key:
+
+```bash
+curl https://api.openai.com/v1/responses \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_AUTH_TOKEN" \
+  -d '{
+    "model": "gpt-5.5",
+    "input": "write a haiku about ai",
+    "store": true
+  }'
 ```
 
 ## 3. Add Named Models

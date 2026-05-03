@@ -596,6 +596,20 @@ func TestParseArgs_Doctor(t *testing.T) {
 	}
 }
 
+func TestParseArgs_Auth(t *testing.T) {
+	action, err := ParseArgs([]string{"auth", "login", "--manual", "--token-path", "/tmp/auth.json"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	auth, ok := action.(*Auth)
+	if !ok {
+		t.Fatalf("expected *Auth, got %T", action)
+	}
+	if auth.Args != "login --manual --token-path /tmp/auth.json" {
+		t.Fatalf("auth args = %q", auth.Args)
+	}
+}
+
 func TestParseArgs_Acp(t *testing.T) {
 	for _, args := range [][]string{
 		{"acp"},
@@ -1620,8 +1634,8 @@ func TestGetDefaultModel(t *testing.T) {
 
 func TestLevenshteinDistance(t *testing.T) {
 	tests := []struct {
-		a, b    string
-		want    int
+		a, b string
+		want int
 	}{
 		{"", "", 0},
 		{"abc", "", 3},
@@ -2194,7 +2208,7 @@ func TestCommandRegistry_Help(t *testing.T) {
 func TestCommandRegistry_CaseInsensitive(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
-		Name:  "MYCMD",
+		Name:    "MYCMD",
 		Handler: func(args string) string { return "ok" },
 	})
 

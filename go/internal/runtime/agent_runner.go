@@ -140,25 +140,37 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 }
 
 type agentRunAttempt struct {
-	ModelEntryID string
-	Provider     string
-	Model        string
-	BaseURL      string
-	Required     []string
-	Preferred    []string
-	Capabilities []string
+	ModelEntryID   string
+	Provider       string
+	Model          string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Required       []string
+	Preferred      []string
+	Capabilities   []string
 }
 
 func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []agentRunAttempt {
 	manifestModel := stringPtrTrim(manifest.Model)
 	primary := agentRunAttempt{
-		ModelEntryID: stringPtrTrim(manifest.ModelEntryID),
-		Provider:     stringPtrTrim(manifest.Provider),
-		Model:        manifestModel,
-		BaseURL:      stringPtrTrim(manifest.BaseURL),
-		Required:     append([]string(nil), manifest.RequiredCapabilities...),
-		Preferred:    append([]string(nil), manifest.PreferredCapabilities...),
-		Capabilities: append([]string(nil), manifest.Capabilities...),
+		ModelEntryID:   stringPtrTrim(manifest.ModelEntryID),
+		Provider:       stringPtrTrim(manifest.Provider),
+		Model:          manifestModel,
+		BaseURL:        stringPtrTrim(manifest.BaseURL),
+		OpenAIAPI:      strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OpenAIAPI })),
+		APIKeyEnv:      strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.APIKeyEnv })),
+		Auth:           strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.Auth })),
+		OAuthProvider:  strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthProvider })),
+		OAuthTokenEnv:  strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenEnv })),
+		OAuthTokenPath: strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenPath })),
+		Required:       append([]string(nil), manifest.RequiredCapabilities...),
+		Preferred:      append([]string(nil), manifest.PreferredCapabilities...),
+		Capabilities:   append([]string(nil), manifest.Capabilities...),
 	}
 	if primary.Model == "" && cfg != nil && cfg.FeatureConfig.Model != nil {
 		primary.Model = strings.TrimSpace(*cfg.FeatureConfig.Model)
@@ -169,11 +181,18 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 	if primary.BaseURL == "" && cfg != nil && cfg.FeatureConfig.BaseURL != nil {
 		primary.BaseURL = strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
 	}
+	reg, _ := modelrouting.LoadRegistry(cfg)
+	if strings.TrimSpace(primary.ModelEntryID) != "" {
+		if entry, ok := reg.Models[strings.TrimSpace(primary.ModelEntryID)]; ok {
+			if provider, ok := reg.Providers[entry.ProviderID]; ok {
+				primary = applyProviderEndpointToAttempt(primary, provider)
+			}
+		}
+	}
 	attempts := []agentRunAttempt{primary}
 	if len(manifest.FallbackChain) == 0 {
 		return attempts
 	}
-	reg, _ := modelrouting.LoadRegistry(cfg)
 	seen := map[string]bool{primary.ModelEntryID: true}
 	for _, id := range manifest.FallbackChain {
 		id = strings.TrimSpace(id)
@@ -189,17 +208,39 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 			continue
 		}
 		attempts = append(attempts, agentRunAttempt{
-			ModelEntryID: entry.ID,
-			Provider:     provider.Provider.String(),
-			Model:        entry.Model,
-			BaseURL:      provider.BaseURL,
-			Required:     append([]string(nil), manifest.RequiredCapabilities...),
-			Preferred:    append([]string(nil), manifest.PreferredCapabilities...),
-			Capabilities: capabilityStrings(entry.Capabilities),
+			ModelEntryID:   entry.ID,
+			Provider:       provider.Provider.String(),
+			Model:          entry.Model,
+			BaseURL:        provider.BaseURL,
+			OpenAIAPI:      provider.OpenAIAPI,
+			APIKeyEnv:      provider.APIKeyEnv,
+			Auth:           provider.Auth,
+			OAuthProvider:  provider.OAuthProvider,
+			OAuthTokenEnv:  provider.OAuthTokenEnv,
+			OAuthTokenPath: provider.OAuthTokenPath,
+			Required:       append([]string(nil), manifest.RequiredCapabilities...),
+			Preferred:      append([]string(nil), manifest.PreferredCapabilities...),
+			Capabilities:   capabilityStrings(entry.Capabilities),
 		})
 		seen[id] = true
 	}
 	return attempts
+}
+
+func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouting.ProviderEndpoint) agentRunAttempt {
+	if attempt.Provider == "" {
+		attempt.Provider = provider.Provider.String()
+	}
+	if attempt.BaseURL == "" {
+		attempt.BaseURL = provider.BaseURL
+	}
+	attempt.APIKeyEnv = provider.APIKeyEnv
+	attempt.OpenAIAPI = provider.OpenAIAPI
+	attempt.Auth = provider.Auth
+	attempt.OAuthProvider = provider.OAuthProvider
+	attempt.OAuthTokenEnv = provider.OAuthTokenEnv
+	attempt.OAuthTokenPath = provider.OAuthTokenPath
+	return attempt
 }
 
 func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *config.RuntimeConfig {
@@ -225,6 +266,12 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 		baseURL := strings.TrimSpace(attempt.BaseURL)
 		copyFeature.BaseURL = &baseURL
 	}
+	copyFeature.APIKeyEnv = strings.TrimSpace(attempt.APIKeyEnv)
+	copyFeature.OpenAIAPI = strings.TrimSpace(attempt.OpenAIAPI)
+	copyFeature.Auth = strings.TrimSpace(attempt.Auth)
+	copyFeature.OAuthProvider = strings.TrimSpace(attempt.OAuthProvider)
+	copyFeature.OAuthTokenEnv = strings.TrimSpace(attempt.OAuthTokenEnv)
+	copyFeature.OAuthTokenPath = strings.TrimSpace(attempt.OAuthTokenPath)
 	copyCfg.FeatureConfig = copyFeature
 	return &copyCfg
 }
@@ -279,6 +326,13 @@ func stringPtrTrim(value *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*value)
+}
+
+func cfgValue(cfg *config.RuntimeConfig, pick func(config.RuntimeFeatureConfig) string) string {
+	if cfg == nil {
+		return ""
+	}
+	return pick(cfg.FeatureConfig)
 }
 
 type agentRunTracker struct {

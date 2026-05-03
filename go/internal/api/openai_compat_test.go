@@ -191,6 +191,26 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 	}
 }
 
+func TestOpenAIResponsesEndpoint(t *testing.T) {
+	tests := []struct {
+		input  string
+		output string
+	}{
+		{"https://api.openai.com/v1", "https://api.openai.com/v1/responses"},
+		{"https://api.openai.com/v1/", "https://api.openai.com/v1/responses"},
+		{"https://api.openai.com/v1/responses", "https://api.openai.com/v1/responses"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := openAIResponsesEndpoint(tt.input)
+			if got != tt.output {
+				t.Errorf("openAIResponsesEndpoint(%q) = %q, want %q", tt.input, got, tt.output)
+			}
+		})
+	}
+}
+
 func TestTranslateMessage(t *testing.T) {
 	model := "gpt-4"
 
