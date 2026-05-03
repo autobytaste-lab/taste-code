@@ -560,6 +560,8 @@ Worker/team contract:
   - Use knowledge_graph_architecture for architecture/discovery lanes.
   - Use knowledge_graph_related_context for implementation/research lanes.
   - Use knowledge_graph_impact and knowledge_graph_review_context for QA/reviewer lanes and changed-file verification.
+- QA/reviewer lanes must map phase objective and plan items to evidence: files checked, commands run, result, residual risk, and satisfied/blocked/unverified status.
+- Do not claim absolute "no bugs"; report only the reviewed scope. Blocking defects, failed checks, or unverified critical requirements prevent a pass recommendation.
 - Keep the result production-focused for this phase.`, baseObjective, profile.Kind, profile.Complexity, profile.LaneCount, automationGraphPromptLine(profile.Graph), phase, lane.Name, lane.Description)
 }
 
@@ -687,7 +689,8 @@ Workflow:
 - Plan scoped work before editing, then execute with focused tool use.
 - Coordinate lanes through concrete ownership. Do not undo work from another lane.
 - Read %s/ROADMAP.md and %s/STATE.md when present.
-- Report changed files, verification commands, blockers, and remaining risks.
+- Report changed files, verification commands, blockers, remaining risks, and explicit evidence that the phase objective is satisfied.
+- QA/review output must distinguish satisfied, blocked, and unverified plan items; unverified critical items cannot be treated as passed.
 
 Automation run: %s
 Mode: %s`, phaseLabel, phaseName, objective, state.PlanningDir, state.PlanningDir, state.RunID, mode)

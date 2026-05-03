@@ -1351,7 +1351,9 @@ Before final verification, run quality checks for developed features:
 
 1. Spawn `gsd-qa-engineer` for user-flow QA, regression risk, edge cases, accessibility basics, and test coverage gaps.
 2. Spawn `gsd-code-reviewer` for implementation quality, security, and maintainability review of changed files.
-3. Fix blocking QA/review findings before `gsd-verifier`.
+3. Require both reports to include explicit plan-satisfaction evidence: phase goal, requirement IDs, must-haves, changed files, commands run, and residual risks.
+4. Fix blocking QA/review findings before `gsd-verifier`.
+5. Do not claim “no bugs” as an absolute. The only valid clean claim is: no blocking issues found within the reviewed scope, with residual risks recorded.
 
 Verify phase achieved its GOAL, not just completed tasks.
 
@@ -1368,6 +1370,8 @@ Phase goal: {goal from ROADMAP.md}
 Phase requirement IDs: {phase_req_ids}
 Check must_haves against actual codebase.
 Cross-reference requirement IDs from PLAN frontmatter against REQUIREMENTS.md — every ID MUST be accounted for.
+Read QA and REVIEW artifacts when present. If either reports blocking defects, unknown plan satisfaction, failed commands, or unverified critical flows, VERIFICATION.md status MUST be gaps_found or human_needed, not passed.
+VERIFICATION.md must include an evidence table mapping each must-have/requirement to source artifact, checked files or behavior, command/manual check, result, and residual risk.
 Create VERIFICATION.md.
 
 <files_to_read>

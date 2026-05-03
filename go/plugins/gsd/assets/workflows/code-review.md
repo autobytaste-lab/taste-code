@@ -262,6 +262,7 @@ Before broad Grep/Read scans, use TasteCode's graph tools when present in the cu
 4. Use returned `suggested_reads`, impacted files, affected tests, and risk signals as the first review scope.
 5. If the graph is stale, still use it as a hint but verify every finding with direct file reads.
 6. If graph tools are unavailable or the graph is missing, continue with the existing file-scope workflow unchanged.
+7. Record whether graph context was fresh, stale, unavailable, or not used in REVIEW.md verification evidence.
 
 Depth mapping:
 - quick -> graph depth 1, max_files 8
@@ -379,9 +380,11 @@ files:
 ${CONFIG_FILES}
 </config>
 
-Review the listed source files at ${REVIEW_DEPTH} depth. Write findings to ${REVIEW_PATH}.
-Do NOT commit the output — the orchestrator handles that.
-")
+	Review the listed source files at ${REVIEW_DEPTH} depth. Write findings to ${REVIEW_PATH}.
+	Also verify the reviewed code satisfies phase PLAN must-haves and SUMMARY claims when phase artifacts are present. Record plan_satisfaction, commands_run, files_read, and residual_risks in REVIEW.md.
+	Do not write absolute 'no bugs' claims; if clean, state only that no blocking issues were found within reviewed scope.
+	Do NOT commit the output — the orchestrator handles that.
+	")
 ```
 
 > **ORCHESTRATOR RULE — CODEX RUNTIME**: After calling Task() above, stop working on this task immediately. Do not read more files, edit code, or run tests related to this task while the subagent is active. Wait for the subagent to return its result. This prevents duplicate work, conflicting edits, and wasted context. Only resume when the subagent result is available.
@@ -403,13 +406,13 @@ After agent completes successfully, verify REVIEW.md was created and has valid s
 
 ```bash
 if [ -f "${REVIEW_PATH}" ]; then
-  # Validate REVIEW.md has valid YAML frontmatter with status field
-  HAS_STATUS=$(REVIEW_PATH="${REVIEW_PATH}" node -e "
-    const fs = require('fs');
-    const content = fs.readFileSync(process.env.REVIEW_PATH, 'utf-8');
-    const match = content.match(/^---\n([\s\S]*?)\n---/);
-    if (match && /status:/.test(match[1])) { console.log('valid'); } else { console.log('invalid'); }
-  " 2>/dev/null)
+	  # Validate REVIEW.md has valid YAML frontmatter with status and plan_satisfaction fields
+	  HAS_STATUS=$(REVIEW_PATH="${REVIEW_PATH}" node -e "
+	    const fs = require('fs');
+	    const content = fs.readFileSync(process.env.REVIEW_PATH, 'utf-8');
+	    const match = content.match(/^---\n([\s\S]*?)\n---/);
+	    if (match && /status:/.test(match[1]) && /plan_satisfaction:/.test(match[1])) { console.log('valid'); } else { console.log('invalid'); }
+	  " 2>/dev/null)
   
   if [ "$HAS_STATUS" = "valid" ]; then
     echo "REVIEW.md created at ${REVIEW_PATH}"
@@ -420,7 +423,7 @@ if [ -f "${REVIEW_PATH}" ]; then
         --files "${REVIEW_PATH}"
     fi
   else
-    echo "Warning: REVIEW.md exists but has invalid or missing frontmatter (no status field)."
+	    echo "Warning: REVIEW.md exists but has invalid or missing frontmatter (status or plan_satisfaction field)."
     echo "Agent may have produced malformed output. Not committing. Review manually: ${REVIEW_PATH}"
   fi
 else

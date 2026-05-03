@@ -386,6 +386,8 @@ func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 		"knowledge_graph_architecture",
 		"knowledge_graph_review_context",
 		"CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md",
+		"satisfied/blocked/unverified status",
+		"unverified critical requirements",
 		"action=complete_phase",
 		"autonomous_next",
 	} {
