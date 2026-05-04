@@ -56,7 +56,7 @@ func ExtractFilePath(input string) *string {
 		return nil
 	}
 
-	for _, key := range []string{"path", "file_path", "filename", "filepath"} {
+	for _, key := range []string{"path", "filePath", "file_path", "filename", "filepath"} {
 		if val, ok := v[key]; ok {
 			if str, ok := val.(string); ok && str != "" {
 				return &str
@@ -109,7 +109,13 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 
 	if len(changedFiles) > 0 {
 		n := len(changedFiles)
-		result += fmt.Sprintf("  ·  \x1b[2m%d file%s changed\x1b[0m", n, func(n int) string { if n == 1 { return "" } else { return "s" } }(n))
+		result += fmt.Sprintf("  ·  \x1b[2m%d file%s changed\x1b[0m", n, func(n int) string {
+			if n == 1 {
+				return ""
+			} else {
+				return "s"
+			}
+		}(n))
 
 		// Show file names inline (up to 3).
 		var names []string

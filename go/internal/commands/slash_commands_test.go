@@ -928,13 +928,14 @@ func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
 
 func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
-		`/gsd complete 2`:               {`"action": "complete_phase"`, `"phase": "2"`},
-		`/gsd begin phase=3`:            {`"action": "begin_phase"`, `"phase": 3`},
-		`/gsd improve "make it faster"`: {`"action": "improve"`, `"objective": "make it faster"`},
-		`/gsd collaborate setup auth`:   {`"action": "run"`, `"name": "collaborate"`, `"args": "setup auth"`},
-		`/gsd workstreams github auth`:  {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
-		`/gsd roadmap`:                  {`"action": "roadmap_analyze"`},
-		`/gsd workflow autonomous`:      {`"action": "run"`, `"name": "autonomous"`},
+		`/gsd complete 2`:                       {`"action": "complete_phase"`, `"phase": "2"`},
+		`/gsd begin phase=3`:                    {`"action": "begin_phase"`, `"phase": 3`},
+		`/gsd improve "make it faster"`:         {`"action": "improve"`, `"objective": "make it faster"`},
+		`/gsd copy https://example.com pricing`: {`"action": "copy_website"`, `"url": "https://example.com"`, `"args": "pricing"`},
+		`/gsd collaborate setup auth`:           {`"action": "run"`, `"name": "collaborate"`, `"args": "setup auth"`},
+		`/gsd workstreams github auth`:          {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
+		`/gsd roadmap`:                          {`"action": "roadmap_analyze"`},
+		`/gsd workflow autonomous`:              {`"action": "run"`, `"name": "autonomous"`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -1071,6 +1072,18 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workspace, ".planning", "improvements")); err != nil {
 		t.Fatalf("expected bundled gsd improve to create improvements dir: %v", err)
+	}
+	copyOut, err := reg.Execute(`/gsd copy https://example.com pricing page`)
+	if err != nil {
+		t.Fatalf("execute /gsd copy: %v", err)
+	}
+	for _, want := range []string{"GSD website copy", "https://example.com", "pricing page", "Copy dir", "Copy agents", "gsd-ui-researcher", "/gsd copy"} {
+		if !strings.Contains(copyOut, want) {
+			t.Fatalf("copy output missing %q:\n%s", want, copyOut)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".planning", "copy")); err != nil {
+		t.Fatalf("expected bundled gsd copy to create copy dir: %v", err)
 	}
 	collaborate, err := reg.Execute(`/gsd collaborate status`)
 	if err != nil {

@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import time
+from urllib.parse import urlparse
 
 
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
@@ -181,6 +182,7 @@ def planning_paths(input_data: dict) -> dict:
         "discovery": workspace / ".tastecode" / "gsd" / "discovery.json",
         "runs": workspace / ".tastecode" / "gsd" / "automation",
         "improvement_runs": workspace / ".tastecode" / "gsd" / "improvements",
+        "copy_runs": workspace / ".tastecode" / "gsd" / "copy",
     }
 
 
@@ -2744,6 +2746,182 @@ def improve_action(input_data: dict) -> dict:
     }
 
 
+def copy_source_url(input_data: dict) -> str:
+    candidates = [
+        input_data.get("url"),
+        input_data.get("source_url"),
+        input_data.get("website_url"),
+        input_data.get("target_url"),
+        input_data.get("name"),
+    ]
+    args = str(input_data.get("args") or "").strip()
+    if args:
+        candidates.extend(re.findall(r"https?://[^\s]+|[A-Za-z0-9.-]+\.[A-Za-z]{2,}[^\s]*", args))
+    for candidate in candidates:
+        value = str(candidate or "").strip().strip("<>")
+        if not value:
+            continue
+        if not re.match(r"^https?://", value, flags=re.IGNORECASE):
+            value = "https://" + value
+        parsed = urlparse(value)
+        if parsed.scheme in {"http", "https"} and parsed.netloc:
+            return value
+    return ""
+
+
+def copy_objective(input_data: dict, source_url: str) -> str:
+    for key in ("objective", "feature", "target", "description"):
+        value = str(input_data.get(key) or "").strip()
+        if value:
+            return value
+    args = str(input_data.get("args") or "").strip()
+    if args and source_url:
+        stripped = args.replace(source_url, "").replace(source_url.removeprefix("https://"), "").replace(source_url.removeprefix("http://"), "").strip()
+        if stripped:
+            return stripped
+    if source_url:
+        host = urlparse(source_url).netloc or source_url
+        return f"Implement an original version of the UX, style, and relevant features inspired by {host}."
+    return "Implement an original version of a referenced website's UX, style, and relevant features."
+
+
+def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
+    session_dir.mkdir(parents=True, exist_ok=True)
+    session_path = session_dir / "COPY.md"
+    session_path.write_text(
+        "\n".join(
+            [
+                "# GSD Website Copy Session",
+                "",
+                f"Run: {run['run_id']}",
+                f"Status: {run['status']}",
+                f"Source URL: {run['source_url'] or 'pending'}",
+                f"Objective: {run['objective']}",
+                f"Mode: {run['mode']}",
+                f"Workspace: {paths['workspace']}",
+                f"Planning: {paths['planning']}",
+                f"Created: {run['created_at']}",
+                "",
+                "## Intent",
+                "",
+                "- Use the source website as a public reference for UX intent, interaction patterns, information architecture, visual rhythm, and feature behavior.",
+                "- Build an original implementation for this repository using the current stack and product context.",
+                "- Do not copy proprietary source code, private assets, trademarks, logos, or protected copy unless the user explicitly owns or has rights to them.",
+                "",
+                "## Source Analysis",
+                "",
+                "- Visual style:",
+                "- Layout and responsive structure:",
+                "- Typography, spacing, color, radius, elevation:",
+                "- Core interactions and states:",
+                "- Feature behavior:",
+                "- Accessibility observations:",
+                "",
+                "## Implementation Plan",
+                "",
+                "- Target files:",
+                "- Components/routes/screens:",
+                "- Data and state:",
+                "- Verification:",
+                "",
+                "## QA And Review",
+                "",
+                "- Commands run:",
+                "- Visual checks:",
+                "- Accessibility checks:",
+                "- Residual risks:",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return session_path
+
+
+def copy_website_action(input_data: dict) -> dict:
+    paths = planning_paths(input_data)
+    paths["planning"].mkdir(parents=True, exist_ok=True)
+    copy_root = paths["planning"] / "copy"
+    copy_root.mkdir(parents=True, exist_ok=True)
+    paths["copy_runs"].mkdir(parents=True, exist_ok=True)
+    source_url = copy_source_url(input_data)
+    objective = copy_objective(input_data, source_url)
+    run_id = str(input_data.get("run_id") or f"copy-{int(time.time() * 1000)}")
+    slug_seed = source_url or objective
+    slug = safe_slug(slug_seed)
+    session_dir = copy_root / f"{run_id}-{slug}"
+    status = "ready" if source_url else "needs_url"
+    created_state = ensure_state_file(paths)
+    state_content = paths["state"].read_text(encoding="utf-8")
+    state_content = upsert_field(state_content, "Status", "Copying website reference" if source_url else "Waiting for website URL")
+    state_content = upsert_field(state_content, "Current Copy Run", run_id)
+    state_content = upsert_field(state_content, "Current Copy Source", source_url or "pending")
+    state_content = upsert_field(state_content, "Current Copy Objective", objective)
+    state_content = upsert_field(state_content, "Current Copy Directory", str(session_dir))
+    state_content = upsert_field(state_content, "Last Activity", f"{utc_now()} -- Website copy session started.")
+    paths["state"].write_text(state_content, encoding="utf-8")
+    run = {
+        "run_id": run_id,
+        "status": status,
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "copy_dir": str(session_dir),
+        "source_url": source_url,
+        "objective": objective,
+        "created_at": utc_now(),
+        "updated_at": utc_now(),
+        "mode": str(input_data.get("mode") or "implement").strip() or "implement",
+        "signals": project_signals(paths),
+    }
+    session_path = write_copy_session(paths, session_dir, run)
+    (paths["copy_runs"] / f"{run_id}.json").write_text(
+        json.dumps(json_safe(run), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    if source_url:
+        next_steps = [
+            "Start live website reference analysis now; do not only summarize this GSD output.",
+            "Fetch or inspect the public URL, then extract UX, visual style, interaction states, feature behavior, responsive layout, accessibility cues, and implementation constraints.",
+            "Inspect the current codebase before changing files so the implementation fits the existing stack, routes, components, styling system, and tests.",
+            "Implement an original version of the relevant website experience in this project. Preserve product intent, not proprietary code, logos, assets, or brand identity.",
+            "Update the copy session with source analysis, style tokens, feature map, implementation notes, QA evidence, review findings, and residual risks.",
+            "Run targeted checks and visual verification where possible. If browser or network access is unavailable, record the limitation and ask for one concrete missing artifact only after attempting local analysis.",
+        ]
+    else:
+        next_steps = [
+            "Ask the user for the website URL to analyze before implementation.",
+            "After the URL is available, analyze UX, style, interactions, and features, then implement an original version in the current project.",
+        ]
+    return {
+        "action": "copy_website",
+        "status": status,
+        "mode": run["mode"],
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["planning"]),
+        "state": str(paths["state"]),
+        "state_created": created_state,
+        "source_url": source_url,
+        "objective": objective,
+        "copy_dir": str(session_dir),
+        "session": str(session_path),
+        "run": run,
+        "signals": project_signals(paths),
+        "assistant_instructions": next_steps,
+        "recommended_assets": [
+            {"type": "command", "name": "copy"},
+            {"type": "agent", "name": "gsd-ui-researcher"},
+            {"type": "agent", "name": "gsd-business-analyst"},
+            {"type": "agent", "name": "gsd-system-engineer"},
+            {"type": "agent", "name": "gsd-software-architect"},
+            {"type": "agent", "name": "gsd-executor"},
+            {"type": "agent", "name": "gsd-ui-checker"},
+            {"type": "agent", "name": "gsd-qa-engineer"},
+            {"type": "agent", "name": "gsd-code-reviewer"},
+        ],
+        "guide_commands": [f"/gsd copy {source_url or '<url>'} [feature|style|page]"],
+    }
+
+
 def state_action(input_data: dict) -> dict:
     paths = planning_paths(input_data)
     created = ensure_state_file(paths)
@@ -2846,6 +3024,8 @@ def main() -> None:
         ok(state_action(input_data))
     elif action in {"improve", "autonomous_improve", "improve_project"}:
         ok(improve_action(input_data))
+    elif action in {"copy", "copy_website", "copy_site", "website_copy", "site_copy", "clone_website", "reference_website"}:
+        ok(copy_website_action(input_data))
     elif action in {"debug", "debugger"}:
         ok(debug_action(input_data))
     elif action in {"phase", "phase_status"}:

@@ -1592,7 +1592,12 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		streamedText := false
 		streamedToolResults := false
 		liveGeneratedChars := 0
-		llmTaskStarted := time.Now()
+		var llmRequestStarted time.Time
+		var promptProcessingSeen bool
+		var promptProcessingStartedAt time.Time
+		var promptProcessingDoneAt time.Time
+		var firstTokenAt time.Time
+		var decodeDoneAt time.Time
 		llmTaskOutputTokens := uint32(0)
 		emitContextWindow := func(used uint32) {
 			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{
@@ -1600,25 +1605,112 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				Max:  contextWindowMaxForModel(client.Model()),
 			}})
 		}
-		emitTokenSpeed := func(outputTokens uint32) {
-			if outputTokens == 0 {
+		nonNegativeDuration := func(d time.Duration) time.Duration {
+			if d < 0 {
+				return 0
+			}
+			return d
+		}
+		emitLLMMetrics := func() {
+			if llmRequestStarted.IsZero() {
 				return
 			}
-			elapsed := time.Since(llmTaskStarted).Seconds()
-			if elapsed <= 0 {
-				return
+
+			var promptProcessingTime time.Duration
+			if promptProcessingSeen {
+				promptProcessingStart := promptProcessingStartedAt
+				if promptProcessingStart.IsZero() {
+					promptProcessingStart = llmRequestStarted
+				}
+				switch {
+				case !promptProcessingDoneAt.IsZero():
+					promptProcessingTime = nonNegativeDuration(promptProcessingDoneAt.Sub(promptProcessingStart))
+				case !firstTokenAt.IsZero():
+					promptProcessingTime = nonNegativeDuration(firstTokenAt.Sub(promptProcessingStart))
+				default:
+					promptProcessingTime = nonNegativeDuration(time.Since(promptProcessingStart))
+				}
 			}
+
+			var timeToFirstToken time.Duration
+			if !firstTokenAt.IsZero() {
+				timeToFirstToken = nonNegativeDuration(firstTokenAt.Sub(llmRequestStarted))
+			}
+
+			var decodeTime time.Duration
+			if !firstTokenAt.IsZero() && !decodeDoneAt.IsZero() {
+				decodeTime = nonNegativeDuration(decodeDoneAt.Sub(firstTokenAt))
+			}
+
+			tokensPerSecond := 0.0
+			if llmTaskOutputTokens > 0 && decodeTime > 0 {
+				tokensPerSecond = float64(llmTaskOutputTokens) / decodeTime.Seconds()
+			}
+
 			emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{
-				OutputTokens:    outputTokens,
-				TokensPerSecond: float64(outputTokens) / elapsed,
+				OutputTokens:         llmTaskOutputTokens,
+				TokensPerSecond:      tokensPerSecond,
+				PromptProcessingTime: promptProcessingTime,
+				TimeToFirstToken:     timeToFirstToken,
+				DecodeTime:           decodeTime,
 			}})
 		}
-		addEstimatedOutputTokens := func(chars int) {
+		resetLLMMetrics := func(now time.Time) {
+			llmRequestStarted = now
+			promptProcessingSeen = false
+			promptProcessingStartedAt = time.Time{}
+			promptProcessingDoneAt = time.Time{}
+			firstTokenAt = time.Time{}
+			decodeDoneAt = time.Time{}
+			llmTaskOutputTokens = 0
+			emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{}})
+		}
+		ensureLLMMetricsStarted := func(now time.Time) {
+			if llmRequestStarted.IsZero() {
+				resetLLMMetrics(now)
+			}
+		}
+		markPromptProcessing := func(now time.Time) {
+			ensureLLMMetricsStarted(now)
+			promptProcessingSeen = true
+			if promptProcessingStartedAt.IsZero() {
+				promptProcessingStartedAt = now
+			}
+			emitLLMMetrics()
+		}
+		markPromptProcessingDone := func(now time.Time) {
+			ensureLLMMetricsStarted(now)
+			promptProcessingSeen = true
+			if promptProcessingStartedAt.IsZero() {
+				promptProcessingStartedAt = llmRequestStarted
+			}
+			promptProcessingDoneAt = now
+			emitLLMMetrics()
+		}
+		markDecodeProgress := func(chars int) {
+			now := time.Now()
+			ensureLLMMetricsStarted(now)
+			if firstTokenAt.IsZero() {
+				firstTokenAt = now
+				if promptProcessingSeen && promptProcessingDoneAt.IsZero() {
+					promptProcessingDoneAt = now
+				}
+			}
+			decodeDoneAt = now
 			if chars <= 0 {
+				emitLLMMetrics()
 				return
 			}
 			llmTaskOutputTokens = saturatingAddUint32(llmTaskOutputTokens, uint32FromNonNegativeInt(estimateTextTokens(chars)))
-			emitTokenSpeed(llmTaskOutputTokens)
+			emitLLMMetrics()
+		}
+		finalizeDecode := func(now time.Time) {
+			if firstTokenAt.IsZero() {
+				emitLLMMetrics()
+				return
+			}
+			decodeDoneAt = now
+			emitLLMMetrics()
 		}
 		liveContextUsed := func() uint32 {
 			base := uint32FromNonNegativeInt(rt.EstimatedTokens())
@@ -1632,21 +1724,26 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		summary, err := rt.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
+				now := time.Now()
 				if event.Type == types.EventMessageStart {
-					llmTaskStarted = time.Now()
-					llmTaskOutputTokens = 0
-					emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{}})
+					resetLLMMetrics(now)
+				}
+				if event.Type == types.EventPromptProcessing {
+					markPromptProcessing(now)
+				}
+				if event.Type == types.EventPromptProcessingDone {
+					markPromptProcessingDone(now)
 				}
 				if event.IsText() && event.TextDelta != "" {
 					streamedText = true
 					liveGeneratedChars += len(event.TextDelta)
-					addEstimatedOutputTokens(len(event.TextDelta))
+					markDecodeProgress(len(event.TextDelta))
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
 					emitContextWindow(liveContextUsed())
 				}
 				if event.Type == types.EventToolUse {
 					liveGeneratedChars += len(event.ToolInput)
-					addEstimatedOutputTokens(len(event.ToolName) + len(event.ToolInput))
+					markDecodeProgress(len(event.ToolName) + len(event.ToolInput))
 					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 						ToolUseID: event.ToolUseID,
 						Name:      event.ToolName,
@@ -1672,13 +1769,16 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				if event.Type == types.EventUsage && event.Usage != nil {
 					if event.Usage.OutputTokens > 0 {
 						llmTaskOutputTokens = event.Usage.OutputTokens
-						emitTokenSpeed(llmTaskOutputTokens)
+						emitLLMMetrics()
 					}
 					usageUsed := event.Usage.TotalTokens
 					if usageUsed == 0 {
 						usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
 					}
 					emitContextWindow(maxUint32(liveContextUsed(), usageUsed))
+				}
+				if event.Type == types.EventMessageStop {
+					finalizeDecode(now)
 				}
 				if event.Type == types.EventMessageDelta && event.StopReason != "" {
 					emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
@@ -1735,7 +1835,8 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
 				emitEstimatedContextWindow(len(input) + len(output))
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
-				if strings.HasPrefix(strings.ToLower(input), "/gsd ") {
+				isGSDCommand := isGSDSlashCommand(input)
+				if isGSDCommand {
 					liveGSDChars := 0
 					updateGSDContext := func(extraChars int) {
 						liveGSDChars = max(liveGSDChars, extraChars)
@@ -1748,26 +1849,41 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
 					}
 					if shouldRunGSDImproveLive(input, output) {
-						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD improvement loop...\n\n"})
 						previousThreshold := rt.AutoCompactionThreshold()
 						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
 						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDImproveLivePrompt(input, output), emit)
 					}
+					if shouldRunGSDWebsiteCopyLive(input, output) {
+						previousThreshold := rt.AutoCompactionThreshold()
+						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
+						defer rt.SetAutoCompactionThreshold(previousThreshold)
+						return runAssistantTurn(ctx, buildGSDWebsiteCopyLivePrompt(input, output), emit)
+					}
 					if shouldRunGSDAutonomousLive(input, output) {
-						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD autonomous execution...\n\n"})
 						previousThreshold := rt.AutoCompactionThreshold()
 						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
 						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDAutonomousLivePrompt(input, output), emit)
 					}
 					if shouldRunGSDDebugLive(input, output) {
-						emit(tui.BubbleREPLStreamEvent{Text: strings.TrimRight(output, "\n") + "\n\n* Starting live GSD debug investigation...\n\n"})
 						previousThreshold := rt.AutoCompactionThreshold()
 						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
 						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDDebugLivePrompt(input, output), emit)
 					}
+					if shouldRunGSDCodebaseMapLive(input, output) {
+						previousThreshold := rt.AutoCompactionThreshold()
+						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
+						defer rt.SetAutoCompactionThreshold(previousThreshold)
+						return runAssistantTurn(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit)
+					}
+				}
+				if shouldSuppressGSDStaticTUIOutput(input, interactive) {
+					return tui.BubbleREPLSubmitResult{
+						ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)),
+						Provider:      replTUIProviderInfo(cfg, client),
+					}, nil
 				}
 				return tui.BubbleREPLSubmitResult{
 					Output:        output,
@@ -1851,6 +1967,15 @@ func slashCommandName(input string) string {
 		return ""
 	}
 	return fields[0]
+}
+
+func isGSDSlashCommand(input string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
+	return len(fields) > 0 && fields[0] == "/gsd"
+}
+
+func shouldSuppressGSDStaticTUIOutput(input string, interactive bool) bool {
+	return interactive && isGSDSlashCommand(input)
 }
 
 func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
@@ -2380,33 +2505,12 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 		return nil
 	}
 	output := strings.TrimRight(initialOutput, "\n")
-	started := false
-	liveChars := 0
-	emitText := func(text string) {
-		emit(tui.BubbleREPLStreamEvent{Text: text})
-		liveChars += len(text)
-		if emitContext != nil {
-			emitContext(liveChars)
-		}
-	}
 	for step := 0; step < 32; step++ {
 		prompt, ok := parseGSDDiscoveryPrompt(output)
 		if !ok {
-			if started && strings.TrimSpace(output) != "" {
-				emitText("\n\n" + output + "\n")
-			}
 			return nil
 		}
-		started = true
-		if strings.TrimSpace(output) != "" {
-			prefix := ""
-			if step > 0 {
-				prefix = "\n\n"
-			}
-			emitText(prefix + sanitizeGSDDiscoveryOutput(output) + "\n")
-		}
 		if !prompt.Direct {
-			emitText("\n* Waiting for provider to generate the next GSD question...\n")
 			generatedPrompt, err := generateGSDDiscoveryPrompt(ctx, client, output, prompt)
 			if err != nil {
 				return err
@@ -2422,7 +2526,7 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 			return nil
 		}
 		if emitContext != nil {
-			emitContext(liveChars + len(answer))
+			emitContext(len(answer))
 		}
 		next, err := registry.Execute(gsdInternalAnswerCommand(answer))
 		if err != nil {
@@ -2430,7 +2534,7 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 		}
 		output = strings.TrimRight(next, "\n")
 		if emitContext != nil {
-			emitContext(liveChars + len(answer) + len(output))
+			emitContext(len(answer) + len(output))
 		}
 	}
 	return fmt.Errorf("gsd discovery exceeded interactive step limit")
@@ -2491,6 +2595,29 @@ func shouldRunGSDImproveLive(input string, output string) bool {
 	return strings.HasPrefix(trimmed, "GSD improve")
 }
 
+func shouldRunGSDWebsiteCopyLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !(strings.HasPrefix(lower, "/gsd copy") ||
+		strings.HasPrefix(lower, "/gsd copy-website") ||
+		strings.HasPrefix(lower, "/gsd copy_site") ||
+		strings.HasPrefix(lower, "/gsd website-copy") ||
+		strings.HasPrefix(lower, "/gsd site-copy") ||
+		strings.HasPrefix(lower, "/gsd clone-website") ||
+		strings.HasPrefix(lower, "/gsd reference-website") ||
+		strings.HasPrefix(lower, "/gsd action=copy") ||
+		strings.HasPrefix(lower, "/gsd action=copy_website") ||
+		strings.HasPrefix(lower, "/gsd action=copy_site") ||
+		strings.HasPrefix(lower, "/gsd action=website_copy") ||
+		strings.HasPrefix(lower, "/gsd action=site_copy") ||
+		strings.HasPrefix(lower, "/gsd action=clone_website") ||
+		strings.HasPrefix(lower, "/gsd action=reference_website")) {
+		return false
+	}
+	trimmed := strings.TrimSpace(output)
+	return strings.HasPrefix(trimmed, "GSD website copy") &&
+		!strings.Contains(trimmed, "Status          complete")
+}
+
 func shouldRunGSDDebugLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd debug") ||
@@ -2511,6 +2638,45 @@ func shouldRunGSDDebugLive(input string, output string) bool {
 	}
 	return !strings.Contains(trimmed, "Mode            list") &&
 		!strings.Contains(trimmed, "Mode            status")
+}
+
+func shouldRunGSDCodebaseMapLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !(strings.HasPrefix(lower, "/gsd explore") ||
+		strings.HasPrefix(lower, "/gsd scan") ||
+		strings.HasPrefix(lower, "/gsd map") ||
+		strings.HasPrefix(lower, "/gsd map-codebase") ||
+		strings.HasPrefix(lower, "/gsd codebase") ||
+		strings.HasPrefix(lower, "/gsd init-codebase") ||
+		strings.HasPrefix(lower, "/gsd codebase-init") ||
+		strings.HasPrefix(lower, "/gsd action=explore") ||
+		strings.HasPrefix(lower, "/gsd action=scan") ||
+		strings.HasPrefix(lower, "/gsd action=map") ||
+		strings.HasPrefix(lower, "/gsd action=explore_codebase") ||
+		strings.HasPrefix(lower, "/gsd action=map_codebase") ||
+		strings.HasPrefix(lower, "/gsd action=codebase_explore")) {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(output), "GSD codebase explore")
+}
+
+func buildGSDCodebaseMapLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Start live GSD codebase mapping now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nGSD returned this deterministic first-pass codebase scan:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the GSD output and do not stop at the static first-pass scan. Perform live codebase exploration now so the TUI shows assistant/tool activity.\n")
+	b.WriteString("- Use available shell, file, search, git, LSP, knowledge graph, agent, worker, and team tools to inspect real project files and current workspace state.\n")
+	b.WriteString("- Refresh or deepen `.planning/codebase/` with evidence-backed findings. Keep the seven standard documents: STACK.md, STRUCTURE.md, ARCHITECTURE.md, INTEGRATIONS.md, TESTING.md, CONVENTIONS.md, and CONCERNS.md.\n")
+	b.WriteString("- Prefer graph preflight when available: knowledge_graph_status, knowledge_graph_update if stale/missing and allowed, then knowledge_graph_architecture and knowledge_graph_related_context for likely entry points and important symbols.\n")
+	b.WriteString("- If subagent/team tools are available, map in focused lanes: tech stack and integrations, architecture and structure, quality/testing conventions, and concerns/risks. Otherwise map sequentially in-context.\n")
+	b.WriteString("- Include concrete file paths, commands, tests, package manifests, entry points, important modules, dependencies, runtime assumptions, TODO/FIXME evidence, and verification gaps.\n")
+	b.WriteString("- Respect the user's focus/flags from the command. For existing documents, refresh stale or shallow sections rather than blindly preserving static content.\n")
+	b.WriteString("- Finish with a concise summary of what was mapped, documents changed, confidence level, and recommended next GSD command.\n")
+	return b.String()
 }
 
 func buildGSDDebugLivePrompt(command string, output string) string {
@@ -2550,6 +2716,26 @@ func buildGSDImproveLivePrompt(command string, output string) string {
 	b.WriteString("- Keep implementation small and verifiable. If the improvement is too large for one session, add or update a ROADMAP.md phase and then use GSD autonomous execution for that phase.\n")
 	b.WriteString("- Run tests or targeted checks, then do QA and review. Record commands, file evidence, defects found/fixed, residual risks, and satisfied/blocked/unverified status.\n")
 	b.WriteString("- Finish by summarizing the chosen idea, files changed, verification evidence, and any follow-up phase or task created.\n")
+	return b.String()
+}
+
+func buildGSDWebsiteCopyLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Start live GSD website copy implementation now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nGSD returned this website copy session state and execution guidance:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the GSD output. Start analyzing the referenced website and current project now so the TUI shows assistant/tool/edit activity.\n")
+	b.WriteString("- If the source URL is missing, ask one focused question for the URL. Otherwise attempt live analysis first using available web_fetch, web_search, shell/curl, file, search, git, LSP, knowledge graph, agent, worker, and team tools.\n")
+	b.WriteString("- Treat the website as a public reference for UX intent, information architecture, responsive layout, visual rhythm, style tokens, interaction states, accessibility cues, and feature behavior.\n")
+	b.WriteString("- Do not copy proprietary source code, private assets, logos, trademarks, or protected copy unless the user explicitly owns or has rights to them. Build an original implementation that fits this project.\n")
+	b.WriteString("- Inspect the local codebase before changing files. Reuse the existing stack, routes, components, styling system, data flow, tests, and conventions whenever possible.\n")
+	b.WriteString("- Create or update the referenced .planning/copy/<run>/COPY.md session with source analysis, style tokens, feature map, implementation plan, QA evidence, review findings, and residual risks.\n")
+	b.WriteString("- Implement the most relevant vertical slice first. If the requested site or feature is too large, document the full target and build a small verified slice instead of doing unbounded work.\n")
+	b.WriteString("- Run targeted tests, lint/build checks, and visual or responsive verification where available. If browser or network access is unavailable, record the limitation and ask for one concrete missing artifact only after first attempting analysis.\n")
+	b.WriteString("- Finish with files changed, what was copied as original behavior/style, verification evidence, and remaining gaps.\n")
 	return b.String()
 }
 

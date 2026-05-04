@@ -1569,6 +1569,45 @@ func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 	}
 }
 
+func TestClientStreamingOpenAIForwardsPromptProcessingEvents(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte("event: prompt_processing.start\n\n"))
+		w.Write([]byte("event: prompt_processing.progress\n"))
+		w.Write([]byte("data: {\"progress\":0.5}\n\n"))
+		w.Write([]byte("event: prompt_processing.end\n\n"))
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var eventTypes []types.EventType
+	for evt := range eventsCh {
+		eventTypes = append(eventTypes, evt.Type)
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+
+	wantOrder := []types.EventType{types.EventPromptProcessing, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventTextDelta}
+	if len(eventTypes) < len(wantOrder) {
+		t.Fatalf("events = %v, want at least %v", eventTypes, wantOrder)
+	}
+	for i, want := range wantOrder {
+		if eventTypes[i] != want {
+			t.Fatalf("event[%d] = %s, want %s; all events: %v", i, eventTypes[i], want, eventTypes)
+		}
+	}
+}
+
 func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -1931,4 +1970,14 @@ func testJWT(exp time.Time) string {
 	claims, _ := json.Marshal(map[string]int64{"exp": exp.Unix()})
 	payload := base64.RawURLEncoding.EncodeToString(claims)
 	return header + "." + payload + ".sig"
+}
+
+func TestClientEstimateTokensIncludesToolResultOutput(t *testing.T) {
+	client := newTestClient(t, config.ProviderAnthropic, "")
+	messages := []types.ConversationMessage{
+		types.NewToolResult("toolu_1", "grep_search", strings.Repeat("x", 4000), false),
+	}
+	if got := client.EstimateTokens(messages); got < 900 {
+		t.Fatalf("EstimateTokens for tool output = %d, want to include tool_result output", got)
+	}
 }

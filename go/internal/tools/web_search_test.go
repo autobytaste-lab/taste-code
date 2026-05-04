@@ -15,7 +15,9 @@ func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 		_, _ = w.Write([]byte(`
 			<html><body>
 				<a class="result__a" href="https://docs.rs/reqwest">Reqwest docs</a>
+				<a class="result__snippet">HTTP &amp; async client documentation</a>
 				<a class="result__a" href="https://example.com/blocked">Blocked result</a>
+				<a class="result__snippet">Blocked snippet</a>
 			</body></html>
 		`))
 	}))
@@ -35,6 +37,9 @@ func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 	}
 	if results[0].Title != "Reqwest docs" || results[0].URL != "https://docs.rs/reqwest" {
 		t.Fatalf("unexpected result: %+v", results[0])
+	}
+	if results[0].Snippet != "HTTP & async client documentation" {
+		t.Fatalf("snippet = %q, want decoded snippet", results[0].Snippet)
 	}
 }
 

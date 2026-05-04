@@ -1149,7 +1149,7 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd explore\n  /gsd map\n  /gsd start\n  /gsd improve \"Find and build the next best project improvement\"\n  /gsd collaborate setup auth\n  /gsd workstreams github auth\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd debug \"login fails after release\"\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
+		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd explore\n  /gsd map\n  /gsd start\n  /gsd improve \"Find and build the next best project improvement\"\n  /gsd copy https://example.com pricing page\n  /gsd collaborate setup auth\n  /gsd workstreams github auth\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd debug \"login fails after release\"\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
 	}
 	payload, err := gsdPayloadFromText(args)
 	if err != nil {
@@ -1210,6 +1210,10 @@ func gsdPayloadFromText(input string) (string, error) {
 	case "improve", "improvement", "improve-project", "improve_project":
 		payload := map[string]interface{}{"action": "improve"}
 		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "copy", "copy-website", "copy_site", "copy-site", "website-copy", "site-copy", "clone-website", "reference-website":
+		payload := map[string]interface{}{"action": "copy_website"}
+		applyGSDArgs(payload, fields[1:], "url")
 		return marshalPluginPayload(payload)
 	case "status":
 		payload := map[string]interface{}{"action": "autonomous_status"}
@@ -1601,6 +1605,22 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Signals", gsdStringSlice(result["signals"]))
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
 		writeGSDStringList(&sb, "Thinking agents", gsdAssetNames(result["recommended_assets"]))
+		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
+	case "copy_website":
+		sb.WriteString("GSD website copy\n")
+		run := gsdMap(result["run"])
+		writeGSDLine(&sb, "Mode", firstNonEmpty(gsdString(result["mode"]), gsdString(run["mode"])))
+		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
+		writeGSDLine(&sb, "Status", firstNonEmpty(gsdString(result["status"]), gsdString(run["status"])))
+		writeGSDLine(&sb, "Source URL", firstNonEmpty(gsdString(result["source_url"]), gsdString(run["source_url"])))
+		writeGSDLine(&sb, "Objective", firstNonEmpty(gsdString(result["objective"]), gsdString(run["objective"])))
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Copy dir", gsdString(result["copy_dir"]))
+		writeGSDLine(&sb, "Session", gsdString(result["session"]))
+		writeGSDStringList(&sb, "Signals", gsdStringSlice(result["signals"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Copy agents", gsdAssetNames(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
 	case "debug":
 		sb.WriteString("GSD debug\n")

@@ -227,6 +227,23 @@ func TestBubbleREPLSuggestsGSDDebugSubcommand(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLSuggestsGSDCopySubcommand(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/gsd cop")})
+	model = next.(bubbleREPLModel)
+	suggestions := model.slashSuggestions()
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd copy" {
+		t.Fatalf("suggestions = %#v, want /gsd copy first", suggestions)
+	}
+	view := model.View()
+	if !strings.Contains(view, "/gsd copy") || !strings.Contains(view, "website reference") {
+		t.Fatalf("view should show gsd copy suggestion:\n%s", view)
+	}
+}
+
 func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	firstDeltaSent := make(chan struct{})
 	releaseDone := make(chan struct{})
@@ -396,19 +413,28 @@ func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 
 func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	output := `{"type":"create","filePath":"README.md","content":"old\nnew\n","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":3,"lines":["+old","+new","+"]}]}`
-	lines := renderToolBlock(bubbleEntry{
+	entry := bubbleEntry{
 		Role:     "tool",
 		ToolName: "write_file",
 		Content:  output,
-	}, 100, false)
-	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "◆ write") ||
-		!strings.Contains(joined, "README.md  wrote 2 lines") ||
-		!strings.Contains(joined, "@@ -1,1 +1,3 @@") ||
-		!strings.Contains(joined, "+    1 | old") ||
-		!strings.Contains(joined, "+    2 | new") ||
-		strings.Contains(joined, "output hidden") {
-		t.Fatalf("write_file should show file-change diff preview by default:\n%s", joined)
+	}
+	collapsed := strings.Join(renderToolBlock(entry, 100, false), "\n")
+	if !strings.Contains(collapsed, "◆ write README.md") ||
+		strings.Contains(collapsed, "README.md  wrote 2 lines") ||
+		strings.Contains(collapsed, "@@ -1,1 +1,3 @@") ||
+		strings.Contains(collapsed, "+    1 | old") ||
+		strings.Contains(collapsed, "output hidden") {
+		t.Fatalf("write_file should hide file-change details by default:\n%s", collapsed)
+	}
+
+	expanded := strings.Join(renderToolBlock(entry, 100, true), "\n")
+	if !strings.Contains(expanded, "◆ write README.md") ||
+		!strings.Contains(expanded, "README.md  wrote 2 lines") ||
+		!strings.Contains(expanded, "@@ -1,1 +1,3 @@") ||
+		!strings.Contains(expanded, "+    1 | old") ||
+		!strings.Contains(expanded, "+    2 | new") ||
+		strings.Contains(expanded, "output hidden") {
+		t.Fatalf("ctrl+o should show file-change diff details:\n%s", expanded)
 	}
 }
 
@@ -448,11 +474,12 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	output := fmt.Sprintf(`{"filePath":"app.go","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":24,"lines":[%s]}]}`, strings.Join(patchLines, ","))
 	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
 	view := strings.Join(renderToolBlock(entry, 100, false), "\n")
-	if !strings.Contains(view, "app.go  updated with 1 hunks") ||
-		!strings.Contains(view, "+    1 | line 01") ||
-		!strings.Contains(view, "diff lines hidden (ctrl+o)") ||
+	if !strings.Contains(view, "◆ edit app.go") ||
+		strings.Contains(view, "app.go  updated with 1 hunks") ||
+		strings.Contains(view, "+    1 | line 01") ||
+		strings.Contains(view, "diff lines hidden (ctrl+o)") ||
 		strings.Contains(view, "+   24 | line 24") {
-		t.Fatalf("file change should show collapsed diff preview:\n%s", view)
+		t.Fatalf("file change should hide collapsed diff details:\n%s", view)
 	}
 
 	view = strings.Join(renderToolBlock(entry, 100, true), "\n")
@@ -719,8 +746,11 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "hello"})
 	model = next.(bubbleREPLModel)
 	next, cmd := model.Update(bubbleTokenSpeedMsg{TokenSpeed: BubbleREPLTokenSpeed{
-		OutputTokens:    12,
-		TokensPerSecond: 24.5,
+		OutputTokens:         12,
+		TokensPerSecond:      24.5,
+		PromptProcessingTime: 1200 * time.Millisecond,
+		TimeToFirstToken:     1500 * time.Millisecond,
+		DecodeTime:           900 * time.Millisecond,
 	}})
 	model = next.(bubbleREPLModel)
 	if cmd == nil {
@@ -728,8 +758,10 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	}
 
 	view := model.View()
-	if !strings.Contains(view, "24.5 tok/s") || !strings.Contains(view, "12 out") {
-		t.Fatalf("view should display live token speed and output tokens:\n%s", view)
+	for _, want := range []string{"prompt 1.2s", "ttft 1.5s", "decode 900ms", "24.5 tok/s", "12 out"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view should display live token metric %q:\n%s", want, view)
+		}
 	}
 
 	next, _ = model.Update(bubbleSubmitDoneMsg{
@@ -738,8 +770,10 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "Cooked for 2.0s") || !strings.Contains(view, "24.5 tok/s") {
-		t.Fatalf("completed assistant entry should preserve token speed:\n%s", view)
+	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s", "ttft 1.5s", "decode 900ms", "24.5 tok/s"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("completed assistant entry should preserve token metric %q:\n%s", want, view)
+		}
 	}
 }
 
@@ -751,15 +785,21 @@ func TestBubbleREPLResetsTokenSpeedForNextLLMTask(t *testing.T) {
 	model.streamCh = make(chan tea.Msg, 4)
 	model.llmOutputTokens = 20
 	model.llmTokenSpeed = 30
+	model.llmPromptTime = time.Second
+	model.llmTTFT = 2 * time.Second
+	model.llmDecodeTime = 3 * time.Second
 
 	next, _ := model.Update(bubbleTokenSpeedMsg{TokenSpeed: BubbleREPLTokenSpeed{}})
 	model = next.(bubbleREPLModel)
 
-	if model.llmOutputTokens != 0 || model.llmTokenSpeed != 0 {
-		t.Fatalf("token speed should reset for next llm task, got tokens=%d speed=%f", model.llmOutputTokens, model.llmTokenSpeed)
+	if model.llmOutputTokens != 0 || model.llmTokenSpeed != 0 || model.llmPromptTime != 0 || model.llmTTFT != 0 || model.llmDecodeTime != 0 {
+		t.Fatalf("token metrics should reset for next llm task, got tokens=%d speed=%f prompt=%s ttft=%s decode=%s", model.llmOutputTokens, model.llmTokenSpeed, model.llmPromptTime, model.llmTTFT, model.llmDecodeTime)
 	}
-	if strings.Contains(model.View(), "tok/s") {
-		t.Fatalf("view should not show stale token speed after reset:\n%s", model.View())
+	view := model.View()
+	for _, stale := range []string{"tok/s", "prompt", "ttft", "decode"} {
+		if strings.Contains(view, stale) {
+			t.Fatalf("view should not show stale token metric %q after reset:\n%s", stale, view)
+		}
 	}
 }
 
@@ -881,7 +921,7 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := model.View()
-	if !strings.Contains(view, "◆ bash") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
+	if !strings.Contains(view, "◆ bash") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
 		t.Fatalf("view should include hidden tool block and assistant response:\n%s", view)
 	}
 	if strings.Index(view, "● done") > strings.Index(view, "◆ bash") {
@@ -900,6 +940,96 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	view = model.View()
 	if strings.Contains(view, "created readme.md") {
 		t.Fatalf("second ctrl+o should hide detailed tool output:\n%s", view)
+	}
+}
+
+func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 40
+	model.history = []bubbleEntry{
+		{Role: "user", Content: "inspect"},
+		{Role: "assistant", Content: "I will inspect the files."},
+		{Role: "tool", ToolName: "read_file", ToolUseID: "read-1", ToolInput: `{"path":"README.md"}`, Content: `{"filePath":"README.md","content":"hello","numLines":1}`},
+		{Role: "tool", ToolName: "grep_search", ToolUseID: "grep-1", ToolInput: `{"pattern":"TODO"}`, Content: `{"numMatches":2,"numFiles":1}`},
+		{Role: "assistant", Content: "Done."},
+	}
+
+	view := model.historyView()
+	if strings.Count(view, "Tools  2") != 1 ||
+		!strings.Contains(view, "2 done") ||
+		!strings.Contains(view, "◆ read README.md") ||
+		!strings.Contains(view, "◆ grep TODO") ||
+		!strings.Contains(view, "1/2") ||
+		!strings.Contains(view, "2/2") {
+		t.Fatalf("consecutive tools should render in one grouped section:\n%s", view)
+	}
+	if strings.Index(view, "Tools  2") > strings.Index(view, "◆ read") ||
+		strings.Index(view, "◆ read") > strings.Index(view, "◆ grep") ||
+		strings.Index(view, "◆ grep") > strings.Index(view, "● Done.") {
+		t.Fatalf("tool section should preserve turn order:\n%s", view)
+	}
+
+	model.showToolOutput = true
+	view = model.historyView()
+	if !strings.Contains(view, "◆ read README.md") || !strings.Contains(view, "◆ grep TODO") {
+		t.Fatalf("ctrl+o expanded view should show tool details:\n%s", view)
+	}
+}
+
+func TestBubbleREPLTurnSummaryListsChangedFiles(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{
+			Output: "done",
+			Tools: []BubbleREPLToolBlock{
+				{Name: "write_file", Output: `{"type":"create","filePath":"README.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+hello"]}]}`},
+				{Name: "edit_file", Output: `{"filePath":"internal/app.go","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+new"]}]}`},
+				{Name: "apply_patch", Output: `{"changedFiles":[{"path":"plugins/gsd/tools/gsd.py","addedLines":180,"removedLines":0},{"filePath":"plugins/gsd/plugin.json","additions":31,"deletions":0}]}`},
+				{Name: "patch", Output: `{"files":[{"filePath":"internal/tui/bubble_repl.go","addedLines":12,"removedLines":4}]}`},
+				{Name: "write_file", Output: `{"filePath":"docs/usage.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+usage"]}]}`},
+				{Name: "write_file", Output: `{"filePath":"docs/api.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+api"]}]}`},
+				{Name: "write_file", Output: `{"filePath":"docs/config.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+config"]}]}`},
+				{Name: "write_file", Output: `{"filePath":"docs/routing.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+routing"]}]}`},
+				{Name: "write_file", Output: `{"filePath":"docs/graph.md","structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+graph"]}]}`},
+			},
+		}, nil
+	})
+	model.height = 40
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("update files")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := model.View()
+	for _, want := range []string{
+		"files changed:",
+		"README.md",
+		"+1",
+		"-0",
+		"internal/app.go",
+		"-1",
+		"plugins/gsd/tools/gsd.py",
+		"+180",
+		"plugins/gsd/plugin.json",
+		"+31",
+		"internal/tui/bubble_repl.go",
+		"+12",
+		"-4",
+		"docs/graph.md",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("turn summary should list changed file %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "more files changed") {
+		t.Fatalf("turn summary should not hide changed files behind a summary count:\n%s", view)
 	}
 }
 
@@ -967,11 +1097,10 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 
 	view := model.View()
 	if !strings.Contains(view, "todo running") ||
-		!strings.Contains(view, "updating todo list") ||
 		!strings.Contains(view, "todos updated  2 tasks") ||
 		!strings.Contains(view, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
 		!strings.Contains(view, "○ Run tests") {
-		t.Fatalf("running todo state should be visible and formatted:\n%s", view)
+		t.Fatalf("running todo state should show todo contents by default:\n%s", view)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -985,7 +1114,16 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 		!strings.Contains(view, "todos updated  2 tasks") ||
 		!strings.Contains(view, "✓ Implement TUI todo list") ||
 		!strings.Contains(view, "✓ Run tests") {
-		t.Fatalf("completed todo state should remain visible and formatted:\n%s", view)
+		t.Fatalf("completed todo state should show todo contents by default:\n%s", view)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "todos updated  2 tasks") ||
+		!strings.Contains(view, "✓ Implement TUI todo list") ||
+		!strings.Contains(view, "✓ Run tests") {
+		t.Fatalf("ctrl+o should show completed todo details:\n%s", view)
 	}
 }
 
@@ -1023,8 +1161,8 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
-		t.Fatalf("tool result should render command and hide output by default:\n%s", view)
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
+		t.Fatalf("tool result should show command and hide output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
@@ -1182,11 +1320,18 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	model = next.(bubbleREPLModel)
 	view = model.View()
 	if !strings.Contains(view, "◆ ask") ||
-		!strings.Contains(view, "? Which install target should I use?") ||
-		!strings.Contains(view, "answer: local") ||
+		strings.Contains(view, "? Which install target should I use?") ||
+		strings.Contains(view, "answer: local") ||
 		strings.Contains(view, "type a choice below") ||
 		strings.Contains(view, "waiting for answer") {
-		t.Fatalf("ask_user_question result should show prompt and answer:\n%s", view)
+		t.Fatalf("ask_user_question result should hide answered details by default:\n%s", view)
+	}
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	model = next.(bubbleREPLModel)
+	view = model.View()
+	if !strings.Contains(view, "? Which install target should I use?") ||
+		!strings.Contains(view, "answer: local") {
+		t.Fatalf("ctrl+o should show ask_user_question result details:\n%s", view)
 	}
 }
 

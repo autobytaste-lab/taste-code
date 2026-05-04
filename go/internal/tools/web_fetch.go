@@ -199,13 +199,38 @@ func extractSearchHits(html string) []SearchResult {
 		}
 		if decodedURL, ok := decodeDuckDuckGoRedirect(rawURL); ok {
 			hits = append(hits, SearchResult{
-				Title: strings.TrimSpace(extractText(afterTag[:endIdx])),
-				URL:   decodedURL,
+				Title:   strings.TrimSpace(extractText(afterTag[:endIdx])),
+				URL:     decodedURL,
+				Snippet: extractDuckDuckGoSnippet(afterTag[endIdx+4:]),
 			})
 		}
 		remaining = afterTag[endIdx+4:]
 	}
 	return hits
+}
+
+func extractDuckDuckGoSnippet(afterAnchor string) string {
+	nextResultIdx := strings.Index(afterAnchor, "result__a")
+	searchArea := afterAnchor
+	if nextResultIdx >= 0 {
+		searchArea = afterAnchor[:nextResultIdx]
+	}
+
+	snippetIdx := strings.Index(searchArea, "result__snippet")
+	if snippetIdx < 0 {
+		return ""
+	}
+	afterClass := searchArea[snippetIdx:]
+	closeIdx := strings.IndexByte(afterClass, '>')
+	if closeIdx < 0 {
+		return ""
+	}
+	afterTag := afterClass[closeIdx+1:]
+	endIdx := strings.Index(afterTag, "</")
+	if endIdx < 0 {
+		return ""
+	}
+	return strings.TrimSpace(extractText(afterTag[:endIdx]))
 }
 
 func extractGenericSearchLinks(html string) []SearchResult {

@@ -13,6 +13,9 @@ tools. It can also drive a `.planning` roadmap loop:
 - `explore_codebase` scans a cloned repository, creates `.planning/codebase/`
   maps, infers use cases, writes `.planning/USE_CASES.md`, and initializes
   missing planning metadata without overwriting existing docs by default.
+- `copy_website` creates a `.planning/copy/` session for a public website URL
+  and drives live implementation of an original version of its relevant UX,
+  style, and feature behavior in the current project.
 - `state` creates or reads `.planning/STATE.md`.
 - `begin_phase` opens `.planning/phases/<phase>` and updates current state.
 - `complete_phase` marks the phase complete in roadmap/state.
@@ -42,6 +45,10 @@ Example tool payloads:
 ```
 
 ```json
+{"action":"copy_website","url":"https://example.com","feature":"pricing page"}
+```
+
+```json
 {"action":"autonomous_start"}
 ```
 
@@ -56,6 +63,7 @@ In the TasteCode REPL, call the plugin live with slash commands:
 /gsd new "Build a CLI notes app"
 /gsd explore
 /gsd map
+/gsd copy https://example.com pricing page
 /gsd autonomous_start
 /gsd start
 /gsd complete 1
