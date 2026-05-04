@@ -8,10 +8,10 @@ import (
 
 // Message represents a single message in the conversation UI.
 type Message struct {
-	Role    string // "user", "assistant", "system"
-	Content string
-	IsStream bool  // true if this is a partial/streaming message
-	Tokens   int   // token count for this message
+	Role     string // "user", "assistant", "system"
+	Content  string
+	IsStream bool // true if this is a partial/streaming message
+	Tokens   int  // token count for this message
 }
 
 // RenderMessage renders a single message with appropriate formatting.

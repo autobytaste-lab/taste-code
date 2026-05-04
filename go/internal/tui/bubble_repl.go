@@ -389,9 +389,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history = append(m.history, bubbleEntry{Role: "error", Content: msg.Err.Error(), Duration: msg.Duration})
 		} else if m.hasStreamingAssistant() {
 			m.errText = ""
-			if m.streamingAssistantContentEmpty() && strings.TrimSpace(msg.Result.Output) != "" {
-				m.history[len(m.history)-1].Content = strings.TrimRight(msg.Result.Output, "\n")
-			} else if m.streamingAssistantContentEmpty() {
+			m.mergeStreamingAssistantOutput(msg.Result.Output)
+			if m.streamingAssistantContentEmpty() {
 				m.removeEmptyStreamingAssistant()
 				m.appendToolEntries(msg.Result.Tools, msg.Duration)
 				m.applyTurnChangedFilesToSummary()
@@ -426,8 +425,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.finish = reason
 		m.status = "done"
-		if m.hasStreamingAssistant() {
-			m.history[len(m.history)-1].Finish = reason
+		if idx := m.streamingAssistantIndex(); idx >= 0 {
+			m.history[idx].Finish = reason
 		}
 		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.streamCh)
@@ -452,7 +451,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bubbleCompactionMsg:
 		m.compactionNotice = formatCompactionNotice(msg.Compaction)
 		if m.compactionNotice != "" {
-			m.history = append(m.history, bubbleEntry{Role: "system", Content: m.compactionNotice})
+			m.appendSystemNotice(m.compactionNotice)
 			m.scrollAfterHistoryChange()
 		}
 		return m, waitBubbleStreamCmd(m.streamCh)
@@ -1006,7 +1005,7 @@ func (m bubbleREPLModel) footer() string {
 		topStatus += mutedStyle.Render(" | ") + providerStatusStyle.Render(metrics)
 	}
 	if running := m.runningToolCount(); running > 1 {
-		topStatus += mutedStyle.Render(" | ") + toolParallelStyle.Render(fmt.Sprintf("parallel tools %d", running))
+		topStatus += mutedStyle.Render(" | ") + toolParallelStyle.Render(fmt.Sprintf("tools %d", running))
 	}
 	if teams, agents := m.activeWorkforceCounts(); teams > 0 || agents > 0 {
 		var parts []string
@@ -1396,19 +1395,35 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 }
 
 func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
-	if len(m.history) == 0 || m.history[len(m.history)-1].Role != "assistant" || !m.history[len(m.history)-1].Streaming {
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
-		m.turnSummaryIndex = len(m.history) - 1
+		idx = len(m.history) - 1
 	}
-	m.history[len(m.history)-1].Content += delta
-	m.history[len(m.history)-1].OutputTokens = m.llmOutputTokens
-	m.history[len(m.history)-1].TokenSpeed = m.llmTokenSpeed
-	m.history[len(m.history)-1].PromptTime = m.llmPromptTime
-	m.history[len(m.history)-1].TTFT = m.llmTTFT
-	m.history[len(m.history)-1].DecodeTime = m.llmDecodeTime
-	m.history[len(m.history)-1].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
-	m.history[len(m.history)-1].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
-	m.turnSummaryIndex = len(m.history) - 1
+	m.history[idx].Content += delta
+	m.history[idx].OutputTokens = m.llmOutputTokens
+	m.history[idx].TokenSpeed = m.llmTokenSpeed
+	m.history[idx].PromptTime = m.llmPromptTime
+	m.history[idx].TTFT = m.llmTTFT
+	m.history[idx].DecodeTime = m.llmDecodeTime
+	m.history[idx].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
+	m.history[idx].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
+	m.turnSummaryIndex = idx
+}
+
+func (m *bubbleREPLModel) appendSystemNotice(content string) {
+	entry := bubbleEntry{Role: "system", Content: content}
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
+		m.history = append(m.history, entry)
+		return
+	}
+	m.history = append(m.history, bubbleEntry{})
+	copy(m.history[idx+1:], m.history[idx:])
+	m.history[idx] = entry
+	if m.turnSummaryIndex >= idx {
+		m.turnSummaryIndex++
+	}
 }
 
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
@@ -1455,6 +1470,9 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 			if m.history[i].Role == "tool" && m.history[i].ToolUseID == tool.ToolUseID {
 				if entry.ToolInput == "" {
 					entry.ToolInput = m.history[i].ToolInput
+				}
+				if !entry.Running && m.history[i].Running && duration > m.history[i].Duration {
+					entry.Duration = duration - m.history[i].Duration
 				}
 				entry.Parallel = m.history[i].Parallel
 				entry.ParallelIndex = m.history[i].ParallelIndex
@@ -1715,11 +1733,49 @@ func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStat
 }
 
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
-	return len(m.history) > 0 && m.history[len(m.history)-1].Role == "assistant" && m.history[len(m.history)-1].Streaming
+	return m.streamingAssistantIndex() >= 0
+}
+
+func (m bubbleREPLModel) streamingAssistantIndex() int {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		entry := m.history[i]
+		if entry.Role == "assistant" && entry.Streaming {
+			return i
+		}
+		if entry.Role == "user" {
+			break
+		}
+	}
+	return -1
 }
 
 func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
-	return m.hasStreamingAssistant() && strings.TrimSpace(m.history[len(m.history)-1].Content) == ""
+	idx := m.streamingAssistantIndex()
+	return idx >= 0 && strings.TrimSpace(m.history[idx].Content) == ""
+}
+
+func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
+		return
+	}
+	output = strings.TrimRight(output, "\n")
+	if strings.TrimSpace(output) == "" {
+		return
+	}
+	current := strings.TrimRight(m.history[idx].Content, "\n")
+	if strings.TrimSpace(current) == "" {
+		m.history[idx].Content = output
+		return
+	}
+	if current == output || strings.Contains(current, output) {
+		return
+	}
+	if strings.HasPrefix(output, current) || strings.Contains(output, current) {
+		m.history[idx].Content = output
+		return
+	}
+	m.history[idx].Content = current + "\n" + output
 }
 
 func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
@@ -1729,8 +1785,7 @@ func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 		m.llmPromptTime = 0
 		m.llmTTFT = 0
 		m.llmDecodeTime = 0
-		if m.hasStreamingAssistant() {
-			idx := len(m.history) - 1
+		if idx := m.streamingAssistantIndex(); idx >= 0 {
 			m.history[idx].OutputTokens = 0
 			m.history[idx].TokenSpeed = 0
 			m.history[idx].PromptTime = 0
@@ -1754,8 +1809,7 @@ func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 	if speed.DecodeTime > 0 {
 		m.llmDecodeTime = speed.DecodeTime
 	}
-	if m.hasStreamingAssistant() {
-		idx := len(m.history) - 1
+	if idx := m.streamingAssistantIndex(); idx >= 0 {
 		m.history[idx].OutputTokens = m.llmOutputTokens
 		m.history[idx].TokenSpeed = m.llmTokenSpeed
 		m.history[idx].PromptTime = m.llmPromptTime
@@ -1765,13 +1819,15 @@ func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 }
 
 func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
-	if !m.streamingAssistantContentEmpty() {
+	idx := m.streamingAssistantIndex()
+	if idx < 0 || strings.TrimSpace(m.history[idx].Content) != "" {
 		return
 	}
-	removed := len(m.history) - 1
-	m.history = m.history[:len(m.history)-1]
-	if m.turnSummaryIndex >= removed {
+	m.history = append(m.history[:idx], m.history[idx+1:]...)
+	if m.turnSummaryIndex == idx {
 		m.turnSummaryIndex = -1
+	} else if m.turnSummaryIndex > idx {
+		m.turnSummaryIndex--
 	}
 }
 
@@ -1803,10 +1859,10 @@ func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 }
 
 func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finish string) {
-	if !m.hasStreamingAssistant() {
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
 		return
 	}
-	idx := len(m.history) - 1
 	m.history[idx].Streaming = false
 	m.history[idx].Duration = duration
 	m.history[idx].OutputTokens = m.llmOutputTokens
@@ -1903,8 +1959,10 @@ var (
 	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#B8AD7A")).Bold(true)
-	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Bold(true)
+	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C")).Bold(true)
+	toolDoneDetailStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#737985"))
+	toolDoneBodyStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#9AA0AA"))
+	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#6F7480"))
 	toolErrorHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	toolHeaderDetailStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
@@ -1921,6 +1979,10 @@ var (
 	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	compactDiffAddBg              = lipgloss.Color("#183B2A")
+	compactDiffRemoveBg           = lipgloss.Color("#49282F")
+	compactDiffMetaStyle          = lipgloss.NewStyle().Background(lipgloss.Color("#263341")).Foreground(lipgloss.Color("#8CB9C9"))
+	compactDiffContextStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Background(lipgloss.Color("#3B341F")).Foreground(lipgloss.Color("#F0D166")).Bold(true)
 	changedFileSummaryLineStyle   = lipgloss.NewStyle().Background(lipgloss.Color("#3B341F")).Foreground(lipgloss.Color("#F5E8B0"))
 	changedFileSummaryAddStyle    = lipgloss.NewStyle().Background(lipgloss.Color("#3B341F")).Foreground(lipgloss.Color("#00A847")).Bold(true)
@@ -2167,7 +2229,11 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 
 func renderToolSectionHeader(entries []bubbleEntry, frame int) string {
 	header := toolSectionHeaderStyle.Render(toolSectionHeader(entries))
-	stats := toolSectionStatusParts(entries, frame)
+	stats := make([]string, 0, 3)
+	if phase := toolSectionRunningPhase(entries); phase != "" {
+		stats = append(stats, animatedPhaseLabel(phase, frame))
+	}
+	stats = append(stats, toolSectionStatusParts(entries, frame)...)
 	if len(stats) == 0 {
 		return header
 	}
@@ -2184,10 +2250,8 @@ func toolSectionHeader(entries []bubbleEntry) string {
 }
 
 func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
-	total := len(entries)
 	running := 0
 	failed := 0
-	parallel := 0
 	for _, entry := range entries {
 		if entry.Running {
 			running++
@@ -2195,25 +2259,33 @@ func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
 		if entry.IsError {
 			failed++
 		}
-		if entry.Parallel {
-			parallel++
-		}
 	}
-	parts := make([]string, 0, 4)
+	parts := make([]string, 0, 2)
 	if running > 0 {
 		parts = append(parts, toolRunningStatusStyle(frame).Render(fmt.Sprintf("%d running", running)))
 	}
 	if failed > 0 {
 		parts = append(parts, toolErrorHeaderStyle.Render(fmt.Sprintf("%d failed", failed)))
 	}
-	done := total - running - failed
-	if done > 0 {
-		parts = append(parts, toolDoneMetaStyle.Render(fmt.Sprintf("%d done", done)))
-	}
-	if parallel > 0 {
-		parts = append(parts, toolParallelStyle.Render(fmt.Sprintf("%d concurrent", parallel)))
-	}
 	return parts
+}
+
+func toolSectionRunningPhase(entries []bubbleEntry) string {
+	phase := ""
+	for _, entry := range entries {
+		if entry.Role != "tool" || !entry.Running {
+			continue
+		}
+		next := toolPhaseLabel(entry.ToolName)
+		if phase == "" {
+			phase = next
+			continue
+		}
+		if phase != next {
+			return "Working"
+		}
+	}
+	return phase
 }
 
 func trimTrailingBlankLines(lines []string) []string {
@@ -2233,32 +2305,40 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	name := displayToolName(rawName)
 	askWaiting := entry.Running && isAskUserQuestionTool(rawName)
 	glyph := "◆"
-	nameText := animatedToolName(name, frame, entry.Running)
-	statusStyle := mutedStyle
+	nameText := toolDoneHeaderStyle.Render(name)
+	statusStyle := toolDoneMetaStyle
 	glyphStyle := toolDoneHeaderStyle
+	detailStyle := toolDoneDetailStyle
+	metaStyle := toolDoneMetaStyle
 	status := ""
 	if entry.IsError {
 		nameText = toolErrorHeaderStyle.Render(name)
 		statusStyle = toolErrorHeaderStyle
 		glyphStyle = toolErrorHeaderStyle
+		detailStyle = toolErrorHeaderStyle
+		metaStyle = toolErrorHeaderStyle
 		status = " error"
 	} else if entry.Running {
 		glyph = runningToolGlyph(frame)
+		nameText = animatedToolName(name, frame, true)
 		statusStyle = toolHeaderStyle
 		glyphStyle = toolHeaderStyle
+		detailStyle = toolHeaderDetailStyle
+		metaStyle = mutedStyle
 		status = " running"
 		if askWaiting {
 			nameText = askUserQuestionHeaderStyle(frame).Render(name)
 			glyphStyle = askUserQuestionHeaderStyle(frame)
+			detailStyle = askUserQuestionHeaderStyle(frame)
 			status += "  " + askUserQuestionWaitLabel(frame)
 		}
 	}
 	header := glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
 	if detail := toolHeaderDetail(rawName, entry); detail != "" && !askWaiting {
-		header += toolHeaderDetailStyle.Render(" " + detail)
+		header += detailStyle.Render(" " + detail)
 	}
 	if meta := toolHeaderMeta(entry, index, total); meta != "" {
-		header += mutedStyle.Render("  ·  " + meta)
+		header += metaStyle.Render("  ·  " + meta)
 	}
 	lines := []string{header}
 	contentWidth := max(1, width-2)
@@ -2272,7 +2352,9 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		} else if askWaiting {
 			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
 		} else if isFileChangeTool(name) {
-			lines = append(lines, renderToolDiffLine(rendered))
+			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
+		} else if !entry.Running {
+			lines = append(lines, toolDoneBodyStyle.Render(rendered))
 		} else {
 			lines = append(lines, toolStyle.Render(rendered))
 		}
@@ -2288,14 +2370,9 @@ func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 	}
 	if entry.IsError {
 		parts = append(parts, "failed")
-	} else if !entry.Running {
-		parts = append(parts, "done")
 	}
 	if entry.Duration > 0 && !entry.Running {
 		parts = append(parts, formatCookedDuration(entry.Duration))
-	}
-	if entry.Parallel {
-		parts = append(parts, toolParallelLabel(entry))
 	}
 	return strings.Join(parts, "  ·  ")
 }
@@ -2706,18 +2783,199 @@ func isFileChangeTool(name string) bool {
 	}
 }
 
-func renderToolDiffLine(line string) string {
+func renderToolDiffLine(line string, compact bool, width int) string {
 	trimmed := strings.TrimSpace(line)
 	switch {
 	case strings.HasPrefix(trimmed, "+++") || strings.HasPrefix(trimmed, "---") || strings.HasPrefix(trimmed, "@@"):
+		if compact {
+			return compactDiffMetaStyle.Width(max(1, width)).Render(line)
+		}
 		return diffMetaStyle.Render(line)
 	case strings.HasPrefix(trimmed, "+"):
+		if compact {
+			return renderCompactDiffChangedLine(line, '+', max(1, width))
+		}
 		return diffAddStyle.Render(line)
 	case strings.HasPrefix(trimmed, "-"):
+		if compact {
+			return renderCompactDiffChangedLine(line, '-', max(1, width))
+		}
 		return diffRemoveStyle.Render(line)
 	default:
+		if compact {
+			return compactDiffContextStyle.Render(line)
+		}
 		return toolStyle.Render(line)
 	}
+}
+
+func renderCompactDiffChangedLine(line string, kind byte, width int) string {
+	bg := compactDiffAddBg
+	gutterFg := lipgloss.Color("#18B35E")
+	if kind == '-' {
+		bg = compactDiffRemoveBg
+		gutterFg = lipgloss.Color("#E04C4C")
+	}
+	prefix, code, ok := splitNumberedDiffCode(line)
+	if !ok {
+		return compactDiffRowStyle(bg, gutterFg, true).Width(max(1, width)).Render(line)
+	}
+	padding := strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
+	var out strings.Builder
+	out.WriteString(compactDiffRowStyle(bg, gutterFg, true).Render(prefix))
+	out.WriteString(renderCompactCodeSyntax(code, bg))
+	if padding != "" {
+		out.WriteString(compactDiffRowStyle(bg, lipgloss.Color("#F3F4F8"), false).Render(padding))
+	}
+	return out.String()
+}
+
+func splitNumberedDiffCode(line string) (string, string, bool) {
+	pipe := strings.Index(line, "|")
+	if pipe < 0 {
+		return "", "", false
+	}
+	codeStart := pipe + 1
+	if codeStart < len(line) && line[codeStart] == ' ' {
+		codeStart++
+	}
+	return line[:codeStart], line[codeStart:], true
+}
+
+func compactDiffRowStyle(bg lipgloss.Color, fg lipgloss.Color, bold bool) lipgloss.Style {
+	style := lipgloss.NewStyle().Background(bg).Foreground(fg)
+	if bold {
+		style = style.Bold(true)
+	}
+	return style
+}
+
+func renderCompactCodeSyntax(code string, bg lipgloss.Color) string {
+	var out strings.Builder
+	runes := []rune(code)
+	for i := 0; i < len(runes); {
+		ch := runes[i]
+		if isCodeWhitespace(ch) {
+			start := i
+			for i < len(runes) && isCodeWhitespace(runes[i]) {
+				i++
+			}
+			out.WriteString(compactSyntaxStyle(bg, "#F3F4F8", false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if ch == '/' && i+1 < len(runes) && runes[i+1] == '/' {
+			out.WriteString(compactSyntaxStyle(bg, "#9EA1A8", false, true).Render(string(runes[i:])))
+			break
+		}
+		if ch == '#' {
+			out.WriteString(compactSyntaxStyle(bg, "#9EA1A8", false, true).Render(string(runes[i:])))
+			break
+		}
+		if ch == '"' || ch == '\'' || ch == '`' {
+			start := i
+			quote := ch
+			i++
+			escaped := false
+			for i < len(runes) {
+				current := runes[i]
+				i++
+				if escaped {
+					escaped = false
+					continue
+				}
+				if current == '\\' && quote != '`' {
+					escaped = true
+					continue
+				}
+				if current == quote {
+					break
+				}
+			}
+			out.WriteString(compactSyntaxStyle(bg, "#65D98A", false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if isCodeDigit(ch) {
+			start := i
+			for i < len(runes) && (isCodeDigit(runes[i]) || runes[i] == '.' || runes[i] == '_' || isCodeAlpha(runes[i])) {
+				i++
+			}
+			out.WriteString(compactSyntaxStyle(bg, "#7DD3FC", false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if isCodeIdentStart(ch) {
+			start := i
+			for i < len(runes) && isCodeIdentPart(runes[i]) {
+				i++
+			}
+			token := string(runes[start:i])
+			fg := "#E2A45C"
+			bold := false
+			if isCompactCodeKeyword(token) {
+				fg = "#FF6B6B"
+			} else if nextNonSpaceRune(runes, i) == '(' {
+				fg = "#B778FF"
+				bold = true
+			}
+			out.WriteString(compactSyntaxStyle(bg, fg, bold, false).Render(token))
+			continue
+		}
+		fg := "#C9CDD6"
+		if strings.ContainsRune("=:+-*/%!<>|&.", ch) {
+			fg = "#F59E0B"
+		}
+		out.WriteString(compactSyntaxStyle(bg, fg, false, false).Render(string(ch)))
+		i++
+	}
+	return out.String()
+}
+
+func compactSyntaxStyle(bg lipgloss.Color, fg string, bold bool, italic bool) lipgloss.Style {
+	style := lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color(fg))
+	if bold {
+		style = style.Bold(true)
+	}
+	if italic {
+		style = style.Italic(true)
+	}
+	return style
+}
+
+func isCompactCodeKeyword(token string) bool {
+	switch token {
+	case "break", "case", "catch", "class", "const", "continue", "default", "defer", "do", "else", "enum", "export", "extends", "fallthrough", "finally", "for", "func", "function", "go", "if", "import", "interface", "let", "map", "package", "range", "return", "select", "struct", "switch", "type", "var", "while":
+		return true
+	default:
+		return false
+	}
+}
+
+func nextNonSpaceRune(runes []rune, start int) rune {
+	for i := start; i < len(runes); i++ {
+		if !isCodeWhitespace(runes[i]) {
+			return runes[i]
+		}
+	}
+	return 0
+}
+
+func isCodeWhitespace(ch rune) bool {
+	return ch == ' ' || ch == '\t'
+}
+
+func isCodeDigit(ch rune) bool {
+	return ch >= '0' && ch <= '9'
+}
+
+func isCodeAlpha(ch rune) bool {
+	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+}
+
+func isCodeIdentStart(ch rune) bool {
+	return isCodeAlpha(ch) || ch == '_'
+}
+
+func isCodeIdentPart(ch rune) bool {
+	return isCodeIdentStart(ch) || isCodeDigit(ch)
 }
 
 func askUserQuestionWaitLabel(frame int) string {
@@ -2818,6 +3076,16 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 
 func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
 	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "write_file", "write":
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatWriteToolOutput(parsed, false)
+		}
+		return nil
+	case "edit_file", "edit":
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatEditToolOutput(parsed, false)
+		}
+		return nil
 	case "todowrite", "todo_write", "todos", "todo":
 		if entry.Running {
 			if parsed, ok := parseJSONMap(entry.ToolInput); ok {

@@ -8,21 +8,21 @@ import (
 
 // AgentOutput represents the output from an agent/task execution.
 type AgentOutput struct {
-	AgentID       string `json:"agent_id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	SubagentType  *string `json:"subagent_type,omitempty"`
-	Model         *string `json:"model,omitempty"`
-	Status        string  `json:"status"`
-	OutputFile    string  `json:"output_file"`
-	ManifestFile  string  `json:"manifest_file"`
-	CreatedAt     string  `json:"created_at"`
-	StartedAt     *string `json:"started_at,omitempty"`
-	CompletedAt   *string `json:"completed_at,omitempty"`
-	LaneEvents    []LaneEvent `json:"lane_events"`
-	DerivedState  string  `json:"derived_state"`
-	CurrentBlocker *string `json:"current_blocker,omitempty"`
-	Error         *string `json:"error,omitempty"`
+	AgentID        string      `json:"agent_id"`
+	Name           string      `json:"name"`
+	Description    string      `json:"description"`
+	SubagentType   *string     `json:"subagent_type,omitempty"`
+	Model          *string     `json:"model,omitempty"`
+	Status         string      `json:"status"`
+	OutputFile     string      `json:"output_file"`
+	ManifestFile   string      `json:"manifest_file"`
+	CreatedAt      string      `json:"created_at"`
+	StartedAt      *string     `json:"started_at,omitempty"`
+	CompletedAt    *string     `json:"completed_at,omitempty"`
+	LaneEvents     []LaneEvent `json:"lane_events"`
+	DerivedState   string      `json:"derived_state"`
+	CurrentBlocker *string     `json:"current_blocker,omitempty"`
+	Error          *string     `json:"error,omitempty"`
 }
 
 // LaneBlocker categorizes what blocked a lane.
@@ -114,14 +114,14 @@ func (d DiffScope) String() string {
 
 // LaneContext captures the full state of a lane for policy evaluation.
 type LaneContext struct {
-	LaneID           string        `json:"lane_id"`
-	GreenLevel       int           `json:"green_level"` // 0-3, where 3 is workspace green
-	BranchFreshness  int64         `json:"branch_freshness_seconds"` // seconds since last push
-	Blocker          LaneBlocker   `json:"blocker"`
-	ReviewStatus     ReviewStatus  `json:"review_status"`
-	DiffScope        DiffScope     `json:"diff_scope"`
-	Completed        bool          `json:"completed"`
-	Reconciled       bool          `json:"reconciled"`
+	LaneID          string       `json:"lane_id"`
+	GreenLevel      int          `json:"green_level"`              // 0-3, where 3 is workspace green
+	BranchFreshness int64        `json:"branch_freshness_seconds"` // seconds since last push
+	Blocker         LaneBlocker  `json:"blocker"`
+	ReviewStatus    ReviewStatus `json:"review_status"`
+	DiffScope       DiffScope    `json:"diff_scope"`
+	Completed       bool         `json:"completed"`
+	Reconciled      bool         `json:"reconciled"`
 }
 
 // PolicyAction represents an action to take based on policy evaluation.

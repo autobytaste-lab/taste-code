@@ -3,8 +3,8 @@ package runtime
 
 // prompterAdapter bridges the legacy Prompter interface to PermissionPrompter.
 type prompterAdapter struct {
-	legacy   Prompter
-	denied   string // last denied reason from prompt
+	legacy Prompter
+	denied string // last denied reason from prompt
 }
 
 func newPrompterAdapter(p Prompter) *prompterAdapter {

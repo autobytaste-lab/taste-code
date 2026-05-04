@@ -1296,6 +1296,20 @@ func mvpToolSpecs() []ToolSpec {
 				"additionalProperties": false,
 			},
 		},
+
+		{
+			Name:               "browser_start",
+			Description:        "Start a headless Chrome/Chromium browser session for web page control.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "properties": map[string]interface{}{"headless": map[string]interface{}{"type": "boolean"}, "url": map[string]interface{}{"type": "string"}, "viewport": map[string]interface{}{"type": "object"}}, "additionalProperties": false},
+		},
+		{Name: "browser_navigate", Description: "Navigate an active browser session to an http(s) URL and return a page observation.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "required": []string{"url"}, "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "url": map[string]interface{}{"type": "string"}, "timeout_ms": map[string]interface{}{"type": "integer", "minimum": 1}}, "additionalProperties": false}},
+		{Name: "browser_snapshot", Description: "Return the current browser page title, URL, visible text, links, buttons, and inputs.", RequiredPermission: PermissionReadOnly, InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "include_html": map[string]interface{}{"type": "boolean"}, "max_text_chars": map[string]interface{}{"type": "integer", "minimum": 1}}, "additionalProperties": false}},
+		{Name: "browser_screenshot", Description: "Capture a browser screenshot and save it under .tastecode/browser in the workspace.", RequiredPermission: PermissionWorkspaceWrite, InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "full_page": map[string]interface{}{"type": "boolean"}}, "additionalProperties": false}},
+		{Name: "browser_click", Description: "Click an element in the browser by CSS selector or visible text, then return a page observation.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "selector": map[string]interface{}{"type": "string"}, "text": map[string]interface{}{"type": "string"}}, "additionalProperties": false}},
+		{Name: "browser_type", Description: "Type text into a non-password browser input selected by CSS selector.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "required": []string{"selector", "text"}, "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "selector": map[string]interface{}{"type": "string"}, "text": map[string]interface{}{"type": "string"}, "clear": map[string]interface{}{"type": "boolean"}}, "additionalProperties": false}},
+		{Name: "browser_press", Description: "Send a keyboard key press to the active browser page.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "required": []string{"key"}, "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "key": map[string]interface{}{"type": "string"}}, "additionalProperties": false}},
+		{Name: "browser_close", Description: "Close a browser automation session and remove its temporary profile.", RequiredPermission: PermissionWorkspaceWrite, InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}}, "additionalProperties": false}},
 	}
 }
 

@@ -30,6 +30,7 @@ import (
 	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
@@ -105,6 +106,12 @@ func main() {
 	case *cli.HelpTopic:
 		fmt.Println(cli.RenderHelpTopic(a.Topic))
 
+	case *cli.Skills:
+		if err := runSkillsCommand(a.Args, a.OutputFormat); err != nil {
+			fmt.Fprintf(os.Stderr, "skills error: %v\n", err)
+			os.Exit(1)
+		}
+
 	case *cli.ChatAction:
 		runChat()
 
@@ -112,6 +119,27 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown action type: %T\n", action)
 		os.Exit(1)
 	}
+}
+
+func runSkillsCommand(args string, format cli.OutputFormat) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	output, err := skillspkg.ExecuteCommand(args, cwd)
+	if err != nil {
+		return err
+	}
+	if format == cli.OutputJSON {
+		rendered, err := skillspkg.RenderJSON(output)
+		if err != nil {
+			return err
+		}
+		fmt.Println(rendered)
+		return nil
+	}
+	fmt.Println(skillspkg.RenderText(output))
+	return nil
 }
 
 func printVersion(format cli.OutputFormat) {
@@ -2729,13 +2757,15 @@ func buildGSDWebsiteCopyLivePrompt(command string, output string) string {
 	b.WriteString("\n\nYour task:\n")
 	b.WriteString("- Do not only summarize the GSD output. Start analyzing the referenced website and current project now so the TUI shows assistant/tool/edit activity.\n")
 	b.WriteString("- If the source URL is missing, ask one focused question for the URL. Otherwise attempt live analysis first using available web_fetch, web_search, shell/curl, file, search, git, LSP, knowledge graph, agent, worker, and team tools.\n")
-	b.WriteString("- Treat the website as a public reference for UX intent, information architecture, responsive layout, visual rhythm, style tokens, interaction states, accessibility cues, and feature behavior.\n")
-	b.WriteString("- Do not copy proprietary source code, private assets, logos, trademarks, or protected copy unless the user explicitly owns or has rights to them. Build an original implementation that fits this project.\n")
+	b.WriteString("- Fidelity target: make the implementation as similar as possible to the provided URL for layout, visual hierarchy, typography, spacing, color, component shape, motion, responsive behavior, interaction states, and feature flow.\n")
+	b.WriteString("- Capture the reference before implementing: fetch the URL, inspect HTML/CSS/assets, and use browser automation or screenshots when available for desktop and mobile viewports. If browser tooling is unavailable, use web_fetch/curl output and record the limitation in the copy session.\n")
+	b.WriteString("- Treat the website as a public reference for UX intent, information architecture, responsive layout, visual rhythm, style tokens, interaction states, accessibility cues, and feature behavior. Build a close original reproduction of the experience, not just a loose inspiration.\n")
+	b.WriteString("- Do not copy proprietary source code, private assets, logos, trademarks, or protected copy unless the user explicitly owns or has rights to them. Recreate visuals with original code/assets or clearly replace restricted brand assets while preserving structure and visual intent.\n")
 	b.WriteString("- Inspect the local codebase before changing files. Reuse the existing stack, routes, components, styling system, data flow, tests, and conventions whenever possible.\n")
-	b.WriteString("- Create or update the referenced .planning/copy/<run>/COPY.md session with source analysis, style tokens, feature map, implementation plan, QA evidence, review findings, and residual risks.\n")
-	b.WriteString("- Implement the most relevant vertical slice first. If the requested site or feature is too large, document the full target and build a small verified slice instead of doing unbounded work.\n")
-	b.WriteString("- Run targeted tests, lint/build checks, and visual or responsive verification where available. If browser or network access is unavailable, record the limitation and ask for one concrete missing artifact only after first attempting analysis.\n")
-	b.WriteString("- Finish with files changed, what was copied as original behavior/style, verification evidence, and remaining gaps.\n")
+	b.WriteString("- Create or update the referenced .planning/copy/<run>/COPY.md session with source analysis, screenshots or capture notes, style tokens, layout/component map, feature map, implementation plan, QA evidence, review findings, and residual fidelity gaps.\n")
+	b.WriteString("- Implement the most relevant high-fidelity vertical slice first. Preserve the target page's information density, section order, breakpoints, hover/focus/empty/loading/error states, and animation timing where feasible.\n")
+	b.WriteString("- Run targeted tests, lint/build checks, and visual or responsive verification where available. For frontend work, start the dev server and compare screenshots against the reference at desktop and mobile sizes; iterate on visible differences before final.\n")
+	b.WriteString("- Finish with files changed, reference captures used, what was reproduced closely, verification evidence, and remaining gaps from the source website.\n")
 	return b.String()
 }
 

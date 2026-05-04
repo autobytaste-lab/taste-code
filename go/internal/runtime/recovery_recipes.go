@@ -85,18 +85,18 @@ func (s *FailureScenario) UnmarshalJSON(data []byte) error {
 
 // RecoveryStep is an individual step that can be executed as part of a recovery recipe.
 type RecoveryStep struct {
-	Type     string `json:"type"`
-	Timeout  *uint64 `json:"timeout,omitempty"`
-	Name     string  `json:"name,omitempty"`
+	Type    string  `json:"type"`
+	Timeout *uint64 `json:"timeout,omitempty"`
+	Name    string  `json:"name,omitempty"`
 }
 
 // Predefined recovery steps matching the Rust enum variants.
 var (
-	AcceptTrustPrompt       = RecoveryStep{Type: "accept_trust_prompt"}
-	RedirectPromptToAgent   = RecoveryStep{Type: "redirect_prompt_to_agent"}
-	RebaseBranch            = RecoveryStep{Type: "rebase_branch"}
-	CleanBuild              = RecoveryStep{Type: "clean_build"}
-	RestartWorker           = RecoveryStep{Type: "restart_worker"}
+	AcceptTrustPrompt     = RecoveryStep{Type: "accept_trust_prompt"}
+	RedirectPromptToAgent = RecoveryStep{Type: "redirect_prompt_to_agent"}
+	RebaseBranch          = RecoveryStep{Type: "rebase_branch"}
+	CleanBuild            = RecoveryStep{Type: "clean_build"}
+	RestartWorker         = RecoveryStep{Type: "restart_worker"}
 )
 
 // RetryMcpHandshake creates a retry MCP handshake step with the given timeout.
@@ -141,9 +141,9 @@ func (s RecoveryStep) StepType() string {
 type EscalationPolicy int
 
 const (
-	AlertHuman   EscalationPolicy = iota // AlertHuman
-	LogAndContinue                       // LogAndContinue
-	Abort                                // Abort
+	AlertHuman     EscalationPolicy = iota // AlertHuman
+	LogAndContinue                         // LogAndContinue
+	Abort                                  // Abort
 )
 
 func (e EscalationPolicy) String() string {
@@ -161,19 +161,19 @@ func (e EscalationPolicy) String() string {
 
 // RecoveryRecipe encodes the sequence of steps to attempt for a given failure scenario.
 type RecoveryRecipe struct {
-	Scenario         FailureScenario    `json:"scenario"`
-	Steps            []RecoveryStep     `json:"steps"`
-	MaxAttempts      uint32             `json:"max_attempts"`
-	EscalationPolicy EscalationPolicy   `json:"escalation_policy"`
+	Scenario         FailureScenario  `json:"scenario"`
+	Steps            []RecoveryStep   `json:"steps"`
+	MaxAttempts      uint32           `json:"max_attempts"`
+	EscalationPolicy EscalationPolicy `json:"escalation_policy"`
 }
 
 // RecoveryResult is the outcome of a recovery attempt.
 type RecoveryResult struct {
-	Type        string          `json:"type"`
-	StepsTaken  *uint32         `json:"steps_taken,omitempty"`
-	Recovered   []RecoveryStep  `json:"recovered,omitempty"`
-	Remaining   []RecoveryStep  `json:"remaining,omitempty"`
-	Reason      string          `json:"reason,omitempty"`
+	Type       string         `json:"type"`
+	StepsTaken *uint32        `json:"steps_taken,omitempty"`
+	Recovered  []RecoveryStep `json:"recovered,omitempty"`
+	Remaining  []RecoveryStep `json:"remaining,omitempty"`
+	Reason     string         `json:"reason,omitempty"`
 }
 
 func Recovered(stepsTaken uint32) RecoveryResult {
@@ -194,7 +194,7 @@ func EscalationRequired(reason string) RecoveryResult {
 
 // RecoveryEvent is a structured event emitted during recovery.
 type RecoveryEvent struct {
-	Type     string          `json:"type"`
+	Type     string           `json:"type"`
 	Scenario *FailureScenario `json:"scenario,omitempty"`
 	Recipe   *RecoveryRecipe  `json:"recipe,omitempty"`
 	Result   *RecoveryResult  `json:"result,omitempty"`

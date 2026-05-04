@@ -12,8 +12,8 @@ type ServerStatus int
 
 const (
 	ServerHealthy  ServerStatus = iota // Fully operational
-	ServerDegraded                      // Operational with issues
-	ServerFailed                        // Unavailable
+	ServerDegraded                     // Operational with issues
+	ServerFailed                       // Unavailable
 )
 
 func (s ServerStatus) String() string {
@@ -113,9 +113,9 @@ type ResourceInfo struct {
 
 // DegradedMode reports which tools are available vs unavailable during degraded operation.
 type DegradedMode struct {
-	AvailableTools     []string
-	UnavailableTools   []string
-	Reason             string
+	AvailableTools   []string
+	UnavailableTools []string
+	Reason           string
 }
 
 // PluginLifecycle defines the interface for plugin lifecycle management.
@@ -128,10 +128,10 @@ type PluginLifecycle interface {
 
 // PluginRegistry manages a collection of plugins and aggregates their health.
 type PluginRegistry struct {
-	mu          sync.RWMutex
-	plugins     map[string]PluginLifecycle // name -> lifecycle
-	serverMap   map[string][]ServerHealth  // plugin_name -> servers
-	lastCheck   time.Time
+	mu        sync.RWMutex
+	plugins   map[string]PluginLifecycle // name -> lifecycle
+	serverMap map[string][]ServerHealth  // plugin_name -> servers
+	lastCheck time.Time
 }
 
 // NewPluginRegistry creates an empty registry.
@@ -330,9 +330,9 @@ func ComputeDegradedMode(discovery DiscoveryResult, dps *DegradedPluginState) *D
 	reason := fmt.Sprintf("%d servers healthy, %d servers failed", len(dps.HealthyServers), len(dps.FailedServers))
 
 	return &DegradedMode{
-		AvailableTools:     available,
-		UnavailableTools:   unavailable,
-		Reason:             reason,
+		AvailableTools:   available,
+		UnavailableTools: unavailable,
+		Reason:           reason,
 	}
 }
 

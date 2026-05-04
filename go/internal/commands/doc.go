@@ -4,6 +4,6 @@
 //
 // # File layout
 //
-//   slash_commands.go  — SlashCommand / CommandContext: handler invocation, context wiring to runtime services
-//   spec.go            — CommandSource, SlashCommandSpec: declarative command metadata and help text
+//	slash_commands.go  — SlashCommand / CommandContext: handler invocation, context wiring to runtime services
+//	spec.go            — CommandSource, SlashCommandSpec: declarative command metadata and help text
 package commands

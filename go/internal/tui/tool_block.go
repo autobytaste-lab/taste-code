@@ -97,8 +97,8 @@ func TerminalFrameWidth() int {
 }
 
 const (
-	grey       = "\x1b[38;5;245m"
-	toolBullet = "\x1b[38;5;208m⏺\x1b[0m"
+	grey         = "\x1b[38;5;245m"
+	toolBullet   = "\x1b[38;5;208m⏺\x1b[0m"
 	resultCorner = "⎿"
 )
 

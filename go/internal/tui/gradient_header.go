@@ -28,7 +28,7 @@ func GradientToolHeader(displayName, args string, frame int) string {
 		length = 1
 	}
 	cycle := length + 2*BeamHalf
-	beamCenter := (frame%cycle) - BeamHalf
+	beamCenter := (frame % cycle) - BeamHalf
 
 	var colored strings.Builder
 	colored.Grow(len(displayName) * 4)
@@ -59,10 +59,10 @@ func GradientToolHeaderStatic(displayName, args string) string {
 
 // StreamingToolHeader animates a tool-name header line in-place while the tool input is streaming.
 type StreamingToolHeader struct {
-	active       bool
-	displayName  string
-	frame        int
-	lineSaved    bool
+	active      bool
+	displayName string
+	frame       int
+	lineSaved   bool
 }
 
 // NewStreamingToolHeader creates a new StreamingToolHeader.

@@ -15,10 +15,10 @@ type GitCommitEntry struct {
 
 // GitContext holds git-aware context gathered at startup for injection into the system prompt.
 type GitContext struct {
-	Branch         *string            `json:"branch,omitempty"`
-	UpstreamBranch *string            `json:"upstream_branch,omitempty"`
-	RecentCommits  []GitCommitEntry   `json:"recent_commits,omitempty"`
-	StagedFiles    []string           `json:"staged_files,omitempty"`
+	Branch         *string          `json:"branch,omitempty"`
+	UpstreamBranch *string          `json:"upstream_branch,omitempty"`
+	RecentCommits  []GitCommitEntry `json:"recent_commits,omitempty"`
+	StagedFiles    []string         `json:"staged_files,omitempty"`
 }
 
 const maxRecentCommits = 5

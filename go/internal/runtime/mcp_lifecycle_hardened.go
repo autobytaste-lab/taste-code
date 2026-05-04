@@ -16,16 +16,16 @@ type McpLifecyclePhase int
 
 const (
 	McpConfigLoad          McpLifecyclePhase = iota // config_load
-	McpServerRegistration                            // server_registration
-	McpSpawnConnect                                  // spawn_connect
-	McpInitializeHandshake                           // initialize_handshake
-	McpToolDiscovery                                 // tool_discovery
-	McpResourceDiscovery                             // resource_discovery
-	McpReady                                         // ready
-	McpInvocation                                    // invocation
-	McpErrorSurfacing                                // error_surfacing
-	McpShutdown                                      // shutdown
-	Mcpcleanup                                       // cleanup
+	McpServerRegistration                           // server_registration
+	McpSpawnConnect                                 // spawn_connect
+	McpInitializeHandshake                          // initialize_handshake
+	McpToolDiscovery                                // tool_discovery
+	McpResourceDiscovery                            // resource_discovery
+	McpReady                                        // ready
+	McpInvocation                                   // invocation
+	McpErrorSurfacing                               // error_surfacing
+	McpShutdown                                     // shutdown
+	Mcpcleanup                                      // cleanup
 )
 
 func (p McpLifecyclePhase) String() string {

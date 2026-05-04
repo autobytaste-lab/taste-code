@@ -100,14 +100,14 @@ type GrepSearchInput struct {
 }
 
 type GrepSearchOutput struct {
-	Mode         *string `json:"mode,omitempty"`
-	NumFiles     int     `json:"numFiles"`
-	Filenames    []string `json:"filenames"`
-	Content      *string `json:"content,omitempty"`
-	NumLines     *int    `json:"numLines,omitempty"`
-	NumMatches   *int    `json:"numMatches,omitempty"`
-	AppliedLimit *int    `json:"appliedLimit,omitempty"`
-	AppliedOffset *int   `json:"appliedOffset,omitempty"`
+	Mode          *string  `json:"mode,omitempty"`
+	NumFiles      int      `json:"numFiles"`
+	Filenames     []string `json:"filenames"`
+	Content       *string  `json:"content,omitempty"`
+	NumLines      *int     `json:"numLines,omitempty"`
+	NumMatches    *int     `json:"numMatches,omitempty"`
+	AppliedLimit  *int     `json:"appliedLimit,omitempty"`
+	AppliedOffset *int     `json:"appliedOffset,omitempty"`
 }
 
 func normalizeFilepath(path string) (string, error) {
@@ -451,8 +451,8 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 	}
 
 	type fileResult struct {
-		filename    string
-		matchCount  int
+		filename     string
+		matchCount   int
 		contentLines []string
 	}
 
@@ -536,12 +536,12 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 		}
 		contentStr := strings.Join(allContentLines, "\n")
 		return GrepSearchOutput{
-			Mode:         stringPtr(outputMode),
-			NumFiles:     len(filenames),
-			Filenames:    filenames,
-			NumLines:     intPtr(len(allContentLines)),
-			Content:      stringPtr(contentStr),
-			AppliedLimit: limitVal,
+			Mode:          stringPtr(outputMode),
+			NumFiles:      len(filenames),
+			Filenames:     filenames,
+			NumLines:      intPtr(len(allContentLines)),
+			Content:       stringPtr(contentStr),
+			AppliedLimit:  limitVal,
 			AppliedOffset: offsetVal,
 		}, nil
 	}
@@ -561,18 +561,19 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 	}
 
 	return GrepSearchOutput{
-		Mode:         stringPtr(outputMode),
-		NumFiles:     len(filenames),
-		Filenames:    filenames,
-		NumMatches:   intPtr(numMatches),
-		AppliedLimit: appliedLimit,
+		Mode:          stringPtr(outputMode),
+		NumFiles:      len(filenames),
+		Filenames:     filenames,
+		NumMatches:    intPtr(numMatches),
+		AppliedLimit:  appliedLimit,
 		AppliedOffset: appliedOffset,
 	}, nil
 }
+
 // applyLimitResult holds the result of applying limit/offset.
 type applyLimitResult struct {
-	items       []string
-	appliedLimit *int
+	items          []string
+	appliedLimit   *int
 	aappliedOffset *int
 }
 
@@ -652,16 +653,20 @@ func computeLCS(a []string, b []string) [][]int {
 	}
 	return dp
 }
+
 type alignType int
+
 const (
 	alignMatch alignType = iota
 	alignOrigDel
 	alignNewAdd
 )
+
 type alignEntry struct {
 	typ alignType
 	idx int // line index in orig or new depending on typ
 }
+
 func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 	m, n := len(orig), len(new)
 
@@ -799,9 +804,15 @@ func expandBraces(pattern string) []string {
 	}
 	return result
 }
+
 // Helper pointer utilities.
 func stringPtr(s string) *string { return &s }
-func stringPtrIfNotEmpty(s string) *string { if s != "" { return &s } ; return nil }
+func stringPtrIfNotEmpty(s string) *string {
+	if s != "" {
+		return &s
+	}
+	return nil
+}
 func intPtr(i int) *int { return &i }
 func offsetStrPtr(b []byte) *string {
 	if len(b) == 0 {

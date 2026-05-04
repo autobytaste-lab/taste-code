@@ -18,7 +18,7 @@
 //
 // # File layout
 //
-//   doc.go         — this package-level documentation
-//   main.go        — CLI dispatch, REPL/prompt loops, init logic, session export
-//   main_test.go   — integration tests for session handling and CLI paths
+//	doc.go         — this package-level documentation
+//	main.go        — CLI dispatch, REPL/prompt loops, init logic, session export
+//	main_test.go   — integration tests for session handling and CLI paths
 package main
