@@ -31,14 +31,16 @@ impl SessionStore {
     /// The on-disk layout becomes `<cwd>/.tastecode/sessions/<workspace_hash>/`.
     pub fn from_cwd(cwd: impl AsRef<Path>) -> Result<Self, SessionControlError> {
         let cwd = cwd.as_ref();
-        let sessions_root = cwd
+        fs::create_dir_all(cwd)?;
+        let workspace_root = canonicalize_for_compare(cwd);
+        let sessions_root = workspace_root
             .join(".tastecode")
             .join("sessions")
-            .join(workspace_fingerprint(cwd));
+            .join(workspace_fingerprint(&workspace_root));
         fs::create_dir_all(&sessions_root)?;
         Ok(Self {
             sessions_root,
-            workspace_root: cwd.to_path_buf(),
+            workspace_root,
         })
     }
 
@@ -50,15 +52,15 @@ impl SessionStore {
         data_dir: impl AsRef<Path>,
         workspace_root: impl AsRef<Path>,
     ) -> Result<Self, SessionControlError> {
-        let workspace_root = workspace_root.as_ref();
+        let workspace_root = canonicalize_for_compare(workspace_root.as_ref());
         let sessions_root = data_dir
             .as_ref()
             .join("sessions")
-            .join(workspace_fingerprint(workspace_root));
+            .join(workspace_fingerprint(&workspace_root));
         fs::create_dir_all(&sessions_root)?;
         Ok(Self {
             sessions_root,
-            workspace_root: workspace_root.to_path_buf(),
+            workspace_root,
         })
     }
 
@@ -551,22 +553,26 @@ fn path_is_within_workspace(path: &Path, workspace_root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        create_managed_session_handle_for, fork_managed_session_for, is_session_reference_alias,
-        list_managed_sessions_for, load_managed_session_for, resolve_session_reference_for,
-        workspace_fingerprint, ManagedSessionSummary, SessionControlError, SessionStore,
-        LATEST_SESSION_REFERENCE,
+        canonicalize_for_compare, create_managed_session_handle_for, fork_managed_session_for,
+        is_session_reference_alias, list_managed_sessions_for, load_managed_session_for,
+        resolve_session_reference_for, workspace_fingerprint, ManagedSessionSummary,
+        SessionControlError, SessionStore, LATEST_SESSION_REFERENCE,
     };
     use crate::session::Session;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
     fn temp_dir() -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("time should be after epoch")
             .as_nanos();
-        std::env::temp_dir().join(format!("runtime-session-control-{nanos}"))
+        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("runtime-session-control-{nanos}-{counter}"))
     }
 
     fn persist_session(root: &Path, text: &str) -> Session {
@@ -852,8 +858,14 @@ mod tests {
         // then
         match err {
             SessionControlError::WorkspaceMismatch { expected, actual } => {
-                assert_eq!(expected, workspace_b);
-                assert_eq!(actual, workspace_a);
+                assert_eq!(
+                    canonicalize_for_compare(&expected),
+                    canonicalize_for_compare(&workspace_b)
+                );
+                assert_eq!(
+                    canonicalize_for_compare(&actual),
+                    canonicalize_for_compare(&workspace_a)
+                );
             }
             other => panic!("expected workspace mismatch, got {other:?}"),
         }
@@ -883,7 +895,10 @@ mod tests {
 
         // then
         assert_eq!(loaded.handle.id, session.session_id);
-        assert_eq!(loaded.handle.path, legacy_path);
+        assert_eq!(
+            canonicalize_for_compare(&loaded.handle.path),
+            canonicalize_for_compare(&legacy_path)
+        );
         assert_eq!(loaded.session.workspace_root(), Some(base.as_path()));
         fs::remove_dir_all(base).expect("temp dir should clean up");
     }
@@ -908,7 +923,10 @@ mod tests {
             .expect("same-workspace legacy session without workspace binding should load");
 
         // then
-        assert_eq!(loaded.handle.path, legacy_path);
+        assert_eq!(
+            canonicalize_for_compare(&loaded.handle.path),
+            canonicalize_for_compare(&legacy_path)
+        );
         assert_eq!(loaded.session.workspace_root(), None);
         fs::remove_dir_all(base).expect("temp dir should clean up");
     }
