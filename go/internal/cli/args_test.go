@@ -118,7 +118,7 @@ func TestRenderHelp(t *testing.T) {
 }
 
 func TestRenderHelpTopic(t *testing.T) {
-	topics := []string{"status", "sandbox", "doctor", "acp", "auth", "skills"}
+	topics := []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"}
 	for _, topic := range topics {
 		help := RenderHelpTopic(topic)
 		if help == "" {
@@ -137,7 +137,7 @@ func TestRenderHelpTopic(t *testing.T) {
 }
 
 func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
-	for _, topic := range []string{"status", "sandbox", "doctor", "acp", "auth", "skills"} {
+	for _, topic := range []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"} {
 		help := RenderHelpTopic(topic)
 		if !strings.Contains(help, "Usage") {
 			t.Errorf("help topic %q should contain 'Usage'", topic)
@@ -623,6 +623,34 @@ func TestParseArgs_Acp(t *testing.T) {
 		}
 		if _, ok := action.(*Acp); !ok {
 			t.Errorf("expected *Acp for args %v, got %T", args, action)
+		}
+	}
+}
+
+func TestParseArgs_Acpx(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"acpx"}, want: nil},
+		{args: []string{"--acpx"}, want: nil},
+		{args: []string{"acpx", "doctor"}, want: []string{"doctor"}},
+		{args: []string{"acpx", "repl", "claude", "-s", "frontend"}, want: []string{"repl", "claude", "-s", "frontend"}},
+		{args: []string{"acpx", "repl", "--help"}, want: []string{"repl", "--help"}},
+		{args: []string{"acpx", "codex", "-s", "backend", "fix tests"}, want: []string{"codex", "-s", "backend", "fix tests"}},
+		{args: []string{"acpx", "--format", "json", "codex", "exec", "review"}, want: []string{"--format", "json", "codex", "exec", "review"}},
+		{args: []string{"acpx", "--version"}, want: []string{"--version"}},
+	} {
+		action, err := ParseArgs(tc.args)
+		if err != nil {
+			t.Fatalf("ParseArgs(%v) error: %v", tc.args, err)
+		}
+		acpx, ok := action.(*Acpx)
+		if !ok {
+			t.Fatalf("expected *Acpx for args %v, got %T", tc.args, action)
+		}
+		if strings.Join(acpx.Args, "\x00") != strings.Join(tc.want, "\x00") {
+			t.Fatalf("acpx args = %#v want %#v", acpx.Args, tc.want)
 		}
 	}
 }
@@ -1535,6 +1563,7 @@ func TestCliAction_Interface(t *testing.T) {
 	var _ CliAction = (*Sandbox)(nil)
 	var _ CliAction = (*Doctor)(nil)
 	var _ CliAction = (*Acp)(nil)
+	var _ CliAction = (*Acpx)(nil)
 	var _ CliAction = (*State)(nil)
 	var _ CliAction = (*Init)(nil)
 	var _ CliAction = (*Repl)(nil)

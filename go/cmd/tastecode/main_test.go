@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	acpxpkg "github.com/autobytaste-lab/tastecode-go/internal/acpx"
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -1385,8 +1386,8 @@ func TestPrintAcpStatus_Text(t *testing.T) {
 	if !strings.Contains(output, "ACP") || !strings.Contains(output, "Zed") {
 		t.Errorf("expected 'ACP / Zed' in output, got: %s", output)
 	}
-	if !strings.Contains(output, "discoverability only") {
-		t.Errorf("expected 'discoverability only', got: %s", output)
+	if !strings.Contains(output, "tastecode acpx") {
+		t.Errorf("expected acpx guidance, got: %s", output)
 	}
 }
 
@@ -1397,9 +1398,74 @@ func TestPrintAcpStatus_JSON(t *testing.T) {
 	if !strings.Contains(output, `"kind":"acp"`) {
 		t.Errorf("expected JSON kind in output, got: %s", output)
 	}
+	if !strings.Contains(output, `"supported":true`) {
+		t.Errorf("expected supported ACP client status, got: %s", output)
+	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
 		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+}
+
+func TestRunAcpxCommandHelp_Text(t *testing.T) {
+	output := captureStdout(func() {
+		if err := runAcpxCommand([]string{"help"}, 0); err != nil {
+			t.Fatalf("runAcpxCommand help error: %v", err)
+		}
+	}, t)
+	if !strings.Contains(output, "ACPX") || !strings.Contains(output, "tastecode acpx codex sessions new") {
+		t.Fatalf("expected acpx help, got:\n%s", output)
+	}
+}
+
+func TestRunAcpxCommandHelp_JSON(t *testing.T) {
+	output := captureStdout(func() {
+		if err := runAcpxCommand(nil, 1); err != nil {
+			t.Fatalf("runAcpxCommand help json error: %v", err)
+		}
+	}, t)
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+	if parsed["kind"] != "acpx" {
+		t.Fatalf("kind = %#v", parsed["kind"])
+	}
+}
+
+func TestAcpxReplSlashArgs(t *testing.T) {
+	plan, err := acpxpkg.BuildReplPlan([]string{"codex", "-s", "debug"})
+	if err != nil {
+		t.Fatalf("BuildReplPlan error: %v", err)
+	}
+	for _, tc := range []struct {
+		input string
+		want  string
+		ok    bool
+	}{
+		{input: "/status", want: "codex status -s debug", ok: true},
+		{input: "/cancel", want: "codex cancel -s debug", ok: true},
+		{input: "/sessions", want: "codex sessions list", ok: true},
+		{input: "/unknown", want: "", ok: false},
+	} {
+		args, ok := acpxReplSlashArgs(plan, tc.input)
+		if ok != tc.ok {
+			t.Fatalf("ok for %q = %v want %v", tc.input, ok, tc.ok)
+		}
+		if strings.Join(args, " ") != tc.want {
+			t.Fatalf("args for %q = %q want %q", tc.input, strings.Join(args, " "), tc.want)
+		}
+	}
+}
+
+func TestRunAcpxReplHelpDoesNotRequireTTY(t *testing.T) {
+	output := captureStdout(func() {
+		if err := runAcpxRepl([]string{"--help"}, 0); err != nil {
+			t.Fatalf("runAcpxRepl help error: %v", err)
+		}
+	}, t)
+	if !strings.Contains(output, "ACPX REPL") || !strings.Contains(output, "/status") {
+		t.Fatalf("expected acpx repl help, got:\n%s", output)
 	}
 }
 

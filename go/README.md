@@ -25,6 +25,7 @@ go test ./...
 ```text
 go/
 ├── cmd/tastecode/          CLI entrypoint and REPL orchestration
+├── internal/acpx/          openclaw/acpx command resolution, doctor, and passthrough runner
 ├── internal/api/           Provider clients, request conversion, SSE parsing
 ├── internal/cli/           CLI argument parsing, help, render helpers
 ├── internal/commands/      Slash command registry/specification
@@ -57,6 +58,7 @@ TasteCode is organized around a small set of core layers:
 
 - `cmd/tastecode` owns process startup, CLI mode selection, REPL loop setup, and user-facing command flow.
 - `internal/runtime` owns conversation turns, tool advertisement, tool execution, permission decisions, hooks, compaction, and usage accounting.
+- `internal/acpx` owns the `tastecode acpx` bridge to the openclaw/acpx headless ACP client.
 - `internal/api` owns provider-specific HTTP request construction and streaming event parsing.
 - `internal/session` owns durable conversation state.
 - `internal/tools`, `internal/mcp`, `internal/plugin`, and `internal/lsp` provide execution capabilities used by the runtime.
@@ -70,6 +72,7 @@ flowchart TD
     CLI --> TUI["internal/tui"]
     CLI --> Config["internal/config"]
     CLI --> Runtime["internal/runtime"]
+    CLI --> ACPX["internal/acpx"]
 
     Runtime --> API["internal/api"]
     Runtime --> Session["internal/session"]
@@ -139,6 +142,7 @@ graph LR
     Main --> TUI
     Main --> Runtime
     Main --> Config
+    Main --> ACPX["internal/acpx"]
     Runtime --> Session
     Runtime --> Types
     Runtime --> API
@@ -175,6 +179,16 @@ graph LR
 ### One-Shot Prompt
 
 `cmd/tastecode/main.go` calls `runPrompt(...)`. This path constructs the same core runtime pieces as the REPL but performs a single conversation turn and exits. It is intended for scripts, shell usage, and non-interactive workflows.
+
+### ACPX Bridge
+
+`tastecode acpx` integrates with [openclaw/acpx](https://github.com/openclaw/acpx), a headless Agent Client Protocol client for structured agent-to-agent workflows.
+
+- `tastecode acpx doctor` checks local `acpx`, `npx`, and Node.js readiness without network access.
+- `tastecode acpx repl codex` starts TasteCode's interactive TUI and sends each turn through acpx/ACP to the selected agent.
+- `tastecode acpx install-skill` forwards `--skill install acpx`.
+- Other arguments pass through to `acpx`, for example `tastecode acpx codex sessions new` and `tastecode acpx codex "fix the tests"`.
+- Command resolution prefers `TASTECODE_ACPX_BIN` or `ACPX_BIN`, then `acpx` on `PATH`, then `npx -y acpx@latest`.
 
 ### Session Resume
 

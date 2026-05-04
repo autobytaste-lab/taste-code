@@ -406,7 +406,8 @@ The `config.Manager` type orchestrates this cascade and merges configurations at
 | `state` | Show worker state from `.tastecode/worker-state.json` |
 | `chat` | Simple non-TUI chat mode (legacy) |
 | `sandbox` | Show sandbox status |
-| `acp` | Show ACP/Zed integration status |
+| `acp` | Show ACP/Zed integration status and point to the acpx client surface |
+| `acpx` | Run or diagnose the openclaw/acpx headless ACP client (`doctor`, `repl`, `install-skill`, passthrough) |
 | `help [topic]` | Display help information |
 
 ---
@@ -428,7 +429,7 @@ This Go codebase is a migration from the original Rust implementation. Remaining
 - Full remote MCP transport support (SSE, WebSocket) with OAuth flows.
 - SDK-based MCP server registration.
 - Managed proxy server support.
-- ACP/Zed IDE integration beyond discoverability.
+- Native ACP server support beyond the current `tastecode acpx` client passthrough.
 
 ---
 

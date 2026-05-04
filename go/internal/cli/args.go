@@ -1,4 +1,4 @@
-// ParseArgs: converts os.Args into typed action structs (Help, Version, Status, Sandbox, Doctor, Acp, State, Init, Repl, Prompt, ResumeSession, Export). Defines OutputFormat enum and all CLI flag parsing.
+// ParseArgs: converts os.Args into typed action structs (Help, Version, Status, Sandbox, Doctor, Acp, Acpx, State, Init, Repl, Prompt, ResumeSession, Export). Defines OutputFormat enum and all CLI flag parsing.
 package cli
 
 import (
@@ -164,6 +164,14 @@ type Acp struct {
 
 func (*Acp) isCliAction() {}
 
+// Acpx runs or diagnoses the openclaw/acpx headless ACP client.
+type Acpx struct {
+	Args         []string
+	OutputFormat OutputFormat
+}
+
+func (*Acpx) isCliAction() {}
+
 // State reads and prints worker state file.
 type State struct {
 	OutputFormat OutputFormat
@@ -244,6 +252,8 @@ func ParseArgs(args []string) (CliAction, error) {
 		case arg == "--help" || arg == "-h":
 			if len(rest) == 0 {
 				wantsHelp = true
+			} else if len(rest) > 0 && rest[0] == "acpx" {
+				rest = append(rest, arg)
 			} else if len(rest) > 0 && isLocalHelpSubcommand(rest[0]) {
 				// --help following a local subcommand shows that topic's help
 				return parseLocalHelpAction(rest, outputFormat)
@@ -255,7 +265,11 @@ func ParseArgs(args []string) (CliAction, error) {
 			index++
 
 		case arg == "--version" || arg == "-V":
-			wantsVersion = true
+			if len(rest) > 0 && rest[0] == "acpx" {
+				rest = append(rest, arg)
+			} else {
+				wantsVersion = true
+			}
 			index++
 
 		case arg == "--model":
@@ -413,6 +427,10 @@ func ParseArgs(args []string) (CliAction, error) {
 			rest = append(rest, "acp")
 			index++
 
+		case arg == "--acpx":
+			rest = append(rest, "acpx")
+			index++
+
 		case arg == "--allowedTools" || arg == "--allowed-tools":
 			if index+1 >= len(args) {
 				return nil, fmt.Errorf("missing value for --allowedTools")
@@ -475,7 +493,7 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "mcp", "agents", "skills":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills":
 			return &HelpTopic{Topic: topic}, nil
 		}
 	}
@@ -537,6 +555,9 @@ func ParseArgs(args []string) (CliAction, error) {
 		}
 		return &Acp{OutputFormat: outputFormat}, nil
 
+	case "acpx":
+		return &Acpx{Args: append([]string(nil), rest[1:]...), OutputFormat: outputFormat}, nil
+
 	case "init":
 		return &Init{OutputFormat: outputFormat}, nil
 
@@ -594,7 +615,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx":
 		return true
 	default:
 		return false
@@ -604,7 +625,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "system-prompt", "acp", "init", "export", "prompt", "chat":
+		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat":
 		return true
 	default:
 		return false
@@ -626,6 +647,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "doctor"}, nil
 	case "acp":
 		return &HelpTopic{Topic: "acp"}, nil
+	case "acpx":
+		return &HelpTopic{Topic: "acpx"}, nil
 	case "mcp":
 		return &HelpTopic{Topic: "mcp"}, nil
 	case "agents":
@@ -951,7 +974,7 @@ func fmtUnknownOption(option string) error {
 	suggestions := []string{
 		"--help", "-h", "--version", "-V", "--model",
 		"--output-format", "--permission-mode", "--dangerously-skip-permissions",
-		"--allowedTools", "--allowed-tools", "--resume", "--acp",
+		"--allowedTools", "--allowed-tools", "--resume", "--acp", "--acpx",
 		"--print", "--compact", "--base-commit", "--theme", "-p",
 	}
 
