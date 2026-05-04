@@ -1478,13 +1478,30 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 func (c *Client) EstimateTokens(messages []types.ConversationMessage) int {
 	total := 0
 	for _, msg := range messages {
-		contentLen := len(msg.TextContent())
+		contentLen := estimateMessageContentChars(msg)
 		// Rough estimate: ~4 chars per token for English text
 		total += contentLen / 4
 		if msg.Role == types.MessageRoleUser || msg.Role == types.MessageRoleAssistant {
 			total += 3 // role prefix overhead
 		} else if msg.Role == types.MessageRoleTool {
 			total += 5 // tool result overhead
+		}
+	}
+	return total
+}
+
+func estimateMessageContentChars(msg types.ConversationMessage) int {
+	total := 0
+	for _, block := range msg.Blocks {
+		switch block.Type {
+		case "text":
+			total += len(block.Text)
+		case "tool_use":
+			total += len(block.ToolName) + len(block.ToolInput)
+		case "tool_result":
+			total += len(block.ToolName) + len(block.Output)
+		default:
+			total += len(block.Text) + len(block.Output) + len(block.ToolName) + len(block.ToolInput)
 		}
 	}
 	return total
@@ -1622,6 +1639,8 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var totalPromptTokens int
 	var totalCompletionTokens int
 	var sawDataFrame bool
+	var currentEvent string
+	var promptProcessingEndEmitted bool
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 
 	for scanner.Scan() {
@@ -1631,6 +1650,19 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 		line := scanner.Text()
 		if line == "" {
+			currentEvent = ""
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			promptProcessingEndEmitted = false
+			switch currentEvent {
+			case "prompt_processing.start", "prompt_processing.progress":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessing}
+			case "prompt_processing.end":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
 			continue
 		}
 		if !strings.HasPrefix(line, "data:") {
@@ -1641,6 +1673,13 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		sawDataFrame = true
 
 		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if currentEvent == "prompt_processing.start" || currentEvent == "prompt_processing.progress" || currentEvent == "prompt_processing.end" {
+			if currentEvent == "prompt_processing.end" && !promptProcessingEndEmitted {
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
+			continue
+		}
 		if dataStr == "[DONE]" {
 			break
 		}

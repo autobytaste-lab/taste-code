@@ -57,6 +57,13 @@
               "improve",
               "autonomous_improve",
               "improve_project",
+              "copy",
+              "copy_website",
+              "copy_site",
+              "website_copy",
+              "site_copy",
+              "clone_website",
+              "reference_website",
               "debug",
               "debugger"
             ],
@@ -82,6 +89,30 @@
           "objective": {
             "type": "string",
             "description": "Optional project objective seed for interactive new-project discovery."
+          },
+          "url": {
+            "type": "string",
+            "description": "Website URL for /gsd copy reference analysis and implementation."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "Alias for url when starting a website copy session."
+          },
+          "website_url": {
+            "type": "string",
+            "description": "Alias for url when starting a website copy session."
+          },
+          "feature": {
+            "type": "string",
+            "description": "Optional target feature, page, or interaction to implement from the website reference."
+          },
+          "target": {
+            "type": "string",
+            "description": "Optional target feature or implementation focus for website copy."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Optional GSD copy mode such as implement, style, feature, or analyze."
           },
           "auto": {
             "type": "boolean",

@@ -346,7 +346,7 @@ func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 		return
 	}
 	switch event.Type {
-	case "", types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone:
+	case "", types.EventMessageStart, types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone:
 		return
 	}
 	t.mu.Lock()

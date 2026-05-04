@@ -374,6 +374,21 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	}
 }
 
+func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDCommands(t *testing.T) {
+	if !shouldSuppressGSDStaticTUIOutput("/gsd status", true) {
+		t.Fatal("interactive /gsd command should suppress static TUI output")
+	}
+	if !shouldSuppressGSDStaticTUIOutput("/gsd", true) {
+		t.Fatal("interactive bare /gsd command should suppress static TUI output")
+	}
+	if shouldSuppressGSDStaticTUIOutput("/help", true) {
+		t.Fatal("non-GSD slash command should still render static output")
+	}
+	if shouldSuppressGSDStaticTUIOutput("/gsd status", false) {
+		t.Fatal("legacy repl should keep static /gsd output")
+	}
+}
+
 func TestShouldRunGSDImproveLive(t *testing.T) {
 	output := `GSD improve
   Mode            autonomous_improve
@@ -395,6 +410,27 @@ func TestShouldRunGSDImproveLive(t *testing.T) {
 	}
 }
 
+func TestShouldRunGSDWebsiteCopyLive(t *testing.T) {
+	output := `GSD website copy
+  Mode            implement
+  Run             copy-1
+  Status          ready
+  Source URL      https://example.com
+  Copy dir        /tmp/project/.planning/copy/copy-1`
+	if !shouldRunGSDWebsiteCopyLive(`/gsd copy https://example.com pricing`, output) {
+		t.Fatal("expected /gsd copy output to trigger live website copy")
+	}
+	if !shouldRunGSDWebsiteCopyLive(`/gsd action=copy_website url=https://example.com`, output) {
+		t.Fatal("expected /gsd action=copy_website output to trigger live website copy")
+	}
+	if shouldRunGSDWebsiteCopyLive(`/gsd status`, output) {
+		t.Fatal("status should not trigger live website copy")
+	}
+	if shouldRunGSDWebsiteCopyLive(`/gsd copy https://example.com`, "GSD improve\n  Status          ready") {
+		t.Fatal("non-copy output should not trigger live website copy")
+	}
+}
+
 func TestShouldRunGSDDebugLive(t *testing.T) {
 	output := `GSD debug
   Mode            start
@@ -412,6 +448,65 @@ func TestShouldRunGSDDebugLive(t *testing.T) {
 	}
 	if shouldRunGSDDebugLive(`/gsd debug status home-page-return-404`, strings.Replace(output, "Mode            start", "Mode            status", 1)) {
 		t.Fatal("debug status should not trigger live debugging")
+	}
+}
+
+func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
+	output := `GSD codebase explore
+  Workspace       /tmp/project
+  Planning        /tmp/project/.planning
+  Codebase map    /tmp/project/.planning/codebase
+  Files           42`
+	for _, input := range []string{
+		"/gsd explore",
+		"/gsd map",
+		"/gsd map --focus arch",
+		"/gsd action=explore_codebase refresh=true",
+	} {
+		if !shouldRunGSDCodebaseMapLive(input, output) {
+			t.Fatalf("expected %q to trigger live codebase mapping", input)
+		}
+	}
+	if shouldRunGSDCodebaseMapLive("/gsd status", output) {
+		t.Fatal("status should not trigger live codebase mapping")
+	}
+	if shouldRunGSDCodebaseMapLive("/gsd map", "GSD search\n  Matches         0") {
+		t.Fatal("non-codebase output should not trigger live codebase mapping")
+	}
+}
+
+func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
+	prompt := buildGSDCodebaseMapLivePrompt("/gsd map --focus arch", "GSD codebase explore\n  Codebase map    /tmp/project/.planning/codebase")
+	for _, want := range []string{
+		"Start live GSD codebase mapping now",
+		"do not stop at the static first-pass scan",
+		"knowledge_graph_status",
+		"STACK.md, STRUCTURE.md, ARCHITECTURE.md, INTEGRATIONS.md, TESTING.md, CONVENTIONS.md, and CONCERNS.md",
+		"focused lanes",
+		"concrete file paths",
+		"Respect the user's focus/flags",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
+	prompt := buildGSDWebsiteCopyLivePrompt(`/gsd copy https://example.com pricing`, "GSD website copy\n  Source URL      https://example.com\n  Copy dir        /tmp/copy")
+	for _, want := range []string{
+		"Start live GSD website copy implementation now",
+		"web_fetch",
+		"public reference for UX intent",
+		"Do not copy proprietary source code",
+		"Inspect the local codebase",
+		".planning/copy/<run>/COPY.md",
+		"vertical slice",
+		"visual or responsive verification",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
 	}
 }
 

@@ -445,7 +445,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 
 		// Send message and stream response
-		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt)
+		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
 			r.recordTurnFailed(r.currentIteration, errMsg)
@@ -566,8 +566,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 // sendStreamMessage sends a message to the LLM and streams back events.
 // It uses session.Messages directly — no need to duplicate user input
 // because the user message is already pushed to the session in RunTurn.
-func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string) (<-chan types.AssistantEvent, error) {
-	messages := r.session.Messages
+func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent)) (<-chan types.AssistantEvent, error) {
+	messages, contextCompacted := messagesForProviderContext(r.session.Messages)
+	if contextCompacted {
+		r.logInfo("turn.provider_context_compacted",
+			"session_id", r.session.SessionID,
+			"message_count", len(messages),
+		)
+	}
 	registry := NewGlobalToolRegistry()
 	pluginTools := r.currentPluginTools()
 	if len(pluginTools) > 0 {
@@ -613,6 +619,9 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			}
 		}
 
+		if streamCallback != nil {
+			streamCallback(types.NewMessageStartEvent())
+		}
 		eventsChan, err := r.apiClient.SendMessage(ctx, messages, opts)
 		if err != nil {
 			lastErr = err
@@ -632,8 +641,15 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 				return nil, fmt.Errorf("stream error: %s", event.TextDelta)
 			case types.EventUsage, types.EventMessageStop:
 				// These are expected at the end
+			case types.EventPromptProcessing:
+				if streamCallback != nil {
+					streamCallback(event)
+				}
 			case types.EventPromptProcessingDone:
 				sawProcessingComplete = true
+				if streamCallback != nil {
+					streamCallback(event)
+				}
 			default:
 				continue
 			}

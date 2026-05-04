@@ -111,7 +111,9 @@ func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	sess := session.New()
 	rt := New(sess, newConversationTestClient(t, server.URL))
 	var streamed string
+	var eventTypes []types.EventType
 	summary, err := rt.RunTurn(context.Background(), "say hello", WithStreamCallback(func(event types.AssistantEvent) {
+		eventTypes = append(eventTypes, event.Type)
 		if event.IsText() {
 			streamed += event.TextDelta
 		}
@@ -124,6 +126,9 @@ func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	}
 	if got := summary.AssistantMessages[0].TextContent(); got != streamed {
 		t.Fatalf("summary text = %q, streamed = %q", got, streamed)
+	}
+	if len(eventTypes) == 0 || eventTypes[0] != types.EventMessageStart {
+		t.Fatalf("first stream event = %v, want message_start before text", eventTypes)
 	}
 }
 
@@ -1053,5 +1058,54 @@ func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("executeToolUses did not finish after all releases")
+	}
+}
+
+func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *testing.T) {
+	longToolOutput := strings.Repeat("tool-line\n", defaultToolResultContextBudgetTokens*5)
+	longUserText := "USER-HEAD\n" + strings.Repeat("user-middle\n", defaultTextContextBudgetTokens*5) + "\nUSER-TAIL"
+	messages := []types.ConversationMessage{
+		types.NewUserText(longUserText),
+		types.NewToolResult("toolu_1", "grep_search", longToolOutput, false),
+	}
+
+	projected, changed := messagesForProviderContext(messages)
+	if !changed {
+		t.Fatal("messagesForProviderContext changed = false, want true")
+	}
+	if len(projected) != len(messages) {
+		t.Fatalf("projected messages = %d, want %d", len(projected), len(messages))
+	}
+	if got := messages[0].Blocks[0].Text; got != longUserText {
+		t.Fatal("original user text was mutated")
+	}
+	if got := messages[1].Blocks[0].Output; got != longToolOutput {
+		t.Fatal("original tool output was mutated")
+	}
+	if got := projected[0].Blocks[0].Text; !strings.Contains(got, "[message text compacted for provider context]") || !strings.Contains(got, "USER-HEAD") || !strings.Contains(got, "USER-TAIL") {
+		t.Fatalf("projected user text missing compaction markers/head/tail: %q", got[:min(len(got), 500)])
+	}
+	if got := projected[1].Blocks[0].Output; !strings.Contains(got, "[tool output compacted for provider context]") || !strings.Contains(got, "grep_search") {
+		t.Fatalf("projected tool output missing compaction marker/tool: %q", got[:min(len(got), 500)])
+	}
+	if len(projected[0].Blocks[0].Text) >= len(longUserText) {
+		t.Fatalf("projected user text length = %d, want less than %d", len(projected[0].Blocks[0].Text), len(longUserText))
+	}
+	if len(projected[1].Blocks[0].Output) >= len(longToolOutput) {
+		t.Fatalf("projected tool output length = %d, want less than %d", len(projected[1].Blocks[0].Output), len(longToolOutput))
+	}
+}
+
+func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("small request"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("small answer")}),
+	}
+	projected, changed := messagesForProviderContext(messages)
+	if changed {
+		t.Fatal("messagesForProviderContext changed = true, want false")
+	}
+	if len(projected) != len(messages) || projected[0].TextContent() != "small request" || projected[1].TextContent() != "small answer" {
+		t.Fatalf("unexpected projected messages: %#v", projected)
 	}
 }
