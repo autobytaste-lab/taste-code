@@ -233,9 +233,9 @@ func TestValidatePaths_WarnsHomeDirectoryReference(t *testing.T) {
 func TestClassifyCommand_ReadOnly(t *testing.T) {
 	// Rust: classifies_read_only_commands
 	tests := map[string]struct{}{
-		"ls -la":         {},
-		"cat file.txt":   {},
-		"grep -r pattern .": {},
+		"ls -la":              {},
+		"cat file.txt":        {},
+		"grep -r pattern .":   {},
 		"find . -name '*.rs'": {},
 	}
 	for cmd := range tests {
@@ -377,9 +377,9 @@ func TestExtractFirstCommand_Plain(t *testing.T) {
 
 func TestValidateReadOnly_TableDriven(t *testing.T) {
 	tests := []struct {
-		name     string
-		command  string
-		mode     PermissionMode
+		name       string
+		command    string
+		mode       PermissionMode
 		wantAction ValidationAction
 	}{
 		{"cp in readonly", "cp a b", PermissionReadOnly, ValidateBlock},
@@ -428,8 +428,8 @@ func TestValidateReadOnly_TableDriven(t *testing.T) {
 
 func TestCheckDestructive_TableDriven(t *testing.T) {
 	tests := []struct {
-		name     string
-		command  string
+		name       string
+		command    string
 		wantAction ValidationAction
 	}{
 		{"rm -rf /", "rm -rf /", ValidateWarn},
@@ -538,9 +538,9 @@ func TestClassifyCommand_TableDriven(t *testing.T) {
 
 func TestValidateSed_TableDriven(t *testing.T) {
 	tests := []struct {
-		name     string
-		command  string
-		mode     PermissionMode
+		name       string
+		command    string
+		mode       PermissionMode
 		wantAction ValidationAction
 	}{
 		{"sed -i readonly", "sed -i 's/a/b/' file.txt", PermissionReadOnly, ValidateBlock},
@@ -562,8 +562,8 @@ func TestValidateSed_TableDriven(t *testing.T) {
 func TestValidatePaths_TableDriven(t *testing.T) {
 	workspace := "/workspace/project"
 	tests := []struct {
-		name     string
-		command  string
+		name       string
+		command    string
 		wantAction ValidationAction
 	}{
 		{"traversal outside workspace", "cat ../../../etc/passwd", ValidateWarn},
@@ -584,9 +584,9 @@ func TestValidatePaths_TableDriven(t *testing.T) {
 func TestValidateCommand_TableDriven(t *testing.T) {
 	workspace := "/workspace"
 	tests := []struct {
-		name     string
-		command  string
-		mode     PermissionMode
+		name       string
+		command    string
+		mode       PermissionMode
 		wantAction ValidationAction
 	}{
 		// Mode blocks first
@@ -667,7 +667,7 @@ func TestCommandIntentString(t *testing.T) {
 func TestValidationResult_Helpers(t *testing.T) {
 	allow := ValidationResult{Action: ValidateAllow}
 	block := ValidationResult{Action: ValidateBlock, Message: "blocked"}
-	warn  := ValidationResult{Action: ValidateWarn, Message: "warning"}
+	warn := ValidationResult{Action: ValidateWarn, Message: "warning"}
 
 	if !allow.IsAllowed() || block.IsAllowed() || warn.IsAllowed() {
 		t.Error("IsAllowed mismatch")

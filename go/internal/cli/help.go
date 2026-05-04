@@ -111,6 +111,15 @@ func RenderHelpTopic(topic string) string {
   Storage          CODEX_HOME/auth.json or ~/.codex/auth.json
   Related          providers with type chatgpt|codex and auth oauth`
 
+	case "skills":
+		return `Skills
+  Usage            tastecode skills [list|show <skill>|load <skill> [args]|install <path>|remove <skill> --confirm|doctor|help]
+  Purpose          manage project and user skills used by the Skill tool and /skills
+  Install root     .claude/skills/<skill>/SKILL.md
+  Lookup roots     project .claude/.tastecode/.codex/.agents/.omc, then user/global compatibility roots
+  Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
+  Related          /skills · Skill tool`
+
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)
 	}
@@ -139,7 +148,7 @@ func renderSlashCommandHelp() string {
 	b.WriteString("  /plugin [list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]\n")
 	b.WriteString("                       Manage plugins (aliases: /plugins, /marketplace)\n")
 	b.WriteString("  /agents              List or manage agent configurations\n")
-	b.WriteString("  /skills [help|list|install <path>]\n")
+	b.WriteString("  /skills [help|list|show <skill>|load <skill>|install <path>|remove <skill> --confirm|doctor]\n")
 	b.WriteString("                       Manage and invoke skills\n")
 	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
 	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")

@@ -18,6 +18,7 @@ import (
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -137,7 +138,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "auto", Description: "Start or inspect autonomous multi-agent cowork mode", Handler: reg.handleAutonomous})
 	reg.Register(&SlashCommand{Name: "automation", Description: "Run roadmap-driven automation mode", Handler: reg.handleAutomation})
 	reg.Register(&SlashCommand{Name: "automate", Description: "Run roadmap-driven automation mode", Handler: reg.handleAutomation})
-	reg.Register(&SlashCommand{Name: "skills", Description: "List loaded skills from .claude/skills/", Handler: reg.handleSkills})
+	reg.Register(&SlashCommand{Name: "skills", Description: "List, install, or load available skills", Handler: reg.handleSkills})
+	reg.Register(&SlashCommand{Name: "skill", Description: "List, install, or load available skills", Handler: reg.handleSkills})
 	reg.Register(&SlashCommand{Name: "thinking", Description: "Toggle thinking mode (deep reasoning)", Handler: reg.handleThinking})
 	reg.Register(&SlashCommand{Name: "plan", Description: "Run a planning prompt with multi-step reasoning", Handler: reg.handlePlan})
 	reg.Register(&SlashCommand{Name: "review", Description: "Review code changes for quality and bugs", Handler: reg.handleReview})
@@ -1614,11 +1616,13 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDLine(&sb, "Status", firstNonEmpty(gsdString(result["status"]), gsdString(run["status"])))
 		writeGSDLine(&sb, "Source URL", firstNonEmpty(gsdString(result["source_url"]), gsdString(run["source_url"])))
 		writeGSDLine(&sb, "Objective", firstNonEmpty(gsdString(result["objective"]), gsdString(run["objective"])))
+		writeGSDLine(&sb, "Fidelity", firstNonEmpty(gsdString(result["fidelity"]), gsdString(run["fidelity"])))
 		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
 		writeGSDLine(&sb, "Copy dir", gsdString(result["copy_dir"]))
 		writeGSDLine(&sb, "Session", gsdString(result["session"]))
 		writeGSDStringList(&sb, "Signals", gsdStringSlice(result["signals"]))
+		writeGSDStringList(&sb, "Similarity", gsdStringSlice(result["similarity_targets"]))
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
 		writeGSDStringList(&sb, "Copy agents", gsdAssetNames(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
@@ -2890,31 +2894,11 @@ func stringFromMap(values map[string]interface{}, key string) string {
 }
 
 func (r *CommandRegistry) handleSkills(args string, ctx *CommandContext) (string, error) {
-	cwd := ctx.CWD
-	if cwd == "" {
-		var err error
-		cwd, _ = os.Getwd()
-		_ = err
+	output, err := skillspkg.ExecuteCommand(args, commandWorkspace(ctx))
+	if err != nil {
+		return fmt.Sprintf("Skills\n  Error            %v\n  Usage            /skills help", err), nil
 	}
-
-	skillsDir := filepath.Join(cwd, ".claude", "skills")
-	if _, statErr := os.Stat(skillsDir); os.IsNotExist(statErr) {
-		return "No skills directory found at .claude/skills/", nil
-	}
-
-	entries, readErr := os.ReadDir(skillsDir)
-	if readErr != nil {
-		return fmt.Sprintf("Failed to read skills: %v", readErr), nil
-	}
-
-	var sb strings.Builder
-	sb.WriteString("Loaded skills:\n")
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			sb.WriteString(fmt.Sprintf("  %s\n", entry.Name()))
-		}
-	}
-	return sb.String(), nil
+	return skillspkg.RenderText(output), nil
 }
 
 func (r *CommandRegistry) handleThinking(args string, ctx *CommandContext) (string, error) {

@@ -30,8 +30,8 @@ func (d DynamicThreshold) Threshold() uint32 {
 
 // ThresholdEngine calculates dynamic compaction thresholds based on codebase metrics.
 type ThresholdEngine struct {
-	config            ThresholdConfig
-	currentThreshold  *DynamicThreshold
+	config           ThresholdConfig
+	currentThreshold *DynamicThreshold
 }
 
 func DefaultThresholdEngine() *ThresholdEngine {
@@ -91,15 +91,15 @@ func (e *ThresholdEngine) calculate(sr ScanResult) *DynamicThreshold {
 func (e *ThresholdEngine) scaleFactorForSize(tokens uint32) float64 {
 	switch {
 	case tokens < 10_000:
-		return 2.0   // Micro
+		return 2.0 // Micro
 	case tokens < 50_000:
-		return 3.0   // Small
+		return 3.0 // Small
 	case tokens < 200_000:
-		return 2.5   // Medium
+		return 2.5 // Medium
 	case tokens < 1_000_000:
-		return 2.0   // Large
+		return 2.0 // Large
 	default:
-		return 1.5   // Enterprise
+		return 1.5 // Enterprise
 	}
 }
 

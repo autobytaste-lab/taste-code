@@ -114,6 +114,14 @@
             "type": "string",
             "description": "Optional GSD copy mode such as implement, style, feature, or analyze."
           },
+          "fidelity": {
+            "type": "string",
+            "description": "Optional website copy fidelity target. Defaults to as similar as possible within legal, brand, and project constraints."
+          },
+          "similarity": {
+            "type": "string",
+            "description": "Alias for fidelity when requesting high-similarity website copy."
+          },
           "auto": {
             "type": "boolean",
             "description": "Skip interactive new-project discovery and create conservative planning files immediately."

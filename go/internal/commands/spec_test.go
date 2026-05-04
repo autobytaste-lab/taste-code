@@ -247,8 +247,8 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 		t.Fatalf("suggestions = %#v, want /gsd improve [objective]", suggestions)
 	}
 	suggestions = SuggestSlashCommandArguments("/gsd cop", 5)
-	if len(suggestions) != 1 || suggestions[0].Command != "/gsd copy" || suggestions[0].Hint != "<url> [feature|style]" {
-		t.Fatalf("suggestions = %#v, want /gsd copy <url> [feature|style]", suggestions)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd copy" || suggestions[0].Hint != "<url> [feature|style|fidelity]" {
+		t.Fatalf("suggestions = %#v, want /gsd copy <url> [feature|style|fidelity]", suggestions)
 	}
 	suggestions = SuggestSlashCommandArguments("/gsd col", 5)
 	if len(suggestions) != 1 || suggestions[0].Command != "/gsd collaborate" || suggestions[0].Hint != "[setup|status|sync|pr] [workstream]" {

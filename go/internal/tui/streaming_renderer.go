@@ -246,15 +246,15 @@ func (tb *ToolBlock) Render() string {
 
 // TurnSummary renders a summary of a completed turn.
 type TurnSummary struct {
-	iterations      int
-	totalTokens     int
-	inputTokens     int
-	outputTokens    int
-	toolCalls       int
-	toolSuccesses   int
-	toolErrors      int
-	duration        time.Duration
-	hasCompaction   bool
+	iterations    int
+	totalTokens   int
+	inputTokens   int
+	outputTokens  int
+	toolCalls     int
+	toolSuccesses int
+	toolErrors    int
+	duration      time.Duration
+	hasCompaction bool
 }
 
 // NewTurnSummary creates a new turn summary.

@@ -13,7 +13,7 @@ import (
 type BranchFreshness int
 
 const (
-	BranchFresh     BranchFreshness = iota
+	BranchFresh BranchFreshness = iota
 	BranchStale
 	BranchDiverged
 )
@@ -29,7 +29,7 @@ type BranchFreshnessInfo struct {
 type StaleBranchPolicy int
 
 const (
-	AutoRebase       StaleBranchPolicy = iota
+	AutoRebase StaleBranchPolicy = iota
 	AutoMergeForward
 	WarnOnly
 	Block
@@ -47,7 +47,7 @@ const (
 type StaleBranchAction int
 
 const (
-	ActionNoop        StaleBranchAction = iota
+	ActionNoop StaleBranchAction = iota
 	ActionWarn
 	ActionBlock
 	ActionRebase
@@ -75,13 +75,13 @@ func ApplyPolicy(freshness BranchFreshnessInfo, policy StaleBranchPolicy) StaleB
 		switch policy {
 		case WarnOnly:
 			return StaleBranchActionResult{
-				Action:  ActionWarn,
+				Action: ActionWarn,
 				Message: fmt.Sprintf("Branch has diverged: %d commit(s) ahead, %d commit(s) behind main. Missing fixes: %s",
 					freshness.Ahead, freshness.Behind, formatMissingFixes(freshness.MissingFixes)),
 			}
 		case Block:
 			return StaleBranchActionResult{
-				Action:  ActionBlock,
+				Action: ActionBlock,
 				Message: fmt.Sprintf("Branch has diverged (%d ahead, %d behind) and must be reconciled before proceeding. Missing fixes: %s",
 					freshness.Ahead, freshness.Behind, formatMissingFixes(freshness.MissingFixes)),
 			}
@@ -95,13 +95,13 @@ func ApplyPolicy(freshness BranchFreshnessInfo, policy StaleBranchPolicy) StaleB
 		switch policy {
 		case WarnOnly:
 			return StaleBranchActionResult{
-				Action:  ActionWarn,
+				Action: ActionWarn,
 				Message: fmt.Sprintf("Branch is %d commit(s) behind main. Missing fixes: %s",
 					freshness.CommitsBehind, formatMissingFixes(freshness.MissingFixes)),
 			}
 		case Block:
 			return StaleBranchActionResult{
-				Action:  ActionBlock,
+				Action: ActionBlock,
 				Message: fmt.Sprintf("Branch is %d commit(s) behind main and must be updated before proceeding.",
 					freshness.CommitsBehind),
 			}
@@ -125,9 +125,9 @@ func checkFreshnessIn(branch, mainRef string, repoPath string) BranchFreshnessIn
 
 	if ahead > 0 {
 		return BranchFreshnessInfo{
-			Ahead:         ahead,
-			Behind:        behind,
-			MissingFixes:  missingFixes,
+			Ahead:        ahead,
+			Behind:       behind,
+			MissingFixes: missingFixes,
 		}
 	}
 

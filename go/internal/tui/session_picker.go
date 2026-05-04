@@ -146,7 +146,7 @@ func (sp *SessionPicker) MoveDown() bool {
 		return false
 	}
 	sp.cursor++
-	maxPage := (len(visible) + sp.pageSize - 1) / sp.pageSize - 1
+	maxPage := (len(visible)+sp.pageSize-1)/sp.pageSize - 1
 	if sp.page < maxPage && sp.cursor >= (sp.page+1)*sp.pageSize {
 		sp.page++
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	browsertools "github.com/autobytaste-lab/tastecode-go/internal/tools/browser"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
 )
 
@@ -35,6 +36,7 @@ type toolExecutor struct {
 	baseDir         string
 	askUserQuestion AskUserQuestionHandler
 	mcpManager      *mcppkg.McpServerManager
+	browserManager  *browsertools.Manager
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
@@ -138,6 +140,11 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleREPL(ctx, input)
 	case "powershell":
 		return t.handlePowerShell(ctx, input)
+	case "ask_user_question":
+		if t.askUserQuestion != nil {
+			return t.askUserQuestion(ctx, input)
+		}
+		return executeBuiltinTool(canonicalName, input)
 	case "macos_system_profiler":
 		return handleMacOSSystemProfiler(ctx, input)
 	case "macos_spotlight_search":
@@ -146,11 +153,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleMacOSAppList(input)
 	case "macos_open":
 		return handleMacOSOpen(ctx, input, t.baseDir)
-	case "ask_user_question":
-		if t.askUserQuestion != nil {
-			return t.askUserQuestion(ctx, input)
-		}
-		return handleAskUserQuestionBuiltin(input)
+	case "browser_start", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_press", "browser_close":
+		return t.handleBrowser(ctx, canonicalName, input)
 	case "agent":
 		return t.handleAgent(input)
 	case "autonomous", "automation":

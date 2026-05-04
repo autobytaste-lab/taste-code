@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -498,10 +499,13 @@ func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
 		"Start live GSD website copy implementation now",
 		"web_fetch",
 		"public reference for UX intent",
+		"as similar as possible",
+		"desktop and mobile",
+		"compare screenshots",
 		"Do not copy proprietary source code",
 		"Inspect the local codebase",
 		".planning/copy/<run>/COPY.md",
-		"vertical slice",
+		"high-fidelity vertical slice",
 		"visual or responsive verification",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -1819,6 +1823,44 @@ func TestHandleInitCommand_NewDir(t *testing.T) {
 	// Should print completion message.
 	if !strings.Contains(output, "Initialization complete") {
 		t.Errorf("expected 'Initialization complete' in output, got: %s", output)
+	}
+}
+
+func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(tmpDir, "config"))
+	t.Setenv("CODEX_HOME", filepath.Join(tmpDir, "codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(tmpDir, "claude-config"))
+	skillPath := filepath.Join(tmpDir, ".claude", "skills", "reviewer", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skillPath, []byte("---\nname: Reviewer\ndescription: Reviews code\n---\n\nReview instructions.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	origWd, _ := os.Getwd()
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	list := captureStdout(func() {
+		if err := runSkillsCommand("list", cli.OutputText); err != nil {
+			t.Fatalf("run skills list: %v", err)
+		}
+	}, t)
+	if !strings.Contains(list, "Skills") || !strings.Contains(list, "Reviewer") {
+		t.Fatalf("unexpected skills list:\n%s", list)
+	}
+
+	show := captureStdout(func() {
+		if err := runSkillsCommand("show reviewer", cli.OutputText); err != nil {
+			t.Fatalf("run skills show: %v", err)
+		}
+	}, t)
+	if !strings.Contains(show, "Skill") || !strings.Contains(show, "Reviews code") {
+		t.Fatalf("unexpected skills show:\n%s", show)
 	}
 }
 

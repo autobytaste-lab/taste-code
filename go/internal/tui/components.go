@@ -240,11 +240,11 @@ func (p *Pager) PageUp() bool {
 
 // Search highlights matches in the content.
 type Search struct {
-	content string
-	query   string
+	content       string
+	query         string
 	caseSensitive bool
-	matches []int // start positions of matches
-	currentMatch int
+	matches       []int // start positions of matches
+	currentMatch  int
 }
 
 // NewSearch creates a search over the given content.

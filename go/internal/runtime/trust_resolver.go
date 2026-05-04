@@ -19,9 +19,9 @@ var TrustPromptCues = []string{
 type TrustPolicy int
 
 const (
-	TrustAutoTrust    TrustPolicy = iota // Auto-trust allowlisted paths
-	TrustRequireApproval                  // Require manual approval
-	TrustDeny                             // Explicitly deny
+	TrustAutoTrust       TrustPolicy = iota // Auto-trust allowlisted paths
+	TrustRequireApproval                    // Require manual approval
+	TrustDeny                               // Explicitly deny
 )
 
 func (p TrustPolicy) String() string {
@@ -67,8 +67,8 @@ func (c *TrustConfig) Deny(path string) *TrustConfig {
 
 // TrustDecision is the result of resolving trust for a given CWD.
 type TrustDecision struct {
-	Required bool         // false means no trust prompt detected
-	Policy   TrustPolicy  // Only set when Required is true
+	Required bool        // false means no trust prompt detected
+	Policy   TrustPolicy // Only set when Required is true
 	Events   []TrustEvent
 }
 

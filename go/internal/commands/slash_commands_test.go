@@ -62,6 +62,49 @@ func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	}
 }
 
+func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(workspace, "config"))
+	t.Setenv("CODEX_HOME", filepath.Join(workspace, "codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(workspace, "claude-config"))
+	skillPath := filepath.Join(workspace, ".claude", "skills", "reviewer", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skillPath, []byte("---\nname: Reviewer\ndescription: Reviews code\n---\n\nReview instructions.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".claude", "skills", "README.md"), []byte("not a skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	list, err := reg.Execute("/skills")
+	if err != nil {
+		t.Fatalf("execute /skills: %v", err)
+	}
+	if !strings.Contains(list, "Reviewer") || strings.Contains(list, "README.md") {
+		t.Fatalf("/skills should list valid skill directories only:\n%s", list)
+	}
+
+	show, err := reg.Execute("/skills show reviewer")
+	if err != nil {
+		t.Fatalf("execute /skills show: %v", err)
+	}
+	if !strings.Contains(show, "Skill") || !strings.Contains(show, "Reviews code") || !strings.Contains(show, skillPath) {
+		t.Fatalf("/skills show output missing metadata:\n%s", show)
+	}
+
+	load, err := reg.Execute("/skill load Reviewer extra context")
+	if err != nil {
+		t.Fatalf("execute /skill load: %v", err)
+	}
+	if !strings.Contains(load, "Skill loaded") || !strings.Contains(load, "Review instructions.") || !strings.Contains(load, "extra context") {
+		t.Fatalf("/skill load output missing prompt:\n%s", load)
+	}
+}
+
 func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -932,10 +975,11 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 		`/gsd begin phase=3`:                    {`"action": "begin_phase"`, `"phase": 3`},
 		`/gsd improve "make it faster"`:         {`"action": "improve"`, `"objective": "make it faster"`},
 		`/gsd copy https://example.com pricing`: {`"action": "copy_website"`, `"url": "https://example.com"`, `"args": "pricing"`},
-		`/gsd collaborate setup auth`:           {`"action": "run"`, `"name": "collaborate"`, `"args": "setup auth"`},
-		`/gsd workstreams github auth`:          {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
-		`/gsd roadmap`:                          {`"action": "roadmap_analyze"`},
-		`/gsd workflow autonomous`:              {`"action": "run"`, `"name": "autonomous"`},
+		`/gsd copy https://example.com fidelity="as similar as possible"`: {`"action": "copy_website"`, `"url": "https://example.com"`, `"fidelity": "as similar as possible"`},
+		`/gsd collaborate setup auth`:                                     {`"action": "run"`, `"name": "collaborate"`, `"args": "setup auth"`},
+		`/gsd workstreams github auth`:                                    {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
+		`/gsd roadmap`:                                                    {`"action": "roadmap_analyze"`},
+		`/gsd workflow autonomous`:                                        {`"action": "run"`, `"name": "autonomous"`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -1077,7 +1121,7 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /gsd copy: %v", err)
 	}
-	for _, want := range []string{"GSD website copy", "https://example.com", "pricing page", "Copy dir", "Copy agents", "gsd-ui-researcher", "/gsd copy"} {
+	for _, want := range []string{"GSD website copy", "https://example.com", "pricing page", "Fidelity", "as similar as possible", "Similarity", "desktop and mobile", "Copy dir", "Copy agents", "gsd-ui-researcher", "/gsd copy"} {
 		if !strings.Contains(copyOut, want) {
 			t.Fatalf("copy output missing %q:\n%s", want, copyOut)
 		}

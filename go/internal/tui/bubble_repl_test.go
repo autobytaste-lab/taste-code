@@ -65,7 +65,7 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLRemovesEmptyThinkingPlaceholderWhenToolStarts(t *testing.T) {
+func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
@@ -85,6 +85,9 @@ func TestBubbleREPLRemovesEmptyThinkingPlaceholderWhenToolStarts(t *testing.T) {
 	view := model.View()
 	if strings.Contains(view, "Thinking") {
 		t.Fatalf("empty thinking placeholder should be removed after tool starts:\n%s", view)
+	}
+	if !strings.Contains(view, "Reading") {
+		t.Fatalf("running tool section should show an animated phase spinner:\n%s", view)
 	}
 	if !strings.Contains(view, "read running") {
 		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
@@ -420,11 +423,12 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	}
 	collapsed := strings.Join(renderToolBlock(entry, 100, false), "\n")
 	if !strings.Contains(collapsed, "◆ write README.md") ||
-		strings.Contains(collapsed, "README.md  wrote 2 lines") ||
-		strings.Contains(collapsed, "@@ -1,1 +1,3 @@") ||
-		strings.Contains(collapsed, "+    1 | old") ||
+		!strings.Contains(collapsed, "README.md  wrote 2 lines") ||
+		!strings.Contains(collapsed, "@@ -1,1 +1,3 @@") ||
+		!strings.Contains(collapsed, "+    1 | old") ||
+		!strings.Contains(collapsed, "+    2 | new") ||
 		strings.Contains(collapsed, "output hidden") {
-		t.Fatalf("write_file should hide file-change details by default:\n%s", collapsed)
+		t.Fatalf("write_file should show compact file-change diff by default:\n%s", collapsed)
 	}
 
 	expanded := strings.Join(renderToolBlock(entry, 100, true), "\n")
@@ -475,11 +479,11 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
 	view := strings.Join(renderToolBlock(entry, 100, false), "\n")
 	if !strings.Contains(view, "◆ edit app.go") ||
-		strings.Contains(view, "app.go  updated with 1 hunks") ||
-		strings.Contains(view, "+    1 | line 01") ||
-		strings.Contains(view, "diff lines hidden (ctrl+o)") ||
+		!strings.Contains(view, "app.go  updated with 1 hunks") ||
+		!strings.Contains(view, "+    1 | line 01") ||
+		!strings.Contains(view, "diff lines hidden (ctrl+o)") ||
 		strings.Contains(view, "+   24 | line 24") {
-		t.Fatalf("file change should hide collapsed diff details:\n%s", view)
+		t.Fatalf("file change should show compact collapsed diff preview:\n%s", view)
 	}
 
 	view = strings.Join(renderToolBlock(entry, 100, true), "\n")
@@ -831,6 +835,86 @@ func TestBubbleREPLDisplaysCompactionNoticeFromStream(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLCompactionDoesNotLeaveWritingSpinner(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("debug issue")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "checking "})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleCompactionMsg{Compaction: BubbleREPLCompactionEvent{
+		Reason:              "reserve_compact",
+		TaskKind:            "debug",
+		BackupID:            "backup-123",
+		RemovedMessageCount: 2,
+		BeforeTokens:        9000,
+		AfterTokens:         6000,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "routing"})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{}, Duration: time.Second})
+	model = next.(bubbleREPLModel)
+
+	if model.busy {
+		t.Fatal("model should not stay busy after submit completes")
+	}
+	if model.hasStreamingAssistant() {
+		t.Fatal("compaction should not hide a streaming assistant from completion")
+	}
+	view := model.View()
+	if strings.Contains(view, "Writing") {
+		t.Fatalf("view should not keep writing spinner after completion:\n%s", view)
+	}
+	if !strings.Contains(view, "checking routing") {
+		t.Fatalf("streaming text should remain attached to one assistant entry:\n%s", view)
+	}
+	if !strings.Contains(view, "context compacted") {
+		t.Fatalf("compaction notice should remain visible:\n%s", view)
+	}
+	assistantCount := 0
+	for _, entry := range model.history {
+		if entry.Role == "assistant" {
+			assistantCount++
+		}
+	}
+	if assistantCount != 1 {
+		t.Fatalf("expected one assistant entry after compaction, got %d: %#v", assistantCount, model.history)
+	}
+	if strings.Index(view, "context compacted") > strings.Index(view, "checking routing") {
+		t.Fatalf("live assistant message should render after compaction notice so it remains visible:\n%s", view)
+	}
+}
+
+func TestBubbleREPLSubmitDoneMergesFinalOutputIntoStreamingAssistant(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("summarize")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "I checked the files."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{
+		Output: "I checked the files.\nThe compact renderer should show this final assistant answer.",
+	}, Duration: time.Second})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	if !strings.Contains(view, "The compact renderer should show this final assistant answer.") {
+		t.Fatalf("final assistant output should be visible when stream already had partial text:\n%s", view)
+	}
+	if strings.Count(view, "I checked the files.") != 1 {
+		t.Fatalf("merged final output should not duplicate streamed text:\n%s", view)
+	}
+}
+
 func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
 	raw := `{
 		"team_id":"team_1",
@@ -959,12 +1043,14 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 
 	view := model.historyView()
 	if strings.Count(view, "Tools  2") != 1 ||
-		!strings.Contains(view, "2 done") ||
 		!strings.Contains(view, "◆ read README.md") ||
 		!strings.Contains(view, "◆ grep TODO") ||
 		!strings.Contains(view, "1/2") ||
 		!strings.Contains(view, "2/2") {
 		t.Fatalf("consecutive tools should render in one grouped section:\n%s", view)
+	}
+	if strings.Contains(view, "2 done") || strings.Contains(view, "concurrent") || strings.Contains(view, "parallel") {
+		t.Fatalf("compact grouped tools should not show done/parallel words:\n%s", view)
 	}
 	if strings.Index(view, "Tools  2") > strings.Index(view, "◆ read") ||
 		strings.Index(view, "◆ read") > strings.Index(view, "◆ grep") ||
@@ -996,7 +1082,7 @@ func TestBubbleREPLTurnSummaryListsChangedFiles(t *testing.T) {
 			},
 		}, nil
 	})
-	model.height = 40
+	model.height = 120
 
 	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("update files")})
 	model = next.(bubbleREPLModel)
@@ -1139,7 +1225,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 		Name:      "bash",
 		Input:     `{"command":"ls -la"}`,
 		Running:   true,
-	}})
+	}, Duration: 100 * time.Millisecond})
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
@@ -1154,14 +1240,14 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 		ToolUseID: "tool-1",
 		Name:      "bash",
 		Output:    `{"exitCode":0,"durationMs":12,"stdout":"ok\n"}`,
-	}})
+	}, Duration: 350 * time.Millisecond})
 	model = next.(bubbleREPLModel)
 
 	view = model.View()
 	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
 		t.Fatalf("tool result should show command and hide output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
@@ -1226,9 +1312,10 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	view := model.View()
 	if !strings.Contains(view, "read running") ||
 		!strings.Contains(view, "grep running") ||
-		!strings.Contains(view, "parallel 1/2") ||
-		!strings.Contains(view, "parallel 2/2") ||
-		!strings.Contains(view, "parallel tools 2") {
+		!strings.Contains(view, "1/2") ||
+		!strings.Contains(view, "2/2") ||
+		!strings.Contains(view, "tools 2") ||
+		strings.Contains(view, "parallel") {
 		t.Fatalf("parallel running tools should be visible in body and footer:\n%s", view)
 	}
 
@@ -1239,8 +1326,8 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "◆ read") || !strings.Contains(view, "parallel 1/2") {
-		t.Fatalf("completed result should preserve parallel marker:\n%s", view)
+	if !strings.Contains(view, "◆ read") || !strings.Contains(view, "1/2") || strings.Contains(view, "parallel") {
+		t.Fatalf("completed result should preserve compact index without parallel wording:\n%s", view)
 	}
 }
 

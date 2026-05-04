@@ -53,11 +53,11 @@ func (m FilesystemIsolationMode) AsStr() string {
 
 // SandboxConfig holds the per-project sandbox configuration from the config file.
 type SandboxConfig struct {
-	Enabled               *bool                       `json:"enabled,omitempty"`
-	NamespaceRestrictions *bool                       `json:"namespace_restrictions,omitempty"`
-	NetworkIsolation      *bool                       `json:"network_isolation,omitempty"`
-	FilesystemMode        *FilesystemIsolationMode    `json:"filesystem_mode,omitempty"`
-	AllowedMounts         []string                    `json:"allowed_mounts,omitempty"`
+	Enabled               *bool                    `json:"enabled,omitempty"`
+	NamespaceRestrictions *bool                    `json:"namespace_restrictions,omitempty"`
+	NetworkIsolation      *bool                    `json:"network_isolation,omitempty"`
+	FilesystemMode        *FilesystemIsolationMode `json:"filesystem_mode,omitempty"`
+	AllowedMounts         []string                 `json:"allowed_mounts,omitempty"`
 }
 
 // ResolveRequest applies overrides to produce a concrete SandboxRequest.
@@ -122,27 +122,27 @@ type ContainerEnvironment struct {
 
 // SandboxStatus reports the actual sandbox capabilities for the current environment.
 type SandboxStatus struct {
-	Enabled              bool                       `json:"enabled"`
-	Requested            SandboxRequest             `json:"requested"`
-	Supported            bool                       `json:"supported"`
-	Active               bool                       `json:"active"`
-	NamespaceSupported   bool                       `json:"namespace_supported"`
-	NamespaceActive      bool                       `json:"namespace_active"`
-	NetworkSupported     bool                       `json:"network_supported"`
-	NetworkActive        bool                       `json:"network_active"`
-	FilesystemMode       FilesystemIsolationMode    `json:"filesystem_mode"`
-	FilesystemActive     bool                       `json:"filesystem_active"`
-	AllowedMounts        []string                   `json:"allowed_mounts"`
-	InContainer          bool                       `json:"in_container"`
-	ContainerMarkers     []string                   `json:"container_markers"`
-	FallbackReason       *string                    `json:"fallback_reason,omitempty"`
+	Enabled            bool                    `json:"enabled"`
+	Requested          SandboxRequest          `json:"requested"`
+	Supported          bool                    `json:"supported"`
+	Active             bool                    `json:"active"`
+	NamespaceSupported bool                    `json:"namespace_supported"`
+	NamespaceActive    bool                    `json:"namespace_active"`
+	NetworkSupported   bool                    `json:"network_supported"`
+	NetworkActive      bool                    `json:"network_active"`
+	FilesystemMode     FilesystemIsolationMode `json:"filesystem_mode"`
+	FilesystemActive   bool                    `json:"filesystem_active"`
+	AllowedMounts      []string                `json:"allowed_mounts"`
+	InContainer        bool                    `json:"in_container"`
+	ContainerMarkers   []string                `json:"container_markers"`
+	FallbackReason     *string                 `json:"fallback_reason,omitempty"`
 }
 
 // LinuxSandboxCommand defines the unshare command for Linux namespace isolation.
 type LinuxSandboxCommand struct {
-	Program string              `json:"program"`
-	Args    []string            `json:"args"`
-	Env     []KeyValue          `json:"env,omitempty"`
+	Program string     `json:"program"`
+	Args    []string   `json:"args"`
+	Env     []KeyValue `json:"env,omitempty"`
 }
 
 // KeyValue is a key-value pair used for environment variables.

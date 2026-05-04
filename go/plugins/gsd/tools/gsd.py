@@ -2785,6 +2785,30 @@ def copy_objective(input_data: dict, source_url: str) -> str:
     return "Implement an original version of a referenced website's UX, style, and relevant features."
 
 
+def copy_fidelity(input_data: dict) -> str:
+    value = str(input_data.get("fidelity") or input_data.get("similarity") or "").strip()
+    if value:
+        return value
+    mode = str(input_data.get("mode") or "").strip().lower()
+    if mode in {"analyze", "analysis"}:
+        return "analysis only unless the user asks to implement"
+    if mode in {"style", "visual", "theme"}:
+        return "as similar as possible for visual style and responsive layout"
+    if mode in {"feature", "behavior", "interaction"}:
+        return "as similar as possible for feature behavior and interaction states"
+    return "as similar as possible within legal, brand, and project constraints"
+
+
+def copy_similarity_targets() -> list[str]:
+    return [
+        "Capture reference desktop and mobile views before implementation when browser tooling is available.",
+        "Match layout geometry, section order, spacing scale, visual hierarchy, typography, colors, borders, radii, shadows, and density.",
+        "Match interaction behavior: hover, focus, active, loading, empty, error, animation, and responsive states that are visible on the source page.",
+        "Preserve information architecture and feature flow while replacing restricted logos, brand marks, private assets, and protected copy with original equivalents.",
+        "Verify with local screenshots or responsive checks and record any remaining fidelity gaps in COPY.md.",
+    ]
+
+
 def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
     session_dir.mkdir(parents=True, exist_ok=True)
     session_path = session_dir / "COPY.md"
@@ -2798,6 +2822,7 @@ def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
                 f"Source URL: {run['source_url'] or 'pending'}",
                 f"Objective: {run['objective']}",
                 f"Mode: {run['mode']}",
+                f"Fidelity Target: {run['fidelity']}",
                 f"Workspace: {paths['workspace']}",
                 f"Planning: {paths['planning']}",
                 f"Created: {run['created_at']}",
@@ -2805,8 +2830,19 @@ def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
                 "## Intent",
                 "",
                 "- Use the source website as a public reference for UX intent, interaction patterns, information architecture, visual rhythm, and feature behavior.",
-                "- Build an original implementation for this repository using the current stack and product context.",
+                "- Build the closest feasible original implementation for this repository using the current stack and product context.",
                 "- Do not copy proprietary source code, private assets, trademarks, logos, or protected copy unless the user explicitly owns or has rights to them.",
+                "- Replace restricted brand assets with original equivalents while preserving layout, rhythm, and interaction intent.",
+                "",
+                "## Similarity Contract",
+                "",
+                f"- Fidelity target: {run['fidelity']}",
+                "- Reference capture:",
+                "- Desktop screenshot:",
+                "- Mobile screenshot:",
+                "- DOM/CSS/source notes:",
+                "- Asset inventory and replacements:",
+                "- Known legal/brand constraints:",
                 "",
                 "## Source Analysis",
                 "",
@@ -2816,6 +2852,7 @@ def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
                 "- Core interactions and states:",
                 "- Feature behavior:",
                 "- Accessibility observations:",
+                "- Fidelity-critical details to preserve:",
                 "",
                 "## Implementation Plan",
                 "",
@@ -2827,9 +2864,14 @@ def write_copy_session(paths: dict, session_dir: Path, run: dict) -> Path:
                 "## QA And Review",
                 "",
                 "- Commands run:",
-                "- Visual checks:",
+                "- Visual checks and screenshot comparison:",
+                "- Responsive checks:",
                 "- Accessibility checks:",
-                "- Residual risks:",
+                "- Residual fidelity gaps:",
+                "",
+                "## Similarity Targets",
+                "",
+                *[f"- {target}" for target in run.get("similarity_targets", [])],
                 "",
             ]
         ),
@@ -2846,6 +2888,8 @@ def copy_website_action(input_data: dict) -> dict:
     paths["copy_runs"].mkdir(parents=True, exist_ok=True)
     source_url = copy_source_url(input_data)
     objective = copy_objective(input_data, source_url)
+    fidelity = copy_fidelity(input_data)
+    similarity_targets = copy_similarity_targets()
     run_id = str(input_data.get("run_id") or f"copy-{int(time.time() * 1000)}")
     slug_seed = source_url or objective
     slug = safe_slug(slug_seed)
@@ -2871,6 +2915,8 @@ def copy_website_action(input_data: dict) -> dict:
         "created_at": utc_now(),
         "updated_at": utc_now(),
         "mode": str(input_data.get("mode") or "implement").strip() or "implement",
+        "fidelity": fidelity,
+        "similarity_targets": similarity_targets,
         "signals": project_signals(paths),
     }
     session_path = write_copy_session(paths, session_dir, run)
@@ -2881,10 +2927,12 @@ def copy_website_action(input_data: dict) -> dict:
     if source_url:
         next_steps = [
             "Start live website reference analysis now; do not only summarize this GSD output.",
-            "Fetch or inspect the public URL, then extract UX, visual style, interaction states, feature behavior, responsive layout, accessibility cues, and implementation constraints.",
+            "Fidelity target: implement the relevant page or feature as similar as possible to the provided URL within legal, brand, and project constraints.",
+            "Fetch or inspect the public URL, then capture desktop/mobile screenshots when browser tooling is available and extract UX, visual style, DOM/CSS signals, interaction states, feature behavior, responsive layout, accessibility cues, and implementation constraints.",
             "Inspect the current codebase before changing files so the implementation fits the existing stack, routes, components, styling system, and tests.",
-            "Implement an original version of the relevant website experience in this project. Preserve product intent, not proprietary code, logos, assets, or brand identity.",
-            "Update the copy session with source analysis, style tokens, feature map, implementation notes, QA evidence, review findings, and residual risks.",
+            "Implement a close original version of the relevant website experience in this project, matching layout geometry, visual hierarchy, spacing, typography, color, component shape, responsive breakpoints, and interaction states where feasible.",
+            "Do not copy proprietary source code, private assets, trademarks, logos, or protected copy unless the user explicitly owns or has rights to them; recreate or replace restricted assets while preserving structure and visual intent.",
+            "Update the copy session with source analysis, reference captures, style tokens, layout/component map, feature map, implementation notes, QA evidence, review findings, and residual fidelity gaps.",
             "Run targeted checks and visual verification where possible. If browser or network access is unavailable, record the limitation and ask for one concrete missing artifact only after attempting local analysis.",
         ]
     else:
@@ -2902,10 +2950,12 @@ def copy_website_action(input_data: dict) -> dict:
         "state_created": created_state,
         "source_url": source_url,
         "objective": objective,
+        "fidelity": fidelity,
         "copy_dir": str(session_dir),
         "session": str(session_path),
         "run": run,
         "signals": project_signals(paths),
+        "similarity_targets": similarity_targets,
         "assistant_instructions": next_steps,
         "recommended_assets": [
             {"type": "command", "name": "copy"},

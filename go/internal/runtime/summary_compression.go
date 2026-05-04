@@ -11,30 +11,30 @@ const defaultMaxLineChars = 160
 
 // SummaryCompressionBudget controls how aggressively a summary is compressed.
 type SummaryCompressionBudget struct {
-	MaxChars    int
-	MaxLines    int
+	MaxChars     int
+	MaxLines     int
 	MaxLineChars int
 }
 
 // DefaultSummaryCompressionBudget returns the standard compression budget.
 func DefaultSummaryCompressionBudget() SummaryCompressionBudget {
 	return SummaryCompressionBudget{
-		MaxChars:    defaultMaxChars,
-		MaxLines:    defaultMaxLines,
+		MaxChars:     defaultMaxChars,
+		MaxLines:     defaultMaxLines,
 		MaxLineChars: defaultMaxLineChars,
 	}
 }
 
 // SummaryCompressionResult holds the outcome of compressing a summary.
 type SummaryCompressionResult struct {
-	Summary              string
-	OriginalChars        int
-	CompressedChars      int
-	OriginalLines        int
-	CompressedLines      int
+	Summary               string
+	OriginalChars         int
+	CompressedChars       int
+	OriginalLines         int
+	CompressedLines       int
 	RemovedDuplicateLines int
-	OmittedLines         int
-	Truncated            bool
+	OmittedLines          int
+	Truncated             bool
 }
 
 // CompressSummary compresses a summary text according to the given budget.
@@ -44,28 +44,28 @@ func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCom
 
 	if originalLines == 0 || budget.MaxChars == 0 || budget.MaxLines == 0 {
 		return SummaryCompressionResult{
-			Summary:              "",
-			OriginalChars:        originalChars,
-			CompressedChars:      0,
-			OriginalLines:        originalLines,
-			CompressedLines:      0,
+			Summary:               "",
+			OriginalChars:         originalChars,
+			CompressedChars:       0,
+			OriginalLines:         originalLines,
+			CompressedLines:       0,
 			RemovedDuplicateLines: 0,
-			OmittedLines:         originalLines,
-			Truncated:            originalChars > 0,
+			OmittedLines:          originalLines,
+			Truncated:             originalChars > 0,
 		}
 	}
 
 	normalized := normalizeLines(summary, budget.MaxLineChars)
 	if len(normalized.Lines) == 0 {
 		return SummaryCompressionResult{
-			Summary:              "",
-			OriginalChars:        originalChars,
-			CompressedChars:      0,
-			OriginalLines:        originalLines,
-			CompressedLines:      0,
+			Summary:               "",
+			OriginalChars:         originalChars,
+			CompressedChars:       0,
+			OriginalLines:         originalLines,
+			CompressedLines:       0,
 			RemovedDuplicateLines: normalized.RemovedDuplicateLines,
-			OmittedLines:         len(normalized.Lines),
-			Truncated:            true,
+			OmittedLines:          len(normalized.Lines),
+			Truncated:             true,
 		}
 	}
 
@@ -86,14 +86,14 @@ func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCom
 	compressedSummary := strings.Join(compressedLines, "\n")
 
 	return SummaryCompressionResult{
-		Summary:              compressedSummary,
-		OriginalChars:        originalChars,
-		CompressedChars:      len([]rune(compressedSummary)),
-		OriginalLines:        originalLines,
-		CompressedLines:      len(compressedLines),
+		Summary:               compressedSummary,
+		OriginalChars:         originalChars,
+		CompressedChars:       len([]rune(compressedSummary)),
+		OriginalLines:         originalLines,
+		CompressedLines:       len(compressedLines),
 		RemovedDuplicateLines: normalized.RemovedDuplicateLines,
-		OmittedLines:         omittedLines,
-		Truncated:            compressedSummary != strings.TrimSpace(summary),
+		OmittedLines:          omittedLines,
+		Truncated:             compressedSummary != strings.TrimSpace(summary),
 	}
 }
 

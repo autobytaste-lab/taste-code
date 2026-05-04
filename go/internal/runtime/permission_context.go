@@ -60,11 +60,11 @@ func (pc *PermissionContext) OverrideReason() string {
 
 // PermissionRequest holds details for a permission prompt.
 type PermissionRequest struct {
-	ToolName      string
-	Input         string
-	CurrentMode   PermissionMode
-	RequiredMode  PermissionMode
-	Reason        string
+	ToolName     string
+	Input        string
+	CurrentMode  PermissionMode
+	RequiredMode PermissionMode
+	Reason       string
 }
 
 // PermissionPromptDecision is the result of a permission prompt.

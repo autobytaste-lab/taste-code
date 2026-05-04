@@ -14,8 +14,9 @@ tools. It can also drive a `.planning` roadmap loop:
   maps, infers use cases, writes `.planning/USE_CASES.md`, and initializes
   missing planning metadata without overwriting existing docs by default.
 - `copy_website` creates a `.planning/copy/` session for a public website URL
-  and drives live implementation of an original version of its relevant UX,
-  style, and feature behavior in the current project.
+  and drives live high-fidelity implementation of an original version of its
+  relevant UX, style, responsive layout, and feature behavior in the current
+  project.
 - `state` creates or reads `.planning/STATE.md`.
 - `begin_phase` opens `.planning/phases/<phase>` and updates current state.
 - `complete_phase` marks the phase complete in roadmap/state.
@@ -45,7 +46,7 @@ Example tool payloads:
 ```
 
 ```json
-{"action":"copy_website","url":"https://example.com","feature":"pricing page"}
+{"action":"copy_website","url":"https://example.com","feature":"pricing page","fidelity":"as similar as possible"}
 ```
 
 ```json
@@ -64,6 +65,7 @@ In the TasteCode REPL, call the plugin live with slash commands:
 /gsd explore
 /gsd map
 /gsd copy https://example.com pricing page
+/gsd copy https://example.com fidelity="as similar as possible"
 /gsd autonomous_start
 /gsd start
 /gsd complete 1

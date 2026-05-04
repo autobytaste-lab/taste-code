@@ -587,7 +587,7 @@ func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSugg
 		{Command: "/gsd discovery status", Summary: "Show current GSD discovery progress and next question"},
 		{Command: "/gsd start", Hint: "[objective]", Summary: "Start autonomous GSD execution"},
 		{Command: "/gsd improve", Hint: "[objective]", Summary: "Autonomously discover and build the next project improvement"},
-		{Command: "/gsd copy", Hint: "<url> [feature|style]", Summary: "Analyze a website reference and implement an original version in this project"},
+		{Command: "/gsd copy", Hint: "<url> [feature|style|fidelity]", Summary: "Analyze a website reference and implement a high-fidelity original version in this project"},
 		{Command: "/gsd collaborate", Hint: "[setup|status|sync|pr] [workstream]", Summary: "Coordinate multi-developer GitHub work without conflicts"},
 		{Command: "/gsd workstreams", Hint: "[list|create|status|switch|github]", Summary: "Manage parallel GSD workstreams"},
 		{Command: "/gsd debug", Hint: "\"<issue>\"", Summary: "Debug an issue with persistent .planning/debug sessions"},

@@ -10,14 +10,14 @@ import (
 
 // CronEntry represents a scheduled recurring task.
 type CronEntry struct {
-	ID        string
-	Schedule  string // cron expression or interval
-	Prompt    string
-	NextRun   time.Time
-	LastRun   time.Time
-	Enabled   bool
-	Interval  time.Duration
-	mu        sync.Mutex
+	ID       string
+	Schedule string // cron expression or interval
+	Prompt   string
+	NextRun  time.Time
+	LastRun  time.Time
+	Enabled  bool
+	Interval time.Duration
+	mu       sync.Mutex
 }
 
 // CronRegistry manages scheduled recurring tasks.
@@ -47,10 +47,10 @@ func (cr *CronRegistry) Add(id, schedule, prompt string) (*CronEntry, error) {
 	}
 
 	entry := &CronEntry{
-		ID:      id,
+		ID:       id,
 		Schedule: schedule,
-		Prompt:  prompt,
-		Enabled: true,
+		Prompt:   prompt,
+		Enabled:  true,
 	}
 
 	// Parse interval from schedule (simple format: "5m", "1h", etc.)

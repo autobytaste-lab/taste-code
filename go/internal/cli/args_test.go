@@ -118,7 +118,7 @@ func TestRenderHelp(t *testing.T) {
 }
 
 func TestRenderHelpTopic(t *testing.T) {
-	topics := []string{"status", "sandbox", "doctor", "acp"}
+	topics := []string{"status", "sandbox", "doctor", "acp", "auth", "skills"}
 	for _, topic := range topics {
 		help := RenderHelpTopic(topic)
 		if help == "" {
@@ -137,7 +137,7 @@ func TestRenderHelpTopic(t *testing.T) {
 }
 
 func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
-	for _, topic := range []string{"status", "sandbox", "doctor", "acp"} {
+	for _, topic := range []string{"status", "sandbox", "doctor", "acp", "auth", "skills"} {
 		help := RenderHelpTopic(topic)
 		if !strings.Contains(help, "Usage") {
 			t.Errorf("help topic %q should contain 'Usage'", topic)
