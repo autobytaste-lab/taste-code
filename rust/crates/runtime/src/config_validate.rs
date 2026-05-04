@@ -150,6 +150,26 @@ const TOP_LEVEL_FIELDS: &[FieldSpec] = &[
         expected: FieldType::String,
     },
     FieldSpec {
+        name: "defaultProvider",
+        expected: FieldType::String,
+    },
+    FieldSpec {
+        name: "baseURL",
+        expected: FieldType::String,
+    },
+    FieldSpec {
+        name: "compaction",
+        expected: FieldType::Object,
+    },
+    FieldSpec {
+        name: "httpClient",
+        expected: FieldType::Object,
+    },
+    FieldSpec {
+        name: "knowledgeGraph",
+        expected: FieldType::Object,
+    },
+    FieldSpec {
         name: "hooks",
         expected: FieldType::Object,
     },
@@ -579,6 +599,28 @@ mod tests {
                 got: "a number"
             }
         ));
+    }
+
+    #[test]
+    fn accepts_go_runtime_settings_keys_for_shared_config_home() {
+        // given
+        let source = r#"{
+  "defaultProvider": "openai",
+  "model": "gpt-5.5",
+  "baseURL": "http://localhost:1234/v1",
+  "compaction": {"input_token_threshold": 200000},
+  "httpClient": {"timeoutMs": 600000},
+  "knowledgeGraph": {"enabled": true}
+}"#;
+        let parsed = JsonValue::parse(source).expect("valid json");
+        let object = parsed.as_object().expect("object");
+
+        // when
+        let result = validate_config_file(object, source, &test_path());
+
+        // then
+        assert!(result.is_ok(), "unexpected diagnostics: {result:?}");
+        assert!(result.warnings.is_empty());
     }
 
     #[test]

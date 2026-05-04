@@ -21,19 +21,38 @@ const ScenarioPrefix = "PARITY_SCENARIO:"
 type Scenario string
 
 const (
-	ScenarioStreamingText           Scenario = "streaming_text"
-	ScenarioReadFileRoundtrip       Scenario = "read_file_roundtrip"
-	ScenarioGrepChunkAssembly       Scenario = "grep_chunk_assembly"
-	ScenarioWriteFileAllowed        Scenario = "write_file_allowed"
-	ScenarioWriteFileDenied         Scenario = "write_file_denied"
-	ScenarioMultiToolTurnRoundtrip  Scenario = "multi_tool_turn_roundtrip"
-	ScenarioBashStdoutRoundtrip     Scenario = "bash_stdout_roundtrip"
+	ScenarioStreamingText                Scenario = "streaming_text"
+	ScenarioReadFileRoundtrip            Scenario = "read_file_roundtrip"
+	ScenarioGrepChunkAssembly            Scenario = "grep_chunk_assembly"
+	ScenarioWriteFileAllowed             Scenario = "write_file_allowed"
+	ScenarioWriteFileDenied              Scenario = "write_file_denied"
+	ScenarioMultiToolTurnRoundtrip       Scenario = "multi_tool_turn_roundtrip"
+	ScenarioBashStdoutRoundtrip          Scenario = "bash_stdout_roundtrip"
 	ScenarioBashPermissionPromptApproved Scenario = "bash_permission_prompt_approved"
 	ScenarioBashPermissionPromptDenied   Scenario = "bash_permission_prompt_denied"
-	ScenarioPluginToolRoundtrip     Scenario = "plugin_tool_roundtrip"
-	ScenarioAutoCompactTriggered    Scenario = "auto_compact_triggered"
-	ScenarioTokenCostReporting      Scenario = "token_cost_reporting"
+	ScenarioPluginToolRoundtrip          Scenario = "plugin_tool_roundtrip"
+	ScenarioAutoCompactTriggered         Scenario = "auto_compact_triggered"
+	ScenarioTokenCostReporting           Scenario = "token_cost_reporting"
 )
+
+// AllMockParityScenarios returns the Rust mock parity scenarios implemented by
+// the Go mock service.
+func AllMockParityScenarios() []Scenario {
+	return []Scenario{
+		ScenarioStreamingText,
+		ScenarioReadFileRoundtrip,
+		ScenarioGrepChunkAssembly,
+		ScenarioWriteFileAllowed,
+		ScenarioWriteFileDenied,
+		ScenarioMultiToolTurnRoundtrip,
+		ScenarioBashStdoutRoundtrip,
+		ScenarioBashPermissionPromptApproved,
+		ScenarioBashPermissionPromptDenied,
+		ScenarioPluginToolRoundtrip,
+		ScenarioAutoCompactTriggered,
+		ScenarioTokenCostReporting,
+	}
+}
 
 // CapturedRequest holds a record of an incoming HTTP request.
 type CapturedRequest struct {
@@ -49,13 +68,13 @@ type CapturedRequest struct {
 // MockAnthropicService is an HTTP server that mimics the Anthropic Messages API
 // for testing parity between the Rust and Go implementations.
 type MockAnthropicService struct {
-	baseURL    string
-	requests   []CapturedRequest
-	mu         sync.RWMutex
-	listener   net.Listener
-	server     *http.Server
-	running    atomic.Bool
-	stopped    atomic.Bool
+	baseURL  string
+	requests []CapturedRequest
+	mu       sync.RWMutex
+	listener net.Listener
+	server   *http.Server
+	running  atomic.Bool
+	stopped  atomic.Bool
 }
 
 // NewMockAnthropicService creates a new mock service bound to a random port.
@@ -815,7 +834,7 @@ func multiToolMessageResponse(id, rawBody string) string {
 	}
 	// Return both tool uses
 	content := fmt.Sprintf(
-		`[{"type":"tool_use","id":"toolu_multi_read","name":"read_file","input":{"path":"fixture.txt"}},`+
+		`[{"type":"tool_use","id":"toolu_multi_read","name":"read_file","input":{"path":"fixture.txt"}},` +
 			`{"type":"tool_use","id":"toolu_multi_grep","name":"grep_search","input":{"pattern":"parity","path":"fixture.txt","output_mode":"count"}}]`)
 	return fmt.Sprintf(
 		`{"id":"%s","type":"message","role":"assistant","content":%s,"model":"%s","stop_reason":"tool_use","stop_sequence":null,"usage":%s}`,
@@ -976,7 +995,7 @@ func BuildConversationMessage(rawBody string) (types.ConversationMessage, error)
 			// Check if this is a role field
 			before := ""
 			if i >= 8 {
-				before = rawBody[i-8:i]
+				before = rawBody[i-8 : i]
 			}
 			if strings.Contains(before, `"role"`) || i == 0 {
 				inUserBlock = true

@@ -12,14 +12,14 @@ import (
 
 // CronEntry represents a scheduled recurring task.
 type CronEntry struct {
-	ID         string    `json:"id"`
-	Schedule   string    `json:"schedule"` // cron expression or interval (e.g., "@every 5m")
-	Prompt     string    `json:"prompt"`
-	NextRun    time.Time `json:"next_run"`
-	LastRun    *time.Time `json:"last_run,omitempty"`
-	RunCount   int       `json:"run_count"`
-	Enabled    bool      `json:"enabled"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID        string     `json:"id"`
+	Schedule  string     `json:"schedule"` // cron expression or interval (e.g., "@every 5m")
+	Prompt    string     `json:"prompt"`
+	NextRun   time.Time  `json:"next_run"`
+	LastRun   *time.Time `json:"last_run,omitempty"`
+	RunCount  int        `json:"run_count"`
+	Enabled   bool       `json:"enabled"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // CronManager handles scheduled recurring task execution.
@@ -29,6 +29,7 @@ type CronManager struct {
 	storePath string
 	ticker    *time.Ticker
 	stopCh    chan struct{}
+	stopped   bool
 	callback  func(entry *CronEntry) error // called when a cron fires
 }
 
@@ -61,7 +62,7 @@ func (m *CronManager) CreateCron(schedule string, prompt string) (*CronEntry, er
 	}
 
 	m.entries[entry.ID] = entry
-	return entry, m.save()
+	return cloneCronEntry(entry), m.saveLocked()
 }
 
 // GetCron retrieves a cron entry by ID.
@@ -73,7 +74,7 @@ func (m *CronManager) GetCron(id string) (*CronEntry, error) {
 	if !ok {
 		return nil, fmt.Errorf("cron %s not found", id)
 	}
-	return entry, nil
+	return cloneCronEntry(entry), nil
 }
 
 // UpdateCron updates a cron entry's schedule or prompt.
@@ -94,7 +95,7 @@ func (m *CronManager) UpdateCron(id string, schedule string, prompt string) erro
 	}
 
 	entry.NextRun = time.Now().Add(1 * time.Minute) // reset next run
-	return m.save()
+	return m.saveLocked()
 }
 
 // DeleteCron removes a cron entry by ID.
@@ -107,7 +108,7 @@ func (m *CronManager) DeleteCron(id string) error {
 	}
 
 	delete(m.entries, id)
-	return m.save()
+	return m.saveLocked()
 }
 
 // EnableCron enables a cron entry.
@@ -122,7 +123,7 @@ func (m *CronManager) EnableCron(id string) error {
 
 	entry.Enabled = true
 	entry.NextRun = time.Now().Add(1 * time.Minute)
-	return m.save()
+	return m.saveLocked()
 }
 
 // DisableCron disables a cron entry.
@@ -136,7 +137,7 @@ func (m *CronManager) DisableCron(id string) error {
 	}
 
 	entry.Enabled = false
-	return m.save()
+	return m.saveLocked()
 }
 
 // ListCrons returns all cron entries.
@@ -146,13 +147,16 @@ func (m *CronManager) ListCrons() ([]*CronEntry, error) {
 
 	result := make([]*CronEntry, 0, len(m.entries))
 	for _, entry := range m.entries {
-		result = append(result, entry)
+		result = append(result, cloneCronEntry(entry))
 	}
 	return result, nil
 }
 
 // LoadCrons loads persisted cron entries from disk.
 func (m *CronManager) LoadCrons() error {
+	if m.storePath == "" {
+		return nil
+	}
 	data, err := os.ReadFile(m.storePath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -169,9 +173,14 @@ func (m *CronManager) LoadCrons() error {
 		return fmt.Errorf("parse cron store: %w", err)
 	}
 
+	loaded := make(map[string]*CronEntry, len(entries))
 	for _, e := range entries {
-		m.entries[e.ID] = e
+		if e == nil || e.ID == "" {
+			continue
+		}
+		loaded[e.ID] = cloneCronEntry(e)
 	}
+	m.entries = loaded
 	return nil
 }
 
@@ -181,25 +190,43 @@ func (m *CronManager) Start(interval time.Duration) {
 		interval = 10 * time.Second // default check interval
 	}
 
-	m.ticker = time.NewTicker(interval)
-	go m.runLoop()
+	m.mu.Lock()
+	if m.ticker != nil && !m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	ticker := time.NewTicker(interval)
+	stopCh := make(chan struct{})
+	m.ticker = ticker
+	m.stopCh = stopCh
+	m.stopped = false
+	m.mu.Unlock()
+
+	go m.runLoop(ticker, stopCh)
 }
 
 // Stop halts the cron scheduler loop.
 func (m *CronManager) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped {
+		return
+	}
 	if m.ticker != nil {
 		m.ticker.Stop()
+		m.ticker = nil
 	}
 	close(m.stopCh)
+	m.stopped = true
 }
 
 // runLoop is the main cron scheduling loop.
-func (m *CronManager) runLoop() {
+func (m *CronManager) runLoop(ticker *time.Ticker, stopCh <-chan struct{}) {
 	for {
 		select {
-		case <-m.ticker.C:
+		case <-ticker.C:
 			m.checkAndFire()
-		case <-m.stopCh:
+		case <-stopCh:
 			return
 		}
 	}
@@ -207,10 +234,10 @@ func (m *CronManager) runLoop() {
 
 // checkAndFire checks all enabled cron entries and fires those due.
 func (m *CronManager) checkAndFire() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	now := time.Now()
+	fired := make([]*CronEntry, 0)
+
+	m.mu.Lock()
 	for _, entry := range m.entries {
 		if !entry.Enabled {
 			continue
@@ -220,19 +247,28 @@ func (m *CronManager) checkAndFire() {
 			continue
 		}
 
-		// Fire the cron
-		if m.callback != nil {
-			if err := m.callback(entry); err != nil {
-				// Log error but continue scheduling
-				fmt.Printf("cron %s callback error: %v\n", entry.ID, err)
-			}
-		}
-
 		entry.LastRun = &now
 		entry.RunCount++
 
 		// Calculate next run based on schedule
 		entry.NextRun = m.calculateNextRun(entry.Schedule, now)
+		fired = append(fired, cloneCronEntry(entry))
+	}
+	if len(fired) > 0 {
+		if err := m.saveLocked(); err != nil {
+			fmt.Printf("cron save error: %v\n", err)
+		}
+	}
+	m.mu.Unlock()
+
+	if m.callback == nil {
+		return
+	}
+	for _, entry := range fired {
+		if err := m.callback(entry); err != nil {
+			// Log error but continue scheduling.
+			fmt.Printf("cron %s callback error: %v\n", entry.ID, err)
+		}
 	}
 }
 
@@ -271,9 +307,22 @@ func (m *CronManager) save() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.saveLocked()
+}
+
+func (m *CronManager) saveLocked() error {
+	if m.storePath == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(m.storePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create store dir: %w", err)
+	}
+
 	entries := make([]*CronEntry, 0, len(m.entries))
 	for _, e := range m.entries {
-		entries = append(entries, e)
+		entries = append(entries, cloneCronEntry(e))
 	}
 
 	data, err := json.MarshalIndent(entries, "", "  ")
@@ -282,6 +331,18 @@ func (m *CronManager) save() error {
 	}
 
 	return os.WriteFile(m.storePath, data, 0644)
+}
+
+func cloneCronEntry(entry *CronEntry) *CronEntry {
+	if entry == nil {
+		return nil
+	}
+	cp := *entry
+	if entry.LastRun != nil {
+		lastRun := *entry.LastRun
+		cp.LastRun = &lastRun
+	}
+	return &cp
 }
 
 // generateCronID creates a unique cron entry ID.
