@@ -35,6 +35,8 @@ func RenderHelp() string {
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
+	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
+	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
 	b.WriteString("  --model MODEL              Override the active model\n")
@@ -66,6 +68,9 @@ func RenderHelp() string {
 	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
 	b.WriteString("  tastecode agents\n")
 	b.WriteString("  tastecode mcp show my-server\n")
+	b.WriteString("  tastecode acpx codex sessions new\n")
+	b.WriteString("  tastecode acpx codex \"fix the failing tests\"\n")
+	b.WriteString("  tastecode acpx repl claude -s frontend\n")
 	b.WriteString("  tastecode doctor\n")
 
 	return b.String()
@@ -100,8 +105,18 @@ func RenderHelpTopic(topic string) string {
   Usage            tastecode acp [serve]
   Aliases          tastecode --acp · tastecode -acp
   Purpose          explain the current editor-facing ACP/Zed launch contract without starting the runtime
-  Status           discoverability only; serve is a status alias and does not launch a daemon yet
-  Related          Track ROADMAP for real ACP support`
+  Status           ACP client workflows are available through tastecode acpx
+  Related          tastecode acpx doctor · tastecode acpx codex sessions new`
+
+	case "acpx":
+		return `ACPX
+  Usage            tastecode acpx [doctor|install-skill|repl|run] [acpx args...]
+  Purpose          run coding agents through openclaw/acpx over Agent Client Protocol instead of PTY scraping
+  Doctor           tastecode acpx doctor
+  Skill            tastecode acpx install-skill
+  REPL             tastecode acpx repl codex · tastecode acpx repl claude -s frontend
+  Passthrough      tastecode acpx codex sessions new · tastecode acpx codex "fix tests"
+  Reference        https://github.com/openclaw/acpx`
 
 	case "auth":
 		return `Auth

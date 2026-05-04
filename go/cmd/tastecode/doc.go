@@ -11,7 +11,7 @@
 //
 //   - REPL (interactive): starts an interactive loop with streaming TUI output
 //   - Prompt: sends a single prompt and exits (non-interactive)
-//   - Status/Sandbox/Doctor/Acp: diagnostic commands
+//   - Status/Sandbox/Doctor/Acp/Acpx: diagnostic, ACP client, and ACP REPL commands
 //   - State: reads the worker state file from .tastecode/
 //   - Init: bootstraps .tastecode/, CLAUDE.md, .gitignore entries, skills dir
 //   - ResumeSession / Export: manage saved sessions
