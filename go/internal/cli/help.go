@@ -15,6 +15,8 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
+	b.WriteString("  tastecode web [--host HOST] [--port PORT] [--open]\n")
+	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT\n")
@@ -37,6 +39,8 @@ func RenderHelp() string {
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
 	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
+	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open]\n")
+	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
 	b.WriteString("  --model MODEL              Override the active model\n")
@@ -71,6 +75,7 @@ func RenderHelp() string {
 	b.WriteString("  tastecode acpx codex sessions new\n")
 	b.WriteString("  tastecode acpx codex \"fix the failing tests\"\n")
 	b.WriteString("  tastecode acpx repl claude -s frontend\n")
+	b.WriteString("  tastecode web --open\n")
 	b.WriteString("  tastecode doctor\n")
 
 	return b.String()
@@ -134,6 +139,14 @@ func RenderHelpTopic(topic string) string {
   Lookup roots     project .claude/.tastecode/.codex/.agents/.omc, then user/global compatibility roots
   Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
   Related          /skills · Skill tool`
+
+	case "web":
+		return `Web UI
+  Usage            tastecode web [--host HOST] [--port PORT] [--open]
+  Purpose          run the same interactive runtime used by the TUI from a local browser
+  Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
+  Defaults         host 127.0.0.1 · port 8765
+  Examples         tastecode web · tastecode web --open · tastecode web --host 0.0.0.0 --port 9000`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)

@@ -526,6 +526,104 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 	}
 }
 
+func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1,\"total_tokens\":4}}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if text.String() != "ok" {
+		t.Fatalf("text = %q, want ok", text.String())
+	}
+}
+
+func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
+		fmt.Fprint(w, "event: response.output_text.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if text.String() != "ok" {
+		t.Fatalf("text = %q, want one ok", text.String())
+	}
+}
+
 func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	temp := 0.2

@@ -29,7 +29,7 @@ Available in **Rust** (stable) and **Go** (v0.1.0).
 
 ## What it does
 
-- **Interactive REPL** — full TUI with streaming output, tool call rendering, animated bullet indicators, and tab-completion
+- **Interactive REPL and desktop UI** — full TUI plus a Flutter client backed by the same streamed runtime API
 - **One-shot prompts** — run `tastecode prompt "explain this"` without entering the REPL
 - **Session persistence** — resume conversations across restarts via `.tastecode/sessions/`
 - **Multi-provider support** — Anthropic (direct), OpenAI-compatible, xAI, DashScope, Ollama, and any OpenAI wire-format endpoint
@@ -112,6 +112,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 | `state` | Read `.tastecode/worker-state.json` |
 | `init [path]` | Initialize a new config directory |
 | `repl [model] [theme]` | Start the interactive REPL with optional model and theme overrides |
+| `web [--host HOST] [--port PORT] [--open]` | Start the local runtime API and browser UI used by the Flutter client |
 | `prompt "message"` | Run a single-prompt turn (non-interactive) |
 | `resume <session-path>` | Resume an existing session from `.tastecode/sessions/` |
 | `export <ref> [output]` | Export a conversation to JSON or text |
@@ -149,6 +150,7 @@ go/
 │   ├── tracing/            # Distributed tracing support
 │   ├── tui/                # Terminal UI — REPL, streaming renderer, diff viewer,
 │   │                        # session picker, status bar, theme system
+│   ├── webui/              # Local HTTP runtime API and browser UI bridge
 │   └── types/              # Core type definitions (events, messages, usage, cache)
 └── go.mod
 ```
@@ -166,6 +168,25 @@ The Go REPL includes a full terminal UI built with [Bubble Tea](https://github.c
 - **Search & pager** — full-screen text search with scrollable results
 - **Thinking indicator** — visual feedback during tool execution delays
 - **Short stream mode** — optimized rendering for brief responses
+
+### Flutter desktop UI
+
+The Flutter client lives in `clients/flutter/tastecode_ui` and connects to the
+Go runtime started by `tastecode web`.
+
+```bash
+# terminal 1
+cd go
+go run ./cmd/tastecode web --host 127.0.0.1 --port 8765
+
+# terminal 2
+cd clients/flutter/tastecode_ui
+flutter pub get
+flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
+```
+
+The same client source can target macOS, Windows, Linux, Chrome, Android, and
+iOS once Flutter platform folders are generated.
 
 ## Authentication
 

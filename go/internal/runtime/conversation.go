@@ -350,13 +350,17 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// 2. Compact if session exceeds token threshold
 
 	// Check for oversized first user input that could exceed model limits
+	oversizedSingleMessageThreshold := r.effectiveAutoCompactionThreshold()
+	if oversizedSingleMessageThreshold <= 0 {
+		oversizedSingleMessageThreshold = defaultAutoCompactionInputTokensThreshold
+	}
 	if oversizedTokens, ok := session.CheckForOversizedFirstInput(
-		r.session, int(r.autoCompactionThreshold)/4, // Lower threshold for single messages
+		r.session, oversizedSingleMessageThreshold/4, // Lower threshold for single messages
 	); ok {
 		fmt.Printf("⚠️  Detected oversized user input (~%d tokens). Truncating to fit context window...\n", oversizedTokens)
 
 		config := session.AggressiveCompactionConfig{
-			MaxTokensToPreserve: int(r.autoCompactionThreshold) / 4,
+			MaxTokensToPreserve: oversizedSingleMessageThreshold / 4,
 			MinCharsAtStart:     500,
 			MinCharsAtEnd:       300,
 		}
@@ -398,8 +402,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// exceeds the autocompact threshold, before the request is built.
 	// This prevents oversized contexts from being sent when the session
 	// grows during tool-use iterations within a single turn.
-	if r.apiClient.EstimateTokens(r.session.Messages) >= int(r.autoCompactionThreshold) {
+	if threshold := r.effectiveAutoCompactionThreshold(); threshold > 0 && r.apiClient.EstimateTokens(r.session.Messages) >= threshold {
 		beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
+		r.logDebug("turn.initial_compaction_needed",
+			"session_id", r.session.SessionID,
+			"estimated_tokens", beforeTokens,
+			"threshold", threshold,
+			"message_count", r.session.MessageCount(),
+		)
 		result, err := session.CompactSession(r.session, session.CompactionConfig{
 			PreserveRecentMessages: 4,
 			MaxEstimatedTokens:     0, // aggressive — compact as much as possible (matching Rust)
@@ -413,6 +423,19 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			})
 			// CompactSession mutates the active session and records compaction
 			// metadata; the request will be built from the reduced transcript.
+		} else if err != nil {
+			r.logError("turn.initial_compaction_failed", err,
+				"session_id", r.session.SessionID,
+				"estimated_tokens", beforeTokens,
+				"threshold", threshold,
+			)
+		} else {
+			r.logDebug("turn.initial_compaction_noop",
+				"session_id", r.session.SessionID,
+				"estimated_tokens", beforeTokens,
+				"threshold", threshold,
+				"message_count", r.session.MessageCount(),
+			)
 		}
 	}
 
@@ -531,7 +554,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	r.mu.Lock()
 	preflightAutoCompaction := cloneAutoCompactionEvent(r.preflightAutoCompaction)
 	r.mu.Unlock()
-	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, r.maybePostTurnCompaction())
+	postTurnAutoCompaction := r.maybePostTurnCompaction()
+	if postTurnAutoCompaction != nil {
+		r.traceContextCompaction("post_turn", postTurnAutoCompaction)
+	}
+	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, postTurnAutoCompaction)
 
 	// Save session after turn completion
 	if r.session.PersistencePath() != "" {
@@ -569,10 +596,19 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent)) (<-chan types.AssistantEvent, error) {
 	messages, contextCompacted := messagesForProviderContext(r.session.Messages)
 	if contextCompacted {
+		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
+		projectedTokens := r.apiClient.EstimateTokens(messages)
 		r.logInfo("turn.provider_context_compacted",
 			"session_id", r.session.SessionID,
-			"message_count", len(messages),
+			"original_message_count", len(r.session.Messages),
+			"projected_message_count", len(messages),
+			"original_tokens", originalTokens,
+			"projected_tokens", projectedTokens,
+			"saved_tokens", max(0, originalTokens-projectedTokens),
 		)
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordProviderContextProjection(originalTokens, projectedTokens, len(r.session.Messages), len(messages))
+		}
 	}
 	registry := NewGlobalToolRegistry()
 	pluginTools := r.currentPluginTools()
@@ -1130,15 +1166,27 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	}
 
 	estimatedTokens := r.apiClient.EstimateTokens(r.session.Messages)
-	if estimatedTokens < int(r.autoCompactionThreshold) {
+	threshold := r.effectiveAutoCompactionThreshold()
+	if threshold <= 0 || estimatedTokens < threshold {
 		return false
 	}
+	r.logDebug("turn.preflight_compaction_needed",
+		"session_id", r.session.SessionID,
+		"estimated_tokens", estimatedTokens,
+		"threshold", threshold,
+		"message_count", r.session.MessageCount(),
+	)
 
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
 		PreserveRecentMessages: 4,
 		MaxEstimatedTokens:     0, // aggressive — compact as much as possible
 	})
 	if err != nil {
+		r.logError("turn.preflight_compaction_failed", err,
+			"session_id", r.session.SessionID,
+			"estimated_tokens", estimatedTokens,
+			"threshold", threshold,
+		)
 		return false
 	}
 
@@ -1157,6 +1205,12 @@ func (r *ConversationRuntime) maybePreflightCompaction(ctx context.Context) bool
 	// Nothing to compact — we're at the boundary where
 	// compactable messages <= preserve_recent_messages. Keep going so
 	// relevance/proactive compaction never silently stops the active task.
+	r.logDebug("turn.preflight_compaction_noop",
+		"session_id", r.session.SessionID,
+		"estimated_tokens", estimatedTokens,
+		"threshold", threshold,
+		"message_count", r.session.MessageCount(),
+	)
 	return false
 }
 
@@ -1363,29 +1417,65 @@ var relevanceStopWords = map[string]bool{
 // maybePostTurnCompaction checks if we need to compact after completing a turn.
 func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEvent {
 	cumulativeInput := r.cumulativeUsage.InputTokens
-	if cumulativeInput < uint64(r.autoCompactionThreshold) {
+	activeTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	providerThreshold := r.providerWindowCompactionThreshold()
+	providerThresholdExceeded := providerThreshold > 0 && activeTokens >= providerThreshold
+	configuredThresholdExceeded := r.autoCompactionThreshold != UnlimitedAutoCompactionThreshold &&
+		cumulativeInput >= uint64(r.autoCompactionThreshold)
+	if !providerThresholdExceeded && !configuredThresholdExceeded {
 		return nil
 	}
+	r.logDebug("turn.post_turn_compaction_needed",
+		"session_id", r.session.SessionID,
+		"active_tokens", activeTokens,
+		"cumulative_input_tokens", cumulativeInput,
+		"provider_threshold", providerThreshold,
+		"configured_threshold", r.autoCompactionThreshold,
+		"provider_threshold_exceeded", providerThresholdExceeded,
+		"configured_threshold_exceeded", configuredThresholdExceeded,
+	)
 
-	beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	beforeTokens := activeTokens
+	maxEstimatedTokens := providerThreshold
+	if configuredThresholdExceeded && r.autoCompactionThreshold != 0 && r.autoCompactionThreshold != UnlimitedAutoCompactionThreshold {
+		maxEstimatedTokens = int(r.autoCompactionThreshold)
+	}
 	result, err := session.CompactSession(r.session, session.CompactionConfig{
 		PreserveRecentMessages: 4,
-		MaxEstimatedTokens:     int(r.autoCompactionThreshold),
+		MaxEstimatedTokens:     maxEstimatedTokens,
 	})
 	if err != nil {
+		r.logError("turn.post_turn_compaction_failed", err,
+			"session_id", r.session.SessionID,
+			"active_tokens", activeTokens,
+			"max_estimated_tokens", maxEstimatedTokens,
+		)
 		return nil
 	}
 
 	if result.RemovedMessageCount == 0 {
+		r.logDebug("turn.post_turn_compaction_noop",
+			"session_id", r.session.SessionID,
+			"active_tokens", activeTokens,
+			"max_estimated_tokens", maxEstimatedTokens,
+			"message_count", r.session.MessageCount(),
+		)
 		return nil
 	}
 
 	return &types.AutoCompactionEvent{
 		RemovedMessageCount: result.RemovedMessageCount,
-		Reason:              "post_turn_threshold_compact",
+		Reason:              postTurnCompactionReason(providerThresholdExceeded, configuredThresholdExceeded),
 		BeforeTokens:        beforeTokens,
 		AfterTokens:         r.apiClient.EstimateTokens(r.session.Messages),
 	}
+}
+
+func postTurnCompactionReason(providerWindowExceeded, configuredThresholdExceeded bool) string {
+	if providerWindowExceeded && !configuredThresholdExceeded {
+		return "post_turn_provider_window_compact"
+	}
+	return "post_turn_threshold_compact"
 }
 
 // Session returns the current session.
@@ -1406,6 +1496,66 @@ func (r *ConversationRuntime) UsageTracker() *UsageTracker {
 // EstimatedTokens returns the estimated token count for the current session.
 func (r *ConversationRuntime) EstimatedTokens() int {
 	return r.apiClient.EstimateTokens(r.session.Messages)
+}
+
+// ProviderContextEstimatedTokens returns the token estimate for the transcript
+// after applying provider-facing projection compaction. This is the value that
+// should drive live context-window UI because the provider never receives the
+// full local transcript when large tool outputs or text blocks are projected.
+func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
+	if r == nil || r.session == nil {
+		return 0
+	}
+	messages, _ := messagesForProviderContext(r.session.Messages)
+	return r.apiClient.EstimateTokens(messages)
+}
+
+func (r *ConversationRuntime) effectiveAutoCompactionThreshold() int {
+	if r == nil {
+		return defaultAutoCompactionInputTokensThreshold
+	}
+	providerThreshold := r.providerWindowCompactionThreshold()
+	if r.autoCompactionThreshold != 0 && r.autoCompactionThreshold != UnlimitedAutoCompactionThreshold {
+		configured := int(r.autoCompactionThreshold)
+		if providerThreshold > 0 && providerThreshold < configured {
+			return providerThreshold
+		}
+		return configured
+	}
+	if providerThreshold > 0 {
+		return providerThreshold
+	}
+	return defaultAutoCompactionInputTokensThreshold
+}
+
+func (r *ConversationRuntime) providerWindowCompactionThreshold() int {
+	if r == nil {
+		return 0
+	}
+	modelWindow := modelContextWindowForClient(r.apiClient, 0)
+	if modelWindow <= 0 {
+		return 0
+	}
+	outputReserve := r.maxTokens
+	if outputReserve <= 0 {
+		outputReserve = defaultMaxOutputTokens
+	}
+	if outputReserve > modelWindow/2 {
+		outputReserve = modelWindow / 2
+	}
+	safetyReserve := int(float64(modelWindow) * 0.05)
+	if safetyReserve < 2_000 {
+		safetyReserve = 2_000
+	}
+	threshold := modelWindow - outputReserve - safetyReserve
+	minThreshold := modelWindow / 2
+	if threshold < minThreshold {
+		threshold = minThreshold
+	}
+	if threshold < 1 {
+		return 1
+	}
+	return threshold
 }
 
 // ForkSession creates a copy of the current session with new provenance metadata.
@@ -1472,6 +1622,13 @@ func (r *ConversationRuntime) logInfo(msg string, args ...any) {
 		return
 	}
 	r.logger.Info(msg, args...)
+}
+
+func (r *ConversationRuntime) logDebug(msg string, args ...any) {
+	if r == nil || r.logger == nil {
+		return
+	}
+	r.logger.Debug(msg, args...)
 }
 
 func (r *ConversationRuntime) logError(msg string, err error, args ...any) {

@@ -222,6 +222,13 @@ func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
 	}
 }
 
+func TestSuggestSlashCommandsIncludesVideo(t *testing.T) {
+	suggestions := SuggestSlashCommands("/vide", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/video" {
+		t.Fatalf("suggestions = %v, want /video first", suggestions)
+	}
+}
+
 func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/gsd ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
@@ -260,6 +267,28 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	}
 	if suggestions := SuggestSlashCommandArguments("/plugin ", 5); len(suggestions) != 0 {
 		t.Fatalf("plugin argument suggestions = %#v, want none", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsVideo(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/video ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/video new" {
+		t.Fatalf("suggestions = %#v, want /video new first", suggestions)
+	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/video ugc" || suggestions[2].Command != "/video clip" {
+		t.Fatalf("suggestions = %#v, want /video ugc and /video clip", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video ren", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video render-plan" || suggestions[0].Hint != "[objective]" {
+		t.Fatalf("suggestions = %#v, want /video render-plan [objective]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video ref", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video reframe" || suggestions[0].Hint != "input_path=<video> [output_path=<mp4>]" {
+		t.Fatalf("suggestions = %#v, want /video reframe input_path=<video> [output_path=<mp4>]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video work", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video workflow" {
+		t.Fatalf("suggestions = %#v, want /video workflow", suggestions)
 	}
 }
 
@@ -350,6 +379,22 @@ func TestRenderSlashCommandHelpFiltered(t *testing.T) {
 	// Other commands should still be present
 	if !strings.Contains(output, "/compact") && !strings.Contains(output, "/model") {
 		t.Error("expected other commands still in filtered output")
+	}
+}
+
+func TestDefaultSlashCommandSuggestionsIncludeWorkflowGuides(t *testing.T) {
+	suggestions := DefaultSlashCommandSuggestions(6)
+	for _, want := range []string{"/help", "/status", "/gsd", "/video"} {
+		found := false
+		for _, got := range suggestions {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("default suggestions = %v, missing %s", suggestions, want)
+		}
 	}
 }
 

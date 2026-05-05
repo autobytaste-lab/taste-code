@@ -214,7 +214,7 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 	if includeIn {
 		var inBody string
 		if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-			inBody = fmt.Sprintf("%s/%s", formatNumber(s.ContextWindowUsed), formatBudget(*s.ContextWindowMax))
+			inBody = fmt.Sprintf("%s/%s", formatContextWindowNumberUsage(s.ContextWindowUsed, *s.ContextWindowMax), formatBudget(*s.ContextWindowMax))
 		} else {
 			inBody = formatNumber(s.ContextWindowUsed)
 		}
@@ -233,7 +233,7 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 	// Append high-utilization warning when context exceeds 80%.
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
 		max := *s.ContextWindowMax
-		if s.ContextWindowUsed > (max/5)*4 {
+		if contextWindowAbovePercent(s.ContextWindowUsed, max, 80) {
 			line += "  ⚠ /compact or /clear"
 		}
 	}
@@ -291,10 +291,7 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 	// Context percentage segment.
 	var ctxStr string
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-		pct := uint32(0)
-		if *s.ContextWindowMax > 0 {
-			pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-		}
+		pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 		ctxStr = fmt.Sprintf("  ctx:%d%%", pct)
 	}
 
@@ -328,10 +325,7 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 
 	ctxColor := "\x1b[32m" // Green default
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-		pct := uint32(0)
-		if *s.ContextWindowMax > 0 {
-			pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-		}
+		pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 		switch {
 		case pct > 80:
 			ctxColor = "\x1b[31m" // Red
@@ -414,10 +408,7 @@ func (s *StatusBar) queueColoredSpans(out io.Writer, plain string) {
 			rest := strings.TrimPrefix(seg, "in:")
 			inColor := "\x1b[36m" // Cyan default
 			if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-				pct := uint32(0)
-				if *s.ContextWindowMax > 0 {
-					pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-				}
+				pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 				switch {
 				case pct > 80:
 					inColor = "\x1b[31m" // Red

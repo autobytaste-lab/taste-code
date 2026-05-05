@@ -641,6 +641,27 @@ func TestRuntimeParallelismConfigUsesPerformanceConfig(t *testing.T) {
 	}
 }
 
+func TestUnstreamedAssistantOutputKeepsShortFinalMessage(t *testing.T) {
+	got := unstreamedAssistantOutput([]string{"I will inspect the page.", "ok"}, []string{"I will inspect the page."})
+	if got != "ok" {
+		t.Fatalf("unstreamed output = %q, want ok", got)
+	}
+}
+
+func TestUnstreamedAssistantOutputSuppressesAlreadyStreamedShortMessage(t *testing.T) {
+	got := unstreamedAssistantOutput([]string{"ok"}, []string{"ok"})
+	if got != "" {
+		t.Fatalf("unstreamed output = %q, want empty", got)
+	}
+}
+
+func TestUnstreamedAssistantOutputHandlesDuplicateShortMessagesInOrder(t *testing.T) {
+	got := unstreamedAssistantOutput([]string{"ok", "ok"}, []string{"ok"})
+	if got != "ok" {
+		t.Fatalf("unstreamed output = %q, want second ok", got)
+	}
+}
+
 func TestTUIPermissionPrompterAllowsEscalationViaAskPrompt(t *testing.T) {
 	var question string
 	prompter := &tuiPermissionPrompter{

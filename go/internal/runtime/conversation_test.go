@@ -531,6 +531,62 @@ func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
 	}
 }
 
+func TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited(t *testing.T) {
+	sess := session.New()
+	body := strings.Repeat("provider window pressure compactable history ", 8000)
+	for i := 0; i < 8; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old context %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, body))}))
+	}
+	before := len(sess.Messages)
+
+	model := "qwopus3.6-27b-v1-preview"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	rt := New(sess, client, WithAutoCompactionThreshold(UnlimitedAutoCompactionThreshold))
+	if threshold := rt.effectiveAutoCompactionThreshold(); threshold <= 0 || rt.EstimatedTokens() < threshold {
+		t.Fatalf("test setup did not exceed provider safety threshold: estimated=%d threshold=%d", rt.EstimatedTokens(), threshold)
+	}
+
+	if shouldBreak := rt.maybePreflightCompaction(context.Background()); shouldBreak {
+		t.Fatal("maybePreflightCompaction returned break=true for provider-window compaction")
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after provider-window compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("session compaction metadata missing after provider-window compaction: %#v", sess.Compaction)
+	}
+}
+
+func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
+	sess := session.New()
+	largeOutput := strings.Repeat("large tool output line\n", 80_000)
+	_ = sess.PushMessage(types.NewToolResult("toolu_big", "grep_search", largeOutput, false))
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	stored := rt.EstimatedTokens()
+	projected := rt.ProviderContextEstimatedTokens()
+	if projected <= 0 {
+		t.Fatalf("projected tokens = %d, want > 0", projected)
+	}
+	if projected >= stored {
+		t.Fatalf("provider context estimate should use compacted projection, stored=%d projected=%d", stored, projected)
+	}
+}
+
 func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

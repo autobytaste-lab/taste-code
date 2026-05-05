@@ -47,3 +47,17 @@ func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 		t.Fatalf("workspace env not passed to plugin tool: %s", out)
 	}
 }
+
+func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
+	tools := PluginToolsFromManifestsForWorkspace([]*pluginpkg.PluginTool{{
+		PluginID:    "video@bundled",
+		PluginName:  "video",
+		Name:        "video",
+		Description: "legacy plugin video tool",
+		InputSchema: []byte(`{"type":"object"}`),
+		Permission:  pluginpkg.WorkspaceWrite,
+	}}, t.TempDir())
+	if len(tools) != 0 {
+		t.Fatalf("conflicting plugin tools should not be advertised to the assistant, got %d", len(tools))
+	}
+}

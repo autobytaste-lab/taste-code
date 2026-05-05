@@ -1,6 +1,6 @@
 # TasteCode Go Codebase Architecture
 
-TasteCode is an AI-powered terminal coding assistant implemented in Go. It supports an interactive REPL, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
+TasteCode is an AI-powered coding assistant implemented in Go. It supports an interactive TUI REPL, a browser UI, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
 
 This document describes the Go codebase architecture, package responsibilities, component connectivity, and the main runtime flows.
 
@@ -9,6 +9,13 @@ This document describes the Go codebase architecture, package responsibilities, 
 ```sh
 # Interactive REPL
 go run ./cmd/tastecode
+
+# Browser UI backed by the same interactive runtime
+go run ./cmd/tastecode web --open
+
+# Flutter desktop/web/mobile client
+cd ../clients/flutter/tastecode_ui
+flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 
 # One-shot prompt
 go run ./cmd/tastecode -- "summarize this repo"
@@ -49,6 +56,7 @@ go/
 ├── internal/tools/         Concrete local tool implementations
 ├── internal/tracing/       Trace helpers
 ├── internal/tui/           Terminal UI components and renderers
+├── internal/webui/         Browser UI HTTP handler and streaming runtime bridge
 └── internal/types/         Shared conversation, event, usage, and hash types
 ```
 
@@ -57,6 +65,7 @@ go/
 TasteCode is organized around a small set of core layers:
 
 - `cmd/tastecode` owns process startup, CLI mode selection, REPL loop setup, and user-facing command flow.
+- `internal/tui` and `internal/webui` present the same interactive runtime through terminal and browser frontends.
 - `internal/runtime` owns conversation turns, tool advertisement, tool execution, permission decisions, hooks, compaction, and usage accounting.
 - `internal/acpx` owns the `tastecode acpx` bridge to the openclaw/acpx headless ACP client.
 - `internal/api` owns provider-specific HTTP request construction and streaming event parsing.
@@ -70,6 +79,7 @@ flowchart TD
     CLI --> CLIArgs["internal/cli"]
     CLI --> Commands["internal/commands"]
     CLI --> TUI["internal/tui"]
+    CLI --> WebUI["internal/webui"]
     CLI --> Config["internal/config"]
     CLI --> Runtime["internal/runtime"]
     CLI --> ACPX["internal/acpx"]
@@ -600,7 +610,13 @@ automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
 `REQUIREMENTS.md`, `ROADMAP.md`, and `STATE.md` before starting the first
 phase. Runtime plugin execution passes the active workspace through
 `TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
-at the plugin directory so bundled assets remain stable.
+at the plugin directory so bundled assets remain stable. The bundled
+`plugins/video` plugin adds `/video` for OpenShorts-inspired short-form video
+planning sessions under `.planning/video/`, including script, storyboard, asset
+registry, Remotion/FFmpeg render plan, QA checklist, assistant handoff, and
+smart 9:16 reframing for local videos with OpenCV subject/window tracking,
+dynamic zoom in/out, contain-fit for oversized active windows, plus FFmpeg audio
+muxing/background-fill fallback.
 
 REPL users can interact with plugin tools directly through `/plugin run` or the
 GSD shortcut:
@@ -608,6 +624,8 @@ GSD shortcut:
 ```text
 /plugin run gsd autonomous_start
 /gsd new_project
+/video new "Launch short for our product"
+/video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4
 /gsd run autonomous
 ```
 

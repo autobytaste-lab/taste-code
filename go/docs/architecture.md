@@ -2,32 +2,33 @@
 
 ## 1. High-Level Overview
 
-TasteCode-Go is an AI coding assistant CLI application written in Go. It provides an interactive REPL (Read-Eval-Print Loop) for conversing with LLMs, executing tools on behalf of the user, and managing sessions — all within a terminal UI or legacy text-based interface.
+TasteCode-Go is an AI coding assistant application written in Go. It provides an interactive terminal REPL, a browser UI, one-shot prompt execution, session persistence, built-in and plugin tools, MCP integration, local code intelligence, multi-agent orchestration, and telemetry.
 
 The architecture follows a **layered, dependency-injected** design:
 
 ```
-┌─────────────────────────────────────────────┐
-│               CLI (cmd/tastecode)            │  Entry point, dispatch
-├─────────────────────────────────────────────┤
-│              TUI / Legacy REPL               │  Presentation layer
-├─────────────────────────────────────────────┤
-│         ConversationRuntime (runtime)        │  Core engine (orchestration)
-├───────────┬───────────┬──────────┬──────────┤
-│   API     │  Tools    │   MCP    │ Plugins  │  External capabilities
-└───────────┴───────────┴──────────┴──────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                 CLI (cmd/tastecode)                         │  Entry point, dispatch, wiring
+├───────────────────────────────┬─────────────────────────────┤
+│       TUI (internal/tui)       │ Web UI (internal/webui)      │  Presentation layers
+├───────────────────────────────┴─────────────────────────────┤
+│              ConversationRuntime (internal/runtime)          │  Turn orchestration, tools, permissions
+├───────────┬───────────┬──────────┬──────────┬───────────────┤
+│   API     │  Tools    │   MCP    │ Plugins  │ KnowledgeGraph │  Capability providers
+└───────────┴───────────┴──────────┴──────────┴───────────────┘
 ```
 
-The core principle is: **the runtime orchestrates; packages specialize**.
+The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations.
 
 ---
 
 ## 2. Package Structure & Responsibilities
 
 ### `cmd/tastecode/` — CLI Entry Point
-- Parses `os.Args` via `cli.ParseArgs()` and dispatches to sub-commands.
-- Sub-commands: `repl`, `prompt`, `status`, `doctor`, `init`, `resume-session`, `export`, `chat`, `state`.
-- Wires all dependencies together (config → API client → session store → runtime → TUI).
+- Parses `os.Args` via `cli.ParseArgs()` and dispatches typed actions.
+- Main execution surfaces include terminal REPL, browser UI, one-shot prompts, session resume/export, diagnostics, ACPX passthrough, manifest dumping, skill/MCP/agent helpers, and auth commands.
+- Wires dependencies together (config → API client → session store → runtime → TUI/WebUI) and owns process-level concerns such as provider health checks, interactive permission prompts, and browser launch.
+- The terminal and web frontends are both backed by `runReplFrontend(...)`, so they share runtime wiring, session persistence, tool registration, and slash-command behavior.
 
 ### `internal/types/` — Domain Types
 Foundational types shared across the codebase:
@@ -81,9 +82,10 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `git_workflow.go` / `branch_lock.go` | Git integration (branch locking, stale branch detection) |
 
 ### `internal/cli/` — CLI Parsing & Display
-- `ParseArgs()` — parses command-line arguments into typed action structs (`*Repl`, `*Prompt`, `*Status`, etc.).
-- `RenderHelp()` / `RenderHelpTopic()` — help text generation.
+- `ParseArgs()` parses command-line arguments into typed action structs (`*Repl`, `*Web`, `*Prompt`, `*Status`, `*DumpManifests`, `*BootstrapPlan`, `*Agents`, `*Mcp`, `*Skills`, `*Auth`, etc.).
+- `RenderHelp()` / `RenderHelpTopic()` generate command and topic help.
 - Output format support: plain text and JSON (`--output-format json`).
+- Shared frontend flags cover model selection, permission mode, allowed tools, base commit, reasoning effort, broad-CWD allowance, and theme.
 
 ### `internal/commands/` — Slash Command System
 - **Command registry** pattern with spec-based command definitions.
@@ -104,8 +106,14 @@ Built on the BubbleTea TUI framework:
 | `pager.go` | Scrollable text pager |
 | `theme.go` | Theme system (color schemes) |
 
+### `internal/webui/` — Browser UI
+- Exposes the same interactive runtime used by the BubbleTea REPL through an HTTP server (`webui.Serve`).
+- Serves a browser shell plus JSON APIs for session metadata, chat turns, pending user/permission questions, file tree browsing, diff views, chat history, session listing, and lightweight terminal sessions.
+- Serializes turn execution with a mutex so browser submissions reuse the same runtime/session safely.
+- Supports local CORS headers for browser clients and an optional `--open` flow to launch the default browser.
+
 ### `internal/tools/` — Built-in Tool Implementations
-Actual implementations of the tools exposed to the LLM:
+Actual implementations of the core tools exposed to the LLM:
 | Tool | Purpose |
 |---|---|
 | `bash.go` | Shell command execution with validation and sandboxing |
@@ -116,6 +124,23 @@ Actual implementations of the tools exposed to the LLM:
 | `task_manager.go` | Background task management |
 | `notebook/notebook_edit.go` | Jupyter notebook editing |
 | `pdf_extract.go` | PDF text extraction |
+| runtime tool adapters | Higher-level built-ins for video workflows, macOS automation, browser control, knowledge graph queries, model routing diagnostics, task/team workers, and structured planning helpers |
+
+### `internal/knowledgegraph/` — Local Code Knowledge Graph
+- Builds a persistent workspace index under `.tastecode/graph` with SQLite as the primary store plus JSON compatibility exports.
+- Parses Go source with the standard library and lightweight parsers for additional file types, recording files, packages, symbols, imports, calls, tests, and ownership-style relationships.
+- Runtime tools expose graph operations such as status/update/build, symbol/file search, relationship queries, impact analysis, review context generation, architecture summaries, export, multi-root search, MCP manifests, and optional local/compatible embeddings for semantic search.
+- GSD and automation workflows use this package to seed codebase context and keep architecture/review tasks bounded.
+
+### `internal/runtime/modelrouting/` — Model Registry and Routing
+- Maintains model entries, provider metadata, capability tags, responsibility profiles, privacy hints, and fallback chains.
+- Chooses model/provider routes for agent lanes and tool-using responsibilities, with preview/status tools for diagnostics.
+- Keeps routing policy separate from API request conversion so `internal/api` remains focused on provider protocol details.
+
+### `internal/skills/` and `plugins/*` — Bundled Workflow Surfaces
+- `internal/skills` loads local skill definitions and instructions for the `skill` tool.
+- `plugins/gsd` provides planning, roadmap, discovery, codebase mapping, website-copy, debug, and autonomous execution assets.
+- `plugins/video` provides short-form video planning plus local demo/reframe workflows; the runtime also exposes a built-in `video` tool surface for these flows.
 
 ### `internal/mcp/` — MCP (Model Context Protocol) Integration
 - **Server manager** (`McpServerManager`) manages multiple MCP servers.
@@ -397,6 +422,7 @@ The `config.Manager` type orchestrates this cascade and merges configurations at
 | Command | Description |
 |---|---|
 | `repl [flags]` | Start interactive REPL (main entry point) |
+| `web [flags]` | Start the browser UI backed by the same interactive runtime |
 | `prompt "text"` | Send a single prompt and exit (non-interactive) |
 | `status` | Show current model, provider, and permission mode |
 | `doctor` | Run diagnostics (config, git, API keys, MCP servers) |
@@ -446,6 +472,7 @@ go/
 │   ├── config/               # Configuration loading & validation
 │   ├── cron/                 # Cron scheduling (registry)
 │   ├── git/                  # Git integration utilities
+│   ├── knowledgegraph/       # Persistent workspace code graph + embeddings
 │   ├── logger/               # Structured JSON logging
 │   ├── lsp/                  # Language Server Protocol client
 │   ├── mcp/                  # Model Context Protocol integration
@@ -458,11 +485,13 @@ go/
 │   ├── registry/             # Task/team/cron registries
 │   ├── remote/               # Remote proxy & session context
 │   ├── runtime/              # Core conversation engine (~45 files)
+│   │   └── modelrouting/     # Model registry, responsibility routing, fallbacks
 │   ├── session/              # Session persistence (JSONL)
 │   ├── telemetry/            # Telemetry collector
 │   ├── tools/                # Built-in tool implementations
 │   ├── tracing/              # OpenTelemetry-style tracing
 │   ├── tui/                  # BubbleTea terminal UI
+│   ├── webui/                # Browser UI server and local web app
 │   └── types/                # Shared domain types
 ├── go.mod                    # Module definition
 └── go.sum                    # Dependency checksums

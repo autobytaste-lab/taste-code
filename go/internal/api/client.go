@@ -1796,6 +1796,10 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 			events <- types.NewTextDeltaEvent(text)
 			currentText.WriteString(text)
 		}
+	case "response.output_text.done", "response.text.done":
+		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["text"]))
+	case "response.content_part.done":
+		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["part"]))
 	case "response.function_call_arguments.delta":
 		index := uint32FromInterface(frame["output_index"])
 		state := toolCalls[index]
@@ -1831,10 +1835,14 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		flushOpenAICompatibleToolCallIndex(events, toolCalls, index)
 	case "response.output_item.done":
 		index := uint32FromInterface(frame["output_index"])
+		item, _ := frame["item"].(map[string]interface{})
+		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "message" {
+			emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(item["content"]))
+			return true, nil
+		}
 		if _, exists := toolCalls[index]; !exists {
 			return true, nil
 		}
-		item, _ := frame["item"].(map[string]interface{})
 		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "function_call" {
 			id := textFromUntypedProviderContent(item["call_id"])
 			if id == "" {
@@ -1859,6 +1867,25 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		}
 	}
 	return true, nil
+}
+
+func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	emitted := currentText.String()
+	if emitted == text {
+		return
+	}
+	if strings.HasPrefix(text, emitted) {
+		text = strings.TrimPrefix(text, emitted)
+	}
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	events <- types.NewTextDeltaEvent(text)
+	currentText.WriteString(text)
 }
 
 func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) {

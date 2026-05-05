@@ -521,6 +521,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if text == "" {
 				return m, nil
 			}
+			submittedText, displayText := prepareBubblePromptWithImageMarkers(text)
 			lower := strings.ToLower(text)
 			if lower == "quit" || lower == "exit" || lower == "/quit" || lower == "/exit" {
 				m.quitting = true
@@ -532,7 +533,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.slashSelected = 0
 				return m, m.prepareClipboardCopy(m.copyCommandText(text), copyCommandLabel(text))
 			}
-			m.history = append(m.history, bubbleEntry{Role: "user", Content: text})
+			m.history = append(m.history, bubbleEntry{Role: "user", Content: displayText})
 			m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 			m.input = nil
 			m.cursor = 0
@@ -552,7 +553,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.turnChangedStats = nil
 			m.turnSummaryIndex = len(m.history) - 1
 			m.scrollToBottom()
-			return m, tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, text, m.streamCh), waitBubbleStreamCmd(m.streamCh))
+			return m, tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.streamCh), waitBubbleStreamCmd(m.streamCh))
 		case tea.KeyBackspace, tea.KeyDelete:
 			if (m.busy && m.askPrompt == nil) || m.cursor == 0 || len(m.input) == 0 {
 				return m, nil
@@ -636,6 +637,79 @@ func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	next = append(next, m.input[m.cursor:]...)
 	m.input = next
 	m.cursor += len(runes)
+}
+
+type bubbleImageMarker struct {
+	Path string
+}
+
+func prepareBubblePromptWithImageMarkers(input string) (submitted string, display string) {
+	text, markers := extractBubbleImageMarkers(input)
+	if len(markers) == 0 {
+		trimmed := strings.TrimSpace(input)
+		return trimmed, trimmed
+	}
+	var summary strings.Builder
+	for _, marker := range markers {
+		if marker.Path == "" {
+			continue
+		}
+		fmt.Fprintf(&summary, "\nAttached image: %s", marker.Path)
+	}
+	base := strings.TrimSpace(text)
+	attachmentSummary := strings.TrimSpace(summary.String())
+	if base == "" {
+		submitted = attachmentSummary
+	} else if attachmentSummary == "" {
+		submitted = base
+	} else {
+		submitted = base + "\n\n" + attachmentSummary
+	}
+	paths := make([]string, 0, len(markers))
+	for _, marker := range markers {
+		if marker.Path != "" {
+			paths = append(paths, marker.Path)
+		}
+	}
+	display = base
+	if display == "" {
+		display = "[image prompt]"
+	}
+	if len(paths) > 0 {
+		display += "\n📎 image: " + strings.Join(paths, ", ")
+	}
+	return strings.TrimSpace(submitted), strings.TrimSpace(display)
+}
+
+func extractBubbleImageMarkers(input string) (string, []bubbleImageMarker) {
+	fields := strings.Fields(input)
+	if len(fields) == 0 {
+		return strings.TrimSpace(input), nil
+	}
+	kept := make([]string, 0, len(fields))
+	markers := make([]bubbleImageMarker, 0, 1)
+	for _, field := range fields {
+		path, ok := bubbleImageMarkerPath(field)
+		if !ok {
+			kept = append(kept, field)
+			continue
+		}
+		markers = append(markers, bubbleImageMarker{Path: path})
+	}
+	if len(markers) == 0 {
+		return strings.TrimSpace(input), nil
+	}
+	return strings.TrimSpace(strings.Join(kept, " ")), markers
+}
+
+func bubbleImageMarkerPath(field string) (string, bool) {
+	for _, prefix := range []string{"@image:", "@image="} {
+		if strings.HasPrefix(field, prefix) {
+			path := strings.Trim(strings.TrimSpace(strings.TrimPrefix(field, prefix)), "'\"")
+			return path, path != ""
+		}
+	}
+	return "", false
 }
 
 func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cmd {
@@ -878,6 +952,10 @@ func (m bubbleREPLModel) View() string {
 	b.WriteString(appBackground.Render(m.header()))
 	b.WriteString("\n")
 	b.WriteString(appBackground.Render(m.historyView()))
+	if status := m.activeMainContentStatus(); status != "" {
+		b.WriteString("\n")
+		b.WriteString(appBackground.Render(status))
+	}
 	b.WriteString("\n")
 	b.WriteString(appBackground.Render(m.footer()))
 	return appBackground.Render(b.String())
@@ -974,6 +1052,26 @@ func (m bubbleREPLModel) historyLines() []string {
 	return lines
 }
 
+func (m bubbleREPLModel) activeMainContentStatus() string {
+	if !m.busy || m.askPrompt != nil {
+		return ""
+	}
+	if phase := m.activePhaseLabel(); phase != "" {
+		return fitLine("  "+animatedPhaseLabel(phase, m.frame)+activeMainContentStatusSuffix(m), m.width)
+	}
+	return ""
+}
+
+func activeMainContentStatusSuffix(m bubbleREPLModel) string {
+	if metrics := formatLLMDecodeMetrics(m.llmPromptTime, m.llmTTFT, m.llmDecodeTime, m.llmTokenSpeed, m.llmOutputTokens); metrics != "" {
+		return mutedStyle.Render(" · ") + providerStatusStyle.Render(metrics)
+	}
+	if running := m.runningToolCount(); running > 1 {
+		return mutedStyle.Render(" · ") + toolParallelStyle.Render(fmt.Sprintf("tools %d", running))
+	}
+	return ""
+}
+
 func (m bubbleREPLModel) footer() string {
 	input := string(m.input)
 	if m.cursor >= 0 && m.cursor <= len([]rune(input)) && (!m.busy || m.askPrompt != nil) {
@@ -998,9 +1096,6 @@ func (m bubbleREPLModel) footer() string {
 		accentStyle.Render("AutoByTaste") + mutedStyle.Render(" | ") +
 		mutedStyle.Render(model) + mutedStyle.Render(" | ") +
 		mutedStyle.Render(workspace)
-	if phase := m.activePhaseLabel(); phase != "" {
-		topStatus += mutedStyle.Render(" | ") + animatedPhaseLabel(phase, m.frame)
-	}
 	if metrics := formatLLMDecodeMetrics(m.llmPromptTime, m.llmTTFT, m.llmDecodeTime, m.llmTokenSpeed, m.llmOutputTokens); metrics != "" {
 		topStatus += mutedStyle.Render(" | ") + providerStatusStyle.Render(metrics)
 	}
@@ -1119,12 +1214,7 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	var commands []string
 	query := strings.TrimPrefix(strings.TrimSpace(input), "/")
 	if query == "" {
-		for _, spec := range commandspkg.SlashCommandSpecs() {
-			commands = append(commands, "/"+spec.Name)
-			if len(commands) >= 6 {
-				break
-			}
-		}
+		commands = commandspkg.DefaultSlashCommandSuggestions(6)
 	} else {
 		commands = commandspkg.SuggestSlashCommands(input, 6)
 	}
@@ -1338,7 +1428,7 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	}
 	label := fmt.Sprintf("%s %s/%s %d%%",
 		icon,
-		formatCompactCount(uint64(m.ctxUsed)),
+		formatContextWindowCompactUsage(m.ctxUsed, m.ctxMax),
 		formatCompactCount(uint64(m.ctxMax)),
 		percent,
 	)
@@ -1348,20 +1438,6 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 		lines = append(lines, style.Render("tip: run /compact or /clear; autocompact can reduce context near the limit"))
 	}
 	return lines
-}
-
-func contextWindowPercent(used, maxTokens uint32) uint32 {
-	if maxTokens == 0 {
-		return 0
-	}
-	calculated := (uint64(used) * 100) / uint64(maxTokens)
-	if used > 0 && calculated == 0 {
-		calculated = 1
-	}
-	if calculated > 100 {
-		calculated = 100
-	}
-	return uint32(calculated)
 }
 
 func contextWindowStyle(percent uint32) lipgloss.Style {
@@ -1928,7 +2004,11 @@ func (m bubbleREPLModel) isScrolledToBottom() bool {
 }
 
 func visibleHistoryLines(height int) int {
-	return height - 10
+	visible := height - 10
+	if visible < 1 {
+		return 1
+	}
+	return visible
 }
 
 var (
@@ -1968,6 +2048,12 @@ var (
 	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
 	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8")).Bold(true)
+	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166")).Bold(true)
+	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
+	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
+	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
+	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
 	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
 	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
@@ -1979,6 +2065,13 @@ var (
 	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
 	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	bashTerminalBg                = lipgloss.Color("#1D2230")
+	bashPromptLineStyle           = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	bashMetaLineStyle             = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#93C5FD")).Bold(true)
+	bashSuccessLineStyle          = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#70D47B")).Bold(true)
+	bashErrorLineStyle            = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	bashOutputLineStyle           = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#C9CDD6"))
+	bashMutedLineStyle            = lipgloss.NewStyle().Background(bashTerminalBg).Foreground(lipgloss.Color("#8D929C"))
 	compactDiffAddBg              = lipgloss.Color("#183B2A")
 	compactDiffRemoveBg           = lipgloss.Color("#49282F")
 	compactDiffMetaStyle          = lipgloss.NewStyle().Background(lipgloss.Color("#263341")).Foreground(lipgloss.Color("#8CB9C9"))
@@ -2353,6 +2446,10 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
 		} else if isFileChangeTool(name) {
 			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
+		} else if isBashToolName(rawName) {
+			lines = append(lines, renderBashToolLine(rendered, width))
+		} else if isTodoToolName(rawName) {
+			lines = append(lines, renderTodoToolLine(rendered))
 		} else if !entry.Running {
 			lines = append(lines, toolDoneBodyStyle.Render(rendered))
 		} else {
@@ -2363,6 +2460,68 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	return lines
 }
 
+func isBashToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "bash", "run_shell_command", "shell", "powershell":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderBashToolLine(line string, width int) string {
+	trimmed := strings.TrimSpace(line)
+	style := bashOutputLineStyle
+	switch {
+	case strings.HasPrefix(trimmed, "$ "):
+		style = bashPromptLineStyle
+	case strings.HasPrefix(trimmed, "exit 0"), strings.HasPrefix(trimmed, "ok"):
+		style = bashSuccessLineStyle
+	case strings.HasPrefix(trimmed, "exit "), strings.HasPrefix(trimmed, "timeout"), strings.HasPrefix(trimmed, "idle timeout"),
+		strings.HasPrefix(trimmed, "interrupted"), strings.HasPrefix(trimmed, "stderr"):
+		style = bashErrorLineStyle
+	case strings.HasPrefix(trimmed, "stdout"), strings.Contains(trimmed, " stdout "), strings.Contains(trimmed, " stderr "),
+		strings.HasPrefix(trimmed, "background"), strings.HasPrefix(trimmed, "output saved"):
+		style = bashMetaLineStyle
+	case strings.HasPrefix(trimmed, "..."), strings.HasPrefix(trimmed, "…"):
+		style = bashMutedLineStyle
+	}
+	return style.Width(max(1, width)).Render(line)
+}
+
+func isTodoToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "todowrite", "todo_write", "todos", "todo":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderTodoToolLine(line string) string {
+	return todoToolLineStyle(line).Render(line)
+}
+
+func todoToolLineStyle(line string) lipgloss.Style {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "todos updated"):
+		return todoSummaryLineStyle
+	case strings.HasPrefix(trimmed, "✓ "):
+		return todoDoneLineStyle
+	case strings.HasPrefix(trimmed, "◆ "):
+		return todoActiveLineStyle
+	case strings.HasPrefix(trimmed, "○ "):
+		return todoPendingLineStyle
+	case strings.HasPrefix(trimmed, "previous saved state:"):
+		return todoMetaLineStyle
+	case strings.HasPrefix(trimmed, "tip:"):
+		return todoTipLineStyle
+	default:
+		return toolStyle
+	}
+}
+
 func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 	var parts []string
 	if index > 0 && total > 1 {
@@ -2370,6 +2529,13 @@ func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 	}
 	if entry.IsError {
 		parts = append(parts, "failed")
+	}
+	if !entry.Running && isBashToolName(entry.ToolName) {
+		if parsed, ok := parseJSONMap(entry.Content); ok {
+			if status := bashStatusMeta(parsed); status != "" {
+				parts = append(parts, status)
+			}
+		}
 	}
 	if entry.Duration > 0 && !entry.Running {
 		parts = append(parts, formatCookedDuration(entry.Duration))
@@ -2430,6 +2596,8 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 		return shortenMiddle(firstToolHeaderString(input, output, "question"), 56)
 	case "team_create", "team_get", "team_status", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist":
 		return shortenMiddle(firstToolHeaderString(input, output, "teamName", "team_name", "name", "teamID", "team_id"), 48)
+	case "video":
+		return videoToolHeaderDetail(input, output, entry.Running)
 	case "agent", "task_create":
 		return shortenMiddle(firstToolHeaderString(input, output, "name", "task", "objective", "description"), 56)
 	}
@@ -2754,6 +2922,8 @@ func toolPhaseLabel(name string) string {
 		return "Writing"
 	case "agent", "task_create", "team_create", "autonomous", "automation", "mcp", "lsp", "skill":
 		return "Exploring"
+	case "video":
+		return "Composing video"
 	case "web_fetch":
 		return "Fetching"
 	case "bash", "powershell", "repl":
@@ -3011,12 +3181,18 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 	}
 	if content == "" {
 		if entry.Running && entry.ToolInput != "" {
+			if isBashToolName(entry.ToolName) {
+				return formatBashRunningToolLines(entry.ToolInput)
+			}
 			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
 		}
 		if entry.Running {
 			return []string{"running..."}
 		}
 		return nil
+	}
+	if isBashToolName(entry.ToolName) && entry.Running {
+		return formatBashRunningToolLines(entry.ToolInput)
 	}
 	if entry.IsError {
 		return strings.Split(content, "\n")
@@ -3040,8 +3216,12 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 		if lines := formatAskUserQuestionResult(parsed, entry.ToolInput); len(lines) > 0 {
 			return lines
 		}
-	case "bash":
-		if lines := formatBashToolOutput(parsed, entry.ToolInput); len(lines) > 0 {
+	case "bash", "run_shell_command", "shell", "powershell":
+		if lines := formatBashToolOutput(parsed, entry.ToolInput, true); len(lines) > 0 {
+			return lines
+		}
+	case "video":
+		if lines := formatVideoToolOutput(parsed, true); len(lines) > 0 {
 			return lines
 		}
 	case "write_file", "write":
@@ -3076,6 +3256,14 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 
 func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
 	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "bash", "run_shell_command", "shell", "powershell":
+		if entry.Running {
+			return formatBashRunningToolLines(entry.ToolInput)
+		}
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatBashToolOutput(parsed, entry.ToolInput, false)
+		}
+		return nil
 	case "write_file", "write":
 		if parsed, ok := parseJSONMap(content); ok {
 			return formatWriteToolOutput(parsed, false)
@@ -3095,6 +3283,14 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		}
 		if parsed, ok := parseJSONMap(content); ok {
 			return formatTodoToolOutput(parsed)
+		}
+		return nil
+	case "video":
+		if entry.Running {
+			return formatVideoToolRunning(entry.ToolInput, frame)
+		}
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatVideoToolOutput(parsed, false)
 		}
 		return nil
 	}
@@ -3120,6 +3316,148 @@ func askUserQuestionAnswer(content string) string {
 		return ""
 	}
 	return strings.TrimSpace(stringField(parsed, "answer"))
+}
+
+func videoToolHeaderDetail(input, output map[string]interface{}, running bool) string {
+	action := firstToolHeaderString(output, input, "action")
+	if action == "" && running {
+		action = "processing"
+	}
+	if status := firstToolHeaderString(output, input, "status"); status != "" && status != "complete" && status != "ready" {
+		action = strings.TrimSpace(action + " " + status)
+	}
+	if outputPath := firstToolHeaderString(output, input, "output_path", "output"); outputPath != "" {
+		return strings.TrimSpace(defaultString(action, "output") + " " + compactToolHeaderPath(outputPath))
+	}
+	if session := firstToolHeaderString(output, input, "session"); session != "" {
+		return strings.TrimSpace(defaultString(action, "session") + " " + shortenMiddle(session, 36))
+	}
+	if objective := firstToolHeaderString(output, input, "objective", "prompt", "topic", "args"); objective != "" {
+		return strings.TrimSpace(defaultString(action, "plan") + " " + shortenMiddle(objective, 48))
+	}
+	return action
+}
+
+func formatVideoToolRunning(input string, frame int) []string {
+	parsed, _ := parseJSONMap(input)
+	action := firstStringField(parsed, "action", "mode")
+	if action == "" {
+		action = "video"
+	}
+	lines := []string{fmt.Sprintf("%s preparing without interrupting the current turn", phaseSpinner(frame))}
+	if target := firstStringField(parsed, "input_path", "url", "source_url", "video_url", "product_url", "objective", "prompt", "topic"); target != "" {
+		lines = append(lines, "target: "+shortenMiddle(target, 96))
+	}
+	lines = append(lines, "stage: "+strings.ReplaceAll(action, "_", " "))
+	return lines
+}
+
+func formatVideoToolOutput(parsed map[string]interface{}, showFull bool) []string {
+	if !boolField(parsed, "ok") && firstStringField(parsed, "error") != "" {
+		return []string{"error: " + firstStringField(parsed, "error")}
+	}
+	action := firstStringField(parsed, "action")
+	status := firstStringField(parsed, "status")
+	if action == "" && status == "" {
+		return nil
+	}
+	lines := []string{strings.TrimSpace("video " + defaultString(action, "result") + " " + status)}
+	if output := firstStringField(parsed, "output_path"); output != "" {
+		lines = append(lines, "output: "+output)
+	}
+	if report := firstStringField(parsed, "report"); report != "" {
+		lines = append(lines, "report: "+report)
+	}
+	if session := firstStringField(parsed, "session"); session != "" {
+		lines = append(lines, "session: "+session)
+	}
+	if objective := firstStringField(parsed, "objective"); objective != "" && (action == "plan" || action == "status") {
+		lines = append(lines, "objective: "+objective)
+	}
+	if width, height := intField(parsed, "target_width"), intField(parsed, "target_height"); width > 0 && height > 0 {
+		lines = append(lines, fmt.Sprintf("target: %dx%d", width, height))
+	}
+	if action == "demo" && showFull {
+		lines = append(lines, "demo assets:")
+		if subtitle := firstStringField(parsed, "subtitle_path"); subtitle != "" {
+			lines = append(lines, "  captions: "+subtitle)
+		}
+		if narration := firstStringField(parsed, "narration_path"); narration != "" {
+			lines = append(lines, "  narration: "+narration)
+		}
+		lines = append(lines, fmt.Sprintf("  subtitles: burned=%t muxed=%t", boolField(parsed, "subtitles_burned"), boolField(parsed, "subtitle_track_muxed")))
+		lines = append(lines, fmt.Sprintf("  audio: generated=%t muxed=%t", boolField(parsed, "audio_generated"), boolField(parsed, "audio_muxed")))
+	}
+	if method := firstStringField(parsed, "method"); method != "" {
+		lines = append(lines, "method: "+strings.ReplaceAll(method, "_", " "))
+	}
+	if frames := intField(parsed, "frames_processed"); frames > 0 {
+		detections := intField(parsed, "detections")
+		lines = append(lines, fmt.Sprintf("tracking: %d frames  ·  %d detections", frames, detections))
+	}
+	if action == "demo" && showFull {
+		focus := firstStringField(parsed, "focus_mode")
+		zoomMode := firstStringField(parsed, "zoom_mode")
+		fitMode := firstStringField(parsed, "fit_mode")
+		if focus != "" || zoomMode != "" || fitMode != "" {
+			lines = append(lines, "smooth reframe:")
+			if focus != "" {
+				lines = append(lines, "  focus: "+focus)
+			}
+			if zoomMode != "" || fitMode != "" {
+				lines = append(lines, "  framing: zoom="+defaultString(zoomMode, "auto")+" fit="+defaultString(fitMode, "auto"))
+			}
+		}
+		if tracking := mapField(parsed, "tracking"); len(tracking) > 0 {
+			parts := []string{}
+			for _, key := range []string{"subject_hits", "cursor_hits", "window_hits", "motion_hits"} {
+				if value, ok := tracking[key]; ok {
+					parts = append(parts, fmt.Sprintf("%s=%v", strings.TrimSuffix(key, "_hits"), value))
+				}
+			}
+			if len(parts) > 0 {
+				lines = append(lines, "  tracking: "+strings.Join(parts, "  ·  "))
+			}
+		}
+		if zoom := mapField(parsed, "zoom"); len(zoom) > 0 {
+			parts := []string{}
+			for _, key := range []string{"min_zoom", "max_zoom", "avg_zoom"} {
+				if value, ok := zoom[key]; ok {
+					parts = append(parts, fmt.Sprintf("%s=%v", strings.TrimSuffix(key, "_zoom"), value))
+				}
+			}
+			if len(parts) > 0 {
+				lines = append(lines, "  zoom: "+strings.Join(parts, "  ·  "))
+			}
+		}
+	}
+	if script := strings.TrimSpace(firstStringField(parsed, "script")); script != "" {
+		lines = append(lines, "script: "+shortenMiddle(script, 120))
+	}
+	warnings := stringArrayField(parsed, "warnings")
+	if len(warnings) > 0 {
+		lines = append(lines, fmt.Sprintf("warnings: %d", len(warnings)))
+		if showFull {
+			for _, warning := range warnings {
+				lines = append(lines, "- "+warning)
+			}
+		}
+	}
+	if !showFull {
+		if len(arrayField(parsed, "pipeline")) > 0 {
+			lines = append(lines, fmt.Sprintf("pipeline: %d steps", len(arrayField(parsed, "pipeline"))))
+		}
+		return lines
+	}
+	for _, key := range []string{"subtitle_path", "narration_path", "video_dir", "planning_dir"} {
+		if action == "demo" && (key == "subtitle_path" || key == "narration_path") {
+			continue
+		}
+		if value := firstStringField(parsed, key); value != "" {
+			lines = append(lines, strings.ReplaceAll(key, "_", " ")+": "+value)
+		}
+	}
+	return lines
 }
 
 func formatTodoToolOutput(parsed map[string]interface{}) []string {
@@ -3204,27 +3542,212 @@ func formatAskUserQuestionResult(parsed map[string]interface{}, input string) []
 	return lines
 }
 
-func formatBashToolOutput(parsed map[string]interface{}, input string) []string {
-	var lines []string
-	if command := bashCommandForDisplay(parsed, input); command != "" {
+func formatBashRunningToolLines(input string) []string {
+	lines := make([]string, 0, 2)
+	if command := bashCommandForDisplay(nil, input); command != "" {
 		lines = append(lines, "$ "+command)
 	}
-	exitCode := intField(parsed, "exitCode", "exit_code")
-	duration := intField(parsed, "durationMs", "duration_ms")
-	if duration > 0 {
-		lines = append(lines, fmt.Sprintf("exit %d  %.3fs", exitCode, float64(duration)/1000))
-	} else if _, ok := parsed["exitCode"]; ok {
-		lines = append(lines, fmt.Sprintf("exit %d", exitCode))
+	lines = append(lines, "running...")
+	return lines
+}
+
+func formatBashToolOutput(parsed map[string]interface{}, input string, showFull bool) []string {
+	view := bashToolOutputView(parsed, input)
+	var lines []string
+	if view.Command != "" {
+		lines = append(lines, "$ "+view.Command)
 	}
-	stdout := strings.TrimSpace(stringField(parsed, "stdout"))
-	stderr := strings.TrimSpace(stringField(parsed, "stderr"))
-	if stdout != "" {
-		lines = append(lines, strings.Split(stdout, "\n")...)
+	if summary := bashSummaryLine(view); summary != "" {
+		lines = append(lines, summary)
 	}
-	if stderr != "" {
-		lines = append(lines, strings.Split(stderr, "\n")...)
+	if view.RawOutputPath != "" {
+		lines = append(lines, "output saved "+view.RawOutputPath)
+	}
+	if view.PersistedOutputPath != "" && view.PersistedOutputPath != view.RawOutputPath {
+		lines = append(lines, "output saved "+view.PersistedOutputPath)
+	}
+
+	if showFull {
+		if len(view.StdoutLines) > 0 {
+			lines = append(lines, "stdout")
+			lines = append(lines, view.StdoutLines...)
+		}
+		if len(view.StderrLines) > 0 {
+			lines = append(lines, "stderr")
+			lines = append(lines, view.StderrLines...)
+		}
+		return lines
+	}
+
+	preview, hidden := bashCompactOutputPreview(view.StdoutLines, view.StderrLines, 4)
+	lines = append(lines, preview...)
+	if hidden > 0 {
+		lines = append(lines, fmt.Sprintf("… %d output lines hidden (ctrl+o)", hidden))
 	}
 	return lines
+}
+
+type bashOutputView struct {
+	Command             string
+	Status              string
+	OK                  bool
+	Duration            string
+	StdoutLines         []string
+	StderrLines         []string
+	NoOutputExpected    bool
+	BackgroundTaskID    string
+	RawOutputPath       string
+	PersistedOutputPath string
+	SandboxDisabled     bool
+}
+
+func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputView {
+	status, ok := bashExitStatus(parsed)
+	return bashOutputView{
+		Command:             bashCommandForDisplay(parsed, input),
+		Status:              status,
+		OK:                  ok,
+		Duration:            bashDurationText(parsed),
+		StdoutLines:         bashOutputLines(stringField(parsed, "stdout")),
+		StderrLines:         bashOutputLines(stringField(parsed, "stderr")),
+		NoOutputExpected:    boolField(parsed, "noOutputExpected", "no_output_expected"),
+		BackgroundTaskID:    firstStringField(parsed, "backgroundTaskId", "background_task_id"),
+		RawOutputPath:       firstStringField(parsed, "rawOutputPath", "raw_output_path"),
+		PersistedOutputPath: firstStringField(parsed, "persistedOutputPath", "persisted_output_path"),
+		SandboxDisabled:     boolField(parsed, "dangerouslyDisableSandbox", "dangerously_disable_sandbox"),
+	}
+}
+
+func bashSummaryLine(view bashOutputView) string {
+	var parts []string
+	if view.BackgroundTaskID != "" {
+		parts = append(parts, "background pid "+view.BackgroundTaskID)
+	} else if view.Status != "" {
+		parts = append(parts, view.Status)
+	}
+	if view.Duration != "" {
+		parts = append(parts, view.Duration)
+	}
+	if view.SandboxDisabled {
+		parts = append(parts, "sandbox disabled")
+	}
+	stdoutCount := len(view.StdoutLines)
+	stderrCount := len(view.StderrLines)
+	if stdoutCount > 0 {
+		parts = append(parts, pluralCount("stdout", stdoutCount, "line"))
+	}
+	if stderrCount > 0 {
+		parts = append(parts, pluralCount("stderr", stderrCount, "line"))
+	}
+	if stdoutCount == 0 && stderrCount == 0 && view.NoOutputExpected {
+		parts = append(parts, "no output")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func bashStatusMeta(parsed map[string]interface{}) string {
+	if bg := firstStringField(parsed, "backgroundTaskId", "background_task_id"); bg != "" {
+		return "background " + bg
+	}
+	status, _ := bashExitStatus(parsed)
+	return status
+}
+
+func bashExitStatus(parsed map[string]interface{}) (string, bool) {
+	if parsed == nil {
+		return "", true
+	}
+	if boolField(parsed, "interrupted") {
+		reason := strings.TrimSpace(firstStringField(parsed, "returnCodeInterpretation", "return_code_interpretation"))
+		switch reason {
+		case "idle_timeout":
+			return "idle timeout", false
+		case "timeout":
+			return "timeout", false
+		case "":
+			return "interrupted", false
+		default:
+			return "interrupted · " + strings.ReplaceAll(reason, "_", " "), false
+		}
+	}
+	if _, ok := parsed["exitCode"]; ok {
+		code := intField(parsed, "exitCode", "exit_code")
+		return fmt.Sprintf("exit %d", code), code == 0
+	}
+	if _, ok := parsed["exit_code"]; ok {
+		code := intField(parsed, "exitCode", "exit_code")
+		return fmt.Sprintf("exit %d", code), code == 0
+	}
+	reason := strings.TrimSpace(firstStringField(parsed, "returnCodeInterpretation", "return_code_interpretation"))
+	if strings.HasPrefix(reason, "exit_code:") {
+		code := strings.TrimSpace(strings.TrimPrefix(reason, "exit_code:"))
+		return "exit " + code, code == "0"
+	}
+	switch reason {
+	case "idle_timeout":
+		return "idle timeout", false
+	case "timeout":
+		return "timeout", false
+	case "":
+		return "exit 0", true
+	default:
+		return strings.ReplaceAll(reason, "_", " "), false
+	}
+}
+
+func bashDurationText(parsed map[string]interface{}) string {
+	durationMs := intField(parsed, "durationMs", "duration_ms")
+	if durationMs <= 0 {
+		return ""
+	}
+	if durationMs < 1000 {
+		return fmt.Sprintf("%dms", durationMs)
+	}
+	return fmt.Sprintf("%.1fs", float64(durationMs)/1000)
+}
+
+func bashOutputLines(output string) []string {
+	output = strings.TrimRight(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	if strings.TrimSpace(output) == "" {
+		return nil
+	}
+	return strings.Split(output, "\n")
+}
+
+func bashCompactOutputPreview(stdoutLines, stderrLines []string, limit int) ([]string, int) {
+	if limit <= 0 {
+		limit = 1
+	}
+	lines := make([]string, 0, limit+2)
+	hidden := 0
+	add := func(label string, source []string) {
+		if len(source) == 0 {
+			return
+		}
+		if len(lines) >= limit {
+			hidden += len(source)
+			return
+		}
+		lines = append(lines, label)
+		remaining := max(0, limit-len(lines))
+		if remaining == 0 {
+			hidden += len(source)
+			return
+		}
+		take := min(len(source), remaining)
+		lines = append(lines, source[:take]...)
+		hidden += len(source) - take
+	}
+	add("stdout", stdoutLines)
+	add("stderr", stderrLines)
+	return lines, hidden
+}
+
+func pluralCount(prefix string, count int, noun string) string {
+	if count == 1 {
+		return fmt.Sprintf("%s %d %s", prefix, count, noun)
+	}
+	return fmt.Sprintf("%s %d %ss", prefix, count, noun)
 }
 
 func bashCommandForDisplay(output map[string]interface{}, input string) string {
@@ -3475,6 +3998,15 @@ func formatCountToolOutput(parsed map[string]interface{}, field string, label st
 func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
 	for _, name := range names {
 		if values, ok := parsed[name].([]interface{}); ok {
+			return values
+		}
+	}
+	return nil
+}
+
+func mapField(parsed map[string]interface{}, names ...string) map[string]interface{} {
+	for _, name := range names {
+		if values, ok := parsed[name].(map[string]interface{}); ok {
 			return values
 		}
 	}

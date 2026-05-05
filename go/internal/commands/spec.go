@@ -89,6 +89,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
 	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
 	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
+	{Name: "video", Summary: "Plan or build short-form video workflows", ArgumentHint: strPtr("<new|ugc|clip|reframe|demo|youtube|storyboard|render-plan|status> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
 	{Name: "autonomous", Aliases: []string{"auto"}, Summary: "Start or inspect autonomous multi-agent cowork mode", ArgumentHint: strPtr("[start <task>|status <team-id>]"), ResumeSupported: true},
 	{Name: "automation", Aliases: []string{"automate"}, Summary: "Run the next planned roadmap phase", ArgumentHint: strPtr("[status|continue]"), ResumeSupported: true},
@@ -405,6 +406,32 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "provider", "models"}
+
+// DefaultSlashCommandSuggestions returns the curated command guide shown for an
+// empty slash prompt in the TUI.
+func DefaultSlashCommandSuggestions(limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	result := make([]string, 0, limit)
+	add := func(name string) {
+		if len(result) >= limit || seen[name] || FindSlashCommandSpec(name) == nil {
+			return
+		}
+		seen[name] = true
+		result = append(result, "/"+name)
+	}
+	for _, name := range defaultSlashCommandGuide {
+		add(name)
+	}
+	for _, spec := range slashCommandSpecs {
+		add(spec.Name)
+	}
+	return result
+}
+
 // LevenshteinDistance computes the Levenshtein edit distance between two strings.
 func LevenshteinDistance(left, right string) int {
 	if left == right {
@@ -526,6 +553,8 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	switch command {
 	case "gsd":
 		return suggestGSDArguments(remainder, limit)
+	case "video":
+		return suggestVideoArguments(remainder, limit)
 	case "models":
 		return suggestModelsArguments(remainder, limit)
 	case "provider", "providers":
@@ -533,6 +562,38 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	default:
 		return nil
 	}
+}
+
+func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/video new", Hint: "\"<objective>\"", Summary: "Create a short-form video production session"},
+		{Command: "/video ugc", Hint: "product_url=<url> [objective]", Summary: "Plan an AI UGC product short"},
+		{Command: "/video clip", Hint: "<source-url-or-path> [focus]", Summary: "Plan long-video to short clip generation"},
+		{Command: "/video reframe", Hint: "input_path=<video> [output_path=<mp4>]", Summary: "Smart reframe a local video to 9:16"},
+		{Command: "/video demo", Hint: "input_path=<desktop-recording> [objective]", Summary: "Create a mobile 9:16 app demo with subtitles and narration"},
+		{Command: "/video youtube", Hint: "\"<topic>\"", Summary: "Plan title, thumbnail, description, and publishing metadata"},
+		{Command: "/video storyboard", Hint: "[objective]", Summary: "Create or update storyboard planning artifacts"},
+		{Command: "/video render-plan", Hint: "[objective]", Summary: "Create a Remotion/FFmpeg render plan"},
+		{Command: "/video status", Summary: "Show latest video planning session"},
+		{Command: "/video workflow", Hint: "<ai-shorts|clip-generator|desktop-demo|render-pipeline|youtube-studio>", Summary: "Load a bundled video workflow"},
+		{Command: "/video list", Summary: "List bundled video assets"},
+		{Command: "/video search", Hint: "<query>", Summary: "Search bundled video assets"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/video ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {

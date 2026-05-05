@@ -444,6 +444,14 @@ func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) 
 	decision := DecideProactiveCompaction(signal, forecast, compactableTokens, totalTokens, oldSimilarity, recentSimilarity, taskShift)
 
 	if decision.Kind == ContextCompactionNoOp {
+		r.logDebug("turn.proactive_compaction_noop",
+			"session_id", r.session.SessionID,
+			"reason", decision.Reason,
+			"task_kind", string(signal.TaskKind),
+			"pressure", forecast.Pressure,
+			"available_free_tokens", forecast.AvailableFreeTokens,
+			"required_free_tokens", forecast.RequiredFreeTokens,
+		)
 		return false
 	}
 	rangeScores := ScoreContextRanges(r.session.Messages, start, compactableEnd, signal, currentTerms)
@@ -493,6 +501,21 @@ func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) 
 		PreserveRanges:         preserveRanges,
 	})
 	if err != nil || result.RemovedMessageCount == 0 {
+		if err != nil {
+			r.logError("turn.proactive_compaction_failed", err,
+				"session_id", r.session.SessionID,
+				"reason", decision.Reason,
+				"task_kind", string(signal.TaskKind),
+				"before_tokens", beforeTokens,
+			)
+		} else {
+			r.logDebug("turn.proactive_compaction_noop",
+				"session_id", r.session.SessionID,
+				"reason", "no_messages_removed",
+				"task_kind", string(signal.TaskKind),
+				"before_tokens", beforeTokens,
+			)
+		}
 		return false
 	}
 	afterTokens := r.apiClient.EstimateTokens(r.session.Messages)
@@ -514,9 +537,40 @@ func (r *ConversationRuntime) recordPreflightCompactionEvent(event *types.AutoCo
 	if r == nil || event == nil {
 		return
 	}
+	r.traceContextCompaction("preflight", event)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.preflightAutoCompaction = mergeAutoCompactionEvents(r.preflightAutoCompaction, event)
+}
+
+func (r *ConversationRuntime) traceContextCompaction(stage string, event *types.AutoCompactionEvent) {
+	if r == nil || event == nil {
+		return
+	}
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordContextCompaction(stage, event)
+	}
+	sessionID := ""
+	messageCount := 0
+	if r.session != nil {
+		sessionID = r.session.SessionID
+		messageCount = r.session.MessageCount()
+	}
+	r.logDebug("turn.context_compaction_event",
+		"session_id", sessionID,
+		"stage", stage,
+		"reason", event.Reason,
+		"task_kind", event.TaskKind,
+		"removed_message_count", event.RemovedMessageCount,
+		"before_tokens", event.BeforeTokens,
+		"after_tokens", event.AfterTokens,
+		"saved_tokens", max(0, event.BeforeTokens-event.AfterTokens),
+		"required_free_tokens", event.RequiredFreeTokens,
+		"available_free_tokens", event.AvailableFreeTokens,
+		"pressure", event.Pressure,
+		"backup_path", event.BackupPath,
+		"message_count", messageCount,
+	)
 }
 
 func mergeAutoCompactionEvents(left, right *types.AutoCompactionEvent) *types.AutoCompactionEvent {

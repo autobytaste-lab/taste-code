@@ -35,7 +35,7 @@ func displayToolName(name string) string {
 		return "team list"
 	case "agent", "task_create":
 		return "agent"
-	case "automation", "autonomous", "mcp", "lsp", "skill", "repl":
+	case "automation", "autonomous", "mcp", "lsp", "skill", "repl", "video":
 		return token
 	default:
 		if token == "" {

@@ -75,12 +75,40 @@ func TestInSegmentShownWithMax(t *testing.T) {
 	}
 }
 
+func TestInSegmentClampsOverLimitUsage(t *testing.T) {
+	ctxMax := uint32(200_000)
+	bar := DefaultStatusBar()
+	bar.ContextWindowUsed = 300_000
+	bar.ContextWindowMax = &ctxMax
+
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "in:200,000+/200k") ||
+		strings.Contains(line, "300,000/200k") {
+		t.Fatalf("expected context window display to cap at max with overflow marker, got: %s", line)
+	}
+}
+
 func TestInSegmentShownWithoutMax(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.ContextWindowUsed = 12_345
 	line := bar.FormatPlain(200)
 	if !strings.Contains(line, "in:12,345") {
 		t.Errorf("expected 'in:12,345' in status line, got: %s", line)
+	}
+}
+
+func TestLlmStatusLineClampsContextPercent(t *testing.T) {
+	ctxMax := uint32(200_000)
+	bar := DefaultStatusBar()
+	bar.LlmStatus = LlmStreaming
+	bar.ContextWindowUsed = 300_000
+	bar.ContextWindowMax = &ctxMax
+
+	var out strings.Builder
+	bar.queueLlmStatusLine(&out, 160)
+	rendered := out.String()
+	if !strings.Contains(rendered, "100%") || strings.Contains(rendered, "150%") {
+		t.Fatalf("expected live status line to cap context percent at 100%%, got: %s", rendered)
 	}
 }
 

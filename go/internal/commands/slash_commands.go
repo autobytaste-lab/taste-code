@@ -125,6 +125,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "plugins", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "gsd", Description: "Interact with the bundled GSD plugin", Handler: reg.handleGSD})
+	reg.Register(&SlashCommand{Name: "video", Description: "Plan or build short-form video workflows", Handler: reg.handleVideo})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
 	reg.Register(&SlashCommand{Name: "init", Description: "Create a starter CLAUDE.md for this repo", Handler: reg.handleInit})
 	reg.Register(&SlashCommand{Name: "diff", Description: "Show git diff for current workspace changes", Handler: reg.handleDiff})
@@ -1290,6 +1291,105 @@ func applyGSDArgs(payload map[string]interface{}, args []string, firstPositional
 	}
 }
 
+func (r *CommandRegistry) handleVideo(args string, ctx *CommandContext) (string, error) {
+	args = strings.TrimSpace(args)
+	switch strings.ToLower(args) {
+	case "", "help", "-h", "--help":
+		return "Usage: /video <action> [args]\nExamples:\n  /video new \"Launch short for our AI notes app\"\n  /video ugc product_url=https://example.com objective=\"30 second founder ad\"\n  /video clip https://youtube.com/watch?v=... \"extract 3 best moments\"\n  /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4\n  /video demo input_path=media/desktop.mov output_path=media/demo-9x16.mp4 objective=\"mobile app walkthrough\"\n  /video youtube \"title and thumbnail package for release demo\"\n  /video storyboard\n  /video render-plan\n  /video status\n  /video workflow ai-shorts\n\nEquivalent to: /plugin run video <action> [args]", nil
+	}
+	payload, err := videoPayloadFromText(args)
+	if err != nil {
+		return err.Error(), nil
+	}
+	return executePluginToolSlash(ctx, "video", payload)
+}
+
+func videoPayloadFromText(input string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" || strings.HasPrefix(input, "{") {
+		return pluginPayloadFromText(input)
+	}
+	fields, err := shellFields(input)
+	if err != nil {
+		return "", err
+	}
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	if key, _, ok := strings.Cut(fields[0], "="); ok && strings.TrimSpace(key) != "" {
+		payload := map[string]interface{}{}
+		applyGSDArgs(payload, fields, "")
+		if _, ok := payload["action"]; !ok {
+			return pluginPayloadFromText(input)
+		}
+		return marshalPluginPayload(payload)
+	}
+	action := strings.ToLower(fields[0])
+	switch action {
+	case "new", "plan", "short", "shorts", "generate", "scaffold":
+		payload := map[string]interface{}{"action": "plan"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "ugc", "ai-short", "ai_short", "ai-shorts", "ai_shorts":
+		payload := map[string]interface{}{"action": "ugc"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "clip", "clip-generator", "clip_generator":
+		payload := map[string]interface{}{"action": "clip"}
+		applyGSDArgs(payload, fields[1:], "url")
+		return marshalPluginPayload(payload)
+	case "youtube", "youtube-studio", "youtube_studio":
+		payload := map[string]interface{}{"action": "youtube"}
+		applyGSDArgs(payload, fields[1:], "topic")
+		return marshalPluginPayload(payload)
+	case "storyboard", "story":
+		payload := map[string]interface{}{"action": "storyboard"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "render-plan", "render_plan", "render":
+		payload := map[string]interface{}{"action": "render_plan"}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "reframe", "smart-reframe", "smart_reframe", "9:16", "916":
+		payload := map[string]interface{}{"action": "reframe"}
+		applyGSDArgs(payload, fields[1:], "input_path")
+		if args, ok := payload["args"]; ok {
+			if _, exists := payload["output_path"]; !exists {
+				payload["output_path"] = args
+				delete(payload, "args")
+			}
+		}
+		return marshalPluginPayload(payload)
+	case "demo", "app-demo", "app_demo", "desktop-demo", "desktop_demo", "mobile-demo", "mobile_demo":
+		payload := map[string]interface{}{"action": "demo"}
+		applyGSDArgs(payload, fields[1:], "input_path")
+		if args, ok := payload["args"]; ok {
+			if _, exists := payload["objective"]; !exists {
+				payload["objective"] = args
+				delete(payload, "args")
+			}
+		}
+		return marshalPluginPayload(payload)
+	case "status":
+		payload := map[string]interface{}{"action": "status"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "workflow":
+		payload := map[string]interface{}{"action": "run"}
+		applyGSDArgs(payload, fields[1:], "name")
+		return marshalPluginPayload(payload)
+	case "asset":
+		payload := map[string]interface{}{"action": "load"}
+		applyGSDArgs(payload, fields[1:], "type")
+		if _, ok := payload["name"]; !ok && len(fields) > 2 {
+			payload["name"] = fields[2]
+		}
+		return marshalPluginPayload(payload)
+	default:
+		return pluginPayloadFromText(input)
+	}
+}
+
 func parsePluginRunArgs(args string) (string, string, error) {
 	remaining := strings.TrimSpace(args)
 	fields := strings.Fields(remaining)
@@ -1494,6 +1594,11 @@ func renderPluginToolRun(tool *pluginpkg.PluginTool, payload string, output stri
 			return rendered
 		}
 	}
+	if strings.EqualFold(tool.Name, "video") {
+		if rendered := renderVideoPluginOutput(output); rendered != "" {
+			return rendered
+		}
+	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Plugin tool: %s\n", tool.Name))
 	sb.WriteString(fmt.Sprintf("  Plugin          %s\n", tool.PluginID))
@@ -1512,6 +1617,136 @@ func renderPluginToolRun(tool *pluginpkg.PluginTool, payload string, output stri
 		sb.WriteString(indentBlock(output, "    "))
 	}
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderVideoPluginOutput(output string) string {
+	var result map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &result); err != nil {
+		return ""
+	}
+	if ok, exists := result["ok"].(bool); exists && !ok {
+		return fmt.Sprintf("Video\n  Status          failed\n  Error           %s", gsdString(result["error"]))
+	}
+	action := gsdString(result["action"])
+	if action == "" {
+		return ""
+	}
+	var sb strings.Builder
+	switch action {
+	case "list":
+		sb.WriteString("Video assets\n")
+		writeGSDCount(&sb, result, "command_count", "Commands")
+		writeGSDCount(&sb, result, "workflow_count", "Workflows")
+		writeGSDCount(&sb, result, "agent_count", "Agents")
+		writeGSDCount(&sb, result, "reference_count", "References")
+		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
+	case "plan":
+		sb.WriteString("Video plan\n")
+		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
+		writeGSDLine(&sb, "Session", gsdString(result["session"]))
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		writeGSDLine(&sb, "Objective", gsdString(result["objective"]))
+		source := gsdMap(result["source"])
+		writeGSDLine(&sb, "Source URL", gsdString(source["source_url"]))
+		writeGSDLine(&sb, "Input path", gsdString(source["input_path"]))
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Video dir", gsdString(result["video_dir"]))
+		writeGSDLine(&sb, "Reference", gsdString(result["reference_repo"]))
+		writeGSDStringList(&sb, "Pipeline", gsdStringSlice(result["pipeline"]))
+		writeGSDStringList(&sb, "Created", gsdStringSlice(result["created"]))
+		writeGSDStringList(&sb, "Updated", gsdStringSlice(result["updated"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeVideoAssetList(&sb, "Assets", gsdMapSlice(result["recommended_assets"]))
+		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
+	case "status":
+		sb.WriteString("Video status\n")
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
+		writeGSDLine(&sb, "Session", gsdString(result["session"]))
+		writeGSDLine(&sb, "Objective", gsdString(result["objective"]))
+		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
+		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
+		writeGSDLine(&sb, "Video dir", gsdString(result["video_dir"]))
+		writeGSDStringList(&sb, "Pipeline", gsdStringSlice(result["pipeline"]))
+		writeGSDArtifacts(&sb, gsdMap(result["artifacts"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
+		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
+	case "reframe":
+		sb.WriteString("Video reframe\n")
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		writeGSDLine(&sb, "Method", gsdString(result["method"]))
+		writeGSDLine(&sb, "Input", gsdString(result["input_path"]))
+		writeGSDLine(&sb, "Output", gsdString(result["output_path"]))
+		writeGSDLine(&sb, "Target", fmt.Sprintf("%dx%d", gsdInt(result["target_width"]), gsdInt(result["target_height"])))
+		writeGSDLine(&sb, "Source", fmt.Sprintf("%dx%d", gsdInt(result["source_width"]), gsdInt(result["source_height"])))
+		writeGSDLine(&sb, "Frames", fmt.Sprint(gsdInt(result["frames_processed"])))
+		writeGSDLine(&sb, "Detections", fmt.Sprint(gsdInt(result["detections"])))
+		writeGSDLine(&sb, "Audio copied", fmt.Sprint(result["audio_copied"]))
+		writeGSDLine(&sb, "Report", gsdString(result["report"]))
+		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
+	case "demo":
+		sb.WriteString("Video app demo\n")
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		writeGSDLine(&sb, "Method", gsdString(result["method"]))
+		writeGSDLine(&sb, "Input", gsdString(result["input_path"]))
+		writeGSDLine(&sb, "Output", gsdString(result["output_path"]))
+		writeGSDLine(&sb, "Target", fmt.Sprintf("%dx%d", gsdInt(result["target_width"]), gsdInt(result["target_height"])))
+		writeGSDLine(&sb, "Subtitles", gsdString(result["subtitle_path"]))
+		writeGSDLine(&sb, "Burned", fmt.Sprint(result["subtitles_burned"]))
+		writeGSDLine(&sb, "Subtitle track", fmt.Sprint(result["subtitle_track_muxed"]))
+		writeGSDLine(&sb, "Narration", gsdString(result["narration_path"]))
+		writeGSDLine(&sb, "Audio", strings.TrimSpace(strings.Join(nonEmptyStrings(gsdString(result["audio_method"]), fmt.Sprintf("muxed=%v", result["audio_muxed"])), "  ")))
+		writeGSDLine(&sb, "Report", gsdString(result["report"]))
+		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
+	case "run":
+		sb.WriteString("Video workflow\n")
+		writeGSDLine(&sb, "Name", gsdString(result["name"]))
+		command := gsdMap(result["command"])
+		workflow := gsdMap(result["workflow"])
+		writeGSDLine(&sb, "Command", gsdString(command["path"]))
+		writeGSDLine(&sb, "Workflow", gsdString(workflow["path"]))
+		writeGSDLine(&sb, "References", fmt.Sprint(len(gsdMapSlice(result["references"]))))
+		writeGSDStringList(&sb, "Next", []string{gsdString(result["instructions"])})
+	case "load":
+		sb.WriteString("Video asset\n")
+		asset := gsdMap(result["asset"])
+		writeGSDLine(&sb, "Type", gsdString(asset["type"]))
+		writeGSDLine(&sb, "Name", gsdString(asset["name"]))
+		writeGSDLine(&sb, "Path", gsdString(asset["path"]))
+		if content := gsdString(asset["content"]); content != "" {
+			writeGSDLine(&sb, "Content", fmt.Sprintf("%d bytes", len(content)))
+		}
+	case "search":
+		sb.WriteString("Video search\n")
+		writeGSDLine(&sb, "Query", gsdString(result["query"]))
+		writeGSDLine(&sb, "Matches", fmt.Sprint(gsdInt(result["count"])))
+		writeGSDSearchMatches(&sb, gsdMapSlice(result["matches"]))
+	default:
+		return ""
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func writeVideoAssetList(sb *strings.Builder, label string, assets []map[string]interface{}) {
+	if len(assets) == 0 {
+		return
+	}
+	sb.WriteString("  " + label + "\n")
+	for _, asset := range assets {
+		name := gsdString(asset["name"])
+		if name == "" {
+			continue
+		}
+		kind := gsdString(asset["type"])
+		responsibility := gsdString(asset["responsibility"])
+		detail := strings.TrimSpace(strings.Join(nonEmptyStrings(kind, responsibility), "  "))
+		if detail != "" {
+			sb.WriteString(fmt.Sprintf("    - %s (%s)\n", name, detail))
+			continue
+		}
+		sb.WriteString("    - " + name + "\n")
+	}
 }
 
 func renderGSDPluginOutput(output string) string {

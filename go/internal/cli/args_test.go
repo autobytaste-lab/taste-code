@@ -549,6 +549,57 @@ func TestParseArgs_ReplWithAllowedTools(t *testing.T) {
 	}
 }
 
+func TestParseArgs_WebDefault(t *testing.T) {
+	action, err := ParseArgs([]string{"web"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	w, ok := action.(*Web)
+	if !ok {
+		t.Fatalf("expected *Web, got %T", action)
+	}
+	if w.Host != "127.0.0.1" || w.Port != 8765 {
+		t.Fatalf("host/port = %s/%d, want 127.0.0.1/8765", w.Host, w.Port)
+	}
+	if w.PermissionMode != config.PermissionDangerFullAccess {
+		t.Fatalf("permission mode = %v", w.PermissionMode)
+	}
+}
+
+func TestParseArgs_WebWithOptions(t *testing.T) {
+	action, err := ParseArgs([]string{
+		"--model", "sonnet",
+		"--allowed-tools", "read_file",
+		"web",
+		"--host", "0.0.0.0",
+		"--port", "9000",
+		"--open",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	w, ok := action.(*Web)
+	if !ok {
+		t.Fatalf("expected *Web, got %T", action)
+	}
+	if w.Model != "claude-sonnet-4-6" {
+		t.Fatalf("model = %q", w.Model)
+	}
+	if w.Host != "0.0.0.0" || w.Port != 9000 || !w.Open {
+		t.Fatalf("unexpected web options: %+v", w)
+	}
+	if len(w.AllowedTools) != 1 || w.AllowedTools[0] != "read_file" {
+		t.Fatalf("allowed tools = %#v", w.AllowedTools)
+	}
+}
+
+func TestParseArgs_WebRejectsInvalidPort(t *testing.T) {
+	_, err := ParseArgs([]string{"web", "--port", "70000"})
+	if err == nil {
+		t.Fatal("expected invalid port error")
+	}
+}
+
 // ─── Argument Parsing — Status, Sandbox, Doctor, ACP, State ───────────────────
 
 func TestParseArgs_Status(t *testing.T) {
