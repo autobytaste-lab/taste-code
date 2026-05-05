@@ -1,65 +1,44 @@
 # Codebase Testing
 
-Live refreshed: 2026-05-04T00:41Z
+Live refreshed: 2026-05-05T14:28Z
+Workspace: `/Users/dev/autobytaste/taste-code`
+Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
+
 
 ## Test Layout
 
-- Go unit tests are colocated with packages as `*_test.go`.
-- Live counts for high-traffic packages:
-  - `go/internal/api`: 31 Go files, 14 test files.
-  - `go/internal/runtime`: 91 Go files, 22 test files.
-  - `go/internal/tui`: 25 Go files, 6 test files.
-  - `go/internal/mcp`: 22 Go files, 5 test files.
-  - `go/internal/knowledgegraph`: 13 Go files, 2 test files.
-  - `go/internal/tools`: 20 Go files, 7 test files.
-  - `go/cmd/tastecode`: 3 Go files, 1 test file.
-- Python root test suite includes `tests/test_porting_workspace.py`; graph highlighted tests for root-file coverage and route/command/tool-pool CLI runs.
-- Rust workspace includes crate tests/benches, especially API integration tests under `rust/crates/api/tests` and parity harness material.
+- Go tests are colocated as `*_test.go` across `go/internal/*` and `go/cmd/tastecode`.
+- Live `go test -list` over focused packages (`./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`) produced extensive test names, especially for provider clients, mock service, runtime tools, TUI, Web UI, and CLI dispatch. The command emitted output but the shell wrapper timed out due to volume; rerun with narrower packages for pass/fail.
+- Flutter tests live in `clients/flutter/tastecode_ui/test/runtime_models_test.dart` and cover runtime model parsing, tool summaries, attachments, queued input, and terminal helpers.
+- Python tests live in `tests/test_porting_workspace.py`; graph highlighted `test_root_file_coverage_is_complete_when_local_archive_exists`, `test_route_and_show_entry_cli_run`, and `test_command_graph_and_tool_pool_cli_run`.
+- Rust tests run through the workspace per `.github/workflows/rust-ci.yml`.
 
-## Documented Commands
+## Documented Verification Commands
 
-- Full Go suite: `cd go && go test ./...` (`go/README.md`).
-- Run Go app in development: `cd go && go run ./cmd/tastecode`.
-- Build Go app: `cd go && go build ./cmd/tastecode`.
-- Rust reference build/test commands should be verified with `cd rust && cargo build --workspace` and likely `cargo test --workspace` when Rust parity changes are involved.
+- Go full suite: `cd go && go test ./...`.
+- Go focused examples: `cd go && go test ./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`.
+- Go test discovery: `cd go && go test -list . ./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`.
+- Flutter analyzer/tests used in recent branch work: `cd clients/flutter/tastecode_ui && dart analyze lib/main.dart`; `flutter test test/runtime_models_test.dart`.
+- Rust CI: `cd rust && cargo fmt --all --check`; `cargo test --workspace`; `cargo clippy --workspace`.
+- Docs source check: `python .github/scripts/check_doc_source_of_truth.py`.
 
-## Live Verification Result
+## Important Test Areas
 
-Command attempted during mapping:
+- Provider API: Anthropic/OpenAI-compatible request building, streaming/SSE parsing, OAuth, retry/error classification, mock service, token/capability handling (`go/internal/api/*_test.go`).
+- Runtime/tooling: tool registry/executor, permissions, compaction, knowledge graph, model routing, worker/task/team/autonomous surfaces, browser/macOS/video tools (`go/internal/runtime/*_test.go`).
+- TUI: Bubble Tea model update/rendering, tool blocks, layout, themes, status bar, session picker (`go/internal/tui/*_test.go`).
+- Web UI: server routes, settings/plugins/todos/terminal/chat API behavior (`go/internal/webui/server_test.go`).
+- Config: validation, defaults, settings persistence, plugin/Web UI state (`go/internal/config/config_test.go`).
+- Porting/parity: Python tests and Rust workspace checks.
 
-```sh
-cd go && go test ./internal/api ./internal/runtime ./internal/tui ./cmd/tastecode
-```
+## CI Coverage
 
-Observed results:
-
-- `go/internal/api`: pass (`ok`, ~0.677s).
-- `go/internal/runtime`: pass (`ok`, ~5.481s).
-- `go/internal/tui`: build failed.
-- `go/cmd/tastecode`: build failed due to the TUI package failure.
-
-Build failure evidence:
-
-```text
-internal/tui/bubble_repl.go:359:6: m.applyTurnChangedFilesToSummary undefined (type bubbleREPLModel has no field or method applyTurnChangedFilesToSummary)
-internal/tui/bubble_repl.go:387:8: m.applyTurnChangedFilesToSummary undefined (type bubbleREPLModel has no field or method applyTurnChangedFilesToSummary)
-internal/tui/bubble_repl.go:403:6: m.applyTurnChangedFilesToSummary undefined (type bubbleREPLModel has no field or method applyTurnChangedFilesToSummary)
-```
-
-This is likely related to the current dirty workspace changes in `go/internal/tui/bubble_repl.go`.
-
-## High-Value Package Suites
-
-- Provider routing/auth/SSE: `cd go && go test ./internal/api`.
-- Runtime/tool/automation/knowledge graph behaviors: `cd go && go test ./internal/runtime`.
-- TUI rendering and REPL behavior: `cd go && go test ./internal/tui`.
-- CLI dispatch and GSD slash behavior: `cd go && go test ./cmd/tastecode ./internal/commands ./internal/cli`.
-- MCP lifecycle/transports: `cd go && go test ./internal/mcp`.
-- Knowledge graph indexing/query: `cd go && go test ./internal/knowledgegraph`.
-- Python porting/reference checks: run the project’s Python test command once established; candidate file is `tests/test_porting_workspace.py`.
+- GitHub Actions currently visible for Rust CI/release, not Go or Flutter CI.
+- `rust-ci.yml` includes formatting, tests, clippy, and docs source-of-truth checks on Rust/docs paths.
+- `release.yml` builds Rust `rusty-claude-cli`; no Go binary release workflow was observed in live scan.
 
 ## Verification Gaps
 
-- Full `go test ./...` was not completed during this mapping because focused tests surfaced a compile error first.
-- CI workflow contents were not fully mapped due command timeouts and should be read before changing release/build behavior.
-- External provider/MCP tests should avoid real credentials unless explicitly requested; use mocks and local test servers where available (`go/internal/api/mock_service.go`, `mock_service_test.go`).
+- Go/Flutter have documented local commands but no observed GitHub workflow in `.github/workflows`.
+- Some live shell wrappers timed out after producing output; use smaller package/test subsets for deterministic pass/fail in Phase 1.
+- Integration tests requiring network credentials, Docker MCP, OAuth files, LSP servers, or macOS/Chrome/FFmpeg should be isolated from default CI.

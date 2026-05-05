@@ -845,6 +845,78 @@ func TestLoadFromDirParsesLspServers(t *testing.T) {
 	}
 }
 
+func TestLoadFromDirParsesWebUISettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"webUI": {
+			"host": "0.0.0.0",
+			"port": 9191,
+			"readHeaderTimeoutMs": 31000,
+			"fileTreeDefaultDepth": 3,
+			"fileTreeMaxDepth": 8,
+			"chatHistoryLimit": 25
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	web := cfg.FeatureConfig.WebUI
+	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 {
+		t.Fatalf("webUI = %+v", web)
+	}
+}
+
+func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
+	tmpDir := t.TempDir()
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settingsPath := filepath.Join(settingsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(`{"defaultProvider":"openai","custom":true}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	if err := SetWebUIInSettings(tmpDir, WebUIConfig{
+		Host:                 " localhost ",
+		Port:                 9000,
+		ReadHeaderTimeoutMS:  20000,
+		FileTreeDefaultDepth: 4,
+		FileTreeMaxDepth:     2,
+		ChatHistoryLimit:     12,
+	}); err != nil {
+		t.Fatalf("SetWebUIInSettings: %v", err)
+	}
+
+	var saved map[string]interface{}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if saved["defaultProvider"] != "openai" || saved["custom"] != true {
+		t.Fatalf("unrelated settings not preserved: %+v", saved)
+	}
+	web, ok := saved["webUI"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("webUI missing or wrong type: %+v", saved["webUI"])
+	}
+	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) {
+		t.Fatalf("webUI settings = %+v", web)
+	}
+}
+
 func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)

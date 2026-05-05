@@ -82,6 +82,71 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "done " + input}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("first")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil || !model.busy {
+		t.Fatal("first input should start a turn")
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("second")})
+	model = next.(bubbleREPLModel)
+	next, cmd = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd != nil {
+		t.Fatal("queued input should not start while a turn is busy")
+	}
+	if len(model.queuedInputs) != 1 || model.queuedInputs[0].Submitted != "second" {
+		t.Fatalf("queued inputs = %#v, want second", model.queuedInputs)
+	}
+	if footer := stripANSI(model.footer()); !strings.Contains(footer, "queued 1") || !strings.Contains(footer, "second") {
+		t.Fatalf("footer should display queued input:\n%s", footer)
+	}
+
+	next, cmd = model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{Output: "done first"}, Duration: time.Millisecond})
+	model = next.(bubbleREPLModel)
+	if cmd == nil || !model.busy {
+		t.Fatal("finishing first turn should start queued turn")
+	}
+	if len(model.queuedInputs) != 0 {
+		t.Fatalf("queue should be drained, got %#v", model.queuedInputs)
+	}
+	view := stripANSI(model.View())
+	if !strings.Contains(view, "› second") {
+		t.Fatalf("queued turn should be appended as user message:\n%s", view)
+	}
+}
+
+func TestBubbleREPLRemovesLatestQueuedInput(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.busy = true
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("queued message")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if len(model.queuedInputs) != 1 {
+		t.Fatalf("queue len = %d, want 1", len(model.queuedInputs))
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+	model = next.(bubbleREPLModel)
+	if len(model.queuedInputs) != 0 {
+		t.Fatalf("queue should be empty after ctrl+d, got %#v", model.queuedInputs)
+	}
+	if footer := stripANSI(model.footer()); strings.Contains(footer, "queued message") {
+		t.Fatalf("removed queued input should not render:\n%s", footer)
+	}
+}
+
 func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -127,10 +192,10 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	if strings.Contains(view, "Thinking") {
 		t.Fatalf("empty thinking placeholder should be removed after tool starts:\n%s", view)
 	}
-	if !strings.Contains(view, "Reading") {
+	if !strings.Contains(view, "Exploring") {
 		t.Fatalf("running tool section should show an animated phase spinner:\n%s", view)
 	}
-	if !strings.Contains(view, "read running") {
+	if !strings.Contains(view, "Exploring running") {
 		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
 	}
 }
@@ -1155,19 +1220,21 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	}
 
 	view := model.historyView()
-	if strings.Count(view, "Tools  2") != 1 ||
-		!strings.Contains(view, "◆ read README.md") ||
-		!strings.Contains(view, "◆ grep TODO") ||
-		!strings.Contains(view, "1/2") ||
-		!strings.Contains(view, "2/2") {
-		t.Fatalf("consecutive tools should render in one grouped section:\n%s", view)
+	if strings.Count(view, "Step  1") != 1 ||
+		!strings.Contains(view, "◆ Exploring") ||
+		!strings.Contains(view, "2 tools") ||
+		!strings.Contains(view, "read README.md") ||
+		!strings.Contains(view, "grep TODO") {
+		t.Fatalf("read/search tools should render as one exploring step:\n%s", view)
+	}
+	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ grep") {
+		t.Fatalf("compact exploring step should hide individual read/search rows:\n%s", view)
 	}
 	if strings.Contains(view, "2 done") || strings.Contains(view, "concurrent") || strings.Contains(view, "parallel") {
 		t.Fatalf("compact grouped tools should not show done/parallel words:\n%s", view)
 	}
-	if strings.Index(view, "Tools  2") > strings.Index(view, "◆ read") ||
-		strings.Index(view, "◆ read") > strings.Index(view, "◆ grep") ||
-		strings.Index(view, "◆ grep") > strings.Index(view, "● Done.") {
+	if strings.Index(view, "Step  1") > strings.Index(view, "◆ Exploring") ||
+		strings.Index(view, "◆ Exploring") > strings.Index(view, "● Done.") {
 		t.Fatalf("tool section should preserve turn order:\n%s", view)
 	}
 
@@ -1406,12 +1473,12 @@ func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 		Running:   true,
 	}})
 	model = next.(bubbleREPLModel)
-	if phase := model.activePhaseLabel(); phase != "Searching" {
-		t.Fatalf("running grep phase = %q, want Searching", phase)
+	if phase := model.activePhaseLabel(); phase != "Exploring" {
+		t.Fatalf("running grep phase = %q, want Exploring", phase)
 	}
 	view := model.View()
-	if !strings.Contains(view, "Searching") {
-		t.Fatalf("view should show searching phase:\n%s", view)
+	if !strings.Contains(view, "Exploring") {
+		t.Fatalf("view should show exploring phase:\n%s", view)
 	}
 }
 
@@ -1439,10 +1506,8 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "read running") ||
-		!strings.Contains(view, "grep running") ||
-		!strings.Contains(view, "1/2") ||
-		!strings.Contains(view, "2/2") ||
+	if !strings.Contains(view, "Exploring running") ||
+		!strings.Contains(view, "2 tools") ||
 		!strings.Contains(view, "tools 2") ||
 		strings.Contains(view, "parallel") {
 		t.Fatalf("parallel running tools should be visible in body and footer:\n%s", view)
@@ -1455,7 +1520,7 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "◆ read") || !strings.Contains(view, "1/2") || strings.Contains(view, "parallel") {
+	if !strings.Contains(view, "Exploring running") || !strings.Contains(view, "2 tools") || strings.Contains(view, "parallel") {
 		t.Fatalf("completed result should preserve compact index without parallel wording:\n%s", view)
 	}
 }
@@ -1530,6 +1595,22 @@ func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
 		!strings.Contains(view, "failed test") ||
 		strings.Contains(view, "{") {
 		t.Fatalf("bash stderr summary should be readable without raw JSON:\n%s", view)
+	}
+}
+
+func TestBubbleREPLGenericJSONToolOutputIsReadable(t *testing.T) {
+	entry := bubbleEntry{
+		Role:     "tool",
+		ToolName: "custom_tool",
+		Content:  `{"status":"ok","items":[{"id":1},{"id":2}],"metadata":{"source":"test"}}`,
+	}
+
+	view := strings.Join(renderToolBlock(entry, 100, true), "\n")
+	if !strings.Contains(view, "status ok") ||
+		!strings.Contains(view, "items 2 items") ||
+		strings.Contains(view, "{") ||
+		strings.Contains(view, `"status"`) {
+		t.Fatalf("generic JSON output should render as readable summary:\n%s", view)
 	}
 }
 

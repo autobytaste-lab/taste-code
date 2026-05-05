@@ -28,6 +28,14 @@ const DefaultSettingsJSON = `{
   "httpClient": {
     "timeoutMs": 0
   },
+  "webUI": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "readHeaderTimeoutMs": 15000,
+    "fileTreeDefaultDepth": 2,
+    "fileTreeMaxDepth": 5,
+    "chatHistoryLimit": 80
+  },
   "performance": {
     "auto": true,
     "toolReadParallelism": 0,
@@ -521,6 +529,45 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	return out
 }
 
+// SetWebUIInSettings persists browser/mac app server settings to settings.json while preserving unrelated keys.
+func SetWebUIInSettings(configDir string, web WebUIConfig) error {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	normalized := DefaultWebUIConfig()
+	if strings.TrimSpace(web.Host) != "" {
+		normalized.Host = strings.TrimSpace(web.Host)
+	}
+	if web.Port > 0 {
+		normalized.Port = web.Port
+	}
+	if web.ReadHeaderTimeoutMS > 0 {
+		normalized.ReadHeaderTimeoutMS = web.ReadHeaderTimeoutMS
+	}
+	if web.FileTreeDefaultDepth >= 0 {
+		normalized.FileTreeDefaultDepth = web.FileTreeDefaultDepth
+	}
+	if web.FileTreeMaxDepth >= 0 {
+		normalized.FileTreeMaxDepth = web.FileTreeMaxDepth
+	}
+	if normalized.FileTreeMaxDepth < normalized.FileTreeDefaultDepth {
+		normalized.FileTreeMaxDepth = normalized.FileTreeDefaultDepth
+	}
+	if web.ChatHistoryLimit > 0 {
+		normalized.ChatHistoryLimit = web.ChatHistoryLimit
+	}
+	settings["webUI"] = map[string]interface{}{
+		"host":                 normalized.Host,
+		"port":                 normalized.Port,
+		"readHeaderTimeoutMs":  normalized.ReadHeaderTimeoutMS,
+		"fileTreeDefaultDepth": normalized.FileTreeDefaultDepth,
+		"fileTreeMaxDepth":     normalized.FileTreeMaxDepth,
+		"chatHistoryLimit":     normalized.ChatHistoryLimit,
+	}
+	return writeSettingsMap(settingsPath, settings)
+}
+
 // PlanModeSettingsState describes the persisted and effective planning-mode state.
 type PlanModeSettingsState struct {
 	Enabled                bool
@@ -707,6 +754,36 @@ type HTTPClientConfig struct {
 	TimeoutMS int `json:"timeoutMs,omitempty"`
 }
 
+const (
+	DefaultWebUIHost                = "127.0.0.1"
+	DefaultWebUIPort                = 8765
+	DefaultWebUIReadHeaderTimeoutMS = 15000
+	DefaultWebUIFileTreeDepth       = 2
+	DefaultWebUIFileTreeMaxDepth    = 5
+	DefaultWebUIChatHistoryLimit    = 80
+)
+
+// WebUIConfig holds browser/mac app runtime server and workspace panel settings.
+type WebUIConfig struct {
+	Host                 string `json:"host,omitempty"`
+	Port                 int    `json:"port,omitempty"`
+	ReadHeaderTimeoutMS  int    `json:"readHeaderTimeoutMs,omitempty"`
+	FileTreeDefaultDepth int    `json:"fileTreeDefaultDepth,omitempty"`
+	FileTreeMaxDepth     int    `json:"fileTreeMaxDepth,omitempty"`
+	ChatHistoryLimit     int    `json:"chatHistoryLimit,omitempty"`
+}
+
+func DefaultWebUIConfig() WebUIConfig {
+	return WebUIConfig{
+		Host:                 DefaultWebUIHost,
+		Port:                 DefaultWebUIPort,
+		ReadHeaderTimeoutMS:  DefaultWebUIReadHeaderTimeoutMS,
+		FileTreeDefaultDepth: DefaultWebUIFileTreeDepth,
+		FileTreeMaxDepth:     DefaultWebUIFileTreeMaxDepth,
+		ChatHistoryLimit:     DefaultWebUIChatHistoryLimit,
+	}
+}
+
 // PerformanceConfig holds hardware-aware parallelism settings.
 type PerformanceConfig struct {
 	Auto                    *bool `json:"auto,omitempty"`
@@ -812,6 +889,7 @@ type RuntimeFeatureConfig struct {
 	AgentModelRouting AgentModelRoutingConfig
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
+	WebUI             WebUIConfig
 	Performance       PerformanceConfig
 	KnowledgeGraph    KnowledgeGraphConfig
 	PlanMode          PlanModeConfig
@@ -1110,6 +1188,38 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.TimeoutMS = int(timeoutMs)
 			}
 			featureConfig.HTTPClient = cfg
+		}
+	}
+
+	featureConfig.WebUI = DefaultWebUIConfig()
+	if webRaw, ok := merged["webUI"]; ok {
+		if web, ok := webRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.WebUI
+			if host, ok := web["host"].(string); ok && strings.TrimSpace(host) != "" {
+				cfg.Host = strings.TrimSpace(host)
+			}
+			if n, ok := web["port"].(float64); ok && n > 0 {
+				cfg.Port = int(n)
+			}
+			if n, ok := web["readHeaderTimeoutMs"].(float64); ok && n > 0 {
+				cfg.ReadHeaderTimeoutMS = int(n)
+			}
+			if n, ok := web["read_header_timeout_ms"].(float64); ok && n > 0 {
+				cfg.ReadHeaderTimeoutMS = int(n)
+			}
+			if n, ok := web["fileTreeDefaultDepth"].(float64); ok && n >= 0 {
+				cfg.FileTreeDefaultDepth = int(n)
+			}
+			if n, ok := web["fileTreeMaxDepth"].(float64); ok && n >= 0 {
+				cfg.FileTreeMaxDepth = int(n)
+			}
+			if n, ok := web["chatHistoryLimit"].(float64); ok && n > 0 {
+				cfg.ChatHistoryLimit = int(n)
+			}
+			if cfg.FileTreeMaxDepth < cfg.FileTreeDefaultDepth {
+				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth
+			}
+			featureConfig.WebUI = cfg
 		}
 	}
 

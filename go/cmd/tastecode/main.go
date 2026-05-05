@@ -2160,7 +2160,16 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			WorkforceStatus: tuiWorkforceStatusProvider(cwd),
 		}
 		if webMode {
-			addr := net.JoinHostPort(webOptions.Host, strconv.Itoa(webOptions.Port))
+			webSettings := cfg.FeatureConfig.WebUI
+			host := webOptions.Host
+			if strings.TrimSpace(host) == "" {
+				host = webSettings.Host
+			}
+			port := webOptions.Port
+			if port <= 0 {
+				port = webSettings.Port
+			}
+			addr := net.JoinHostPort(host, strconv.Itoa(port))
 			var openURL func(string) error
 			if webOptions.Open {
 				openURL = openBrowserURL
@@ -2185,6 +2194,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				Addr:            addr,
 				Stdout:          os.Stdout,
 				OpenURL:         openURL,
+				Settings:        webSettings,
+				PluginConfig:    cfg.FeatureConfig.Plugins,
+				ConfigHome:      findConfigDir(),
 			})
 		} else {
 			err = tui.RunBubbleREPL(context.Background(), uiConfig, submit)

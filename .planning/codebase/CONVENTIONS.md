@@ -1,39 +1,46 @@
 # Codebase Conventions
 
-Live refreshed: 2026-05-04T00:41Z
+Live refreshed: 2026-05-05T14:28Z
+Workspace: `/Users/dev/autobytaste/taste-code`
+Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
+
+
+## Repository Practices
+
+- Keep the Go runtime as the active implementation while Rust remains stable/reference and parity-sensitive.
+- Prefer package-local tests for Go changes; use focused `go test ./path` commands before broad suites.
+- `.planning/codebase` uses seven standard GSD documents: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, `CONCERNS.md`.
+- `.tastecode/settings.json` is local runtime state; avoid assuming checked-in credentials or provider availability.
 
 ## Go Conventions
 
-- Go code follows standard package layout with internal packages under `go/internal/*` and a single CLI entry package under `go/cmd/tastecode`.
-- Tests are colocated as `*_test.go` and use package-specific unit tests rather than a separate top-level Go test tree.
-- Many packages include `doc.go` files for package-level documentation.
-- Runtime abstractions are interface-driven: e.g. `ConversationRuntime` accepts options, tool executors, permission policies, prompt providers, hook runners, usage trackers, and plugin tool providers.
-- Permission/capability boundaries are explicit: `ToolSpec`, `RuntimeToolDefinition`, `PluginTool`, and `RequiredPermission` appear in `go/internal/runtime/tool_registry.go`.
-- Provider routing is table/prefix based with tests for aliases, env sniffing, auth hints, token limits, and capability overrides (`go/internal/api/provider_routing.go`, `provider_routing_test.go`).
+- Standard Go package layout under `go/internal/...`; shared contracts in `go/internal/types`.
+- Runtime integrations are constructor/options driven (`ConversationRuntime` options such as `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithPermissionPolicy`, etc.).
+- Tests use Go's `testing` package with descriptive `Test...` names and package-local fixtures/mocks.
+- Error and provider behavior is heavily tested; prefer adding table/unit tests near changed package.
+- Large orchestration files (`cmd/tastecode/main.go`, `runtime/conversation.go`, `webui/server.go`) should be changed carefully and accompanied by targeted tests.
+
+## Flutter Conventions
+
+- Flutter app is a thin local client over the Go Web UI API; maintain JSON model parity with `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
+- Use `TASTECODE_API_BASE` dart-define for non-default local server endpoints.
+- macOS file picker/drop behavior depends on CocoaPods/plugin registration and sandbox entitlements.
 
 ## Rust Conventions
 
-- Rust workspace uses edition 2021 and forbids unsafe code at workspace lint level (`rust/Cargo.toml`).
-- Clippy `all` and `pedantic` are warning-level; selected lints are allowed for module repetitions and missing panic/error docs.
-- Rust is structured by crates under `rust/crates/*` and should be treated as reference/parity-sensitive.
+- Rust workspace uses edition 2021 and `unsafe_code = "forbid"` in `rust/Cargo.toml`.
+- CI enforces `cargo fmt`, `cargo test`, and `cargo clippy` for Rust/docs paths.
+- Treat Rust as behavior/reference unless a task explicitly targets Rust implementation.
 
-## Documentation And Planning Conventions
+## Documentation And Source Of Truth
 
-- GSD-generated planning files belong under `.planning/`.
-- Codebase maps use the seven standard files in `.planning/codebase/`: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, and `CONCERNS.md`.
-- TasteCode runtime metadata belongs under `.tastecode/`; do not commit local secrets or transient sessions unless intentionally required.
-- Product docs are extensive; prefer updating nearby docs (`go/README.md`, `go/docs/*`, root docs) when changing behavior.
+- Root README describes the product promise and Go/Rust split.
+- `go/README.md` and `go/docs/architecture.md` are Go-specific architecture references.
+- `.github/scripts/check_doc_source_of_truth.py` rejects stale branding/links in root/docs files.
+- GSD plugin assets contain workflow/agent/reference instructions; changes to GSD behavior should consider both `go/plugins/gsd/tools/gsd.py` and assets.
 
-## Configuration Conventions
+## Tooling Conventions
 
-- Runtime settings are JSON in `.tastecode/settings.json` and map to `go/internal/config` types/validation.
-- Environment variables are used for provider credentials and endpoint overrides; dotenv loading behavior is tested in `go/internal/api/dotenv_test.go`.
-- MCP server configs may launch external commands (e.g. Docker for GitHub MCP), so changes should preserve explicit command/args/env fields.
-
-## Implementation Guidance
-
-- Add code in the closest existing package; avoid broad rewrites of `cmd/tastecode/main.go` or `runtime` unless needed.
-- For provider work, update `provider_routing.go`, `client.go`, model capability metadata, and corresponding tests together.
-- For TUI work, verify both `go/internal/tui` and `go/cmd/tastecode` because CLI build depends on TUI package compilation.
-- For GSD behavior, inspect both slash command rendering (`go/internal/commands/slash_commands.go`) and plugin driver (`go/plugins/gsd/tools/gsd.py`).
-- Keep unrelated dirty workspace changes isolated; current branch already has modified Go files in CLI/API/runtime/TUI.
+- Use graph preflight for mapping/refactor tasks when available.
+- Prefer deterministic local tests and mock services before live provider calls.
+- For external tools (MCP, LSP, browser, macOS, video), document required local binaries/credentials and isolate failures from core runtime tests.
