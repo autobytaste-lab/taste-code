@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/gorilla/websocket"
 )
 
 func TestSessionEndpoint(t *testing.T) {
@@ -66,6 +68,56 @@ func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	}
 }
 
+func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
+	dir := t.TempDir()
+	initial := config.WebUIConfig{
+		Host:                 "0.0.0.0",
+		Port:                 9090,
+		ReadHeaderTimeoutMS:  22000,
+		FileTreeDefaultDepth: 3,
+		FileTreeMaxDepth:     7,
+		ChatHistoryLimit:     11,
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, Settings: initial})
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var getBody settingsResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&getBody); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if getBody.WebUI.Port != 9090 || getBody.WebUI.FileTreeMaxDepth != 7 {
+		t.Fatalf("unexpected GET settings: %+v", getBody.WebUI)
+	}
+
+	postBody := `{"webUI":{"host":"127.0.0.1","port":9091,"readHeaderTimeoutMs":23000,"fileTreeDefaultDepth":4,"fileTreeMaxDepth":2,"chatHistoryLimit":9}}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(postBody))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var postResponse settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&postResponse); err != nil {
+		t.Fatalf("decode post settings: %v", err)
+	}
+	if postResponse.WebUI.Port != 9091 || postResponse.WebUI.FileTreeDefaultDepth != 4 || postResponse.WebUI.FileTreeMaxDepth != 4 || postResponse.WebUI.ChatHistoryLimit != 9 {
+		t.Fatalf("unexpected POST settings: %+v", postResponse.WebUI)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read saved settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"webUI"`) || !strings.Contains(string(data), `"port": 9091`) {
+		t.Fatalf("settings.json missing persisted webUI: %s", data)
+	}
+}
+
 func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
@@ -87,6 +139,169 @@ func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	}
 	if body.CWD != dir || len(body.Root.Children) == 0 {
 		t.Fatalf("unexpected file tree: %+v", body)
+	}
+}
+
+func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
+	dir := t.TempDir()
+	raw := `[
+  {"content":"Read workspace","activeForm":"Reading workspace","status":"completed"},
+  {"content":"Wire todo sidebar","active_form":"Wiring todo sidebar","status":"in-progress"},
+  {"content":"Run tests","status":"pending"}
+]`
+	if err := os.WriteFile(filepath.Join(dir, ".tastecode-todos.json"), []byte(raw), 0o644); err != nil {
+		t.Fatalf("write todo store: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 3 {
+		t.Fatalf("todos len = %d, want 3: %+v", len(body.Todos), body)
+	}
+	if body.Todos[0].Content != "Read workspace" || body.Todos[0].Status != "completed" {
+		t.Fatalf("unexpected first todo: %+v", body.Todos[0])
+	}
+	if body.Todos[1].ActiveForm != "Wiring todo sidebar" || body.Todos[1].Status != "in_progress" {
+		t.Fatalf("expected normalized active todo: %+v", body.Todos[1])
+	}
+	if body.Source == "" || body.Updated == "" {
+		t.Fatalf("expected source and updated metadata: %+v", body)
+	}
+}
+
+func TestTodosEndpointReturnsEmptyWhenStoreMissing(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 0 || body.Error != "" {
+		t.Fatalf("expected empty todos without error: %+v", body)
+	}
+}
+
+func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "tastecode.jsonl")
+	raw := strings.Join([]string{
+		`{"time":"2099-05-05T10:00:00Z","level":"INFO","msg":"turn.started","session_id":"session-1"}`,
+		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"tool.failed","error":"boom"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(logPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write log: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, LogPaths: []string{logPath}})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?limit=1", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	foundSource := false
+	for _, source := range body.Sources {
+		if filepath.Clean(source.Path) == filepath.Clean(logPath) && source.Exists {
+			foundSource = true
+		}
+	}
+	if !foundSource {
+		t.Fatalf("unexpected sources: %+v", body.Sources)
+	}
+	if len(body.Lines) != 1 {
+		t.Fatalf("lines len = %d, want 1: %+v", len(body.Lines), body.Lines)
+	}
+	if body.Lines[0].Level != "ERROR" || body.Lines[0].Message != "tool.failed" {
+		t.Fatalf("unexpected log line: %+v", body.Lines[0])
+	}
+}
+
+func TestLogsEndpointReturnsOKWhenLogFileMissing(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "missing.jsonl")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, LogPaths: []string{logPath}})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?limit=5", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	foundMissingSource := false
+	for _, source := range body.Sources {
+		if filepath.Clean(source.Path) == filepath.Clean(logPath) && !source.Exists {
+			foundMissingSource = true
+		}
+	}
+	if !foundMissingSource {
+		t.Fatalf("missing source was not reported: %+v", body.Sources)
+	}
+}
+
+func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{"name":"demo","version":"1.0.0","description":"demo plugin","defaultEnabled":true}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/plugins", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode plugins: %v", err)
+	}
+	if len(body.Plugins) != 1 || body.Plugins[0].ID != "demo@bundled" || !body.Plugins[0].Enabled {
+		t.Fatalf("unexpected plugins response: %+v", body)
+	}
+
+	toggleReq := httptest.NewRequest(http.MethodPost, "/api/plugins/demo%40bundled/enabled", strings.NewReader(`{"enabled":false}`))
+	toggleRec := httptest.NewRecorder()
+	handler.ServeHTTP(toggleRec, toggleReq)
+	if toggleRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", toggleRec.Code, toggleRec.Body.String())
+	}
+	var toggleBody pluginsResponse
+	if err := json.NewDecoder(toggleRec.Body).Decode(&toggleBody); err != nil {
+		t.Fatalf("decode toggle plugins: %v", err)
+	}
+	if len(toggleBody.Plugins) != 1 || toggleBody.Plugins[0].Enabled {
+		t.Fatalf("expected disabled plugin after toggle: %+v", toggleBody)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"demo@bundled": false`) {
+		t.Fatalf("settings missing disabled plugin state: %s", data)
 	}
 }
 
@@ -156,6 +371,94 @@ func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
 	if event.ExitCode != 0 || event.Output != "hello" {
 		t.Fatalf("unexpected terminal event: %+v", event)
 	}
+}
+
+func TestTerminalWebSocketStreamsPTY(t *testing.T) {
+	shell := "/bin/bash"
+	if _, err := os.Stat(shell); err != nil {
+		shell = "/bin/zsh"
+		if _, err := os.Stat(shell); err != nil {
+			t.Skip("no supported shell available for PTY test")
+		}
+	}
+	t.Setenv("SHELL", shell)
+
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/terminals", strings.NewReader(`{"name":"PTY"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, createReq)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var terminal terminalDTO
+	if err := json.NewDecoder(rec.Body).Decode(&terminal); err != nil {
+		t.Fatalf("decode terminal: %v", err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/terminals/" + terminal.ID + "/ws"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial terminal websocket: %v", err)
+	}
+	defer conn.Close()
+
+	if err := conn.WriteJSON(terminalWSMessage{Type: "input", Data: "printf tc-ws-ok\\nexit\\n"}); err != nil {
+		t.Fatalf("write terminal input: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		var msg terminalWSMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			lastErr = err
+			continue
+		}
+		if msg.Type == "output" && strings.Contains(msg.Data, "tc-ws-ok") {
+			return
+		}
+	}
+	t.Fatalf("terminal websocket did not stream command output, last error: %v", lastErr)
+}
+
+func TestTerminalEnvironmentForcesColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("TERM", "dumb")
+	t.Setenv("COLORTERM", "")
+	t.Setenv("CLICOLOR", "0")
+
+	env := terminalEnvMap(terminalEnvironment("/tmp/project"))
+	if _, ok := env["NO_COLOR"]; ok {
+		t.Fatalf("terminal environment should strip NO_COLOR: %+v", env)
+	}
+	for key, want := range map[string]string{
+		"TERM":            "xterm-256color",
+		"COLORTERM":       "truecolor",
+		"CLICOLOR":        "1",
+		"CLICOLOR_FORCE":  "1",
+		"FORCE_COLOR":     "1",
+		"TASTECODE_COLOR": "1",
+		"PWD":             "/tmp/project",
+	} {
+		if got := env[key]; got != want {
+			t.Fatalf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func terminalEnvMap(env []string) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, item := range env {
+		key, value, ok := strings.Cut(item, "=")
+		if ok {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {

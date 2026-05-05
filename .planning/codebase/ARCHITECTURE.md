@@ -1,55 +1,76 @@
 # Codebase Architecture
 
-Live refreshed: 2026-05-04T00:41Z
+Live refreshed: 2026-05-05T14:28Z
+Workspace: `/Users/dev/autobytaste/taste-code`
+Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
+
 
 ## Architectural Shape
 
-TasteCode is layered around a CLI/TUI entry point, a conversation runtime, provider API clients, durable session state, and capability providers (built-in tools, MCP, plugins, LSP, knowledge graph, remote triggers). This matches `go/README.md` and direct reads of `go/cmd/tastecode/main.go`, `go/internal/runtime/conversation.go`, `go/internal/api/client.go`, and `go/internal/runtime/tool_registry.go`.
+TasteCode is layered around process entry/UX surfaces, a shared conversation runtime, model provider clients, durable session/config state, and capability providers. Frontends (TUI, Web UI/API, Flutter client, one-shot CLI) feed the same runtime contract rather than owning separate agent engines.
+
+```text
+cmd/tastecode ──> internal/cli + internal/commands
+      │
+      ├── TUI: internal/tui
+      ├── Web/API: internal/webui <── Flutter client
+      └── Prompt/REPL setup
+             │
+             v
+internal/runtime.ConversationRuntime
+      │
+      ├── internal/api provider clients
+      ├── internal/session persistence
+      ├── internal/tools local tools
+      ├── internal/mcp external MCP tools
+      ├── internal/plugin + go/plugins bundled tools
+      ├── internal/lsp language intelligence
+      ├── internal/knowledgegraph graph tools
+      └── registry/remote/telemetry/policy/modelrouting
+```
 
 ## Main Runtime Flow
 
-1. `go/cmd/tastecode/main.go` parses CLI arguments and dispatches commands.
-2. Interactive mode calls `runRepl`; one-shot mode calls `runPrompt`.
-3. CLI setup loads config, provider choices, MCP servers, plugin tools, permissions, LSP servers, and session state.
-4. `api.NewClient` in `go/internal/api/client.go` validates runtime config, resolves provider/base URL/auth settings, sets model capabilities, and builds an HTTP client.
-5. `runtime.NewConversationRuntime` / `ConversationRuntime.RunTurn` in `go/internal/runtime/conversation.go` pushes user messages, builds prompts/tool definitions, streams model events, executes tool calls, tracks usage, retries empty streams, and triggers compaction.
-6. Tool calls flow through runtime tool registries/executors and may dispatch to local tools, MCP servers, plugin tools, LSP, subagent/team/automation helpers, or file/shell operations.
-7. Session and UI layers persist/render events, usage, tool blocks, summaries, and state.
+1. `go/cmd/tastecode/main.go::main` parses commands and dispatches to modes such as `runRepl`, `runWeb`, and `runPrompt`.
+2. Setup loads `.tastecode/settings.json`, provider settings, permissions, MCP servers, plugins, LSP servers, session state, telemetry, and prompt context.
+3. `go/internal/api/client.go` constructs the provider client and normalizes provider/base URL/auth settings.
+4. `go/internal/runtime/conversation.go::New` constructs `ConversationRuntime`; `RunTurn` is the central turn loop.
+5. `RunTurn` appends user messages, builds enriched prompts/tool definitions, streams model events, collects tool calls, executes tool uses locally or externally, emits stream callbacks, tracks usage, retries empty streams, and handles pre/post compaction.
+6. Tool execution dispatches through runtime registry/executor to `internal/tools`, MCP, plugins, LSP, knowledge graph, browser/macOS/video helpers, task/team/agent/automation workers, or file/shell operations.
+7. Sessions and UI layers persist and render messages, streaming events, tool blocks, statuses, todos, diffs, terminal events, and chat history.
 
-## Core Boundaries
+## Graph-Ranked Hubs
 
-- **Entry/UX:** `go/cmd/tastecode`, `go/internal/cli`, `go/internal/commands`, `go/internal/tui`.
-- **Conversation core:** `go/internal/runtime`, `go/internal/session`, `go/internal/types`, `go/internal/prompt`.
-- **Model providers:** `go/internal/api` plus `go/internal/runtime/modelrouting`.
-- **Capabilities:** `go/internal/tools`, `go/internal/mcp`, `go/internal/plugin`, `go/internal/plugins`, `go/internal/lsp`, `go/internal/knowledgegraph`, `go/internal/remote`.
-- **Control/ops:** permissions, policy, telemetry, tracing, registries, cron, teams, worker boot, autonomous/automation state.
-- **Planning plugin:** `go/plugins/gsd` bridges slash/plugin commands to `.planning` artifacts and bundled GSD assets.
+Knowledge graph architecture highlights these high-degree nodes:
 
-## Graph-Ranked Hubs And Important Symbols
+- Package `runtime` — highest-degree integration point.
+- Package `api` — provider boundary.
+- `go/cmd/tastecode/main.go::runReplFrontend` — large frontend setup/orchestration hub.
+- Packages `tools`, `mcp`, `tui`, `commands`, `cli`, `session`, `knowledgegraph`, `config`, `types`.
+- `go/internal/commands/slash_commands.go::renderGSDPluginOutput` and `renderVideoPluginOutput` — plugin output rendering hubs.
+- `go/internal/tui/bubble_repl.go::bubbleREPLModel.Update` — key TUI event/update hub.
 
-Knowledge graph preflight was refreshed and reports these high-degree hubs:
+## Provider Routing And Auth
 
-- Package `runtime` (`go/internal/runtime/agent_routing.go` as package representative) — highest graph degree, broad integration point.
-- Package `api` (`go/internal/api/anthropic.go`) — provider/client boundary.
-- Package `tui` (`go/internal/tui/bubble_repl.go`) — terminal interaction and live tool rendering.
-- `go/cmd/tastecode/main.go::runRepl` — large REPL orchestration function.
-- Package `tools`, package `mcp`, package `commands`, package `cli`, package `session`, package `knowledgegraph`, package `config`, package `types`, and package `modelrouting`.
-- `runtime.ConversationRuntime.RunTurn` (`go/internal/runtime/conversation.go`) — central turn loop.
-- `go/plugins/gsd/tools/gsd.py` — large plugin driver used by `/gsd` commands.
+- `go/internal/api/provider_routing.go` maps model aliases/prefixes to Anthropic, OpenAI-compatible, xAI, DashScope/Qwen/Kimi, and Codex-style backends.
+- `go/internal/api/openai_compat.go` and `anthropic.go` handle wire formats and SSE parsing.
+- `go/internal/api/codex_oauth.go` and `oauth_bearer.go` support OAuth/bearer flows.
+- `go/internal/runtime/modelrouting/` adds agent-lane routing and route preview/health tooling above provider clients.
 
-## Provider Routing Architecture
+## Web UI / Flutter Architecture
 
-- `go/internal/api/provider_routing.go` maps model prefixes and aliases to providers: Claude/Anthropic, Grok/xAI, OpenAI-compatible, Qwen/DashScope, Kimi/DashScope.
-- `go/internal/api/client.go` resolves named providers from config, base URLs, OpenAI/Codex backend mode, OAuth/API-key settings, and model capability overrides.
-- `go/internal/runtime/modelrouting/` adds higher-level agent model routing and health/registry tools.
-- Current `.tastecode/settings.json` config uses a Codex OAuth OpenAI-compatible backend with `defaultProvider: codex` and `openAIAPI: responses`.
+- `go/internal/webui/server.go::Serve` exposes the local HTTP runtime bridge used by browser and Flutter clients.
+- The current dirty branch adds/extends APIs for settings, todos, plugins, terminals, files, diffs, sessions, chat turns, runtime metadata, and local app state.
+- `clients/flutter/tastecode_ui` is intentionally thin: it models API JSON and renders UI; it does not embed a conversation runtime.
 
 ## GSD Architecture
 
-- `/gsd map` is backed by `go/plugins/gsd/tools/gsd.py` and writes `.planning/codebase` plus `.tastecode/gsd/codebase-map.json`.
-- `go/plugins/gsd/README.md` documents actions for `new_project`, `explore_codebase`, `roadmap_analyze`, `begin_phase`, `complete_phase`, and autonomous run state.
-- Slash command rendering/bridging is in `go/internal/commands/slash_commands.go`; graph highlighted `renderGSDPluginOutput`.
+- `/gsd map` is backed by `go/plugins/gsd/tools/gsd.py` and writes `.planning/codebase/*.md` plus `.tastecode/gsd/codebase-map.json`.
+- GSD assets under `go/plugins/gsd/assets` define commands, workflows, agents, and references. The slash-command bridge is in `go/internal/commands/slash_commands.go`.
+- This live map refreshed the graph, inspected real manifests/entrypoints/config/tests, and launched focused mapper lanes. The team lanes were started as `team_69f9fab8_1`; map updates here do not depend on their completion.
 
-## Live Agent/Team Mapping Note
+## Boundary Risks
 
-A focused mapper team was attempted (`stack-integrations`, `architecture-structure`, `qa-concerns`), but all subagents failed immediately with provider empty-stream errors. This map therefore relies on live shell/file/LSP/knowledge-graph exploration in the main session.
+- `go/cmd/tastecode/main.go`, `go/internal/runtime/conversation.go`, `go/internal/webui/server.go`, and `clients/flutter/tastecode_ui/lib/main.dart` are large integration files; changes here can cross many boundaries.
+- Provider/API behavior depends on external services; prefer mock-service/unit tests for deterministic verification.
+- The Go implementation is active while Rust CI/release still exists, so parity and source-of-truth expectations can diverge.

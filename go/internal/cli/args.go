@@ -718,8 +718,8 @@ func parseSingleWordCommandAlias(
 }
 
 func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {
-	host := "127.0.0.1"
-	port := 8765
+	host := config.DefaultWebUIHost
+	port := config.DefaultWebUIPort
 	open := false
 
 	for i := 0; i < len(args); i++ {

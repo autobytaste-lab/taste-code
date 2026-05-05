@@ -16,3 +16,27 @@ archive/
 .clawhip/
 status-help.txt
 reference/claurst
+
+# Flutter/Dart generated files and local environment
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Flutter platform generated environment
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+**/Flutter/App.framework
+**/Flutter/Flutter.framework
+
+# CocoaPods/Xcode local state for Flutter macOS/iOS
+**/Pods/
+**/xcuserdata/
+**/DerivedData/
+**/*.xcuserstate
+**/*.xcscmblueprint

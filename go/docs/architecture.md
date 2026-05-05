@@ -7,15 +7,16 @@ TasteCode-Go is an AI coding assistant application written in Go. It provides an
 The architecture follows a **layered, dependency-injected** design:
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                 CLI (cmd/tastecode)                         │  Entry point, dispatch, wiring
-├───────────────────────────────┬─────────────────────────────┤
-│       TUI (internal/tui)       │ Web UI (internal/webui)      │  Presentation layers
-├───────────────────────────────┴─────────────────────────────┤
-│              ConversationRuntime (internal/runtime)          │  Turn orchestration, tools, permissions
-├───────────┬───────────┬──────────┬──────────┬───────────────┤
-│   API     │  Tools    │   MCP    │ Plugins  │ KnowledgeGraph │  Capability providers
-└───────────┴───────────┴──────────┴──────────┴───────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                    CLI (cmd/tastecode)                              │  Entry point, dispatch, wiring
+├────────────────────────┬────────────────────┬──────────────────────┤
+│ TUI (internal/tui)     │ Web UI HTTP Server │ Flutter/macOS client │  Presentation clients
+│                        │ (internal/webui)   │ (clients/flutter)    │
+├────────────────────────┴────────────────────┴──────────────────────┤
+│              ConversationRuntime (internal/runtime)                 │  Turn orchestration, tools, permissions
+├───────────┬───────────┬──────────┬──────────┬──────────────────────┤
+│   API     │  Tools    │   MCP    │ Plugins  │ KnowledgeGraph        │  Capability providers
+└───────────┴───────────┴──────────┴──────────┴──────────────────────┘
 ```
 
 The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations.
@@ -41,10 +42,12 @@ Foundational types shared across the codebase:
 | `PromptCacheConfig` | Prompt caching strategy settings |
 
 ### `internal/config/` — Configuration Management
-- `RuntimeConfig` — the complete runtime configuration (model, provider, permissions, MCP servers, LSP, plugins).
-- Loaded from `.tastecode/settings.json`, `.tastecode.json`, and environment variables.
+- `RuntimeConfig` — the complete runtime configuration (model, provider, permissions, MCP servers, LSP, plugins, Web UI, performance, knowledge graph, and plan-mode settings).
+- Loaded from `.tastecode/settings.json`, `.tastecode.json`, home-directory settings, and environment variables.
 - Supports **scoped overrides** (workspace → home directory cascade via `config.Manager`).
-- Validates configuration at load time (`Validate()`).
+- Validates configuration at load time (`Validate()`) and normalizes feature defaults.
+- Persists narrowly scoped UI mutations without rewriting unrelated settings, including plugin enablement (`SetPluginStateInSettings`) and browser/mac app server settings (`SetWebUIInSettings`).
+- `WebUIConfig` centralizes the local server host/port, read-header timeout, file-tree depth limits, and chat-history limit used by both the CLI `web` command and the Flutter/macOS client.
 
 ### `internal/api/` — LLM API Abstraction
 - `Client` — unified API client that abstracts over providers (Anthropic, OpenAI-compatible).
@@ -58,7 +61,20 @@ Foundational types shared across the codebase:
 - Sessions are persisted as JSONL files (one line per message) under `.tastecode/sessions/`.
 - **Forking** creates a branch from the current session with parent tracking.
 
-### `internal/runtime/` — Core Engine (~45 files)
+### `internal/acpx/` — ACPX Integration
+- Wraps the openclaw/acpx headless ACP client surface for editor and agent-protocol workflows.
+- Provides `tastecode acpx` diagnostics, REPL passthrough, skill installation helpers, and subprocess lifecycle handling.
+- Keeps ACPX-specific process management isolated from the core runtime so the main conversation engine remains protocol-agnostic.
+
+### `internal/registry/` — Persistent Task, Team, and Cron State
+- Stores background task, team, and scheduled cron metadata used by the runtime's orchestration tools.
+- Provides durable state for task/team status tools and recurring automation while keeping long-running process coordination outside the session transcript.
+
+### `internal/remote/` — Remote Proxy and Session Context
+- Contains remote proxy/session context helpers for webhook-style triggers and remote execution surfaces.
+- Bridges external events into the same runtime/session model rather than introducing a separate execution path.
+
+### `internal/runtime/` — Core Engine (~95 files)
 The largest and most important package. Contains the **ConversationRuntime** struct and all supporting infrastructure:
 
 See [`runtime-package.md`](runtime-package.md) for a current implementation-level document covering turn orchestration, tools, parallel execution, teams, automation, MCP/plugins, macOS tools, compaction, and testing.
@@ -74,6 +90,10 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `prompt_builder.go` | Builds system prompts with workspace context (CLAUDE.md, git status, diff) |
 | `mcp*.go` | MCP tool bridging — routes tool calls to external MCP servers |
 | `plugin*.go` | Plugin tool registration and execution |
+| `knowledge_graph_tools.go` | Runtime adapters for local code graph indexing, search, impact analysis, review context, export, and MCP manifest tools |
+| `modelrouting_tools.go` / `modelrouting/` | Model registry, routing previews, provider health, responsibility profiles, and fallback selection |
+| `video_tool.go` / `macos_tools.go` / `browser_tool_executor.go` | Specialized local workflow tools for video planning/reframing, macOS automation, and browser control |
+| `automation.go` / `autonomous.go` | Roadmap-driven automation and autonomous cowork-team execution |
 | `worker_boot.go` / `handler_worker.go` | Worker boot session management (trust gates, prompt delivery guards) |
 | `agent_runner.go` | Sub-agent orchestration for parallel tasks |
 | `team_status.go` / `lane_completion.go` | Team-based multi-agent lane management |
@@ -106,11 +126,19 @@ Built on the BubbleTea TUI framework:
 | `pager.go` | Scrollable text pager |
 | `theme.go` | Theme system (color schemes) |
 
-### `internal/webui/` — Browser UI
+### `internal/webui/` — Browser UI and Local App API
 - Exposes the same interactive runtime used by the BubbleTea REPL through an HTTP server (`webui.Serve`).
-- Serves a browser shell plus JSON APIs for session metadata, chat turns, pending user/permission questions, file tree browsing, diff views, chat history, session listing, and lightweight terminal sessions.
+- Serves a browser shell plus JSON APIs for session metadata, chat turns, pending user/permission questions, file tree browsing, diff views, chat history, session listing, lightweight terminal sessions, todo state, runtime settings, and plugin management.
+- Consumes `config.WebUIConfig` for host/port selection, read-header timeout, file-tree depth limits, and chat-history limits. CLI flags override host/port for the current process; persisted settings provide defaults for later launches.
+- Supports `GET/POST /api/settings` to read/update Web UI settings in workspace settings, `GET /api/todos` to expose the local todo store, and `GET /api/plugins` plus `POST /api/plugins/{id}/enabled` to inspect and persist plugin enablement.
+- Re-discovers configured plugins for management views and writes enablement changes to settings; already-loaded runtime tool registrations are intentionally refreshed on the next runtime restart.
 - Serializes turn execution with a mutex so browser submissions reuse the same runtime/session safely.
 - Supports local CORS headers for browser clients and an optional `--open` flow to launch the default browser.
+
+### `clients/flutter/tastecode_ui/` — Desktop/Mobile Client Shell
+- A Flutter client provides a richer local UI, including chat, project/runtime status panels, workspace browsing, settings, plugin management, and desktop/macOS packaging.
+- The client is intentionally thin: it communicates with the Go `internal/webui` HTTP API instead of embedding a separate conversation engine.
+- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go Web UI API shapes (settings, todos, plugins, runtime/session metadata).
 
 ### `internal/tools/` — Built-in Tool Implementations
 Actual implementations of the core tools exposed to the LLM:
@@ -150,9 +178,10 @@ Actual implementations of the core tools exposed to the LLM:
 - OAuth support for remote servers (`oauth/oauth.go`).
 
 ### `internal/plugin/` — Plugin System
-- `PluginManager` discovers, loads, and manages plugins from `.tastecode/plugins/`, external directories, or a registry.
+- `PluginManager` discovers, loads, and manages plugins from `.tastecode/plugins/`, bundled roots, external directories, install roots, or a registry.
 - Plugins expose **tools** (similar to MCP but local) with manifest-based definitions.
 - Supports lifecycle hooks (`init`) and permission requirements.
+- Discovery returns both registered plugins and load failures, allowing management surfaces to show inactive, failed, and disabled plugins without coupling UI code to runtime tool execution.
 
 ### `internal/lsp/` — Language Server Protocol Client
 - Thin LSP client that communicates with language servers over stdio.
@@ -413,7 +442,7 @@ Configuration is loaded from multiple sources with priority (highest to lowest):
 4. **Environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.
 5. **Built-in defaults** — hardcoded fallbacks (model, temperature, max tokens).
 
-The `config.Manager` type orchestrates this cascade and merges configurations at each level.
+The `config.Manager` type orchestrates this cascade and merges configurations at each level. Feature configuration is normalized after merge; for example, `webUI` defaults to `127.0.0.1:8765`, a 15s read-header timeout, file-tree depth 2/max 5, and an 80-session chat-history limit unless overridden. Runtime settings mutations from the local UI are written back as focused updates to `.tastecode/settings.json`.
 
 ---
 
@@ -465,6 +494,7 @@ This Go codebase is a migration from the original Rust implementation. Remaining
 go/
 ├── cmd/tastecode/            # CLI entry point + dispatch hub
 ├── internal/
+│   ├── acpx/                 # ACPX headless client wrapper and diagnostics
 │   ├── api/                  # LLM API client (Anthropic, OpenAI compat)
 │   ├── cli/                  # Argument parsing & help rendering
 │   ├── commands/             # Slash command registry & specs
@@ -484,7 +514,7 @@ go/
 │   ├── recovery/             # Session repair recipes
 │   ├── registry/             # Task/team/cron registries
 │   ├── remote/               # Remote proxy & session context
-│   ├── runtime/              # Core conversation engine (~45 files)
+│   ├── runtime/              # Core conversation engine (~95 files)
 │   │   └── modelrouting/     # Model registry, responsibility routing, fallbacks
 │   ├── session/              # Session persistence (JSONL)
 │   ├── telemetry/            # Telemetry collector

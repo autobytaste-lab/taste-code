@@ -1,67 +1,48 @@
 # Codebase Concerns
 
-Live refreshed: 2026-05-04T00:41Z
+Live refreshed: 2026-05-05T14:28Z
+Workspace: `/Users/dev/autobytaste/taste-code`
+Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
 
-## Immediate Build Concern
 
-Focused live tests surfaced a current compile failure in `go/internal/tui`:
+## Active Workspace Risks
 
-```text
-internal/tui/bubble_repl.go:359:6: m.applyTurnChangedFilesToSummary undefined
-internal/tui/bubble_repl.go:387:8: m.applyTurnChangedFilesToSummary undefined
-internal/tui/bubble_repl.go:403:6: m.applyTurnChangedFilesToSummary undefined
-```
+- Current working tree is dirty across Go Web UI/config/TUI/CLI/docs and Flutter/macOS files. Any new GSD phase should account for uncommitted changes before broad refactors.
+- The branch includes generated/native macOS and CocoaPods-related changes (`macos/Flutter/*`, Xcode project/workspace, Podfile). Verify whether generated files should be committed before release.
+- Shell wrappers have occasionally reported timeouts after commands printed useful output. For verification, include explicit terminators or narrow command scope.
 
-Impact: `go/internal/tui` fails to build, and `go/cmd/tastecode` fails as a dependent package. Resolve before trusting full Go verification or using TUI changes as a base.
+## Architectural Hotspots
 
-## Dirty Workspace Risk
-
-`git status --short` showed modified files:
-
-- `go/cmd/tastecode/main.go`
-- `go/cmd/tastecode/main_test.go`
-- `go/internal/api/client.go`
-- `go/internal/api/client_test.go`
-- `go/internal/runtime/agent_runner.go`
-- `go/internal/runtime/conversation.go`
-- `go/internal/runtime/conversation_test.go`
-- `go/internal/tui/bubble_repl.go`
-- `go/internal/tui/bubble_repl_test.go`
-- untracked `.planning/`
-
-Any mapping or implementation phase should account for in-progress changes and avoid accidentally overwriting them.
+- `go/cmd/tastecode/main.go` is very large and owns many CLI/setup flows; graph marks `runReplFrontend` as a high-degree hub.
+- `go/internal/runtime/conversation.go` owns the core turn loop, tool execution, compaction, stream handling, and session mutation; regressions can affect all frontends.
+- `go/internal/webui/server.go` is a large local API surface used by browser and Flutter; route/model changes require Go and Flutter test updates.
+- `clients/flutter/tastecode_ui/lib/main.dart` is a large single-file app in the current workspace; UI/model changes can be hard to isolate.
+- `go/plugins/gsd/tools/gsd.py` is a large Python driver for planning state and codebase map generation; changes can affect every `/gsd` action.
 
 ## Integration Risks
 
-- Provider behavior depends on env vars and OAuth files (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `XAI_API_KEY`, `DASHSCOPE_API_KEY`, Codex OAuth token paths).
-- Current local config uses `permissionMode: "danger-full-access"`; autonomous changes must still respect explicit user intent and repository safety.
-- GitHub MCP integration depends on Docker and `GITHUB_PERSONAL_ACCESS_TOKEN`/`GITHUB_TOOLSETS` env values.
-- Knowledge graph indexes Go/Python only in this live refresh; Rust/Markdown are represented by deterministic scan/docs rather than graph symbols.
+- Provider behavior depends on external services, OAuth tokens, model aliases, base URLs, streaming formats, and error semantics. Use mock provider tests for deterministic validation.
+- Current MCP config depends on Docker and GitHub credentials; mapping/CI should not assume it is available.
+- LSP, browser, macOS, Spotlight, screen recording, FFmpeg/TTS, and Flutter desktop workflows depend on host tooling and permissions.
+- Knowledge graph config indexes Go/Python/JS, but not Dart/Swift/Rust; graph findings are partial for Flutter/macOS/Rust work.
 
-## Tooling And Verification Gaps
+## Test And CI Gaps
 
-- Subagent/team mapper lanes were attempted but failed with provider empty-stream errors, so no subagent reports were incorporated.
-- Inventory shell commands repeatedly hit timeouts when scanning broad trees; future deep mapping should scope scans or use `find` exclusions for `.git`, `.tastecode/graph`, and generated/session archives.
-- Full `go test ./...` was not completed after the TUI compile failure.
-- CI workflow files under `.github/workflows` were not deeply read in this pass.
-- Python and Rust test commands were identified only by structure and docs, not executed.
+- Visible GitHub workflows cover Rust/docs release/CI; no Go or Flutter GitHub workflow was found in live scan.
+- Full `go test ./...` and Flutter tests should be established in Phase 1 acceptance checks if Go/Flutter are primary for the next roadmap.
+- Live focused `go test -list` output timed out due to volume; use narrower package lists for reliable command completion.
 
-## TODO/FIXME Signals
+## TODO/FIXME Evidence
 
-A broad TODO/FIXME/HACK search matched many files including docs and generated/plugin assets. The first-pass GSD statement of “none detected” is stale/shallow. Before planning risk-sensitive work, run a scoped search excluding `.planning`, `.tastecode`, bundled GSD assets, and historical Rust session artifacts to separate actionable code TODOs from documentation/reference noise.
+- Production TODO/FIXME/HACK matches were sparse in Go/Flutter/Rust source. Notable non-test/template hits:
+  - `go/internal/config/jsonutil.go:291` contains a `panic` in JSON parse helper path.
+  - `go/internal/runtime/tool_executor.go` and `go/internal/webui/server.go` depend on `TASTECODE_TODO_STORE` environment override.
+  - `go/internal/commands/slash_commands.go:2461` contains a CLAUDE.md template with TODO placeholders, expected for generated guidance.
+- Many TODO matches are in GSD reference/workflow docs and tests, not direct product code.
 
-Suggested command:
+## Recommended Mitigations
 
-```sh
-grep -RInE 'TODO|FIXME|HACK|XXX' go/internal go/cmd src tests rust/crates 2>/dev/null
-```
-
-## Recommended First Fix Before GSD Start
-
-Fix or intentionally revert the missing `applyTurnChangedFilesToSummary` TUI method/reference, then run:
-
-```sh
-cd go && go test ./internal/tui ./cmd/tastecode ./internal/api ./internal/runtime
-```
-
-After that, run broader suites according to the phase scope.
+- Before `/gsd start`, decide whether the current dirty UI/WebUI/config work is in scope and run targeted tests for touched packages.
+- Add/confirm Go and Flutter CI if the current roadmap targets the active Go/Flutter implementation.
+- Split very large integration files when making sustained changes, or at minimum add focused tests around touched routes/models/tool paths.
+- Keep external-provider and host-tool smoke tests optional; default verification should be local and deterministic.

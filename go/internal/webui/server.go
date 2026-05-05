@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,10 +19,22 @@ import (
 	"sync"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	ptypkg "github.com/creack/pty"
+	"github.com/gorilla/websocket"
 )
 
-const DefaultAddr = "127.0.0.1:8765"
+const DefaultAddr = config.DefaultWebUIHost + ":8765"
+const maxTerminalBacklogBytes = 256 * 1024
+
+var terminalWSUpgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool {
+		return true
+	},
+}
 
 // Config contains the runtime bridge and static session metadata shown by the web UI.
 type Config struct {
@@ -44,6 +57,10 @@ type Config struct {
 	Addr            string
 	Stdout          io.Writer
 	OpenURL         func(string) error
+	Settings        config.WebUIConfig
+	PluginConfig    config.RuntimePluginConfig
+	ConfigHome      string
+	LogPaths        []string
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -62,9 +79,10 @@ func Serve(ctx context.Context, cfg Config) error {
 	}
 	defer listener.Close()
 
+	settings := normalizeWebUISettings(cfg.Settings)
 	server := &http.Server{
 		Handler:           NewHandler(cfg),
-		ReadHeaderTimeout: 15 * time.Second,
+		ReadHeaderTimeout: time.Duration(settings.ReadHeaderTimeoutMS) * time.Millisecond,
 	}
 	url := DisplayURL(listener.Addr().String())
 	out := cfg.Stdout
@@ -100,6 +118,32 @@ func Serve(ctx context.Context, cfg Config) error {
 }
 
 // DisplayURL converts a listener address into the URL users should open.
+func normalizeWebUISettings(settings config.WebUIConfig) config.WebUIConfig {
+	defaults := config.DefaultWebUIConfig()
+	if strings.TrimSpace(settings.Host) == "" {
+		settings.Host = defaults.Host
+	}
+	if settings.Port <= 0 {
+		settings.Port = defaults.Port
+	}
+	if settings.ReadHeaderTimeoutMS <= 0 {
+		settings.ReadHeaderTimeoutMS = defaults.ReadHeaderTimeoutMS
+	}
+	if settings.FileTreeDefaultDepth <= 0 {
+		settings.FileTreeDefaultDepth = defaults.FileTreeDefaultDepth
+	}
+	if settings.FileTreeMaxDepth <= 0 {
+		settings.FileTreeMaxDepth = defaults.FileTreeMaxDepth
+	}
+	if settings.FileTreeMaxDepth < settings.FileTreeDefaultDepth {
+		settings.FileTreeMaxDepth = settings.FileTreeDefaultDepth
+	}
+	if settings.ChatHistoryLimit <= 0 {
+		settings.ChatHistoryLimit = defaults.ChatHistoryLimit
+	}
+	return settings
+}
+
 func DisplayURL(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -117,6 +161,7 @@ func DisplayURL(addr string) string {
 
 // NewHandler returns an HTTP handler for the web UI and runtime API.
 func NewHandler(cfg Config) http.Handler {
+	cfg.Settings = normalizeWebUISettings(cfg.Settings)
 	server := &Server{
 		cfg:       cfg,
 		asks:      make(map[string]pendingAsk),
@@ -126,10 +171,15 @@ func NewHandler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", server.handleIndex)
 	mux.HandleFunc("/api/session", server.handleSession)
+	mux.HandleFunc("/api/settings", server.handleSettings)
 	mux.HandleFunc("/api/files", server.handleFiles)
+	mux.HandleFunc("/api/todos", server.handleTodos)
+	mux.HandleFunc("/api/plugins", server.handlePlugins)
+	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
 	mux.HandleFunc("/api/chat-history", server.handleChatHistory)
 	mux.HandleFunc("/api/sessions", server.handleSessions)
 	mux.HandleFunc("/api/diff", server.handleDiff)
+	mux.HandleFunc("/api/logs", server.handleLogs)
 	mux.HandleFunc("/api/turn", server.handleTurn)
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
@@ -154,10 +204,16 @@ type pendingAsk struct {
 }
 
 type terminalSession struct {
-	ID      string
-	Name    string
-	CWD     string
-	History []terminalEventDTO
+	ID          string
+	Name        string
+	CWD         string
+	History     []terminalEventDTO
+	Output      []byte
+	Closed      bool
+	ExitCode    int
+	ptyFile     *os.File
+	cmd         *exec.Cmd
+	subscribers map[chan terminalWSMessage]struct{}
 }
 
 type sessionResponse struct {
@@ -185,9 +241,59 @@ type askRequest struct {
 	Answer string `json:"answer"`
 }
 
+type settingsResponse struct {
+	WebUI config.WebUIConfig `json:"webUI"`
+}
+
+type settingsRequest struct {
+	WebUI *config.WebUIConfig `json:"webUI"`
+}
+
 type fileTreeResponse struct {
 	CWD  string       `json:"cwd"`
 	Root fileEntryDTO `json:"root"`
+}
+
+type todosResponse struct {
+	Todos   []todoDTO `json:"todos"`
+	Source  string    `json:"source,omitempty"`
+	Updated string    `json:"updated,omitempty"`
+	Error   string    `json:"error,omitempty"`
+}
+
+type todoDTO struct {
+	Content    string `json:"content"`
+	ActiveForm string `json:"activeForm,omitempty"`
+	Status     string `json:"status,omitempty"`
+}
+
+type pluginsResponse struct {
+	Plugins  []pluginDTO  `json:"plugins"`
+	Failures []failureDTO `json:"failures,omitempty"`
+}
+
+type pluginDTO struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	State       string `json:"state,omitempty"`
+	LastError   string `json:"lastError,omitempty"`
+	ToolCount   int    `json:"toolCount,omitempty"`
+	Root        string `json:"root,omitempty"`
+}
+
+type failureDTO struct {
+	PluginRoot string `json:"pluginRoot,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type pluginEnabledRequest struct {
+	Enabled bool `json:"enabled"`
 }
 
 type fileEntryDTO struct {
@@ -230,15 +336,41 @@ type diffResponse struct {
 	Error      string `json:"error,omitempty"`
 }
 
+type logsResponse struct {
+	Sources []logSourceDTO `json:"sources"`
+	Lines   []logLineDTO   `json:"lines"`
+	Error   string         `json:"error,omitempty"`
+}
+
+type logSourceDTO struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Exists   bool   `json:"exists"`
+	Size     int64  `json:"size,omitempty"`
+	Modified string `json:"modified,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+type logLineDTO struct {
+	Kind      string `json:"kind"`
+	Source    string `json:"source"`
+	Timestamp string `json:"timestamp,omitempty"`
+	Level     string `json:"level,omitempty"`
+	Message   string `json:"message,omitempty"`
+	Line      string `json:"line"`
+}
+
 type terminalListResponse struct {
 	Terminals []terminalDTO `json:"terminals"`
 }
 
 type terminalDTO struct {
-	ID      string             `json:"id"`
-	Name    string             `json:"name"`
-	CWD     string             `json:"cwd"`
-	History []terminalEventDTO `json:"history,omitempty"`
+	ID       string             `json:"id"`
+	Name     string             `json:"name"`
+	CWD      string             `json:"cwd"`
+	History  []terminalEventDTO `json:"history,omitempty"`
+	Running  bool               `json:"running"`
+	ExitCode int                `json:"exitCode,omitempty"`
 }
 
 type terminalCreateRequest struct {
@@ -257,6 +389,15 @@ type terminalEventDTO struct {
 	DurationMS int64  `json:"durationMs"`
 	StartedAt  string `json:"startedAt"`
 	Error      string `json:"error,omitempty"`
+}
+
+type terminalWSMessage struct {
+	Type     string `json:"type"`
+	Data     string `json:"data,omitempty"`
+	Cols     int    `json:"cols,omitempty"`
+	Rows     int    `json:"rows,omitempty"`
+	ExitCode int    `json:"exitCode,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 type streamEvent struct {
@@ -363,6 +504,32 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 	})
 }
 
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, settingsResponse{WebUI: normalizeWebUISettings(s.cfg.Settings)})
+	case http.MethodPost:
+		var req settingsRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		if req.WebUI == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings are required"})
+			return
+		}
+		next := normalizeWebUISettings(*req.WebUI)
+		if err := config.SetWebUIInSettings(s.cfg.CWD, next); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.cfg.Settings = next
+		writeJSON(w, http.StatusOK, settingsResponse{WebUI: next})
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+	}
+}
+
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -391,14 +558,15 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	depth := 2
+	settings := normalizeWebUISettings(s.cfg.Settings)
+	depth := settings.FileTreeDefaultDepth
 	if raw := strings.TrimSpace(r.URL.Query().Get("depth")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "depth must be a non-negative integer"})
 			return
 		}
-		depth = min(parsed, 5)
+		depth = min(parsed, settings.FileTreeMaxDepth)
 	}
 	root := strings.TrimSpace(s.cfg.CWD)
 	if root == "" {
@@ -411,6 +579,65 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, fileTreeResponse{CWD: root, Root: entry})
+}
+
+func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	path, err := todoStorePath(strings.TrimSpace(s.cfg.CWD))
+	if err != nil {
+		writeJSON(w, http.StatusOK, todosResponse{Todos: []todoDTO{}, Error: err.Error()})
+		return
+	}
+	todos, updated, err := readTodoStore(path)
+	resp := todosResponse{
+		Todos:   todos,
+		Source:  filepath.ToSlash(path),
+		Updated: updated,
+	}
+	if err != nil {
+		resp.Error = err.Error()
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.pluginsResponse())
+}
+
+func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/plugins/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "enabled" {
+		http.NotFound(w, r)
+		return
+	}
+	id, err := urlPathUnescape(parts[0])
+	if err != nil || strings.TrimSpace(id) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "plugin id is required"})
+		return
+	}
+	var req pluginEnabledRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	if err := config.SetPluginStateInSettings(s.cfg.CWD, id, req.Enabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.PluginConfig.SetPluginState(id, req.Enabled)
+	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
@@ -443,8 +670,8 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		return history[i].Updated > history[j].Updated
 	})
-	if len(history) > 80 {
-		history = history[:80]
+	if limit := normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit; limit > 0 && len(history) > limit {
+		history = history[:limit]
 	}
 	writeJSON(w, http.StatusOK, chatHistoryResponse{History: history})
 }
@@ -502,6 +729,193 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		resp.Error = err.Error()
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	limit := 300
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "limit must be a positive integer"})
+			return
+		}
+		limit = min(parsed, 2000)
+	}
+	sources := candidateLogSources(s.cfg)
+	resp := logsResponse{
+		Sources: make([]logSourceDTO, 0, len(sources)),
+		Lines:   make([]logLineDTO, 0, limit),
+	}
+	perSource := max(20, limit/max(1, len(sources)))
+	for _, source := range sources {
+		info, err := os.Stat(source.Path)
+		dto := logSourceDTO{Kind: source.Kind, Path: filepath.ToSlash(source.Path)}
+		if err != nil {
+			if !os.IsNotExist(err) {
+				dto.Error = err.Error()
+			}
+			resp.Sources = append(resp.Sources, dto)
+			continue
+		}
+		if info.IsDir() {
+			dto.Error = "source is a directory"
+			resp.Sources = append(resp.Sources, dto)
+			continue
+		}
+		dto.Exists = true
+		dto.Size = info.Size()
+		dto.Modified = info.ModTime().Format(time.RFC3339)
+		lines, readErr := tailLogLines(source.Path, perSource, 2*1024*1024)
+		if readErr != nil {
+			dto.Error = readErr.Error()
+			resp.Sources = append(resp.Sources, dto)
+			continue
+		}
+		resp.Sources = append(resp.Sources, dto)
+		for _, line := range lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			resp.Lines = append(resp.Lines, parseLogLineDTO(source, line))
+		}
+	}
+	sort.SliceStable(resp.Lines, func(i, j int) bool {
+		left, leftErr := time.Parse(time.RFC3339Nano, resp.Lines[i].Timestamp)
+		right, rightErr := time.Parse(time.RFC3339Nano, resp.Lines[j].Timestamp)
+		if leftErr == nil && rightErr == nil && !left.Equal(right) {
+			return left.Before(right)
+		}
+		return resp.Lines[i].Source < resp.Lines[j].Source
+	})
+	if len(resp.Lines) > limit {
+		resp.Lines = resp.Lines[len(resp.Lines)-limit:]
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+type logSource struct {
+	Kind string
+	Path string
+}
+
+func candidateLogSources(cfg Config) []logSource {
+	seen := map[string]bool{}
+	sources := make([]logSource, 0, 6)
+	add := func(kind string, path string) {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		key := filepath.Clean(path)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		sources = append(sources, logSource{Kind: kind, Path: key})
+	}
+	for _, path := range cfg.LogPaths {
+		add("custom", path)
+	}
+	active := logger.Default()
+	add("process", active.Path())
+	add("process", logger.DefaultLogPath())
+	if strings.TrimSpace(cfg.SessionID) != "" {
+		add("session", active.SessionLogPath(cfg.SessionID))
+		add("session", logger.DefaultSessionLogPath(cfg.SessionID))
+		add("trace", active.TracePath(cfg.SessionID))
+		add("trace", logger.DefaultTracePath(cfg.SessionID))
+	}
+	return sources
+}
+
+func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
+	if maxLines <= 0 {
+		return nil, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	start := int64(0)
+	if maxBytes > 0 && size > maxBytes {
+		start = size - maxBytes
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if start > 0 {
+		if _, err := file.Seek(start, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	text := strings.TrimRight(string(data), "\n")
+	if start > 0 {
+		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
+			text = text[idx+1:]
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return lines, nil
+}
+
+func parseLogLineDTO(source logSource, line string) logLineDTO {
+	dto := logLineDTO{
+		Kind:   source.Kind,
+		Source: filepath.ToSlash(source.Path),
+		Line:   line,
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+		dto.Message = previewLogMessage(line)
+		return dto
+	}
+	dto.Timestamp = firstLogString(parsed, "time", "timestamp", "ts")
+	dto.Level = strings.ToUpper(firstLogString(parsed, "level", "severity", "type"))
+	dto.Message = firstLogString(parsed, "msg", "message", "name", "event")
+	if dto.Message == "" {
+		dto.Message = previewLogMessage(line)
+	}
+	return dto
+}
+
+func firstLogString(parsed map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := parsed[key]; ok {
+			text := strings.TrimSpace(fmt.Sprint(value))
+			if text != "" && text != "<nil>" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func previewLogMessage(line string) string {
+	line = strings.TrimSpace(line)
+	if len(line) > 160 {
+		return line[:160] + "..."
+	}
+	return line
 }
 
 func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
@@ -614,25 +1028,41 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 		}
 		s.terminalMu.Lock()
 		terminal := s.createTerminalLocked(req.Name, req.CWD)
+		dto := terminalToDTO(terminal)
 		s.terminalMu.Unlock()
-		writeJSON(w, http.StatusCreated, terminalToDTO(terminal))
+		writeJSON(w, http.StatusCreated, dto)
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
 	}
 }
 
 func (s *Server) handleTerminalAction(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w, http.MethodPost)
-		return
-	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/terminals/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] != "run" {
+	if len(parts) != 2 || parts[0] == "" {
 		http.NotFound(w, r)
 		return
 	}
 	id := parts[0]
+	switch parts[1] {
+	case "ws":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleTerminalWebSocket(w, r, id)
+	case "run":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleTerminalRun(w, r, id)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) handleTerminalRun(w http.ResponseWriter, r *http.Request, id string) {
 	var req terminalRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
@@ -661,6 +1091,81 @@ func (s *Server) handleTerminalAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, event)
 }
 
+func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request, id string) {
+	terminal, ok := s.terminalByID(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "terminal not found"})
+		return
+	}
+	if err := s.ensureTerminalPTY(terminal); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("start terminal: %v", err)})
+		return
+	}
+	conn, err := terminalWSUpgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	backlog, closed, exitCode, updates := s.subscribeTerminal(terminal)
+	unsubscribed := false
+	defer func() {
+		if !unsubscribed {
+			s.unsubscribeTerminal(terminal, updates)
+		}
+	}()
+	if len(backlog) > 0 {
+		if err := conn.WriteJSON(terminalWSMessage{Type: "output", Data: string(backlog)}); err != nil {
+			return
+		}
+	}
+	if closed {
+		_ = conn.WriteJSON(terminalWSMessage{Type: "exit", ExitCode: exitCode})
+		return
+	}
+
+	writeDone := make(chan struct{})
+	go func() {
+		defer close(writeDone)
+		for msg := range updates {
+			if err := conn.WriteJSON(msg); err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		var msg terminalWSMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			break
+		}
+		switch msg.Type {
+		case "input":
+			if msg.Data != "" {
+				if err := s.writeTerminalInput(terminal, msg.Data); err != nil {
+					return
+				}
+			}
+		case "resize":
+			if msg.Cols > 0 && msg.Rows > 0 {
+				if err := s.resizeTerminal(terminal, msg.Cols, msg.Rows); err != nil {
+					return
+				}
+			}
+		}
+	}
+	s.unsubscribeTerminal(terminal, updates)
+	unsubscribed = true
+	<-writeDone
+}
+
+func (s *Server) terminalByID(id string) (*terminalSession, bool) {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	terminal, ok := s.terminals[id]
+	return terminal, ok
+}
+
 func (s *Server) terminalDTOs() []terminalDTO {
 	s.terminalMu.Lock()
 	defer s.terminalMu.Unlock()
@@ -682,7 +1187,12 @@ func (s *Server) createTerminalLocked(name string, cwd string) *terminalSession 
 		name = fmt.Sprintf("Terminal %d", s.nextTerminalID)
 	}
 	resolvedCWD := safeTerminalCWD(s.cfg.CWD, cwd)
-	terminal := &terminalSession{ID: id, Name: name, CWD: resolvedCWD}
+	terminal := &terminalSession{
+		ID:          id,
+		Name:        name,
+		CWD:         resolvedCWD,
+		subscribers: make(map[chan terminalWSMessage]struct{}),
+	}
 	s.terminals[id] = terminal
 	return terminal
 }
@@ -825,6 +1335,149 @@ func providerFromTUI(provider *tui.BubbleREPLProviderInfo) *providerDTO {
 	}
 }
 
+func (s *Server) pluginsResponse() pluginsResponse {
+	manager, failures := s.pluginManager()
+	items := make([]pluginDTO, 0)
+	for _, item := range manager.List() {
+		dto := pluginDTO{
+			ID:          item.Name(),
+			Name:        item.Name(),
+			Description: item.Description(),
+			Version:     item.Version(),
+			Enabled:     item.Enabled(),
+		}
+		if registered, ok := item.(*pluginpkg.RegisteredPlugin); ok {
+			dto.ID = registered.Metadata.ID
+			dto.Name = registered.Metadata.Name
+			dto.Description = registered.Metadata.Description
+			dto.Version = registered.Metadata.Version
+			dto.Kind = registered.Metadata.Kind.String()
+			dto.Enabled = registered.Active
+			dto.State = registered.State.String()
+			dto.LastError = registered.LastError
+			dto.ToolCount = len(registered.Tools)
+			dto.Root = filepath.ToSlash(registered.Metadata.Root)
+		}
+		items = append(items, dto)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Enabled != items[j].Enabled {
+			return items[i].Enabled
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+	failureDTOs := make([]failureDTO, 0, len(failures))
+	for _, failure := range failures {
+		item := failureDTO{
+			PluginRoot: filepath.ToSlash(failure.PluginRoot),
+			Kind:       failure.Kind.String(),
+			Source:     filepath.ToSlash(failure.Source),
+		}
+		if failure.Err != nil {
+			item.Error = failure.Err.Error()
+		}
+		failureDTOs = append(failureDTOs, item)
+	}
+	return pluginsResponse{Plugins: items, Failures: failureDTOs}
+}
+
+func (s *Server) pluginManager() (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
+	configHome := webUIConfigHome(s.cfg.ConfigHome)
+	managerConfig := pluginpkg.NewManagerConfig(configHome)
+	managerConfig.EnabledPlugins = copyPluginEnabledMap(s.cfg.PluginConfig.EnabledPlugins)
+	managerConfig.ExternalDirs = resolveWebUIPluginDirs(s.cfg.CWD, s.cfg.PluginConfig.ExternalDirectories)
+	if s.cfg.PluginConfig.InstallRoot != nil && strings.TrimSpace(*s.cfg.PluginConfig.InstallRoot) != "" {
+		managerConfig.InstallRoot = resolveWebUIPath(configHome, strings.TrimSpace(*s.cfg.PluginConfig.InstallRoot))
+	}
+	if s.cfg.PluginConfig.RegistryPath != nil && strings.TrimSpace(*s.cfg.PluginConfig.RegistryPath) != "" {
+		managerConfig.RegistryPath = resolveWebUIPath(configHome, strings.TrimSpace(*s.cfg.PluginConfig.RegistryPath))
+	}
+	if s.cfg.PluginConfig.BundledRoot != nil && strings.TrimSpace(*s.cfg.PluginConfig.BundledRoot) != "" {
+		managerConfig.BundledRoot = resolveWebUIPath(configHome, strings.TrimSpace(*s.cfg.PluginConfig.BundledRoot))
+	} else {
+		managerConfig.BundledRoot = findWebUIBundledPluginsRoot(s.cfg.CWD, configHome)
+	}
+	manager := pluginpkg.NewPluginManagerWithConfig(managerConfig)
+	_, failures := manager.DiscoverConfigured()
+	return manager, failures
+}
+
+func webUIConfigHome(configHome string) string {
+	configHome = strings.TrimSpace(configHome)
+	if configHome == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			configHome = filepath.Join(home, ".tastecode")
+		} else {
+			configHome = ".tastecode"
+		}
+	}
+	if filepath.Base(configHome) != ".tastecode" {
+		configHome = filepath.Join(configHome, ".tastecode")
+	}
+	return filepath.Clean(configHome)
+}
+
+func copyPluginEnabledMap(values map[string]bool) map[string]bool {
+	copied := make(map[string]bool, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
+}
+
+func resolveWebUIPluginDirs(base string, dirs []string) []string {
+	resolved := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		resolved = append(resolved, resolveWebUIPath(base, dir))
+	}
+	return resolved
+}
+
+func resolveWebUIPath(base string, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || filepath.IsAbs(value) {
+		return filepath.Clean(value)
+	}
+	if strings.TrimSpace(base) == "" {
+		return filepath.Clean(value)
+	}
+	return filepath.Clean(filepath.Join(base, value))
+}
+
+func findWebUIBundledPluginsRoot(cwd string, configHome string) string {
+	candidates := []string{}
+	if strings.TrimSpace(configHome) != "" {
+		candidates = append(candidates, filepath.Join(configHome, "plugins", "bundled"))
+	}
+	if strings.TrimSpace(cwd) != "" {
+		abs, err := filepath.Abs(cwd)
+		if err != nil {
+			abs = cwd
+		}
+		for {
+			candidates = append(candidates,
+				filepath.Join(abs, "plugins"),
+				filepath.Join(abs, "go", "plugins"),
+			)
+			parent := filepath.Dir(abs)
+			if parent == abs {
+				break
+			}
+			abs = parent
+		}
+	}
+	for _, candidate := range candidates {
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
 func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	data, err := os.Open(path)
 	if err != nil {
@@ -915,6 +1568,116 @@ func _stringFromAny(value interface{}) string {
 		return text
 	}
 	return fmt.Sprint(value)
+}
+
+func urlPathUnescape(value string) (string, error) {
+	return url.PathUnescape(value)
+}
+
+func todoStorePath(baseDir string) (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("TASTECODE_TODO_STORE")); configured != "" {
+		return configured, nil
+	}
+	if baseDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		baseDir = cwd
+	}
+	return filepath.Join(baseDir, ".tastecode-todos.json"), nil
+}
+
+func readTodoStore(path string) ([]todoDTO, string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []todoDTO{}, "", nil
+		}
+		return []todoDTO{}, "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return []todoDTO{}, info.ModTime().Format(time.RFC3339), err
+	}
+	todos, err := parseTodoStore(data)
+	if err != nil {
+		return []todoDTO{}, info.ModTime().Format(time.RFC3339), err
+	}
+	return todos, info.ModTime().Format(time.RFC3339), nil
+}
+
+func parseTodoStore(data []byte) ([]todoDTO, error) {
+	var decoded interface{}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, err
+	}
+	return collectTodoDTOs(decoded), nil
+}
+
+func collectTodoDTOs(value interface{}) []todoDTO {
+	switch typed := value.(type) {
+	case []interface{}:
+		todos := make([]todoDTO, 0, len(typed))
+		for _, item := range typed {
+			todos = append(todos, collectTodoDTOs(item)...)
+		}
+		return todos
+	case map[string]interface{}:
+		if nested := firstListValue(typed, "todos", "tasks", "items", "plan"); nested != nil {
+			return collectTodoDTOs(nested)
+		}
+		content := firstStringValue(typed, "content", "task", "title", "text", "step")
+		if strings.TrimSpace(content) == "" {
+			return nil
+		}
+		return []todoDTO{{
+			Content:    strings.TrimSpace(content),
+			ActiveForm: strings.TrimSpace(firstStringValue(typed, "activeForm", "active_form", "active")),
+			Status:     normalizeTodoStatus(firstStringValue(typed, "status", "state")),
+		}}
+	case string:
+		content := strings.TrimSpace(typed)
+		if content == "" {
+			return nil
+		}
+		return []todoDTO{{Content: content, Status: "pending"}}
+	default:
+		return nil
+	}
+}
+
+func firstListValue(values map[string]interface{}, keys ...string) interface{} {
+	for _, key := range keys {
+		if list, ok := values[key].([]interface{}); ok {
+			return list
+		}
+	}
+	return nil
+}
+
+func firstStringValue(values map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key]; ok && value != nil {
+			text := strings.TrimSpace(fmt.Sprint(value))
+			if text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func normalizeTodoStatus(status string) string {
+	status = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(status, "-", "_")))
+	switch {
+	case status == "done" || status == "complete" || status == "completed":
+		return "completed"
+	case status == "active" || status == "running" || status == "in_progress":
+		return "in_progress"
+	default:
+		return "pending"
+	}
 }
 
 func buildFileEntryTree(root string, rel string, depth int) (fileEntryDTO, error) {
@@ -1015,16 +1778,270 @@ func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
 	return diff, false, firstErr
 }
 
+func (s *Server) ensureTerminalPTY(terminal *terminalSession) error {
+	s.terminalMu.Lock()
+	if terminal.ptyFile != nil || terminal.Closed {
+		s.terminalMu.Unlock()
+		return nil
+	}
+	cwd := terminal.CWD
+	s.terminalMu.Unlock()
+
+	cmd, ptyFile, err := startTerminalPTY(cwd)
+	if err != nil {
+		return err
+	}
+
+	s.terminalMu.Lock()
+	if terminal.ptyFile != nil || terminal.Closed {
+		s.terminalMu.Unlock()
+		_ = ptyFile.Close()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		return nil
+	}
+	terminal.cmd = cmd
+	terminal.ptyFile = ptyFile
+	if terminal.subscribers == nil {
+		terminal.subscribers = make(map[chan terminalWSMessage]struct{})
+	}
+	s.terminalMu.Unlock()
+
+	go s.readTerminalOutput(terminal)
+	return nil
+}
+
+func startTerminalPTY(cwd string) (*exec.Cmd, *os.File, error) {
+	shell := terminalShellExecutable()
+	cmd := exec.Command(shell, terminalShellArguments(shell)...)
+	cmd.Dir = cwd
+	cmd.Env = terminalEnvironment(cwd)
+	ptyFile, err := ptypkg.StartWithSize(cmd, &ptypkg.Winsize{
+		Rows: 24,
+		Cols: 80,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return cmd, ptyFile, nil
+}
+
+func (s *Server) readTerminalOutput(terminal *terminalSession) {
+	buf := make([]byte, 4096)
+	for {
+		s.terminalMu.Lock()
+		ptyFile := terminal.ptyFile
+		s.terminalMu.Unlock()
+		if ptyFile == nil {
+			return
+		}
+		n, err := ptyFile.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			s.publishTerminalMessage(terminal, terminalWSMessage{Type: "output", Data: string(chunk)}, chunk)
+		}
+		if err != nil {
+			break
+		}
+	}
+
+	exitCode := 0
+	s.terminalMu.Lock()
+	cmd := terminal.cmd
+	ptyFile := terminal.ptyFile
+	s.terminalMu.Unlock()
+	if cmd != nil {
+		if err := cmd.Wait(); err != nil {
+			exitCode = 1
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				exitCode = exitErr.ExitCode()
+			}
+		}
+	}
+	if ptyFile != nil {
+		_ = ptyFile.Close()
+	}
+	s.closeTerminal(terminal, exitCode)
+}
+
+func (s *Server) publishTerminalMessage(terminal *terminalSession, msg terminalWSMessage, output []byte) {
+	s.terminalMu.Lock()
+	if len(output) > 0 {
+		terminal.Output = append(terminal.Output, output...)
+		if len(terminal.Output) > maxTerminalBacklogBytes {
+			terminal.Output = append([]byte(nil), terminal.Output[len(terminal.Output)-maxTerminalBacklogBytes:]...)
+		}
+	}
+	subscribers := make([]chan terminalWSMessage, 0, len(terminal.subscribers))
+	for ch := range terminal.subscribers {
+		subscribers = append(subscribers, ch)
+	}
+	s.terminalMu.Unlock()
+
+	for _, ch := range subscribers {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+func (s *Server) closeTerminal(terminal *terminalSession, exitCode int) {
+	s.terminalMu.Lock()
+	if terminal.Closed {
+		s.terminalMu.Unlock()
+		return
+	}
+	terminal.Closed = true
+	terminal.ExitCode = exitCode
+	terminal.ptyFile = nil
+	terminal.cmd = nil
+	subscribers := make([]chan terminalWSMessage, 0, len(terminal.subscribers))
+	for ch := range terminal.subscribers {
+		subscribers = append(subscribers, ch)
+		delete(terminal.subscribers, ch)
+	}
+	s.terminalMu.Unlock()
+
+	for _, ch := range subscribers {
+		select {
+		case ch <- terminalWSMessage{Type: "exit", ExitCode: exitCode}:
+		default:
+		}
+		close(ch)
+	}
+}
+
+func (s *Server) subscribeTerminal(terminal *terminalSession) ([]byte, bool, int, chan terminalWSMessage) {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	backlog := append([]byte(nil), terminal.Output...)
+	updates := make(chan terminalWSMessage, 64)
+	if !terminal.Closed {
+		if terminal.subscribers == nil {
+			terminal.subscribers = make(map[chan terminalWSMessage]struct{})
+		}
+		terminal.subscribers[updates] = struct{}{}
+	}
+	return backlog, terminal.Closed, terminal.ExitCode, updates
+}
+
+func (s *Server) unsubscribeTerminal(terminal *terminalSession, updates chan terminalWSMessage) {
+	s.terminalMu.Lock()
+	if _, ok := terminal.subscribers[updates]; ok {
+		delete(terminal.subscribers, updates)
+		close(updates)
+	}
+	s.terminalMu.Unlock()
+}
+
+func (s *Server) writeTerminalInput(terminal *terminalSession, data string) error {
+	s.terminalMu.Lock()
+	ptyFile := terminal.ptyFile
+	closed := terminal.Closed
+	s.terminalMu.Unlock()
+	if closed || ptyFile == nil {
+		return fmt.Errorf("terminal is not running")
+	}
+	_, err := ptyFile.Write([]byte(data))
+	return err
+}
+
+func (s *Server) resizeTerminal(terminal *terminalSession, cols int, rows int) error {
+	s.terminalMu.Lock()
+	ptyFile := terminal.ptyFile
+	closed := terminal.Closed
+	s.terminalMu.Unlock()
+	if closed || ptyFile == nil {
+		return nil
+	}
+	return ptypkg.Setsize(ptyFile, &ptypkg.Winsize{
+		Rows: uint16(rows),
+		Cols: uint16(cols),
+	})
+}
+
+func terminalShellExecutable() string {
+	shell := strings.TrimSpace(os.Getenv("SHELL"))
+	if shell != "" {
+		return shell
+	}
+	if _, err := os.Stat("/bin/zsh"); err == nil {
+		return "/bin/zsh"
+	}
+	return "/bin/sh"
+}
+
+func terminalShellArguments(shell string) []string {
+	switch strings.ToLower(filepath.Base(shell)) {
+	case "zsh", "bash", "sh", "ksh":
+		return []string{"-l"}
+	case "fish":
+		return []string{"--login"}
+	default:
+		return nil
+	}
+}
+
+func terminalEnvironment(cwd string) []string {
+	overrides := map[string]string{
+		"TERM":            "xterm-256color",
+		"COLORTERM":       "truecolor",
+		"TERM_PROGRAM":    "TasteCode",
+		"PWD":             cwd,
+		"CLICOLOR":        "1",
+		"CLICOLOR_FORCE":  "1",
+		"FORCE_COLOR":     "1",
+		"TASTECODE_COLOR": "1",
+	}
+	skip := map[string]struct{}{
+		"NO_COLOR":        {},
+		"CLICOLOR":        {},
+		"CLICOLOR_FORCE":  {},
+		"COLORTERM":       {},
+		"FORCE_COLOR":     {},
+		"PWD":             {},
+		"TASTECODE_COLOR": {},
+		"TERM":            {},
+		"TERM_PROGRAM":    {},
+	}
+	env := make([]string, 0, len(os.Environ())+len(overrides))
+	for _, item := range os.Environ() {
+		key, _, ok := strings.Cut(item, "=")
+		if !ok {
+			continue
+		}
+		if _, blocked := skip[key]; blocked {
+			continue
+		}
+		env = append(env, item)
+	}
+	env = append(env,
+		"TERM="+overrides["TERM"],
+		"COLORTERM="+overrides["COLORTERM"],
+		"TERM_PROGRAM="+overrides["TERM_PROGRAM"],
+		"PWD="+overrides["PWD"],
+		"CLICOLOR="+overrides["CLICOLOR"],
+		"CLICOLOR_FORCE="+overrides["CLICOLOR_FORCE"],
+		"FORCE_COLOR="+overrides["FORCE_COLOR"],
+		"TASTECODE_COLOR="+overrides["TASTECODE_COLOR"],
+	)
+	return env
+}
+
 func terminalToDTO(terminal *terminalSession) terminalDTO {
 	if terminal == nil {
 		return terminalDTO{}
 	}
 	history := append([]terminalEventDTO(nil), terminal.History...)
 	return terminalDTO{
-		ID:      terminal.ID,
-		Name:    terminal.Name,
-		CWD:     terminal.CWD,
-		History: history,
+		ID:       terminal.ID,
+		Name:     terminal.Name,
+		CWD:      terminal.CWD,
+		History:  history,
+		Running:  terminal.ptyFile != nil && !terminal.Closed,
+		ExitCode: terminal.ExitCode,
 	}
 }
 
