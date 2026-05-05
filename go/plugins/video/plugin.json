@@ -1,0 +1,293 @@
+{
+  "name": "video",
+  "version": "0.1.0",
+  "description": "Short-form video planning and production workflow plugin inspired by OpenShorts: clip generation, AI shorts, captions, hooks, render plans, QA, and publishing handoff.",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "tools": [
+    {
+      "name": "video",
+      "description": "Create and load short-form video workflow assets, initialize .planning/video production sessions, and guide assistant-driven video feature implementation.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "load",
+              "run",
+              "search",
+              "new",
+              "plan",
+              "short",
+              "shorts",
+              "generate",
+              "ugc",
+              "ai_short",
+              "ai_shorts",
+              "clip",
+              "clip_generator",
+              "youtube",
+              "youtube_studio",
+              "storyboard",
+              "render_plan",
+              "reframe",
+              "smart_reframe",
+              "demo",
+              "app_demo",
+              "desktop_demo",
+              "status",
+              "scaffold"
+            ],
+            "description": "Asset operation or video workflow action."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["command", "workflow", "agent", "reference"],
+            "description": "Asset type for load/search."
+          },
+          "name": {
+            "type": "string",
+            "description": "Asset name without .md, such as video, ai-shorts, clip-generator, or openshorts-reference."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled video asset text."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional free-form arguments or focus for the video task."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Short-form video objective, product, campaign, content idea, or implementation target."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "topic": {
+            "type": "string",
+            "description": "Topic for a short, YouTube studio asset, or generated video."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["short", "ugc", "clip", "youtube", "render", "reframe", "demo", "implementation"],
+            "description": "Video workflow mode. Defaults from the action."
+          },
+          "url": {
+            "type": "string",
+            "description": "Source URL for website/product analysis, YouTube source video, or reference page."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "Alias for url."
+          },
+          "video_url": {
+            "type": "string",
+            "description": "Source long-form video URL for clip generation."
+          },
+          "product_url": {
+            "type": "string",
+            "description": "Product or website URL for AI UGC shorts."
+          },
+          "input_path": {
+            "type": "string",
+            "description": "Local source video path for clip generation, rendering, reframing, or desktop demo processing."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Output path for smart 9:16 reframed or mobile demo video. Defaults to .planning/video/outputs/<input>-1080x1920.mp4."
+          },
+          "output": {
+            "type": "string",
+            "description": "Alias for output_path."
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600,
+            "description": "Target video duration in seconds."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "Target aspect ratio, usually 9:16 for shorts."
+          },
+          "target_width": {
+            "type": "integer",
+            "minimum": 120,
+            "maximum": 4320,
+            "description": "Rendered output width. Defaults to 1080."
+          },
+          "target_height": {
+            "type": "integer",
+            "minimum": 120,
+            "maximum": 7680,
+            "description": "Rendered output height. Defaults from aspect_ratio, usually 1920."
+          },
+          "strategy": {
+            "type": "string",
+            "enum": ["smart", "auto", "background", "fallback", "blur", "letterbox"],
+            "description": "Reframe strategy. smart uses OpenCV action-aware tracking; background uses FFmpeg blur/fill fallback."
+          },
+          "focus_mode": {
+            "type": "string",
+            "enum": ["auto", "subject", "action", "cursor", "motion", "window"],
+            "description": "Smart reframe focus target. auto follows faces/people first, then mouse/cursor, keyboard typing changes, active windows, and screen action/motion for macOS/desktop recordings."
+          },
+          "sample_interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "Analyze every N frames for subject tracking. Defaults to 6."
+          },
+          "smoothing": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1,
+            "description": "Crop movement smoothing factor. Defaults to 0.18."
+          },
+          "dead_zone": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5,
+            "description": "Subject movement tolerance before panning. Defaults to 0.08 of crop size."
+          },
+          "zoom_mode": {
+            "type": "string",
+            "enum": ["auto", "fit", "off"],
+            "description": "Smart zoom behavior. auto/fit adjusts crop scale to keep the subject or active window visible; off keeps a fixed crop."
+          },
+          "fit_mode": {
+            "type": "string",
+            "enum": ["auto", "contain", "fit", "crop", "off"],
+            "description": "How to handle a subject/window too large for the vertical crop. auto/contain can place the focus region over a blurred background so it fits the frame."
+          },
+          "window_fit": {
+            "type": "boolean",
+            "description": "Alias for fit_mode=contain when true, fit_mode=crop when false."
+          },
+          "subject_padding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Padding around detected subject/window before computing smart zoom. Defaults to 0.22."
+          },
+          "min_zoom": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "Minimum smart zoom. Defaults to 1.0."
+          },
+          "max_zoom": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "Maximum smart zoom-in. Defaults to 2.4."
+          },
+          "zoom_smoothing": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1,
+            "description": "Smoothing factor for zoom changes. Defaults from smoothing."
+          },
+          "zoom_dead_zone": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5,
+            "description": "Relative zoom-change tolerance before resizing the crop. Defaults to 0.04."
+          },
+          "detect_people": {
+            "type": "boolean",
+            "description": "Enable slower OpenCV HOG person detection when faces are not detected."
+          },
+          "script": {
+            "type": "string",
+            "description": "Narration and subtitle script for demo videos."
+          },
+          "narration": {
+            "type": "string",
+            "description": "Alias for script."
+          },
+          "voiceover": {
+            "type": "string",
+            "description": "Alias for script."
+          },
+          "subtitle_text": {
+            "type": "string",
+            "description": "Alias for script when generating subtitles."
+          },
+          "caption_text": {
+            "type": "string",
+            "description": "Alias for script when generating captions."
+          },
+          "caption_max_chars": {
+            "type": "integer",
+            "minimum": 24,
+            "maximum": 80,
+            "description": "Maximum characters per generated subtitle line. Defaults to 44."
+          },
+          "generate_subtitles": {
+            "type": "boolean",
+            "description": "Generate a sidecar SRT subtitle file for demo videos. Defaults to true."
+          },
+          "burn_subtitles": {
+            "type": "boolean",
+            "description": "Burn generated subtitles into the demo video when FFmpeg supports it. Defaults to true."
+          },
+          "mux_subtitles": {
+            "type": "boolean",
+            "description": "Mux generated SRT subtitles as an MP4 timed-text track when subtitles are not burned. Defaults to true."
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "description": "Generate local text-to-speech narration for demo videos using macOS say or espeak. Defaults to true."
+          },
+          "voice": {
+            "type": "string",
+            "description": "Optional local TTS voice name."
+          },
+          "crf": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 51,
+            "description": "FFmpeg H.264 CRF when muxing or fallback rendering. Defaults to 20."
+          },
+          "preset": {
+            "type": "string",
+            "description": "FFmpeg x264 preset. Defaults to veryfast."
+          },
+          "platform": {
+            "type": "string",
+            "description": "Target platform such as tiktok, reels, youtube-shorts, or all."
+          },
+          "planning_dir": {
+            "type": "string",
+            "description": "Planning directory path, relative to workspace unless absolute. Defaults to .planning."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "session": {
+            "type": "string",
+            "description": "Existing video session id for status/load operations."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/video.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}

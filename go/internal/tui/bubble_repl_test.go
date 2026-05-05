@@ -6,10 +6,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
+
+func stripANSI(s string) string {
+	var b strings.Builder
+	runes := []rune(s)
+	for i := 0; i < len(runes); i++ {
+		if runes[i] == '\x1b' && i+1 < len(runes) && runes[i+1] == '[' {
+			i += 2
+			for i < len(runes) && !unicode.IsLetter(runes[i]) {
+				i++
+			}
+			continue
+		}
+		b.WriteRune(runes[i])
+	}
+	return b.String()
+}
 
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
@@ -62,6 +79,30 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	}
 	if !model.hasStreamingAssistant() {
 		t.Fatal("submit should create a streaming assistant placeholder")
+	}
+}
+
+func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 24
+	model.busy = true
+
+	view := model.View()
+	phase := stripANSI(model.activeMainContentStatus())
+	footer := stripANSI(model.footer())
+	if !strings.Contains(phase, "Thinking") {
+		t.Fatalf("active main content status should show thinking: %q", phase)
+	}
+	if strings.Contains(footer, "Thinking") {
+		t.Fatalf("footer should not duplicate the live thinking spinner:\n%s", footer)
+	}
+	phaseIndex := strings.Index(stripANSI(view), strings.TrimSpace(phase))
+	footerIndex := strings.Index(stripANSI(view), "› ")
+	if phaseIndex < 0 || footerIndex < 0 || phaseIndex > footerIndex {
+		t.Fatalf("thinking status should render at bottom of main content above footer:\n%s", view)
 	}
 }
 
@@ -154,6 +195,9 @@ func TestBubbleREPLShowsSlashCommandSuggestions(t *testing.T) {
 	if !strings.Contains(view, "/help") || !strings.Contains(view, "/status") {
 		t.Fatalf("view should show default slash suggestions:\n%s", view)
 	}
+	if !strings.Contains(view, "/gsd") || !strings.Contains(view, "/video") {
+		t.Fatalf("view should show workflow slash suggestions:\n%s", view)
+	}
 }
 
 func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
@@ -180,6 +224,59 @@ func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
 	}
 	if model.cursor != len(model.input) {
 		t.Fatalf("cursor = %d, want %d", model.cursor, len(model.input))
+	}
+}
+
+func TestVideoToolOutputShowsStructuredDemoDetails(t *testing.T) {
+	parsed := map[string]interface{}{
+		"ok":                   true,
+		"action":               "demo",
+		"status":               "complete",
+		"output_path":          "/tmp/demo.mp4",
+		"report":               "/tmp/DEMO.md",
+		"target_width":         float64(1080),
+		"target_height":        float64(1920),
+		"method":               "opencv_action_aware_tracking_zoom_fit",
+		"frames_processed":     float64(120),
+		"detections":           float64(16),
+		"subtitle_path":        "/tmp/captions.srt",
+		"narration_path":       "/tmp/narration.aiff",
+		"subtitles_burned":     true,
+		"subtitle_track_muxed": false,
+		"audio_generated":      true,
+		"audio_muxed":          true,
+		"focus_mode":           "window",
+		"zoom_mode":            "auto",
+		"fit_mode":             "auto",
+		"tracking": map[string]interface{}{
+			"subject_hits": float64(0),
+			"cursor_hits":  float64(4),
+			"window_hits":  float64(12),
+			"motion_hits":  float64(8),
+		},
+		"zoom": map[string]interface{}{
+			"min_zoom": float64(1),
+			"max_zoom": float64(1.4),
+			"avg_zoom": float64(1.2),
+		},
+		"script": "A clear mobile demo narration.",
+	}
+
+	joined := strings.Join(formatVideoToolOutput(parsed, true), "\n")
+	for _, want := range []string{
+		"video demo complete",
+		"demo assets:",
+		"captions: /tmp/captions.srt",
+		"audio: generated=true muxed=true",
+		"smooth reframe:",
+		"focus: window",
+		"tracking: subject=0",
+		"zoom: min=1",
+		"script: A clear mobile demo narration.",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("formatted demo output missing %q:\n%s", want, joined)
+		}
 	}
 }
 
@@ -704,6 +801,22 @@ func TestBubbleREPLContextWindowWarnsAndShowsCompactionTip(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLContextWindowClampsOverLimitFooter(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		ContextUsed: 300_000,
+		ContextMax:  200_000,
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	footer := model.footer()
+	if !strings.Contains(footer, "ctx 200k+/200k 100%") ||
+		strings.Contains(footer, "300k/200k") ||
+		strings.Contains(footer, "150%") {
+		t.Fatalf("footer should cap context display at the model max while marking overflow:\n%s", footer)
+	}
+}
+
 func TestContextWindowPercentStartsAtOneForNonZeroUsage(t *testing.T) {
 	if got := contextWindowPercent(1, 200_000); got != 1 {
 		t.Fatalf("percent = %d, want 1", got)
@@ -1213,6 +1326,22 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}
 }
 
+func TestTodoToolLineStyleKeepsStatusHighlightAfterToolCompletes(t *testing.T) {
+	doneFG := fmt.Sprint(todoToolLineStyle("  ✓ Write tests").GetForeground())
+	if doneFG == fmt.Sprint(toolDoneBodyStyle.GetForeground()) {
+		t.Fatalf("completed todo line should not use generic completed tool gray")
+	}
+	if doneFG != fmt.Sprint(todoDoneLineStyle.GetForeground()) {
+		t.Fatalf("completed todo foreground = %s, want %s", doneFG, fmt.Sprint(todoDoneLineStyle.GetForeground()))
+	}
+	if got := fmt.Sprint(todoToolLineStyle("  ◆ Implement TUI todo list").GetForeground()); got != fmt.Sprint(todoActiveLineStyle.GetForeground()) {
+		t.Fatalf("active todo foreground = %s, want %s", got, fmt.Sprint(todoActiveLineStyle.GetForeground()))
+	}
+	if got := fmt.Sprint(todoToolLineStyle("  ○ Run tests").GetForeground()); got != fmt.Sprint(todoPendingLineStyle.GetForeground()) {
+		t.Fatalf("pending todo foreground = %s, want %s", got, fmt.Sprint(todoPendingLineStyle.GetForeground()))
+	}
+}
+
 func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1247,8 +1376,8 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "  ok") {
-		t.Fatalf("tool result should show command and hide output by default:\n%s", view)
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || !strings.Contains(view, "stdout 1 line") || !strings.Contains(view, "ok") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") {
+		t.Fatalf("tool result should show command and compact bash output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
@@ -1353,6 +1482,54 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	doneFrame := strings.Join(renderToolBlockWithFrame(done, 80, false, 1), "\n")
 	if !strings.Contains(doneFrame, "◆ bash") || strings.Contains(doneFrame, "◇ bash") || strings.Contains(doneFrame, "bash running") {
 		t.Fatalf("completed tool should stop animation and use fixed done header:\n%s", doneFrame)
+	}
+}
+
+func TestBubbleREPLBashToolCompactPreview(t *testing.T) {
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "bash",
+		ToolInput: `{"command":"go test ./..."}`,
+		Content:   `{"stdout":"ok pkg/a\nok pkg/b\nok pkg/c\nok pkg/d\nok pkg/e\n","stderr":"","durationMs":1234,"noOutputExpected":false}`,
+	}
+
+	compact := strings.Join(renderToolBlock(entry, 100, false), "\n")
+	if !strings.Contains(compact, "◆ bash") ||
+		!strings.Contains(compact, "$ go test ./...") ||
+		!strings.Contains(compact, "exit 0") ||
+		!strings.Contains(compact, "1.2s") ||
+		!strings.Contains(compact, "stdout 5 lines") ||
+		!strings.Contains(compact, "ok pkg/a") ||
+		!strings.Contains(compact, "output lines hidden (ctrl+o)") ||
+		strings.Contains(compact, "ok pkg/e") ||
+		strings.Contains(compact, "{") {
+		t.Fatalf("compact bash block should show command, summary, and bounded preview:\n%s", compact)
+	}
+
+	expanded := strings.Join(renderToolBlock(entry, 100, true), "\n")
+	if !strings.Contains(expanded, "stdout") ||
+		!strings.Contains(expanded, "ok pkg/e") ||
+		strings.Contains(expanded, "output lines hidden (ctrl+o)") ||
+		strings.Contains(expanded, "{") {
+		t.Fatalf("expanded bash block should show full stdout without raw JSON:\n%s", expanded)
+	}
+}
+
+func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "bash",
+		ToolInput: `{"command":"npm test"}`,
+		Content:   `{"stdout":"","stderr":"failed test\nstack line","returnCodeInterpretation":"exit_code:2","noOutputExpected":false}`,
+	}
+
+	view := strings.Join(renderToolBlock(entry, 100, false), "\n")
+	if !strings.Contains(view, "$ npm test") ||
+		!strings.Contains(view, "exit 2") ||
+		!strings.Contains(view, "stderr 2 lines") ||
+		!strings.Contains(view, "failed test") ||
+		strings.Contains(view, "{") {
+		t.Fatalf("bash stderr summary should be readable without raw JSON:\n%s", view)
 	}
 }
 
@@ -1657,4 +1834,37 @@ func applyBubbleTestCmd(t *testing.T, model bubbleREPLModel, cmd tea.Cmd) bubble
 		model = next.(bubbleREPLModel)
 	}
 	return model
+}
+
+func TestPrepareBubblePromptWithImageMarkers(t *testing.T) {
+	submitted, display := prepareBubblePromptWithImageMarkers("describe this @image:/tmp/screen.png please")
+	if submitted != "describe this please\n\nAttached image: /tmp/screen.png" {
+		t.Fatalf("submitted = %q", submitted)
+	}
+	if display != "describe this please\n📎 image: /tmp/screen.png" {
+		t.Fatalf("display = %q", display)
+	}
+}
+
+func TestBubbleREPLSubmitsImageMarkerSummary(t *testing.T) {
+	var got string
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		got = input
+		return BubbleREPLSubmitResult{Output: "ok"}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("what is here @image=shot.png")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+	if got != "what is here\n\nAttached image: shot.png" {
+		t.Fatalf("submitted input = %q", got)
+	}
+	if len(model.history) == 0 || !strings.Contains(model.history[0].Content, "📎 image: shot.png") {
+		t.Fatalf("history should show image attachment, got %#v", model.history)
+	}
 }

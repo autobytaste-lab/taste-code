@@ -5,12 +5,14 @@ import (
 	"sync"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 // SessionTracer records telemetry events during conversation turns.
 type SessionTracer struct {
 	sessionID string
 	sink      TelemetrySink
+	sequence  uint64
 	mu        sync.Mutex
 }
 
@@ -102,23 +104,78 @@ func (t *SessionTracer) RecordTurnFailed(iteration int, errMsg string) {
 	t.record("turn_failed", attrs)
 }
 
+// RecordContextCompaction records a session compaction decision that changed
+// the active conversation context or wrote a backup for later recovery.
+func (t *SessionTracer) RecordContextCompaction(stage string, event *types.AutoCompactionEvent) {
+	if t.sink == nil || event == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"stage":                 stage,
+		"removed_message_count": event.RemovedMessageCount,
+		"reason":                event.Reason,
+		"task_kind":             event.TaskKind,
+		"before_tokens":         event.BeforeTokens,
+		"after_tokens":          event.AfterTokens,
+		"required_free_tokens":  event.RequiredFreeTokens,
+		"available_free_tokens": event.AvailableFreeTokens,
+		"pressure":              event.Pressure,
+	}
+	if event.BackupPath != "" {
+		attrs["backup_path"] = event.BackupPath
+	}
+	if event.BeforeTokens > 0 && event.AfterTokens > 0 {
+		attrs["saved_tokens"] = max(0, event.BeforeTokens-event.AfterTokens)
+	}
+	t.record("context_compaction", attrs)
+}
+
+// RecordProviderContextProjection records provider-facing transcript projection,
+// where large local messages stay in the session but are shortened before send.
+func (t *SessionTracer) RecordProviderContextProjection(originalTokens, projectedTokens, originalMessages, projectedMessages int) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"original_tokens":    originalTokens,
+		"projected_tokens":   projectedTokens,
+		"saved_tokens":       max(0, originalTokens-projectedTokens),
+		"original_messages":  originalMessages,
+		"projected_messages": projectedMessages,
+	}
+	t.record("provider_context_projection", attrs)
+}
+
 // record is an internal helper that records a session trace event.
 func (t *SessionTracer) record(name string, attributes map[string]interface{}) {
 	if t.sink == nil {
 		return
 	}
-	record := SessionTraceRecord{
-		SessionID:   t.sessionID,
-		Name:        name,
-		TimestampMs: currentTimestampMs(),
-		Attributes:  attributes,
-	}
-	event := NewSessionTraceTelemetryEvent(record)
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	record := SessionTraceRecord{
+		SessionID:   t.sessionID,
+		Sequence:    t.sequence,
+		Name:        name,
+		TimestampMs: currentTimestampMs(),
+		Attributes:  cloneTraceAttributes(attributes),
+	}
+	t.sequence++
+	event := NewSessionTraceTelemetryEvent(record)
 	if err := t.sink.Record(event); err != nil {
 		logger.Default().Error("telemetry.record_failed", err, "event_name", name, "session_id", t.sessionID)
 	}
+}
+
+func cloneTraceAttributes(attrs map[string]interface{}) map[string]interface{} {
+	if attrs == nil {
+		return nil
+	}
+	cloned := make(map[string]interface{}, len(attrs))
+	for k, v := range attrs {
+		cloned[k] = v
+	}
+	return cloned
 }
 
 // RecordHTTPRequestStarted records an HTTP request that has begun.

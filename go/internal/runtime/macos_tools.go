@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,6 +35,16 @@ type macOSOpenInput struct {
 	App            string `json:"app,omitempty"`
 	Reveal         bool   `json:"reveal,omitempty"`
 	Background     bool   `json:"background,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+}
+
+type macOSScreenRecordInput struct {
+	OutputPath     string `json:"output_path,omitempty"`
+	Duration       int    `json:"duration,omitempty"`
+	DisplayID      int    `json:"display_id,omitempty"`
+	Region         string `json:"region,omitempty"`
+	CaptureCursor  *bool  `json:"capture_cursor,omitempty"`
+	OpenAfter      bool   `json:"open_after,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 
@@ -65,6 +76,16 @@ func handleMacOSOpenBuiltin(input string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return handleMacOSOpen(ctx, input, cwd)
+}
+
+func handleMacOSScreenRecordBuiltin(input string) (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	return handleMacOSScreenRecord(ctx, input, cwd)
 }
 
 func handleMacOSSystemProfiler(ctx context.Context, input string) (string, error) {
@@ -262,6 +283,111 @@ func handleMacOSOpen(ctx context.Context, input string, baseDir string) (string,
 		"stderr":  stderr,
 		"success": true,
 	})
+}
+
+func handleMacOSScreenRecord(ctx context.Context, input string, baseDir string) (string, error) {
+	if err := requireDarwinTool("macos_screen_record"); err != nil {
+		return "", err
+	}
+	var params macOSScreenRecordInput
+	if strings.TrimSpace(input) != "" {
+		if err := json.Unmarshal([]byte(input), &params); err != nil {
+			params.OutputPath = strings.TrimSpace(input)
+		}
+	}
+	outputPath, err := resolveMacOSRecordingOutputPath(baseDir, params.OutputPath)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
+		return "", err
+	}
+	duration := params.Duration
+	if duration < 0 {
+		return "", fmt.Errorf("duration must be non-negative")
+	}
+	if duration > 3600 {
+		duration = 3600
+	}
+	timeoutSeconds := params.TimeoutSeconds
+	if timeoutSeconds <= 0 {
+		if duration > 0 {
+			timeoutSeconds = duration + 30
+		} else {
+			timeoutSeconds = 300
+		}
+	}
+	timeout := boundedTimeout(timeoutSeconds, 1, 3660, 300)
+
+	args := []string{"-v"}
+	if duration > 0 {
+		args = append(args, "-V", strconv.Itoa(duration))
+	}
+	if params.DisplayID > 0 {
+		args = append(args, "-D", strconv.Itoa(params.DisplayID))
+	}
+	if strings.TrimSpace(params.Region) != "" {
+		if !isSafeScreenCaptureRegion(params.Region) {
+			return "", fmt.Errorf("region must be x,y,width,height")
+		}
+		args = append(args, "-R", strings.TrimSpace(params.Region))
+	}
+	if params.CaptureCursor != nil && !*params.CaptureCursor {
+		args = append(args, "-C")
+	}
+	args = append(args, outputPath)
+	stdout, stderr, err := runMacOSCommand(ctx, timeout, "screencapture", args...)
+	if err != nil {
+		return "", commandError("screencapture", stderr, err)
+	}
+	opened := false
+	openStderr := ""
+	if params.OpenAfter {
+		_, openErrText, openErr := runMacOSCommand(ctx, 15*time.Second, "open", outputPath)
+		openStderr = openErrText
+		if openErr != nil {
+			return "", commandError("open", openErrText, openErr)
+		}
+		opened = true
+	}
+	return toJSON(map[string]interface{}{
+		"output_path": outputPath,
+		"duration":    duration,
+		"args":        append([]string{"screencapture"}, args...),
+		"stdout":      stdout,
+		"stderr":      stderr,
+		"open_stderr": openStderr,
+		"opened":      opened,
+		"success":     true,
+	})
+}
+
+func resolveMacOSRecordingOutputPath(baseDir string, outputPath string) (string, error) {
+	outputPath = strings.TrimSpace(outputPath)
+	if outputPath == "" {
+		outputPath = filepath.Join(".tastecode", "recordings", fmt.Sprintf("screen-%s.mov", time.Now().Format("20060102-150405")))
+	}
+	resolved, err := resolveMacOSPath(baseDir, outputPath)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(filepath.Ext(resolved)) == "" {
+		resolved += ".mov"
+	}
+	return resolved, nil
+}
+
+func isSafeScreenCaptureRegion(value string) bool {
+	parts := strings.Split(strings.TrimSpace(value), ",")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, part := range parts {
+		if _, err := strconv.Atoi(strings.TrimSpace(part)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func requireDarwinTool(name string) error {

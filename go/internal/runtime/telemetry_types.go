@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -332,6 +333,7 @@ type TelemetrySink interface {
 
 // MemoryTelemetrySink stores all recorded events in memory (for testing).
 type MemoryTelemetrySink struct {
+	mu     sync.Mutex
 	events []TelemetryEvent
 	seq    atomic.Uint64
 }
@@ -345,12 +347,23 @@ func NewMemoryTelemetrySink() *MemoryTelemetrySink {
 
 // Record stores the event in memory and returns its sequence number.
 func (s *MemoryTelemetrySink) Record(event TelemetryEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	seq := s.seq.Add(1) - 1
-	event.SessionTraceRecord = &SessionTraceRecord{
-		SessionID:   "memory-sink",
-		Sequence:    seq,
-		Name:        event.Type,
-		TimestampMs: currentTimestampMs(),
+	if event.SessionTraceRecord != nil {
+		record := *event.SessionTraceRecord
+		if record.TimestampMs == 0 {
+			record.TimestampMs = currentTimestampMs()
+		}
+		event.SessionTraceRecord = &record
+	} else {
+		event.SessionTraceRecord = &SessionTraceRecord{
+			SessionID:   "memory-sink",
+			Sequence:    seq,
+			Name:        event.Type,
+			TimestampMs: currentTimestampMs(),
+		}
 	}
 	s.events = append(s.events, event)
 	return nil
@@ -358,6 +371,9 @@ func (s *MemoryTelemetrySink) Record(event TelemetryEvent) error {
 
 // Events returns all recorded events.
 func (s *MemoryTelemetrySink) Events() []TelemetryEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	result := make([]TelemetryEvent, len(s.events))
 	copy(result, s.events)
 	return result
@@ -365,6 +381,9 @@ func (s *MemoryTelemetrySink) Events() []TelemetryEvent {
 
 // EventTypes returns the types of all recorded events.
 func (s *MemoryTelemetrySink) EventTypes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	types := make([]string, len(s.events))
 	for i, e := range s.events {
 		types[i] = e.Type
@@ -374,12 +393,16 @@ func (s *MemoryTelemetrySink) EventTypes() []string {
 
 // Clear removes all recorded events.
 func (s *MemoryTelemetrySink) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.events = s.events[:0]
 	s.seq.Store(0)
 }
 
 // JsonlTelemetrySink writes telemetry events as JSON lines to a file.
 type JsonlTelemetrySink struct {
+	mu   sync.Mutex
 	path string
 	file *os.File
 }
@@ -414,6 +437,9 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 		return fmt.Errorf("jsonl sink: marshal event: %w", err)
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if _, err := s.file.Write(append(line, '\n')); err != nil {
 		return fmt.Errorf("jsonl sink: write line: %w", err)
 	}
@@ -427,6 +453,9 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 
 // Close flushes and closes the underlying file.
 func (s *JsonlTelemetrySink) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.file != nil {
 		return s.file.Close()
 	}

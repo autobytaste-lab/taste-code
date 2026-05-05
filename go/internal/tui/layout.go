@@ -567,11 +567,12 @@ func (f *FooterInfo) renderProgressBarInline(width int) string {
 	}
 
 	budget := *f.TokenBudget
-	total := f.TotalTokens()
-	ratio := float64(total) / float64(budget)
-	if ratio > 1.0 {
-		ratio = 1.0
+	if budget == 0 {
+		return ""
 	}
+	total := f.TotalTokens()
+	displayTotal, overBudget := clampContextWindowUsed(total, budget)
+	ratio := float64(displayTotal) / float64(budget)
 	filled := int(ratio * float64(barWidth))
 	empty := barWidth - filled
 	if empty < 0 {
@@ -592,7 +593,10 @@ func (f *FooterInfo) renderProgressBarInline(width int) string {
 	out.WriteString("\x1b[0m\x1b[90m")
 	out.WriteString(strings.Repeat("░", empty))
 	out.WriteString("\x1b[0m\x1b[37m ")
-	out.WriteString(formatNumber(total))
+	out.WriteString(formatNumber(displayTotal))
+	if overBudget {
+		out.WriteString("+")
+	}
 	out.WriteString("/")
 	out.WriteString(formatBudget(budget))
 	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")

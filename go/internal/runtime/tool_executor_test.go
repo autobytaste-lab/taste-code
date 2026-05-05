@@ -77,6 +77,65 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 }
 
+func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	output, err := exec.Execute(ctx, "video", `{"action":"status"}`)
+	if err != nil {
+		t.Fatalf("video status failed: %v; output=%s", err, output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("video output is not JSON: %v; output=%s", err, output)
+	}
+	expectedWorkspace := baseDir
+	if resolved, err := filepath.EvalSymlinks(baseDir); err == nil {
+		expectedWorkspace = resolved
+	}
+	if parsed["action"] != "status" || parsed["workspace"] != expectedWorkspace {
+		t.Fatalf("unexpected video status output: %#v", parsed)
+	}
+}
+
+func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
+	schema := videoToolInputSchema()
+	properties, ok := schema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("video schema properties missing: %#v", schema)
+	}
+	for _, key := range []string{"zoom_mode", "fit_mode", "window_fit", "subject_padding", "min_zoom", "max_zoom", "zoom_smoothing", "zoom_dead_zone"} {
+		if _, ok := properties[key]; !ok {
+			t.Fatalf("video schema missing %s", key)
+		}
+	}
+	for _, key := range []string{"script", "generate_subtitles", "burn_subtitles", "mux_subtitles", "generate_audio", "voice"} {
+		if _, ok := properties[key]; !ok {
+			t.Fatalf("video schema missing demo option %s", key)
+		}
+	}
+	focus, ok := properties["focus_mode"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("focus_mode schema missing: %#v", properties["focus_mode"])
+	}
+	values, ok := focus["enum"].([]string)
+	if !ok {
+		t.Fatalf("focus_mode enum missing: %#v", focus)
+	}
+	foundWindow := false
+	for _, value := range values {
+		if value == "window" {
+			foundWindow = true
+			break
+		}
+	}
+	if !foundWindow {
+		t.Fatalf("focus_mode should include window: %#v", values)
+	}
+}
+
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -644,6 +703,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "automation":
 		return `{"action":"status","run_id":"probe"}`
+	case "video":
+		return `{"action":"status"}`
 	case "tool_search":
 		return `{}`
 	case "knowledge_graph_build":
@@ -775,6 +836,7 @@ func rustToolNameAliases() map[string]string {
 		"TodoWrite":                    "todo_write",
 		"Skill":                        "skill",
 		"Agent":                        "agent",
+		"Video":                        "video",
 		"ToolSearch":                   "tool_search",
 		"ModelRegistryStatus":          "model_registry_status",
 		"ModelRoutePreview":            "model_route_preview",

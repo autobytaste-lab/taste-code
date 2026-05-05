@@ -153,12 +153,16 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleMacOSAppList(input)
 	case "macos_open":
 		return handleMacOSOpen(ctx, input, t.baseDir)
+	case "macos_screen_record":
+		return handleMacOSScreenRecord(ctx, input, t.baseDir)
 	case "browser_start", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_press", "browser_close":
 		return t.handleBrowser(ctx, canonicalName, input)
 	case "agent":
 		return t.handleAgent(input)
 	case "autonomous", "automation":
 		return executeBuiltinTool(canonicalName, input)
+	case "video":
+		return t.handleVideo(ctx, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
 		"team_create", "team_list", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
@@ -259,6 +263,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"mcpauth":                      "mcp_auth",
 		"macosapplist":                 "macos_app_list",
 		"macosopen":                    "macos_open",
+		"macosscreenrecord":            "macos_screen_record",
 		"macosspotlightsearch":         "macos_spotlight_search",
 		"macossystemprofiler":          "macos_system_profiler",
 		"remotetrigger":                "remote_trigger",

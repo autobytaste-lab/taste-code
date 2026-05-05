@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -208,9 +209,25 @@ type Repl struct {
 
 func (*Repl) isCliAction() {}
 
+// Web starts the browser UI backed by the interactive runtime.
+type Web struct {
+	Model           string
+	AllowedTools    []string
+	PermissionMode  config.PermissionMode
+	BaseCommit      string
+	ReasoningEffort string
+	AllowBroadCwd   bool
+	Theme           string
+	Host            string
+	Port            int
+	Open            bool
+}
+
+func (*Web) isCliAction() {}
+
 // HelpTopic shows help for a specific topic.
 type HelpTopic struct {
-	Topic string // "status", "sandbox", "doctor", "acp"
+	Topic string
 }
 
 func (*HelpTopic) isCliAction() {}
@@ -493,7 +510,7 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "web":
 			return &HelpTopic{Topic: topic}, nil
 		}
 	}
@@ -564,6 +581,9 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "export":
 		return parseExportArgs(rest[1:], outputFormat)
 
+	case "web":
+		return parseWebArgs(rest[1:], model, allowedToolValues, mode, baseCommit, reasoningEffort, allowBroadCwd, themeName)
+
 	case "prompt":
 		if len(rest) < 2 {
 			return nil, fmt.Errorf("prompt subcommand requires a prompt string")
@@ -615,7 +635,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "web":
 		return true
 	default:
 		return false
@@ -625,7 +645,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat":
+		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web":
 		return true
 	default:
 		return false
@@ -657,6 +677,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "skills"}, nil
 	case "auth":
 		return &HelpTopic{Topic: "auth"}, nil
+	case "web":
+		return &HelpTopic{Topic: "web"}, nil
 	default:
 		return nil, fmt.Errorf("unknown help topic: %s", topic)
 	}
@@ -693,6 +715,74 @@ func parseSingleWordCommandAlias(
 	default:
 		return nil
 	}
+}
+
+func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {
+	host := "127.0.0.1"
+	port := 8765
+	open := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--host":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --host")
+			}
+			host = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--host="):
+			host = arg[7:]
+		case arg == "--port":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --port")
+			}
+			parsed, err := parseWebPort(args[i+1])
+			if err != nil {
+				return nil, err
+			}
+			port = parsed
+			i++
+		case strings.HasPrefix(arg, "--port="):
+			parsed, err := parseWebPort(arg[7:])
+			if err != nil {
+				return nil, err
+			}
+			port = parsed
+		case arg == "--open":
+			open = true
+		case arg == "--no-open":
+			open = false
+		default:
+			return nil, fmt.Errorf("unknown web option: %s", arg)
+		}
+	}
+	if strings.TrimSpace(host) == "" {
+		return nil, fmt.Errorf("--host cannot be empty")
+	}
+	return &Web{
+		Model:           resolveModel(model),
+		AllowedTools:    allowedTools,
+		PermissionMode:  mode,
+		BaseCommit:      baseCommit,
+		ReasoningEffort: reasoningEffort,
+		AllowBroadCwd:   allowBroadCwd,
+		Theme:           theme,
+		Host:            host,
+		Port:            port,
+		Open:            open,
+	}, nil
+}
+
+func parseWebPort(value string) (int, error) {
+	port, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid value for --port: %s", value)
+	}
+	if port < 0 || port > 65535 {
+		return 0, fmt.Errorf("invalid value for --port: %d (expected 0-65535)", port)
+	}
+	return port, nil
 }
 
 func parseResumeArgs(args []string, outputFormat OutputFormat) (CliAction, error) {

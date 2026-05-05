@@ -999,6 +999,95 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryVideoShortcutExecutesVideoPluginTool(t *testing.T) {
+	tmp := t.TempDir()
+	manager := pluginManagerWithEchoTool(t, tmp, "video", "video")
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+
+	out, err := reg.Execute(`/video ugc product_url=https://example.com objective="ship a launch ad"`)
+	if err != nil {
+		t.Fatalf("execute /video: %v", err)
+	}
+	for _, want := range []string{`"action": "ugc"`, `"product_url": "https://example.com"`, `"objective": "ship a launch ad"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryVideoShortcutFriendlyAliases(t *testing.T) {
+	tests := map[string][]string{
+		`/video new "launch clip"`:                {`"action": "plan"`, `"objective": "launch clip"`},
+		`/video clip https://youtu.be/demo wow`:   {`"action": "clip"`, `"url": "https://youtu.be/demo"`, `"args": "wow"`},
+		`/video youtube "release demo"`:           {`"action": "youtube"`, `"topic": "release demo"`},
+		`/video render-plan`:                      {`"action": "render_plan"`},
+		`/video reframe input.mp4 output.mp4`:     {`"action": "reframe"`, `"input_path": "input.mp4"`, `"output_path": "output.mp4"`},
+		`/video demo desktop.mov app walkthrough`: {`"action": "demo"`, `"input_path": "desktop.mov"`, `"objective": "app walkthrough"`},
+		`/video workflow ai-shorts`:               {`"action": "run"`, `"name": "ai-shorts"`},
+	}
+	for input, wants := range tests {
+		t.Run(input, func(t *testing.T) {
+			tmp := t.TempDir()
+			manager := pluginManagerWithEchoTool(t, tmp, "video", "video")
+			reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+			out, err := reg.Execute(input)
+			if err != nil {
+				t.Fatalf("execute %s: %v", input, err)
+			}
+			for _, want := range wants {
+				if !strings.Contains(out, want) {
+					t.Fatalf("output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	list, err := reg.Execute(`/video list`)
+	if err != nil {
+		t.Fatalf("execute /video list: %v", err)
+	}
+	if !strings.Contains(list, "Video assets") || !strings.Contains(list, "Workflows") {
+		t.Fatalf("unexpected bundled video list output:\n%s", list)
+	}
+	plan, err := reg.Execute(`/video ugc product_url=https://example.com objective="30 second product launch ad"`)
+	if err != nil {
+		t.Fatalf("execute /video ugc: %v", err)
+	}
+	for _, want := range []string{"Video plan", "Mode            ugc", "30 second product launch ad", "openshorts", "PLAN.md", "RENDER_PLAN.md", "video-producer"} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("unexpected bundled video plan output missing %q:\n%s", want, plan)
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(workspace, ".planning", "video", "video-*", "PLAN.md"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("expected one video PLAN.md, matches=%v err=%v", matches, err)
+	}
+	for _, name := range []string{"SCRIPT.md", "STORYBOARD.md", "ASSETS.md", "RENDER_PLAN.md", "QA.md", "OPENSHORTS_REFERENCE.md"} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(matches[0]), name)); err != nil {
+			t.Fatalf("expected video artifact %s: %v", name, err)
+		}
+	}
+	status, err := reg.Execute(`/video status`)
+	if err != nil {
+		t.Fatalf("execute /video status: %v", err)
+	}
+	if !strings.Contains(status, "Video status") || !strings.Contains(status, "Artifacts") || !strings.Contains(status, "PLAN.md") {
+		t.Fatalf("unexpected bundled video status output:\n%s", status)
+	}
+}
+
 func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -1443,6 +1532,65 @@ func TestRenderGSDPluginOutputCompactsStatus(t *testing.T) {
 		}
 	}
 	if strings.Contains(got, `"current_phase_state"`) {
+		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+	}
+}
+
+func TestRenderVideoPluginOutputCompactsReframe(t *testing.T) {
+	raw := `{
+  "ok": true,
+  "action": "reframe",
+  "status": "complete",
+  "method": "opencv_subject_tracking",
+  "input_path": "/tmp/in.mp4",
+  "output_path": "/tmp/out.mp4",
+  "target_width": 1080,
+  "target_height": 1920,
+  "source_width": 1920,
+  "source_height": 1080,
+  "frames_processed": 42,
+  "detections": 7,
+  "audio_copied": true,
+  "report": "/tmp/REFRAME.md",
+  "warnings": ["sample warning"]
+}`
+	got := renderVideoPluginOutput(raw)
+	for _, want := range []string{"Video reframe", "opencv_subject_tracking", "/tmp/out.mp4", "1080x1920", "1920x1080", "Detections", "sample warning"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"output_path"`) {
+		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+	}
+}
+
+func TestRenderVideoPluginOutputCompactsDemo(t *testing.T) {
+	raw := `{
+  "ok": true,
+  "action": "demo",
+  "status": "complete",
+  "method": "opencv_action_aware_tracking_zoom_fit",
+  "input_path": "/tmp/desktop.mov",
+  "output_path": "/tmp/demo.mp4",
+  "target_width": 1080,
+  "target_height": 1920,
+  "subtitle_path": "/tmp/captions.srt",
+  "subtitles_burned": true,
+  "subtitle_track_muxed": true,
+  "narration_path": "/tmp/narration.aiff",
+  "audio_method": "macos_say",
+  "audio_muxed": true,
+  "report": "/tmp/DEMO.md",
+  "warnings": ["caption style fallback"]
+}`
+	got := renderVideoPluginOutput(raw)
+	for _, want := range []string{"Video app demo", "opencv_action_aware_tracking_zoom_fit", "/tmp/demo.mp4", "1080x1920", "/tmp/captions.srt", "Subtitle track", "macos_say", "/tmp/DEMO.md", "caption style fallback"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"output_path"`) {
 		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
 	}
 }

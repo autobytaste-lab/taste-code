@@ -470,6 +470,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleAutonomousBuiltin(input)
 	case "automation":
 		return handleAutomationBuiltin(input)
+	case "video":
+		return handleVideoBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
 	case "model_registry_status":
@@ -534,6 +536,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleMacOSAppListBuiltin(input)
 	case "macos_open":
 		return handleMacOSOpenBuiltin(input)
+	case "macos_screen_record":
+		return handleMacOSScreenRecordBuiltin(input)
 
 	// User interaction
 	case "ask_user_question":

@@ -71,3 +71,40 @@ func TestMacOSSystemProfilerDataTypeValidation(t *testing.T) {
 		t.Fatal("expected punctuation in data type to be rejected")
 	}
 }
+
+func TestMacOSScreenRecordRegistered(t *testing.T) {
+	specs := mvpToolSpecsByName()
+	spec, ok := specs["macos_screen_record"]
+	if !ok {
+		t.Fatal("missing macos_screen_record builtin tool")
+	}
+	if spec.RequiredPermission != PermissionDangerFull {
+		t.Fatalf("macos_screen_record permission = %q, want danger-full-access", spec.RequiredPermission)
+	}
+	if got := canonicalExecutorToolName("macosScreenRecord"); got != "macos_screen_record" {
+		t.Fatalf("canonicalExecutorToolName(macosScreenRecord) = %q", got)
+	}
+	got := isHostCompatibleToolName("macos_screen_record")
+	want := goruntime.GOOS == "darwin"
+	if got != want {
+		t.Fatalf("macos_screen_record host compatibility = %v, want %v", got, want)
+	}
+}
+
+func TestMacOSScreenRecordHelpers(t *testing.T) {
+	base := t.TempDir()
+	got, err := resolveMacOSRecordingOutputPath(base, "captures/demo")
+	if err != nil {
+		t.Fatalf("resolveMacOSRecordingOutputPath: %v", err)
+	}
+	want := filepath.Join(base, "captures", "demo.mov")
+	if got != want {
+		t.Fatalf("recording path = %q, want %q", got, want)
+	}
+	if !isSafeScreenCaptureRegion("1,2,300,400") {
+		t.Fatal("expected valid screencapture region")
+	}
+	if isSafeScreenCaptureRegion("1,2,300;rm,400") {
+		t.Fatal("expected invalid screencapture region to be rejected")
+	}
+}

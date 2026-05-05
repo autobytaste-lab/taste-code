@@ -21,9 +21,13 @@ func PluginToolsFromManifestsForWorkspace(tools []*pluginpkg.PluginTool, workspa
 	if len(tools) == 0 {
 		return nil
 	}
+	builtinNames := mvpToolSpecsByName()
 	result := make([]PluginTool, 0, len(tools))
 	for _, tool := range tools {
 		if tool == nil {
+			continue
+		}
+		if _, conflicts := builtinNames[tool.Name]; conflicts {
 			continue
 		}
 		result = append(result, pluginToolAdapter{tool: tool, workspace: workspace})

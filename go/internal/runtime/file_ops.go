@@ -4,6 +4,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,16 +17,21 @@ import (
 const maxReadSize = 10 * 1024 * 1024
 const maxWriteSize = 10 * 1024 * 1024
 
+const binaryProbeSize = 8192
+
 func isBinaryFile(path string) (bool, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return false, err
 	}
-	chunk := data
-	if len(chunk) > 8192 {
-		chunk = chunk[:8192]
+	defer f.Close()
+
+	buf := make([]byte, binaryProbeSize)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false, err
 	}
-	for _, b := range chunk {
+	for _, b := range buf[:n] {
 		if b == 0 {
 			return true, nil
 		}

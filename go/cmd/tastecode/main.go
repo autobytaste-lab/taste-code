@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,7 @@ import (
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
+	"github.com/autobytaste-lab/tastecode-go/internal/webui"
 )
 
 func main() {
@@ -100,6 +102,9 @@ func main() {
 
 	case *cli.Repl:
 		runRepl(a.Model, a.AllowedTools, a.PermissionMode, a.BaseCommit, a.ReasoningEffort, a.AllowBroadCwd, a.Theme)
+
+	case *cli.Web:
+		runWeb(a)
 
 	case *cli.Prompt:
 		runPrompt(a)
@@ -1316,8 +1321,30 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+type replWebOptions struct {
+	Host string
+	Port int
+	Open bool
+}
+
 // runRepl starts the interactive REPL with the given parameters.
 func runRepl(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) {
+	runReplFrontend(model, allowedTools, mode, baseCommit, reasoningEffort, allowBroadCwd, theme, nil)
+}
+
+func runWeb(action *cli.Web) {
+	if action == nil {
+		fmt.Fprintln(os.Stderr, "web action is required")
+		os.Exit(1)
+	}
+	runReplFrontend(action.Model, action.AllowedTools, action.PermissionMode, action.BaseCommit, action.ReasoningEffort, action.AllowBroadCwd, action.Theme, &replWebOptions{
+		Host: action.Host,
+		Port: action.Port,
+		Open: action.Open,
+	})
+}
+
+func runReplFrontend(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string, webOptions *replWebOptions) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
@@ -1381,7 +1408,9 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		"log_path", monitor.Path(),
 	)
 
-	interactive := isInteractiveTerminal(os.Stdin)
+	interactiveTerminal := isInteractiveTerminal(os.Stdin)
+	webMode := webOptions != nil
+	supportsInteractivePrompts := webMode || interactiveTerminal
 	var currentEmitMu sync.Mutex
 	var currentEmit tui.BubbleREPLEmit
 	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp, findConfigDir())
@@ -1436,7 +1465,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 	}
 	var askHandler runtimepkg.AskUserQuestionHandler
 	var permissionPrompter runtimepkg.PermissionPrompter
-	if interactive {
+	if supportsInteractivePrompts {
 		askHandler = func(ctx context.Context, input string) (string, error) {
 			currentEmitMu.Lock()
 			emit := currentEmit
@@ -1797,8 +1826,16 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			currentEmit = nil
 			currentEmitMu.Unlock()
 		}()
-		streamedText := false
 		streamedToolResults := false
+		streamedAssistantTexts := make([]string, 0, 2)
+		var streamedAssistantText strings.Builder
+		flushStreamedAssistantText := func() {
+			text := strings.TrimRight(streamedAssistantText.String(), "\n")
+			streamedAssistantText.Reset()
+			if strings.TrimSpace(text) != "" {
+				streamedAssistantTexts = append(streamedAssistantTexts, text)
+			}
+		}
 		liveGeneratedChars := 0
 		var llmRequestStarted time.Time
 		var promptProcessingSeen bool
@@ -1921,12 +1958,12 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			emitLLMMetrics()
 		}
 		liveContextUsed := func() uint32 {
-			base := uint32FromNonNegativeInt(rt.EstimatedTokens())
+			base := uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens())
 			generated := uint32FromNonNegativeInt(estimateTextTokens(liveGeneratedChars))
 			return saturatingAddUint32(base, generated)
 		}
 		emitContextWindow(saturatingAddUint32(
-			uint32FromNonNegativeInt(rt.EstimatedTokens()),
+			uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens()),
 			uint32FromNonNegativeInt(estimateTextTokens(len(input))),
 		))
 		summary, err := rt.RunTurn(ctx, input,
@@ -1934,6 +1971,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 				now := time.Now()
 				if event.Type == types.EventMessageStart {
+					flushStreamedAssistantText()
 					resetLLMMetrics(now)
 				}
 				if event.Type == types.EventPromptProcessing {
@@ -1943,7 +1981,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 					markPromptProcessingDone(now)
 				}
 				if event.IsText() && event.TextDelta != "" {
-					streamedText = true
+					streamedAssistantText.WriteString(event.TextDelta)
 					liveGeneratedChars += len(event.TextDelta)
 					markDecodeProgress(len(event.TextDelta))
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
@@ -1986,6 +2024,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 					emitContextWindow(maxUint32(liveContextUsed(), usageUsed))
 				}
 				if event.Type == types.EventMessageStop {
+					flushStreamedAssistantText()
 					finalizeDecode(now)
 				}
 				if event.Type == types.EventMessageDelta && event.StopReason != "" {
@@ -2014,19 +2053,8 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			result.Tools = tuiToolBlocks(summary.ToolResults)
 			emitWorkforceEventsFromToolBlocks(result.Tools, emit)
 		}
-		if streamedText {
-			return result, nil
-		}
-		var out strings.Builder
-		for _, msg := range summary.AssistantMessages {
-			if text := msg.TextContent(); strings.TrimSpace(text) != "" {
-				out.WriteString(text)
-				if !strings.HasSuffix(text, "\n") {
-					out.WriteString("\n")
-				}
-			}
-		}
-		result.Output = strings.TrimRight(out.String(), "\n")
+		flushStreamedAssistantText()
+		result.Output = unstreamedAssistantOutput(assistantSummaryTexts(summary), streamedAssistantTexts)
 		return result, nil
 	}
 
@@ -2057,37 +2085,22 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
 					}
 					if shouldRunGSDImproveLive(input, output) {
-						previousThreshold := rt.AutoCompactionThreshold()
-						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
-						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDImproveLivePrompt(input, output), emit)
 					}
 					if shouldRunGSDWebsiteCopyLive(input, output) {
-						previousThreshold := rt.AutoCompactionThreshold()
-						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
-						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDWebsiteCopyLivePrompt(input, output), emit)
 					}
 					if shouldRunGSDAutonomousLive(input, output) {
-						previousThreshold := rt.AutoCompactionThreshold()
-						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
-						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDAutonomousLivePrompt(input, output), emit)
 					}
 					if shouldRunGSDDebugLive(input, output) {
-						previousThreshold := rt.AutoCompactionThreshold()
-						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
-						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDDebugLivePrompt(input, output), emit)
 					}
 					if shouldRunGSDCodebaseMapLive(input, output) {
-						previousThreshold := rt.AutoCompactionThreshold()
-						rt.SetAutoCompactionThreshold(runtimepkg.UnlimitedAutoCompactionThreshold)
-						defer rt.SetAutoCompactionThreshold(previousThreshold)
 						return runAssistantTurn(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit)
 					}
 				}
-				if shouldSuppressGSDStaticTUIOutput(input, interactive) {
+				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
 						ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)),
 						Provider:      replTUIProviderInfo(cfg, client),
@@ -2114,7 +2127,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 		return runAssistantTurn(ctx, input, emit)
 	}
 
-	if interactive {
+	if webMode || interactiveTerminal {
 		providerHealth, providerHealthErr := checkProviderHealth(context.Background(), client)
 		if providerHealthErr != "" {
 			monitor.Error("repl.provider_health_failed", fmt.Errorf("%s", providerHealthErr),
@@ -2129,7 +2142,7 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 				"base_url", client.BaseURL(),
 			)
 		}
-		err = tui.RunBubbleREPL(context.Background(), tui.BubbleREPLConfig{
+		uiConfig := tui.BubbleREPLConfig{
 			Model:           client.Model(),
 			Provider:        firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()),
 			ProviderHealth:  providerHealth,
@@ -2145,9 +2158,43 @@ func runRepl(model string, allowedTools []string, mode config.PermissionMode, ba
 			ContextUsed:     tuiContextWindow(rt, client.Model()).Used,
 			ContextMax:      tuiContextWindow(rt, client.Model()).Max,
 			WorkforceStatus: tuiWorkforceStatusProvider(cwd),
-		}, submit)
+		}
+		if webMode {
+			addr := net.JoinHostPort(webOptions.Host, strconv.Itoa(webOptions.Port))
+			var openURL func(string) error
+			if webOptions.Open {
+				openURL = openBrowserURL
+			}
+			err = webui.Serve(context.Background(), webui.Config{
+				Submit:          submit,
+				Model:           uiConfig.Model,
+				Provider:        uiConfig.Provider,
+				ProviderHealth:  uiConfig.ProviderHealth,
+				ProviderError:   uiConfig.ProviderError,
+				SessionID:       uiConfig.SessionID,
+				AutosavePath:    uiConfig.AutosavePath,
+				PermissionMode:  uiConfig.PermissionMode,
+				Theme:           uiConfig.Theme,
+				CWD:             uiConfig.CWD,
+				BaseCommit:      uiConfig.BaseCommit,
+				ReasoningEffort: uiConfig.ReasoningEffort,
+				BroadCWDAllowed: uiConfig.BroadCWDAllowed,
+				ContextUsed:     uiConfig.ContextUsed,
+				ContextMax:      uiConfig.ContextMax,
+				WorkforceStatus: uiConfig.WorkforceStatus,
+				Addr:            addr,
+				Stdout:          os.Stdout,
+				OpenURL:         openURL,
+			})
+		} else {
+			err = tui.RunBubbleREPL(context.Background(), uiConfig, submit)
+		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
+			if webMode {
+				fmt.Fprintf(os.Stderr, "web ui error: %v\n", err)
+			} else {
+				fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
+			}
 		}
 	} else {
 		printLegacyReplBanner(client.Model(), firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()), sess.SessionID, handle.Path, reasoningEffort, theme, baseCommit, allowBroadCwd)
@@ -2263,7 +2310,7 @@ func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.Bubb
 		return tui.BubbleREPLContextWindow{Max: contextWindowMaxForModel(model)}
 	}
 	return tui.BubbleREPLContextWindow{
-		Used: uint32FromNonNegativeInt(rt.EstimatedTokens()),
+		Used: uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens()),
 		Max:  contextWindowMaxForModel(model),
 	}
 }
@@ -2622,6 +2669,54 @@ func maxUint32(a, b uint32) uint32 {
 	return b
 }
 
+func assistantSummaryTexts(summary *types.TurnSummary) []string {
+	if summary == nil {
+		return nil
+	}
+	texts := make([]string, 0, len(summary.AssistantMessages))
+	for _, msg := range summary.AssistantMessages {
+		text := strings.TrimRight(msg.TextContent(), "\n")
+		if strings.TrimSpace(text) != "" {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
+func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) string {
+	used := make([]bool, len(streamedTexts))
+	var out strings.Builder
+	for _, text := range summaryTexts {
+		if assistantTextWasStreamed(text, streamedTexts, used) {
+			continue
+		}
+		out.WriteString(text)
+		if !strings.HasSuffix(text, "\n") {
+			out.WriteString("\n")
+		}
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+func assistantTextWasStreamed(text string, streamedTexts []string, used []bool) bool {
+	target := normalizeAssistantTextForMatch(text)
+	if target == "" {
+		return true
+	}
+	for i, streamed := range streamedTexts {
+		if used[i] || normalizeAssistantTextForMatch(streamed) != target {
+			continue
+		}
+		used[i] = true
+		return true
+	}
+	return false
+}
+
+func normalizeAssistantTextForMatch(text string) string {
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+}
+
 func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlock {
 	var blocks []tui.BubbleREPLToolBlock
 	for _, msg := range messages {
@@ -2970,7 +3065,7 @@ func buildGSDAutonomousLivePrompt(command string, output string) string {
 	b.WriteString("- Use available shell, file, search, and plugin tools so the TUI shows live assistant/tool/edit activity.\n")
 	b.WriteString("- Read the referenced planning and phase files before changing code.\n")
 	b.WriteString("- Run a graph preflight before broad reads: knowledge_graph_status, knowledge_graph_update when the graph or embeddings are stale/missing and allowed, knowledge_graph_architecture for architecture/discovery, then knowledge_graph_related_context for the current task. Use knowledge_graph_impact and knowledge_graph_review_context for QA and review.\n")
-	b.WriteString("- Treat GSD as having no local token budget cap. If provider context pressure becomes high, persist current progress into the phase artifacts and continue from the saved GSD state instead of stopping.\n")
+	b.WriteString("- Treat GSD as having no local token budget cap for phase progress, but allow automatic context compaction when provider context pressure becomes high. Persist current progress into the phase artifacts and continue from the saved GSD state instead of stopping.\n")
 	b.WriteString("- Implement the phase work in small verifiable steps.\n")
 	b.WriteString("- Create or update phase artifacts in the phase directory: CONTEXT.md, PLAN.md, SUMMARY.md, and VERIFICATION.md as appropriate.\n")
 	b.WriteString("- Run QA and code review checks for developed features before final verification when the relevant agents/tools are available. Require evidence for each plan item: files checked, commands run, result, residual risks, and satisfied/blocked/unverified status.\n")
