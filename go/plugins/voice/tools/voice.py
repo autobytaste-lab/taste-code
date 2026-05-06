@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""TasteCode voice workflow plugin tool.
+
+This plugin exposes voice/audio workflow assets and creates persistent
+`.planning/voice` sessions. Voice-Pro is used as a workflow reference only; this
+file intentionally implements small wrappers and planning helpers rather than
+vendoring Voice-Pro GPL implementation code.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import urlparse
+
+
+ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
+ASSETS = ROOT / "assets"
+KINDS = {
+    "command": ASSETS / "commands",
+    "workflow": ASSETS / "workflows",
+    "agent": ASSETS / "agents",
+    "reference": ASSETS / "references",
+}
+
+DEPENDENCY_COMMANDS = {
+    "ffmpeg": ["ffmpeg", "-version"],
+    "yt-dlp": ["yt-dlp", "--version"],
+}
+
+DEPENDENCY_MODULES = {
+    "edge_tts": "edge_tts",
+    "deep_translator": "deep_translator",
+    "openai_whisper": "whisper",
+    "faster_whisper": "faster_whisper",
+    "whisper_timestamped": "whisper_timestamped",
+    "whisperx": "whisperx",
+    "demucs": "demucs",
+    "kokoro": "kokoro",
+}
+
+INSTALL_HINTS = {
+    "ffmpeg": "Install ffmpeg with your OS package manager, e.g. brew install ffmpeg.",
+    "yt-dlp": "pip install yt-dlp",
+    "edge_tts": "pip install edge-tts",
+    "deep_translator": "pip install deep-translator",
+    "openai_whisper": "pip install openai-whisper",
+    "faster_whisper": "pip install faster-whisper",
+    "whisper_timestamped": "pip install whisper-timestamped",
+    "whisperx": "pip install whisperx",
+    "demucs": "pip install demucs",
+    "kokoro": "Install kokoro following the model/package instructions for your platform.",
+}
+
+
+def read_input() -> dict:
+    raw = sys.stdin.read().strip()
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        fail(f"invalid JSON input: {exc}")
+    if not isinstance(value, dict):
+        fail("input must be a JSON object")
+    return value
+
+
+def fail(message: str) -> None:
+    print(json.dumps({"ok": False, "error": message}, ensure_ascii=False))
+    sys.exit(1)
+
+
+def ok(payload: dict) -> None:
+    print(json.dumps({"ok": True, **payload}, ensure_ascii=False, indent=2))
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def compact(value) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def first_text(*values) -> str:
+    for value in values:
+        text = compact(value)
+        if text:
+            return text
+    return ""
+
+
+def safe_slug(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", compact(value).lower()).strip("-")
+    return slug[:64] or "voice"
+
+
+def clean_name(name: str) -> str:
+    name = compact(name)
+    if name.endswith(".md"):
+        name = name[:-3]
+    name = name.replace("\\", "/")
+    if "/" in name or name in {"", ".", ".."}:
+        fail("asset name must be a simple markdown basename")
+    return name
+
+
+def asset_path(kind: str, name: str) -> Path:
+    if kind not in KINDS:
+        fail(f"unknown asset type: {kind}")
+    base = KINDS[kind]
+    path = base / f"{clean_name(name)}.md"
+    try:
+        path.relative_to(base)
+    except ValueError:
+        fail("asset path escaped plugin assets")
+    if not path.is_file():
+        fail(f"{kind} asset not found: {name}")
+    return path
+
+
+def read_asset(kind: str, name: str) -> dict:
+    path = asset_path(kind, name)
+    return {
+        "type": kind,
+        "name": path.stem,
+        "path": str(path.relative_to(ROOT)),
+        "content": path.read_text(encoding="utf-8"),
+    }
+
+
+def workspace_path(input_data: dict) -> Path:
+    value = (
+        input_data.get("workspace")
+        or input_data.get("cwd")
+        or os.environ.get("TASTECODE_WORKSPACE")
+        or os.environ.get("TASTECODE_CWD")
+        or os.getcwd()
+    )
+    return Path(str(value)).expanduser().resolve()
+
+
+def planning_paths(input_data: dict) -> dict:
+    workspace = workspace_path(input_data)
+    planning_value = str(input_data.get("planning_dir") or ".planning")
+    planning_dir = Path(planning_value).expanduser()
+    if not planning_dir.is_absolute():
+        planning_dir = workspace / planning_dir
+    planning_dir = planning_dir.resolve()
+    voice_dir = planning_dir / "voice"
+    return {
+        "workspace": workspace,
+        "planning": planning_dir,
+        "voice": voice_dir,
+        "sessions": voice_dir / "sessions",
+        "outputs": voice_dir / "outputs",
+    }
+
+
+def ensure_under_workspace(path: Path, workspace: Path, label: str) -> Path:
+    resolved = path.expanduser().resolve()
+    workspace = workspace.resolve()
+    try:
+        resolved.relative_to(workspace)
+    except ValueError:
+        fail(f"{label} must stay inside workspace: {resolved}")
+    return resolved
+
+
+def resolve_existing_input(input_data: dict, key: str = "input_path") -> Path:
+    raw = compact(input_data.get(key))
+    if not raw:
+        fail(f"{key} is required")
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = workspace_path(input_data) / path
+    path = path.resolve()
+    if not path.exists():
+        fail(f"{key} does not exist: {path}")
+    return path
+
+
+def session_dir(input_data: dict, objective: str = "voice workflow") -> Path:
+    paths = planning_paths(input_data)
+    requested = compact(input_data.get("session"))
+    if requested:
+        session_id = safe_slug(requested)
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        session_id = f"{stamp}-{safe_slug(objective)}"
+    return paths["sessions"] / session_id
+
+
+def list_assets(input_data: dict) -> None:
+    assets = {}
+    for kind, directory in KINDS.items():
+        entries = []
+        if directory.is_dir():
+            for path in sorted(directory.glob("*.md")):
+                entries.append({"type": kind, "name": path.stem, "path": str(path.relative_to(ROOT))})
+        assets[kind] = entries
+    ok({
+        "action": "list",
+        "command_count": len(assets["command"]),
+        "workflow_count": len(assets["workflow"]),
+        "agent_count": len(assets["agent"]),
+        "reference_count": len(assets["reference"]),
+        "assets": assets,
+        "guide_commands": [
+            "/voice plan \"<objective>\"",
+            "/voice tts text=\"Hello\" engine=edge-tts",
+            "/voice stt input_path=audio.mp3 engine=faster-whisper",
+        ],
+    })
+
+
+def load_asset(input_data: dict) -> None:
+    kind = compact(input_data.get("type") or "workflow")
+    name = compact(input_data.get("name") or input_data.get("args"))
+    if not name:
+        fail("name is required for load")
+    ok({"action": "load", "asset": read_asset(kind, name)})
+
+
+def search_assets(input_data: dict) -> None:
+    query = compact(input_data.get("query") or input_data.get("args"))
+    if not query:
+        fail("query is required for search")
+    query_lower = query.lower()
+    max_results = int(input_data.get("max_results") or 20)
+    matches = []
+    for kind, directory in KINDS.items():
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            haystack = f"{path.stem}\n{text}".lower()
+            if query_lower not in haystack:
+                continue
+            snippet = ""
+            for line in text.splitlines():
+                if query_lower in line.lower():
+                    snippet = compact(line)
+                    break
+            matches.append({"type": kind, "name": path.stem, "path": str(path.relative_to(ROOT)), "snippet": snippet})
+            if len(matches) >= max_results:
+                break
+        if len(matches) >= max_results:
+            break
+    ok({"action": "search", "query": query, "count": len(matches), "matches": matches})
+
+
+def dependency_status() -> dict:
+    deps = {}
+    for name, command in DEPENDENCY_COMMANDS.items():
+        executable = shutil.which(command[0])
+        available = executable is not None
+        detail = ""
+        if available:
+            try:
+                proc = subprocess.run(command, text=True, capture_output=True, timeout=5)
+                detail = (proc.stdout or proc.stderr).splitlines()[0] if (proc.stdout or proc.stderr) else executable
+            except Exception as exc:  # pragma: no cover - platform-specific
+                detail = f"available but version check failed: {exc}"
+        deps[name] = {"available": available, "path": executable or "", "detail": detail, "install": INSTALL_HINTS.get(name, "")}
+    for name, module in DEPENDENCY_MODULES.items():
+        available = importlib.util.find_spec(module) is not None
+        deps[name] = {"available": available, "module": module, "install": INSTALL_HINTS.get(name, "")}
+    return deps
+
+
+def status(input_data: dict) -> None:
+    paths = planning_paths(input_data)
+    sess = compact(input_data.get("session"))
+    session_payload = None
+    if sess:
+        sd = paths["sessions"] / safe_slug(sess)
+        status_file = sd / "STATUS.md"
+        session_payload = {
+            "id": sd.name,
+            "path": str(sd),
+            "exists": sd.is_dir(),
+            "status": status_file.read_text(encoding="utf-8") if status_file.is_file() else "",
+        }
+    ok({
+        "action": "status",
+        "workspace": str(paths["workspace"]),
+        "planning_dir": str(paths["voice"]),
+        "dependencies": dependency_status(),
+        "session": session_payload,
+    })
+
+
+def write_session_files(input_data: dict, workflow: str, objective: str) -> dict:
+    sd = session_dir(input_data, objective)
+    for sub in [sd, sd / "artifacts", sd / "audio", sd / "media", sd / "subtitles"]:
+        sub.mkdir(parents=True, exist_ok=True)
+    now = utc_now()
+    inputs = dict(input_data)
+    inputs.setdefault("objective", objective)
+    inputs.setdefault("workflow", workflow)
+    (sd / "INPUTS.json").write_text(json.dumps(inputs, ensure_ascii=False, indent=2), encoding="utf-8")
+    (sd / "OUTPUTS.json").write_text(json.dumps({"created": now, "artifacts": []}, ensure_ascii=False, indent=2), encoding="utf-8")
+    plan = f"""# Voice Workflow Plan: {objective}
+
+- Created: {now}
+- Workflow: `{workflow}`
+- Workspace: `{planning_paths(input_data)['workspace']}`
+
+## Goal
+
+{objective}
+
+## Inputs
+
+```json
+{json.dumps(inputs, ensure_ascii=False, indent=2)}
+```
+
+## Execution Checklist
+
+1. Validate input media/text and output paths.
+2. Check local dependency status with `/voice status`.
+3. Select the lightest engine that satisfies the requested quality.
+4. Keep artifacts under this session directory unless explicitly requested.
+5. Record generated outputs in `OUTPUTS.json`.
+6. For voice cloning, confirm consent and avoid impersonation misuse.
+
+## Expected Artifacts
+
+- Audio outputs in `audio/`
+- Media outputs in `media/`
+- Subtitle outputs in `subtitles/`
+- Logs/manifests in `artifacts/`
+"""
+    (sd / "PLAN.md").write_text(plan, encoding="utf-8")
+    (sd / "STATUS.md").write_text(f"# Status\n\nCreated: {now}\nState: planned\n", encoding="utf-8")
+    return {"id": sd.name, "path": str(sd), "plan": str(sd / "PLAN.md")}
+
+
+def plan(input_data: dict) -> None:
+    objective = first_text(input_data.get("objective"), input_data.get("prompt"), input_data.get("args"), "Voice workflow")
+    workflow = clean_name(first_text(input_data.get("name"), input_data.get("workflow"), "batch-pipeline"))
+    session = write_session_files(input_data, workflow, objective)
+    ok({"action": "plan", "objective": objective, "workflow": workflow, "session": session})
+
+
+def scaffold(input_data: dict) -> None:
+    paths = planning_paths(input_data)
+    for path in [paths["voice"], paths["sessions"], paths["outputs"], paths["voice"] / "cache"]:
+        path.mkdir(parents=True, exist_ok=True)
+    readme = paths["voice"] / "README.md"
+    if not readme.exists():
+        readme.write_text("# Voice Planning Artifacts\n\nGenerated by TasteCode `/voice scaffold`.\n", encoding="utf-8")
+    ok({"action": "scaffold", "planning_dir": str(paths["voice"]), "created": True})
+
+
+def run_asset(input_data: dict) -> None:
+    name = clean_name(first_text(input_data.get("name"), input_data.get("args"), "batch-pipeline"))
+    command = read_asset("command", "voice")
+    workflow = read_asset("workflow", name)
+    references = [read_asset("reference", "voice-pro-reference"), read_asset("reference", "safety-and-licensing")]
+    instructions = "\n".join([
+        f"Run the bundled /voice workflow `{name}`.",
+        "Inspect local dependency status before selecting engines.",
+        "Prefer planning mode for heavy model downloads, GPU workflows, and voice cloning.",
+        "Keep outputs under `.planning/voice` unless the user explicitly requests another workspace path.",
+    ])
+    ok({"action": "run", "name": name, "command": command, "workflow": workflow, "references": references, "instructions": instructions})
+
+
+def dry_plan_action(input_data: dict, workflow: str, objective: str, extra: dict | None = None) -> None:
+    session = write_session_files(input_data, workflow, objective)
+    payload = {"action": workflow, "mode": "planned", "session": session, "dependencies": dependency_status()}
+    if extra:
+        payload.update(extra)
+    ok(payload)
+
+
+def tts(input_data: dict) -> None:
+    text = first_text(input_data.get("text"), input_data.get("target_text"))
+    text_path = compact(input_data.get("text_path"))
+    if not text and text_path:
+        path = resolve_existing_input(input_data, "text_path")
+        text = path.read_text(encoding="utf-8")
+    if not text:
+        fail("text or text_path is required for tts")
+    engine = first_text(input_data.get("engine"), input_data.get("tts_engine"), "edge-tts")
+    voice = first_text(input_data.get("voice"), "en-US-AriaNeural")
+    paths = planning_paths(input_data)
+    default_output = paths["outputs"] / f"{safe_slug(text[:48])}.mp3"
+    output = Path(first_text(input_data.get("output_path"), input_data.get("output"), str(default_output)))
+    if not output.is_absolute():
+        output = paths["workspace"] / output
+    output = ensure_under_workspace(output, paths["workspace"], "output_path")
+    dry_run = bool(input_data.get("dry_run"))
+    deps = dependency_status()
+    if engine in {"edge-tts", "edge_tts", "edge"} and deps["edge_tts"]["available"] and not dry_run:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "edge_tts", "--text", text, "--voice", voice, "--write-media", str(output)]
+        for key, flag in [("rate", "--rate"), ("pitch", "--pitch"), ("volume", "--volume")]:
+            value = compact(input_data.get(key))
+            if value:
+                cmd.extend([flag, value])
+        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=300)
+        if proc.returncode != 0:
+            fail(f"edge-tts failed: {proc.stderr or proc.stdout}")
+        ok({"action": "tts", "engine": "edge-tts", "voice": voice, "output_path": str(output), "dry_run": False})
+    else:
+        dry_plan_action(input_data, "tts", f"Generate TTS with {engine}", {"output_path": str(output), "reason": "dry_run requested or dependency unavailable"})
+
+
+def youtube(input_data: dict) -> None:
+    url = first_text(input_data.get("url"), input_data.get("source_url"), input_data.get("video_url"))
+    if not url:
+        fail("url, source_url, or video_url is required")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        fail("url must be an http(s) URL")
+    paths = planning_paths(input_data)
+    output_dir = paths["outputs"] / "downloads"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    deps = dependency_status()
+    dry_run = bool(input_data.get("dry_run"))
+    if deps["yt-dlp"]["available"] and not dry_run:
+        template = str(output_dir / "%(title).200B-%(id)s.%(ext)s")
+        cmd = ["yt-dlp", "--no-playlist", "-o", template, url]
+        if first_text(input_data.get("format"), "").lower() in {"mp3", "wav", "m4a", "audio"}:
+            cmd.extend(["-x", "--audio-format", "mp3"])
+        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=1800)
+        if proc.returncode != 0:
+            fail(f"yt-dlp failed: {proc.stderr or proc.stdout}")
+        ok({"action": "youtube", "output_dir": str(output_dir), "stdout": proc.stdout[-4000:], "dry_run": False})
+    else:
+        dry_plan_action(input_data, "youtube-audio", f"Download/extract media from {parsed.netloc}", {"url": url, "output_dir": str(output_dir), "reason": "dry_run requested or yt-dlp unavailable"})
+
+
+def validate_and_plan_media(input_data: dict, workflow: str, objective: str) -> None:
+    if compact(input_data.get("input_path")):
+        path = resolve_existing_input(input_data)
+        extra = {"input_path": str(path)}
+    else:
+        extra = {}
+    dry_plan_action(input_data, workflow, objective, extra)
+
+
+def main() -> None:
+    input_data = read_input()
+    action = compact(input_data.get("action") or "list").lower()
+    aliases = {
+        "new": "plan",
+        "transcribe": "stt",
+        "voice_clone": "clone",
+        "dubbing": "dub",
+        "download": "youtube",
+        "separate": "isolate",
+    }
+    action = aliases.get(action, action)
+    if action == "list":
+        list_assets(input_data)
+    elif action == "load":
+        load_asset(input_data)
+    elif action == "search":
+        search_assets(input_data)
+    elif action == "run":
+        run_asset(input_data)
+    elif action == "plan":
+        plan(input_data)
+    elif action == "status":
+        status(input_data)
+    elif action == "scaffold":
+        scaffold(input_data)
+    elif action == "tts":
+        tts(input_data)
+    elif action == "youtube":
+        youtube(input_data)
+    elif action == "stt":
+        validate_and_plan_media(input_data, "speech-to-text", "Transcribe speech to text/subtitles")
+    elif action == "translate":
+        validate_and_plan_media(input_data, "translate-subtitles", "Translate text or subtitle artifacts")
+    elif action == "clone":
+        dry_plan_action(input_data, "voice-clone", "Plan consent-gated zero-shot voice cloning")
+    elif action == "dub":
+        validate_and_plan_media(input_data, "dub-video", "Create translated/dubbed media pipeline")
+    elif action == "isolate":
+        validate_and_plan_media(input_data, "isolate-vocals", "Separate vocals/accompaniment stems")
+    elif action == "batch":
+        plan({**input_data, "name": "batch-pipeline"})
+    else:
+        fail(f"unknown action: {action}")
+
+
+if __name__ == "__main__":
+    main()

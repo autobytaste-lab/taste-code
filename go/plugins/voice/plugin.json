@@ -1,0 +1,202 @@
+{
+  "name": "voice",
+  "version": "0.1.0",
+  "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning inspired by Voice-Pro.",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "tools": [
+    {
+      "name": "voice",
+      "description": "Plan and execute local voice workflows: transcription, translation, TTS, voice cloning, dubbing, vocal isolation, and YouTube audio extraction.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "load",
+              "search",
+              "run",
+              "new",
+              "plan",
+              "status",
+              "scaffold",
+              "stt",
+              "transcribe",
+              "translate",
+              "tts",
+              "voice_clone",
+              "clone",
+              "dub",
+              "dubbing",
+              "isolate",
+              "separate",
+              "youtube",
+              "download",
+              "batch"
+            ],
+            "description": "Asset operation or voice workflow action."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["command", "workflow", "agent", "reference"],
+            "description": "Asset type for load/search."
+          },
+          "name": {
+            "type": "string",
+            "description": "Asset name without .md, such as speech-to-text, tts, dub-video, or voice-pro-reference."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled voice asset text."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional free-form arguments or focus for the voice task."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Voice workflow objective, media processing request, or implementation target."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "input_path": {
+            "type": "string",
+            "description": "Local source audio, video, subtitle, or text file path."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Output artifact path. Defaults under .planning/voice."
+          },
+          "output": {
+            "type": "string",
+            "description": "Alias for output_path."
+          },
+          "url": {
+            "type": "string",
+            "description": "Source URL, commonly a YouTube/video URL."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "Alias for url."
+          },
+          "video_url": {
+            "type": "string",
+            "description": "Source long-form video URL for download or dubbing."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text for TTS or translation."
+          },
+          "text_path": {
+            "type": "string",
+            "description": "Path to text/script file for TTS or batch workflows."
+          },
+          "engine": {
+            "type": "string",
+            "description": "Requested engine, such as edge-tts, kokoro, whisper, faster-whisper, whisperx, demucs, f5, e2, or cosyvoice."
+          },
+          "stt_engine": {
+            "type": "string",
+            "description": "Speech-to-text engine for dubbing pipelines."
+          },
+          "tts_engine": {
+            "type": "string",
+            "description": "Text-to-speech engine for dubbing pipelines."
+          },
+          "translator": {
+            "type": "string",
+            "description": "Translation backend, such as deep-translator, azure, or local."
+          },
+          "language": {
+            "type": "string",
+            "description": "Input language or auto."
+          },
+          "source_language": {
+            "type": "string",
+            "description": "Source language for translation/dubbing."
+          },
+          "target_language": {
+            "type": "string",
+            "description": "Target language for translation/dubbing."
+          },
+          "model_size": {
+            "type": "string",
+            "description": "Whisper model size or equivalent model profile."
+          },
+          "compute_type": {
+            "type": "string",
+            "description": "Runtime compute type, such as float16, int8, or auto."
+          },
+          "voice": {
+            "type": "string",
+            "description": "TTS voice identifier, for example en-US-AriaNeural."
+          },
+          "rate": {
+            "type": "string",
+            "description": "TTS speaking rate."
+          },
+          "pitch": {
+            "type": "string",
+            "description": "TTS pitch adjustment."
+          },
+          "volume": {
+            "type": "string",
+            "description": "TTS volume adjustment."
+          },
+          "reference_audio": {
+            "type": "string",
+            "description": "Reference voice audio path for voice cloning workflows."
+          },
+          "reference_text": {
+            "type": "string",
+            "description": "Transcript for reference voice audio."
+          },
+          "target_text": {
+            "type": "string",
+            "description": "Target text for voice clone generation."
+          },
+          "stems": {
+            "type": "string",
+            "description": "Requested audio stems, such as vocals,accompaniment."
+          },
+          "format": {
+            "type": "string",
+            "description": "Output format, such as mp3, wav, srt, vtt, txt, json."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "When true, validate and plan commands without running heavy external tools."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "planning_dir": {
+            "type": "string",
+            "description": "Planning directory path. Defaults to .planning."
+          },
+          "session": {
+            "type": "string",
+            "description": "Existing voice planning session id for status operations."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/voice.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}
