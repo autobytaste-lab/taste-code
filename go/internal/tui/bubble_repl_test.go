@@ -446,8 +446,9 @@ func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	if len(model.history) == 0 || model.history[len(model.history)-1].Content != "hello" || !model.history[len(model.history)-1].Streaming {
 		t.Fatalf("streaming assistant entry = %#v, want live hello entry", model.history)
 	}
-	if !strings.Contains(model.View(), "● hello") {
-		t.Fatalf("view should include streamed delta before completion:\n%s", model.View())
+	view := model.View()
+	if !strings.Contains(view, "Writing") || !strings.Contains(view, "hello") {
+		t.Fatalf("view should include live writing status and streamed delta before completion:\n%s", view)
 	}
 
 	close(releaseDone)
@@ -720,6 +721,26 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput(t *testing.T) {
+	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "first output", Streaming: true}, 80, 0)
+	writingLine := -1
+	outputLine := -1
+	for i, line := range lines {
+		if writingLine < 0 && strings.Contains(line, "Writing") {
+			writingLine = i
+		}
+		if outputLine < 0 && strings.Contains(line, "first output") {
+			outputLine = i
+		}
+	}
+	if writingLine < 0 || outputLine < 0 {
+		t.Fatalf("streaming response should render writing status and output, got %#v", lines)
+	}
+	if writingLine >= outputLine {
+		t.Fatalf("writing status should stay above first output, got %#v", lines)
+	}
+}
+
 func TestBubbleREPLAssistantBulletAnimatesOnlyWhileStreaming(t *testing.T) {
 	streaming0 := assistantBulletFrame(0)
 	streaming1 := assistantBulletFrame(1)
@@ -728,8 +749,8 @@ func TestBubbleREPLAssistantBulletAnimatesOnlyWhileStreaming(t *testing.T) {
 	}
 
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
-		t.Fatalf("streaming response should use animated bullet frame %q, got %#v", streaming1, lines)
+	if !strings.Contains(strings.Join(lines, "\n"), streaming1+" ") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+		t.Fatalf("streaming response should use animated bullet on status line only, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
 	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {

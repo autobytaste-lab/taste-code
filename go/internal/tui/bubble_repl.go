@@ -1115,6 +1115,9 @@ func (m bubbleREPLModel) activeMainContentStatus() string {
 	if !m.busy || m.askPrompt != nil {
 		return ""
 	}
+	if m.hasStreamingAssistant() && !m.streamingAssistantContentEmpty() {
+		return ""
+	}
 	if phase := m.activePhaseLabel(); phase != "" {
 		return fitLine("  "+animatedPhaseLabel(phase, m.frame)+activeMainContentStatusSuffix(m), m.width)
 	}
@@ -2184,11 +2187,16 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
 	}
 	var lines []string
+	statusRenderedFirst := entry.Streaming && entry.Finish == ""
+	if statusRenderedFirst {
+		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
+		lines = append(lines, "")
+	}
 	contentWidth := max(1, width-2)
 	wrapped := wrapText(content, contentWidth)
 	for i, line := range wrapped {
 		renderedLine := renderAssistantTextLine(line)
-		if i == 0 {
+		if i == 0 && !statusRenderedFirst {
 			lines = append(lines, assistantBullet(entry, frame)+" "+renderedLine)
 			continue
 		}
@@ -2198,8 +2206,6 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	if entry.Streaming {
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		} else {
-			lines = append(lines, animatedPhaseLabel("Writing", frame)+assistantSpeedSuffix(entry))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
@@ -2220,6 +2226,10 @@ func renderAssistantTextLine(line string) string {
 		return guideCommandStyle.Render(line)
 	}
 	return responseStyle.Render(line)
+}
+
+func renderAssistantStreamingStatusLine(entry bubbleEntry, frame int) string {
+	return assistantBullet(entry, frame) + " " + animatedPhaseLabel("Writing", frame) + assistantSpeedSuffix(entry)
 }
 
 func isGuideLabelLine(line string) bool {
@@ -2266,7 +2276,14 @@ func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
 
 func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	var lines []string
-	lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
+	statusRenderedFirst := entry.Streaming && entry.Finish == ""
+	if statusRenderedFirst {
+		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
+		lines = append(lines, "")
+		lines = append(lines, renderAssistantTextLine("  Code changes"))
+	} else {
+		lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
+	}
 	for _, raw := range strings.Split(entry.Content, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
 			continue
@@ -2281,8 +2298,6 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 	if entry.Streaming {
 		if entry.Finish != "" {
 			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		} else {
-			lines = append(lines, animatedPhaseLabel("Writing", frame)+assistantSpeedSuffix(entry))
 		}
 	} else if entry.Finish != "" {
 		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))

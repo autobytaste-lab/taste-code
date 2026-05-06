@@ -177,11 +177,11 @@ func (m PermissionMode) String() string {
 // ParsePermissionMode parses a permission mode string.
 func ParsePermissionMode(s string) (PermissionMode, error) {
 	switch strings.ToLower(s) {
-	case "default", "plan", "read-only":
+	case "default", "plan", "read-only", "readonly", "read_only":
 		return PermissionReadOnly, nil
-	case "acceptedits", "auto", "workspace-write":
+	case "acceptedits", "auto", "workspace-write", "workspace_write":
 		return PermissionWorkspaceWrite, nil
-	case "dontask", "danger-full-access":
+	case "dontask", "danger-full-access", "danger_full_access":
 		return PermissionDangerFullAccess, nil
 	default:
 		return 0, fmt.Errorf("unknown permission mode: %s", s)
@@ -565,6 +565,17 @@ func SetWebUIInSettings(configDir string, web WebUIConfig) error {
 		"fileTreeMaxDepth":     normalized.FileTreeMaxDepth,
 		"chatHistoryLimit":     normalized.ChatHistoryLimit,
 	}
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetPermissionModeInSettings persists the active permission mode to
+// settings.json while preserving unrelated keys.
+func SetPermissionModeInSettings(configDir string, mode PermissionMode) error {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	settings["permissionMode"] = mode.String()
 	return writeSettingsMap(settingsPath, settings)
 }
 

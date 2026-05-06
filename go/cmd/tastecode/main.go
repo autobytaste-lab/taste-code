@@ -1813,7 +1813,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		SwitchProvider: switchProvider,
 	})
 
-	runAssistantTurn := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+	runAssistantTurnFor := func(ctx context.Context, input string, emit tui.BubbleREPLEmit, turnRT *runtimepkg.ConversationRuntime, turnMonitor *logger.Logger, turnSession *session.Session) (tui.BubbleREPLSubmitResult, error) {
 		var sysPrompt string
 		if cfg.FeatureConfig.SystemPrompt != nil {
 			sysPrompt = *cfg.FeatureConfig.SystemPrompt
@@ -1958,15 +1958,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			emitLLMMetrics()
 		}
 		liveContextUsed := func() uint32 {
-			base := uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens())
+			base := uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens())
 			generated := uint32FromNonNegativeInt(estimateTextTokens(liveGeneratedChars))
 			return saturatingAddUint32(base, generated)
 		}
 		emitContextWindow(saturatingAddUint32(
-			uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens()),
+			uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens()),
 			uint32FromNonNegativeInt(estimateTextTokens(len(input))),
 		))
-		summary, err := rt.RunTurn(ctx, input,
+		summary, err := turnRT.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 				now := time.Now()
@@ -2033,8 +2033,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}),
 		)
 		if err != nil {
-			monitor.Error("repl.turn_failed", err, "session_id", sess.SessionID)
-			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(rt, client.Model())}, err
+			turnMonitor.Error("repl.turn_failed", err, "session_id", turnSession.SessionID)
+			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(turnRT, client.Model())}, err
 		}
 		if summary.AutoCompaction != nil && (summary.AutoCompaction.RemovedMessageCount > 0 || summary.AutoCompaction.BackupPath != "") {
 			emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
@@ -2047,7 +2047,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}})
 		}
 		result := tui.BubbleREPLSubmitResult{
-			ContextWindow: tuiContextWindow(rt, client.Model()),
+			ContextWindow: tuiContextWindow(turnRT, client.Model()),
 		}
 		if !streamedToolResults {
 			result.Tools = tuiToolBlocks(summary.ToolResults)
@@ -2056,6 +2056,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		flushStreamedAssistantText()
 		result.Output = unstreamedAssistantOutput(assistantSummaryTexts(summary), streamedAssistantTexts)
 		return result, nil
+	}
+	runAssistantTurn := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		return runAssistantTurnFor(ctx, input, emit, rt, monitor, sess)
 	}
 
 	submit := func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -2127,6 +2130,117 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		return runAssistantTurn(ctx, input, emit)
 	}
 
+	type webChatRuntime struct {
+		mu          sync.Mutex
+		emitMu      sync.Mutex
+		currentEmit tui.BubbleREPLEmit
+		session     *session.Session
+		handle      session.SessionHandle
+		runtime     *runtimepkg.ConversationRuntime
+		monitor     *logger.Logger
+	}
+	var webChatsMu sync.Mutex
+	webChats := map[string]*webChatRuntime{}
+	defer func() {
+		webChatsMu.Lock()
+		defer webChatsMu.Unlock()
+		for _, state := range webChats {
+			if state != nil && state.monitor != nil && state.monitor != processMonitor {
+				_ = state.monitor.Close()
+			}
+		}
+	}()
+	newWebChatRuntime := func(chatID string) *webChatRuntime {
+		chatSession := session.New().WithWorkspaceRoot(cwd)
+		chatSession.Model = client.Model()
+		chatHandle := store.CreateHandle(chatSession.SessionID)
+		chatSession.WithPersistencePath(chatHandle.Path)
+		chatMonitor := processMonitor
+		if sessionMonitor, logErr := processMonitor.ForSession(chatSession.SessionID); logErr != nil {
+			processMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", chatID, "session_id", chatSession.SessionID)
+		} else {
+			chatMonitor = sessionMonitor
+		}
+		state := &webChatRuntime{
+			session: chatSession,
+			handle:  chatHandle,
+			monitor: chatMonitor,
+		}
+		chatAskHandler := runtimepkg.AskUserQuestionHandler(func(ctx context.Context, input string) (string, error) {
+			state.emitMu.Lock()
+			chatEmit := state.currentEmit
+			state.emitMu.Unlock()
+			if chatEmit == nil {
+				return "", fmt.Errorf("ask_user_question UI prompt is not available for chat %s", chatID)
+			}
+			return askUserQuestionViaTUI(ctx, input, chatEmit)
+		})
+		chatPermissionPrompter := &tuiPermissionPrompter{
+			emit: func() tui.BubbleREPLEmit {
+				state.emitMu.Lock()
+				defer state.emitMu.Unlock()
+				return state.currentEmit
+			},
+		}
+		chatRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+		state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
+		chatMonitor.Info("webui.chat_started",
+			"chat_id", chatID,
+			"session_id", chatSession.SessionID,
+			"model", client.Model(),
+			"provider", client.Provider().String(),
+			"cwd", cwd,
+			"autosave_path", chatHandle.Path,
+		)
+		return state
+	}
+	getWebChatRuntime := func(chatID string) *webChatRuntime {
+		chatID = strings.TrimSpace(chatID)
+		if chatID == "" {
+			chatID = "default"
+		}
+		webChatsMu.Lock()
+		defer webChatsMu.Unlock()
+		if state := webChats[chatID]; state != nil {
+			return state
+		}
+		state := newWebChatRuntime(chatID)
+		webChats[chatID] = state
+		return state
+	}
+	submitChat := func(ctx context.Context, chatID string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		input = strings.TrimSpace(input)
+		state := getWebChatRuntime(chatID)
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		state.emitMu.Lock()
+		state.currentEmit = emit
+		state.emitMu.Unlock()
+		defer func() {
+			state.emitMu.Lock()
+			state.currentEmit = nil
+			state.emitMu.Unlock()
+		}()
+		if input == "" {
+			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
+		}
+		if strings.HasPrefix(input, "/") {
+			// Slash commands can mutate global runtime state; keep them on the
+			// primary REPL path while normal chat turns run independently.
+			return submit(ctx, input, emit)
+		}
+		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
+			if err != nil {
+				state.monitor.Error("webui.chat_direct_file_request_failed", err, "chat_id", chatID, "session_id", state.session.SessionID)
+			}
+			return tui.BubbleREPLSubmitResult{
+				Output:        message,
+				ContextWindow: tuiContextWindow(state.runtime, client.Model()),
+			}, err
+		}
+		return runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session)
+	}
+
 	if webMode || interactiveTerminal {
 		providerHealth, providerHealthErr := checkProviderHealth(context.Background(), client)
 		if providerHealthErr != "" {
@@ -2176,6 +2290,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 			err = webui.Serve(context.Background(), webui.Config{
 				Submit:          submit,
+				SubmitChat:      submitChat,
 				Model:           uiConfig.Model,
 				Provider:        uiConfig.Provider,
 				ProviderHealth:  uiConfig.ProviderHealth,
@@ -2197,6 +2312,23 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				Settings:        webSettings,
 				PluginConfig:    cfg.FeatureConfig.Plugins,
 				ConfigHome:      findConfigDir(),
+				SetPermissionMode: func(next config.PermissionMode) error {
+					mode = next
+					active := next
+					cfg.FeatureConfig.PermissionMode = &active
+					if rt != nil {
+						rt.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, pluginTools))
+					}
+					webChatsMu.Lock()
+					for _, state := range webChats {
+						if state != nil && state.runtime != nil {
+							state.runtime.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, pluginTools))
+						}
+					}
+					webChatsMu.Unlock()
+					commandRegistry.SetPermissionMode(runtimePermissionMode(mode))
+					return nil
+				},
 			})
 		} else {
 			err = tui.RunBubbleREPL(context.Background(), uiConfig, submit)

@@ -36,31 +36,36 @@ var terminalWSUpgrader = websocket.Upgrader{
 	},
 }
 
+// ChatSubmit runs one turn against a chat-scoped runtime.
+type ChatSubmit func(ctx context.Context, chatID string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+
 // Config contains the runtime bridge and static session metadata shown by the web UI.
 type Config struct {
-	Submit          tui.BubbleREPLSubmit
-	Model           string
-	Provider        string
-	ProviderHealth  string
-	ProviderError   string
-	SessionID       string
-	AutosavePath    string
-	PermissionMode  string
-	Theme           string
-	CWD             string
-	BaseCommit      string
-	ReasoningEffort string
-	BroadCWDAllowed bool
-	ContextUsed     uint32
-	ContextMax      uint32
-	WorkforceStatus func() *tui.BubbleREPLWorkforceEvent
-	Addr            string
-	Stdout          io.Writer
-	OpenURL         func(string) error
-	Settings        config.WebUIConfig
-	PluginConfig    config.RuntimePluginConfig
-	ConfigHome      string
-	LogPaths        []string
+	Submit            tui.BubbleREPLSubmit
+	SubmitChat        ChatSubmit
+	Model             string
+	Provider          string
+	ProviderHealth    string
+	ProviderError     string
+	SessionID         string
+	AutosavePath      string
+	PermissionMode    string
+	Theme             string
+	CWD               string
+	BaseCommit        string
+	ReasoningEffort   string
+	BroadCWDAllowed   bool
+	ContextUsed       uint32
+	ContextMax        uint32
+	WorkforceStatus   func() *tui.BubbleREPLWorkforceEvent
+	Addr              string
+	Stdout            io.Writer
+	OpenURL           func(string) error
+	Settings          config.WebUIConfig
+	PluginConfig      config.RuntimePluginConfig
+	ConfigHome        string
+	LogPaths          []string
+	SetPermissionMode func(config.PermissionMode) error
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -234,7 +239,8 @@ type sessionResponse struct {
 }
 
 type turnRequest struct {
-	Input string `json:"input"`
+	Input  string `json:"input"`
+	ChatID string `json:"chatId,omitempty"`
 }
 
 type askRequest struct {
@@ -242,11 +248,13 @@ type askRequest struct {
 }
 
 type settingsResponse struct {
-	WebUI config.WebUIConfig `json:"webUI"`
+	WebUI          config.WebUIConfig `json:"webUI"`
+	PermissionMode string             `json:"permissionMode"`
 }
 
 type settingsRequest struct {
-	WebUI *config.WebUIConfig `json:"webUI"`
+	WebUI          *config.WebUIConfig `json:"webUI,omitempty"`
+	PermissionMode *string             `json:"permissionMode,omitempty"`
 }
 
 type fileTreeResponse struct {
@@ -322,11 +330,14 @@ type chatHistoryResponse struct {
 }
 
 type chatHistoryDTO struct {
-	Title     string `json:"title"`
-	Preview   string `json:"preview,omitempty"`
-	Updated   string `json:"updated,omitempty"`
-	TurnCount int    `json:"turnCount,omitempty"`
-	Active    bool   `json:"active,omitempty"`
+	Title          string `json:"title"`
+	Preview        string `json:"preview,omitempty"`
+	Updated        string `json:"updated,omitempty"`
+	TurnCount      int    `json:"turnCount,omitempty"`
+	UserCount      int    `json:"userCount,omitempty"`
+	AssistantCount int    `json:"assistantCount,omitempty"`
+	MessageCount   int    `json:"messageCount,omitempty"`
+	Active         bool   `json:"active,omitempty"`
 }
 
 type diffResponse struct {
@@ -507,27 +518,62 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, settingsResponse{WebUI: normalizeWebUISettings(s.cfg.Settings)})
+		writeJSON(w, http.StatusOK, s.settingsResponse())
 	case http.MethodPost:
 		var req settingsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 			return
 		}
-		if req.WebUI == nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings are required"})
+		if req.WebUI == nil && req.PermissionMode == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings or permissionMode is required"})
 			return
 		}
-		next := normalizeWebUISettings(*req.WebUI)
-		if err := config.SetWebUIInSettings(s.cfg.CWD, next); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+		if req.WebUI != nil {
+			next := normalizeWebUISettings(*req.WebUI)
+			if err := config.SetWebUIInSettings(s.cfg.CWD, next); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			s.cfg.Settings = next
 		}
-		s.cfg.Settings = next
-		writeJSON(w, http.StatusOK, settingsResponse{WebUI: next})
+		if req.PermissionMode != nil {
+			next, err := config.ParsePermissionMode(strings.TrimSpace(*req.PermissionMode))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := config.SetPermissionModeInSettings(s.cfg.CWD, next); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.cfg.SetPermissionMode != nil {
+				if err := s.cfg.SetPermissionMode(next); err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+			s.cfg.PermissionMode = next.String()
+		}
+		writeJSON(w, http.StatusOK, s.settingsResponse())
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
 	}
+}
+
+func (s *Server) settingsResponse() settingsResponse {
+	return settingsResponse{
+		WebUI:          normalizeWebUISettings(s.cfg.Settings),
+		PermissionMode: s.currentPermissionMode(),
+	}
+}
+
+func (s *Server) currentPermissionMode() string {
+	mode, err := config.ParsePermissionMode(s.cfg.PermissionMode)
+	if err != nil {
+		return config.PermissionDangerFullAccess.String()
+	}
+	return mode.String()
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -542,7 +588,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ProviderError:   s.cfg.ProviderError,
 		SessionID:       s.cfg.SessionID,
 		AutosavePath:    s.cfg.AutosavePath,
-		PermissionMode:  s.cfg.PermissionMode,
+		PermissionMode:  s.currentPermissionMode(),
 		Theme:           s.cfg.Theme,
 		CWD:             s.cfg.CWD,
 		BaseCommit:      s.cfg.BaseCommit,
@@ -923,7 +969,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if s.cfg.Submit == nil {
+	if s.cfg.Submit == nil && s.cfg.SubmitChat == nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "submit handler is not configured"})
 		return
 	}
@@ -937,12 +983,6 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "input is required"})
 		return
 	}
-	if !s.turnMu.TryLock() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "another turn is already running"})
-		return
-	}
-	defer s.turnMu.Unlock()
-
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
@@ -958,11 +998,27 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	writer := &streamWriter{encoder: encoder, flusher: flusher}
 	writer.Write(streamEvent{Type: "start"})
 
-	result, err := s.cfg.Submit(r.Context(), req.Input, func(event tui.BubbleREPLStreamEvent) {
+	emit := func(event tui.BubbleREPLStreamEvent) {
 		for _, outbound := range s.convertStreamEvent(event) {
 			writer.Write(outbound)
 		}
-	})
+	}
+	var result tui.BubbleREPLSubmitResult
+	var err error
+	if s.cfg.SubmitChat != nil {
+		chatID := strings.TrimSpace(req.ChatID)
+		if chatID == "" {
+			chatID = "default"
+		}
+		result, err = s.cfg.SubmitChat(r.Context(), chatID, req.Input, emit)
+	} else {
+		if !s.turnMu.TryLock() {
+			writer.Write(streamEvent{Type: "queued"})
+			s.turnMu.Lock()
+		}
+		defer s.turnMu.Unlock()
+		result, err = s.cfg.Submit(r.Context(), req.Input, emit)
+	}
 	if err != nil {
 		writer.Write(streamEvent{
 			Type:       "error",
@@ -1488,7 +1544,8 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	decoder := json.NewDecoder(data)
 	title := ""
 	preview := ""
-	turnCount := 0
+	userCount := 0
+	assistantCount := 0
 	for {
 		var row map[string]interface{}
 		if err := decoder.Decode(&row); err == io.EOF {
@@ -1500,19 +1557,30 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 			continue
 		}
 		message, ok := row["message"].(map[string]interface{})
-		if !ok || _stringFromAny(message["role"]) != "user" {
+		if !ok {
 			continue
 		}
+		role := _stringFromAny(message["role"])
 		text := strings.TrimSpace(messageTextContent(message))
-		if text == "" {
+		if role == "" {
 			continue
 		}
-		turnCount++
-		if title == "" {
-			title = compactHistoryText(text, 72)
+		switch role {
+		case "user":
+			userCount++
+			if text != "" {
+				if title == "" {
+					title = compactHistoryText(text, 72)
+				}
+				preview = compactHistoryText(text, 140)
+			}
+		case "assistant":
+			assistantCount++
+			if text != "" {
+				preview = compactHistoryText(text, 140)
+			}
 		}
-		preview = compactHistoryText(text, 140)
-		if turnCount >= 200 {
+		if userCount+assistantCount >= 400 {
 			break
 		}
 	}
@@ -1520,9 +1588,12 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		return chatHistoryDTO{}, false
 	}
 	return chatHistoryDTO{
-		Title:     title,
-		Preview:   preview,
-		TurnCount: turnCount,
+		Title:          title,
+		Preview:        preview,
+		TurnCount:      userCount,
+		UserCount:      userCount,
+		AssistantCount: assistantCount,
+		MessageCount:   userCount + assistantCount,
 	}, true
 }
 
