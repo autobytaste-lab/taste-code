@@ -173,7 +173,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	case "agent":
 		return t.handleAgent(input)
 	case "autonomous", "automation":
-		return executeBuiltinTool(canonicalName, input)
+		return handleAutonomousBuiltinWithContext(ctx, input)
 	case "video":
 		return t.handleVideo(ctx, input)
 	case "voice":
@@ -1563,9 +1563,8 @@ func (t *toolExecutor) handleREPL(ctx context.Context, input string) (string, er
 	}
 
 	out, err := ExecuteREPL(ctx, ReplInput{
-		Code:      params.Code,
-		Language:  params.Language,
-		TimeoutMs: params.TimeoutMs,
+		Code:     params.Code,
+		Language: params.Language,
 	})
 	if err != nil {
 		return "", err
@@ -1612,16 +1611,9 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 		})
 	}
 
-	runCtx := ctx
-	cancel := func() {}
-	if params.Timeout > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(params.Timeout)*time.Millisecond)
-	}
-	defer cancel()
-
 	args := []string{"-NoProfile", "-NonInteractive", "-Command", params.Command}
 
-	cmd := exec.CommandContext(runCtx, program, args...)
+	cmd := exec.CommandContext(ctx, program, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", fmt.Errorf("create stdout pipe: %w", err)
@@ -1638,25 +1630,6 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 	stdoutBytes, _ := io.ReadAll(stdout)
 	stderrBytes, _ := io.ReadAll(stderr)
 	err = cmd.Wait()
-
-	if runCtx.Err() == context.DeadlineExceeded {
-		stderrText := strings.TrimRight(string(stderrBytes), "\n")
-		if stderrText == "" {
-			stderrText = fmt.Sprintf("Command exceeded timeout of %d ms", params.Timeout)
-		} else {
-			stderrText = fmt.Sprintf("%s\nCommand exceeded timeout of %d ms", stderrText, params.Timeout)
-		}
-		interrupted := true
-		noOutputExpected := false
-		returnCodeInterpretation := "timeout"
-		return toJSON(tools.BashCommandOutput{
-			Stdout:                   string(stdoutBytes),
-			Stderr:                   stderrText,
-			Interrupted:              interrupted,
-			ReturnCodeInterpretation: &returnCodeInterpretation,
-			NoOutputExpected:         &noOutputExpected,
-		})
-	}
 
 	exitCode := 1
 	if err != nil {

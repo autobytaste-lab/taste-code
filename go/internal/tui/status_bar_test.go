@@ -181,12 +181,12 @@ func TestLlmStatusString(t *testing.T) {
 		want   string
 	}{
 		{LlmIdle, "idle"},
-		{LlmWaiting, "waiting…"},
-		{LlmPromptProcessing, "processing…"},
-		{LlmThinking, "thinking…"},
-		{LlmStreaming, "streaming…"},
-		{LlmPlanning, "planning…"},
-		{LlmExecutingTool, "executing…"},
+		{LlmWaiting, "waiting"},
+		{LlmPromptProcessing, "processing"},
+		{LlmThinking, "thinking"},
+		{LlmStreaming, "streaming"},
+		{LlmPlanning, "planning"},
+		{LlmExecutingTool, "executing"},
 	}
 	for _, tt := range tests {
 		if got := tt.status.String(); got != tt.want {

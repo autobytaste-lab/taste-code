@@ -103,11 +103,8 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		WithMaxIterations(8),
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-
 	var streamed strings.Builder
-	summary, err := rt.RunTurn(ctx, job.Prompt,
+	summary, err := rt.RunTurn(context.Background(), job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
 			if tracker != nil {

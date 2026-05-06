@@ -60,6 +60,10 @@ type autonomousLaunchResult struct {
 }
 
 func handleAutonomousBuiltin(input string) (string, error) {
+	return handleAutonomousBuiltinWithContext(context.Background(), input)
+}
+
+func handleAutonomousBuiltinWithContext(ctx context.Context, input string) (string, error) {
 	var params autonomousInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		params.Objective = strings.TrimSpace(input)
@@ -70,7 +74,7 @@ func handleAutonomousBuiltin(input string) (string, error) {
 	}
 	switch params.Action {
 	case "start", "run":
-		return startAutonomousTeam(params)
+		return startAutonomousTeam(ctx, params)
 	case "status", "get", "show":
 		return autonomousTeamStatus(params.TeamID)
 	default:
@@ -78,7 +82,7 @@ func handleAutonomousBuiltin(input string) (string, error) {
 	}
 }
 
-func startAutonomousTeam(params autonomousInput) (string, error) {
+func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, error) {
 	objective := strings.TrimSpace(params.Objective)
 	if objective == "" {
 		return "", fmt.Errorf("autonomous requires objective")
@@ -195,11 +199,10 @@ func startAutonomousTeam(params autonomousInput) (string, error) {
 	}
 	if params.Wait {
 		timeout := params.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 300
+		if timeout > 0 {
+			result.TimeoutSeconds = timeout
 		}
-		result.TimeoutSeconds = timeout
-		status, _ := waitAutonomousTeam(result.TeamID, time.Duration(timeout)*time.Second)
+		status, _ := waitAutonomousTeam(ctx, result.TeamID, time.Duration(timeout)*time.Second)
 		if status != nil {
 			result.Waited = true
 			result.Team = status
@@ -231,11 +234,18 @@ func autonomousTeamStatus(teamID string) (string, error) {
 	})
 }
 
-func waitAutonomousTeam(teamID string, timeout time.Duration) (map[string]interface{}, error) {
+func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Duration) (map[string]interface{}, error) {
 	if teamID == "" {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx := parent
+	cancel := func() {}
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, timeout)
+	}
 	defer cancel()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()

@@ -1099,7 +1099,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  Future<void> _removeProjectChatHistory(ProjectChatHistoryItem item) async {
+  Future<void> _archiveProjectChatHistory(ProjectChatHistoryItem item) async {
     final chatId = item.chatId.trim();
     if (chatId.isEmpty) {
       return;
@@ -1112,50 +1112,52 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     final confirmed = await _confirmChatHistoryAction(
-      title: 'Remove chat history?',
+      title: 'Archive chat?',
       message:
-          'Remove "${item.title}" from this project chat history. This cannot be undone.',
-      action: 'Remove',
-      destructive: true,
+          'Hide "${item.title}" from this project chat history and keep it in archive storage.',
+      action: 'Archive',
     );
     if (confirmed != true) {
       return;
     }
     setState(() {
-      _status = 'removing chat';
+      _status = 'archiving chat';
     });
     try {
-      var removed = 0;
+      var archived = 0;
       if (!chatId.startsWith('local-')) {
-        final result = await widget.api.deleteProjectChatHistory(
+        final result = await widget.api.archiveProjectChatHistory(
           chatId,
           cwd: _workspacePath,
         );
-        removed += result.removed;
+        archived += result.archived;
       }
-      setState(() {
-        removed += _removeLocalChatHistoryById(chatId);
-        _chatHistory =
-            _chatHistory.where((history) => history.chatId != chatId).toList();
-        _ensureActiveChatForWorkspace();
-        _workspaceTodos = const [];
-        _status = removed > 0 ? 'chat removed' : 'chat not found';
-      });
-      unawaited(_loadWorkspacePanels());
-      unawaited(_refreshTodos());
-      _focusNode.requestFocus();
+      _finishProjectChatHistoryArchive(chatId, archived);
     } catch (error) {
+      if (isArchiveFallbackError(error)) {
+        try {
+          final archived = await archiveLocalProjectChatHistoryFiles(
+            workspacePath: _workspacePath,
+            chatId: chatId,
+          );
+          if (!mounted) {
+            return;
+          }
+          _finishProjectChatHistoryArchive(chatId, archived);
+          return;
+        } catch (_) {}
+      }
       if (!mounted) {
         return;
       }
       setState(() {
-        _status = 'remove chat failed';
-        _messages.add(ChatMessage.assistant('Remove chat failed: $error'));
+        _status = 'archive chat failed';
+        _messages.add(ChatMessage.assistant('Archive chat failed: $error'));
       });
     }
   }
 
-  Future<void> _clearProjectChatHistory() async {
+  Future<void> _archiveAllProjectChatHistory() async {
     final history = _projectChatHistory;
     if (history.isEmpty) {
       setState(() {
@@ -1165,42 +1167,72 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     final runningCount = history.where((item) => item.running).length;
     final confirmed = await _confirmChatHistoryAction(
-      title: 'Clear project chat history?',
+      title: 'Archive project chat history?',
       message: runningCount > 0
-          ? 'Clear saved chat history for this project. $runningCount running chat${runningCount == 1 ? '' : 's'} will stay in the sidebar.'
-          : 'Clear all saved chat history for this project. This cannot be undone.',
-      action: 'Clear all',
-      destructive: true,
+          ? 'Archive saved chat history for this project. $runningCount running chat${runningCount == 1 ? '' : 's'} will stay in the sidebar.'
+          : 'Archive all saved chat history for this project. Archived chats are hidden from the sidebar but kept on disk.',
+      action: 'Archive all',
     );
     if (confirmed != true) {
       return;
     }
     setState(() {
-      _status = 'clearing history';
+      _status = 'archiving history';
     });
     try {
       final result =
-          await widget.api.clearProjectChatHistory(cwd: _workspacePath);
-      var removed = result.removed;
-      setState(() {
-        removed += _removeLocalChatHistoryForActiveWorkspace();
-        _chatHistory = const [];
-        _ensureActiveChatForWorkspace();
-        _workspaceTodos = const [];
-        _status = removed > 0 ? 'chat history cleared' : 'chat history empty';
-      });
-      unawaited(_loadWorkspacePanels());
-      unawaited(_refreshTodos());
-      _focusNode.requestFocus();
+          await widget.api.archiveAllProjectChatHistory(cwd: _workspacePath);
+      _finishProjectChatHistoryArchiveAll(result.archived);
     } catch (error) {
+      if (isArchiveFallbackError(error)) {
+        try {
+          final archived = await archiveLocalProjectChatHistoryFiles(
+            workspacePath: _workspacePath,
+          );
+          if (!mounted) {
+            return;
+          }
+          _finishProjectChatHistoryArchiveAll(archived);
+          return;
+        } catch (_) {}
+      }
       if (!mounted) {
         return;
       }
       setState(() {
-        _status = 'clear history failed';
-        _messages.add(ChatMessage.assistant('Clear history failed: $error'));
+        _status = 'archive history failed';
+        _messages.add(ChatMessage.assistant('Archive history failed: $error'));
       });
     }
+  }
+
+  void _finishProjectChatHistoryArchive(String chatId, int archived) {
+    setState(() {
+      final totalArchived = archived + _removeLocalChatHistoryById(chatId);
+      _chatHistory =
+          _chatHistory.where((history) => history.chatId != chatId).toList();
+      _ensureActiveChatForWorkspace();
+      _workspaceTodos = const [];
+      _status = totalArchived > 0 ? 'chat archived' : 'chat not found';
+    });
+    unawaited(_loadWorkspacePanels());
+    unawaited(_refreshTodos());
+    _focusNode.requestFocus();
+  }
+
+  void _finishProjectChatHistoryArchiveAll(int archived) {
+    setState(() {
+      final totalArchived =
+          archived + _removeLocalChatHistoryForActiveWorkspace();
+      _chatHistory = const [];
+      _ensureActiveChatForWorkspace();
+      _workspaceTodos = const [];
+      _status =
+          totalArchived > 0 ? 'chat history archived' : 'chat history empty';
+    });
+    unawaited(_loadWorkspacePanels());
+    unawaited(_refreshTodos());
+    _focusNode.requestFocus();
   }
 
   Future<bool?> _confirmChatHistoryAction({
@@ -2202,10 +2234,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                             _toggleProjectHistory,
                                         onInsertCommand: _insertPrompt,
                                         onOpenHistory: _openProjectHistory,
-                                        onRemoveHistory:
-                                            _removeProjectChatHistory,
-                                        onClearHistory:
-                                            _clearProjectChatHistory,
+                                        onArchiveHistory:
+                                            _archiveProjectChatHistory,
+                                        onArchiveAllHistory:
+                                            _archiveAllProjectChatHistory,
                                         onOpenSettings: _openSettingsDialog,
                                         onOpenPlugins: _openPluginManagerDialog,
                                         onRefresh: _loadWorkspacePanels,
@@ -3892,7 +3924,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
   Widget build(BuildContext context) {
     final tools = widget.tools;
     final running = tools.where((tool) => tool.running).length;
-    final failed = tools.where((tool) => tool.isError).length;
+    final failed = tools.where(toolLineFailed).length;
     final success = tools.isNotEmpty && running == 0 && failed == 0;
     final statusColor = failed > 0
         ? _red
@@ -3952,14 +3984,30 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
           children: [
             Row(
               children: [
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    color: titleColor,
-                    fontSize: _toolCallFontSize,
-                    fontWeight: FontWeight.w400,
-                  ),
+                _ToolGroupIcon(
+                  tools: tools,
+                  title: widget.title,
+                  color: titleColor,
                 ),
+                const SizedBox(width: 7),
+                running > 0
+                    ? _RunningToolRevealText(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: _toolCallFontSize,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                        ),
+                      )
+                    : Text(
+                        widget.title,
+                        style: TextStyle(
+                          color: titleColor,
+                          fontSize: _toolCallFontSize,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                        ),
+                      ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -4053,31 +4101,50 @@ class _ActivityToolLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = tool.isError
+    final failed = toolLineFailed(tool);
+    final statusColor = failed
         ? _red
         : tool.running
             ? _toolRunningText
             : _green;
     final statusText = toolLineStatusText(tool);
     final success = toolLineSucceeded(tool);
-    final titleColor = tool.isError
+    final titleColor = failed
         ? _red
         : tool.running
             ? _muted
             : _toolDoneText;
     return Row(
       children: [
+        _ToolIcon(
+          tool: tool,
+          color: titleColor,
+          size: 15,
+        ),
+        const SizedBox(width: 7),
         Expanded(
-          child: Text(
-            activityToolLabel(tool),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: titleColor,
-              fontSize: _toolCallFontSize,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
+          child: tool.running
+              ? _RunningToolRevealText(
+                  activityToolLabel(tool),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: _toolCallFontSize,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                )
+              : Text(
+                  activityToolLabel(tool),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: titleColor,
+                    fontSize: _toolCallFontSize,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                ),
         ),
         if (statusText.isNotEmpty || success) ...[
           const SizedBox(width: 8),
@@ -4088,6 +4155,81 @@ class _ActivityToolLine extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _RunningToolRevealText extends StatefulWidget {
+  const _RunningToolRevealText(
+    this.text, {
+    required this.style,
+    this.maxLines,
+    this.overflow,
+  });
+
+  final String text;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
+}
+
+class _RunningToolRevealTextState extends State<_RunningToolRevealText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3000),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyle = widget.style.copyWith(
+      color: Colors.white,
+      fontWeight: widget.style.fontWeight ?? FontWeight.w400,
+      letterSpacing: widget.style.letterSpacing ?? 0,
+    );
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1);
+            final left = -width + (width * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xff333842),
+                Colors.white,
+                Color(0xff333842),
+              ],
+              stops: [0.2, 0.5, 0.8],
+            ).createShader(Rect.fromLTWH(left, 0, width * 2, bounds.height));
+          },
+          child: child,
+        );
+      },
+      child: Text(
+        widget.text,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow,
+        style: effectiveStyle,
+      ),
     );
   }
 }
@@ -4114,12 +4256,13 @@ class _ToolRowState extends State<_ToolRow> {
     final summary = buildToolLineSummary(tool);
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
-    final statusColor = tool.isError
+    final failed = toolLineFailed(tool);
+    final statusColor = failed
         ? _red
         : tool.running
             ? _toolRunningText
             : _green;
-    final titleColor = tool.isError
+    final titleColor = failed
         ? _red
         : tool.running
             ? _toolRunningText
@@ -4143,7 +4286,7 @@ class _ToolRowState extends State<_ToolRow> {
         decoration: BoxDecoration(
           color: tool.running
               ? const Color(0x0cf0d35a)
-              : tool.isError
+              : failed
                   ? const Color(0x10ff6b8a)
                   : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
@@ -4153,16 +4296,32 @@ class _ToolRowState extends State<_ToolRow> {
           children: [
             Row(
               children: [
+                _ToolIcon(
+                  tool: tool,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    summary.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: titleColor,
-                      fontSize: _toolCallFontSize,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
+                  child: tool.running
+                      ? _RunningToolRevealText(
+                          summary.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: _toolCallFontSize,
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        )
+                      : Text(
+                          summary.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: _toolCallFontSize,
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        ),
                 ),
                 if (secondaryMeta.isNotEmpty) ...[
                   const SizedBox(width: 8),
@@ -4233,6 +4392,60 @@ class _ToolRowState extends State<_ToolRow> {
   }
 }
 
+class _ToolGroupIcon extends StatelessWidget {
+  const _ToolGroupIcon({
+    required this.tools,
+    required this.title,
+    required this.color,
+  });
+
+  final List<RuntimeTool> tools;
+  final String title;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = title.toLowerCase() == 'exploring'
+        ? Icons.manage_search_outlined
+        : tools.length == 1
+            ? toolIcon(tools.first.name, tools.first.input)
+            : Icons.auto_awesome_motion_outlined;
+    return Tooltip(
+      message: title,
+      child: Icon(
+        icon,
+        size: 15,
+        color: color,
+      ),
+    );
+  }
+}
+
+class _ToolIcon extends StatelessWidget {
+  const _ToolIcon({
+    required this.tool,
+    required this.color,
+    this.size = 16,
+  });
+
+  final RuntimeTool tool;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = simplifyToolName(tool.name);
+    return Tooltip(
+      message: label,
+      child: Icon(
+        toolIcon(tool.name, tool.input),
+        size: size,
+        color: color,
+      ),
+    );
+  }
+}
+
 class _ToolStopButton extends StatelessWidget {
   const _ToolStopButton({required this.onStop});
 
@@ -4289,15 +4502,26 @@ class _ToolStatusIndicator extends StatelessWidget {
           ),
         if (label.isNotEmpty) ...[
           if (success) const SizedBox(width: 4),
-          Text(
-            label,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: success ? _muted : color,
-              fontSize: _toolCallFontSize,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
+          !success && label == 'running'
+              ? _RunningToolRevealText(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: _toolCallFontSize,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                )
+              : Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: success ? _muted : color,
+                    fontSize: _toolCallFontSize,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                ),
         ],
       ],
     );
@@ -4623,8 +4847,8 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onToggleProjectHistory,
     required this.onInsertCommand,
     required this.onOpenHistory,
-    required this.onRemoveHistory,
-    required this.onClearHistory,
+    required this.onArchiveHistory,
+    required this.onArchiveAllHistory,
     required this.onOpenSettings,
     required this.onOpenPlugins,
     required this.onRefresh,
@@ -4645,8 +4869,8 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onToggleProjectHistory;
   final ValueChanged<String> onInsertCommand;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
-  final ValueChanged<ProjectChatHistoryItem> onRemoveHistory;
-  final VoidCallback onClearHistory;
+  final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
+  final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
@@ -4731,14 +4955,14 @@ class _ProjectSidebar extends StatelessWidget {
                         ),
                         if (history.isNotEmpty)
                           Tooltip(
-                            message: 'Clear project chat history',
+                            message: 'Archive project chat history',
                             child: IconButton(
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints.tightFor(
                                   width: 28, height: 28),
                               padding: EdgeInsets.zero,
-                              onPressed: onClearHistory,
-                              icon: const Icon(Icons.delete_sweep_outlined,
+                              onPressed: onArchiveAllHistory,
+                              icon: const Icon(Icons.archive_outlined,
                                   size: 16, color: _muted),
                             ),
                           ),
@@ -4761,7 +4985,7 @@ class _ProjectSidebar extends StatelessWidget {
                       _ProjectHistoryRow(
                         item: item,
                         onTap: onOpenHistory,
-                        onRemove: onRemoveHistory,
+                        onArchive: onArchiveHistory,
                       ),
                 ],
                 const SizedBox(height: 24),
@@ -6653,12 +6877,12 @@ class _ProjectHistoryRow extends StatelessWidget {
   const _ProjectHistoryRow({
     required this.item,
     required this.onTap,
-    required this.onRemove,
+    required this.onArchive,
   });
 
   final ProjectChatHistoryItem item;
   final ValueChanged<ProjectChatHistoryItem> onTap;
-  final ValueChanged<ProjectChatHistoryItem> onRemove;
+  final ValueChanged<ProjectChatHistoryItem> onArchive;
 
   @override
   Widget build(BuildContext context) {
@@ -6713,15 +6937,15 @@ class _ProjectHistoryRow extends StatelessWidget {
             ],
             const SizedBox(width: 4),
             Tooltip(
-              message: item.running ? 'Chat is running' : 'Remove chat history',
+              message: item.running ? 'Chat is running' : 'Archive chat',
               child: IconButton(
                 visualDensity: VisualDensity.compact,
                 constraints:
                     const BoxConstraints.tightFor(width: 28, height: 28),
                 padding: EdgeInsets.zero,
-                onPressed: item.running ? null : () => onRemove(item),
+                onPressed: item.running ? null : () => onArchive(item),
                 icon: Icon(
-                  Icons.close,
+                  Icons.archive_outlined,
                   size: 15,
                   color: item.running ? _line : _muted,
                 ),
@@ -11415,11 +11639,41 @@ String toolLineStatusText(RuntimeTool tool) {
 }
 
 bool toolLineSucceeded(RuntimeTool tool) {
-  if (tool.running || tool.isError) {
+  if (tool.running || toolLineFailed(tool)) {
     return false;
   }
   final label = _toolStatusLabel(tool, _decodeToolMap(tool.output)).trim();
   return label.isEmpty || label == 'success';
+}
+
+bool toolLineFailed(RuntimeTool tool) {
+  if (tool.running) {
+    return false;
+  }
+  if (tool.isError) {
+    return true;
+  }
+  return _toolStatusIsFailure(
+      _toolStatusLabel(tool, _decodeToolMap(tool.output)));
+}
+
+bool _toolStatusIsFailure(String status) {
+  final normalized = status.trim().toLowerCase();
+  if (normalized.isEmpty || normalized == 'success') {
+    return false;
+  }
+  if (normalized == 'timeout' ||
+      normalized == 'idle_timeout' ||
+      normalized == 'idle timeout' ||
+      normalized == 'interrupted' ||
+      normalized == 'error' ||
+      normalized == 'failed' ||
+      normalized == 'failure') {
+    return true;
+  }
+  return normalized.startsWith('exit ') ||
+      normalized.startsWith('exit_code:') ||
+      normalized.startsWith('exit code');
 }
 
 String _successStatusMeta(String statusText) {
@@ -12824,7 +13078,37 @@ String simplifyToolName(String raw) {
 }
 
 IconData toolIcon(String name, String input) {
+  final raw = name.trim().toLowerCase();
+  final compactInput = input.trim().toLowerCase();
   final simple = simplifyToolName(name);
+  if (raw.contains('web') ||
+      raw.contains('fetch') ||
+      raw.contains('browser') ||
+      raw.contains('http') ||
+      compactInput.contains('"url"') ||
+      compactInput.startsWith('http://') ||
+      compactInput.startsWith('https://')) {
+    return Icons.public;
+  }
+  if (raw.contains('git') || raw.contains('branch') || raw.contains('commit')) {
+    return Icons.account_tree_outlined;
+  }
+  if (raw.contains('diff') || raw.contains('review')) {
+    return Icons.difference_outlined;
+  }
+  if (raw.contains('video') || raw.contains('movie')) {
+    return Icons.movie_outlined;
+  }
+  if (raw.contains('audio') ||
+      raw.contains('voice') ||
+      raw.contains('speech')) {
+    return Icons.mic_none_outlined;
+  }
+  if (raw.contains('image') ||
+      raw.contains('vision') ||
+      raw.contains('photo')) {
+    return Icons.image_outlined;
+  }
   return switch (simple) {
     'edit' => Icons.edit_outlined,
     'write' => Icons.note_add_outlined,
@@ -13568,19 +13852,23 @@ class TasteCodeApi {
         _jsonMap(jsonDecode(response.body)));
   }
 
-  Future<ChatHistoryMutationResult> deleteProjectChatHistory(
+  Future<ChatHistoryMutationResult> archiveProjectChatHistory(
     String chatId, {
     String? cwd,
   }) async {
-    var response = await _client.post(
+    final response = await _client.post(
       _uri(_withWorkspaceQuery(
           '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'action': 'delete'}),
+      body: jsonEncode({'action': 'archive'}),
     );
-    if (response.statusCode == 405) {
-      response = await _client.delete(_uri(_withWorkspaceQuery(
-          '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    if ((response.statusCode == 400 || response.statusCode == 405) &&
+        (cwd?.trim().isNotEmpty ?? false)) {
+      final archived = await archiveLocalProjectChatHistoryFiles(
+        workspacePath: cwd!,
+        chatId: chatId,
+      );
+      return ChatHistoryMutationResult(archived: archived);
     }
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
@@ -13589,17 +13877,19 @@ class TasteCodeApi {
         _jsonMap(jsonDecode(response.body)));
   }
 
-  Future<ChatHistoryMutationResult> clearProjectChatHistory({
+  Future<ChatHistoryMutationResult> archiveAllProjectChatHistory({
     String? cwd,
   }) async {
-    var response = await _client.post(
+    final response = await _client.post(
       _uri(_withWorkspaceQuery('/api/chat-history', cwd)),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'action': 'clear'}),
+      body: jsonEncode({'action': 'archive'}),
     );
-    if (response.statusCode == 405) {
-      response = await _client
-          .delete(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
+    if ((response.statusCode == 400 || response.statusCode == 405) &&
+        (cwd?.trim().isNotEmpty ?? false)) {
+      final archived =
+          await archiveLocalProjectChatHistoryFiles(workspacePath: cwd!);
+      return ChatHistoryMutationResult(archived: archived);
     }
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
@@ -14388,13 +14678,15 @@ class ProjectChatHistoryItem {
 }
 
 class ChatHistoryMutationResult {
-  ChatHistoryMutationResult({required this.removed});
+  ChatHistoryMutationResult({required this.archived});
 
   factory ChatHistoryMutationResult.fromJson(Map<String, dynamic> json) {
-    return ChatHistoryMutationResult(removed: _int(json['removed']));
+    return ChatHistoryMutationResult(
+      archived: _int(json['archived'], fallback: _int(json['removed'])),
+    );
   }
 
-  final int removed;
+  final int archived;
 }
 
 class ProjectChatConversation {
@@ -15184,17 +15476,48 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
   if (previous == null) {
     return incoming;
   }
+  final incomingOutput = incoming.output.trim();
+  var output = incomingOutput.isNotEmpty ? incoming.output : previous.output;
+  if (!incoming.isError &&
+      incomingOutput.isEmpty &&
+      isStaleToolTimeoutOutput(previous.output)) {
+    output = '';
+  }
   return RuntimeTool(
     id: incoming.id.isNotEmpty ? incoming.id : previous.id,
     name: incoming.name.isNotEmpty && incoming.name != 'tool'
         ? incoming.name
         : previous.name,
     input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
-    output:
-        incoming.output.trim().isNotEmpty ? incoming.output : previous.output,
-    isError: incoming.isError || previous.isError,
+    output: output,
+    isError: incoming.isError,
     running: incoming.running,
   );
+}
+
+bool isStaleToolTimeoutOutput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  final lower = trimmed.toLowerCase();
+  if (lower.contains('command interrupted: timeout') ||
+      lower.contains('command interrupted: idle_timeout') ||
+      lower.contains('command exceeded timeout')) {
+    return true;
+  }
+  final parsed = _decodeToolMap(trimmed);
+  if (parsed.isEmpty) {
+    return false;
+  }
+  final reason = _string(parsed['returnCodeInterpretation'],
+          fallback: _string(parsed['return_code_interpretation']))
+      .trim()
+      .toLowerCase();
+  return _bool(parsed['interrupted']) &&
+      (reason == 'timeout' ||
+          reason == 'idle_timeout' ||
+          reason == 'idle timeout');
 }
 
 class EmbeddedTerminalSession {
@@ -15681,6 +16004,139 @@ String normalizeWorkspacePath(String path) {
     return '/';
   }
   return normalized;
+}
+
+Future<int> archiveLocalProjectChatHistoryFiles({
+  required String workspacePath,
+  String? chatId,
+}) async {
+  final workspace = normalizeWorkspacePath(workspacePath);
+  if (workspace.isEmpty) {
+    return 0;
+  }
+  final root = io.Directory(joinWorkspacePath(
+    workspace,
+    const ['.tastecode', 'sessions'],
+  ));
+  if (!await root.exists()) {
+    return 0;
+  }
+  final archiveRoot = io.Directory(joinWorkspacePath(
+    workspace,
+    const ['.tastecode', 'archive', 'sessions'],
+  ));
+  final targetID = chatId?.trim() ?? '';
+  var archived = 0;
+  await for (final entity in root.list(recursive: true, followLinks: false)) {
+    if (entity is! io.File || !entity.path.endsWith('.jsonl')) {
+      continue;
+    }
+    final sessionID = chatSessionIDFromPath(entity.path);
+    if (targetID.isNotEmpty && sessionID != targetID) {
+      continue;
+    }
+    try {
+      final target = await localArchiveTargetFile(
+        source: entity,
+        sessionsRoot: root,
+        archiveRoot: archiveRoot,
+      );
+      await target.parent.create(recursive: true);
+      await moveLocalFile(entity, target);
+      archived++;
+    } catch (_) {
+      // Keep archiving other history files even if one entry cannot be moved.
+    }
+  }
+  return archived;
+}
+
+Future<io.File> localArchiveTargetFile({
+  required io.File source,
+  required io.Directory sessionsRoot,
+  required io.Directory archiveRoot,
+}) async {
+  final root = normalizeWorkspacePath(sessionsRoot.path);
+  final sourcePath = normalizeWorkspacePath(source.path);
+  var relative = '${chatSessionIDFromPath(source.path)}.jsonl';
+  final prefix = '$root${io.Platform.pathSeparator}';
+  if (sourcePath.startsWith(prefix)) {
+    relative = sourcePath.substring(prefix.length);
+  }
+  final segments = relative.split(RegExp(r'[/\\]+')).where((part) {
+    return part.trim().isNotEmpty && part != '.' && part != '..';
+  }).toList();
+  var target = io.File(joinWorkspacePath(archiveRoot.path, segments));
+  if (!await target.exists()) {
+    return target;
+  }
+  final ext = RegExp(r'\.[^.]*$').firstMatch(target.path)?.group(0) ?? '';
+  final stem = ext.isEmpty
+      ? target.path
+      : target.path.substring(0, target.path.length - ext.length);
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  var index = 0;
+  while (true) {
+    final suffix = index == 0 ? '$stamp' : '$stamp-$index';
+    target = io.File('$stem-$suffix$ext');
+    if (!await target.exists()) {
+      return target;
+    }
+    index++;
+  }
+}
+
+Future<void> moveLocalFile(io.File source, io.File target) async {
+  try {
+    await source.rename(target.path);
+    return;
+  } on io.FileSystemException {
+    await source.copy(target.path);
+    await source.delete();
+  }
+}
+
+bool isArchiveFallbackError(Object error) {
+  if (error is TasteCodeApiException) {
+    return error.statusCode == 400 || error.statusCode == 405;
+  }
+  final text = error.toString().toLowerCase();
+  return text.contains('http 400') ||
+      text.contains('http 405') ||
+      text.contains('method not allowed') ||
+      text.contains('action must be');
+}
+
+String chatSessionIDFromPath(String path) {
+  final base = path.trim().split(RegExp(r'[/\\]+')).last;
+  final ext = RegExp(r'\.[^.]*$').firstMatch(base)?.group(0) ?? '';
+  return ext.isEmpty
+      ? base.trim()
+      : base.substring(0, base.length - ext.length);
+}
+
+String sanitizeTodoStoreSessionID(String sessionID) {
+  final safe = sessionID.trim().replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+  if (safe.isEmpty || safe == '.' || safe == '..') {
+    return 'session';
+  }
+  return safe;
+}
+
+String joinWorkspacePath(String base, Iterable<String> parts) {
+  var current = normalizeWorkspacePath(base);
+  for (final raw in parts) {
+    final part = raw.trim();
+    if (part.isEmpty) {
+      continue;
+    }
+    if (current.endsWith('/') || current.endsWith('\\')) {
+      current = '$current$part';
+    } else {
+      current = '$current${io.Platform.pathSeparator}$part';
+    }
+  }
+  return current;
 }
 
 bool sameWorkspacePath(String left, String right) {

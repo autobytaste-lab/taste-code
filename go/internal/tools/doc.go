@@ -6,7 +6,7 @@
 // # File layout
 //
 //	agent.go             — AgentInput/AgentOutput: spawns sub-agents with manifest tracking and status polling
-//	bash.go              — BashCommandInput/BashCommandOutput: executes shell commands with timeout, background mode, sandbox flags
+//	bash.go              — BashCommandInput/BashCommandOutput: executes shell commands until exit or parent cancellation, with background mode and sandbox flags
 //	bash_validation.go   — PermissionMode / ValidationResult: validates bash commands against active permission policy (allow/block/warn)
 //	file_ops.go          — FileOps: read_file, write_file, edit_file, glob_search, grep_search with size caps and path safety
 //	lsp.go               — LSPClient: dispatches requests to a language server for symbols/references/diagnostics/hover/definition

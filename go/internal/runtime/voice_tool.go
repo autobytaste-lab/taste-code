@@ -9,12 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
-	"strconv"
 	"strings"
-	"time"
 )
-
-const defaultVoiceToolTimeout = time.Hour
 
 func voiceToolInputSchema() map[string]interface{} {
 	return map[string]interface{}{
@@ -26,7 +22,7 @@ func voiceToolInputSchema() map[string]interface{} {
 				"enum": []string{
 					"list", "load", "search", "run", "new", "plan", "status", "scaffold",
 					"stt", "transcribe", "translate", "tts", "voice_clone", "clone", "dub", "dubbing",
-					"isolate", "separate", "youtube", "download", "batch",
+					"isolate", "separate", "youtube", "download", "extract_audio", "extract", "extract-audio", "batch",
 				},
 				"description": "Voice/audio workflow action for transcription, translation, TTS, voice cloning planning, dubbing planning, vocal isolation, YouTube audio extraction, and batch production.",
 			},
@@ -119,11 +115,6 @@ func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspac
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, voiceToolTimeout())
-		defer cancel()
-	}
 	cmd := exec.CommandContext(ctx, python, script)
 	if workspace != "" {
 		cmd.Dir = workspace
@@ -141,7 +132,7 @@ func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspac
 	out := strings.TrimSpace(stdout.String())
 	errText := strings.TrimSpace(stderr.String())
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("voice tool timed out: %w", ctx.Err())
+		return "", fmt.Errorf("voice tool cancelled: %w", ctx.Err())
 	}
 	if err != nil {
 		if out != "" {
@@ -174,18 +165,6 @@ func voicePayload(input string) (map[string]interface{}, error) {
 		payload["action"] = "status"
 	}
 	return payload, nil
-}
-
-func voiceToolTimeout() time.Duration {
-	raw := strings.TrimSpace(os.Getenv("TASTECODE_VOICE_TOOL_TIMEOUT_SECONDS"))
-	if raw == "" {
-		return defaultVoiceToolTimeout
-	}
-	seconds, err := strconv.Atoi(raw)
-	if err != nil || seconds <= 0 {
-		return defaultVoiceToolTimeout
-	}
-	return time.Duration(seconds) * time.Second
 }
 
 func findPythonForVoiceTool() (string, error) {

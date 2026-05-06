@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning inspired by Voice-Pro.",
   "defaultEnabled": true,
-  "permissions": ["read", "write"],
+  "permissions": [
+    "read",
+    "write"
+  ],
   "tools": [
     {
       "name": "voice",
@@ -35,13 +38,21 @@
               "separate",
               "youtube",
               "download",
+              "extract_audio",
+              "extract",
+              "extract-audio",
               "batch"
             ],
             "description": "Asset operation or voice workflow action."
           },
           "type": {
             "type": "string",
-            "enum": ["command", "workflow", "agent", "reference"],
+            "enum": [
+              "command",
+              "workflow",
+              "agent",
+              "reference"
+            ],
             "description": "Asset type for load/search."
           },
           "name": {

@@ -336,9 +336,9 @@ func buildSummary(metaLine *string, statusRight string) string {
 // FormatToolHeader formats a tool call header line: ⏺ ToolName(args).
 func FormatToolHeader(displayName string, args string) string {
 	if args == "" {
-		return fmt.Sprintf("%s %s%s%s", toolBullet, "\x1b[1m", displayName, reset)
+		return fmt.Sprintf("%s %s%s%s", toolBullet, "", displayName, reset)
 	}
-	return fmt.Sprintf("%s %s%s%s%s(%s)%s", toolBullet, "\x1b[1m", displayName, reset, dim, args, reset)
+	return fmt.Sprintf("%s %s%s%s%s(%s)%s", toolBullet, "", displayName, reset, dim, args, reset)
 }
 
 // utf8Runes counts the number of UTF-8 runes in a string.

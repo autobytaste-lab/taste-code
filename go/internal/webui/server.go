@@ -399,8 +399,9 @@ type chatHistoryResponse struct {
 }
 
 type chatHistoryMutationResponse struct {
-	Removed int              `json:"removed"`
-	History []chatHistoryDTO `json:"history,omitempty"`
+	Archived int              `json:"archived,omitempty"`
+	Removed  int              `json:"removed,omitempty"`
+	History  []chatHistoryDTO `json:"history,omitempty"`
 }
 
 type chatHistoryDTO struct {
@@ -1061,17 +1062,17 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 				return
 			}
-			if action != "clear" && action != "delete" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be clear or delete"})
+			if action != "clear" && action != "delete" && action != "archive" && action != "archive_all" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be archive"})
 				return
 			}
 		}
-		removed, err := s.deleteProjectChatHistory(workspaceRoot)
+		archived, err := s.archiveProjectChatHistory(workspaceRoot)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Removed: removed})
+		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: archived, Removed: archived})
 		return
 	}
 	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
@@ -1132,17 +1133,16 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 				return
 			}
-			if action != "delete" && action != "remove" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be delete"})
+			if action != "delete" && action != "remove" && action != "archive" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be archive"})
 				return
 			}
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if _, err := s.archiveChatHistoryPath(s.requestWorkspaceRoot(r), path); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		s.deleteChatTodoStore(chatID, s.requestWorkspaceRoot(r), path)
-		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Removed: 1})
+		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: 1, Removed: 1})
 		return
 	}
 	loaded, err := sessionpkg.LoadFromPath(path)
@@ -2199,37 +2199,93 @@ func (s *Server) resolveChatHistoryPath(chatID string, workspaceRoot string) (st
 	return found, found != ""
 }
 
-func (s *Server) deleteProjectChatHistory(workspaceRoot string) (int, error) {
+func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
-	removed := 0
+	archived := 0
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
 			return nil
 		}
-		chatID := sessionIDFromPath(path)
-		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
-			return removeErr
+		if _, archiveErr := s.archiveChatHistoryPath(workspaceRoot, path); archiveErr != nil {
+			return archiveErr
 		}
-		s.deleteChatTodoStore(chatID, workspaceRoot, path)
-		removed++
+		archived++
 		return nil
 	})
 	if os.IsNotExist(err) {
 		return 0, nil
 	}
-	return removed, err
+	return archived, err
 }
 
-func (s *Server) deleteChatTodoStore(chatID string, workspaceRoot string, persistencePath string) {
-	path, err := sessionpkg.TodoStorePath(workspaceRoot, chatID, persistencePath)
-	if err != nil || strings.TrimSpace(path) == "" {
-		return
+func (s *Server) archiveChatHistoryPath(workspaceRoot string, path string) (string, error) {
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
+	rel, err := filepath.Rel(root, path)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		rel = filepath.Base(path)
 	}
-	if err := os.Remove(path); err != nil {
-		return
+	target := filepath.Join(workspaceRoot, ".tastecode", "archive", "sessions", rel)
+	return archiveFile(path, target)
+}
+
+func archiveFile(source string, target string) (string, error) {
+	target = uniqueArchivePath(target)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return "", err
 	}
-	_ = os.Remove(filepath.Dir(path))
+	if err := os.Rename(source, target); err == nil {
+		return target, nil
+	}
+	if err := copyFile(source, target); err != nil {
+		return "", err
+	}
+	if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	return target, nil
+}
+
+func uniqueArchivePath(path string) string {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return path
+	}
+	ext := filepath.Ext(path)
+	stem := strings.TrimSuffix(path, ext)
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
+	for i := 0; ; i++ {
+		candidate := fmt.Sprintf("%s-%s%s", stem, suffix, ext)
+		if i > 0 {
+			candidate = fmt.Sprintf("%s-%s-%d%s", stem, suffix, i, ext)
+		}
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+	}
+}
+
+func copyFile(source string, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(target)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(target)
+		return closeErr
+	}
+	return nil
 }
 
 func sessionIDFromPath(path string) string {
@@ -3090,13 +3146,16 @@ func safeTerminalCWD(root string, requested string) string {
 
 func runTerminalCommand(ctx context.Context, cwd string, command string) terminalEventDTO {
 	started := time.Now()
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
 	shell := strings.TrimSpace(os.Getenv("SHELL"))
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	cmd := exec.CommandContext(runCtx, shell, "-lc", command)
+	// Do not impose a fixed wall-clock deadline here. The Web UI terminal is
+	// commonly used for builds, tests, installs, and other long-running commands
+	// that should run until the process exits naturally. CommandContext still
+	// honors user/request cancellation (for example closing/interruption from the
+	// client), which is the only automatic stop condition for foreground runs.
+	cmd := exec.CommandContext(ctx, shell, "-lc", command)
 	cmd.Dir = cwd
 	output, err := cmd.CombinedOutput()
 	exitCode := 0
@@ -3108,9 +3167,9 @@ func runTerminalCommand(ctx context.Context, cwd string, command string) termina
 			exitCode = exitErr.ExitCode()
 		}
 	}
-	if runCtx.Err() == context.DeadlineExceeded {
-		errText = "command timed out"
-		exitCode = 124
+	if ctx.Err() != nil {
+		errText = "command cancelled"
+		exitCode = 130
 	}
 	text := string(output)
 	const maxTerminalOutputBytes = 256 * 1024

@@ -233,6 +233,9 @@ type bubbleEntry struct {
 	DecodeTime    time.Duration
 	ChangedFiles  []string
 	ChangedStats  []changedFileSummary
+	RevealStart   int
+	RevealEnd     int
+	RevealFrame   int
 }
 
 type changedFileSummary struct {
@@ -988,7 +991,7 @@ func waitBubbleStreamCmd(streamCh <-chan tea.Msg) tea.Cmd {
 }
 
 func bubbleAnimationTickCmd() tea.Cmd {
-	return tea.Tick(220*time.Millisecond, func(t time.Time) tea.Msg {
+	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
 		return bubbleAnimationTickMsg(t)
 	})
 }
@@ -1559,7 +1562,12 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
 	}
+	start := len([]rune(m.history[idx].Content))
 	m.history[idx].Content += delta
+	end := len([]rune(m.history[idx].Content))
+	m.history[idx].RevealStart = start
+	m.history[idx].RevealEnd = end
+	m.history[idx].RevealFrame = m.frame
 	m.history[idx].OutputTokens = m.llmOutputTokens
 	m.history[idx].TokenSpeed = m.llmTokenSpeed
 	m.history[idx].PromptTime = m.llmPromptTime
@@ -1609,7 +1617,7 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 		if strings.TrimSpace(tool.Input) != "" {
 			content = "running with " + summarizeToolInput(tool.Input)
 		} else if running {
-			content = "running..."
+			content = "running"
 		} else {
 			content = ""
 		}
@@ -2096,72 +2104,72 @@ func visibleHistoryLines(height int) int {
 
 var (
 	appStyle                      = lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F3F5"))
-	titleStyle                    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F1F3F5"))
+	titleStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F3F5"))
 	mutedStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
-	accentStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	robotBodyPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	robotDarkPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#050505")).Bold(true)
-	promptBandStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#F6F6F6")).Bold(true)
-	responseStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8")).Bold(true)
-	streamBulletStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	doneBulletStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Bold(true)
-	errorStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	accentStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	robotBodyPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	robotDarkPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#050505"))
+	promptBandStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#F6F6F6"))
+	responseStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8"))
+	streamBulletStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	doneBulletStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
+	errorStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
 	ruleStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
-	inputStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8")).Bold(true)
-	slashSuggestionHelpStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	inputStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8"))
+	slashSuggestionHelpStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	slashSuggestionStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	slashSuggestionSelectedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	queueHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	queueItemStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#D8DEE9")).Bold(true)
-	statusArrowStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	sessionFooterStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE")).Bold(true)
-	providerStatusStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	providerDoneStatusStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	contextOKStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	contextWarnStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	guideLabelStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
+	slashSuggestionSelectedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	queueHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	queueItemStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#D8DEE9"))
+	statusArrowStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	sessionFooterStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
+	providerStatusStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	providerDoneStatusStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	contextOKStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	contextWarnStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
+	guideLabelStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
 	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C")).Bold(true)
+	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolDoneDetailStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#737985"))
 	toolDoneBodyStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#9AA0AA"))
 	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#6F7480"))
-	toolErrorHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	toolErrorHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
 	toolHeaderDetailStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8")).Bold(true)
-	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166")).Bold(true)
-	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
-	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
-	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
-	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
-	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8"))
+	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166"))
+	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6"))
+	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
+	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A"))
+	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
+	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A")).Bold(true)
-	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
-	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6")).Bold(true)
-	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD")).Bold(true)
-	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
-	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A"))
+	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6"))
+	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
+	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
+	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F")).Bold(true)
-	bashMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#93C5FD")).Bold(true)
-	bashSuccessLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B")).Bold(true)
-	bashErrorLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83")).Bold(true)
+	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	bashMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#93C5FD"))
+	bashSuccessLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	bashErrorLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
 	bashOutputLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
 	bashMutedLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	compactDiffMetaStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CB9C9"))
 	compactDiffContextStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166")).Bold(true)
+	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166"))
 	changedFileSummaryLineStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E8B0"))
-	changedFileSummaryAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00A847")).Bold(true)
-	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B")).Bold(true)
+	changedFileSummaryAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00A847"))
+	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B"))
 )
 
 func renderAssistantBlock(entry bubbleEntry, width int) []string {
@@ -2190,14 +2198,13 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		lines = append(lines, "")
 	}
 	contentWidth := max(1, width-2)
-	wrapped := wrapText(content, contentWidth)
+	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame)
 	for i, line := range wrapped {
-		renderedLine := renderAssistantTextLine(line)
 		if i == 0 && !statusRenderedFirst {
-			lines = append(lines, assistantBullet(entry, frame)+" "+renderedLine)
+			lines = append(lines, assistantBullet(entry, frame)+" "+line)
 			continue
 		}
-		lines = append(lines, renderAssistantTextLine("  "+line))
+		lines = append(lines, renderAssistantDisplayLineWithPrefix("  ", line))
 	}
 	lines = append(lines, "")
 	if entry.Streaming {
@@ -2223,6 +2230,117 @@ func renderAssistantTextLine(line string) string {
 		return guideCommandStyle.Render(line)
 	}
 	return responseStyle.Render(line)
+}
+
+func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int) []string {
+	if width <= 0 {
+		width = 80
+	}
+	trimmedRunes := []rune(content)
+	trimDelta := len([]rune(entry.Content)) - len(trimmedRunes)
+	freshStart := max(0, entry.RevealStart-trimDelta)
+	freshEnd := max(freshStart, entry.RevealEnd-trimDelta)
+	freshAge := frame - entry.RevealFrame
+	animateFresh := entry.Streaming && entry.Finish == "" && freshEnd > freshStart && freshAge >= 0 && freshAge < assistantRevealAnimationFrames()
+
+	var out []string
+	position := 0
+	for _, paragraph := range strings.Split(content, "\n") {
+		paragraphRunes := []rune(paragraph)
+		if len(paragraphRunes) == 0 {
+			out = append(out, "")
+			position++
+			continue
+		}
+		for len(paragraphRunes) > width {
+			cut := width
+			for i := width; i > 0; i-- {
+				if paragraphRunes[i-1] == ' ' || paragraphRunes[i-1] == '\t' {
+					cut = i
+					break
+				}
+			}
+			out = append(out, renderAssistantDisplayRunes(paragraphRunes[:cut], position, freshStart, freshEnd, animateFresh, freshAge))
+			position += cut
+			paragraphRunes = []rune(strings.TrimLeft(string(paragraphRunes[cut:]), " \t"))
+		}
+		out = append(out, renderAssistantDisplayRunes(paragraphRunes, position, freshStart, freshEnd, animateFresh, freshAge))
+		position += len(paragraphRunes) + 1
+	}
+	return out
+}
+
+func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, freshEnd int, animateFresh bool, freshAge int) string {
+	if len(runes) == 0 {
+		return ""
+	}
+	line := string(runes)
+	if !animateFresh || freshEnd <= lineStart || freshStart >= lineStart+len(runes) {
+		return renderAssistantTextLine(line)
+	}
+	trimmed := strings.TrimSpace(line)
+	baseStyle := responseStyle
+	if isGuideLabelLine(trimmed) {
+		baseStyle = guideLabelStyle
+	} else if containsSlashCommand(trimmed) {
+		baseStyle = guideCommandStyle
+	}
+	var b strings.Builder
+	segmentStart := 0
+	segmentFresh := lineStart >= freshStart && lineStart < freshEnd
+	for i, r := range runes {
+		fresh := lineStart+i >= freshStart && lineStart+i < freshEnd
+		if i == 0 {
+			segmentFresh = fresh
+		} else if fresh != segmentFresh {
+			writeAssistantDisplaySegment(&b, string(runes[segmentStart:i]), segmentFresh, freshAge, baseStyle)
+			segmentStart = i
+			segmentFresh = fresh
+		}
+		_ = r
+	}
+	writeAssistantDisplaySegment(&b, string(runes[segmentStart:]), segmentFresh, freshAge, baseStyle)
+	return b.String()
+}
+
+func writeAssistantDisplaySegment(b *strings.Builder, text string, fresh bool, freshAge int, baseStyle lipgloss.Style) {
+	if text == "" {
+		return
+	}
+	if !fresh {
+		b.WriteString(baseStyle.Render(text))
+		return
+	}
+	b.WriteString(assistantRevealStyle(freshAge).Render(text))
+}
+
+func renderAssistantDisplayLineWithPrefix(prefix string, renderedLine string) string {
+	if renderedLine == "" {
+		return responseStyle.Render(prefix)
+	}
+	return responseStyle.Render(prefix) + renderedLine
+}
+
+func assistantRevealAnimationFrames() int {
+	return 6
+}
+
+func assistantRevealStyle(age int) lipgloss.Style {
+	if age < 0 {
+		age = 0
+	}
+	palette := []lipgloss.Color{"#7A8799", "#9BA8B8", "#BFD1E5", "#D7E8FF", "#EAF4FF", "#F7FBFF"}
+	idx := age
+	if idx >= len(palette) {
+		idx = len(palette) - 1
+	}
+	style := lipgloss.NewStyle().Foreground(palette[idx])
+	if age <= 1 {
+		style = style.Faint(true).Italic(true)
+	} else if age <= 3 {
+		style = style.Italic(true)
+	}
+	return style
 }
 
 func renderAssistantStreamingStatusLine(entry bubbleEntry, frame int) string {
@@ -2256,15 +2374,11 @@ func normalizeAssistantDisplayContent(content string) string {
 }
 
 func assistantBullet(entry bubbleEntry, frame int) string {
-	if entry.Streaming && entry.Finish == "" {
-		return streamBulletStyle.Render(assistantBulletFrame(frame))
-	}
 	return doneBulletStyle.Render("●")
 }
 
 func assistantBulletFrame(frame int) string {
-	frames := []string{"●", "◐", "◓", "◑", "◒"}
-	return frames[positiveMod(frame, len(frames))]
+	return "●"
 }
 
 func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
@@ -2403,7 +2517,10 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 		return nil
 	}
 	groups := groupToolEntries(entries)
-	lines := []string{renderToolSectionHeader(entries, groups, frame)}
+	lines := make([]string, 0, len(groups)*4+2)
+	if header := renderToolSectionHeader(entries, groups, frame); header != "" {
+		lines = append(lines, header)
+	}
 	innerWidth := max(20, width-2)
 	for idx, group := range groups {
 		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
@@ -2455,7 +2572,11 @@ func renderToolGroupWithFrame(group toolEntryGroup, width int, showOutput bool, 
 }
 
 func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, frame int) string {
-	header := toolSectionHeaderStyle.Render(toolSectionHeader(entries, groups))
+	label := toolSectionHeader(entries, groups)
+	if label == "" {
+		return ""
+	}
+	header := toolSectionHeaderStyle.Render(label)
 	stats := make([]string, 0, 3)
 	if phase := toolSectionRunningPhase(entries); phase != "" {
 		stats = append(stats, animatedPhaseLabel(phase, frame))
@@ -2468,7 +2589,10 @@ func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, fra
 }
 
 func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
-	if len(groups) > 0 && len(groups) != len(entries) {
+	if len(groups) <= 1 {
+		return ""
+	}
+	if len(groups) != len(entries) {
 		label := "Steps"
 		if len(groups) == 1 {
 			label = "Step"
@@ -2710,23 +2834,7 @@ func isBashToolName(name string) bool {
 }
 
 func renderBashToolLine(line string, width int) string {
-	trimmed := strings.TrimSpace(line)
-	style := bashOutputLineStyle
-	switch {
-	case strings.HasPrefix(trimmed, "$ "):
-		style = bashPromptLineStyle
-	case strings.HasPrefix(trimmed, "exit 0"), strings.HasPrefix(trimmed, "ok"):
-		style = bashSuccessLineStyle
-	case strings.HasPrefix(trimmed, "exit "), strings.HasPrefix(trimmed, "timeout"), strings.HasPrefix(trimmed, "idle timeout"),
-		strings.HasPrefix(trimmed, "interrupted"), strings.HasPrefix(trimmed, "stderr"):
-		style = bashErrorLineStyle
-	case strings.HasPrefix(trimmed, "stdout"), strings.Contains(trimmed, " stdout "), strings.Contains(trimmed, " stderr "),
-		strings.HasPrefix(trimmed, "background"), strings.HasPrefix(trimmed, "output saved"):
-		style = bashMetaLineStyle
-	case strings.HasPrefix(trimmed, "..."), strings.HasPrefix(trimmed, "…"):
-		style = bashMutedLineStyle
-	}
-	return style.Width(max(1, width)).Render(line)
+	return fitLine(line, max(1, width))
 }
 
 func isTodoToolName(name string) bool {
@@ -2788,11 +2896,43 @@ func animatedToolName(name string, frame int, running bool) string {
 	if name == "" {
 		name = "tool"
 	}
-	offset := 1
 	if running {
-		offset = frame
+		return revealText(name, frame, runningRevealPalette())
 	}
-	return gradientText(name, offset, []lipgloss.Color{"#E3C75F"})
+	return gradientText(name, 1, []lipgloss.Color{"#E3C75F"})
+}
+
+func revealText(text string, frame int, palette []lipgloss.Color) string {
+	if len(palette) == 0 || text == "" {
+		return text
+	}
+	runes := []rune(text)
+	stripeWidth := len(palette)
+	cycle := max(1, len(runes)+stripeWidth)
+	center := positiveMod(frame, cycle) - stripeWidth/2
+	var b strings.Builder
+	for i, r := range runes {
+		idx := i - center
+		if idx < 0 || idx >= stripeWidth {
+			idx = 0
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(palette[idx]).Render(string(r)))
+	}
+	return b.String()
+}
+
+func runningRevealPalette() []lipgloss.Color {
+	// Terminal adaptation of the referenced CSS reveal:
+	// light gray text, bright white center, light gray text, swept left-to-right by frame.
+	return []lipgloss.Color{
+		"#999999",
+		"#B3B3B3",
+		"#D9D9D9",
+		"#FFFFFF",
+		"#D9D9D9",
+		"#B3B3B3",
+		"#999999",
+	}
 }
 
 func gradientText(text string, offset int, palette []lipgloss.Color) string {
@@ -2802,7 +2942,7 @@ func gradientText(text string, offset int, palette []lipgloss.Color) string {
 	var b strings.Builder
 	for i, r := range []rune(text) {
 		color := palette[positiveMod(i+offset, len(palette))]
-		b.WriteString(lipgloss.NewStyle().Foreground(color).Bold(true).Render(string(r)))
+		b.WriteString(lipgloss.NewStyle().Foreground(color).Render(string(r)))
 	}
 	return b.String()
 }
@@ -2845,7 +2985,8 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 }
 
 func toolRunningStatusStyle(frame int) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame)).Bold(true)
+	palette := runningRevealPalette()
+	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame+3, len(palette))])
 }
 
 func firstToolHeaderString(input, output map[string]interface{}, keys ...string) string {
@@ -3117,10 +3258,7 @@ func toolParallelLabel(entry bubbleEntry) string {
 }
 
 func runningToolGlyph(frame int) string {
-	if positiveMod(frame, 2) == 0 {
-		return "◆"
-	}
-	return "◇"
+	return simpleSpinner(frame)
 }
 
 func animatedPhaseLabel(phase string, frame int) string {
@@ -3128,28 +3266,37 @@ func animatedPhaseLabel(phase string, frame int) string {
 	if phase == "" {
 		phase = "Thinking"
 	}
-	return phaseGradientStyle(frame).Render(phaseSpinner(frame) + " " + phase + phaseDots(frame))
+	return simpleSpinner(frame) + " " + revealText(phase, frame, runningRevealPalette())
 }
 
 func phaseSpinner(frame int) string {
-	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-	return frames[positiveMod(frame, len(frames))]
+	return simpleSpinner(frame)
 }
 
 func phaseDots(frame int) string {
-	return strings.Repeat(".", positiveMod(frame, 4))
+	return simpleSpinner(frame)
+}
+
+func simpleSpinner(frame int) string {
+	frames := []string{"-", "\\", "|", "/"}
+	return simpleSpinnerStyle(frame).Render(frames[positiveMod(frame, len(frames))])
+}
+
+func simpleSpinnerStyle(frame int) lipgloss.Style {
+	palette := runningRevealPalette()
+	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))])
 }
 
 func phaseGradientStyle(frame int) lipgloss.Style {
 	palette := []lipgloss.Color{
-		"#8678F9",
-		"#8E80FA",
-		"#9789FB",
-		"#A094FC",
-		"#9A8DFD",
-		"#9285FA",
+		"#F8EFA6",
+		"#FDE68A",
+		"#FACC15",
+		"#E3C75F",
+		"#F59E0B",
+		"#F0D166",
 	}
-	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))]).Bold(true)
+	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))])
 }
 
 func toolPhaseLabel(name string) string {
@@ -3253,7 +3400,7 @@ func splitNumberedDiffCode(line string) (string, string, bool) {
 func compactDiffRowStyle(fg lipgloss.Color, bold bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(fg)
 	if bold {
-		style = style.Bold(true)
+		style = style
 	}
 	return style
 }
@@ -3340,7 +3487,7 @@ func renderCompactCodeSyntax(code string) string {
 func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
 	if bold {
-		style = style.Bold(true)
+		style = style
 	}
 	if italic {
 		style = style.Italic(true)
@@ -3395,11 +3542,11 @@ func askUserQuestionPromptCue(frame int) string {
 }
 
 func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame)).Bold(true)
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
 }
 
 func askUserQuestionLineStyle(frame int) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame)).Bold(true)
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
 }
 
 func askUserQuestionGradientColor(frame int) lipgloss.Color {
@@ -3425,7 +3572,7 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
 		}
 		if entry.Running {
-			return []string{"running..."}
+			return []string{"running"}
 		}
 		return nil
 	}
@@ -3587,7 +3734,7 @@ func formatVideoToolRunning(input string, frame int) []string {
 	if action == "" {
 		action = "video"
 	}
-	lines := []string{fmt.Sprintf("%s preparing without interrupting the current turn", phaseSpinner(frame))}
+	lines := []string{"preparing without interrupting the current turn"}
 	if target := firstStringField(parsed, "input_path", "url", "source_url", "video_url", "product_url", "objective", "prompt", "topic"); target != "" {
 		lines = append(lines, "target: "+shortenMiddle(target, 96))
 	}
@@ -3790,7 +3937,7 @@ func formatBashRunningToolLines(input string) []string {
 	if command := bashCommandForDisplay(nil, input); command != "" {
 		lines = append(lines, "$ "+command)
 	}
-	lines = append(lines, "running...")
+	lines = append(lines, "running")
 	return lines
 }
 
@@ -3808,24 +3955,6 @@ func formatBashToolOutput(parsed map[string]interface{}, input string, showFull 
 	}
 	if view.PersistedOutputPath != "" && view.PersistedOutputPath != view.RawOutputPath {
 		lines = append(lines, "output saved "+view.PersistedOutputPath)
-	}
-
-	if showFull {
-		if len(view.StdoutLines) > 0 {
-			lines = append(lines, "stdout")
-			lines = append(lines, view.StdoutLines...)
-		}
-		if len(view.StderrLines) > 0 {
-			lines = append(lines, "stderr")
-			lines = append(lines, view.StderrLines...)
-		}
-		return lines
-	}
-
-	preview, hidden := bashCompactOutputPreview(view.StdoutLines, view.StderrLines, 4)
-	lines = append(lines, preview...)
-	if hidden > 0 {
-		lines = append(lines, fmt.Sprintf("… %d output lines hidden (ctrl+o)", hidden))
 	}
 	return lines
 }
