@@ -71,6 +71,10 @@ void main() {
     expect(status.reviewComments.single.file, 'lib/main.dart');
 
     expect(composerGitBranchLabel(status), 'feature/ui*');
+    expect(composerBranchChoices(status).map((branch) => branch.name), [
+      'feature/ui',
+      'origin/main',
+    ]);
 
     final draft = GitReviewCommentDraft(
       file: 'lib/main.dart',
@@ -181,10 +185,22 @@ void main() {
   test('RuntimeSettings parses and normalizes permission mode', () {
     final settings = RuntimeSettings.fromJson({
       'permissionMode': 'workspace_write',
+      'settingsPath': '/repo/.tastecode/settings.json',
+      'rawJson': '{"permissionMode":"workspace-write"}',
+      'projectSettingsPath': '/repo/.tastecode/settings.json',
+      'projectRawJson': '{"project":true}',
+      'userSettingsPath': '/Users/dev/.tastecode/settings.json',
+      'userRawJson': '{"defaultProvider":"openai"}',
       'webUI': {'host': '127.0.0.1', 'port': 8765},
     });
 
     expect(settings.permissionMode, 'workspace-write');
+    expect(settings.settingsPath, '/repo/.tastecode/settings.json');
+    expect(settings.rawJson, contains('permissionMode'));
+    expect(settings.projectSettingsPath, '/repo/.tastecode/settings.json');
+    expect(settings.projectRawJson, contains('project'));
+    expect(settings.userSettingsPath, '/Users/dev/.tastecode/settings.json');
+    expect(settings.userRawJson, contains('defaultProvider'));
     expect(settings.toJson()['permissionMode'], 'workspace-write');
     expect(normalizePermissionMode('danger_full_access'), 'danger-full-access');
     expect(permissionModeLabel('readonly'), 'Read only');
@@ -465,7 +481,41 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(files.last.removed, 0);
   });
 
-  test('buildTurnToolSummary reports changed files only', () {
+  test('parseReviewDiffFiles preserves code rows and diff line numbers', () {
+    final files = parseReviewDiffFiles('''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -10,3 +10,4 @@
+ context
+-old
++new
++more
+ tail
+''');
+
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/main.dart');
+    expect(files.single.added, 2);
+    expect(files.single.removed, 1);
+    expect(files.single.lines.first.kind, ReviewDiffLineKind.collapsed);
+    expect(files.single.lines.first.text, '9 unmodified lines');
+    expect(files.single.lines[1].newNumber, 10);
+    expect(files.single.lines[2].kind, ReviewDiffLineKind.removed);
+    expect(files.single.lines[2].oldNumber, 11);
+    expect(files.single.lines[3].kind, ReviewDiffLineKind.added);
+    expect(files.single.lines[3].newNumber, 11);
+  });
+
+  test('buildTurnToolSummary reports changed files and raw diffs', () {
+    const rawDiff = '''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1 +1 @@
+-old
++new
+''';
     final summary = buildTurnToolSummary([
       RuntimeTool(
         id: 'read-1',
@@ -488,7 +538,7 @@ diff --git a/test/app_test.dart b/test/app_test.dart
         id: 'bash-1',
         name: 'bash',
         input: '{"command":"go test ./..."}',
-        output: '{"exitCode":0}',
+        output: rawDiff,
         isError: false,
         running: false,
       ),
@@ -497,8 +547,9 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(summary.hasChanges, isTrue);
     expect(summary.changedFiles, hasLength(1));
     expect(summary.changedFiles.single.path, 'lib/main.dart');
-    expect(summary.added, 5);
-    expect(summary.removed, 1);
+    expect(summary.added, 6);
+    expect(summary.removed, 2);
+    expect(summary.rawDiff, rawDiff);
   });
 
   test('latestTurnChangeSummary uses the newest assistant turn', () {

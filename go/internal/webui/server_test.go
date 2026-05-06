@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,7 @@ func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 
 func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
 	initial := config.WebUIConfig{
 		Host:                 "0.0.0.0",
 		Port:                 9090,
@@ -81,7 +83,7 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 		FileTreeMaxDepth:     7,
 		ChatHistoryLimit:     11,
 	}
-	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, Settings: initial, PermissionMode: "workspace_write"})
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome, Settings: initial, PermissionMode: "workspace_write"})
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
 	getRec := httptest.NewRecorder()
@@ -98,6 +100,9 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 	if getBody.PermissionMode != "workspace-write" {
 		t.Fatalf("permissionMode = %q, want workspace-write", getBody.PermissionMode)
+	}
+	if getBody.SettingsPath == "" || !strings.Contains(getBody.RawJSON, `"webUI"`) || getBody.UserSettingsPath == "" || !strings.Contains(getBody.UserRawJSON, `"defaultProvider"`) {
+		t.Fatalf("expected full settings metadata in GET response: %+v", getBody)
 	}
 
 	postBody := `{"webUI":{"host":"127.0.0.1","port":9091,"readHeaderTimeoutMs":23000,"fileTreeDefaultDepth":4,"fileTreeMaxDepth":2,"chatHistoryLimit":9}}`
@@ -127,12 +132,131 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 }
 
-func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
+func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
 	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
 	var applied config.PermissionMode
 	handler := NewHandler(Config{
 		Submit:         noopSubmit,
 		CWD:            dir,
+		ConfigHome:     configHome,
+		PermissionMode: "read-only",
+		SetPermissionMode: func(mode config.PermissionMode) error {
+			applied = mode
+			return nil
+		},
+	})
+
+	raw := `{
+	  "defaultProvider": "local",
+	  "model": "gpt-test",
+	  "permissionMode": "workspace-write",
+	  "webUI": {
+	    "host": "127.0.0.1",
+	    "port": 9191,
+	    "readHeaderTimeoutMs": 22000,
+	    "fileTreeDefaultDepth": 4,
+	    "fileTreeMaxDepth": 6,
+	    "chatHistoryLimit": 22
+	  },
+	  "knowledgeGraph": {"enabled": true}
+	}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"rawJson":`+strconv.Quote(raw)+`}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode raw settings response: %v", err)
+	}
+	if body.WebUI.Port != 9191 || body.WebUI.FileTreeMaxDepth != 6 {
+		t.Fatalf("webUI not updated from raw settings: %+v", body.WebUI)
+	}
+	if body.PermissionMode != "workspace-write" || applied != config.PermissionWorkspaceWrite {
+		t.Fatalf("permission mode not applied: body=%q applied=%v", body.PermissionMode, applied)
+	}
+	if !strings.Contains(body.RawJSON, `"knowledgeGraph"`) || !strings.Contains(body.RawJSON, `"model": "gpt-test"`) {
+		t.Fatalf("raw settings missing saved content: %s", body.RawJSON)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read saved raw settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"defaultProvider": "local"`) {
+		t.Fatalf("settings.json missing raw content: %s", data)
+	}
+}
+
+func TestSettingsEndpointPersistsUserSettingsJSON(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: configHome,
+	})
+
+	raw := `{
+	  "defaultProvider": "openai",
+	  "model": "qwopus3.6-27b-v1-preview",
+	  "baseURL": "http://localhost:1234/v1",
+	  "knowledgeGraph": {
+	    "enabled": true,
+	    "embeddings": {
+	      "enabled": true,
+	      "model": "text-embedding-embeddinggemma-300m"
+	    }
+	  }
+	}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"settingsScope":"user","rawJson":`+strconv.Quote(raw)+`}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode user settings response: %v", err)
+	}
+	if body.UserSettingsPath == "" || !strings.Contains(body.UserRawJSON, `"text-embedding-embeddinggemma-300m"`) {
+		t.Fatalf("user settings missing saved content: %+v", body)
+	}
+	data, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
+	if err != nil {
+		t.Fatalf("read user settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"defaultProvider": "openai"`) || !strings.Contains(string(data), `"baseURL": "http://localhost:1234/v1"`) {
+		t.Fatalf("user settings missing raw content: %s", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tastecode", "settings.json")); err != nil {
+		t.Fatalf("project settings should still exist from response generation: %v", err)
+	}
+}
+
+func TestSettingsEndpointRejectsInvalidRawSettingsJSON(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"rawJson":"[]"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tastecode", "settings.json")); err == nil {
+		t.Fatalf("invalid raw settings should not create settings.json")
+	}
+}
+
+func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	var applied config.PermissionMode
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            dir,
+		ConfigHome:     configHome,
 		PermissionMode: "read-only",
 		SetPermissionMode: func(mode config.PermissionMode) error {
 			applied = mode
@@ -593,6 +717,107 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	}
 }
 
+func TestChatHistoryItemEndpointDeletesSavedConversation(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	todoPath, err := sessionpkg.TodoStorePath(dir, "chat", "")
+	if err != nil {
+		t.Fatalf("todo path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(todoPath), 0o755); err != nil {
+		t.Fatalf("mkdir todos: %v", err)
+	}
+	if err := os.WriteFile(todoPath, []byte(`[]`), 0o644); err != nil {
+		t.Fatalf("write todo store: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodDelete, "/api/chat-history/chat", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if body.Removed != 1 {
+		t.Fatalf("removed = %d, want 1", body.Removed)
+	}
+	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
+		t.Fatalf("session file should be removed, stat err=%v", err)
+	}
+	if _, err := os.Stat(todoPath); !os.IsNotExist(err) {
+		t.Fatalf("todo store should be removed, stat err=%v", err)
+	}
+}
+
+func TestChatHistoryEndpointClearsProjectHistory(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	todoPaths := make(map[string]string)
+	for _, id := range []string{"chat-a", "chat-b"} {
+		path := filepath.Join(sessionDir, id+".jsonl")
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatalf("write session %s: %v", id, err)
+		}
+		todoPath, err := sessionpkg.TodoStorePath(dir, id, "")
+		if err != nil {
+			t.Fatalf("todo path %s: %v", id, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(todoPath), 0o755); err != nil {
+			t.Fatalf("mkdir todos %s: %v", id, err)
+		}
+		if err := os.WriteFile(todoPath, []byte(`[]`), 0o644); err != nil {
+			t.Fatalf("write todo store %s: %v", id, err)
+		}
+		todoPaths[id] = todoPath
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodDelete, "/api/chat-history", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode clear response: %v", err)
+	}
+	if body.Removed != 2 {
+		t.Fatalf("removed = %d, want 2", body.Removed)
+	}
+	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
+	if err != nil {
+		t.Fatalf("glob sessions: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("session files should be removed: %v", matches)
+	}
+	for id, todoPath := range todoPaths {
+		if _, err := os.Stat(todoPath); !os.IsNotExist(err) {
+			t.Fatalf("todo store %s should be removed, stat err=%v", id, err)
+		}
+	}
+}
+
 func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -880,6 +1105,91 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 	if !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
 		t.Fatalf("missing expected events: %#v", events)
+	}
+}
+
+func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
+	oldHeartbeat := turnStreamHeartbeatInterval
+	turnStreamHeartbeatInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		turnStreamHeartbeatInterval = oldHeartbeat
+	})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			select {
+			case <-release:
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	events := make(chan streamEvent, 16)
+	scanErr := make(chan error, 1)
+	go func() {
+		defer close(events)
+		scanErr <- scanNDJSON(res.Body, func(event streamEvent) error {
+			events <- event
+			return nil
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn submit")
+	}
+
+	seenStart := false
+	seenHeartbeat := false
+	for !seenHeartbeat {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("stream closed before heartbeat event")
+			}
+			if event.Type == "start" {
+				seenStart = true
+			}
+			if event.Type == "heartbeat" {
+				seenHeartbeat = true
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for heartbeat event")
+		}
+	}
+	if !seenStart {
+		t.Fatal("heartbeat arrived before start event")
+	}
+
+	close(release)
+	seenDone := false
+	for event := range events {
+		if event.Type == "done" {
+			seenDone = true
+		}
+	}
+	if err := <-scanErr; err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if !seenDone {
+		t.Fatal("missing done event after release")
 	}
 }
 

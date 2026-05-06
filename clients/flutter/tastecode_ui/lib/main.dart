@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:xterm/xterm.dart';
 
@@ -35,6 +38,8 @@ const _maxLeftSidebarWidth = 520.0;
 const _minRightPanelWidth = 360.0;
 const _defaultRightPanelWidth = 560.0;
 const _maxRightPanelWidth = 820.0;
+const _reviewDiffFontSize = 12.0;
+const _reviewDiffLineHeight = 1.32;
 const _permissionModeReadOnly = 'read-only';
 const _permissionModeWorkspaceWrite = 'workspace-write';
 const _permissionModeDangerFullAccess = 'danger-full-access';
@@ -91,14 +96,51 @@ class TasteCodeApp extends StatelessWidget {
         scaffoldBackgroundColor: _appBackground,
         dividerColor: _line,
         fontFamily: 'monospace',
-        textTheme: ThemeData.dark().textTheme.apply(
-              bodyColor: _text,
-              displayColor: _text,
-            ),
+        textTheme: _tasteCodeTextTheme(ThemeData.dark().textTheme),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+          ),
+        ),
       ),
       home: TasteCodeHome(api: api),
     );
   }
+}
+
+TextTheme _tasteCodeTextTheme(TextTheme base) {
+  final colored = base.apply(bodyColor: _text, displayColor: _text);
+  TextStyle? regular(TextStyle? style, double size) {
+    return style?.copyWith(fontWeight: FontWeight.w400, fontSize: size);
+  }
+
+  return colored.copyWith(
+    displayLarge: regular(colored.displayLarge, 14),
+    displayMedium: regular(colored.displayMedium, 14),
+    displaySmall: regular(colored.displaySmall, 14),
+    headlineLarge: regular(colored.headlineLarge, 14),
+    headlineMedium: regular(colored.headlineMedium, 14),
+    headlineSmall: regular(colored.headlineSmall, 14),
+    titleLarge: regular(colored.titleLarge, 14),
+    titleMedium: regular(colored.titleMedium, 13),
+    titleSmall: regular(colored.titleSmall, 12),
+    bodyLarge: regular(colored.bodyLarge, 14),
+    bodyMedium: regular(colored.bodyMedium, 13),
+    bodySmall: regular(colored.bodySmall, 12),
+    labelLarge: regular(colored.labelLarge, 12),
+    labelMedium: regular(colored.labelMedium, 12),
+    labelSmall: regular(colored.labelSmall, 11),
+  );
 }
 
 class TasteCodeHome extends StatefulWidget {
@@ -157,6 +199,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   String _modelError = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
+  Timer? _streamTextFlushTimer;
+  final _pendingAssistantText = <String, StringBuffer>{};
+  bool _scrollToBottomScheduled = false;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
 
   @override
@@ -277,6 +322,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _sidebarSearchFocusNode.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
+    _streamTextFlushTimer?.cancel();
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
     }
@@ -320,36 +366,43 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  Future<void> _loadSettings() async {
+  Future<RuntimeSettings?> _fetchAndApplySettings() async {
     try {
       final settings = await widget.api.fetchSettings();
       if (!mounted) {
-        return;
+        return settings;
       }
       setState(() {
         _settings = settings;
       });
+      return settings;
     } catch (_) {
       // Settings are optional for older runtime servers.
+      return null;
     }
   }
 
-  Future<void> _saveWebUISettings(WebUISettings webUI) async {
+  Future<void> _loadSettings() async {
+    await _fetchAndApplySettings();
+  }
+
+  Future<void> _saveRawSettingsJSON(String scope, String rawJson) async {
     setState(() {
       _status = 'saving settings';
     });
     try {
-      final settings = await widget.api.updateSettings(RuntimeSettings(
-        webUI: webUI,
-        permissionMode: _activePermissionMode,
-      ));
+      final settings =
+          await widget.api.updateRawSettings(rawJson, scope: scope);
       if (!mounted) {
         return;
       }
       setState(() {
         _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
         _status = 'settings saved';
       });
+      unawaited(_loadProviders());
+      unawaited(_loadWorkspacePanels());
     } catch (error) {
       if (!mounted) {
         return;
@@ -358,6 +411,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _status = 'settings failed';
         _messages.add(ChatMessage.assistant('Settings save failed: $error'));
       });
+      rethrow;
     }
   }
 
@@ -1037,6 +1091,175 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _removeProjectChatHistory(ProjectChatHistoryItem item) async {
+    final chatId = item.chatId.trim();
+    if (chatId.isEmpty) {
+      return;
+    }
+    final local = _chatById(chatId);
+    if (item.running || local?.hasLiveWork == true) {
+      setState(() {
+        _status = 'chat is running';
+      });
+      return;
+    }
+    final confirmed = await _confirmChatHistoryAction(
+      title: 'Remove chat history?',
+      message:
+          'Remove "${item.title}" from this project chat history. This cannot be undone.',
+      action: 'Remove',
+      destructive: true,
+    );
+    if (confirmed != true) {
+      return;
+    }
+    setState(() {
+      _status = 'removing chat';
+    });
+    try {
+      var removed = 0;
+      if (!chatId.startsWith('local-')) {
+        final result = await widget.api.deleteProjectChatHistory(
+          chatId,
+          cwd: _workspacePath,
+        );
+        removed += result.removed;
+      }
+      setState(() {
+        removed += _removeLocalChatHistoryById(chatId);
+        _chatHistory =
+            _chatHistory.where((history) => history.chatId != chatId).toList();
+        _ensureActiveChatForWorkspace();
+        _workspaceTodos = const [];
+        _status = removed > 0 ? 'chat removed' : 'chat not found';
+      });
+      unawaited(_loadWorkspacePanels());
+      unawaited(_refreshTodos());
+      _focusNode.requestFocus();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'remove chat failed';
+        _messages.add(ChatMessage.assistant('Remove chat failed: $error'));
+      });
+    }
+  }
+
+  Future<void> _clearProjectChatHistory() async {
+    final history = _projectChatHistory;
+    if (history.isEmpty) {
+      setState(() {
+        _status = 'chat history empty';
+      });
+      return;
+    }
+    final runningCount = history.where((item) => item.running).length;
+    final confirmed = await _confirmChatHistoryAction(
+      title: 'Clear project chat history?',
+      message: runningCount > 0
+          ? 'Clear saved chat history for this project. $runningCount running chat${runningCount == 1 ? '' : 's'} will stay in the sidebar.'
+          : 'Clear all saved chat history for this project. This cannot be undone.',
+      action: 'Clear all',
+      destructive: true,
+    );
+    if (confirmed != true) {
+      return;
+    }
+    setState(() {
+      _status = 'clearing history';
+    });
+    try {
+      final result =
+          await widget.api.clearProjectChatHistory(cwd: _workspacePath);
+      var removed = result.removed;
+      setState(() {
+        removed += _removeLocalChatHistoryForActiveWorkspace();
+        _chatHistory = const [];
+        _ensureActiveChatForWorkspace();
+        _workspaceTodos = const [];
+        _status = removed > 0 ? 'chat history cleared' : 'chat history empty';
+      });
+      unawaited(_loadWorkspacePanels());
+      unawaited(_refreshTodos());
+      _focusNode.requestFocus();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'clear history failed';
+        _messages.add(ChatMessage.assistant('Clear history failed: $error'));
+      });
+    }
+  }
+
+  Future<bool?> _confirmChatHistoryAction({
+    required String title,
+    required String message,
+    required String action,
+    bool destructive = false,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _surface,
+        title: Text(title, style: const TextStyle(color: _text)),
+        content: Text(message, style: const TextStyle(color: _muted)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: _red)
+                : null,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  int _removeLocalChatHistoryById(String chatId) {
+    var removed = 0;
+    _chats.removeWhere((chat) {
+      if (chat.id != chatId ||
+          !_chatBelongsToActiveWorkspace(chat) ||
+          chat.hasLiveWork) {
+        return false;
+      }
+      removed++;
+      return true;
+    });
+    return removed;
+  }
+
+  int _removeLocalChatHistoryForActiveWorkspace() {
+    var removed = 0;
+    _chats.removeWhere((chat) {
+      if (!_chatBelongsToActiveWorkspace(chat) || chat.hasLiveWork) {
+        return false;
+      }
+      removed++;
+      return true;
+    });
+    return removed;
+  }
+
+  void _ensureActiveChatForWorkspace() {
+    for (final chat in _chats) {
+      if (_chatBelongsToActiveWorkspace(chat)) {
+        _activeChatId = chat.id;
+        return;
+      }
+    }
+    _createLocalChat(activate: true);
+  }
+
   String get _activeChatTitle {
     return _activeChat.resolvedTitle;
   }
@@ -1049,10 +1272,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               active: chat.id == _activeChatId,
             ))
         .toList();
-    return [
-      ...local,
-      for (final item in _chatHistory) item,
-    ];
+    final seen = <String>{};
+    final merged = <ProjectChatHistoryItem>[];
+    for (final item in [...local, ..._chatHistory]) {
+      final id = item.chatId.trim();
+      if (id.isEmpty || !seen.add(id)) {
+        continue;
+      }
+      merged.add(item);
+    }
+    return merged;
   }
 
   String get _projectName {
@@ -1235,9 +1464,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       builder: (context) => _SettingsDialog(
         settings: _settings,
         permissionMode: _activePermissionMode,
-        onReload: _loadSettings,
-        onSaveWebUI: _saveWebUISettings,
-        onSavePermissionMode: _setPermissionMode,
+        onReload: _fetchAndApplySettings,
+        onSaveRawSettings: _saveRawSettingsJSON,
       ),
     );
   }
@@ -1495,6 +1723,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (chat.stopRequested) {
         return;
       }
+      _flushPendingAssistantText(chat: chat);
       setState(() {
         final assistant = _ensureAssistantForChat(chat);
         assistant.appendText('\nError: $error');
@@ -1505,6 +1734,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     } finally {
       if (mounted) {
         QueuedChatInput? nextQueued;
+        _flushPendingAssistantText(chat: chat);
         setState(() {
           final stopped = chat.stopRequested;
           chat.activeTurnSubscription = null;
@@ -1547,6 +1777,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
+    if (event.type == 'text') {
+      _queueAssistantText(chat, event.text);
+      return;
+    }
+    _flushPendingAssistantText(chat: chat);
     setState(() {
       switch (event.type) {
         case 'queued':
@@ -1554,9 +1789,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
         case 'start':
           chat.status = 'running';
-          break;
-        case 'text':
-          _ensureAssistantForChat(chat).appendText(event.text);
           break;
         case 'tool':
           final tool = event.tool;
@@ -1620,6 +1852,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             }
           }
           break;
+        case 'heartbeat':
+          if (chat.status.trim().isEmpty) {
+            chat.status = 'running';
+          }
+          break;
         case 'error':
           final assistant = _ensureAssistantForChat(chat);
           if (event.result?.output.trim().isNotEmpty ?? false) {
@@ -1666,6 +1903,75 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
     });
     _scrollToBottomIfActive(chat);
+  }
+
+  void _queueAssistantText(ChatConversation chat, String text) {
+    if (text.isEmpty) {
+      return;
+    }
+    final buffer = _pendingAssistantText.putIfAbsent(
+      chat.id,
+      () => StringBuffer(),
+    );
+    buffer.write(text);
+    _scheduleAssistantTextFlush();
+  }
+
+  void _scheduleAssistantTextFlush() {
+    _streamTextFlushTimer ??= Timer(
+      const Duration(milliseconds: 32),
+      _flushPendingAssistantText,
+    );
+  }
+
+  void _flushPendingAssistantText({ChatConversation? chat}) {
+    if (_pendingAssistantText.isEmpty) {
+      _streamTextFlushTimer?.cancel();
+      _streamTextFlushTimer = null;
+      return;
+    }
+    _streamTextFlushTimer?.cancel();
+    _streamTextFlushTimer = null;
+    final targetChatID = chat?.id;
+    final entries = <MapEntry<String, String>>[];
+    for (final entry in _pendingAssistantText.entries.toList()) {
+      if (targetChatID != null && entry.key != targetChatID) {
+        continue;
+      }
+      final text = entry.value.toString();
+      if (text.isNotEmpty) {
+        entries.add(MapEntry(entry.key, text));
+      }
+      _pendingAssistantText.remove(entry.key);
+    }
+    if (entries.isEmpty) {
+      if (_pendingAssistantText.isNotEmpty) {
+        _scheduleAssistantTextFlush();
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    var shouldScrollActive = false;
+    setState(() {
+      for (final entry in entries) {
+        final target = _chatById(entry.key);
+        if (target == null) {
+          continue;
+        }
+        _ensureAssistantForChat(target).appendText(entry.value);
+        if (target.id == _activeChatId) {
+          shouldScrollActive = true;
+        }
+      }
+    });
+    if (shouldScrollActive) {
+      _scrollToBottom(immediate: true);
+    }
+    if (_pendingAssistantText.isNotEmpty) {
+      _scheduleAssistantTextFlush();
+    }
   }
 
   Future<void> _answerAsk(RuntimeAsk ask, String answer) async {
@@ -1719,19 +2025,35 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _scrollToBottomIfActive(ChatConversation chat) {
+  void _scrollToBottomIfActive(
+    ChatConversation chat, {
+    bool immediate = false,
+  }) {
     if (chat.id == _activeChatId) {
-      _scrollToBottom();
+      _scrollToBottom(immediate: immediate);
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool immediate = false}) {
+    if (_scrollToBottomScheduled) {
+      return;
+    }
+    _scrollToBottomScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottomScheduled = false;
+      if (!mounted) {
+        return;
+      }
       if (!_scrollController.hasClients) {
         return;
       }
+      final target = _scrollController.position.maxScrollExtent;
+      if (immediate) {
+        _scrollController.jumpTo(target);
+        return;
+      }
       _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+        target,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
       );
@@ -1771,6 +2093,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               onPrepareCommit: () => _insertPrompt(
                 'Review the current workspace changes and prepare a concise commit summary.',
               ),
+              onOpenWorkspaceFolder: () =>
+                  _revealSidebarProject(_activeSidebarProject),
               onToggleTerminal: () {
                 setState(() {
                   _terminalVisible = !_terminalVisible;
@@ -1840,6 +2164,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                   onToggleProjectHistory: _toggleProjectHistory,
                                   onInsertCommand: _insertPrompt,
                                   onOpenHistory: _openProjectHistory,
+                                  onRemoveHistory: _removeProjectChatHistory,
+                                  onClearHistory: _clearProjectChatHistory,
                                   onOpenSettings: _openSettingsDialog,
                                   onOpenPlugins: _openPluginManagerDialog,
                                   onRefresh: _loadWorkspacePanels,
@@ -2006,6 +2332,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onSelectPermissionMode: _setPermissionMode,
       onSelectProvider: _switchProvider,
       onSelectModel: _switchModel,
+      onCheckoutBranch: _checkoutGitBranch,
       onStopTurn: _stopActiveChatTurn,
       onSubmit: _sendCurrentInput,
     );
@@ -2178,6 +2505,7 @@ class _Header extends StatelessWidget {
     required this.onNewChat,
     required this.onRefreshWorkspace,
     required this.onPrepareCommit,
+    required this.onOpenWorkspaceFolder,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
   });
@@ -2197,6 +2525,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onNewChat;
   final Future<void> Function() onRefreshWorkspace;
   final VoidCallback onPrepareCommit;
+  final VoidCallback onOpenWorkspaceFolder;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
 
@@ -2245,7 +2574,7 @@ class _Header extends StatelessWidget {
                     'Update',
                     style: TextStyle(
                       color: Color(0xff171c28),
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w400,
                       fontSize: 12,
                     ),
                   ),
@@ -2265,8 +2594,8 @@ class _Header extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: _text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),
@@ -2280,7 +2609,7 @@ class _Header extends StatelessWidget {
                       style: const TextStyle(
                         color: _muted,
                         fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),
@@ -2318,9 +2647,9 @@ class _Header extends StatelessWidget {
           if (!compact) ...[
             const SizedBox(width: 8),
             _HeaderIconButton(
-              tooltip: apiBaseUrl,
+              tooltip: 'Open project folder • $apiBaseUrl',
               icon: Icons.folder_open_outlined,
-              onPressed: () {},
+              onPressed: onOpenWorkspaceFolder,
             ),
             const SizedBox(width: 8),
             _DiffBadge(totals: totals),
@@ -2436,7 +2765,7 @@ class _CommitButton extends StatelessWidget {
             SizedBox(width: 7),
             Text(
               'Commit',
-              style: TextStyle(color: _text, fontWeight: FontWeight.w700),
+              style: TextStyle(color: _text, fontWeight: FontWeight.w400),
             ),
             SizedBox(width: 4),
             Icon(Icons.expand_more, size: 15, color: _muted),
@@ -2466,12 +2795,12 @@ class _DiffBadge extends StatelessWidget {
         children: [
           Text(
             '+${totals.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
           ),
           const SizedBox(width: 4),
           Text(
             '-${totals.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
           ),
           const SizedBox(width: 7),
           const Icon(Icons.vertical_split_outlined, size: 16, color: _muted),
@@ -2536,6 +2865,7 @@ class _MessageView extends StatelessWidget {
               ..._buildConversationElementWidgets(
                 message.displayElements,
                 onAnswerAsk: onAnswerAsk,
+                selectableText: message.turnDone,
               ),
             ] else if (!message.turnDone) ...[
               const SizedBox(height: 12),
@@ -2589,7 +2919,7 @@ class _AssistantTurnStatusLine extends StatelessWidget {
             style: const TextStyle(
               color: _muted,
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -2613,7 +2943,7 @@ class _AssistantThinkingLine extends StatelessWidget {
           style: TextStyle(
             color: _muted,
             fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w400,
           ),
         ),
       ],
@@ -2813,6 +3143,7 @@ class _ToolStatusGlyph extends StatelessWidget {
 List<Widget> _buildConversationElementWidgets(
   List<ConversationElement> elements, {
   required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
+  required bool selectableText,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -2856,10 +3187,7 @@ List<Widget> _buildConversationElementWidgets(
         }
         addGap();
         addAnimatedBlock(
-          SelectableText(
-            text,
-            style: const TextStyle(color: _text, height: 1.55, fontSize: 15),
-          ),
+          _AssistantTextBlock(text: text, selectable: selectableText),
           'text',
         );
         break;
@@ -2884,6 +3212,408 @@ List<Widget> _buildConversationElementWidgets(
   }
   flushTools();
   return widgets;
+}
+
+class _AssistantTextBlock extends StatelessWidget {
+  const _AssistantTextBlock({
+    required this.text,
+    required this.selectable,
+  });
+
+  final String text;
+  final bool selectable;
+
+  static const _style = TextStyle(
+    color: _text,
+    height: 1.55,
+    fontSize: 14,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (selectable) {
+      return _AssistantMarkdownBlock(
+        text: text,
+        selectable: true,
+        baseStyle: _style,
+      );
+    }
+    if (_assistantTextLooksMarkdown(text)) {
+      return _StreamingAssistantMarkdownBlock(text: text, baseStyle: _style);
+    }
+    return _StreamingAssistantText(text: text, style: _style);
+  }
+}
+
+class _AssistantMarkdownBlock extends StatelessWidget {
+  const _AssistantMarkdownBlock({
+    required this.text,
+    required this.selectable,
+    required this.baseStyle,
+  });
+
+  final String text;
+  final bool selectable;
+  final TextStyle baseStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: text,
+      selectable: selectable,
+      softLineBreak: true,
+      fitContent: false,
+      styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
+      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+      onTapLink: (_, href, __) => _copyMarkdownHref(href),
+    );
+  }
+}
+
+class _StreamingAssistantMarkdownBlock extends StatefulWidget {
+  const _StreamingAssistantMarkdownBlock({
+    required this.text,
+    required this.baseStyle,
+  });
+
+  final String text;
+  final TextStyle baseStyle;
+
+  @override
+  State<_StreamingAssistantMarkdownBlock> createState() =>
+      _StreamingAssistantMarkdownBlockState();
+}
+
+class _StreamingAssistantMarkdownBlockState
+    extends State<_StreamingAssistantMarkdownBlock> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantMarkdownBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-md-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: MarkdownBody(
+              data: sections[index],
+              selectable: false,
+              softLineBreak: true,
+              fitContent: false,
+              styleSheet: styleSheet,
+              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              onTapLink: (_, href, __) => _copyMarkdownHref(href),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+void _copyMarkdownHref(String? href) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  Clipboard.setData(ClipboardData(text: value));
+}
+
+MarkdownStyleSheet _assistantMarkdownStyleSheet(
+  BuildContext context,
+  TextStyle baseStyle,
+) {
+  final body = baseStyle.copyWith(
+    color: _text,
+    fontWeight: FontWeight.w400,
+    fontSize: 14,
+  );
+  final compact = body.copyWith(fontSize: 13);
+  final code = body.copyWith(
+    color: const Color(0xfff7f2d4),
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    backgroundColor: const Color(0x00000000),
+  );
+
+  return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+    p: body,
+    pPadding: const EdgeInsets.only(bottom: 7),
+    a: body.copyWith(color: _blue, decoration: TextDecoration.underline),
+    em: body.copyWith(color: _muted, fontStyle: FontStyle.italic),
+    strong: body.copyWith(fontWeight: FontWeight.w400, color: _text),
+    del: body.copyWith(
+      color: _muted,
+      decoration: TextDecoration.lineThrough,
+    ),
+    h1: body.copyWith(fontSize: 14, color: _yellow),
+    h2: body.copyWith(fontSize: 14, color: _yellow),
+    h3: body.copyWith(fontSize: 13, color: _text),
+    h4: body.copyWith(fontSize: 13, color: _text),
+    h5: compact,
+    h6: compact.copyWith(color: _muted),
+    h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
+    h2Padding: const EdgeInsets.only(top: 4, bottom: 7),
+    h3Padding: const EdgeInsets.only(top: 2, bottom: 6),
+    h4Padding: const EdgeInsets.only(top: 2, bottom: 5),
+    h5Padding: const EdgeInsets.only(bottom: 5),
+    h6Padding: const EdgeInsets.only(bottom: 5),
+    code: code,
+    codeblockPadding: const EdgeInsets.all(10),
+    codeblockDecoration: BoxDecoration(
+      color: const Color(0xff11151d),
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: const Color(0x553b4352)),
+    ),
+    blockquote: body.copyWith(color: _muted),
+    blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+    blockquoteDecoration: BoxDecoration(
+      color: const Color(0x12ffffff),
+      border: const Border(left: BorderSide(color: _yellow, width: 2)),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    listBullet: body.copyWith(color: _yellow),
+    listIndent: 20,
+    listBulletPadding: const EdgeInsets.only(right: 6),
+    checkbox: body.copyWith(color: _yellow),
+    tableHead: compact.copyWith(color: _yellow),
+    tableBody: compact,
+    tableBorder: TableBorder.all(color: const Color(0x553b4352)),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableHeadCellsPadding:
+        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableCellsDecoration: const BoxDecoration(color: Color(0x0cffffff)),
+    tableHeadCellsDecoration: const BoxDecoration(color: Color(0x18f0d35a)),
+    horizontalRuleDecoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: _line)),
+    ),
+    blockSpacing: 7,
+  );
+}
+
+class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
+  static const _base = TextStyle(
+    color: Color(0xfff2f4f8),
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    fontWeight: FontWeight.w400,
+  );
+
+  @override
+  TextSpan format(String source) {
+    return TextSpan(
+      style: _base,
+      children: _diffCodeSpans(source),
+    );
+  }
+}
+
+bool _assistantTextLooksMarkdown(String text) {
+  final value = text.trim();
+  if (value.isEmpty) {
+    return false;
+  }
+  if (value.contains('```') || value.contains('\n    ')) {
+    return true;
+  }
+  final patterns = [
+    RegExp(r'(^|\n)#{1,6}\s+\S'),
+    RegExp(r'(^|\n)\s*[-*+]\s+\S'),
+    RegExp(r'(^|\n)\s*\d+\.\s+\S'),
+    RegExp(r'(^|\n)>\s+\S'),
+    RegExp(r'\[[^\]]+\]\([^)]+\)'),
+    RegExp(r'`[^`\n]+`'),
+    RegExp(r'\*\*[^*\n]+\*\*|__[^_\n]+__'),
+    RegExp(r'(^|\n)\|.+\|'),
+  ];
+  return patterns.any((pattern) => pattern.hasMatch(value));
+}
+
+class _StreamingAssistantText extends StatefulWidget {
+  const _StreamingAssistantText({
+    required this.text,
+    required this.style,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_StreamingAssistantText> createState() =>
+      _StreamingAssistantTextState();
+}
+
+class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-text-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: Text(
+              sections[index],
+              style: widget.style,
+              softWrap: true,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StreamingRevealSection extends StatefulWidget {
+  const _StreamingRevealSection({
+    super.key,
+    required this.child,
+    required this.delay,
+  });
+
+  final Widget child;
+  final Duration delay;
+
+  @override
+  State<_StreamingRevealSection> createState() =>
+      _StreamingRevealSectionState();
+}
+
+class _StreamingRevealSectionState extends State<_StreamingRevealSection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(widget.delay, () {
+        if (mounted) {
+          _controller.forward();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(_controller.value);
+        final blur = (1 - value) * 2.2;
+        return Transform.translate(
+          offset: Offset(0, (1 - value) * 8),
+          child: Opacity(
+            opacity: value.clamp(0.0, 1.0),
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+List<String> _streamingTextSections(String text) {
+  if (text.isEmpty) {
+    return const [];
+  }
+  final sections = <String>[];
+  final buffer = StringBuffer();
+  var insideCodeFence = false;
+
+  for (final match in RegExp(r'[^\n]*(?:\n|$)').allMatches(text)) {
+    final line = match.group(0) ?? '';
+    if (line.isEmpty) {
+      continue;
+    }
+    buffer.write(line);
+    final content =
+        line.endsWith('\n') ? line.substring(0, line.length - 1) : line;
+    final trimmed = content.trimLeft();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      insideCodeFence = !insideCodeFence;
+    }
+    if (!insideCodeFence && content.trim().isEmpty && buffer.isNotEmpty) {
+      sections.add(buffer.toString());
+      buffer.clear();
+    }
+  }
+
+  if (buffer.isNotEmpty) {
+    sections.add(buffer.toString());
+  }
+  return sections;
+}
+
+Duration _streamingSectionDelay(int index) {
+  return Duration(milliseconds: math.min(index * 45, 140));
 }
 
 class _TurnSummaryCard extends StatelessWidget {
@@ -2918,7 +3648,7 @@ class _TurnSummaryCard extends StatelessWidget {
                     'Files changed',
                     style: TextStyle(
                       color: _yellow,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                       fontSize: 12,
                     ),
                   ),
@@ -2959,7 +3689,7 @@ class _TurnSummaryCard extends StatelessWidget {
                           style: const TextStyle(
                             color: _text,
                             fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                       ),
@@ -2969,7 +3699,7 @@ class _TurnSummaryCard extends StatelessWidget {
                         style: const TextStyle(
                           color: _green,
                           fontSize: 12,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -2978,7 +3708,7 @@ class _TurnSummaryCard extends StatelessWidget {
                         style: const TextStyle(
                           color: _red,
                           fontSize: 12,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                     ],
@@ -3010,7 +3740,7 @@ class _InlineSummaryStat extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 11,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w400,
       ),
     );
   }
@@ -3034,7 +3764,7 @@ class _SummaryPill extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 11,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w400,
       ),
     );
   }
@@ -3067,7 +3797,7 @@ class _ToolCallSection extends StatelessWidget {
                     style: TextStyle(
                       color: _muted,
                       fontSize: 11,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0,
                     ),
                   ),
@@ -3179,7 +3909,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                   style: const TextStyle(
                     color: _text,
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -3197,7 +3927,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                     style: TextStyle(
                       color: statusColor,
                       fontSize: 10,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ],
@@ -3299,7 +4029,7 @@ class _ActivityToolLine extends StatelessWidget {
             style: TextStyle(
               color: statusColor,
               fontSize: 10,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -3370,7 +4100,7 @@ class _ToolRowState extends State<_ToolRow> {
                     style: TextStyle(
                       color: titleColor,
                       fontSize: 12,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),
@@ -3419,7 +4149,7 @@ class _ToolRowState extends State<_ToolRow> {
                       style: TextStyle(
                         color: statusColor,
                         fontSize: 10,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),
@@ -3461,7 +4191,7 @@ class _ToolDeltaChip extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 10,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w400,
       ),
     );
   }
@@ -3574,7 +4304,7 @@ class _PatchPreviewLine extends StatelessWidget {
           fontSize: 11,
           height: 1.25,
           fontFamily: 'monospace',
-          fontWeight: added || removed ? FontWeight.w800 : FontWeight.w500,
+          fontWeight: added || removed ? FontWeight.w400 : FontWeight.w400,
         ),
       ),
     );
@@ -3608,7 +4338,7 @@ class _ShortDetailLine extends StatelessWidget {
               style: const TextStyle(
                 color: _muted,
                 fontSize: 10,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -3672,7 +4402,7 @@ class _AskPromptViewState extends State<_AskPromptView> {
             ask.answered ? 'Answered: ${ask.answer}' : ask.question,
             style: const TextStyle(
               color: _text,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w400,
             ),
           ),
           if (ask.error != null) ...[
@@ -3758,6 +4488,8 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onToggleProjectHistory,
     required this.onInsertCommand,
     required this.onOpenHistory,
+    required this.onRemoveHistory,
+    required this.onClearHistory,
     required this.onOpenSettings,
     required this.onOpenPlugins,
     required this.onRefresh,
@@ -3778,6 +4510,8 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onToggleProjectHistory;
   final ValueChanged<String> onInsertCommand;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
+  final ValueChanged<ProjectChatHistoryItem> onRemoveHistory;
+  final VoidCallback onClearHistory;
   final VoidCallback onOpenSettings;
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
@@ -3849,6 +4583,33 @@ class _ProjectSidebar extends StatelessWidget {
                   ),
                 const SizedBox(height: 12),
                 if (projectHistoryExpanded) ...[
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Project chat history',
+                            style: TextStyle(color: _muted, fontSize: 12),
+                          ),
+                        ),
+                        if (history.isNotEmpty)
+                          Tooltip(
+                            message: 'Clear project chat history',
+                            child: IconButton(
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                  width: 28, height: 28),
+                              padding: EdgeInsets.zero,
+                              onPressed: onClearHistory,
+                              icon: const Icon(Icons.delete_sweep_outlined,
+                                  size: 16, color: _muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   if (history.isEmpty || filteredHistory.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -3862,7 +4623,11 @@ class _ProjectSidebar extends StatelessWidget {
                     )
                   else
                     for (final item in filteredHistory)
-                      _ProjectHistoryRow(item: item, onTap: onOpenHistory),
+                      _ProjectHistoryRow(
+                        item: item,
+                        onTap: onOpenHistory,
+                        onRemove: onRemoveHistory,
+                      ),
                 ],
                 const SizedBox(height: 24),
                 _SidebarSectionHeader(
@@ -3925,7 +4690,7 @@ class _SettingsFooter extends StatelessWidget {
               const Expanded(
                 child: Text(
                   'Settings',
-                  style: TextStyle(color: _text, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: _text, fontWeight: FontWeight.w400),
                 ),
               ),
               Text(
@@ -3947,101 +4712,188 @@ class _SettingsDialog extends StatefulWidget {
     required this.settings,
     required this.permissionMode,
     required this.onReload,
-    required this.onSaveWebUI,
-    required this.onSavePermissionMode,
+    required this.onSaveRawSettings,
   });
 
   final RuntimeSettings? settings;
   final String permissionMode;
-  final Future<void> Function() onReload;
-  final Future<void> Function(WebUISettings) onSaveWebUI;
-  final Future<void> Function(String) onSavePermissionMode;
+  final Future<RuntimeSettings?> Function() onReload;
+  final Future<void> Function(String, String) onSaveRawSettings;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
 }
 
 class _SettingsDialogState extends State<_SettingsDialog> {
-  late final TextEditingController _hostController;
-  late final TextEditingController _portController;
-  late final TextEditingController _readHeaderTimeoutController;
-  late final TextEditingController _fileTreeDefaultDepthController;
-  late final TextEditingController _fileTreeMaxDepthController;
-  late final TextEditingController _chatHistoryLimitController;
-  late String _permissionMode;
+  final Map<String, TextEditingController> _fieldControllers = {};
+  final Map<String, Map<String, dynamic>> _settingsForms = {};
+  final Map<String, String> _settingsPaths = {};
+  String _settingsScope = _settingsScopeUser;
   bool _saving = false;
   String? _error;
 
-  WebUISettings get _webUI =>
-      widget.settings?.webUI ?? WebUISettings.defaults();
+  Map<String, dynamic> get _settingsForm =>
+      _settingsForms.putIfAbsent(_settingsScope, () => <String, dynamic>{});
+
+  set _settingsForm(Map<String, dynamic> value) {
+    _settingsForms[_settingsScope] = value;
+  }
+
+  String get _settingsPath => _settingsPaths[_settingsScope] ?? '';
 
   @override
   void initState() {
     super.initState();
-    final webUI = _webUI;
-    _hostController = TextEditingController(text: webUI.host);
-    _portController = TextEditingController(text: '${webUI.port}');
-    _readHeaderTimeoutController =
-        TextEditingController(text: '${webUI.readHeaderTimeoutMs}');
-    _fileTreeDefaultDepthController =
-        TextEditingController(text: '${webUI.fileTreeDefaultDepth}');
-    _fileTreeMaxDepthController =
-        TextEditingController(text: '${webUI.fileTreeMaxDepth}');
-    _chatHistoryLimitController =
-        TextEditingController(text: '${webUI.chatHistoryLimit}');
-    _permissionMode = normalizePermissionMode(widget.permissionMode);
+    _replaceSettingsForm(widget.settings);
   }
 
   @override
   void dispose() {
-    _hostController.dispose();
-    _portController.dispose();
-    _readHeaderTimeoutController.dispose();
-    _fileTreeDefaultDepthController.dispose();
-    _fileTreeMaxDepthController.dispose();
-    _chatHistoryLimitController.dispose();
+    _disposeFieldControllers();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final host = _hostController.text.trim();
-    final port = int.tryParse(_portController.text.trim());
-    final timeout = int.tryParse(_readHeaderTimeoutController.text.trim());
-    final defaultDepth =
-        int.tryParse(_fileTreeDefaultDepthController.text.trim());
-    final maxDepth = int.tryParse(_fileTreeMaxDepthController.text.trim());
-    final historyLimit = int.tryParse(_chatHistoryLimitController.text.trim());
-    if (host.isEmpty ||
-        port == null ||
-        port <= 0 ||
-        timeout == null ||
-        timeout <= 0 ||
-        defaultDepth == null ||
-        defaultDepth < 0 ||
-        maxDepth == null ||
-        maxDepth < defaultDepth ||
-        historyLimit == null ||
-        historyLimit <= 0) {
-      setState(() {
-        _error =
-            'Enter a host, positive port/timeout/history limit, and max depth >= default depth.';
-      });
-      return;
+  void _replaceSettingsForm(RuntimeSettings? settings) {
+    _disposeFieldControllers();
+    _settingsPaths
+      ..clear()
+      ..[_settingsScopeUser] = settings?.userSettingsPath.trim() ?? ''
+      ..[_settingsScopeProject] = settings?.projectSettingsPath.trim() ??
+          settings?.settingsPath.trim() ??
+          '';
+    _settingsForms
+      ..clear()
+      ..[_settingsScopeUser] = _settingsMapFromSettings(
+        settings,
+        widget.permissionMode,
+        scope: _settingsScopeUser,
+      )
+      ..[_settingsScopeProject] = _settingsMapFromSettings(
+        settings,
+        widget.permissionMode,
+        scope: _settingsScopeProject,
+      );
+    if (_settingsScope != _settingsScopeUser &&
+        _settingsScope != _settingsScopeProject) {
+      _settingsScope = _settingsScopeUser;
     }
+  }
+
+  void _disposeFieldControllers() {
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
+    _fieldControllers.clear();
+  }
+
+  TextEditingController _controllerFor(List<Object> path, Object? value) {
+    final key = _settingsControllerKey(path);
+    return _fieldControllers.putIfAbsent(
+      key,
+      () => TextEditingController(text: value?.toString() ?? ''),
+    );
+  }
+
+  dynamic _valueAtPath(List<Object> path) {
+    dynamic current = _settingsForm;
+    for (final segment in path) {
+      if (segment is String && current is Map<String, dynamic>) {
+        current = current[segment];
+      } else if (segment is int &&
+          current is List &&
+          segment < current.length) {
+        current = current[segment];
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
+  void _setValueAtPath(List<Object> path, dynamic value) {
+    final parent = _valueAtPath(path.sublist(0, path.length - 1));
+    final last = path.last;
+    if (last is String && parent is Map<String, dynamic>) {
+      parent[last] = value;
+    } else if (last is int && parent is List && last < parent.length) {
+      parent[last] = value;
+    }
+  }
+
+  Map<String, dynamic>? _collectSettingsForm() {
+    try {
+      final collected = _collectSettingsValue(_settingsForm, const []);
+      if (collected is! Map<String, dynamic>) {
+        throw const FormatException('settings must be a JSON object');
+      }
+      setState(() {
+        _settingsForm = collected;
+        _error = null;
+      });
+      return collected;
+    } catch (error) {
+      setState(() {
+        _error = error.toString();
+      });
+      return null;
+    }
+  }
+
+  dynamic _collectSettingsValue(dynamic value, List<Object> path) {
+    if (value is Map<String, dynamic>) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key: _collectSettingsValue(entry.value, [...path, entry.key]),
+      };
+    }
+    if (value is List) {
+      return [
+        for (var index = 0; index < value.length; index++)
+          _collectSettingsValue(value[index], [...path, index]),
+      ];
+    }
+    if (value is bool) return value;
+    final controller = _fieldControllers[_settingsControllerKey(path)];
+    if (value is num) {
+      final raw = controller?.text.trim() ?? '$value';
+      if (raw.isEmpty) {
+        throw FormatException('${_settingsPathLabel(path)} must be a number');
+      }
+      if (value is int) {
+        final parsed = int.tryParse(raw);
+        if (parsed == null) {
+          throw FormatException(
+              '${_settingsPathLabel(path)} must be an integer');
+        }
+        return parsed;
+      }
+      final parsed = double.tryParse(raw);
+      if (parsed == null) {
+        throw FormatException('${_settingsPathLabel(path)} must be a number');
+      }
+      return parsed;
+    }
+    return controller?.text ?? (value?.toString() ?? '');
+  }
+
+  bool _materializeForStructureEdit() {
+    final collected = _collectSettingsForm();
+    if (collected == null) return false;
+    _disposeFieldControllers();
+    _settingsForm = collected;
+    return true;
+  }
+
+  Future<void> _saveSettingsForm() async {
+    final collected = _collectSettingsForm();
+    if (collected == null) return;
+    final formatted = const JsonEncoder.withIndent('  ').convert(collected);
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await widget.onSavePermissionMode(_permissionMode);
-      await widget.onSaveWebUI(WebUISettings(
-        host: host,
-        port: port,
-        readHeaderTimeoutMs: timeout,
-        fileTreeDefaultDepth: defaultDepth,
-        fileTreeMaxDepth: maxDepth,
-        chatHistoryLimit: historyLimit,
-      ));
+      await widget.onSaveRawSettings(_settingsScope, '$formatted\n');
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
       setState(() {
@@ -4056,189 +4908,822 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<void> _reloadSettings() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final settings = await widget.onReload();
+      if (!mounted) return;
+      if (settings == null) {
+        setState(() {
+          _error = 'Settings reload failed.';
+        });
+        return;
+      }
+      setState(() {
+        _replaceSettingsForm(settings);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  void _switchSettingsScope(String scope) {
+    final next = scope.trim();
+    if (next == _settingsScope || next.isEmpty) {
+      return;
+    }
+    final collected = _collectSettingsForm();
+    if (collected == null) {
+      return;
+    }
+    _settingsForms[_settingsScope] = collected;
+    _disposeFieldControllers();
+    setState(() {
+      _settingsScope = next;
+      _error = null;
+    });
+  }
+
+  Future<void> _showAddObjectFieldDialog(List<Object> objectPath) async {
+    final result = await _showSettingsValueDialog(title: 'Add setting');
+    if (result == null || !mounted) return;
+    if (!_materializeForStructureEdit()) return;
+    final object = _valueAtPath(objectPath);
+    if (object is! Map<String, dynamic>) return;
+    if (object.containsKey(result.key)) {
+      setState(() {
+        _error = '${result.key} already exists.';
+      });
+      return;
+    }
+    setState(() {
+      object[result.key] = result.value;
+      _error = null;
+    });
+  }
+
+  Future<_SettingsAddedValue?> _showSettingsValueDialog({
+    required String title,
+  }) {
+    final keyController = TextEditingController();
+    final valueController = TextEditingController();
+    var type = _SettingsValueType.string;
+    var boolValue = false;
+    return showDialog<_SettingsAddedValue>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocalState) {
+          return AlertDialog(
+            backgroundColor: _surface,
+            title: Text(title, style: const TextStyle(color: _text)),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: keyController,
+                    style: const TextStyle(color: _text),
+                    decoration: const InputDecoration(
+                      labelText: 'Key',
+                      labelStyle: TextStyle(color: _muted),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<_SettingsValueType>(
+                    dropdownColor: _surface,
+                    initialValue: type,
+                    decoration: const InputDecoration(
+                      labelText: 'Type',
+                      labelStyle: TextStyle(color: _muted),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                          value: _SettingsValueType.string,
+                          child: Text('Text')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.number,
+                          child: Text('Number')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.boolean,
+                          child: Text('Boolean')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.object,
+                          child: Text('Object')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.list, child: Text('List')),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setLocalState(() {
+                        type = value;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (type == _SettingsValueType.boolean)
+                    SwitchListTile(
+                      value: boolValue,
+                      activeThumbColor: _yellow,
+                      onChanged: (value) {
+                        setLocalState(() {
+                          boolValue = value;
+                        });
+                      },
+                      title:
+                          const Text('Enabled', style: TextStyle(color: _text)),
+                    )
+                  else if (type == _SettingsValueType.string ||
+                      type == _SettingsValueType.number)
+                    TextField(
+                      controller: valueController,
+                      keyboardType: type == _SettingsValueType.number
+                          ? const TextInputType.numberWithOptions(
+                              decimal: true, signed: false)
+                          : TextInputType.text,
+                      style: const TextStyle(color: _text),
+                      decoration: const InputDecoration(
+                        labelText: 'Value',
+                        labelStyle: TextStyle(color: _muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final key = keyController.text.trim();
+                  if (key.isEmpty) return;
+                  dynamic value;
+                  switch (type) {
+                    case _SettingsValueType.string:
+                      value = valueController.text;
+                      break;
+                    case _SettingsValueType.number:
+                      final raw = valueController.text.trim();
+                      value = int.tryParse(raw) ?? double.tryParse(raw);
+                      if (value == null) return;
+                      break;
+                    case _SettingsValueType.boolean:
+                      value = boolValue;
+                      break;
+                    case _SettingsValueType.object:
+                      value = <String, dynamic>{};
+                      break;
+                    case _SettingsValueType.list:
+                      value = <dynamic>[];
+                      break;
+                  }
+                  Navigator.of(context)
+                      .pop(_SettingsAddedValue(key: key, value: value));
+                },
+                child: const Text('Add'),
+              ),
+            ],
+          );
+        },
+      ),
+    ).whenComplete(() {
+      keyController.dispose();
+      valueController.dispose();
+    });
+  }
+
+  void _removeValue(List<Object> path) {
+    if (!_materializeForStructureEdit()) return;
+    final parent = _valueAtPath(path.sublist(0, path.length - 1));
+    final last = path.last;
+    setState(() {
+      if (last is String && parent is Map<String, dynamic>) {
+        parent.remove(last);
+      } else if (last is int && parent is List && last < parent.length) {
+        parent.removeAt(last);
+      }
+      _error = null;
+    });
+  }
+
+  void _addListItem(List<Object> listPath) {
+    if (!_materializeForStructureEdit()) return;
+    final list = _valueAtPath(listPath);
+    if (list is! List) return;
+    setState(() {
+      list.add(_defaultListItemValue(list));
+      _error = null;
+    });
+  }
+
+  dynamic _defaultListItemValue(List<dynamic> list) {
+    if (list.isEmpty) return '';
+    final first = list.first;
+    if (first is bool) return false;
+    if (first is int) return 0;
+    if (first is double) return 0.0;
+    if (first is Map<String, dynamic>) return <String, dynamic>{};
+    if (first is List) return <dynamic>[];
+    return '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: _surface,
       title: const Text('TasteCode settings', style: TextStyle(color: _text)),
       content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text('Permission mode',
-                    style:
-                        TextStyle(color: _text, fontWeight: FontWeight.w700)),
+        width: 760,
+        height: 660,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _SettingsScopeChip(
+                  label: 'User',
+                  path: widget.settings?.userSettingsPath ?? '',
+                  selected: _settingsScope == _settingsScopeUser,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeUser),
+                ),
+                const SizedBox(width: 8),
+                _SettingsScopeChip(
+                  label: 'Project',
+                  path: widget.settings?.projectSettingsPath ??
+                      widget.settings?.settingsPath ??
+                      '',
+                  selected: _settingsScope == _settingsScopeProject,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeProject),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_settingsPath.isNotEmpty) ...[
+              SelectableText(
+                _settingsPath,
+                style: const TextStyle(color: _muted, fontSize: 11),
               ),
               const SizedBox(height: 10),
-              _PermissionModeSelector(
-                value: _permissionMode,
-                onChanged: (value) {
-                  setState(() {
-                    _permissionMode = value;
-                  });
-                },
-              ),
-              const SizedBox(height: 18),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text('Web UI / Mac app bridge',
-                    style:
-                        TextStyle(color: _text, fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 12),
-              _SettingsTextField(label: 'Host', controller: _hostController),
-              _SettingsTextField(
-                  label: 'Port',
-                  controller: _portController,
-                  keyboardType: TextInputType.number),
-              _SettingsTextField(
-                  label: 'Read header timeout (ms)',
-                  controller: _readHeaderTimeoutController,
-                  keyboardType: TextInputType.number),
-              _SettingsTextField(
-                  label: 'File tree default depth',
-                  controller: _fileTreeDefaultDepthController,
-                  keyboardType: TextInputType.number),
-              _SettingsTextField(
-                  label: 'File tree max depth',
-                  controller: _fileTreeMaxDepthController,
-                  keyboardType: TextInputType.number),
-              _SettingsTextField(
-                  label: 'Chat history limit',
-                  controller: _chatHistoryLimitController,
-                  keyboardType: TextInputType.number),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(_error!,
-                        style: const TextStyle(color: _red, fontSize: 12))),
-              ],
-              const SizedBox(height: 8),
-              const Text(
-                'Host/port changes apply the next time the runtime web server starts. Panel limits apply immediately.',
-                style: TextStyle(color: _muted, fontSize: 12),
-              ),
             ],
-          ),
+            Expanded(
+              child: Scrollbar(
+                child: ListView(
+                  children: [
+                    for (final entry in _settingsForm.entries)
+                      _buildSettingsValue(
+                        entry.key,
+                        entry.value,
+                        [entry.key],
+                        depth: 0,
+                        removable: false,
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : () => _showAddObjectFieldDialog(const []),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Add top-level setting'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: const TextStyle(color: _red, fontSize: 12)),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              _settingsScope == _settingsScopeUser
+                  ? 'Edits are saved to the user settings file. Provider/model defaults in ~/.tastecode/settings.json apply after restarting the runtime.'
+                  : 'Edits are saved to the project settings file. Project settings can override user settings for this workspace.',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: _saving ? null : () => widget.onReload(),
+            onPressed: _saving ? null : _reloadSettings,
             child: const Text('Reload')),
         TextButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
             child: const Text('Cancel')),
         FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save')),
+            onPressed: _saving ? null : _saveSettingsForm,
+            child: Text(_saving ? 'Saving…' : 'Save settings')),
       ],
+    );
+  }
+
+  Widget _buildSettingsValue(
+    String label,
+    dynamic value,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    if (value is Map<String, dynamic>) {
+      return _buildSettingsObject(label, value, path,
+          depth: depth, removable: removable);
+    }
+    if (value is List) {
+      return _buildSettingsList(label, value, path,
+          depth: depth, removable: removable);
+    }
+    if (value is bool) {
+      return _buildBoolSetting(label, value, path, removable: removable);
+    }
+    if (_settingsPathLabel(path) == 'permissionMode') {
+      return _buildPermissionModeSetting(
+        label,
+        value?.toString() ?? '',
+        path,
+        removable: removable,
+      );
+    }
+    return _buildTextSetting(label, value, path, removable: removable);
+  }
+
+  Widget _buildSettingsObject(
+    String label,
+    Map<String, dynamic> object,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(bottom: depth == 0 ? 12 : 8),
+      decoration: BoxDecoration(
+        color: depth == 0 ? _softGrey.withValues(alpha: 0.62) : _surface,
+        border: Border.all(color: _line.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: depth < 1,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          iconColor: _muted,
+          collapsedIconColor: _muted,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _settingsFieldTitle(label),
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+              const Text('object',
+                  style: TextStyle(color: _muted, fontSize: 11)),
+              if (removable)
+                IconButton(
+                  tooltip: 'Remove ${_settingsPathLabel(path)}',
+                  onPressed: () => _removeValue(path),
+                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                ),
+            ],
+          ),
+          children: [
+            if (object.isEmpty)
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text('No settings yet.',
+                      style: TextStyle(color: _muted, fontSize: 12)),
+                ),
+              ),
+            for (final entry in object.entries)
+              _buildSettingsValue(
+                entry.key,
+                entry.value,
+                [...path, entry.key],
+                depth: depth + 1,
+                removable: true,
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed:
+                    _saving ? null : () => _showAddObjectFieldDialog(path),
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('Add field'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSettingsList(
+    String label,
+    List<dynamic> list,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: depth == 0 ? 0.55 : 0.25),
+        border: Border.all(color: _line.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _settingsFieldTitle(label),
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+              const Text('list', style: TextStyle(color: _muted, fontSize: 11)),
+              if (removable)
+                IconButton(
+                  tooltip: 'Remove ${_settingsPathLabel(path)}',
+                  onPressed: () => _removeValue(path),
+                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                ),
+            ],
+          ),
+          if (list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text('No items.', style: TextStyle(color: _muted)),
+            ),
+          for (var index = 0; index < list.length; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(color: _muted, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _buildSettingsValue(
+                      'item',
+                      list[index],
+                      [...path, index],
+                      depth: depth + 1,
+                      removable: false,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove item',
+                    onPressed: () => _removeValue([...path, index]),
+                    icon: const Icon(Icons.close, color: _muted, size: 15),
+                  ),
+                ],
+              ),
+            ),
+          TextButton.icon(
+            onPressed: _saving ? null : () => _addListItem(path),
+            icon: const Icon(Icons.add, size: 15),
+            label: const Text('Add item'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextSetting(
+    String label,
+    dynamic value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    final isNumber = value is num;
+    return _SettingsFormTextField(
+      label: _settingsFieldTitle(label),
+      controller: _controllerFor(path, value),
+      keyboardType: isNumber
+          ? const TextInputType.numberWithOptions(decimal: true, signed: false)
+          : TextInputType.text,
+      meta: isNumber ? 'number' : 'text',
+      removable: removable,
+      onRemove: () => _removeValue(path),
+    );
+  }
+
+  Widget _buildPermissionModeSetting(
+    String label,
+    String value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    final normalized = normalizePermissionMode(value);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.45),
+        border: Border.all(color: _line.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              _settingsFieldTitle(label),
+              style: const TextStyle(color: _text, fontSize: 13),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: DropdownButtonFormField<String>(
+              dropdownColor: _surface,
+              initialValue: permissionModeOptions.contains(normalized)
+                  ? normalized
+                  : _permissionModeDangerFullAccess,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+              ),
+              items: [
+                for (final option in permissionModeOptions)
+                  DropdownMenuItem(
+                    value: option,
+                    child: Text(permissionModeLabel(option),
+                        style: const TextStyle(color: _text)),
+                  ),
+              ],
+              onChanged: (next) {
+                if (next == null) return;
+                setState(() {
+                  _setValueAtPath(path, next);
+                });
+              },
+            ),
+          ),
+          if (removable)
+            IconButton(
+              tooltip: 'Remove ${_settingsPathLabel(path)}',
+              onPressed: () => _removeValue(path),
+              icon: const Icon(Icons.close, color: _muted, size: 15),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBoolSetting(
+    String label,
+    bool value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.45),
+        border: Border.all(color: _line.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: SwitchListTile(
+        dense: true,
+        value: value,
+        activeThumbColor: _yellow,
+        onChanged: (next) {
+          setState(() {
+            _setValueAtPath(path, next);
+          });
+        },
+        title: Text(
+          _settingsFieldTitle(label),
+          style: const TextStyle(color: _text, fontSize: 13),
+        ),
+        subtitle: Text(
+          _settingsPathLabel(path),
+          style: const TextStyle(color: _muted, fontSize: 11),
+        ),
+        secondary: removable
+            ? IconButton(
+                tooltip: 'Remove ${_settingsPathLabel(path)}',
+                onPressed: () => _removeValue(path),
+                icon: const Icon(Icons.close, color: _muted, size: 15),
+              )
+            : null,
+      ),
     );
   }
 }
 
-class _SettingsTextField extends StatelessWidget {
-  const _SettingsTextField(
-      {required this.label, required this.controller, this.keyboardType});
+class _SettingsFormTextField extends StatelessWidget {
+  const _SettingsFormTextField({
+    required this.label,
+    required this.controller,
+    required this.keyboardType,
+    required this.meta,
+    required this.removable,
+    required this.onRemove,
+  });
 
   final String label;
   final TextEditingController controller;
-  final TextInputType? keyboardType;
+  final TextInputType keyboardType;
+  final String meta;
+  final bool removable;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        style: const TextStyle(color: _text),
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: const TextStyle(color: _muted),
-          enabledBorder:
-              const OutlineInputBorder(borderSide: BorderSide(color: _line)),
-          focusedBorder:
-              const OutlineInputBorder(borderSide: BorderSide(color: _blue)),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.45),
+        border: Border.all(color: _line.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(color: _text, fontSize: 13)),
+                Text(meta, style: const TextStyle(color: _muted, fontSize: 10)),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: controller,
+              keyboardType: keyboardType,
+              style: const TextStyle(color: _text, fontSize: 13),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          if (removable)
+            IconButton(
+              tooltip: 'Remove setting',
+              onPressed: onRemove,
+              icon: const Icon(Icons.close, color: _muted, size: 15),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsScopeChip extends StatelessWidget {
+  const _SettingsScopeChip({
+    required this.label,
+    required this.path,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final String path;
+  final bool selected;
+  final VoidCallback? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: path.trim().isEmpty ? label : path,
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: onSelected == null ? null : (_) => onSelected!(),
+        selectedColor: _yellow.withValues(alpha: 0.18),
+        backgroundColor: _softGrey,
+        labelStyle: TextStyle(
+          color: selected ? _yellow : _text,
+          fontWeight: FontWeight.w400,
+        ),
+        side: BorderSide(
+          color: selected ? _yellow.withValues(alpha: 0.55) : _line,
         ),
       ),
     );
   }
 }
 
-class _PermissionModeSelector extends StatelessWidget {
-  const _PermissionModeSelector({
-    required this.value,
-    required this.onChanged,
-  });
+const _settingsScopeUser = 'user';
+const _settingsScopeProject = 'project';
 
-  final String value;
-  final ValueChanged<String> onChanged;
+enum _SettingsValueType { string, number, boolean, object, list }
 
-  @override
-  Widget build(BuildContext context) {
-    final normalized = normalizePermissionMode(value);
-    return Column(
-      children: permissionModeOptions.map((mode) {
-        final selected = normalized == mode;
-        final color = permissionModeColor(mode);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: selected ? color.withValues(alpha: 0.12) : _softGrey,
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => onChanged(mode),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: selected ? color.withValues(alpha: 0.7) : _line,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(permissionModeIcon(mode), color: color, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            permissionModeLabel(mode),
-                            style: const TextStyle(
-                              color: _text,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            permissionModeDescription(mode),
-                            style: const TextStyle(color: _muted, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (selected)
-                      Icon(Icons.check_circle, color: color, size: 17),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
+class _SettingsAddedValue {
+  const _SettingsAddedValue({required this.key, required this.value});
+
+  final String key;
+  final dynamic value;
+}
+
+Map<String, dynamic> _settingsMapFromSettings(
+  RuntimeSettings? settings,
+  String permissionMode, {
+  String scope = _settingsScopeProject,
+}) {
+  final raw = scope == _settingsScopeUser
+      ? settings?.userRawJson.trim() ?? ''
+      : (settings?.projectRawJson.trim().isNotEmpty == true
+          ? settings!.projectRawJson.trim()
+          : settings?.rawJson.trim() ?? '');
+  if (raw.isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      final normalized = _normalizeSettingsValue(decoded);
+      if (normalized is Map<String, dynamic>) {
+        return normalized;
+      }
+    } catch (_) {
+      // Fall back to structured fields below when older runtimes send invalid raw data.
+    }
   }
+  return <String, dynamic>{
+    'permissionMode': normalizePermissionMode(permissionMode),
+    'webUI': (settings?.webUI ?? WebUISettings.defaults()).toJson(),
+  };
+}
+
+dynamic _normalizeSettingsValue(dynamic value) {
+  if (value is Map) {
+    return <String, dynamic>{
+      for (final entry in value.entries)
+        entry.key.toString(): _normalizeSettingsValue(entry.value),
+    };
+  }
+  if (value is List) {
+    return [for (final item in value) _normalizeSettingsValue(item)];
+  }
+  return value;
+}
+
+String _settingsControllerKey(List<Object> path) => jsonEncode(path);
+
+String _settingsPathLabel(List<Object> path) {
+  final parts = <String>[];
+  for (final segment in path) {
+    if (segment is int) {
+      if (parts.isEmpty) {
+        parts.add('[$segment]');
+      } else {
+        parts[parts.length - 1] = '${parts.last}[$segment]';
+      }
+    } else {
+      parts.add(segment.toString());
+    }
+  }
+  return parts.join('.');
+}
+
+String _settingsFieldTitle(String key) {
+  final spaced = key
+      .replaceAll('_', ' ')
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'),
+          (match) => '${match.group(1)} ${match.group(2)}')
+      .trim();
+  if (spaced.isEmpty) return key;
+  return spaced[0].toUpperCase() + spaced.substring(1);
 }
 
 class _SidebarResizeHandle extends StatefulWidget {
@@ -4937,7 +6422,7 @@ class _PluginManagerTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: _text,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                     ),
@@ -5022,7 +6507,7 @@ class _PluginBadge extends StatelessWidget {
         style: TextStyle(
           color: color,
           fontSize: 10,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w400,
         ),
       ),
     );
@@ -5030,10 +6515,15 @@ class _PluginBadge extends StatelessWidget {
 }
 
 class _ProjectHistoryRow extends StatelessWidget {
-  const _ProjectHistoryRow({required this.item, required this.onTap});
+  const _ProjectHistoryRow({
+    required this.item,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   final ProjectChatHistoryItem item;
   final ValueChanged<ProjectChatHistoryItem> onTap;
+  final ValueChanged<ProjectChatHistoryItem> onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -5086,6 +6576,22 @@ class _ProjectHistoryRow extends StatelessWidget {
                 ),
               ),
             ],
+            const SizedBox(width: 4),
+            Tooltip(
+              message: item.running ? 'Chat is running' : 'Remove chat history',
+              child: IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints.tightFor(width: 28, height: 28),
+                padding: EdgeInsets.zero,
+                onPressed: item.running ? null : () => onRemove(item),
+                icon: Icon(
+                  Icons.close,
+                  size: 15,
+                  color: item.running ? _line : _muted,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -5128,6 +6634,7 @@ class _ReviewPanel extends StatelessWidget {
     final totals = _diffTotals(diff);
     final files = parseDiffFileSummaries(diff?.diff ?? '');
     final reviewSummary = latestTurnSummary;
+    final hasReviewSummaryChanges = reviewSummary?.hasChanges ?? false;
     final reviewTotals = reviewSummary == null
         ? const _DiffTotals(files: 0, added: 0, removed: 0)
         : _DiffTotals(
@@ -5135,7 +6642,9 @@ class _ReviewPanel extends StatelessWidget {
             added: reviewSummary.added,
             removed: reviewSummary.removed,
           );
-    final headerTotals = mode == ReviewPanelMode.review ? reviewTotals : totals;
+    final headerTotals = mode == ReviewPanelMode.review
+        ? (hasReviewSummaryChanges ? reviewTotals : totals)
+        : totals;
     final todoProgress = buildTodoProgress(todos);
     return Container(
       decoration: const BoxDecoration(
@@ -5145,39 +6654,56 @@ class _ReviewPanel extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
+            padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
             child: Column(
               children: [
                 Row(
                   children: [
-                    _ReviewModeTab(
-                      label: 'Todos',
-                      icon: Icons.task_alt,
-                      selected: mode == ReviewPanelMode.todos,
-                      onTap: () => onModeChanged(ReviewPanelMode.todos),
+                    const Icon(
+                      Icons.segment_outlined,
+                      size: 20,
+                      color: _muted,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _ReviewModeTab(
+                              label: 'Todos',
+                              icon: Icons.task_alt,
+                              selected: mode == ReviewPanelMode.todos,
+                              onTap: () => onModeChanged(ReviewPanelMode.todos),
+                            ),
+                            const SizedBox(width: 8),
+                            _ReviewModeTab(
+                              label: 'Summary',
+                              icon: Icons.subject,
+                              selected: mode == ReviewPanelMode.summary,
+                              onTap: () =>
+                                  onModeChanged(ReviewPanelMode.summary),
+                            ),
+                            const SizedBox(width: 8),
+                            _ReviewModeTab(
+                              label: 'Review',
+                              icon: Icons.fact_check_outlined,
+                              selected: mode == ReviewPanelMode.review,
+                              onTap: () =>
+                                  onModeChanged(ReviewPanelMode.review),
+                            ),
+                            const SizedBox(width: 8),
+                            _ReviewModeTab(
+                              label: 'Git',
+                              icon: Icons.account_tree_outlined,
+                              selected: mode == ReviewPanelMode.git,
+                              onTap: () => onModeChanged(ReviewPanelMode.git),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    _ReviewModeTab(
-                      label: 'Summary',
-                      icon: Icons.subject,
-                      selected: mode == ReviewPanelMode.summary,
-                      onTap: () => onModeChanged(ReviewPanelMode.summary),
-                    ),
-                    const SizedBox(width: 8),
-                    _ReviewModeTab(
-                      label: 'Review',
-                      icon: Icons.fact_check_outlined,
-                      selected: mode == ReviewPanelMode.review,
-                      onTap: () => onModeChanged(ReviewPanelMode.review),
-                    ),
-                    const SizedBox(width: 8),
-                    _ReviewModeTab(
-                      label: 'Git',
-                      icon: Icons.account_tree_outlined,
-                      selected: mode == ReviewPanelMode.git,
-                      onTap: () => onModeChanged(ReviewPanelMode.git),
-                    ),
-                    const Spacer(),
                     IconButton(
                       tooltip: mode == ReviewPanelMode.git
                           ? 'Refresh git'
@@ -5186,6 +6712,14 @@ class _ReviewPanel extends StatelessWidget {
                           ? onRefreshGit
                           : onRefresh,
                       icon: const Icon(Icons.refresh, size: 18, color: _muted),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: Icon(
+                        Icons.open_in_full,
+                        size: 17,
+                        color: Color(0xff6f7787),
+                      ),
                     ),
                   ],
                 ),
@@ -5203,12 +6737,14 @@ class _ReviewPanel extends StatelessWidget {
                             : 'Workspace diff',
                         style: const TextStyle(
                           color: _text,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w400,
                           fontSize: 14,
                         ),
                       ),
                       const Icon(Icons.expand_more, size: 16, color: _muted),
                       const Spacer(),
+                      const Icon(Icons.more_horiz, size: 18, color: _muted),
+                      const SizedBox(width: 12),
                       Text(
                         '${headerTotals.files} files',
                         style: const TextStyle(color: _muted, fontSize: 12),
@@ -5217,13 +6753,13 @@ class _ReviewPanel extends StatelessWidget {
                       Text(
                         '+${headerTotals.added}',
                         style: const TextStyle(
-                            color: _green, fontWeight: FontWeight.w800),
+                            color: _green, fontWeight: FontWeight.w400),
                       ),
                       const SizedBox(width: 4),
                       Text(
                         '-${headerTotals.removed}',
                         style: const TextStyle(
-                            color: _red, fontWeight: FontWeight.w800),
+                            color: _red, fontWeight: FontWeight.w400),
                       ),
                     ],
                   ),
@@ -5244,8 +6780,16 @@ class _ReviewPanel extends StatelessWidget {
                         onAddReviewComment: onAddGitReviewComment,
                       )
                     : mode == ReviewPanelMode.summary
-                        ? _DiffSummaryView(diff: diff, files: files)
-                        : _LatestTurnReviewView(summary: reviewSummary),
+                        ? _DiffSummaryView(
+                            diff: diff,
+                            files: files,
+                            onRefresh: onRefresh,
+                          )
+                        : _LatestTurnReviewView(
+                            summary: reviewSummary,
+                            diff: diff,
+                            onRefresh: onRefresh,
+                          ),
           ),
         ],
       ),
@@ -5279,7 +6823,7 @@ class _GitHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: _text,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w400,
               fontSize: 14,
             ),
           ),
@@ -5292,12 +6836,12 @@ class _GitHeader extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             '+${status!.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
           ),
           const SizedBox(width: 4),
           Text(
             '-${status!.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
           ),
         ],
       ],
@@ -5438,7 +6982,7 @@ class _GitOverview extends StatelessWidget {
                 style: const TextStyle(
                   color: _text,
                   fontSize: 13,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),
@@ -5494,7 +7038,7 @@ class _GitSectionTitle extends StatelessWidget {
           style: const TextStyle(
             color: _text,
             fontSize: 12,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w400,
           ),
         ),
         const Spacer(),
@@ -5563,8 +7107,8 @@ class _GitBranchTile extends StatelessWidget {
                             color: branch.remote ? _muted : _text,
                             fontSize: 12,
                             fontWeight: branch.current
-                                ? FontWeight.w900
-                                : FontWeight.w600,
+                                ? FontWeight.w400
+                                : FontWeight.w400,
                           ),
                         ),
                       ),
@@ -5619,7 +7163,7 @@ class _GitReviewCommentTile extends StatelessWidget {
                   style: const TextStyle(
                     color: _text,
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -5683,7 +7227,7 @@ class _GitPill extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 11,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w400,
       ),
     );
   }
@@ -5783,7 +7327,7 @@ class _TodoProgressHeader extends StatelessWidget {
           'Todo progress',
           style: TextStyle(
             color: _text,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w400,
             fontSize: 14,
           ),
         ),
@@ -5793,7 +7337,7 @@ class _TodoProgressHeader extends StatelessWidget {
           style: const TextStyle(
             color: _green,
             fontSize: 12,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w400,
           ),
         ),
         const SizedBox(width: 8),
@@ -5867,7 +7411,7 @@ class _TodoProgressCard extends StatelessWidget {
                   'Current plan',
                   style: TextStyle(
                     color: _text,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w400,
                     fontSize: 12,
                   ),
                 ),
@@ -5877,7 +7421,7 @@ class _TodoProgressCard extends StatelessWidget {
                 style: TextStyle(
                   color: progressColor,
                   fontSize: 12,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ],
@@ -5948,8 +7492,8 @@ class _TodoSidebarTile extends StatelessWidget {
                     fontSize: 12,
                     height: 1.35,
                     fontWeight: todo.status == TodoStatus.inProgress
-                        ? FontWeight.w900
-                        : FontWeight.w700,
+                        ? FontWeight.w400
+                        : FontWeight.w400,
                     decoration: todo.status == TodoStatus.completed
                         ? TextDecoration.lineThrough
                         : TextDecoration.none,
@@ -5965,7 +7509,7 @@ class _TodoSidebarTile extends StatelessWidget {
                       color: _muted,
                       fontSize: 11,
                       height: 1.25,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ],
@@ -5994,27 +7538,24 @@ class _ReviewModeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(11),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? _softGrey : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: selected ? const Color(0x44f0d35a) : Colors.transparent,
-          ),
+          color: selected ? const Color(0xff242426) : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: selected ? _yellow : _muted),
+            Icon(icon, size: 15, color: selected ? _text : _muted),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
                 color: selected ? _text : _muted,
-                fontWeight: FontWeight.w800,
+                fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
                 fontSize: 13,
               ),
             ),
@@ -6026,13 +7567,38 @@ class _ReviewModeTab extends StatelessWidget {
 }
 
 class _LatestTurnReviewView extends StatelessWidget {
-  const _LatestTurnReviewView({required this.summary});
+  const _LatestTurnReviewView({
+    required this.summary,
+    required this.diff,
+    required this.onRefresh,
+  });
 
   final TurnToolSummary? summary;
+  final RuntimeDiff? diff;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final current = summary;
+    final turnDiffText = current?.rawDiff.trim() ?? '';
+    final currentDiff = turnDiffText.isNotEmpty
+        ? RuntimeDiff(
+            diff: turnDiffText,
+            hasChanges: true,
+            truncated: false,
+            error: '',
+          )
+        : diff;
+    final diffFiles = parseReviewDiffFiles(currentDiff?.diff ?? '');
+    if (currentDiff != null && diffFiles.isNotEmpty) {
+      return _DiffCodeReviewView(
+        diff: currentDiff,
+        fallbackFiles: current?.changedFiles ?? const [],
+        emptyLabel: 'No file changes in the latest turn.',
+        showFullFileNotice: true,
+        onRefresh: onRefresh,
+      );
+    }
     if (current == null) {
       return const Center(
         child: Padding(
@@ -6067,10 +7633,15 @@ class _LatestTurnReviewView extends StatelessWidget {
 }
 
 class _DiffSummaryView extends StatelessWidget {
-  const _DiffSummaryView({required this.diff, required this.files});
+  const _DiffSummaryView({
+    required this.diff,
+    required this.files,
+    required this.onRefresh,
+  });
 
   final RuntimeDiff? diff;
   final List<DiffFileSummary> files;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -6085,27 +7656,361 @@ class _DiffSummaryView extends StatelessWidget {
         child: Text('No workspace diff.', style: TextStyle(color: _muted)),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        if (currentDiff.truncated || currentDiff.error.trim().isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0x22ff6b8a),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x55ff6b8a)),
+    return _DiffCodeReviewView(
+      diff: currentDiff,
+      fallbackFiles: files,
+      emptyLabel: 'No workspace diff.',
+      showFullFileNotice: false,
+      onRefresh: onRefresh,
+    );
+  }
+}
+
+class _DiffCodeReviewView extends StatelessWidget {
+  const _DiffCodeReviewView({
+    required this.diff,
+    required this.fallbackFiles,
+    required this.emptyLabel,
+    required this.showFullFileNotice,
+    required this.onRefresh,
+  });
+
+  final RuntimeDiff diff;
+  final List<DiffFileSummary> fallbackFiles;
+  final String emptyLabel;
+  final bool showFullFileNotice;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final files = parseReviewDiffFiles(diff.diff);
+    if (files.isEmpty && fallbackFiles.isEmpty) {
+      return Center(
+        child: Text(emptyLabel, style: const TextStyle(color: _muted)),
+      );
+    }
+    return Scrollbar(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        children: [
+          if (diff.truncated || diff.error.trim().isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0x22ff6b8a),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0x55ff6b8a)),
+              ),
+              child: Text(
+                diff.error.trim().isNotEmpty
+                    ? diff.error
+                    : 'Diff output was truncated.',
+                style: const TextStyle(color: _red, fontSize: 12),
+              ),
             ),
-            child: Text(
-              currentDiff.error.trim().isNotEmpty
-                  ? currentDiff.error
-                  : 'Diff output was truncated.',
-              style: const TextStyle(color: _red, fontSize: 12),
+          if (files.isNotEmpty)
+            for (final file in files)
+              _DiffCodeFileView(
+                file: file,
+                showFullFileNotice: showFullFileNotice,
+                onRefresh: onRefresh,
+              )
+          else
+            for (final file in fallbackFiles) _DiffFileCard(file: file),
+        ],
+      ),
+    );
+  }
+}
+
+class _DiffCodeFileView extends StatefulWidget {
+  const _DiffCodeFileView({
+    required this.file,
+    required this.showFullFileNotice,
+    required this.onRefresh,
+  });
+
+  final ReviewDiffFile file;
+  final bool showFullFileNotice;
+  final Future<void> Function() onRefresh;
+
+  @override
+  State<_DiffCodeFileView> createState() => _DiffCodeFileViewState();
+}
+
+class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
+  var _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final file = widget.file;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      file.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '+${file.added}',
+                    style: const TextStyle(
+                      color: Color(0xff35df8c),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '-${file.removed}',
+                    style: const TextStyle(
+                      color: Color(0xffff4f61),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    color: _muted,
+                    size: 18,
+                  ),
+                ],
+              ),
             ),
           ),
-        for (final file in files) _DiffFileCard(file: file),
+          if (_expanded) ...[
+            if (widget.showFullFileNotice) ...[
+              const SizedBox(height: 10),
+              _DiffFullFileNotice(onRefresh: widget.onRefresh),
+            ],
+            const SizedBox(height: 9),
+            _DiffCodeBlock(lines: file.lines),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DiffFullFileNotice extends StatelessWidget {
+  const _DiffFullFileNotice({required this.onRefresh});
+
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Full file content failed to load',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onRefresh,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xff242426),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xff3a3a3d)),
+            ),
+            child: const Text(
+              'Retry',
+              style: TextStyle(
+                color: _text,
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _DiffCodeBlock extends StatelessWidget {
+  const _DiffCodeBlock({required this.lines});
+
+  final List<ReviewDiffLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final preferredWidth = _diffCodePreferredWidth(lines);
+    final gutterWidth = _diffLineNumberGutterWidth(lines);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth > preferredWidth
+            ? constraints.maxWidth
+            : preferredWidth;
+        return SizedBox(
+          width: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xff141414),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: width,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final line in lines)
+                        _DiffCodeLineView(
+                          line: line,
+                          gutterWidth: gutterWidth,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DiffCodeLineView extends StatelessWidget {
+  const _DiffCodeLineView({
+    required this.line,
+    required this.gutterWidth,
+  });
+
+  final ReviewDiffLine line;
+  final double gutterWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (line.kind == ReviewDiffLineKind.collapsed) {
+      return Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xff1d2025),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          line.text,
+          style: const TextStyle(
+            color: _muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      );
+    }
+
+    final added = line.kind == ReviewDiffLineKind.added;
+    final removed = line.kind == ReviewDiffLineKind.removed;
+    final number = added
+        ? line.newNumber
+        : removed
+            ? line.oldNumber
+            : line.newNumber ?? line.oldNumber;
+    final foreground = added
+        ? const Color(0xff39e58b)
+        : removed
+            ? const Color(0xffff4f61)
+            : _muted;
+    final rowColor = added
+        ? const Color(0x3018a058)
+        : removed
+            ? const Color(0x30ef4444)
+            : Colors.transparent;
+    final gutterColor = added
+        ? const Color(0x3318a058)
+        : removed
+            ? const Color(0x33ef4444)
+            : const Color(0xff141414);
+    final stripeColor = added
+        ? const Color(0xff35df8c)
+        : removed
+            ? const Color(0xffff4f61)
+            : Colors.transparent;
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 24),
+      decoration: BoxDecoration(
+        color: rowColor,
+        border: Border(left: BorderSide(color: stripeColor, width: 3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: gutterWidth,
+            padding: const EdgeInsets.only(top: 4, right: 7, bottom: 4),
+            color: gutterColor,
+            alignment: Alignment.topRight,
+            child: Text(
+              number == null ? '' : '$number',
+              style: TextStyle(
+                color: foreground,
+                fontFamily: 'Menlo',
+                fontSize: _reviewDiffFontSize,
+                height: _reviewDiffLineHeight,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+              child: RichText(
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                text: TextSpan(
+                  style: const TextStyle(
+                    color: Color(0xfff2f4f8),
+                    fontFamily: 'Menlo',
+                    fontSize: _reviewDiffFontSize,
+                    height: _reviewDiffLineHeight,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  children: _diffCodeSpans(line.text),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -6119,11 +8024,10 @@ class _DiffFileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0x15a8b0c0),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x223b4352)),
       ),
       child: Row(
         children: [
@@ -6143,19 +8047,19 @@ class _DiffFileCard extends StatelessWidget {
               style: const TextStyle(
                 color: _text,
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
           const SizedBox(width: 8),
           Text(
             '+${file.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
           ),
           const SizedBox(width: 6),
           Text(
             '-${file.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
           ),
         ],
       ),
@@ -6185,6 +8089,251 @@ class DiffFileSummary {
   final String path;
   final int added;
   final int removed;
+}
+
+enum ReviewDiffLineKind { context, added, removed, meta, collapsed }
+
+class ReviewDiffLine {
+  const ReviewDiffLine({
+    required this.kind,
+    required this.text,
+    this.oldNumber,
+    this.newNumber,
+  });
+
+  final ReviewDiffLineKind kind;
+  final String text;
+  final int? oldNumber;
+  final int? newNumber;
+}
+
+class ReviewDiffFile {
+  const ReviewDiffFile({
+    required this.path,
+    required this.added,
+    required this.removed,
+    required this.lines,
+  });
+
+  final String path;
+  final int added;
+  final int removed;
+  final List<ReviewDiffLine> lines;
+}
+
+List<ReviewDiffFile> parseReviewDiffFiles(String rawDiff) {
+  final files = <ReviewDiffFile>[];
+  String? currentPath;
+  var added = 0;
+  var removed = 0;
+  var rows = <ReviewDiffLine>[];
+  int? oldLine;
+  int? newLine;
+  int? lastNewLine;
+
+  void flush() {
+    final path = currentPath?.trim();
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    files.add(ReviewDiffFile(
+      path: path,
+      added: added,
+      removed: removed,
+      lines: List<ReviewDiffLine>.unmodifiable(rows),
+    ));
+    currentPath = null;
+    added = 0;
+    removed = 0;
+    rows = <ReviewDiffLine>[];
+    oldLine = null;
+    newLine = null;
+    lastNewLine = null;
+  }
+
+  void addCollapsed(int count) {
+    if (count <= 0) {
+      return;
+    }
+    rows.add(ReviewDiffLine(
+      kind: ReviewDiffLineKind.collapsed,
+      text: '$count unmodified ${count == 1 ? 'line' : 'lines'}',
+    ));
+  }
+
+  for (final line in rawDiff.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      flush();
+      currentPath = _reviewDiffPathFromGitLine(line);
+      continue;
+    }
+    if (line.startsWith('+++ ')) {
+      final path = _reviewDiffPathFromFileMarker(line.substring(4));
+      if (path.isNotEmpty) {
+        currentPath = path;
+      }
+      continue;
+    }
+    if (line.startsWith('@@ ')) {
+      final hunk = RegExp(
+        r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@',
+      ).firstMatch(line);
+      if (hunk == null) {
+        rows.add(ReviewDiffLine(
+          kind: ReviewDiffLineKind.meta,
+          text: line,
+        ));
+        continue;
+      }
+      oldLine = int.tryParse(hunk.group(1) ?? '');
+      newLine = int.tryParse(hunk.group(2) ?? '');
+      final nextLine = newLine;
+      if (nextLine != null) {
+        final hiddenBefore =
+            rows.isEmpty ? nextLine - 1 : nextLine - (lastNewLine ?? 0) - 1;
+        addCollapsed(hiddenBefore);
+      }
+      continue;
+    }
+    if (currentPath == null || oldLine == null || newLine == null) {
+      continue;
+    }
+    if (line.startsWith('+') && !line.startsWith('+++')) {
+      final number = newLine!;
+      rows.add(ReviewDiffLine(
+        kind: ReviewDiffLineKind.added,
+        newNumber: number,
+        text: line.substring(1),
+      ));
+      newLine = number + 1;
+      lastNewLine = number;
+      added++;
+      continue;
+    }
+    if (line.startsWith('-') && !line.startsWith('---')) {
+      final number = oldLine!;
+      rows.add(ReviewDiffLine(
+        kind: ReviewDiffLineKind.removed,
+        oldNumber: number,
+        text: line.substring(1),
+      ));
+      oldLine = number + 1;
+      removed++;
+      continue;
+    }
+    if (line.startsWith(' ')) {
+      final oldNumber = oldLine!;
+      final newNumber = newLine!;
+      rows.add(ReviewDiffLine(
+        kind: ReviewDiffLineKind.context,
+        oldNumber: oldNumber,
+        newNumber: newNumber,
+        text: line.substring(1),
+      ));
+      oldLine = oldNumber + 1;
+      newLine = newNumber + 1;
+      lastNewLine = newNumber;
+      continue;
+    }
+    if (line.startsWith('\\')) {
+      rows.add(ReviewDiffLine(
+        kind: ReviewDiffLineKind.meta,
+        text: line,
+      ));
+    }
+  }
+  flush();
+  return files
+      .where(
+          (file) => file.lines.isNotEmpty || file.added > 0 || file.removed > 0)
+      .toList();
+}
+
+String _reviewDiffPathFromGitLine(String line) {
+  final marker = RegExp(r' b/(.+)$').firstMatch(line);
+  if (marker != null) {
+    return marker.group(1)?.replaceAll('"', '').trim() ?? '';
+  }
+  return line.replaceFirst('diff --git ', '').replaceAll('"', '').trim();
+}
+
+String _reviewDiffPathFromFileMarker(String marker) {
+  final path = marker.trim().replaceAll('"', '');
+  if (path == '/dev/null') {
+    return '';
+  }
+  if (path.startsWith('b/')) {
+    return path.substring(2);
+  }
+  if (path.startsWith('a/')) {
+    return path.substring(2);
+  }
+  return path;
+}
+
+double _diffCodePreferredWidth(List<ReviewDiffLine> lines) {
+  final gutterWidth = _diffLineNumberGutterWidth(lines);
+  var width = 620.0;
+  for (final line in lines) {
+    final candidate = gutterWidth + 24 + (line.text.length * 7.4);
+    if (candidate > width) {
+      width = candidate;
+    }
+  }
+  if (width > 2200) {
+    return 2200;
+  }
+  return width;
+}
+
+double _diffLineNumberGutterWidth(List<ReviewDiffLine> lines) {
+  var maxNumber = 0;
+  for (final line in lines) {
+    maxNumber = math.max(maxNumber, line.oldNumber ?? 0);
+    maxNumber = math.max(maxNumber, line.newNumber ?? 0);
+  }
+  final digits = maxNumber <= 0 ? 1 : maxNumber.toString().length;
+  return (20 + (digits * 7)).clamp(34.0, 58.0).toDouble();
+}
+
+List<TextSpan> _diffCodeSpans(String code) {
+  final text = code.isEmpty ? ' ' : code;
+  final pattern = RegExp(
+    r'''(`[^`]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|//.*|\b(?:package|import|func|type|struct|interface|return|if|else|for|range|switch|case|default|var|const|final|class|extends|required|async|await|try|catch|new|nil|null|true|false)\b|\b[A-Z][A-Za-z0-9_]*\??\b|\b\d+(?:\.\d+)?\b)''',
+  );
+  final spans = <TextSpan>[];
+  var index = 0;
+  for (final match in pattern.allMatches(text)) {
+    if (match.start > index) {
+      spans.add(TextSpan(text: text.substring(index, match.start)));
+    }
+    final token = match.group(0) ?? '';
+    spans.add(TextSpan(
+      text: token,
+      style: TextStyle(color: _diffCodeTokenColor(token)),
+    ));
+    index = match.end;
+  }
+  if (index < text.length) {
+    spans.add(TextSpan(text: text.substring(index)));
+  }
+  return spans;
+}
+
+Color _diffCodeTokenColor(String token) {
+  if (token.startsWith('"') || token.startsWith("'") || token.startsWith('`')) {
+    return const Color(0xff8ef28e);
+  }
+  if (token.startsWith('//')) {
+    return const Color(0xff7f8792);
+  }
+  if (RegExp(r'^\d').hasMatch(token)) {
+    return _blue;
+  }
+  if (RegExp(r'^[A-Z]').hasMatch(token)) {
+    return const Color(0xffb875ff);
+  }
+  return const Color(0xffff7b7b);
 }
 
 List<DiffFileSummary> parseDiffFileSummaries(String rawDiff) {
@@ -6516,7 +8665,7 @@ class _TerminalTab extends StatelessWidget {
               style: TextStyle(
                 color: selected ? _text : _muted,
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
               ),
             ),
           ],
@@ -6662,7 +8811,7 @@ class _DeveloperLogsTopBar extends StatelessWidget {
             style: TextStyle(
               color: _text,
               fontSize: 13,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w400,
             ),
           ),
           const SizedBox(width: 10),
@@ -6791,7 +8940,7 @@ class _DeveloperLogLineView extends StatelessWidget {
                         color: levelColor,
                         fontSize: 11,
                         fontFamily: 'monospace',
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     Text(
@@ -6940,7 +9089,7 @@ class _ComposerContextProgress extends StatelessWidget {
               style: TextStyle(
                 color: color,
                 fontSize: 8,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w400,
                 height: 1,
               ),
             ),
@@ -6994,7 +9143,7 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
               style: TextStyle(
                 color: _muted,
                 fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(height: 8),
@@ -7011,8 +9160,8 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: titleColor,
-                        fontSize: 32,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
                         letterSpacing: 0,
                         height: 1.05,
                       ),
@@ -7144,7 +9293,7 @@ class _NewChatGuideChip extends StatelessWidget {
                     style: const TextStyle(
                       color: _text,
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -7212,6 +9361,7 @@ class _Composer extends StatelessWidget {
     required this.onSelectPermissionMode,
     required this.onSelectProvider,
     required this.onSelectModel,
+    required this.onCheckoutBranch,
     required this.onStopTurn,
     required this.onSubmit,
   });
@@ -7244,6 +9394,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
+  final ValueChanged<String> onCheckoutBranch;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
 
@@ -7372,6 +9523,7 @@ class _Composer extends StatelessWidget {
                   status: status,
                   onSelectProvider: onSelectProvider,
                   onSelectModel: onSelectModel,
+                  onCheckoutBranch: onCheckoutBranch,
                 ),
               ],
             ),
@@ -7499,7 +9651,7 @@ class _ComposerFooter extends StatelessWidget {
       style: const TextStyle(
         color: _muted,
         fontSize: 12,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w400,
       ),
     );
   }
@@ -7567,6 +9719,7 @@ class _ComposerMetaLine extends StatelessWidget {
     required this.status,
     required this.onSelectProvider,
     required this.onSelectModel,
+    required this.onCheckoutBranch,
   });
 
   final RuntimeSession? session;
@@ -7580,6 +9733,7 @@ class _ComposerMetaLine extends StatelessWidget {
   final String status;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
+  final ValueChanged<String> onCheckoutBranch;
 
   @override
   Widget build(BuildContext context) {
@@ -7591,7 +9745,10 @@ class _ComposerMetaLine extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _ComposerGitBranch(status: gitStatus),
+              _ComposerGitBranch(
+                status: gitStatus,
+                onSelected: onCheckoutBranch,
+              ),
               const SizedBox(width: 6),
               _ComposerProviderMenu(
                 session: session,
@@ -7675,7 +9832,7 @@ class _PermissionModeMenu extends StatelessWidget {
                       style: const TextStyle(
                         color: _text,
                         fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     Text(
@@ -7701,7 +9858,7 @@ class _PermissionModeMenu extends StatelessWidget {
             permissionModeLabel(normalized),
             style: TextStyle(
               color: color,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w400,
               fontSize: 12,
             ),
           ),
@@ -7713,22 +9870,96 @@ class _PermissionModeMenu extends StatelessWidget {
 }
 
 class _ComposerGitBranch extends StatelessWidget {
-  const _ComposerGitBranch({required this.status});
+  const _ComposerGitBranch({
+    required this.status,
+    required this.onSelected,
+  });
 
   final RuntimeGitStatus? status;
+  final ValueChanged<String> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final label = composerGitBranchLabel(status);
     final available = label != 'no git';
+    final branches = composerBranchChoices(status);
+    final child = _ComposerMetaPill(
+      label: 'Branch',
+      value: label,
+      icon: Icons.call_split,
+      color: available ? _yellow : _toolRunningText,
+      valueColor: available ? _text : _toolRunningText,
+      chevron: branches.isNotEmpty,
+    );
+    if (branches.isEmpty) {
+      return Tooltip(
+        message: available ? 'GitHub branch' : 'Git workspace unavailable',
+        child: child,
+      );
+    }
     return Tooltip(
-      message: available ? 'GitHub branch' : 'Git workspace unavailable',
-      child: _ComposerMetaPill(
-        label: 'Branch',
-        value: label,
-        icon: Icons.call_split,
-        color: available ? _yellow : _toolRunningText,
-        valueColor: available ? _text : _toolRunningText,
+      message: 'Switch Git branch',
+      child: PopupMenuButton<String>(
+        tooltip: 'Switch Git branch',
+        color: _surface,
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final branch in branches)
+            PopupMenuItem<String>(
+              value: branch.name,
+              enabled: !branch.current,
+              child: Row(
+                children: [
+                  Icon(
+                    branch.current ? Icons.radio_button_checked : Icons.circle,
+                    size: branch.current ? 17 : 8,
+                    color: branch.current
+                        ? _yellow
+                        : (branch.remote ? _muted : _text),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          branch.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: branch.current
+                                ? _yellow
+                                : (branch.remote ? _muted : _text),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                        if (branch.subject.trim().isNotEmpty ||
+                            branch.upstream.trim().isNotEmpty)
+                          Text(
+                            [
+                              if (branch.remote) 'remote',
+                              if (branch.upstream.trim().isNotEmpty)
+                                branch.upstream.trim(),
+                              if (branch.subject.trim().isNotEmpty)
+                                branch.subject.trim(),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        child: child,
       ),
     );
   }
@@ -7794,7 +10025,7 @@ class _ComposerMetaPill extends StatelessWidget {
             style: const TextStyle(
               color: _muted,
               fontSize: 9,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
             ),
           ),
           const SizedBox(width: 5),
@@ -7806,7 +10037,7 @@ class _ComposerMetaPill extends StatelessWidget {
               style: TextStyle(
                 color: error ? _red : valueColor,
                 fontSize: 11,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -7901,7 +10132,7 @@ class _ComposerProviderMenu extends StatelessWidget {
                         style: TextStyle(
                           color: choice.available ? _text : _toolRunningText,
                           fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       Text(
@@ -7997,7 +10228,7 @@ class _ComposerModelMenu extends StatelessWidget {
                     style: const TextStyle(
                       color: _text,
                       fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),
@@ -8016,7 +10247,7 @@ class _ComposerModelMenu extends StatelessWidget {
                 style: TextStyle(
                   color: _text,
                   fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ],
@@ -8141,7 +10372,7 @@ class _AttachmentChip extends StatelessWidget {
                   style: TextStyle(
                     color: color,
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
                 Text(
@@ -8188,7 +10419,7 @@ class _DropHint extends StatelessWidget {
               style: TextStyle(
                 color: _yellow,
                 fontSize: 12,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -8227,7 +10458,7 @@ class _QueuedInputPopup extends StatelessWidget {
                     'Queued messages',
                     style: TextStyle(
                       color: _text,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                       fontSize: 12,
                     ),
                   ),
@@ -8259,7 +10490,7 @@ class _QueuedInputPopup extends StatelessWidget {
                               style: const TextStyle(
                                 color: _muted,
                                 fontSize: 10,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),
@@ -8274,7 +10505,7 @@ class _QueuedInputPopup extends StatelessWidget {
                               color: _text,
                               fontSize: 12,
                               height: 1.25,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ),
@@ -8287,7 +10518,7 @@ class _QueuedInputPopup extends StatelessWidget {
                               style: const TextStyle(
                                 color: _muted,
                                 fontSize: 10,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),
@@ -8341,7 +10572,7 @@ class _TodoPopup extends StatelessWidget {
                     'Todos',
                     style: TextStyle(
                       color: _text,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w400,
                       fontSize: 12,
                     ),
                   ),
@@ -8401,7 +10632,7 @@ class _TodoPopup extends StatelessWidget {
                               color: textColor,
                               fontSize: 12,
                               fontWeight:
-                                  active ? FontWeight.w900 : FontWeight.w700,
+                                  active ? FontWeight.w400 : FontWeight.w400,
                               decoration: done
                                   ? TextDecoration.lineThrough
                                   : TextDecoration.none,
@@ -8529,9 +10760,11 @@ IconData todoStatusIcon(TodoStatus status) {
 class TurnToolSummary {
   const TurnToolSummary({
     required this.changedFiles,
+    this.rawDiff = '',
   });
 
   final List<DiffFileSummary> changedFiles;
+  final String rawDiff;
 
   bool get hasChanges => changedFiles.isNotEmpty;
 
@@ -8543,7 +10776,12 @@ class TurnToolSummary {
 
 TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
   final files = <String, DiffFileSummary>{};
+  final rawDiffs = <String>[];
   for (final tool in tools) {
+    final rawDiff = extractToolRawDiff(tool);
+    if (rawDiff.isNotEmpty) {
+      rawDiffs.add(rawDiff);
+    }
     for (final file in extractChangedFileSummaries(tool)) {
       final path = file.path.trim();
       if (path.isEmpty) {
@@ -8559,7 +10797,10 @@ TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
             );
     }
   }
-  return TurnToolSummary(changedFiles: files.values.take(12).toList());
+  return TurnToolSummary(
+    changedFiles: files.values.take(12).toList(),
+    rawDiff: rawDiffs.join('\n'),
+  );
 }
 
 TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
@@ -8707,6 +10948,18 @@ String activityToolLabel(RuntimeTool tool) {
 }
 
 String explorationToolLabel(RuntimeTool tool) => activityToolLabel(tool);
+
+String extractToolRawDiff(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
+  if (gitDiff is String && parseDiffFileSummaries(gitDiff).isNotEmpty) {
+    return gitDiff;
+  }
+  if (parseDiffFileSummaries(tool.output).isNotEmpty) {
+    return tool.output;
+  }
+  return '';
+}
 
 ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
@@ -10193,7 +12446,7 @@ List<TextSpan> ansiTextSpans(String input, {required Color fallbackColor}) {
       text: text,
       style: TextStyle(
         color: color,
-        fontWeight: bold ? FontWeight.w800 : FontWeight.w400,
+        fontWeight: bold ? FontWeight.w400 : FontWeight.w400,
       ),
     ));
   }
@@ -10569,6 +12822,22 @@ String composerGitBranchLabel(RuntimeGitStatus? status) {
   return 'no git';
 }
 
+List<RuntimeGitBranch> composerBranchChoices(RuntimeGitStatus? status) {
+  if (status == null || status.error.trim().isNotEmpty) {
+    return const [];
+  }
+  final seen = <String>{};
+  final branches = <RuntimeGitBranch>[];
+  for (final branch in status.branches) {
+    final name = branch.name.trim();
+    if (name.isEmpty || !seen.add(name)) {
+      continue;
+    }
+    branches.add(branch);
+  }
+  return branches;
+}
+
 String composerProviderLabel(RuntimeSession? session, String fallback) {
   final provider = session?.provider.trim() ?? '';
   return _firstNonEmpty([provider, fallback, 'provider']);
@@ -10757,6 +13026,31 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return ProjectChatConversation.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<ChatHistoryMutationResult> deleteProjectChatHistory(
+    String chatId, {
+    String? cwd,
+  }) async {
+    final response = await _client.delete(_uri(_withWorkspaceQuery(
+        '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ChatHistoryMutationResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<ChatHistoryMutationResult> clearProjectChatHistory({
+    String? cwd,
+  }) async {
+    final response = await _client
+        .delete(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ChatHistoryMutationResult.fromJson(
         _jsonMap(jsonDecode(response.body)));
   }
 
@@ -11102,6 +13396,21 @@ class TasteCodeApi {
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeSettings> updateRawSettings(
+    String rawJson, {
+    String scope = 'project',
+  }) async {
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'rawJson': rawJson, 'settingsScope': scope}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeSettings> updatePermissionMode(String permissionMode) async {
     final current = await fetchSettings();
     final response = await _client.post(
@@ -11178,9 +13487,20 @@ class TasteCodeApiException implements Exception {
 }
 
 class RuntimeSettings {
-  RuntimeSettings({required this.webUI, required this.permissionMode});
+  RuntimeSettings({
+    required this.webUI,
+    required this.permissionMode,
+    this.settingsPath = '',
+    this.rawJson = '',
+    this.projectSettingsPath = '',
+    this.projectRawJson = '',
+    this.userSettingsPath = '',
+    this.userRawJson = '',
+  });
 
   factory RuntimeSettings.fromJson(Map<String, dynamic> json) {
+    final settingsPath = _string(json['settingsPath']);
+    final rawJson = _string(json['rawJson']);
     return RuntimeSettings(
       webUI: WebUISettings.fromJson(_jsonMap(json['webUI'])),
       permissionMode: normalizePermissionMode(
@@ -11189,11 +13509,24 @@ class RuntimeSettings {
           fallback: _permissionModeDangerFullAccess,
         ),
       ),
+      settingsPath: settingsPath,
+      rawJson: rawJson,
+      projectSettingsPath:
+          _string(json['projectSettingsPath'], fallback: settingsPath),
+      projectRawJson: _string(json['projectRawJson'], fallback: rawJson),
+      userSettingsPath: _string(json['userSettingsPath']),
+      userRawJson: _string(json['userRawJson']),
     );
   }
 
   final WebUISettings webUI;
   final String permissionMode;
+  final String settingsPath;
+  final String rawJson;
+  final String projectSettingsPath;
+  final String projectRawJson;
+  final String userSettingsPath;
+  final String userRawJson;
 
   Map<String, dynamic> toJson() => {
         'webUI': webUI.toJson(),
@@ -11498,6 +13831,16 @@ class ProjectChatHistoryItem {
   final bool active;
   final bool running;
   final String status;
+}
+
+class ChatHistoryMutationResult {
+  ChatHistoryMutationResult({required this.removed});
+
+  factory ChatHistoryMutationResult.fromJson(Map<String, dynamic> json) {
+    return ChatHistoryMutationResult(removed: _int(json['removed']));
+  }
+
+  final int removed;
 }
 
 class ProjectChatConversation {

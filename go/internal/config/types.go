@@ -2,8 +2,10 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -693,6 +695,71 @@ func readSettingsMap(configDir string) (map[string]interface{}, string, error) {
 		return nil, "", fmt.Errorf("read settings: %w", err)
 	}
 	return settings, settingsPath, nil
+}
+
+// ReadSettingsJSON returns the settings.json path and full formatted JSON,
+// creating a default settings file when one does not exist.
+func ReadSettingsJSON(configDir string) (string, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return "", "", fmt.Errorf("read settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		data = []byte("{}")
+	}
+	formatted, err := formatSettingsJSON(data)
+	if err != nil {
+		return "", "", err
+	}
+	return settingsPath, string(formatted), nil
+}
+
+// WriteSettingsJSON validates and writes a complete settings.json document.
+func WriteSettingsJSON(configDir string, raw string) (string, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return "", "", fmt.Errorf("create settings dir: %w", err)
+	}
+	formatted, err := formatSettingsJSON([]byte(raw))
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(settingsPath, formatted, 0644); err != nil {
+		return "", "", fmt.Errorf("write settings: %w", err)
+	}
+	return settingsPath, string(formatted), nil
+}
+
+func formatSettingsJSON(data []byte) ([]byte, error) {
+	var raw interface{}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, fmt.Errorf("parse settings: %w", err)
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("parse settings: multiple JSON values are not allowed")
+	}
+	if _, ok := raw.(map[string]interface{}); !ok {
+		return nil, fmt.Errorf("settings.json must be a JSON object")
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, bytes.TrimSpace(data), "", "  "); err != nil {
+		return nil, fmt.Errorf("format settings: %w", err)
+	}
+	formatted.WriteByte('\n')
+	return formatted.Bytes(), nil
 }
 
 func writeSettingsMap(settingsPath string, settings map[string]interface{}) error {

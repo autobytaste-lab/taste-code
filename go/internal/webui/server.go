@@ -31,6 +31,8 @@ import (
 const DefaultAddr = config.DefaultWebUIHost + ":8765"
 const maxTerminalBacklogBytes = 256 * 1024
 
+var turnStreamHeartbeatInterval = 10 * time.Second
+
 var terminalWSUpgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
 		return true
@@ -261,13 +263,21 @@ type askRequest struct {
 }
 
 type settingsResponse struct {
-	WebUI          config.WebUIConfig `json:"webUI"`
-	PermissionMode string             `json:"permissionMode"`
+	WebUI               config.WebUIConfig `json:"webUI"`
+	PermissionMode      string             `json:"permissionMode"`
+	SettingsPath        string             `json:"settingsPath,omitempty"`
+	RawJSON             string             `json:"rawJson,omitempty"`
+	ProjectSettingsPath string             `json:"projectSettingsPath,omitempty"`
+	ProjectRawJSON      string             `json:"projectRawJson,omitempty"`
+	UserSettingsPath    string             `json:"userSettingsPath,omitempty"`
+	UserRawJSON         string             `json:"userRawJson,omitempty"`
 }
 
 type settingsRequest struct {
 	WebUI          *config.WebUIConfig `json:"webUI,omitempty"`
 	PermissionMode *string             `json:"permissionMode,omitempty"`
+	RawJSON        *string             `json:"rawJson,omitempty"`
+	SettingsScope  string              `json:"settingsScope,omitempty"`
 }
 
 // ProviderChoice describes one selectable LLM provider profile for web clients.
@@ -382,6 +392,11 @@ type sessionDTO struct {
 
 type chatHistoryResponse struct {
 	History []chatHistoryDTO `json:"history"`
+}
+
+type chatHistoryMutationResponse struct {
+	Removed int              `json:"removed"`
+	History []chatHistoryDTO `json:"history,omitempty"`
 }
 
 type chatHistoryDTO struct {
@@ -642,8 +657,16 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 			return
 		}
-		if req.WebUI == nil && req.PermissionMode == nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings or permissionMode is required"})
+		if req.WebUI == nil && req.PermissionMode == nil && req.RawJSON == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings, permissionMode, or rawJson is required"})
+			return
+		}
+		if req.RawJSON != nil {
+			if err := s.saveRawSettings(*req.RawJSON, req.SettingsScope); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, s.settingsResponse())
 			return
 		}
 		if req.WebUI != nil {
@@ -679,10 +702,81 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsResponse() settingsResponse {
-	return settingsResponse{
+	resp := settingsResponse{
 		WebUI:          normalizeWebUISettings(s.cfg.Settings),
 		PermissionMode: s.currentPermissionMode(),
 	}
+	if path, raw, err := config.ReadSettingsJSON(s.cfg.CWD); err == nil {
+		resp.ProjectSettingsPath = filepath.ToSlash(path)
+		resp.ProjectRawJSON = raw
+		resp.SettingsPath = resp.ProjectSettingsPath
+		resp.RawJSON = raw
+	}
+	if path, raw, err := config.ReadSettingsJSON(s.userSettingsDir()); err == nil {
+		resp.UserSettingsPath = filepath.ToSlash(path)
+		resp.UserRawJSON = raw
+	}
+	return resp
+}
+
+func (s *Server) saveRawSettings(raw string, scope string) error {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return fmt.Errorf("parse settings: %w", err)
+	}
+	targetDir, err := s.settingsDirForScope(scope)
+	if err != nil {
+		return err
+	}
+	nextSettings := s.cfg.Settings
+	if webRaw, ok := settings["webUI"]; ok {
+		var web config.WebUIConfig
+		data, _ := json.Marshal(webRaw)
+		if err := json.Unmarshal(data, &web); err != nil {
+			return fmt.Errorf("parse webUI settings: %w", err)
+		}
+		nextSettings = normalizeWebUISettings(web)
+	}
+	var nextMode *config.PermissionMode
+	if rawMode, ok := settings["permissionMode"]; ok {
+		modeText, ok := rawMode.(string)
+		if !ok {
+			return fmt.Errorf("permissionMode must be a string")
+		}
+		next, err := config.ParsePermissionMode(modeText)
+		if err != nil {
+			return err
+		}
+		nextMode = &next
+	}
+	if _, _, err := config.WriteSettingsJSON(targetDir, raw); err != nil {
+		return err
+	}
+	s.cfg.Settings = nextSettings
+	if nextMode != nil {
+		if s.cfg.SetPermissionMode != nil {
+			if err := s.cfg.SetPermissionMode(*nextMode); err != nil {
+				return err
+			}
+		}
+		s.cfg.PermissionMode = nextMode.String()
+	}
+	return nil
+}
+
+func (s *Server) settingsDirForScope(scope string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "", "project", "workspace":
+		return strings.TrimSpace(s.cfg.CWD), nil
+	case "user", "global":
+		return s.userSettingsDir(), nil
+	default:
+		return "", fmt.Errorf("unknown settings scope: %s", scope)
+	}
+}
+
+func (s *Server) userSettingsDir() string {
+	return webUIConfigHome(s.cfg.ConfigHome)
 }
 
 func (s *Server) currentPermissionMode() string {
@@ -951,11 +1045,20 @@ func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+		methodNotAllowed(w, "GET, DELETE")
 		return
 	}
 	workspaceRoot := s.requestWorkspaceRoot(r)
+	if r.Method == http.MethodDelete {
+		removed, err := s.deleteProjectChatHistory(workspaceRoot)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Removed: removed})
+		return
+	}
 	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
 	history := make([]chatHistoryDTO, 0)
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -988,8 +1091,8 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+		methodNotAllowed(w, "GET, DELETE")
 		return
 	}
 	rawID := strings.TrimPrefix(r.URL.Path, "/api/chat-history/")
@@ -1005,6 +1108,15 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 	path, ok := s.resolveChatHistoryPath(chatID, s.requestWorkspaceRoot(r))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.deleteChatTodoStore(chatID, s.requestWorkspaceRoot(r), path)
+		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Removed: 1})
 		return
 	}
 	loaded, err := sessionpkg.LoadFromPath(path)
@@ -1375,11 +1487,14 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
 
 	start := time.Now()
 	encoder := json.NewEncoder(w)
 	writer := &streamWriter{encoder: encoder, flusher: flusher}
 	writer.Write(streamEvent{Type: "start"})
+	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
+	defer stopHeartbeat()
 
 	emit := func(event tui.BubbleREPLStreamEvent) {
 		for _, outbound := range s.convertStreamEvent(event) {
@@ -1403,6 +1518,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		result, err = s.cfg.Submit(r.Context(), req.Input, emit)
 	}
 	if err != nil {
+		stopHeartbeat()
 		writer.Write(streamEvent{
 			Type:       "error",
 			Error:      err.Error(),
@@ -1411,11 +1527,43 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	stopHeartbeat()
 	writer.Write(streamEvent{
 		Type:       "done",
 		Result:     submitResultFromTUI(result),
 		DurationMS: time.Since(start).Milliseconds(),
 	})
+}
+
+func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {
+	interval := turnStreamHeartbeatInterval
+	if interval <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				writer.Write(streamEvent{
+					Type:       "heartbeat",
+					DurationMS: time.Since(started).Milliseconds(),
+				})
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
 }
 
 func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
@@ -2008,6 +2156,39 @@ func (s *Server) resolveChatHistoryPath(chatID string, workspaceRoot string) (st
 		return nil
 	})
 	return found, found != ""
+}
+
+func (s *Server) deleteProjectChatHistory(workspaceRoot string) (int, error) {
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
+	removed := 0
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
+			return nil
+		}
+		chatID := sessionIDFromPath(path)
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			return removeErr
+		}
+		s.deleteChatTodoStore(chatID, workspaceRoot, path)
+		removed++
+		return nil
+	})
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	return removed, err
+}
+
+func (s *Server) deleteChatTodoStore(chatID string, workspaceRoot string, persistencePath string) {
+	path, err := sessionpkg.TodoStorePath(workspaceRoot, chatID, persistencePath)
+	if err != nil || strings.TrimSpace(path) == "" {
+		return
+	}
+	if err := os.Remove(path); err != nil {
+		return
+	}
+	_ = os.Remove(filepath.Dir(path))
 }
 
 func sessionIDFromPath(path string) string {
