@@ -369,6 +369,10 @@ type pluginEnabledRequest struct {
 	Enabled bool `json:"enabled"`
 }
 
+type chatHistoryMutationRequest struct {
+	Action string `json:"action"`
+}
+
 type fileEntryDTO struct {
 	Name     string         `json:"name"`
 	Path     string         `json:"path"`
@@ -1045,12 +1049,23 @@ func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
-		methodNotAllowed(w, "GET, DELETE")
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodPost {
+		methodNotAllowed(w, "GET, DELETE, POST")
 		return
 	}
 	workspaceRoot := s.requestWorkspaceRoot(r)
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete || r.Method == http.MethodPost {
+		if r.Method == http.MethodPost {
+			action, err := parseChatHistoryMutationAction(r)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+				return
+			}
+			if action != "clear" && action != "delete" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be clear or delete"})
+				return
+			}
+		}
 		removed, err := s.deleteProjectChatHistory(workspaceRoot)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -1091,8 +1106,8 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
-		methodNotAllowed(w, "GET, DELETE")
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodPost {
+		methodNotAllowed(w, "GET, DELETE, POST")
 		return
 	}
 	rawID := strings.TrimPrefix(r.URL.Path, "/api/chat-history/")
@@ -1110,7 +1125,18 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 		return
 	}
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete || r.Method == http.MethodPost {
+		if r.Method == http.MethodPost {
+			action, err := parseChatHistoryMutationAction(r)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+				return
+			}
+			if action != "delete" && action != "remove" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be delete"})
+				return
+			}
+		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -1136,6 +1162,21 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		Title:    title,
 		Messages: chatMessagesFromSession(loaded),
 	})
+}
+
+func parseChatHistoryMutationAction(r *http.Request) (string, error) {
+	action := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("action")))
+	if action != "" || r.Body == nil {
+		return action, nil
+	}
+	var req chatHistoryMutationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err == io.EOF {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.ToLower(strings.TrimSpace(req.Action)), nil
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {

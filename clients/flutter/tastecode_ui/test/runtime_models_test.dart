@@ -21,6 +21,25 @@ void main() {
         sameWorkspacePath('/Users/dev/project/', '/Users/dev/project'), isTrue);
   });
 
+  test('new chat welcome question can include current project', () {
+    expect(
+      newChatWelcomeQuestion(projectName: 'taste-code', index: 2),
+      'What should I build with taste-code?',
+    );
+    expect(
+      newChatWelcomeQuestion(projectName: '', index: 2),
+      'What should I build with this project?',
+    );
+    expect(newChatWelcomeFontSize(width: 620, text: 'Short question?'), 26);
+    expect(
+      newChatWelcomeFontSize(
+        width: 320,
+        text: 'What should I build with a very long project namespace?',
+      ),
+      20,
+    );
+  });
+
   test('context progress clamps and formats token counts', () {
     expect(contextProgressPercent(used: 300000, max: 256000), 1.0);
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
@@ -259,6 +278,47 @@ void main() {
     expect(chat.messages.first.role, MessageRole.user);
     expect(chat.messages.last.role, MessageRole.assistant);
     expect(chat.preview, 'Done');
+  });
+
+  test('formatChatConversationTranscript copies readable chat content', () {
+    final chat = ChatConversation(
+      id: 'chat-1',
+      title: 'New chat',
+      workspacePath: '/repo',
+    );
+    chat.messages.add(ChatMessage.user('Build docs'));
+    final assistant = ChatMessage.assistant('');
+    assistant.appendText('Done.\n\n```dart\nprint(1);\n```');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'read_file',
+      input: '{"path":"lib/main.dart"}',
+      output: '{"status":"ok"}',
+      isError: false,
+      running: false,
+    ));
+    final ask = RuntimeAsk(
+      id: 'ask-1',
+      question: 'Choose target?',
+      options: ['web', 'desktop'],
+      multiple: false,
+    )
+      ..answered = true
+      ..answer = 'desktop';
+    assistant.appendAsk(ask);
+    chat.messages.add(assistant);
+
+    final transcript = formatChatConversationTranscript(chat);
+
+    expect(transcript, contains('# Build docs'));
+    expect(transcript, contains('Workspace: /repo'));
+    expect(transcript, contains('Messages: 1 user / 1 assistant'));
+    expect(transcript, contains('## User\nBuild docs'));
+    expect(transcript, contains('## Assistant\nDone.'));
+    expect(transcript, contains('```dart\nprint(1);\n```'));
+    expect(transcript, contains('- Tool: read main.dart'));
+    expect(transcript, contains('Question: Choose target?'));
+    expect(transcript, contains('Answer: desktop'));
   });
 
   test('ChatConversation tracks active turn cancellation state', () async {
