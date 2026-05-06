@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -7,11 +9,43 @@ void main() {
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
   });
 
+  test('projectNameFromPath derives readable project names', () {
+    expect(
+        projectNameFromPath('/Users/dev/workspace/taste-code'), 'taste-code');
+    expect(
+        projectNameFromPath('/Users/dev/workspace/taste-code/'), 'taste-code');
+    expect(projectNameFromPath(''), 'Project');
+  });
+
   test('context progress clamps and formats token counts', () {
     expect(contextProgressPercent(used: 300000, max: 256000), 1.0);
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
     expect(formatContextTokens(256000), '256k');
     expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test('assistant turn status keeps working duration independent of text', () {
+    final startedAt = DateTime.utc(2026, 5, 6, 10);
+    final message = ChatMessage.assistant('First streamed token',
+        turnDone: false, startedAt: startedAt);
+
+    expect(
+      assistantTurnStatusLabel(
+        message,
+        startedAt.add(const Duration(milliseconds: 1500)),
+      ),
+      'Working for 1.5s',
+    );
+
+    message.markTurnDone(startedAt.add(const Duration(seconds: 62)));
+
+    expect(
+      assistantTurnStatusLabel(
+        message,
+        startedAt.add(const Duration(minutes: 5)),
+      ),
+      'Worked for 1m 2s',
+    );
   });
 
   test('RuntimeEvent parses streamed text events', () {
@@ -23,10 +57,71 @@ void main() {
     expect(event.text, 'hello');
   });
 
+  test('RuntimeSettings parses and normalizes permission mode', () {
+    final settings = RuntimeSettings.fromJson({
+      'permissionMode': 'workspace_write',
+      'webUI': {'host': '127.0.0.1', 'port': 8765},
+    });
+
+    expect(settings.permissionMode, 'workspace-write');
+    expect(settings.toJson()['permissionMode'], 'workspace-write');
+    expect(normalizePermissionMode('danger_full_access'), 'danger-full-access');
+    expect(permissionModeLabel('readonly'), 'Read only');
+    expect(permissionModeOptions, contains('danger-full-access'));
+  });
+
+  test('ProjectChatHistoryItem keeps user and assistant totals', () {
+    final item = ProjectChatHistoryItem.fromJson({
+      'title': 'Build dashboard',
+      'preview': 'Done',
+      'turnCount': 2,
+      'userCount': 2,
+      'assistantCount': 3,
+      'messageCount': 5,
+      'active': true,
+    });
+
+    expect(item.userCount, 2);
+    expect(item.assistantCount, 3);
+    expect(item.messageCount, 5);
+    expect(item.active, isTrue);
+
+    final chat = ChatConversation(id: 'local-1', title: 'New chat');
+    chat.messages.add(ChatMessage.user('Create a landing page'));
+    chat.messages.add(ChatMessage.assistant('Working', turnDone: false));
+    chat.busy = true;
+    chat.status = 'running';
+
+    final local = ProjectChatHistoryItem.fromChat(chat, active: true);
+    expect(local.chatId, 'local-1');
+    expect(local.title, 'Create a landing page');
+    expect(local.userCount, 1);
+    expect(local.assistantCount, 1);
+    expect(local.running, isTrue);
+  });
+
+  test('ChatConversation tracks active turn cancellation state', () async {
+    final chat = ChatConversation(id: 'local-1', title: 'New chat');
+    final subscription = const Stream<RuntimeEvent>.empty().listen((_) {});
+
+    chat.busy = true;
+    chat.activeTurnSubscription = subscription;
+
+    expect(chat.canStop, isTrue);
+
+    await subscription.cancel();
+  });
+
   test('RuntimeLogSnapshot parses developer log payload', () {
     final snapshot = RuntimeLogSnapshot.fromJson({
       'sources': [
-        {'kind': 'process', 'path': '/tmp/tastecode.jsonl', 'exists': true}
+        {
+          'kind': 'process',
+          'path': '/tmp/tastecode.jsonl',
+          'exists': true,
+          'size': 42,
+          'modified': '2026-05-05T10:00:01Z'
+        }
       ],
       'lines': [
         {
@@ -41,9 +136,15 @@ void main() {
     });
 
     expect(snapshot.sources.single.exists, isTrue);
+    expect(snapshot.sources.single.size, 42);
     expect(snapshot.lines.single.level, 'ERROR');
     expect(logLevelColor('ERROR'), isNot(logLevelColor('INFO')));
     expect(compactLogTimestamp('2026-05-05T10:00:00Z'), isNotEmpty);
+    expect(formatDeveloperLogSource(snapshot.sources.single),
+        contains('/tmp/tastecode.jsonl'));
+    expect(formatDeveloperLogEntry(snapshot.lines.single),
+        contains('raw: {"msg":"tool.failed"}'));
+    expect(formatDeveloperLogs(snapshot.lines), contains('tool.failed'));
   });
 
   test('RuntimeLogSnapshot handles unavailable developer log endpoint', () {
@@ -98,6 +199,29 @@ void main() {
     expect(message.text, 'First answer.\nSecond answer.');
   });
 
+  test('ChatMessage inserts late assistant output before existing tools', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    message.insertTextBeforeToolsWhenEmpty('I will inspect README first.');
+
+    expect(
+      message.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+      ],
+    );
+    expect(message.displayElements.first.text, 'I will inspect README first.');
+  });
+
   test('parseDiffFileSummaries groups additions and removals by file', () {
     final files = parseDiffFileSummaries('''
 diff --git a/lib/main.dart b/lib/main.dart
@@ -121,6 +245,64 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(files.last.path, 'test/app_test.dart');
     expect(files.last.added, 1);
     expect(files.last.removed, 0);
+  });
+
+  test('parsePatchFileSummaries groups apply patch changes by file', () {
+    final files = parsePatchFileSummaries('''
+*** Begin Patch
+*** Update File: lib/main.dart
+@@
+-old
++new
+*** Add File: lib/new.dart
++void main() {}
++// done
+*** End Patch
+''');
+
+    expect(files, hasLength(2));
+    expect(files.first.path, 'lib/main.dart');
+    expect(files.first.added, 1);
+    expect(files.first.removed, 1);
+    expect(files.last.path, 'lib/new.dart');
+    expect(files.last.added, 2);
+    expect(files.last.removed, 0);
+  });
+
+  test('buildTurnToolSummary reports changed files only', () {
+    final summary = buildTurnToolSummary([
+      RuntimeTool(
+        id: 'read-1',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '{"content":"hello"}',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'write-1',
+        name: 'write_file',
+        input: '{"path":"lib/main.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/main.dart","addedLines":5,"removedLines":1}]}',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'bash-1',
+        name: 'bash',
+        input: '{"command":"go test ./..."}',
+        output: '{"exitCode":0}',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(summary.hasChanges, isTrue);
+    expect(summary.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'lib/main.dart');
+    expect(summary.added, 5);
+    expect(summary.removed, 1);
   });
 
   test('extractTodoListItems reads plan tool input', () {
@@ -392,6 +574,69 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(summary.removed, 1);
   });
 
+  test('tool result update preserves original command input', () {
+    final message = ChatMessage.assistant('');
+    message.upsertTool(RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '{"command":"go test ./..."}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    message.upsertTool(RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '',
+      output: '{"exitCode":0,"durationMs":1250}',
+      isError: false,
+      running: false,
+    ));
+
+    final tool = message.displayElements.single.tool!;
+    final summary = buildToolLineSummary(tool);
+    expect(tool.input, contains('go test ./...'));
+    expect(summary.title, 'run go test ./...');
+    expect(summary.meta, contains('success'));
+    expect(summary.meta, contains('1.3s'));
+  });
+
+  test('write tools use nested output file path and execution metadata', () {
+    final tool = RuntimeTool(
+      id: 'write-1',
+      name: 'write_file',
+      input: '',
+      output:
+          '{"changedFiles":[{"path":"lib/main.dart","addedLines":5,"removedLines":1}],"durationMs":80,"status":"ok"}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'wrote main.dart');
+    expect(summary.filePath, 'lib/main.dart');
+    expect(summary.added, 5);
+    expect(summary.removed, 1);
+    expect(summary.meta, contains('success'));
+    expect(summary.meta, contains('80ms'));
+  });
+
+  test('terminal tools read nested command arguments', () {
+    final tool = RuntimeTool(
+      id: 'bash-2',
+      name: 'bash',
+      input: '{"arguments":{"cmd":"npm test"}}',
+      output: '{"returnCode":1,"durationMs":900}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'run npm test');
+    expect(summary.meta, contains('exit 1'));
+    expect(summary.meta, contains('900ms'));
+  });
+
   test('toolOutputPreview avoids raw JSON in compact detail', () {
     final tool = RuntimeTool(
       id: 'generic-1',
@@ -408,6 +653,27 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(preview, contains('items 2 items'));
     expect(preview, isNot(contains('{')));
     expect(preview, isNot(contains('"status"')));
+  });
+
+  test('tool friendly details avoid implementation JSON', () {
+    final tool = RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '{"command":"go test ./...","allowedMounts":["/tmp"]}',
+      output: '{"exitCode":0,"stdout":"ok\\n","stderr":"","durationMs":42}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(summary.title, 'run go test ./...');
+    expect(details, contains('command: go test ./...'));
+    expect(details, contains('result: success'));
+    expect(details, isNot(contains('allowedMounts')));
+    expect(details, isNot(contains('"command"')));
+    expect(details, isNot(contains('{')));
   });
 
   test('composePromptWithAttachments appends local file references', () {

@@ -8,14 +8,25 @@ import (
 )
 
 func appendHostEnvironmentContext(systemPrompt string) string {
-	section := hostEnvironmentPromptSection()
+	sections := make([]string, 0, 2)
+	if !strings.Contains(systemPrompt, "## Assistant Visibility") {
+		sections = append(sections, assistantVisibilityPromptSection())
+	}
+	if !strings.Contains(systemPrompt, "## Host Environment") {
+		sections = append(sections, hostEnvironmentPromptSection())
+	}
+	section := strings.Join(sections, "\n\n")
 	if strings.TrimSpace(systemPrompt) == "" {
 		return section
 	}
-	if strings.Contains(systemPrompt, "## Host Environment") {
+	if strings.TrimSpace(section) == "" {
 		return systemPrompt
 	}
 	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + section
+}
+
+func assistantVisibilityPromptSection() string {
+	return "## Assistant Visibility\n- All text output outside of tool use is displayed to the user.\n- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration."
 }
 
 func hostEnvironmentPromptSection() string {

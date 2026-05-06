@@ -34,6 +34,9 @@ const _maxLeftSidebarWidth = 520.0;
 const _minRightPanelWidth = 360.0;
 const _defaultRightPanelWidth = 560.0;
 const _maxRightPanelWidth = 820.0;
+const _permissionModeReadOnly = 'read-only';
+const _permissionModeWorkspaceWrite = 'workspace-write';
+const _permissionModeDangerFullAccess = 'danger-full-access';
 
 const _tasteCodeTerminalTheme = TerminalTheme(
   cursor: Color(0xfff0d35a),
@@ -107,16 +110,14 @@ class TasteCodeHome extends StatefulWidget {
 }
 
 class _TasteCodeHomeState extends State<TasteCodeHome> {
-  final _messages = <ChatMessage>[];
-  final _toolFeed = <RuntimeTool>[];
   final _inputController = TextEditingController();
   final _sidebarSearchController = TextEditingController();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
   final _sidebarSearchFocusNode = FocusNode();
+  final _chats = <ChatConversation>[];
 
   RuntimeSession? _session;
-  RuntimeContext? _context;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
   RuntimeDiff? _diff;
@@ -124,15 +125,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
   List<ChatAttachment> _pendingAttachments = const [];
-  List<QueuedChatInput> _queuedInputs = const [];
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
   List<RuntimeLogSource> _developerLogSources = const [];
+  String _activeChatId = '';
   String? _activeEmbeddedTerminalId;
-  ChatMessage? _activeAssistant;
+  int _nextChatId = 1;
   int _nextQueuedInputId = 1;
   int _nextEmbeddedTerminalId = 1;
-  bool _busy = false;
   bool _leftSidebarVisible = true;
   bool _rightPanelVisible = true;
   bool _terminalVisible = false;
@@ -142,16 +142,92 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = _defaultLeftSidebarWidth;
   double _rightPanelWidth = _defaultRightPanelWidth;
-  String _status = 'ready';
   String _sidebarSearch = '';
   String _developerLogsError = '';
   Timer? _developerLogsTimer;
+  Timer? _turnElapsedTimer;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
 
   @override
   void initState() {
     super.initState();
+    _createLocalChat(activate: true);
     _loadSession();
+  }
+
+  ChatConversation get _activeChat {
+    if (_chats.isEmpty) {
+      return _createLocalChat(activate: true);
+    }
+    for (final chat in _chats) {
+      if (chat.id == _activeChatId) {
+        return chat;
+      }
+    }
+    _activeChatId = _chats.first.id;
+    return _chats.first;
+  }
+
+  List<ChatMessage> get _messages => _activeChat.messages;
+  List<RuntimeTool> get _toolFeed => _activeChat.toolFeed;
+  List<QueuedChatInput> get _queuedInputs => _activeChat.queuedInputs;
+  set _queuedInputs(List<QueuedChatInput> value) {
+    _activeChat.queuedInputs = value;
+  }
+
+  ChatMessage? get _activeAssistant => _activeChat.activeAssistant;
+
+  bool get _busy => _activeChat.busy;
+
+  String get _status => _activeChat.status;
+  set _status(String value) {
+    _activeChat.status = value;
+  }
+
+  RuntimeContext? get _context => _activeChat.context;
+  set _context(RuntimeContext? value) {
+    _activeChat.context = value;
+  }
+
+  ChatConversation _createLocalChat({required bool activate}) {
+    final chat = ChatConversation(
+      id: 'local-${_nextChatId++}',
+      title: 'New chat',
+      context: _session == null
+          ? null
+          : RuntimeContext(
+              used: _session!.contextUsed,
+              max: _session!.contextMax,
+            ),
+    );
+    _chats.insert(0, chat);
+    if (activate || _activeChatId.isEmpty) {
+      _activeChatId = chat.id;
+    }
+    return chat;
+  }
+
+  void _syncTurnElapsedTimer() {
+    final hasRunningTurn = _chats.any((chat) => chat.busy);
+    if (!hasRunningTurn) {
+      _turnElapsedTimer?.cancel();
+      _turnElapsedTimer = null;
+      return;
+    }
+    if (_turnElapsedTimer != null) {
+      return;
+    }
+    _turnElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        return;
+      }
+      if (!_chats.any((chat) => chat.busy)) {
+        _turnElapsedTimer?.cancel();
+        _turnElapsedTimer = null;
+        return;
+      }
+      setState(() {});
+    });
   }
 
   @override
@@ -162,8 +238,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
     _developerLogsTimer?.cancel();
+    _turnElapsedTimer?.cancel();
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
+    }
+    for (final chat in _chats) {
+      unawaited(chat.activeTurnSubscription?.cancel());
     }
     widget.api.dispose();
     super.dispose();
@@ -217,8 +297,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _status = 'saving settings';
     });
     try {
-      final settings =
-          await widget.api.updateSettings(RuntimeSettings(webUI: webUI));
+      final settings = await widget.api.updateSettings(RuntimeSettings(
+        webUI: webUI,
+        permissionMode: _activePermissionMode,
+      ));
       if (!mounted) {
         return;
       }
@@ -235,6 +317,108 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _messages.add(ChatMessage.assistant('Settings save failed: $error'));
       });
     }
+  }
+
+  String get _activePermissionMode {
+    final settingsMode = _settings?.permissionMode.trim() ?? '';
+    if (settingsMode.isNotEmpty) {
+      return normalizePermissionMode(settingsMode);
+    }
+    final sessionMode = _session?.permissionMode.trim() ?? '';
+    if (sessionMode.isNotEmpty) {
+      return normalizePermissionMode(sessionMode);
+    }
+    return _permissionModeDangerFullAccess;
+  }
+
+  Future<void> _setPermissionMode(String mode) async {
+    final next = normalizePermissionMode(mode);
+    final current = _activePermissionMode;
+    if (next == current) {
+      setState(() {
+        _status = 'permission unchanged';
+      });
+      return;
+    }
+    if (next == _permissionModeDangerFullAccess) {
+      final allowed = await _requestMacOSFullDiskAccess();
+      if (!allowed) {
+        return;
+      }
+    }
+    setState(() {
+      _status = 'updating permission';
+    });
+    try {
+      final settings = await widget.api.updatePermissionMode(next);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        _status = 'permission updated';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'permission failed';
+        _messages.add(
+          ChatMessage.assistant('Permission mode update failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<bool> _requestMacOSFullDiskAccess() async {
+    if (!io.Platform.isMacOS) {
+      return true;
+    }
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Allow full disk access',
+            style: TextStyle(color: _text)),
+        content: const Text(
+          'macOS requires Full Disk Access to be enabled in System Settings. '
+          'Enable TasteCode, tastecode_ui, or the terminal app that started the runtime in Privacy & Security, then return here.',
+          style: TextStyle(color: _muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Open System Settings'),
+          ),
+        ],
+      ),
+    );
+    if (proceed != true) {
+      return false;
+    }
+    try {
+      final result = await io.Process.run('/usr/bin/open', const [
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      ]);
+      if (result.exitCode != 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to open System Settings: $result')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to open System Settings: $error')),
+        );
+      }
+    }
+    return true;
   }
 
   Future<void> _loadWorkspacePanels() async {
@@ -405,7 +589,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
     }
     try {
-      final snapshot = await widget.api.fetchLogs(limit: 600);
+      final snapshot = await widget.api.fetchLogs(limit: 2000);
       if (!mounted) {
         return;
       }
@@ -452,15 +636,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _startNewLocalChat() {
-    if (_busy) {
-      return;
-    }
     setState(() {
-      _messages.clear();
-      _toolFeed.clear();
-      _queuedInputs = const [];
-      _activeAssistant = null;
-      _status = 'ready';
+      _createLocalChat(activate: true);
     });
     _focusNode.requestFocus();
   }
@@ -474,21 +651,33 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _openProjectHistory(ProjectChatHistoryItem item) {
+    if (item.chatId.trim().isNotEmpty) {
+      setState(() {
+        _activeChatId = item.chatId;
+      });
+      _focusNode.requestFocus();
+      return;
+    }
     _insertPrompt(
       'Continue from project chat "${item.title}" and use the current project context.',
     );
   }
 
   String get _activeChatTitle {
-    for (final item in _chatHistory) {
-      if (item.active && item.title.trim().isNotEmpty) {
-        return item.title;
-      }
-    }
-    if (_chatHistory.isNotEmpty && _chatHistory.first.title.trim().isNotEmpty) {
-      return _chatHistory.first.title;
-    }
-    return 'New chat';
+    return _activeChat.resolvedTitle;
+  }
+
+  List<ProjectChatHistoryItem> get _projectChatHistory {
+    final local = _chats
+        .map((chat) => ProjectChatHistoryItem.fromChat(
+              chat,
+              active: chat.id == _activeChatId,
+            ))
+        .toList();
+    return [
+      ...local,
+      for (final item in _chatHistory) item,
+    ];
   }
 
   String get _projectName {
@@ -576,13 +765,59 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  Future<void> _revealSidebarProject(SidebarProject project) async {
+    final path = project.path.trim();
+    if (path.isEmpty) {
+      setState(() {
+        _status = 'project path missing';
+      });
+      return;
+    }
+    setState(() {
+      _status = io.Platform.isMacOS ? 'opening finder' : 'opening folder';
+    });
+    try {
+      if (!await io.Directory(path).exists()) {
+        throw Exception('folder does not exist: $path');
+      }
+      final command = io.Platform.isMacOS
+          ? '/usr/bin/open'
+          : io.Platform.isWindows
+              ? 'explorer'
+              : 'xdg-open';
+      final result = await io.Process.run(command, [path]);
+      if (!mounted) {
+        return;
+      }
+      if (result.exitCode != 0) {
+        final stderr = result.stderr.toString().trim();
+        throw Exception(
+            stderr.isEmpty ? 'open exited ${result.exitCode}' : stderr);
+      }
+      setState(() {
+        _status = io.Platform.isMacOS ? 'finder opened' : 'folder opened';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'open folder failed';
+        _messages
+            .add(ChatMessage.assistant('Open project folder failed: $error'));
+      });
+    }
+  }
+
   void _openSettingsDialog() {
     showDialog<void>(
       context: context,
       builder: (context) => _SettingsDialog(
         settings: _settings,
+        permissionMode: _activePermissionMode,
         onReload: _loadSettings,
         onSaveWebUI: _saveWebUISettings,
+        onSavePermissionMode: _setPermissionMode,
       ),
     );
   }
@@ -713,7 +948,32 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     });
   }
 
+  Future<void> _stopActiveChatTurn() async {
+    final chat = _activeChat;
+    final subscription = chat.activeTurnSubscription;
+    if (!chat.busy) {
+      return;
+    }
+    setState(() {
+      chat.stopRequested = true;
+      chat.status = 'stopping';
+    });
+    if (subscription == null) {
+      return;
+    }
+    try {
+      await subscription.cancel();
+    } catch (_) {
+      // The stream may already be closing after a network abort.
+    }
+    final done = chat.activeTurnDone;
+    if (done != null && !done.isCompleted) {
+      done.complete();
+    }
+  }
+
   Future<void> _sendCurrentInput() async {
+    final chat = _activeChat;
     final typedInput = _inputController.text.trim();
     final attachments = List<ChatAttachment>.from(_pendingAttachments);
     if (typedInput.isEmpty && attachments.isEmpty) {
@@ -730,77 +990,130 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     setState(() {
       _pendingAttachments = const [];
       _attachmentDropActive = false;
-      if (_busy) {
-        _queuedInputs = [..._queuedInputs, queued];
-        _status = '${_queuedInputs.length} queued';
+      if (chat.busy) {
+        chat.queuedInputs = [...chat.queuedInputs, queued];
+        chat.status = '${chat.queuedInputs.length} queued';
       }
     });
-    if (_busy) {
+    if (chat.busy) {
       _focusNode.requestFocus();
       return;
     }
-    await _runQueuedInput(queued);
+    await _runQueuedInputForChat(chat, queued);
   }
 
-  Future<void> _runQueuedInput(QueuedChatInput queued) async {
-    if (_busy) {
+  Future<void> _runQueuedInputForChat(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async {
+    if (chat.busy) {
       setState(() {
-        _queuedInputs = [queued, ..._queuedInputs];
-        _status = '${_queuedInputs.length} queued';
+        chat.queuedInputs = [queued, ...chat.queuedInputs];
+        chat.status = '${chat.queuedInputs.length} queued';
       });
       return;
     }
     final user = ChatMessage.user(queued.input);
     final assistant = ChatMessage.assistant('', turnDone: false);
     setState(() {
-      _busy = true;
-      _status = 'running';
-      _messages.add(user);
-      _messages.add(assistant);
-      _activeAssistant = assistant;
-      _toolFeed.clear();
+      chat.busy = true;
+      chat.status = 'running';
+      chat.stopRequested = false;
+      chat.activeTurnSubscription = null;
+      chat.activeTurnDone = null;
+      chat.messages.add(user);
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+      chat.toolFeed.clear();
     });
-    _scrollToBottom();
+    _syncTurnElapsedTimer();
+    _scrollToBottomIfActive(chat);
 
+    final done = Completer<void>();
+    StreamSubscription<RuntimeEvent>? subscription;
     try {
-      await for (final event in widget.api.streamTurn(queued.input)) {
-        if (!mounted) {
-          return;
+      subscription =
+          widget.api.streamTurn(queued.input, chatId: chat.id).listen(
+        (event) {
+          if (!mounted) {
+            return;
+          }
+          _applyEventToChat(chat, event);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!done.isCompleted) {
+            done.completeError(error, stackTrace);
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) {
+            done.complete();
+          }
+        },
+        cancelOnError: true,
+      );
+      setState(() {
+        chat.activeTurnSubscription = subscription;
+        chat.activeTurnDone = done;
+      });
+      if (chat.stopRequested) {
+        await subscription.cancel();
+        if (!done.isCompleted) {
+          done.complete();
         }
-        _applyEvent(event);
       }
+      await done.future;
     } catch (error) {
       if (!mounted) {
         return;
       }
+      if (chat.stopRequested) {
+        return;
+      }
       setState(() {
-        final assistant = _ensureAssistant();
+        final assistant = _ensureAssistantForChat(chat);
         assistant.appendText('\nError: $error');
-        assistant.turnDone = true;
-        _status = 'error';
+        assistant.markTurnDone();
+        chat.status = 'error';
       });
-      _scrollToBottom();
+      _scrollToBottomIfActive(chat);
     } finally {
       if (mounted) {
         QueuedChatInput? nextQueued;
         setState(() {
-          _busy = false;
-          if (_status != 'error') {
-            _activeAssistant?.turnDone = true;
+          final stopped = chat.stopRequested;
+          chat.activeTurnSubscription = null;
+          chat.activeTurnDone = null;
+          chat.stopRequested = false;
+          chat.busy = false;
+          if (stopped) {
+            final assistant = chat.activeAssistant;
+            if (assistant != null) {
+              if (assistant.text.trim().isEmpty) {
+                assistant.setText('Stopped.');
+              } else {
+                assistant.appendText('\nStopped.\n');
+              }
+              assistant.markTurnDone();
+            }
+            chat.status = 'stopped';
+          } else if (chat.status != 'error') {
+            chat.activeAssistant?.markTurnDone();
           }
-          if (_queuedInputs.isNotEmpty) {
-            nextQueued = _queuedInputs.first;
-            _queuedInputs = _queuedInputs.skip(1).toList();
-            _status = _queuedInputs.isEmpty
+          if (chat.queuedInputs.isNotEmpty) {
+            nextQueued = chat.queuedInputs.first;
+            chat.queuedInputs = chat.queuedInputs.skip(1).toList();
+            chat.status = chat.queuedInputs.isEmpty
                 ? 'running queued'
-                : '${_queuedInputs.length} queued';
-          } else if (_status != 'error') {
-            _status = 'ready';
+                : '${chat.queuedInputs.length} queued';
+          } else if (chat.status != 'error') {
+            chat.status = 'ready';
           }
         });
+        _syncTurnElapsedTimer();
         unawaited(_refreshTodos());
         if (nextQueued != null) {
-          unawaited(_runQueuedInput(nextQueued!));
+          unawaited(_runQueuedInputForChat(chat, nextQueued!));
         } else {
           _focusNode.requestFocus();
         }
@@ -808,32 +1121,35 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _applyEvent(RuntimeEvent event) {
+  void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     setState(() {
       switch (event.type) {
+        case 'queued':
+          chat.status = 'queued behind active turn';
+          break;
         case 'start':
-          _status = 'running';
+          chat.status = 'running';
           break;
         case 'text':
-          _ensureAssistant().appendText(event.text);
+          _ensureAssistantForChat(chat).appendText(event.text);
           break;
         case 'tool':
           final tool = event.tool;
           if (tool != null) {
-            _ensureAssistant().upsertTool(tool);
-            _upsertToolFeed(tool);
+            _ensureAssistantForChat(chat).upsertTool(tool);
+            _upsertToolFeedForChat(chat, tool);
           }
           break;
         case 'ask':
           final ask = event.ask;
           if (ask != null) {
-            _status = 'waiting';
-            _ensureAssistant().appendAsk(ask);
+            chat.status = 'waiting';
+            _ensureAssistantForChat(chat).appendAsk(ask);
           }
           break;
         case 'context':
           if (event.context != null) {
-            _context = event.context;
+            chat.context = event.context;
           }
           break;
         case 'provider':
@@ -845,23 +1161,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               provider: provider.provider.isEmpty ? null : provider.provider,
               contextMax: provider.contextMax == 0 ? null : provider.contextMax,
             );
-            if (provider.contextMax > 0 && _context != null) {
-              _context = RuntimeContext(
-                  used: _context!.used, max: provider.contextMax);
+            if (provider.contextMax > 0 && chat.context != null) {
+              chat.context = RuntimeContext(
+                  used: chat.context!.used, max: provider.contextMax);
             }
           }
           break;
         case 'token_speed':
           final speed = event.tokenSpeed;
           if (speed != null) {
-            _status =
+            chat.status =
                 'prompt ${speed.promptProcessingMs}ms / ttft ${speed.timeToFirstTokenMs}ms / decode ${speed.decodeMs}ms';
           }
           break;
         case 'compaction':
           final compaction = event.compaction;
           if (compaction != null) {
-            _ensureAssistant().appendText(
+            _ensureAssistantForChat(chat).appendText(
               '\n[context compacted: ${compaction.afterTokens} tokens]\n',
             );
           }
@@ -871,35 +1187,35 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           if (workforce != null) {
             final count = workforce.teams.length + workforce.agents.length;
             if (count > 0) {
-              _status = 'workforce $count active';
+              chat.status = 'workforce $count active';
             }
           }
           break;
         case 'error':
-          final assistant = _ensureAssistant();
+          final assistant = _ensureAssistantForChat(chat);
           if (event.result?.output.trim().isNotEmpty ?? false) {
-            assistant.appendText(event.result!.output);
+            assistant.insertTextBeforeToolsWhenEmpty(event.result!.output);
           }
           assistant.appendText('\nError: ${event.error}');
-          assistant.turnDone = true;
+          assistant.markTurnDone();
           if (event.result?.context != null) {
-            _context = event.result!.context;
+            chat.context = event.result!.context;
           }
-          _status = 'error';
+          chat.status = 'error';
           break;
         case 'done':
-          final assistant = _ensureAssistant();
+          final assistant = _ensureAssistantForChat(chat);
           final result = event.result;
           if (result != null) {
             if (assistant.text.trim().isEmpty &&
                 result.output.trim().isNotEmpty) {
-              assistant.setText(result.output);
+              assistant.insertTextBeforeToolsWhenEmpty(result.output);
             }
             for (final tool in result.tools) {
               assistant.upsertTool(tool);
-              _upsertToolFeed(tool);
+              _upsertToolFeedForChat(chat, tool);
             }
-            _context = result.context;
+            chat.context = result.context;
             final provider = result.provider;
             final session = _session;
             if (provider != null && session != null) {
@@ -911,12 +1227,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               );
             }
           }
-          assistant.turnDone = true;
-          _status = 'ready';
+          assistant.markTurnDone();
+          chat.status = 'ready';
           break;
       }
     });
-    _scrollToBottom();
+    _scrollToBottomIfActive(chat);
   }
 
   Future<void> _answerAsk(RuntimeAsk ask, String answer) async {
@@ -948,25 +1264,31 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  ChatMessage _ensureAssistant() {
-    if (_activeAssistant != null) {
-      return _activeAssistant!;
+  ChatMessage _ensureAssistantForChat(ChatConversation chat) {
+    if (chat.activeAssistant != null) {
+      return chat.activeAssistant!;
     }
-    final assistant = ChatMessage.assistant('', turnDone: !_busy);
-    _activeAssistant = assistant;
-    _messages.add(assistant);
+    final assistant = ChatMessage.assistant('', turnDone: !chat.busy);
+    chat.activeAssistant = assistant;
+    chat.messages.add(assistant);
     return assistant;
   }
 
-  void _upsertToolFeed(RuntimeTool tool) {
-    final index = _toolFeed.indexWhere((item) => item.key == tool.key);
+  void _upsertToolFeedForChat(ChatConversation chat, RuntimeTool tool) {
+    final index = chat.toolFeed.indexWhere((item) => item.key == tool.key);
     if (index >= 0) {
-      _toolFeed[index] = tool;
+      chat.toolFeed[index] = mergeRuntimeTool(chat.toolFeed[index], tool);
       return;
     }
-    _toolFeed.insert(0, tool);
-    if (_toolFeed.length > 30) {
-      _toolFeed.removeLast();
+    chat.toolFeed.insert(0, tool);
+    if (chat.toolFeed.length > 30) {
+      chat.toolFeed.removeLast();
+    }
+  }
+
+  void _scrollToBottomIfActive(ChatConversation chat) {
+    if (chat.id == _activeChatId) {
+      _scrollToBottom();
     }
   }
 
@@ -1066,7 +1388,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                 width: sidebarWidth,
                                 child: _ProjectSidebar(
                                   projects: _sidebarProjects,
-                                  history: _chatHistory,
+                                  history: _projectChatHistory,
                                   projectHistoryExpanded:
                                       _projectHistoryExpanded,
                                   searchController: _sidebarSearchController,
@@ -1080,6 +1402,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                   onNewChat: _startNewLocalChat,
                                   onAddProject: _openAddProjectDialog,
                                   onOpenProject: _openSidebarProject,
+                                  onRevealProject: _revealSidebarProject,
                                   onToggleProjectHistory: _toggleProjectHistory,
                                   onInsertCommand: _insertPrompt,
                                   onOpenHistory: _openProjectHistory,
@@ -1119,6 +1442,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                     focusNode: _focusNode,
                                     busy: _busy,
                                     session: _session,
+                                    permissionMode: _activePermissionMode,
                                     contextWindow: _context,
                                     status: _status,
                                     todos: _activeTodoPopupTodos,
@@ -1132,6 +1456,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                     onRemoveQueuedInput: _removeQueuedInput,
                                     onDropActiveChanged:
                                         _setAttachmentDropActive,
+                                    onSelectPermissionMode: _setPermissionMode,
+                                    onStopTurn: _stopActiveChatTurn,
                                     onSubmit: _sendCurrentInput,
                                   ),
                                 ],
@@ -1613,6 +1939,10 @@ class _MessageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == MessageRole.user;
+    final now = DateTime.now();
+    final turnSummary = message.turnDone && message.tools.isNotEmpty
+        ? buildTurnToolSummary(message.tools.values.toList())
+        : null;
     if (isUser) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1642,16 +1972,17 @@ class _MessageView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (message.displayElements.isEmpty)
-            const _AssistantWorkingIndicator()
-          else
+          _AssistantTurnStatusLine(message: message, now: now),
+          if (message.displayElements.isNotEmpty) ...[
+            const SizedBox(height: 10),
             ..._buildConversationElementWidgets(
               message.displayElements,
               onAnswerAsk: onAnswerAsk,
             ),
-          if (message.turnDone && message.tools.isNotEmpty) ...[
+          ],
+          if (turnSummary != null && turnSummary.hasChanges) ...[
             const SizedBox(height: 12),
-            _TurnSummaryCard(tools: message.tools.values.toList()),
+            _TurnSummaryCard(summary: turnSummary),
           ],
         ],
       ),
@@ -1659,24 +1990,44 @@ class _MessageView extends StatelessWidget {
   }
 }
 
-class _AssistantWorkingIndicator extends StatelessWidget {
-  const _AssistantWorkingIndicator();
+class _AssistantTurnStatusLine extends StatelessWidget {
+  const _AssistantTurnStatusLine({
+    required this.message,
+    required this.now,
+  });
+
+  final ChatMessage message;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    final label = assistantTurnStatusLabel(message, now);
+    final active = !message.turnDone;
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(_blue),
+        if (active) ...[
+          const SizedBox(
+            width: 13,
+            height: 13,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation(_blue),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ] else ...[
+          const Icon(Icons.check_circle_outline, size: 14, color: _muted),
+          const SizedBox(width: 7),
+        ],
+        Text(
+          label,
+          style: const TextStyle(
+            color: _muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        SizedBox(width: 8),
-        Text('Working...', style: TextStyle(color: _muted)),
       ],
     );
   }
@@ -1742,20 +2093,19 @@ List<Widget> _buildConversationElementWidgets(
 }
 
 class _TurnSummaryCard extends StatelessWidget {
-  const _TurnSummaryCard({required this.tools});
+  const _TurnSummaryCard({required this.summary});
 
-  final List<RuntimeTool> tools;
+  final TurnToolSummary summary;
 
   @override
   Widget build(BuildContext context) {
-    final summary = buildTurnToolSummary(tools);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0x0fffffff),
+        color: const Color(0x18f0d35a),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x18ffffff)),
+        border: Border.all(color: const Color(0x33f0d35a)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1768,10 +2118,10 @@ class _TurnSummaryCard extends StatelessWidget {
               const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.summarize_outlined, size: 14, color: _yellow),
+                  Icon(Icons.difference_outlined, size: 14, color: _yellow),
                   SizedBox(width: 6),
                   Text(
-                    'Turn summary',
+                    'Files changed',
                     style: TextStyle(
                       color: _yellow,
                       fontWeight: FontWeight.w900,
@@ -1781,54 +2131,67 @@ class _TurnSummaryCard extends StatelessWidget {
                 ],
               ),
               _InlineSummaryStat(
-                label: 'tools',
-                value: '${summary.totalTools}',
-                color: _muted,
+                label: 'files',
+                value: '${summary.changedFiles.length}',
+                color: _yellow,
               ),
-              if (summary.running > 0)
+              if (summary.added > 0)
                 _InlineSummaryStat(
-                  label: 'running',
-                  value: '${summary.running}',
-                  color: _blue,
-                ),
-              if (summary.failed > 0)
-                _InlineSummaryStat(
-                  label: 'failed',
-                  value: '${summary.failed}',
-                  color: _red,
-                ),
-              if (summary.files.isNotEmpty)
-                _InlineSummaryStat(
-                  label: 'files',
-                  value: '${summary.files.length}',
+                  label: 'added',
+                  value: '+${summary.added}',
                   color: _green,
                 ),
-              if (summary.outputLines > 0)
+              if (summary.removed > 0)
                 _InlineSummaryStat(
-                  label: 'output',
-                  value: '${summary.outputLines} lines',
-                  color: _muted,
+                  label: 'removed',
+                  value: '-${summary.removed}',
+                  color: _red,
                 ),
             ],
           ),
-          if (summary.files.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                for (final file in summary.files.take(6))
-                  Text(
-                    file,
-                    style: const TextStyle(
-                      color: _green,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
+          const SizedBox(height: 8),
+          Column(
+            children: [
+              for (final file in summary.changedFiles.take(8))
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          file.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _text,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '+${file.added}',
+                        style: const TextStyle(
+                          color: _green,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '-${file.removed}',
+                        style: const TextStyle(
+                          color: _red,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
                   ),
-              ],
-            ),
-          ],
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -2294,8 +2657,15 @@ class _CompactToolDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final input = previewText(prettyToolDetail(tool.input), max: 220);
-    final output = previewText(toolOutputPreview(tool), max: 260);
+    final details = buildToolFriendlyDetails(tool)
+        .map((detail) => ToolFriendlyDetail(
+              label: detail.label,
+              value: previewText(detail.value, max: 260),
+              isError: detail.isError,
+            ))
+        .where((detail) => detail.value.trim().isNotEmpty)
+        .take(6)
+        .toList();
     final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
     return Container(
       width: double.infinity,
@@ -2307,12 +2677,11 @@ class _CompactToolDetail extends StatelessWidget {
             for (final line in patchLines) _PatchPreviewLine(line: line),
             const SizedBox(height: 8),
           ],
-          if (input.isNotEmpty) _ShortDetailLine(label: 'input', value: input),
-          if (output.isNotEmpty)
+          for (final detail in details)
             _ShortDetailLine(
-              label: tool.isError ? 'error' : 'output',
-              value: output,
-              color: tool.isError ? _red : _muted,
+              label: detail.label,
+              value: detail.value,
+              color: detail.isError ? _red : _muted,
             ),
           Row(
             children: [
@@ -2325,7 +2694,7 @@ class _CompactToolDetail extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => copyToolFullData(context, tool),
                 icon: const Icon(Icons.copy, size: 14),
-                label: const Text('Copy data'),
+                label: const Text('Copy details'),
               ),
               const Spacer(),
               if (summary.filePath.isNotEmpty)
@@ -2410,9 +2779,11 @@ class _ShortDetailLine extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 46,
+            width: 64,
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: _muted,
                 fontSize: 10,
@@ -2562,6 +2933,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onNewChat,
     required this.onAddProject,
     required this.onOpenProject,
+    required this.onRevealProject,
     required this.onToggleProjectHistory,
     required this.onInsertCommand,
     required this.onOpenHistory,
@@ -2581,6 +2953,7 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onNewChat;
   final VoidCallback onAddProject;
   final ValueChanged<SidebarProject> onOpenProject;
+  final ValueChanged<SidebarProject> onRevealProject;
   final VoidCallback onToggleProjectHistory;
   final ValueChanged<String> onInsertCommand;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
@@ -2648,6 +3021,7 @@ class _ProjectSidebar extends StatelessWidget {
                     project: project,
                     historyExpanded: projectHistoryExpanded,
                     onTap: () => onOpenProject(project),
+                    onRevealInFinder: () => onRevealProject(project),
                     onDoubleTap: project.active
                         ? onToggleProjectHistory
                         : () => onOpenProject(project),
@@ -2750,13 +3124,17 @@ class _SettingsFooter extends StatelessWidget {
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.settings,
+    required this.permissionMode,
     required this.onReload,
     required this.onSaveWebUI,
+    required this.onSavePermissionMode,
   });
 
   final RuntimeSettings? settings;
+  final String permissionMode;
   final Future<void> Function() onReload;
   final Future<void> Function(WebUISettings) onSaveWebUI;
+  final Future<void> Function(String) onSavePermissionMode;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -2769,6 +3147,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _fileTreeDefaultDepthController;
   late final TextEditingController _fileTreeMaxDepthController;
   late final TextEditingController _chatHistoryLimitController;
+  late String _permissionMode;
   bool _saving = false;
   String? _error;
 
@@ -2789,6 +3168,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         TextEditingController(text: '${webUI.fileTreeMaxDepth}');
     _chatHistoryLimitController =
         TextEditingController(text: '${webUI.chatHistoryLimit}');
+    _permissionMode = normalizePermissionMode(widget.permissionMode);
   }
 
   @override
@@ -2832,6 +3212,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _error = null;
     });
     try {
+      await widget.onSavePermissionMode(_permissionMode);
       await widget.onSaveWebUI(WebUISettings(
         host: host,
         port: port,
@@ -2865,6 +3246,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Permission mode',
+                    style:
+                        TextStyle(color: _text, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 10),
+              _PermissionModeSelector(
+                value: _permissionMode,
+                onChanged: (value) {
+                  setState(() {
+                    _permissionMode = value;
+                  });
+                },
+              ),
+              const SizedBox(height: 18),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Web UI / Mac app bridge',
@@ -2949,6 +3346,76 @@ class _SettingsTextField extends StatelessWidget {
               const OutlineInputBorder(borderSide: BorderSide(color: _blue)),
         ),
       ),
+    );
+  }
+}
+
+class _PermissionModeSelector extends StatelessWidget {
+  const _PermissionModeSelector({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = normalizePermissionMode(value);
+    return Column(
+      children: permissionModeOptions.map((mode) {
+        final selected = normalized == mode;
+        final color = permissionModeColor(mode);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: selected ? color.withValues(alpha: 0.12) : _softGrey,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => onChanged(mode),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected ? color.withValues(alpha: 0.7) : _line,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(permissionModeIcon(mode), color: color, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            permissionModeLabel(mode),
+                            style: const TextStyle(
+                              color: _text,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            permissionModeDescription(mode),
+                            style: const TextStyle(color: _muted, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(Icons.check_circle, color: color, size: 17),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 }
@@ -3205,12 +3672,14 @@ class _ProjectRow extends StatelessWidget {
     required this.project,
     required this.historyExpanded,
     required this.onTap,
+    required this.onRevealInFinder,
     required this.onDoubleTap,
   });
 
   final SidebarProject project;
   final bool historyExpanded;
   final VoidCallback onTap;
+  final VoidCallback onRevealInFinder;
   final VoidCallback onDoubleTap;
 
   @override
@@ -3257,6 +3726,27 @@ class _ProjectRow extends StatelessWidget {
                     size: 18,
                   ),
                 ],
+                if (project.path.trim().isNotEmpty) ...[
+                  const SizedBox(width: 2),
+                  Tooltip(
+                    message:
+                        io.Platform.isMacOS ? 'Open in Finder' : 'Open folder',
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 26, height: 26),
+                      padding: EdgeInsets.zero,
+                      onPressed: onRevealInFinder,
+                      icon: Icon(
+                        io.Platform.isMacOS
+                            ? Icons.folder_open_outlined
+                            : Icons.open_in_new,
+                        size: 15,
+                        color: _muted,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -3276,6 +3766,7 @@ class _AddProjectDialog extends StatefulWidget {
 class _AddProjectDialogState extends State<_AddProjectDialog> {
   final _nameController = TextEditingController();
   final _pathController = TextEditingController();
+  bool _choosingFolder = false;
   String? _error;
 
   @override
@@ -3295,10 +3786,43 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       return;
     }
     if (name.isEmpty) {
-      final parts = path.split(RegExp(r'[/\\]+')).where((p) => p.isNotEmpty);
-      name = parts.isEmpty ? 'Project' : parts.last;
+      name = projectNameFromPath(path);
     }
     Navigator.of(context).pop(SidebarProject(name: name, path: path));
+  }
+
+  Future<void> _chooseFolder() async {
+    setState(() {
+      _choosingFolder = true;
+      _error = null;
+    });
+    try {
+      final path = await getDirectoryPath(confirmButtonText: 'Open Project');
+      if (!mounted) {
+        return;
+      }
+      if (path == null || path.trim().isEmpty) {
+        setState(() {
+          _choosingFolder = false;
+        });
+        return;
+      }
+      _pathController.text = path;
+      if (_nameController.text.trim().isEmpty) {
+        _nameController.text = projectNameFromPath(path);
+      }
+      setState(() {
+        _choosingFolder = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _choosingFolder = false;
+        _error = 'Unable to open folder picker: $error';
+      });
+    }
   }
 
   @override
@@ -3325,6 +3849,24 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
                     OutlineInputBorder(borderSide: BorderSide(color: _yellow)),
               ),
               onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _choosingFolder ? null : _chooseFolder,
+                icon: Icon(
+                  io.Platform.isMacOS
+                      ? Icons.folder_open_outlined
+                      : Icons.folder_outlined,
+                  size: 16,
+                ),
+                label: Text(_choosingFolder
+                    ? 'Opening...'
+                    : io.Platform.isMacOS
+                        ? 'Choose in Finder'
+                        : 'Choose folder'),
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -3707,15 +4249,22 @@ class _ProjectHistoryRow extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              '${item.turnCount}',
-              style: const TextStyle(
-                color: _muted,
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
+            if (item.running) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message:
+                    item.status.trim().isEmpty ? 'Running' : item.status.trim(),
+                child: const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _yellow,
+                    backgroundColor: Color(0x223b4352),
+                  ),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -4332,6 +4881,53 @@ List<DiffFileSummary> parseDiffFileSummaries(String rawDiff) {
   return files;
 }
 
+List<DiffFileSummary> parsePatchFileSummaries(String rawPatch) {
+  final files = <DiffFileSummary>[];
+  String? currentPath;
+  var added = 0;
+  var removed = 0;
+
+  void flush() {
+    if (currentPath == null) {
+      return;
+    }
+    files.add(DiffFileSummary(
+      path: currentPath!,
+      added: added,
+      removed: removed,
+    ));
+    currentPath = null;
+    added = 0;
+    removed = 0;
+  }
+
+  for (final line in rawPatch.split('\n')) {
+    final fileMatch = RegExp(
+      r'^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$',
+    ).firstMatch(line);
+    if (fileMatch != null) {
+      flush();
+      currentPath = fileMatch.group(1)?.trim();
+      continue;
+    }
+    final moveMatch = RegExp(r'^\*\*\* Move to:\s*(.+)$').firstMatch(line);
+    if (moveMatch != null) {
+      currentPath = moveMatch.group(1)?.trim();
+      continue;
+    }
+    if (currentPath == null) {
+      continue;
+    }
+    if (line.startsWith('+') && !line.startsWith('+++')) {
+      added++;
+    } else if (line.startsWith('-') && !line.startsWith('---')) {
+      removed++;
+    }
+  }
+  flush();
+  return files.where((file) => file.path.trim().isNotEmpty).toList();
+}
+
 _DiffTotals _diffTotals(RuntimeDiff? diff) {
   if (diff == null || diff.diff.trim().isEmpty) {
     return const _DiffTotals(files: 0, added: 0, removed: 0);
@@ -4647,6 +5243,9 @@ class _DeveloperLogsPanel extends StatelessWidget {
             _DeveloperLogsTopBar(
               loading: loading,
               sourceCount: sources.where((source) => source.exists).length,
+              logCount: logs.length,
+              onCopyAll:
+                  logs.isEmpty ? null : () => copyDeveloperLogs(context, logs),
               onRefresh: onRefresh,
               onClose: onClose,
             ),
@@ -4670,7 +5269,11 @@ class _DeveloperLogsPanel extends StatelessWidget {
                           horizontal: 14, vertical: 10),
                       itemCount: logs.length,
                       itemBuilder: (context, index) {
-                        return _DeveloperLogLineView(entry: logs[index]);
+                        return _DeveloperLogLineView(
+                          entry: logs[index],
+                          onCopy: () =>
+                              copyDeveloperLogEntry(context, logs[index]),
+                        );
                       },
                     ),
             ),
@@ -4685,12 +5288,16 @@ class _DeveloperLogsTopBar extends StatelessWidget {
   const _DeveloperLogsTopBar({
     required this.loading,
     required this.sourceCount,
+    required this.logCount,
+    required this.onCopyAll,
     required this.onRefresh,
     required this.onClose,
   });
 
   final bool loading;
   final int sourceCount;
+  final int logCount;
+  final VoidCallback? onCopyAll;
   final Future<void> Function() onRefresh;
   final VoidCallback onClose;
 
@@ -4714,7 +5321,7 @@ class _DeveloperLogsTopBar extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Text(
-            '$sourceCount sources',
+            '$sourceCount sources · $logCount lines',
             style: const TextStyle(color: _muted, fontSize: 11),
           ),
           const Spacer(),
@@ -4723,6 +5330,12 @@ class _DeveloperLogsTopBar extends StatelessWidget {
               width: 13,
               height: 13,
               child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          if (onCopyAll != null)
+            _TerminalToolbarButton(
+              tooltip: 'Copy visible logs',
+              icon: Icons.copy_all_outlined,
+              onPressed: onCopyAll!,
             ),
           _TerminalToolbarButton(
             tooltip: 'Refresh logs',
@@ -4773,13 +5386,11 @@ class _DeveloperLogsEmptyState extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 10),
-        for (final source in sources.take(8))
+        for (final source in sources)
           Padding(
             padding: const EdgeInsets.only(bottom: 5),
-            child: Text(
-              '${source.kind} ${source.exists ? "ok" : "missing"} · ${source.path}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: SelectableText(
+              formatDeveloperLogSource(source),
               style: TextStyle(
                 color: source.exists ? _terminalText : _muted,
                 fontSize: 11,
@@ -4793,58 +5404,104 @@ class _DeveloperLogsEmptyState extends StatelessWidget {
 }
 
 class _DeveloperLogLineView extends StatelessWidget {
-  const _DeveloperLogLineView({required this.entry});
+  const _DeveloperLogLineView({
+    required this.entry,
+    required this.onCopy,
+  });
 
   final RuntimeLogEntry entry;
+  final VoidCallback onCopy;
 
   @override
   Widget build(BuildContext context) {
     final levelColor = logLevelColor(entry.level);
-    final time = compactLogTimestamp(entry.timestamp);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+    return Container(
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 76,
-            child: Text(
-              time.isEmpty ? entry.kind : time,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _muted,
-                fontSize: 11,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 54,
-            child: Text(
-              entry.level.isEmpty ? entry.kind : entry.level,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: levelColor,
-                fontSize: 11,
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
           Expanded(
-            child: SelectableText(
-              entry.message.isEmpty ? entry.line : entry.message,
-              maxLines: 3,
-              style: const TextStyle(
-                color: _terminalText,
-                fontSize: 12,
-                height: 1.3,
-                fontFamily: 'monospace',
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      entry.timestamp.isEmpty
+                          ? 'no timestamp'
+                          : entry.timestamp,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    Text(
+                      entry.level.isEmpty ? entry.kind : entry.level,
+                      style: TextStyle(
+                        color: levelColor,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(
+                      entry.kind,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    Text(
+                      entry.source,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ],
+                ),
+                if (entry.message.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    entry.message,
+                    style: const TextStyle(
+                      color: _terminalText,
+                      fontSize: 12,
+                      height: 1.35,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+                if (entry.line.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    entry.line,
+                    style: const TextStyle(
+                      color: Color(0xffc7ccd8),
+                      fontSize: 11,
+                      height: 1.35,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'Copy log line',
+            child: IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy, size: 14, color: _muted),
             ),
           ),
         ],
@@ -4975,6 +5632,7 @@ class _Composer extends StatelessWidget {
     required this.focusNode,
     required this.busy,
     required this.session,
+    required this.permissionMode,
     required this.contextWindow,
     required this.status,
     required this.todos,
@@ -4987,6 +5645,8 @@ class _Composer extends StatelessWidget {
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
     required this.onDropActiveChanged,
+    required this.onSelectPermissionMode,
+    required this.onStopTurn,
     required this.onSubmit,
   });
 
@@ -4994,6 +5654,7 @@ class _Composer extends StatelessWidget {
   final FocusNode focusNode;
   final bool busy;
   final RuntimeSession? session;
+  final String permissionMode;
   final RuntimeContext? contextWindow;
   final String status;
   final List<TodoListItem> todos;
@@ -5006,6 +5667,8 @@ class _Composer extends StatelessWidget {
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
   final ValueChanged<bool> onDropActiveChanged;
+  final ValueChanged<String> onSelectPermissionMode;
+  final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
 
   @override
@@ -5138,19 +5801,10 @@ class _Composer extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            const Icon(Icons.security,
-                                color: _yellow, size: 16),
-                            const SizedBox(width: 5),
-                            const Text(
-                              'Full access',
-                              style: TextStyle(
-                                color: _yellow,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
+                            _PermissionModeMenu(
+                              value: permissionMode,
+                              onSelected: onSelectPermissionMode,
                             ),
-                            const Icon(Icons.expand_more,
-                                color: _yellow, size: 16),
                             const Spacer(),
                             if (attachments.isNotEmpty) ...[
                               Text(
@@ -5183,6 +5837,32 @@ class _Composer extends StatelessWidget {
                             const Icon(Icons.expand_more,
                                 color: _muted, size: 16),
                             const SizedBox(width: 12),
+                            if (busy) ...[
+                              Tooltip(
+                                message: 'Stop current turn',
+                                child: InkWell(
+                                  onTap: onStopTurn,
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x22ff6b8a),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: const Color(0x66ff6b8a),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.stop_rounded,
+                                      size: 18,
+                                      color: _red,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                             Tooltip(
                               message: busy ? 'Queue message' : 'Send',
                               child: InkWell(
@@ -5217,6 +5897,79 @@ class _Composer extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PermissionModeMenu extends StatelessWidget {
+  const _PermissionModeMenu({
+    required this.value,
+    required this.onSelected,
+  });
+
+  final String value;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = normalizePermissionMode(value);
+    final color = permissionModeColor(normalized);
+    return PopupMenuButton<String>(
+      tooltip: 'Permission mode',
+      color: _surface,
+      onSelected: onSelected,
+      itemBuilder: (context) => permissionModeOptions.map((mode) {
+        final selected = normalized == mode;
+        final optionColor = permissionModeColor(mode);
+        return PopupMenuItem<String>(
+          value: mode,
+          child: Row(
+            children: [
+              Icon(permissionModeIcon(mode), color: optionColor, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      permissionModeLabel(mode),
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      permissionModeDescription(mode),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected) Icon(Icons.check, color: optionColor, size: 16),
+            ],
+          ),
+        );
+      }).toList(),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(permissionModeIcon(normalized), color: color, size: 16),
+          const SizedBox(width: 5),
+          Text(
+            permissionModeLabel(normalized),
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
+          ),
+          Icon(Icons.expand_more, color: color, size: 16),
+        ],
       ),
     );
   }
@@ -5679,38 +6432,38 @@ IconData todoStatusIcon(TodoStatus status) {
 
 class TurnToolSummary {
   const TurnToolSummary({
-    required this.totalTools,
-    required this.running,
-    required this.failed,
-    required this.files,
-    required this.outputLines,
+    required this.changedFiles,
   });
 
-  final int totalTools;
-  final int running;
-  final int failed;
-  final List<String> files;
-  final int outputLines;
+  final List<DiffFileSummary> changedFiles;
+
+  bool get hasChanges => changedFiles.isNotEmpty;
+
+  int get added => changedFiles.fold<int>(0, (sum, file) => sum + file.added);
+
+  int get removed =>
+      changedFiles.fold<int>(0, (sum, file) => sum + file.removed);
 }
 
 TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
-  final files = <String>{};
-  var outputLines = 0;
+  final files = <String, DiffFileSummary>{};
   for (final tool in tools) {
-    files.addAll(extractToolPaths(tool.input));
-    files.addAll(extractToolPaths(tool.output));
-    final output = tool.output.trim();
-    if (output.isNotEmpty) {
-      outputLines += output.split('\n').length;
+    for (final file in extractChangedFileSummaries(tool)) {
+      final path = file.path.trim();
+      if (path.isEmpty) {
+        continue;
+      }
+      final existing = files[path];
+      files[path] = existing == null
+          ? file
+          : DiffFileSummary(
+              path: existing.path,
+              added: existing.added + file.added,
+              removed: existing.removed + file.removed,
+            );
     }
   }
-  return TurnToolSummary(
-    totalTools: tools.length,
-    running: tools.where((tool) => tool.running).length,
-    failed: tools.where((tool) => tool.isError).length,
-    files: files.take(12).toList(),
-    outputLines: outputLines,
-  );
+  return TurnToolSummary(changedFiles: files.values.take(12).toList());
 }
 
 class ToolLineSummary {
@@ -5729,6 +6482,18 @@ class ToolLineSummary {
   final int added;
   final int removed;
   final Color color;
+}
+
+class ToolFriendlyDetail {
+  const ToolFriendlyDetail({
+    required this.label,
+    required this.value,
+    this.isError = false,
+  });
+
+  final String label;
+  final String value;
+  final bool isError;
 }
 
 class ToolDisplayGroup {
@@ -5864,14 +6629,22 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
       hasPatchInput;
   final hasFileTarget =
       isFileOperation && filePath.isNotEmpty && _looksLikePath(filePath);
-  final title = hasFileChange
-      ? '${patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap)} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
-      : hasFileTarget
-          ? '${_fileToolVerb(simple, outputMap)} ${_basename(filePath)}'
-          : toolTitle(tool);
-  final meta = hasFileChange || hasFileTarget
+  final command = _toolCommand(tool.input);
+  final statusMeta = toolStatusMeta(tool);
+  final title = simple == 'terminal' && command.isNotEmpty
+      ? 'run ${previewText(command, max: 64)}'
+      : hasFileChange
+          ? '${patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap)} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
+          : hasFileTarget
+              ? '${_fileToolVerb(simple, outputMap)} ${_basename(filePath)}'
+              : toolTitle(tool);
+  final inputMeta = hasFileChange || hasFileTarget || simple == 'terminal'
       ? ''
       : previewText(summarizeToolInput(tool.input), max: 90);
+  final meta = [
+    if (statusMeta.isNotEmpty) statusMeta,
+    if (inputMeta.isNotEmpty) inputMeta,
+  ].join(' · ');
   final color = tool.isError
       ? _red
       : tool.running
@@ -5889,6 +6662,120 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   );
 }
 
+List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+
+  final recordFiles = _changedFileRecordSummaries(outputMap);
+  if (recordFiles.isNotEmpty) {
+    return recordFiles;
+  }
+
+  final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
+  if (gitDiff is String && gitDiff.trim().isNotEmpty) {
+    final files = parseDiffFileSummaries(gitDiff);
+    if (files.isNotEmpty) {
+      return files;
+    }
+  }
+
+  final outputDiffFiles = parseDiffFileSummaries(tool.output);
+  if (outputDiffFiles.isNotEmpty) {
+    return outputDiffFiles;
+  }
+
+  final patch = _findNestedToolValue(outputMap, 'structuredPatch');
+  final patchTotals = _countPatchLines(patch);
+  if (patchTotals.added > 0 || patchTotals.removed > 0) {
+    final filePath = _toolFilePath(inputMap, outputMap);
+    if (filePath.isNotEmpty) {
+      return [
+        DiffFileSummary(
+          path: filePath,
+          added: patchTotals.added,
+          removed: patchTotals.removed,
+        ),
+      ];
+    }
+  }
+
+  final patchFiles = [
+    ...parsePatchFileSummaries(tool.input),
+    ...parsePatchFileSummaries(tool.output),
+  ];
+  if (patchFiles.isNotEmpty) {
+    return patchFiles;
+  }
+
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+    final summary = buildToolLineSummary(tool);
+    if (summary.filePath.isNotEmpty) {
+      return [
+        DiffFileSummary(
+          path: summary.filePath,
+          added: summary.added,
+          removed: summary.removed,
+        ),
+      ];
+    }
+  }
+
+  return const [];
+}
+
+List<DiffFileSummary> _changedFileRecordSummaries(
+  Map<String, dynamic> outputMap,
+) {
+  final files = <DiffFileSummary>[];
+
+  void collect(Iterable<Object?> records, {required bool allowZeroChange}) {
+    for (final item in records) {
+      final record = _jsonMap(item);
+      if (record.isEmpty) {
+        continue;
+      }
+      final path = _changedFileRecordPath(record);
+      if (path.isEmpty) {
+        continue;
+      }
+      final added = _int(record['addedLines'],
+          fallback: _int(record['added_lines'],
+              fallback:
+                  _int(record['additions'], fallback: _int(record['added']))));
+      final removed = _int(record['removedLines'],
+          fallback: _int(record['removed_lines'],
+              fallback: _int(record['deletions'],
+                  fallback: _int(record['removed']))));
+      if (!allowZeroChange && added == 0 && removed == 0) {
+        continue;
+      }
+      files.add(DiffFileSummary(path: path, added: added, removed: removed));
+    }
+  }
+
+  collect(_list(outputMap['changedFiles']), allowZeroChange: true);
+  collect(_list(outputMap['changed_files']), allowZeroChange: true);
+  collect(_list(outputMap['files']), allowZeroChange: false);
+  return files;
+}
+
+String _changedFileRecordPath(Map<String, dynamic> record) {
+  for (final key in const [
+    'path',
+    'filePath',
+    'file_path',
+    'file',
+    'name',
+  ]) {
+    final value = _string(record[key]).trim();
+    if (value.isNotEmpty && _looksLikePath(value)) {
+      return value;
+    }
+  }
+  return '';
+}
+
 _DiffTotals _toolChangeTotals(RuntimeTool tool) {
   final outputMap = _decodeToolMap(tool.output);
   final patch = _findNestedToolValue(outputMap, 'structuredPatch');
@@ -5904,6 +6791,10 @@ _DiffTotals _toolChangeTotals(RuntimeTool tool) {
       truncated: false,
       error: '',
     ));
+  }
+  final changedFileTotals = _countChangedFileRecords(outputMap);
+  if (changedFileTotals.added > 0 || changedFileTotals.removed > 0) {
+    return changedFileTotals;
   }
   final inputMap = _decodeToolMap(tool.input);
   final simple = simplifyToolName(tool.name);
@@ -5924,6 +6815,33 @@ _DiffTotals _toolChangeTotals(RuntimeTool tool) {
     );
   }
   return const _DiffTotals(files: 0, added: 0, removed: 0);
+}
+
+_DiffTotals _countChangedFileRecords(Map<String, dynamic> outputMap) {
+  final records = [
+    ..._list(outputMap['changedFiles']),
+    ..._list(outputMap['changed_files']),
+    ..._list(outputMap['files']),
+  ];
+  var files = 0;
+  var added = 0;
+  var removed = 0;
+  for (final item in records) {
+    final record = _jsonMap(item);
+    if (record.isEmpty) {
+      continue;
+    }
+    files++;
+    added += _int(record['addedLines'],
+        fallback: _int(record['added_lines'],
+            fallback:
+                _int(record['additions'], fallback: _int(record['added']))));
+    removed += _int(record['removedLines'],
+        fallback: _int(record['removed_lines'],
+            fallback:
+                _int(record['deletions'], fallback: _int(record['removed']))));
+  }
+  return _DiffTotals(files: files, added: added, removed: removed);
 }
 
 List<String> extractToolPatchPreviewLines(RuntimeTool tool) {
@@ -6018,6 +6936,10 @@ String _toolFilePath(
     outputMap['absolute_path'],
     _findNestedToolValue(outputMap, 'filePath'),
     _findNestedToolValue(outputMap, 'file_path'),
+    _findNestedToolValue(outputMap, 'path'),
+    _findNestedToolValue(outputMap, 'absolute_path'),
+    _findNestedToolValue(outputMap, 'targetPath'),
+    _findNestedToolValue(outputMap, 'target_path'),
     inputMap['path'],
     inputMap['filePath'],
     inputMap['file_path'],
@@ -6027,6 +6949,10 @@ String _toolFilePath(
     inputMap['file'],
     _findNestedToolValue(inputMap, 'filePath'),
     _findNestedToolValue(inputMap, 'file_path'),
+    _findNestedToolValue(inputMap, 'path'),
+    _findNestedToolValue(inputMap, 'absolute_path'),
+    _findNestedToolValue(inputMap, 'targetPath'),
+    _findNestedToolValue(inputMap, 'target_path'),
   ]) {
     final text = _string(value).trim();
     if (text.isNotEmpty) {
@@ -6061,28 +6987,395 @@ int _lineCount(String value) {
   return lines.length;
 }
 
-String toolFullData(RuntimeTool tool) {
-  const encoder = JsonEncoder.withIndent('  ');
-  return encoder.convert({
-    'id': tool.id,
-    'name': tool.name,
-    'running': tool.running,
-    'isError': tool.isError,
-    'input': _tryDecodeToolValue(tool.input),
-    'output': _tryDecodeToolValue(tool.output),
-  });
+List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  final summary = buildToolLineSummary(tool);
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+  final details = <ToolFriendlyDetail>[];
+  final seen = <String>{};
+
+  void add(String label, String value, {bool isError = false}) {
+    final normalized = value.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    final key = '${label.toLowerCase()}::$normalized';
+    if (!seen.add(key)) {
+      return;
+    }
+    details.add(ToolFriendlyDetail(
+      label: label,
+      value: normalized,
+      isError: isError,
+    ));
+  }
+
+  final target = summary.filePath.isNotEmpty
+      ? summary.filePath
+      : _firstKnownToolString(inputMap, const [
+          'path',
+          'filePath',
+          'file_path',
+          'absolute_path',
+          'targetPath',
+          'target_path',
+          'url',
+        ]);
+  if (target.isNotEmpty) {
+    add(_looksLikePath(target) ? 'file' : 'target', target);
+  }
+
+  final command = _toolCommand(tool.input);
+  if (command.isNotEmpty) {
+    add('command', command);
+  }
+
+  if (simple == 'search') {
+    final query = _firstKnownToolString(inputMap, const [
+      'query',
+      'pattern',
+      'search',
+      'needle',
+    ]);
+    add('search', query);
+    add('result', toolOutputPreview(tool));
+  } else if (simple == 'read') {
+    add('range', _toolReadLineRange(inputMap, outputMap));
+    add('result', toolOutputPreview(tool));
+  } else if (simple == 'terminal') {
+    final cwd = _firstKnownToolString(inputMap, const ['cwd', 'workingDir']);
+    add('folder', cwd);
+    add('result', toolOutputPreview(tool), isError: tool.isError);
+    add('stdout', _firstKnownToolString(outputMap, const ['stdout']));
+    add('stderr', _firstKnownToolString(outputMap, const ['stderr']),
+        isError: true);
+  } else if (isFileChangeTool(tool)) {
+    final totals = _toolChangeTotals(tool);
+    if (totals.added > 0 || totals.removed > 0) {
+      add('changes', '+${totals.added} -${totals.removed}');
+    }
+    add('result', toolOutputPreview(tool), isError: tool.isError);
+  } else if (simple == 'todo') {
+    final todos = _friendlyTodoDetail(inputMap, outputMap);
+    if (todos.isNotEmpty) {
+      add('todos', todos);
+    }
+    add('result', toolOutputPreview(tool), isError: tool.isError);
+  } else {
+    _addFriendlyKnownFields(add, inputMap);
+    add('result', toolOutputPreview(tool), isError: tool.isError);
+    if (details.length < 4) {
+      _addFriendlyGenericFields(add, inputMap);
+    }
+  }
+
+  if (tool.isError && details.every((detail) => !detail.isError)) {
+    final error = _firstKnownToolString(outputMap, const [
+      'error',
+      'message',
+      'detail',
+      'stderr',
+    ]);
+    add('error', error, isError: true);
+  }
+  if (details.isEmpty) {
+    add('summary', summary.title);
+  }
+  return details;
 }
 
-Object _tryDecodeToolValue(String raw) {
-  final trimmed = raw.trim();
+void _addFriendlyKnownFields(
+  void Function(String label, String value, {bool isError}) add,
+  Map<String, dynamic> inputMap,
+) {
+  for (final item in const [
+    ('action', ['action', 'mode']),
+    ('prompt', ['prompt', 'input', 'text']),
+    ('objective', ['objective', 'goal']),
+    ('url', ['url']),
+    ('query', ['query', 'pattern']),
+    ('target', ['target', 'name']),
+  ]) {
+    add(item.$1, _firstKnownToolString(inputMap, item.$2));
+  }
+}
+
+void _addFriendlyGenericFields(
+  void Function(String label, String value, {bool isError}) add,
+  Map<String, dynamic> inputMap,
+) {
+  var count = 0;
+  for (final entry in inputMap.entries) {
+    if (count >= 4 || _isInternalToolField(entry.key)) {
+      continue;
+    }
+    final value = _friendlyToolValue(entry.value);
+    if (value.isEmpty) {
+      continue;
+    }
+    add(_humanizeToolKey(entry.key), value);
+    count++;
+  }
+}
+
+bool _isInternalToolField(String key) {
+  final normalized = key.replaceAll('_', '').replaceAll('-', '').toLowerCase();
+  return const {
+    'id',
+    'tooluseid',
+    'toolcallid',
+    'callid',
+    'allowedmounts',
+    'sandboxpermissions',
+    'sandbox',
+    'timeoutms',
+    'timeout',
+    'metadata',
+    'raw',
+  }.contains(normalized);
+}
+
+String _friendlyTodoDetail(
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  final todos = [
+    ..._list(outputMap['newTodos']),
+    ..._list(outputMap['new_todos']),
+    ..._list(outputMap['todos']),
+    ..._list(inputMap['todos']),
+  ];
+  if (todos.isEmpty) {
+    return '';
+  }
+  return todos.take(8).map((item) {
+    final map = _jsonMap(item);
+    if (map.isEmpty) {
+      return '- ${item.toString()}';
+    }
+    final content = _string(map['content'],
+        fallback: _string(map['task'],
+            fallback: _string(map['title'], fallback: _string(map['text']))));
+    final status = _string(map['status'], fallback: _string(map['state']));
+    return status.trim().isEmpty ? '- $content' : '- [$status] $content';
+  }).join('\n');
+}
+
+String _toolReadLineRange(
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  final file = _jsonMap(outputMap['file']);
+  final source = file.isNotEmpty ? file : outputMap;
+  final start = _int(source['startLine'],
+      fallback: _int(source['start_line'],
+          fallback: _int(inputMap['startLine'],
+              fallback: _int(inputMap['start_line']))));
+  final count = _int(source['numLines'],
+      fallback: _int(source['num_lines'],
+          fallback:
+              _int(inputMap['limit'], fallback: _int(inputMap['lines']))));
+  if (count <= 0) {
+    return '';
+  }
+  final first = start <= 0 ? 1 : start;
+  return 'lines $first-${first + count - 1}';
+}
+
+String _toolCommand(String rawInput) {
+  final trimmed = rawInput.trim();
   if (trimmed.isEmpty) {
     return '';
   }
-  try {
-    return jsonDecode(trimmed) as Object;
-  } catch (_) {
+  final inputMap = _decodeToolMap(trimmed);
+  if (inputMap.isEmpty) {
+    return trimmed.startsWith('{') || trimmed.startsWith('[') ? '' : trimmed;
+  }
+  final direct = _firstKnownToolString(inputMap, const [
+    'command',
+    'cmd',
+    'script',
+    'shellCommand',
+    'shell_command',
+  ]);
+  if (direct.isNotEmpty) {
+    return direct;
+  }
+  final arguments =
+      inputMap['arguments'] ?? inputMap['args'] ?? inputMap['argv'];
+  final fromArguments = _commandFromToolValue(arguments);
+  if (fromArguments.isNotEmpty) {
+    return fromArguments;
+  }
+  return '';
+}
+
+String _commandFromToolValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final parsed = _decodeToolMap(trimmed);
+    if (parsed.isNotEmpty) {
+      return _firstKnownToolString(parsed, const [
+        'command',
+        'cmd',
+        'script',
+        'shellCommand',
+        'shell_command',
+      ]);
+    }
     return trimmed;
   }
+  if (value is List) {
+    return value.map((item) => item.toString()).where((item) {
+      return item.trim().isNotEmpty;
+    }).join(' ');
+  }
+  if (value is Map) {
+    return _firstKnownToolString(_jsonMap(value), const [
+      'command',
+      'cmd',
+      'script',
+      'shellCommand',
+      'shell_command',
+    ]);
+  }
+  return '';
+}
+
+String toolStatusMeta(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final status = _toolStatusLabel(tool, outputMap);
+  final duration = _toolDurationLabel(outputMap);
+  return [
+    if (status.isNotEmpty) status,
+    if (duration.isNotEmpty) duration,
+  ].join(' · ');
+}
+
+String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
+  if (tool.running) {
+    return 'running';
+  }
+  if (tool.isError) {
+    return 'error';
+  }
+  if (_bool(outputMap['interrupted'])) {
+    final reason = _string(outputMap['returnCodeInterpretation'],
+            fallback: _string(outputMap['return_code_interpretation']))
+        .trim();
+    return reason.isEmpty ? 'interrupted' : reason;
+  }
+  final exitCode = _optionalInt(outputMap['exitCode']) ??
+      _optionalInt(outputMap['exit_code']) ??
+      _optionalInt(outputMap['returnCode']) ??
+      _optionalInt(outputMap['return_code']);
+  if (exitCode != null) {
+    return exitCode == 0 ? 'success' : 'exit $exitCode';
+  }
+  final status = _string(outputMap['status']).trim().toLowerCase();
+  if (status.isNotEmpty) {
+    if (status == 'ok' || status == 'done' || status == 'completed') {
+      return 'success';
+    }
+    return status;
+  }
+  if (tool.output.trim().isNotEmpty) {
+    return 'success';
+  }
+  return '';
+}
+
+String _toolDurationLabel(Map<String, dynamic> outputMap) {
+  final durationMs = _optionalInt(outputMap['durationMs']) ??
+      _optionalInt(outputMap['duration_ms']) ??
+      _optionalInt(outputMap['elapsedMs']) ??
+      _optionalInt(outputMap['elapsed_ms']);
+  if (durationMs == null || durationMs <= 0) {
+    return '';
+  }
+  if (durationMs < 1000) {
+    return '${durationMs}ms';
+  }
+  final seconds = durationMs / 1000;
+  return seconds >= 10
+      ? '${seconds.toStringAsFixed(0)}s'
+      : '${seconds.toStringAsFixed(1)}s';
+}
+
+int? _optionalInt(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(value.toString());
+}
+
+String _firstKnownToolString(Map<String, dynamic> map, List<String> keys) {
+  for (final key in keys) {
+    final value = _string(map[key]).trim();
+    if (value.isNotEmpty) {
+      return value;
+    }
+  }
+  for (final key in keys) {
+    final value = _findNestedToolValue(map, key);
+    final text = _string(value).trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+  }
+  return '';
+}
+
+String _friendlyToolValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    return trimmed;
+  }
+  if (value is num || value is bool) {
+    return value.toString();
+  }
+  if (value is List) {
+    if (value.isEmpty) {
+      return '';
+    }
+    return value.take(6).map(_friendlyToolValue).where((item) {
+      return item.trim().isNotEmpty;
+    }).join('\n');
+  }
+  if (value is Map) {
+    final map = _jsonMap(value);
+    for (final key in const ['message', 'summary', 'status', 'path', 'name']) {
+      final text = _string(map[key]).trim();
+      if (text.isNotEmpty) {
+        return text;
+      }
+    }
+    return '${map.length} fields';
+  }
+  return value.toString();
+}
+
+String toolFullData(RuntimeTool tool) {
+  return formatToolFriendlyDetails(tool);
 }
 
 Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
@@ -6091,8 +7384,75 @@ Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
     return;
   }
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Tool data copied')),
+    const SnackBar(content: Text('Tool details copied')),
   );
+}
+
+String formatToolFriendlyDetails(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final lines = <String>[
+    summary.title,
+    if (tool.running) 'status: running',
+    if (tool.isError) 'status: failed',
+  ];
+  for (final detail in buildToolFriendlyDetails(tool)) {
+    lines.add('${detail.label}: ${detail.value}');
+  }
+  return lines.join('\n');
+}
+
+Future<void> copyDeveloperLogEntry(
+  BuildContext context,
+  RuntimeLogEntry entry,
+) async {
+  await Clipboard.setData(ClipboardData(text: formatDeveloperLogEntry(entry)));
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Log line copied')),
+  );
+}
+
+Future<void> copyDeveloperLogs(
+  BuildContext context,
+  List<RuntimeLogEntry> logs,
+) async {
+  await Clipboard.setData(ClipboardData(text: formatDeveloperLogs(logs)));
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('${logs.length} log lines copied')),
+  );
+}
+
+String formatDeveloperLogs(List<RuntimeLogEntry> logs) {
+  return logs.map(formatDeveloperLogEntry).join('\n\n---\n\n');
+}
+
+String formatDeveloperLogSource(RuntimeLogSource source) {
+  final parts = <String>[
+    source.kind,
+    source.exists ? 'ok' : 'missing',
+    source.path,
+    if (source.exists) '${source.size} bytes',
+    if (source.modified.trim().isNotEmpty) 'modified ${source.modified}',
+    if (source.error.trim().isNotEmpty) 'error ${source.error}',
+  ];
+  return parts.where((part) => part.trim().isNotEmpty).join(' · ');
+}
+
+String formatDeveloperLogEntry(RuntimeLogEntry entry) {
+  final fields = <String>[
+    if (entry.timestamp.trim().isNotEmpty) 'timestamp: ${entry.timestamp}',
+    if (entry.level.trim().isNotEmpty) 'level: ${entry.level}',
+    if (entry.kind.trim().isNotEmpty) 'kind: ${entry.kind}',
+    if (entry.source.trim().isNotEmpty) 'source: ${entry.source}',
+    if (entry.message.trim().isNotEmpty) 'message: ${entry.message}',
+    if (entry.line.trim().isNotEmpty) 'raw: ${entry.line}',
+  ];
+  return fields.join('\n');
 }
 
 String toolOutputPreview(RuntimeTool tool) {
@@ -6102,6 +7462,18 @@ String toolOutputPreview(RuntimeTool tool) {
   }
   final parsed = _decodeToolMap(raw);
   if (parsed.isEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return '';
+      }
+      if (decoded is List) {
+        return '${decoded.length} items';
+      }
+      return _friendlyToolValue(decoded);
+    } catch (_) {
+      // Plain text output is already user-facing.
+    }
     return raw;
   }
   final simple = simplifyToolName(tool.name);
@@ -6137,9 +7509,20 @@ String toolOutputPreview(RuntimeTool tool) {
 
 String _bashToolOutputPreview(Map<String, dynamic> parsed) {
   final parts = <String>[];
-  final exitCode =
-      _int(parsed['exitCode'], fallback: _int(parsed['exit_code']));
-  parts.add('exit $exitCode');
+  final status = _toolStatusLabel(
+    RuntimeTool(
+      id: '',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: false,
+    ),
+    parsed,
+  );
+  if (status.isNotEmpty) {
+    parts.add(status);
+  }
   final stdout = _string(parsed['stdout']).trimRight();
   final stderr = _string(parsed['stderr']).trimRight();
   if (stdout.isNotEmpty) {
@@ -6148,10 +7531,9 @@ String _bashToolOutputPreview(Map<String, dynamic> parsed) {
   if (stderr.isNotEmpty) {
     parts.add('stderr ${_lineCount(stderr)} lines');
   }
-  final duration =
-      _int(parsed['durationMs'], fallback: _int(parsed['duration_ms']));
-  if (duration > 0) {
-    parts.add('${duration}ms');
+  final duration = _toolDurationLabel(parsed);
+  if (duration.isNotEmpty) {
+    parts.add(duration);
   }
   return parts.join(' · ');
 }
@@ -6330,7 +7712,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
     builder: (context) => AlertDialog(
       backgroundColor: _surface,
       title: Text(
-        toolTitle(tool),
+        buildToolLineSummary(tool).title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: _text),
@@ -6362,7 +7744,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
         TextButton.icon(
           onPressed: () => copyToolFullData(context, tool),
           icon: const Icon(Icons.copy, size: 15),
-          label: const Text('Copy'),
+          label: const Text('Copy details'),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -6557,19 +7939,6 @@ IconData toolIcon(String name, String input) {
   };
 }
 
-String prettyToolDetail(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) {
-    return '';
-  }
-  try {
-    const encoder = JsonEncoder.withIndent('  ');
-    return encoder.convert(jsonDecode(trimmed));
-  } catch (_) {
-    return trimmed;
-  }
-}
-
 String previewText(String raw, {int max = 120}) {
   final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (compact.length <= max) {
@@ -6594,6 +7963,28 @@ String formatContextTokens(int tokens) {
     return '${(tokens / 1000).round()}k';
   }
   return tokens.toString();
+}
+
+String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
+  final prefix = message.turnDone ? 'Worked' : 'Working';
+  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+}
+
+String formatTurnDuration(Duration duration) {
+  if (duration.isNegative) {
+    duration = Duration.zero;
+  }
+  final milliseconds = duration.inMilliseconds;
+  if (milliseconds < 1000) {
+    return '${milliseconds}ms';
+  }
+  if (duration.inMinutes < 1) {
+    return '${(milliseconds / 1000).toStringAsFixed(1)}s';
+  }
+  if (duration.inHours < 1) {
+    return '${duration.inMinutes}m ${duration.inSeconds.remainder(60)}s';
+  }
+  return '${duration.inHours}h ${duration.inMinutes.remainder(60)}m';
 }
 
 List<String> extractToolPaths(String raw) {
@@ -6743,6 +8134,61 @@ enum MessageRole { user, assistant }
 
 enum ConversationElementKind { text, tool, ask }
 
+class ChatConversation {
+  ChatConversation({
+    required this.id,
+    required this.title,
+    this.context,
+    this.status = 'ready',
+  });
+
+  final String id;
+  final String title;
+  final messages = <ChatMessage>[];
+  final toolFeed = <RuntimeTool>[];
+  List<QueuedChatInput> queuedInputs = const [];
+  StreamSubscription<RuntimeEvent>? activeTurnSubscription;
+  Completer<void>? activeTurnDone;
+  ChatMessage? activeAssistant;
+  RuntimeContext? context;
+  bool busy = false;
+  bool stopRequested = false;
+  String status;
+
+  int get userCount =>
+      messages.where((message) => message.role == MessageRole.user).length;
+
+  int get assistantCount =>
+      messages.where((message) => message.role == MessageRole.assistant).length;
+
+  int get messageCount => userCount + assistantCount;
+
+  String get resolvedTitle {
+    for (final message in messages) {
+      if (message.role == MessageRole.user && message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 72);
+      }
+    }
+    return title;
+  }
+
+  String get preview {
+    for (final message in messages.reversed) {
+      if (message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 140);
+      }
+    }
+    if (busy) {
+      return status;
+    }
+    return 'No messages yet';
+  }
+
+  bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
+
+  bool get canStop => busy && activeTurnSubscription != null;
+}
+
 class ConversationElement {
   ConversationElement.text(this.text)
       : kind = ConversationElementKind.text,
@@ -6772,19 +8218,40 @@ class ConversationElement {
 }
 
 class ChatMessage {
-  ChatMessage.user(this.text)
+  ChatMessage.user(this.text, {DateTime? startedAt})
       : role = MessageRole.user,
-        turnDone = true;
+        turnDone = true,
+        startedAt = startedAt ?? DateTime.now() {
+    completedAt = this.startedAt;
+  }
 
-  ChatMessage.assistant(this.text, {this.turnDone = true})
-      : role = MessageRole.assistant;
+  ChatMessage.assistant(this.text, {this.turnDone = true, DateTime? startedAt})
+      : role = MessageRole.assistant,
+        startedAt = startedAt ?? DateTime.now() {
+    if (turnDone) {
+      completedAt = this.startedAt;
+    }
+  }
 
   final MessageRole role;
+  final DateTime startedAt;
   String text;
   bool turnDone;
+  DateTime? completedAt;
   final tools = <String, RuntimeTool>{};
   final asks = <RuntimeAsk>[];
   final elements = <ConversationElement>[];
+
+  Duration elapsed([DateTime? now]) {
+    final end = completedAt ?? now ?? DateTime.now();
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markTurnDone([DateTime? at]) {
+    turnDone = true;
+    completedAt ??= at ?? DateTime.now();
+  }
 
   List<ConversationElement> get displayElements {
     if (elements.isNotEmpty) {
@@ -6818,16 +8285,34 @@ class ChatMessage {
     elements.add(ConversationElement.text(value));
   }
 
+  void insertTextBeforeToolsWhenEmpty(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    if (text.trim().isNotEmpty) {
+      appendText(value);
+      return;
+    }
+    text = value;
+    if (elements.isNotEmpty &&
+        elements.first.kind == ConversationElementKind.text) {
+      elements.first.text = value + elements.first.text;
+      return;
+    }
+    elements.insert(0, ConversationElement.text(value));
+  }
+
   void upsertTool(RuntimeTool tool) {
-    tools[tool.key] = tool;
+    final merged = mergeRuntimeTool(tools[tool.key], tool);
+    tools[merged.key] = merged;
     for (final element in elements) {
       if (element.kind == ConversationElementKind.tool &&
-          element.toolKey == tool.key) {
-        element.tool = tool;
+          element.toolKey == merged.key) {
+        element.tool = merged;
         return;
       }
     }
-    elements.add(ConversationElement.tool(tool));
+    elements.add(ConversationElement.tool(merged));
   }
 
   void appendAsk(RuntimeAsk ask) {
@@ -6921,12 +8406,17 @@ bool isImageAttachmentPath(String path) {
 }
 
 class TasteCodeApi {
-  TasteCodeApi({required String baseUrl, http.Client? client})
-      : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
-        _client = client ?? http.Client();
+  TasteCodeApi({
+    required String baseUrl,
+    http.Client? client,
+    http.Client Function()? streamClientFactory,
+  })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+        _client = client ?? http.Client(),
+        _streamClientFactory = streamClientFactory ?? http.Client.new;
 
   final String baseUrl;
   final http.Client _client;
+  final http.Client Function() _streamClientFactory;
 
   Future<RuntimeSession> fetchSession() async {
     final response = await _client.get(_uri('/api/session'));
@@ -7066,23 +8556,33 @@ class TasteCodeApi {
     return TerminalEvent.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
-  Stream<RuntimeEvent> streamTurn(String input) async* {
+  Stream<RuntimeEvent> streamTurn(String input, {String? chatId}) async* {
+    final body = <String, String>{'input': input};
+    final trimmedChatId = chatId?.trim() ?? '';
+    if (trimmedChatId.isNotEmpty) {
+      body['chatId'] = trimmedChatId;
+    }
     final request = http.Request('POST', _uri('/api/turn'))
       ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode({'input': input});
-    final response = await _client.send(request);
-    if (response.statusCode != 200) {
-      final body = await response.stream.bytesToString();
-      throw TasteCodeApiException(response.statusCode, body);
-    }
-    await for (final line in response.stream
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) {
-        continue;
+      ..body = jsonEncode(body);
+    final streamClient = _streamClientFactory();
+    try {
+      final response = await streamClient.send(request);
+      if (response.statusCode != 200) {
+        final body = await response.stream.bytesToString();
+        throw TasteCodeApiException(response.statusCode, body);
       }
-      yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmed)));
+      await for (final line in response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty) {
+          continue;
+        }
+        yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmed)));
+      }
+    } finally {
+      streamClient.close();
     }
   }
 
@@ -7104,6 +8604,29 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeSettings> updatePermissionMode(String permissionMode) async {
+    final current = await fetchSettings();
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(RuntimeSettings(
+        webUI: current.webUI,
+        permissionMode: normalizePermissionMode(permissionMode),
+      ).toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    if (!body.containsKey('permissionMode')) {
+      throw TasteCodeApiException(
+        426,
+        'Runtime server accepted settings but does not support permissionMode updates. Restart the TasteCode web runtime with the latest build.',
+      );
+    }
+    return RuntimeSettings.fromJson(body);
   }
 
   Future<void> answerAsk(String id, String answer) async {
@@ -7135,16 +8658,27 @@ class TasteCodeApiException implements Exception {
 }
 
 class RuntimeSettings {
-  RuntimeSettings({required this.webUI});
+  RuntimeSettings({required this.webUI, required this.permissionMode});
 
   factory RuntimeSettings.fromJson(Map<String, dynamic> json) {
     return RuntimeSettings(
-        webUI: WebUISettings.fromJson(_jsonMap(json['webUI'])));
+      webUI: WebUISettings.fromJson(_jsonMap(json['webUI'])),
+      permissionMode: normalizePermissionMode(
+        _string(
+          json['permissionMode'],
+          fallback: _permissionModeDangerFullAccess,
+        ),
+      ),
+    );
   }
 
   final WebUISettings webUI;
+  final String permissionMode;
 
-  Map<String, dynamic> toJson() => {'webUI': webUI.toJson()};
+  Map<String, dynamic> toJson() => {
+        'webUI': webUI.toJson(),
+        'permissionMode': normalizePermissionMode(permissionMode),
+      };
 }
 
 class WebUISettings {
@@ -7219,7 +8753,10 @@ class RuntimeSession {
       provider: _string(json['provider']),
       sessionId: _string(json['sessionId']),
       autosavePath: _string(json['autosavePath']),
-      permissionMode: _string(json['permissionMode']),
+      permissionMode: normalizePermissionMode(_string(
+        json['permissionMode'],
+        fallback: _permissionModeDangerFullAccess,
+      )),
       cwd: _string(json['cwd']),
       providerHealth: _string(json['providerHealth']),
       providerError: _string(json['providerError']),
@@ -7243,13 +8780,14 @@ class RuntimeSession {
     String? model,
     String? provider,
     int? contextMax,
+    String? permissionMode,
   }) {
     return RuntimeSession(
       model: model ?? this.model,
       provider: provider ?? this.provider,
       sessionId: sessionId,
       autosavePath: autosavePath,
-      permissionMode: permissionMode,
+      permissionMode: permissionMode ?? this.permissionMode,
       cwd: cwd,
       providerHealth: providerHealth,
       providerError: providerError,
@@ -7286,25 +8824,61 @@ class FileEntry {
 
 class ProjectChatHistoryItem {
   ProjectChatHistoryItem({
+    required this.chatId,
     required this.title,
     required this.preview,
     required this.turnCount,
+    required this.userCount,
+    required this.assistantCount,
+    required this.messageCount,
     required this.active,
+    required this.running,
+    required this.status,
   });
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
     return ProjectChatHistoryItem(
+      chatId: _string(json['chatId']),
       title: _string(json['title'], fallback: 'Untitled chat'),
       preview: _string(json['preview']),
       turnCount: _int(json['turnCount']),
+      userCount: _int(json['userCount'], fallback: _int(json['turnCount'])),
+      assistantCount: _int(json['assistantCount']),
+      messageCount: _int(json['messageCount']),
       active: _bool(json['active']),
+      running: false,
+      status: '',
     );
   }
 
+  factory ProjectChatHistoryItem.fromChat(
+    ChatConversation chat, {
+    required bool active,
+  }) {
+    return ProjectChatHistoryItem(
+      chatId: chat.id,
+      title: chat.resolvedTitle,
+      preview: chat.preview,
+      turnCount: chat.userCount,
+      userCount: chat.userCount,
+      assistantCount: chat.assistantCount,
+      messageCount: chat.messageCount,
+      active: active,
+      running: chat.hasLiveWork,
+      status: chat.status,
+    );
+  }
+
+  final String chatId;
   final String title;
   final String preview;
   final int turnCount;
+  final int userCount;
+  final int assistantCount;
+  final int messageCount;
   final bool active;
+  final bool running;
+  final String status;
 }
 
 class PluginSummaryItem {
@@ -7448,6 +9022,23 @@ class RuntimeTool {
     }
     return trimmed.length > 42 ? '${trimmed.substring(0, 42)}...' : trimmed;
   }
+}
+
+RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
+  if (previous == null) {
+    return incoming;
+  }
+  return RuntimeTool(
+    id: incoming.id.isNotEmpty ? incoming.id : previous.id,
+    name: incoming.name.isNotEmpty && incoming.name != 'tool'
+        ? incoming.name
+        : previous.name,
+    input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
+    output:
+        incoming.output.trim().isNotEmpty ? incoming.output : previous.output,
+    isError: incoming.isError || previous.isError,
+    running: incoming.running,
+  );
 }
 
 class EmbeddedTerminalSession {
@@ -7693,6 +9284,8 @@ class RuntimeLogSource {
     required this.kind,
     required this.path,
     required this.exists,
+    required this.size,
+    required this.modified,
     required this.error,
   });
 
@@ -7701,6 +9294,8 @@ class RuntimeLogSource {
       kind: _string(json['kind'], fallback: 'log'),
       path: _string(json['path']),
       exists: _bool(json['exists']),
+      size: _int(json['size']),
+      modified: _string(json['modified']),
       error: _string(json['error']),
     );
   }
@@ -7708,6 +9303,8 @@ class RuntimeLogSource {
   final String kind;
   final String path;
   final bool exists;
+  final int size;
+  final String modified;
   final String error;
 }
 
@@ -7911,6 +9508,92 @@ String summarizeToolInput(String raw) {
   } catch (_) {}
   final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
   return compact.length > 96 ? '${compact.substring(0, 96)}...' : compact;
+}
+
+String projectNameFromPath(String path, {String fallback = 'Project'}) {
+  final parts = path.trim().split(RegExp(r'[/\\]+')).where((p) => p.isNotEmpty);
+  return parts.isEmpty ? fallback : parts.last;
+}
+
+const permissionModeOptions = <String>[
+  _permissionModeReadOnly,
+  _permissionModeWorkspaceWrite,
+  _permissionModeDangerFullAccess,
+];
+
+String normalizePermissionMode(String value) {
+  final normalized = value.trim().toLowerCase().replaceAll('_', '-');
+  switch (normalized) {
+    case 'readonly':
+    case 'read-only':
+    case 'read':
+    case 'plan':
+      return _permissionModeReadOnly;
+    case 'workspace-write':
+    case 'workspace':
+    case 'acceptedits':
+    case 'auto':
+      return _permissionModeWorkspaceWrite;
+    case 'danger-full-access':
+    case 'full-access':
+    case 'full':
+    case 'dontask':
+      return _permissionModeDangerFullAccess;
+    default:
+      return _permissionModeDangerFullAccess;
+  }
+}
+
+String permissionModeLabel(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return 'Read only';
+    case _permissionModeWorkspaceWrite:
+      return 'Workspace write';
+    case _permissionModeDangerFullAccess:
+      return 'Full access';
+    default:
+      return 'Full access';
+  }
+}
+
+String permissionModeDescription(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return 'Inspect files and ask before making changes.';
+    case _permissionModeWorkspaceWrite:
+      return 'Edit files inside the active workspace.';
+    case _permissionModeDangerFullAccess:
+      return 'Run unrestricted tools after macOS allows disk access.';
+    default:
+      return 'Run unrestricted tools after macOS allows disk access.';
+  }
+}
+
+IconData permissionModeIcon(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return Icons.visibility_outlined;
+    case _permissionModeWorkspaceWrite:
+      return Icons.edit_note_outlined;
+    case _permissionModeDangerFullAccess:
+      return Icons.security;
+    default:
+      return Icons.security;
+  }
+}
+
+Color permissionModeColor(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return _blue;
+    case _permissionModeWorkspaceWrite:
+      return _green;
+    case _permissionModeDangerFullAccess:
+      return _yellow;
+    default:
+      return _yellow;
+  }
 }
 
 Map<String, dynamic> _jsonMap(Object? value) {

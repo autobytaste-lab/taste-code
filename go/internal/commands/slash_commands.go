@@ -169,6 +169,14 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	return reg
 }
 
+// SetPermissionMode updates the mode exposed to slash command handlers.
+func (r *CommandRegistry) SetPermissionMode(mode runtime.PermissionMode) {
+	if r == nil || r.ctx == nil {
+		return
+	}
+	r.ctx.PermissionMode = mode
+}
+
 // Register adds a command to the registry.
 func (r *CommandRegistry) Register(cmd *SlashCommand) {
 	r.commands[strings.ToLower(cmd.Name)] = cmd

@@ -83,11 +83,15 @@ func TestParsePermissionMode(t *testing.T) {
 		{"default", PermissionReadOnly},
 		{"plan", PermissionReadOnly},
 		{"read-only", PermissionReadOnly},
+		{"readonly", PermissionReadOnly},
+		{"read_only", PermissionReadOnly},
 		{"acceptEdits", PermissionWorkspaceWrite},
 		{"auto", PermissionWorkspaceWrite},
 		{"workspace-write", PermissionWorkspaceWrite},
+		{"workspace_write", PermissionWorkspaceWrite},
 		{"dontAsk", PermissionDangerFullAccess},
 		{"danger-full-access", PermissionDangerFullAccess},
+		{"danger_full_access", PermissionDangerFullAccess},
 	}
 
 	for _, tt := range tests {
@@ -914,6 +918,37 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) {
 		t.Fatalf("webUI settings = %+v", web)
+	}
+}
+
+func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
+	tmpDir := t.TempDir()
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settingsPath := filepath.Join(settingsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(`{"defaultProvider":"openai","custom":true}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	if err := SetPermissionModeInSettings(tmpDir, PermissionWorkspaceWrite); err != nil {
+		t.Fatalf("SetPermissionModeInSettings: %v", err)
+	}
+
+	var saved map[string]interface{}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if saved["defaultProvider"] != "openai" || saved["custom"] != true {
+		t.Fatalf("unrelated settings not preserved: %+v", saved)
+	}
+	if saved["permissionMode"] != "workspace-write" {
+		t.Fatalf("permissionMode = %v, want workspace-write", saved["permissionMode"])
 	}
 }
 

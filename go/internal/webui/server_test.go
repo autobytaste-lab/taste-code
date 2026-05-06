@@ -78,7 +78,7 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 		FileTreeMaxDepth:     7,
 		ChatHistoryLimit:     11,
 	}
-	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, Settings: initial})
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, Settings: initial, PermissionMode: "workspace_write"})
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
 	getRec := httptest.NewRecorder()
@@ -92,6 +92,9 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 	if getBody.WebUI.Port != 9090 || getBody.WebUI.FileTreeMaxDepth != 7 {
 		t.Fatalf("unexpected GET settings: %+v", getBody.WebUI)
+	}
+	if getBody.PermissionMode != "workspace-write" {
+		t.Fatalf("permissionMode = %q, want workspace-write", getBody.PermissionMode)
 	}
 
 	postBody := `{"webUI":{"host":"127.0.0.1","port":9091,"readHeaderTimeoutMs":23000,"fileTreeDefaultDepth":4,"fileTreeMaxDepth":2,"chatHistoryLimit":9}}`
@@ -108,6 +111,9 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	if postResponse.WebUI.Port != 9091 || postResponse.WebUI.FileTreeDefaultDepth != 4 || postResponse.WebUI.FileTreeMaxDepth != 4 || postResponse.WebUI.ChatHistoryLimit != 9 {
 		t.Fatalf("unexpected POST settings: %+v", postResponse.WebUI)
 	}
+	if postResponse.PermissionMode != "workspace-write" {
+		t.Fatalf("permissionMode changed unexpectedly: %+v", postResponse)
+	}
 
 	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
 	if err != nil {
@@ -115,6 +121,54 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"webUI"`) || !strings.Contains(string(data), `"port": 9091`) {
 		t.Fatalf("settings.json missing persisted webUI: %s", data)
+	}
+}
+
+func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
+	dir := t.TempDir()
+	var applied config.PermissionMode
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            dir,
+		PermissionMode: "read-only",
+		SetPermissionMode: func(mode config.PermissionMode) error {
+			applied = mode
+			return nil
+		},
+	})
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"permissionMode":"danger_full_access"}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode post settings: %v", err)
+	}
+	if body.PermissionMode != "danger-full-access" {
+		t.Fatalf("permissionMode = %q, want danger-full-access", body.PermissionMode)
+	}
+	if applied != config.PermissionDangerFullAccess {
+		t.Fatalf("applied mode = %v, want danger-full-access", applied)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"permissionMode": "danger-full-access"`) {
+		t.Fatalf("settings.json missing persisted permissionMode: %s", data)
+	}
+}
+
+func TestSettingsEndpointRejectsInvalidPermissionMode(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"permissionMode":"root-everywhere"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -337,7 +391,7 @@ func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 		t.Fatalf("history len = %d, want 1: %+v", len(body.History), body)
 	}
 	item := body.History[0]
-	if item.Title != "Build a project dashboard" || item.Preview != "Add a review panel" || item.TurnCount != 2 || !item.Active {
+	if item.Title != "Build a project dashboard" || item.Preview != "Add a review panel" || item.TurnCount != 2 || item.UserCount != 2 || item.AssistantCount != 1 || item.MessageCount != 3 || !item.Active {
 		t.Fatalf("unexpected chat history item: %+v", item)
 	}
 	if strings.Contains(rec.Body.String(), "session-secret") || strings.Contains(rec.Body.String(), "chat.jsonl") {
@@ -508,6 +562,138 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 	if !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
 		t.Fatalf("missing expected events: %#v", events)
+	}
+}
+
+func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if input == "first" {
+				close(firstEntered)
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return tui.BubbleREPLSubmitResult{}, ctx.Err()
+				}
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: input})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	firstDone := make(chan error, 1)
+	go func() {
+		res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"first"}`))
+		if err != nil {
+			firstDone <- err
+			return
+		}
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+		firstDone <- err
+	}()
+
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first turn")
+	}
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"second"}`))
+	if err != nil {
+		t.Fatalf("post second turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("second status = %d", res.StatusCode)
+	}
+	close(releaseFirst)
+
+	var events []streamEvent
+	if err := scanNDJSON(res.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan second stream: %v", err)
+	}
+	if len(events) < 3 || events[0].Type != "start" || !hasEvent(events, "queued") || !hasEvent(events, "done") {
+		t.Fatalf("second stream did not queue then run: %#v", events)
+	}
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatalf("first turn failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first stream completion")
+	}
+}
+
+func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if chatID == "chat-a" {
+				close(firstEntered)
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return tui.BubbleREPLSubmitResult{}, ctx.Err()
+				}
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: chatID + ":" + input})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	firstDone := make(chan error, 1)
+	go func() {
+		res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-a","input":"first"}`))
+		if err != nil {
+			firstDone <- err
+			return
+		}
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+		firstDone <- err
+	}()
+
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first chat")
+	}
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-b","input":"second"}`))
+	if err != nil {
+		t.Fatalf("post second chat: %v", err)
+	}
+	defer res.Body.Close()
+	var events []streamEvent
+	if err := scanNDJSON(res.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan second chat stream: %v", err)
+	}
+	if hasEvent(events, "queued") || !hasEvent(events, "text") || !hasEvent(events, "done") {
+		t.Fatalf("second chat should run independently without queued event: %#v", events)
+	}
+	close(releaseFirst)
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatalf("first chat failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first chat completion")
 	}
 }
 

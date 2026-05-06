@@ -164,6 +164,8 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"Working directory status:",
 		"Workspace context:",
 		"Recent commits:",
+		"## Assistant Visibility",
+		"Before calling one or more tools",
 		"## Host Environment",
 		"Operating system:",
 		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
@@ -179,6 +181,8 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 	got := rt.enrichedSystemPrompt("base instructions", "")
 	for _, want := range []string{
 		"base instructions",
+		"## Assistant Visibility",
+		"Before calling one or more tools",
 		"## Host Environment",
 		"Operating system: " + hostOSDisplayName(goruntime.GOOS) + " (" + goruntime.GOOS + ")",
 		"Default shell:",

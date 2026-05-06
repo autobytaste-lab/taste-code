@@ -1,44 +1,47 @@
 # Codebase Testing
 
-Live refreshed: 2026-05-05T14:28Z
+Live refreshed: 2026-05-05T16:45Z
 Workspace: `/Users/dev/autobytaste/taste-code`
-Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
-
+Graph preflight: updated to current dirty workspace before mapping.
 
 ## Test Layout
 
-- Go tests are colocated as `*_test.go` across `go/internal/*` and `go/cmd/tastecode`.
-- Live `go test -list` over focused packages (`./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`) produced extensive test names, especially for provider clients, mock service, runtime tools, TUI, Web UI, and CLI dispatch. The command emitted output but the shell wrapper timed out due to volume; rerun with narrower packages for pass/fail.
-- Flutter tests live in `clients/flutter/tastecode_ui/test/runtime_models_test.dart` and cover runtime model parsing, tool summaries, attachments, queued input, and terminal helpers.
-- Python tests live in `tests/test_porting_workspace.py`; graph highlighted `test_root_file_coverage_is_complete_when_local_archive_exists`, `test_route_and_show_entry_cli_run`, and `test_command_graph_and_tool_pool_cli_run`.
-- Rust tests run through the workspace per `.github/workflows/rust-ci.yml`.
+- **Go:** 94 `*_test.go` files found under `go/` excluding local `.tastecode` state. Tests are colocated by package under `go/internal/*` and `go/cmd/tastecode`.
+- **Flutter:** `clients/flutter/tastecode_ui/test/runtime_models_test.dart` covers runtime model parsing, developer logs, conversation/tool ordering, diffs, todos, plugin summaries, tool display summaries, attachments, queued input, terminal helpers.
+- **Python:** `tests/test_porting_workspace.py` uses `unittest` and `subprocess` to validate the Python porting/reference CLI (`python -m src.main ...`), command/tool snapshots, route/show/bootstrap/session/remote/tool-pool surfaces.
+- **Rust:** tests are managed through the Rust workspace and documented CI commands in `README.md`/`USAGE.md`/`ROADMAP.md`.
 
 ## Documented Verification Commands
 
-- Go full suite: `cd go && go test ./...`.
+- Go: `cd go && go test ./...`; `cd go && go vet ./...`; `cd go && go build ./cmd/tastecode`.
 - Go focused examples: `cd go && go test ./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`.
-- Go test discovery: `cd go && go test -list . ./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`.
-- Flutter analyzer/tests used in recent branch work: `cd clients/flutter/tastecode_ui && dart analyze lib/main.dart`; `flutter test test/runtime_models_test.dart`.
-- Rust CI: `cd rust && cargo fmt --all --check`; `cargo test --workspace`; `cargo clippy --workspace`.
-- Docs source check: `python .github/scripts/check_doc_source_of_truth.py`.
+- Flutter: `cd clients/flutter/tastecode_ui && flutter test test/runtime_models_test.dart`; `flutter analyze lib/main.dart test/runtime_models_test.dart`.
+- Rust: `cd rust && cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo fmt --all --check`.
+- Python: `python -m unittest tests/test_porting_workspace.py`; individual `python -m src.main ...` commands are exercised by the test file.
+- Docs check: `python .github/scripts/check_doc_source_of_truth.py` appears in docs/CI evidence.
 
-## Important Test Areas
+## Recently Observed Verification
 
-- Provider API: Anthropic/OpenAI-compatible request building, streaming/SSE parsing, OAuth, retry/error classification, mock service, token/capability handling (`go/internal/api/*_test.go`).
-- Runtime/tooling: tool registry/executor, permissions, compaction, knowledge graph, model routing, worker/task/team/autonomous surfaces, browser/macOS/video tools (`go/internal/runtime/*_test.go`).
-- TUI: Bubble Tea model update/rendering, tool blocks, layout, themes, status bar, session picker (`go/internal/tui/*_test.go`).
-- Web UI: server routes, settings/plugins/todos/terminal/chat API behavior (`go/internal/webui/server_test.go`).
-- Config: validation, defaults, settings persistence, plugin/Web UI state (`go/internal/config/config_test.go`).
-- Porting/parity: Python tests and Rust workspace checks.
+- Focused Flutter tests/analyzer were run during this session for current dirty Flutter files: `flutter test test/runtime_models_test.dart` printed all 25 tests passed; `flutter analyze lib/main.dart test/runtime_models_test.dart` printed no issues. The shell tool reported timeout after completion text, so rerun directly if a strict exit code transcript is needed.
+- Live inventory of Go tests found provider, runtime, TUI, webui, command, config, mcp, plugin, session, tool, and knowledge graph test files. Full pass/fail was not run during mapping.
+
+## Important Go Test Areas
+
+- Provider/API: `go/internal/api/*_test.go` covers Anthropic, OpenAI-compatible, provider routing, OAuth, dotenv/env, HTTP client, SSE parser, mock service, prompt cache, errors.
+- Runtime/tooling: `go/internal/runtime/*_test.go` covers conversation loop, permissions, hooks, tool executor, tool registry, file ops, knowledge graph tools, model routing tools, automation/autonomous/team/task/worker/lane events, macOS/browser-like surfaces, telemetry.
+- TUI: `go/internal/tui/*_test.go` covers Bubble REPL behavior, stream rendering, layout, themes, tool blocks, workforce status.
+- Web UI: `go/internal/webui/server_test.go` is the key local API route test file.
+- CLI/commands/config/session: `go/cmd/tastecode/main_test.go`, `go/internal/cli/*_test.go`, `go/internal/commands/*_test.go`, `go/internal/config/config_test.go`, `go/internal/session/*_test.go`.
 
 ## CI Coverage
 
-- GitHub Actions currently visible for Rust CI/release, not Go or Flutter CI.
-- `rust-ci.yml` includes formatting, tests, clippy, and docs source-of-truth checks on Rust/docs paths.
-- `release.yml` builds Rust `rusty-claude-cli`; no Go binary release workflow was observed in live scan.
+- README documents Rust and Go local verification commands.
+- Visible README/ROADMAP references indicate Rust CI has `cargo fmt`, `cargo test --workspace`, `cargo clippy`, and docs source-of-truth checks.
+- No Go or Flutter GitHub workflow was confirmed in the live scan; treat Go/Flutter CI coverage as a gap unless discovered later.
 
 ## Verification Gaps
 
-- Go/Flutter have documented local commands but no observed GitHub workflow in `.github/workflows`.
-- Some live shell wrappers timed out after producing output; use smaller package/test subsets for deterministic pass/fail in Phase 1.
-- Integration tests requiring network credentials, Docker MCP, OAuth files, LSP servers, or macOS/Chrome/FFmpeg should be isolated from default CI.
+- Full `go test ./...`, `go vet ./...`, and Flutter full platform test/build were not run during this mapping.
+- Integration tests requiring provider credentials, OAuth files, Docker MCP, LSP servers, browser/Chrome, macOS screen permissions, or FFmpeg/TTS should be optional and isolated from default CI.
+- Knowledge graph currently indexes Go/Python/JavaScript only; Dart/Rust/Swift changes need language-native tests/analyzers rather than graph impact alone.
+- Shell tool timeouts after output mean future verification should use narrower commands, explicit package lists, or direct terminal runs when strict pass/fail is required.

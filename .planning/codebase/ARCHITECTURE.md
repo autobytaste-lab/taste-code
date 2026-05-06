@@ -1,76 +1,80 @@
 # Codebase Architecture
 
-Live refreshed: 2026-05-05T14:28Z
+Live refreshed: 2026-05-05T16:45Z
 Workspace: `/Users/dev/autobytaste/taste-code`
-Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
-
+Graph preflight: stale graph updated to 8,597 nodes and 53,823 edges; graph architecture used for hub/entrypoint evidence.
 
 ## Architectural Shape
 
-TasteCode is layered around process entry/UX surfaces, a shared conversation runtime, model provider clients, durable session/config state, and capability providers. Frontends (TUI, Web UI/API, Flutter client, one-shot CLI) feed the same runtime contract rather than owning separate agent engines.
+TasteCode is layered around a shared Go conversation runtime with multiple user surfaces. CLI commands, the Bubble Tea TUI, the local Web UI/API, and the Flutter client converge on the same runtime and session/tool/provider contracts rather than separate agent engines.
 
 ```text
-cmd/tastecode ──> internal/cli + internal/commands
-      │
-      ├── TUI: internal/tui
-      ├── Web/API: internal/webui <── Flutter client
-      └── Prompt/REPL setup
-             │
-             v
+cmd/tastecode
+  ├─ internal/cli: argv parsing/help
+  ├─ internal/commands: slash commands
+  ├─ internal/tui: Bubble Tea REPL
+  ├─ internal/webui: local HTTP/WebSocket runtime API ──> Flutter client
+  └─ prompt/repl/web setup
+        │
+        v
 internal/runtime.ConversationRuntime
-      │
-      ├── internal/api provider clients
-      ├── internal/session persistence
-      ├── internal/tools local tools
-      ├── internal/mcp external MCP tools
-      ├── internal/plugin + go/plugins bundled tools
-      ├── internal/lsp language intelligence
-      ├── internal/knowledgegraph graph tools
-      └── registry/remote/telemetry/policy/modelrouting
+  ├─ internal/api: provider clients/auth/SSE/wire formats
+  ├─ internal/session: persistence/export/resume/compaction backups
+  ├─ internal/tools: built-in bash/file/search/web/lsp/skill/task tools
+  ├─ internal/mcp: external MCP tools/resources/auth
+  ├─ internal/plugin + go/plugins: bundled/external plugin tools
+  ├─ internal/knowledgegraph: graph search/query/impact/context tools
+  ├─ internal/runtime/modelrouting: agent model routing
+  └─ policy/telemetry/tracing/remote/registry/hooks
 ```
 
 ## Main Runtime Flow
 
-1. `go/cmd/tastecode/main.go::main` parses commands and dispatches to modes such as `runRepl`, `runWeb`, and `runPrompt`.
-2. Setup loads `.tastecode/settings.json`, provider settings, permissions, MCP servers, plugins, LSP servers, session state, telemetry, and prompt context.
-3. `go/internal/api/client.go` constructs the provider client and normalizes provider/base URL/auth settings.
-4. `go/internal/runtime/conversation.go::New` constructs `ConversationRuntime`; `RunTurn` is the central turn loop.
-5. `RunTurn` appends user messages, builds enriched prompts/tool definitions, streams model events, collects tool calls, executes tool uses locally or externally, emits stream callbacks, tracks usage, retries empty streams, and handles pre/post compaction.
-6. Tool execution dispatches through runtime registry/executor to `internal/tools`, MCP, plugins, LSP, knowledge graph, browser/macOS/video helpers, task/team/agent/automation workers, or file/shell operations.
-7. Sessions and UI layers persist and render messages, streaming events, tool blocks, statuses, todos, diffs, terminal events, and chat history.
+1. `go/cmd/tastecode/main.go::main` initializes logging, parses `os.Args` through `cli.ParseArgs`, and dispatches to command handlers.
+2. REPL/web/prompt setup loads configuration, provider settings, sessions, permissions, MCP managers, plugin managers, LSP, telemetry, prompt context, and UI/web bridges.
+3. `go/internal/api/client.go::NewClient` validates runtime config, resolves default/named provider, base URL, auth settings, OpenAI/Codex backend mode, model, HTTP timeout, and model capabilities.
+4. `go/internal/runtime/conversation.go::ConversationRuntime` is the core engine. Its options configure permissions, tool executor, allowed tools, plugin tools, prompt context, hooks, parallelism, tracing, and logger.
+5. `ConversationRuntime.RunTurn` orchestrates user message append, prompt/tool definition generation, streaming provider calls, tool-call iteration, usage tracking, retries, compaction, callbacks, and session mutation.
+6. `go/internal/runtime/tool_executor.go::Execute` canonicalizes tool names and dispatches to built-in handlers, MCP, plugin/builtin tool bridge, browser/macOS/video helpers, agents, tasks, teams, cron, remote triggers, worker controls, and knowledge graph tools.
+7. Frontends render or expose the same events: TUI displays Bubble Tea stream/tool/session state; Web UI exposes HTTP/WS routes; Flutter parses those API JSON models.
 
-## Graph-Ranked Hubs
+## Graph-Ranked Hubs And Risky Coupling
 
-Knowledge graph architecture highlights these high-degree nodes:
+Knowledge graph ranked these high-degree nodes/packages:
 
-- Package `runtime` — highest-degree integration point.
-- Package `api` — provider boundary.
+- Package `runtime` — highest-degree integration point, 1,519 total degree.
+- Package `api` — provider boundary, 702 total degree.
 - `go/cmd/tastecode/main.go::runReplFrontend` — large frontend setup/orchestration hub.
-- Packages `tools`, `mcp`, `tui`, `commands`, `cli`, `session`, `knowledgegraph`, `config`, `types`.
+- Packages `tools`, `mcp`, `tui`, `commands`, `cli`, `session`, `knowledgegraph`, `config`, and `types`.
 - `go/internal/commands/slash_commands.go::renderGSDPluginOutput` and `renderVideoPluginOutput` — plugin output rendering hubs.
-- `go/internal/tui/bubble_repl.go::bubbleREPLModel.Update` — key TUI event/update hub.
+- `go/internal/tui/bubble_repl.go::bubbleREPLModel.Update` — central TUI update loop.
+- `go/internal/webui/server.go` — large Web UI/API surface and Flutter boundary.
 
 ## Provider Routing And Auth
 
-- `go/internal/api/provider_routing.go` maps model aliases/prefixes to Anthropic, OpenAI-compatible, xAI, DashScope/Qwen/Kimi, and Codex-style backends.
-- `go/internal/api/openai_compat.go` and `anthropic.go` handle wire formats and SSE parsing.
-- `go/internal/api/codex_oauth.go` and `oauth_bearer.go` support OAuth/bearer flows.
-- `go/internal/runtime/modelrouting/` adds agent-lane routing and route preview/health tooling above provider clients.
+- Provider selection is normalized in `go/internal/api/client.go` and provider routing files. Supported provider families include Anthropic, OpenAI-compatible, xAI, DashScope, and Codex/OpenAI Responses-style backend.
+- Authentication sources include API key env vars, provider-specific base URL env vars, OAuth bearer token support, and named provider config.
+- Use mock-provider tests for deterministic verification because live provider behavior is external and streaming-sensitive.
+
+## Tool And Plugin Architecture
+
+- Tool execution is centralized in runtime executor and registry. Built-in tools include file ops, bash, search, web fetch/search, LSP, skills, notebooks, macOS, browser, video, model registry, knowledge graph, tasks/teams/cron, MCP, and worker lifecycle controls.
+- `go/internal/plugin/manager.go` discovers configured plugin roots, manages lifecycle hooks (`session_start`, `message_before`, `tool_call`, `tool_result`, etc.), and exposes enabled plugin tools.
+- `go/internal/runtime/plugin_tools.go` adapts plugin tools into runtime tool definitions/execution.
+- GSD and video are bundled Python-driven plugins with markdown assets and slash-command renderers in `go/internal/commands/slash_commands.go`.
 
 ## Web UI / Flutter Architecture
 
-- `go/internal/webui/server.go::Serve` exposes the local HTTP runtime bridge used by browser and Flutter clients.
-- The current dirty branch adds/extends APIs for settings, todos, plugins, terminals, files, diffs, sessions, chat turns, runtime metadata, and local app state.
-- `clients/flutter/tastecode_ui` is intentionally thin: it models API JSON and renders UI; it does not embed a conversation runtime.
+- `go/internal/webui/server.go::Serve` builds the local runtime API server, defaults to `127.0.0.1:8765`, and registers API routes with CORS.
+- The server manages pending ask prompts, terminal sessions/PTY state, plugin/settings/todos/session/file/diff/log/chat endpoints, and `/api/turn` for runtime interaction.
+- Flutter is a thin API client: current tests focus on parsing/formatting runtime models, tool details, logs, todos, attachments, queued input, and terminal helpers.
 
-## GSD Architecture
+## GSD Mapping Architecture
 
-- `/gsd map` is backed by `go/plugins/gsd/tools/gsd.py` and writes `.planning/codebase/*.md` plus `.tastecode/gsd/codebase-map.json`.
-- GSD assets under `go/plugins/gsd/assets` define commands, workflows, agents, and references. The slash-command bridge is in `go/internal/commands/slash_commands.go`.
-- This live map refreshed the graph, inspected real manifests/entrypoints/config/tests, and launched focused mapper lanes. The team lanes were started as `team_69f9fab8_1`; map updates here do not depend on their completion.
+- `/gsd map` is backed by `go/plugins/gsd/tools/gsd.py`. It scans files, infers use cases, writes `.planning/codebase/*.md`, and persists `.tastecode/gsd/codebase-map.json`.
+- Live mapping went beyond deterministic scan: graph was refreshed, architecture and related-context queries were run, real files/manifests/tests were read, and a focused mapper team was launched (`team_69fa1ef2_1`) for stack/integrations, architecture/structure, and testing/risks.
 
 ## Boundary Risks
 
-- `go/cmd/tastecode/main.go`, `go/internal/runtime/conversation.go`, `go/internal/webui/server.go`, and `clients/flutter/tastecode_ui/lib/main.dart` are large integration files; changes here can cross many boundaries.
-- Provider/API behavior depends on external services; prefer mock-service/unit tests for deterministic verification.
-- The Go implementation is active while Rust CI/release still exists, so parity and source-of-truth expectations can diverge.
+- Large integration files (`go/cmd/tastecode/main.go`, `go/internal/runtime/conversation.go`, `go/internal/runtime/tool_executor.go`, `go/internal/webui/server.go`, `clients/flutter/tastecode_ui/lib/main.dart`, `go/plugins/gsd/tools/gsd.py`) should receive focused tests for any change.
+- The graph does not index Dart/Rust/Swift deeply, so architecture mapping for Flutter/Rust/native code relies on file reads/manifests rather than graph relationships.

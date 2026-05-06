@@ -1,46 +1,52 @@
 # Codebase Conventions
 
-Live refreshed: 2026-05-05T14:28Z
+Live refreshed: 2026-05-05T16:45Z
 Workspace: `/Users/dev/autobytaste/taste-code`
-Graph: refreshed 2026-05-05T14:11:39Z, 409 indexed Go/Python/JavaScript files, 8,565 nodes, 53,518 edges.
-
 
 ## Repository Practices
 
-- Keep the Go runtime as the active implementation while Rust remains stable/reference and parity-sensitive.
-- Prefer package-local tests for Go changes; use focused `go test ./path` commands before broad suites.
-- `.planning/codebase` uses seven standard GSD documents: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, `CONCERNS.md`.
-- `.tastecode/settings.json` is local runtime state; avoid assuming checked-in credentials or provider availability.
+- Treat Go as the active implementation and Rust as stable/reference/parity-sensitive unless a task explicitly targets Rust.
+- Use focused local tests before broad suites, especially around large Go integration packages and Flutter model/UI changes.
+- Keep the seven standard GSD codebase documents: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, `CONCERNS.md`.
+- Use graph preflight for mapping/refactor tasks, but remember graph coverage excludes Dart/Rust/Swift in this workspace.
+- Do not assume local `.tastecode/` state is portable; it contains sessions, graph DBs, settings, browser profiles, and GSD metadata.
 
 ## Go Conventions
 
-- Standard Go package layout under `go/internal/...`; shared contracts in `go/internal/types`.
-- Runtime integrations are constructor/options driven (`ConversationRuntime` options such as `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithPermissionPolicy`, etc.).
-- Tests use Go's `testing` package with descriptive `Test...` names and package-local fixtures/mocks.
-- Error and provider behavior is heavily tested; prefer adding table/unit tests near changed package.
-- Large orchestration files (`cmd/tastecode/main.go`, `runtime/conversation.go`, `webui/server.go`) should be changed carefully and accompanied by targeted tests.
+- Standard Go package layout under `go/internal/...`; shared cross-package contracts are in `go/internal/types`.
+- Runtime uses option-style construction (`WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithPermissionPolicy`, `WithPromptContextProvider`, etc.) around `ConversationRuntime`.
+- Tool names are canonicalized and dispatched centrally in `go/internal/runtime/tool_executor.go`; add tests near executor/registry when introducing tool surfaces.
+- Slash commands are registered in `go/internal/commands/slash_commands.go::NewCommandRegistry`; new commands should include handler tests/spec coverage.
+- Configuration defaults live in `go/internal/config/types.go::DefaultSettingsJSON`; changes here affect fresh installs and runtime assumptions.
+- Prefer package-local Go tests with descriptive `Test...` names; provider/network behavior should use mocks/fakes.
 
 ## Flutter Conventions
 
-- Flutter app is a thin local client over the Go Web UI API; maintain JSON model parity with `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
-- Use `TASTECODE_API_BASE` dart-define for non-default local server endpoints.
-- macOS file picker/drop behavior depends on CocoaPods/plugin registration and sandbox entitlements.
+- Flutter app should remain a thin client over the Go Web UI API, not a separate runtime.
+- Maintain JSON model parity with Go Web UI responses through `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
+- Use `TASTECODE_API_BASE` dart define for non-default local runtime API endpoints.
+- Because `lib/main.dart` is currently a large single-file app, prefer small, tested helper functions for model/formatting changes and consider extraction when making sustained UI changes.
 
 ## Rust Conventions
 
-- Rust workspace uses edition 2021 and `unsafe_code = "forbid"` in `rust/Cargo.toml`.
-- CI enforces `cargo fmt`, `cargo test`, and `cargo clippy` for Rust/docs paths.
-- Treat Rust as behavior/reference unless a task explicitly targets Rust implementation.
+- Rust workspace uses edition 2021 and forbids unsafe code at workspace lint level.
+- CI/documented gates are `cargo fmt --all --check`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings`.
+- Treat Rust behavior/docs as parity references for Go work unless the roadmap says otherwise.
+
+## Python / Plugin Conventions
+
+- Python under `go/plugins/*/tools` acts as plugin drivers and writes structured JSON to stdout.
+- GSD plugin state lives in `.planning` and `.tastecode/gsd`; asset names are simple markdown basenames and validated in `gsd.py`.
+- Root `src/` Python modules and `tests/test_porting_workspace.py` support porting/reference workflows; no Python package manifest was found.
 
 ## Documentation And Source Of Truth
 
-- Root README describes the product promise and Go/Rust split.
-- `go/README.md` and `go/docs/architecture.md` are Go-specific architecture references.
-- `.github/scripts/check_doc_source_of_truth.py` rejects stale branding/links in root/docs files.
-- GSD plugin assets contain workflow/agent/reference instructions; changes to GSD behavior should consider both `go/plugins/gsd/tools/gsd.py` and assets.
+- Root README describes product promise, Go/Rust split, local commands, provider/auth matrix, and Flutter startup.
+- `USAGE.md`, `PARITY.md`, `ROADMAP.md`, `go/docs`, and Rust README contain deeper operational history and verification notes.
+- `.github/scripts/check_doc_source_of_truth.py` suggests docs have enforced source-of-truth constraints.
 
 ## Tooling Conventions
 
-- Use graph preflight for mapping/refactor tasks when available.
-- Prefer deterministic local tests and mock services before live provider calls.
-- For external tools (MCP, LSP, browser, macOS, video), document required local binaries/credentials and isolate failures from core runtime tests.
+- Prefer deterministic local commands and mock services over live provider calls.
+- For MCP/LSP/browser/macOS/video integrations, document required host tools/permissions and isolate from core tests.
+- When reviewing dirty work, check `git status --short` first; live mapping found current uncommitted work only in Flutter files.
