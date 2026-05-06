@@ -1,4 +1,4 @@
-// BashCommandInput/BashCommandOutput executes shell commands via os/exec with configurable timeout, idleTimeoutMs, background mode, sandbox flags (namespaceRestrictions, isolateNetwork), and filesystem isolation modes.
+// BashCommandInput/BashCommandOutput executes shell commands via os/exec with background mode, sandbox flags (namespaceRestrictions, isolateNetwork), and filesystem isolation modes.
 package tools
 
 import (
@@ -16,9 +16,12 @@ import (
 
 // BashCommandInput is the input schema for bash execution.
 type BashCommandInput struct {
-	Command                   string   `json:"command"`
-	Stdin                     *string  `json:"stdin,omitempty"`
-	Input                     *string  `json:"input,omitempty"`
+	Command string  `json:"command"`
+	Stdin   *string `json:"stdin,omitempty"`
+	Input   *string `json:"input,omitempty"`
+	// Timeout and IdleTimeoutMs are accepted for compatibility with older
+	// provider/tool schemas, but foreground execution intentionally ignores
+	// them. The caller's context is the only automatic cancellation mechanism.
 	Timeout                   *uint64  `json:"timeout,omitempty"`
 	IdleTimeoutMs             *uint64  `json:"idleTimeoutMs,omitempty"`
 	Description               *string  `json:"description,omitempty"`
@@ -73,8 +76,10 @@ func isCharBoundary(s string, i int) bool {
 	return (s[i] & 0xc0) != 0x80
 }
 
-// ExecuteBash runs a shell command with optional timeout and idle detection.
+// ExecuteBash runs a shell command until it exits or the parent context is cancelled.
 func ExecuteBash(ctx context.Context, input BashCommandInput) (BashCommandOutput, error) {
+	input.Timeout = nil
+	input.IdleTimeoutMs = nil
 	cwd, _ := os.Getwd()
 	sandboxStatus := resolveSandboxForInput(&input, cwd)
 
@@ -159,80 +164,30 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 	}, nil
 }
 
-// executeForeground runs a command with optional timeout and idle detection.
+// executeForeground runs a command until it exits or the parent context is cancelled.
 func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
-	// When no timeouts are set, run to natural completion (simple path).
-	if input.Timeout == nil && input.IdleTimeoutMs == nil {
-		cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
-		attachCommandStdin(cmd, input.stdinText())
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
-		}
-		split := splitStdoutStderr(output)
-		stdout := truncateOutput(split.stdout)
-		stderr := truncateOutput(split.stderr)
-
-		var returnCodeInterp *string
-		exitErr, isExit := (err).(*exec.ExitError)
-		if isExit {
-			code := exitErr.ExitCode()
-			s := fmt.Sprintf("exit_code:%d", code)
-			returnCodeInterp = &s
-		}
-
-		stdout, stderr, suppressedExcluded := filterBashExcludedOutput(input.Command, stdout, stderr)
-		if suppressedExcluded > 0 {
-			stderr = appendSuppressedExcludedNotice(stderr, suppressedExcluded)
-		}
-		noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
-
-		return BashCommandOutput{
-			Stdout:                    stdout,
-			Stderr:                    stderr,
-			Interrupted:               false,
-			ReturnCodeInterpretation:  returnCodeInterp,
-			NoOutputExpected:          &noOutputExpected,
-			DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
-		}, nil
-	}
-
-	deadline := time.Duration(0)
-	deadlineReason := "timeout"
-	if input.Timeout != nil && *input.Timeout > 0 {
-		deadline = time.Duration(*input.Timeout) * time.Millisecond
-	}
-	if input.IdleTimeoutMs != nil && *input.IdleTimeoutMs > 0 {
-		idleDeadline := time.Duration(*input.IdleTimeoutMs) * time.Millisecond
-		if deadline == 0 || idleDeadline < deadline {
-			deadline = idleDeadline
-			deadlineReason = "idle_timeout"
-		}
-	}
-
-	runCtx := ctx
-	cancel := func() {}
-	if deadline > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, deadline)
-	}
-	defer cancel()
-
-	cmd := buildCmdForExecution(runCtx, input.Command, cwd, &sandboxStatus)
+	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
 	attachCommandStdin(cmd, input.stdinText())
 	output, err := cmd.CombinedOutput()
 
-	stdout := truncateOutput(string(output))
-	stderr := ""
+	split := splitStdoutStderr(output)
+	stdout := truncateOutput(split.stdout)
+	stderr := truncateOutput(split.stderr)
 	interrupted := false
-	var returnCodeInterp string
+	var returnCodeInterp *string
 
-	if runCtx.Err() == context.DeadlineExceeded {
+	if ctx.Err() != nil {
 		interrupted = true
-		returnCodeInterp = deadlineReason
-		stderr = fmt.Sprintf("Command interrupted: %s", deadlineReason)
+		reason := "cancelled"
+		returnCodeInterp = &reason
+		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
+			stderr += "\n"
+		}
+		stderr += "Command interrupted: cancelled"
 	} else if err != nil {
 		if exitErr, isExit := err.(*exec.ExitError); isExit {
-			returnCodeInterp = fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
+			reason := fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
+			returnCodeInterp = &reason
 		} else {
 			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
 		}
@@ -244,16 +199,11 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 	}
 	noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
 
-	var returnCodeInterpPtr *string
-	if returnCodeInterp != "" {
-		returnCodeInterpPtr = &returnCodeInterp
-	}
-
 	return BashCommandOutput{
 		Stdout:                    stdout,
 		Stderr:                    stderr,
 		Interrupted:               interrupted,
-		ReturnCodeInterpretation:  returnCodeInterpPtr,
+		ReturnCodeInterpretation:  returnCodeInterp,
 		NoOutputExpected:          &noOutputExpected,
 		DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
 	}, nil

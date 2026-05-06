@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ============================================================================
@@ -183,45 +184,76 @@ func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	}
 }
 
-func TestHardCeilingKillsSilentProcess(t *testing.T) {
-	// Rust: hard_ceiling_kills_silent_process
+func TestBashIgnoresHardTimeoutField(t *testing.T) {
 	input := BashCommandInput{
-		Command:                   "sleep 60",
-		Timeout:                   ptrUint64(200),
+		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"hard-ok\", end=\"\")'",
+		Timeout:                   ptrUint64(1),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
 	output, err := ExecuteBash(context.Background(), input)
 	if err != nil {
-		t.Fatalf("command should return: %v", err)
+		t.Fatalf("command should run to completion despite timeout field: %v", err)
 	}
 
-	if !output.Interrupted {
-		t.Error("expected interrupted")
+	if output.Interrupted {
+		t.Fatalf("expected !interrupted, output=%+v", output)
 	}
-	// Go may report timeout differently — check either stdout or stderr
-	combined := output.Stdout + "\n" + output.Stderr
-	if !strings.Contains(combined, "timeout") && !strings.Contains(combined, "interrupted") {
-		t.Logf("output: %q", combined)
+	if output.Stdout != "hard-ok" {
+		t.Fatalf("stdout = %q; want hard-ok", output.Stdout)
+	}
+	if output.ReturnCodeInterpretation != nil && strings.Contains(*output.ReturnCodeInterpretation, "timeout") {
+		t.Fatalf("returnCodeInterpretation = %q; should not be timeout", *output.ReturnCodeInterpretation)
 	}
 }
 
-func TestIdleTimeoutKillsSilentProcess(t *testing.T) {
-	// Rust: idle_timeout_kills_silent_process
+func TestBashIgnoresIdleTimeoutField(t *testing.T) {
 	input := BashCommandInput{
-		Command:                   "sleep 60",
-		Timeout:                   ptrUint64(3000),
-		IdleTimeoutMs:             ptrUint64(200),
+		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"idle-ok\", end=\"\")'",
+		Timeout:                   ptrUint64(1),
+		IdleTimeoutMs:             ptrUint64(1),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
 
 	output, err := ExecuteBash(context.Background(), input)
 	if err != nil {
-		t.Fatalf("command should return: %v", err)
+		t.Fatalf("command should run to completion despite idle timeout field: %v", err)
 	}
 
+	if output.Interrupted {
+		t.Fatalf("expected !interrupted, output=%+v", output)
+	}
+	if output.Stdout != "idle-ok" {
+		t.Fatalf("stdout = %q; want idle-ok", output.Stdout)
+	}
+}
+
+func TestBashStopsWhenParentContextCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		Timeout:                   ptrUint64(1),
+		IdleTimeoutMs:             ptrUint64(1),
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(ctx, input)
+	if err != nil {
+		t.Fatalf("cancelled command should return structured output: %v", err)
+	}
 	if !output.Interrupted {
-		t.Error("expected interrupted")
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "cancelled" {
+		t.Fatalf("returnCodeInterpretation = %v; want cancelled", output.ReturnCodeInterpretation)
+	}
+	if strings.Contains(output.Stderr, "timeout") {
+		t.Fatalf("cancelled command should not report timeout: %q", output.Stderr)
 	}
 }
 

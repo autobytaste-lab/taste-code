@@ -26,17 +26,17 @@ func (s LlmStatus) String() string {
 	case LlmIdle:
 		return "idle"
 	case LlmWaiting:
-		return "waiting…"
+		return "waiting"
 	case LlmPromptProcessing:
-		return "processing…"
+		return "processing"
 	case LlmThinking:
-		return "thinking…"
+		return "thinking"
 	case LlmStreaming:
-		return "streaming…"
+		return "streaming"
 	case LlmPlanning:
-		return "planning…"
+		return "planning"
 	case LlmExecutingTool:
-		return "executing…"
+		return "executing"
 	default:
 		return "unknown"
 	}
@@ -270,16 +270,12 @@ func (s *StatusBar) Render(out io.Writer) error {
 	return flushWriter(out)
 }
 
-// queueLlmStatusLine draws the animated footer during LLM activity.
+// queueLlmStatusLine draws the footer during LLM activity.
 func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
-	const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-
 	var elapsed time.Duration
 	if s.RequestStartedAt != nil {
 		elapsed = time.Since(*s.RequestStartedAt)
 	}
-	frameIdx := int(elapsed.Milliseconds()/120) % len(frames)
-	spinner := string([]rune(frames)[frameIdx])
 	timer := formatElapsed(elapsed)
 	status := s.LlmStatus.String()
 
@@ -314,8 +310,8 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 		speedSegment = "   " + speedTok
 	}
 
-	content := fmt.Sprintf("  %s  %s%s%s   %s   ↑ %s   ↓ %s%s%s   %s",
-		spinner, status, progressSegment, extraSegment, timer, inTok, outTok, speedSegment, ctxStr, modelAbbrev)
+	content := fmt.Sprintf("  %s%s%s   %s   ↑ %s   ↓ %s%s%s   %s",
+		status, progressSegment, extraSegment, timer, inTok, outTok, speedSegment, ctxStr, modelAbbrev)
 
 	contentLen := len([]rune(content))
 	pad := cols - contentLen
@@ -337,8 +333,7 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 	}
 
 	fmt.Fprintf(out, "\x1b[48;2;15;20;40m") // Dark background
-	fmt.Fprintf(out, "%s  %s  ", s.LlmStatus.SpinnerColor(), spinner)
-	fmt.Fprint(out, "\x1b[37m") // White
+	fmt.Fprintf(out, "%s", s.LlmStatus.SpinnerColor())
 	fmt.Fprint(out, status)
 
 	if progressSegment != "" {

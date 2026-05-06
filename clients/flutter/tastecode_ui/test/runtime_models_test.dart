@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
@@ -45,6 +47,116 @@ void main() {
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
     expect(formatContextTokens(256000), '256k');
     expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test('tool timeout output is classified as failed not success', () {
+    final timeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"sleep 1"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: false,
+      running: false,
+    );
+    final ok = RuntimeTool(
+      id: 'call-2',
+      name: 'bash',
+      input: '{"command":"printf ok"}',
+      output: '{"stdout":"ok","interrupted":false}',
+      isError: false,
+      running: false,
+    );
+
+    expect(toolLineStatusText(timeout), 'timeout');
+    expect(toolLineFailed(timeout), isTrue);
+    expect(toolLineSucceeded(timeout), isFalse);
+    expect(toolLineFailed(ok), isFalse);
+    expect(toolLineSucceeded(ok), isTrue);
+  });
+
+  test('final successful tool result replaces stale timeout state', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"git diff --check && go test ./internal/webui"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final finalSuccess = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output:
+          '{"stdout":"ok  github.com/autobytaste-lab/tastecode-go/internal/webui  1.104s","interrupted":false}',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalSuccess);
+
+    expect(merged.input, previousTimeout.input);
+    expect(merged.output, contains('internal/webui'));
+    expect(merged.isError, isFalse);
+    expect(toolLineStatusText(merged), 'success');
+    expect(toolLineFailed(merged), isFalse);
+    expect(toolLineSucceeded(merged), isTrue);
+  });
+
+  test('empty final success clears stale timeout output', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"true"}',
+      output: 'stderr: Command interrupted: timeout',
+      isError: true,
+      running: false,
+    );
+    final finalSuccess = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalSuccess);
+
+    expect(merged.output, isEmpty);
+    expect(merged.isError, isFalse);
+    expect(toolLineFailed(merged), isFalse);
+    expect(toolLineSucceeded(merged), isTrue);
+  });
+
+  test('running tool update clears stale timeout output', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"sleep 2; printf done"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final stillRunning = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, stillRunning);
+
+    expect(merged.output, isEmpty);
+    expect(merged.isError, isFalse);
+    expect(merged.running, isTrue);
+    expect(toolLineStatusText(merged), 'running');
+    expect(toolLineFailed(merged), isFalse);
   });
 
   test('RuntimeGitStatus parses branch and review comment payload', () {
@@ -256,6 +368,114 @@ void main() {
     expect(local.userCount, 1);
     expect(local.assistantCount, 1);
     expect(local.running, isTrue);
+  });
+
+  test(
+      'local chat history fallback archives sessions and preserves scoped todos',
+      () async {
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_ui_chat_');
+    try {
+      final sessionRoot =
+          io.Directory(joinWorkspacePath(dir.path, ['.tastecode', 'sessions']));
+      await io.Directory(joinWorkspacePath(sessionRoot.path, ['workspace-a']))
+          .create(recursive: true);
+      final first = io.File(
+          joinWorkspacePath(sessionRoot.path, ['workspace-a', 'chat-1.jsonl']));
+      final second = io.File(
+          joinWorkspacePath(sessionRoot.path, ['workspace-a', 'chat-2.jsonl']));
+      await first.writeAsString('first\n');
+      await second.writeAsString('second\n');
+      final todo = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'todos',
+        'chat-1',
+        'tastecode-todos.json',
+      ]));
+      await todo.parent.create(recursive: true);
+      await todo.writeAsString('[]');
+
+      final archivedOne = await archiveLocalProjectChatHistoryFiles(
+        workspacePath: dir.path,
+        chatId: 'chat-1',
+      );
+      expect(archivedOne, 1);
+      expect(await first.exists(), isFalse);
+      expect(await second.exists(), isTrue);
+      expect(await todo.exists(), isTrue);
+      final archivedFirst = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace-a',
+        'chat-1.jsonl',
+      ]));
+      expect(await archivedFirst.exists(), isTrue);
+
+      final archivedRest =
+          await archiveLocalProjectChatHistoryFiles(workspacePath: dir.path);
+      expect(archivedRest, 1);
+      expect(await second.exists(), isFalse);
+      final archivedSecond = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace-a',
+        'chat-2.jsonl',
+      ]));
+      expect(await archivedSecond.exists(), isTrue);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('archive chat history API falls back to local archive on 405', () async {
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_ui_405_');
+    final client = _MethodNotAllowedClient();
+    try {
+      final sessionDir = io.Directory(
+          joinWorkspacePath(dir.path, ['.tastecode', 'sessions', 'workspace']));
+      await sessionDir.create(recursive: true);
+      final saved =
+          io.File(joinWorkspacePath(sessionDir.path, ['chat-405.jsonl']));
+      await saved.writeAsString('saved\n');
+
+      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:1', client: client);
+      final result = await api.archiveAllProjectChatHistory(cwd: dir.path);
+
+      expect(result.archived, 1);
+      expect(await saved.exists(), isFalse);
+      final archived = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace',
+        'chat-405.jsonl',
+      ]));
+      expect(await archived.exists(), isTrue);
+      expect(client.methods, ['POST']);
+    } finally {
+      client.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('archive fallback errors are detected for chat history fallback', () {
+    expect(
+      isArchiveFallbackError(
+        TasteCodeApiException(405, '{"error":"method not allowed"}'),
+      ),
+      isTrue,
+    );
+    expect(
+      isArchiveFallbackError(
+        Exception('Archive history failed: HTTP 400: action must be archive'),
+      ),
+      isTrue,
+    );
+    expect(
+      isArchiveFallbackError(TasteCodeApiException(500, 'server error')),
+      isFalse,
+    );
   });
 
   test('ProjectChatConversation converts saved messages to chat', () {
@@ -1107,5 +1327,19 @@ Future<void> _runTestGit(String cwd, List<String> args) async {
   final result = await io.Process.run('git', args, workingDirectory: cwd);
   if (result.exitCode != 0) {
     fail('git ${args.join(' ')} failed: ${result.stderr}${result.stdout}');
+  }
+}
+
+class _MethodNotAllowedClient extends http.BaseClient {
+  final methods = <String>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    methods.add(request.method);
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('{"error":"method not allowed"}')),
+      405,
+      headers: const {'content-type': 'application/json'},
+    );
   }
 }

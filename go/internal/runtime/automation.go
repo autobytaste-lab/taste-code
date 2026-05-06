@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -297,7 +298,7 @@ func launchAutomationPhase(state automationState, params automationInput) (autom
 		Wait:             params.Wait,
 		TimeoutSeconds:   params.TimeoutSeconds,
 	}
-	raw, err := startAutonomousTeam(payload)
+	raw, err := startAutonomousTeam(context.Background(), payload)
 	if err != nil {
 		return automationPhaseLaunch{}, err
 	}

@@ -1499,9 +1499,8 @@ func handleReplBuiltin(input string) (string, error) {
 	}
 
 	replInput := ReplInput{
-		Code:      params.Code,
-		Language:  params.Language,
-		TimeoutMs: params.TimeoutMs,
+		Code:     params.Code,
+		Language: params.Language,
 	}
 
 	out, err := ExecuteREPL(context.Background(), replInput)

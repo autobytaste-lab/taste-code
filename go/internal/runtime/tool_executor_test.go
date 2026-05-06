@@ -758,15 +758,19 @@ func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	}
 }
 
-func TestToolExecutorREPLTimeoutMatchesRustError(t *testing.T) {
+func TestToolExecutorREPLIgnoresModelTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
-	_, err := exec.Execute(context.Background(), "REPL", `{"language":"python","code":"import time; time.sleep(1)","timeout_ms":10}`)
-	if err == nil {
-		t.Fatal("expected timeout error")
+	output, err := exec.Execute(context.Background(), "REPL", `{"language":"python","code":"import time; time.sleep(0.05); print(\"repl-ok\", end=\"\")","timeout_ms":1}`)
+	if err != nil {
+		t.Fatalf("REPL tool execution should ignore model timeout: %v", err)
 	}
-	if !strings.Contains(err.Error(), "REPL execution exceeded timeout of 10 ms") {
-		t.Fatalf("timeout error = %q", err.Error())
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("REPL output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); stdout != "repl-ok" {
+		t.Fatalf("stdout = %q; want repl-ok", stdout)
 	}
 }
 

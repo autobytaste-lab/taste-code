@@ -33,6 +33,8 @@ KINDS = {
 DEPENDENCY_COMMANDS = {
     "ffmpeg": ["ffmpeg", "-version"],
     "yt-dlp": ["yt-dlp", "--version"],
+    "espeak": ["espeak", "--version"],
+    "say": ["say", "--version"],
 }
 
 DEPENDENCY_MODULES = {
@@ -44,11 +46,17 @@ DEPENDENCY_MODULES = {
     "whisperx": "whisperx",
     "demucs": "demucs",
     "kokoro": "kokoro",
+    "f5_tts": "f5_tts",
+    "e2_tts": "e2_tts",
+    "cosyvoice": "cosyvoice",
+    "torch": "torch",
 }
 
 INSTALL_HINTS = {
     "ffmpeg": "Install ffmpeg with your OS package manager, e.g. brew install ffmpeg.",
     "yt-dlp": "pip install yt-dlp",
+    "espeak": "Install espeak with your OS package manager, e.g. brew install espeak.",
+    "say": "macOS built-in TTS command; no install needed on macOS.",
     "edge_tts": "pip install edge-tts",
     "deep_translator": "pip install deep-translator",
     "openai_whisper": "pip install openai-whisper",
@@ -57,6 +65,10 @@ INSTALL_HINTS = {
     "whisperx": "pip install whisperx",
     "demucs": "pip install demucs",
     "kokoro": "Install kokoro following the model/package instructions for your platform.",
+    "f5_tts": "Install F5-TTS following upstream model/package instructions and license terms.",
+    "e2_tts": "Install E2-TTS following upstream model/package instructions and license terms.",
+    "cosyvoice": "Install CosyVoice following upstream model/package instructions and license terms.",
+    "torch": "Install PyTorch matching your CPU/GPU runtime: https://pytorch.org/get-started/locally/.",
 }
 
 
@@ -385,6 +397,46 @@ def dry_plan_action(input_data: dict, workflow: str, objective: str, extra: dict
     ok(payload)
 
 
+def append_status(session_path: str | Path, state: str, detail: str = "") -> None:
+    sd = Path(session_path)
+    status_file = sd / "STATUS.md"
+    if not sd.is_dir():
+        return
+    with status_file.open("a", encoding="utf-8") as fh:
+        fh.write(f"\n- {utc_now()} `{state}` {detail}\n")
+
+
+def plan_payload(input_data: dict, workflow: str, objective: str, extra: dict | None = None) -> dict:
+    session = write_session_files(input_data, workflow, objective)
+    payload = {"action": workflow, "mode": "planned", "session": session, "dependencies": dependency_status()}
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def run_command(cmd: list[str], timeout: int = 1800) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, text=True, capture_output=True, timeout=timeout)
+
+
+def ffmpeg_extract_audio(input_data: dict, source: Path, output: Path, codec: str = "pcm_s16le") -> dict:
+    deps = dependency_status()
+    if not deps.get("ffmpeg", {}).get("available"):
+        fail("ffmpeg is required for media audio extraction")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["ffmpeg", "-y", "-i", str(source), "-vn"]
+    if output.suffix.lower() == ".wav" or codec == "pcm_s16le":
+        cmd.extend(["-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2"])
+    elif output.suffix.lower() == ".mp3":
+        cmd.extend(["-acodec", "libmp3lame", "-q:a", "2"])
+    cmd.append(str(output))
+    proc = run_command(cmd, timeout=1800)
+    if proc.returncode != 0:
+        fail(f"ffmpeg failed: {proc.stderr or proc.stdout}")
+    artifact = {"input_path": str(source), "output_path": str(output), "engine": "ffmpeg"}
+    record_artifact(input_data, "extract_audio", artifact)
+    return artifact
+
+
 
 def output_path_for(input_data: dict, default_name: str, subdir: str = "outputs") -> Path:
     paths = planning_paths(input_data)
@@ -548,37 +600,73 @@ def isolate(input_data: dict) -> None:
 
 
 def tts(input_data: dict) -> None:
-    text = first_text(input_data.get("text"), input_data.get("target_text"))
-    text_path = compact(input_data.get("text_path"))
-    if not text and text_path:
-        path = resolve_existing_input(input_data, "text_path")
-        text = path.read_text(encoding="utf-8")
+    text = read_text_source(input_data)
     if not text:
         fail("text or text_path is required for tts")
-    engine = first_text(input_data.get("engine"), input_data.get("tts_engine"), "edge-tts")
+    engine = first_text(input_data.get("engine"), input_data.get("tts_engine"), "edge-tts").lower()
     voice = first_text(input_data.get("voice"), "en-US-AriaNeural")
-    paths = planning_paths(input_data)
-    default_output = paths["outputs"] / f"{safe_slug(text[:48])}.mp3"
-    output = Path(first_text(input_data.get("output_path"), input_data.get("output"), str(default_output)))
-    if not output.is_absolute():
-        output = paths["workspace"] / output
-    output = ensure_under_workspace(output, paths["workspace"], "output_path")
+    requested_format = first_text(input_data.get("format"), "").lower()
+    suffix = ".wav" if engine in {"say", "macos-say", "espeak"} else ".mp3"
+    if requested_format in {"mp3", "wav", "m4a"}:
+        suffix = f".{requested_format}"
+    output = output_path_for(input_data, f"{safe_slug(text[:48])}{suffix}")
     dry_run = bool(input_data.get("dry_run"))
     deps = dependency_status()
+
     if engine in {"edge-tts", "edge_tts", "edge"} and deps["edge_tts"]["available"] and not dry_run:
-        output.parent.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, "-m", "edge_tts", "--text", text, "--voice", voice, "--write-media", str(output)]
         for key, flag in [("rate", "--rate"), ("pitch", "--pitch"), ("volume", "--volume")]:
             value = compact(input_data.get(key))
             if value:
                 cmd.extend([flag, value])
-        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=300)
+        proc = run_command(cmd, timeout=300)
         if proc.returncode != 0:
             fail(f"edge-tts failed: {proc.stderr or proc.stdout}")
         record_artifact(input_data, "tts", {"engine": "edge-tts", "voice": voice, "output_path": str(output)})
         ok({"action": "tts", "engine": "edge-tts", "voice": voice, "output_path": str(output), "dry_run": False})
+    elif engine in {"say", "macos-say"} and deps.get("say", {}).get("available") and not dry_run:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        aiff = output.with_suffix(".aiff") if output.suffix.lower() != ".aiff" else output
+        cmd = ["say", "-o", str(aiff), text]
+        if voice:
+            cmd[1:1] = ["-v", voice]
+        proc = run_command(cmd, timeout=300)
+        if proc.returncode != 0:
+            fail(f"say failed: {proc.stderr or proc.stdout}")
+        final = aiff
+        if output != aiff:
+            if deps.get("ffmpeg", {}).get("available"):
+                proc = run_command(["ffmpeg", "-y", "-i", str(aiff), str(output)], timeout=300)
+                if proc.returncode != 0:
+                    fail(f"ffmpeg conversion failed: {proc.stderr or proc.stdout}")
+                aiff.unlink(missing_ok=True)
+                final = output
+            else:
+                final = aiff
+        record_artifact(input_data, "tts", {"engine": "say", "voice": voice, "output_path": str(final)})
+        ok({"action": "tts", "engine": "say", "voice": voice, "output_path": str(final), "dry_run": False})
+    elif engine == "espeak" and deps.get("espeak", {}).get("available") and not dry_run:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        wav = output if output.suffix.lower() == ".wav" else output.with_suffix(".wav")
+        proc = run_command(["espeak", "-w", str(wav), text], timeout=300)
+        if proc.returncode != 0:
+            fail(f"espeak failed: {proc.stderr or proc.stdout}")
+        final = wav
+        if output != wav and deps.get("ffmpeg", {}).get("available"):
+            proc = run_command(["ffmpeg", "-y", "-i", str(wav), str(output)], timeout=300)
+            if proc.returncode != 0:
+                fail(f"ffmpeg conversion failed: {proc.stderr or proc.stdout}")
+            wav.unlink(missing_ok=True)
+            final = output
+        record_artifact(input_data, "tts", {"engine": "espeak", "output_path": str(final)})
+        ok({"action": "tts", "engine": "espeak", "output_path": str(final), "dry_run": False})
     else:
-        dry_plan_action(input_data, "tts", f"Generate TTS with {engine}", {"output_path": str(output), "reason": "dry_run requested or dependency unavailable"})
+        dry_plan_action(input_data, "tts", f"Generate TTS with {engine}", {
+            "output_path": str(output),
+            "engine": engine,
+            "voice": voice,
+            "reason": "dry_run requested or dependency unavailable; heavy engines such as kokoro/f5/e2/cosyvoice are planned, not auto-downloaded",
+        })
 
 
 def youtube(input_data: dict) -> None:
@@ -593,17 +681,84 @@ def youtube(input_data: dict) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     deps = dependency_status()
     dry_run = bool(input_data.get("dry_run"))
+    media_format = first_text(input_data.get("format"), "").lower()
     if deps["yt-dlp"]["available"] and not dry_run:
         template = str(output_dir / "%(title).200B-%(id)s.%(ext)s")
-        cmd = ["yt-dlp", "--no-playlist", "-o", template, url]
-        if first_text(input_data.get("format"), "").lower() in {"mp3", "wav", "m4a", "audio"}:
-            cmd.extend(["-x", "--audio-format", "mp3"])
-        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=1800)
+        cmd = ["yt-dlp", "--no-playlist", "--print", "after_move:filepath", "-o", template, url]
+        if media_format in {"mp3", "wav", "m4a", "audio"}:
+            cmd.extend(["-x", "--audio-format", "mp3" if media_format == "audio" else media_format])
+        proc = run_command(cmd, timeout=1800)
         if proc.returncode != 0:
             fail(f"yt-dlp failed: {proc.stderr or proc.stdout}")
-        ok({"action": "youtube", "output_dir": str(output_dir), "stdout": proc.stdout[-4000:], "dry_run": False})
+        outputs = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        record_artifact(input_data, "youtube", {"url": url, "output_dir": str(output_dir), "outputs": outputs})
+        ok({"action": "youtube", "output_dir": str(output_dir), "outputs": outputs, "stdout": proc.stdout[-4000:], "dry_run": False})
     else:
-        dry_plan_action(input_data, "youtube-audio", f"Download/extract media from {parsed.netloc}", {"url": url, "output_dir": str(output_dir), "reason": "dry_run requested or yt-dlp unavailable"})
+        dry_plan_action(input_data, "youtube-audio", f"Download/extract media from {parsed.netloc}", {"url": url, "output_dir": str(output_dir), "format": media_format or "best", "reason": "dry_run requested or yt-dlp unavailable"})
+
+
+def extract_audio(input_data: dict) -> None:
+    source = resolve_existing_input(input_data)
+    fmt = first_text(input_data.get("format"), "wav").lower()
+    if fmt not in {"wav", "mp3", "m4a"}:
+        fail("format for extract_audio must be wav, mp3, or m4a")
+    output = output_path_for(input_data, f"{source.stem}-audio.{fmt}")
+    if bool(input_data.get("dry_run")):
+        dry_plan_action(input_data, "extract-audio", "Extract audio from media with ffmpeg", {"input_path": str(source), "output_path": str(output)})
+        return
+    artifact = ffmpeg_extract_audio(input_data, source, output)
+    ok({"action": "extract_audio", **artifact, "dry_run": False})
+
+
+def clone(input_data: dict) -> None:
+    if not bool(input_data.get("consent_confirmed")):
+        fail("consent_confirmed=true is required for voice cloning planning")
+    reference_audio = ""
+    if compact(input_data.get("reference_audio")):
+        reference_audio = str(resolve_existing_input(input_data, "reference_audio"))
+    target_text = read_text_source(input_data)
+    engine = first_text(input_data.get("engine"), input_data.get("tts_engine"), "f5-tts").lower()
+    output = output_path_for(input_data, f"voice-clone-{safe_slug(target_text[:32] or engine)}.wav")
+    dry_plan_action(input_data, "voice-clone", "Plan consent-gated zero-shot voice cloning", {
+        "engine": engine,
+        "reference_audio": reference_audio,
+        "reference_text_provided": bool(compact(input_data.get("reference_text"))),
+        "target_text_provided": bool(target_text),
+        "output_path": str(output),
+        "safety": "Execution is intentionally planning-only unless a vetted local cloning adapter is added and consent remains confirmed.",
+    })
+
+
+def dub(input_data: dict) -> None:
+    source = resolve_existing_input(input_data) if compact(input_data.get("input_path")) else None
+    source_language = first_text(input_data.get("source_language"), input_data.get("language"), "auto")
+    target_language = first_text(input_data.get("target_language"), "en")
+    stt_engine = first_text(input_data.get("stt_engine"), "faster-whisper")
+    tts_engine = first_text(input_data.get("tts_engine"), input_data.get("engine"), "edge-tts")
+    paths = planning_paths(input_data)
+    output = output_path_for(input_data, f"dubbed-{safe_slug(target_language)}.mp4", subdir="outputs")
+    steps = [
+        {"step": "extract_audio", "engine": "ffmpeg", "required": source is not None},
+        {"step": "transcribe", "engine": stt_engine, "source_language": source_language},
+        {"step": "translate", "target_language": target_language, "translator": first_text(input_data.get("translator"), "deep-translator")},
+        {"step": "synthesize", "engine": tts_engine, "voice": first_text(input_data.get("voice"), "en-US-AriaNeural")},
+        {"step": "mux", "engine": "ffmpeg", "output_path": str(output)},
+    ]
+    extra = {"input_path": str(source) if source else "", "output_path": str(output), "steps": steps, "source_language": source_language, "target_language": target_language, "working_dir": str(paths["outputs"] / "dub")}
+    dry_plan_action(input_data, "dub-video", "Create translated/dubbed media pipeline", extra)
+
+
+def batch(input_data: dict) -> None:
+    text_path = compact(input_data.get("text_path"))
+    manifest = []
+    if text_path:
+        path = resolve_existing_input(input_data, "text_path")
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                manifest.append({"text": line, "action": first_text(input_data.get("mode"), "tts")})
+    payload = plan_payload(input_data, "batch-pipeline", first_text(input_data.get("objective"), "Run batch voice production"), {"items": manifest, "item_count": len(manifest)})
+    ok(payload)
 
 
 def validate_and_plan_media(input_data: dict, workflow: str, objective: str) -> None:
@@ -625,6 +780,9 @@ def main() -> None:
         "dubbing": "dub",
         "download": "youtube",
         "separate": "isolate",
+        "extract": "extract_audio",
+        "extract-audio": "extract_audio",
+        "extract_audio": "extract_audio",
     }
     action = aliases.get(action, action)
     if action == "list":
@@ -650,15 +808,15 @@ def main() -> None:
     elif action == "translate":
         translate(input_data)
     elif action == "clone":
-        if not bool(input_data.get("consent_confirmed")):
-            fail("consent_confirmed=true is required for voice cloning planning")
-        dry_plan_action(input_data, "voice-clone", "Plan consent-gated zero-shot voice cloning")
+        clone(input_data)
     elif action == "dub":
-        validate_and_plan_media(input_data, "dub-video", "Create translated/dubbed media pipeline")
+        dub(input_data)
+    elif action == "extract_audio":
+        extract_audio(input_data)
     elif action == "isolate":
         isolate(input_data)
     elif action == "batch":
-        plan({**input_data, "name": "batch-pipeline"})
+        batch(input_data)
     else:
         fail(f"unknown action: {action}")
 

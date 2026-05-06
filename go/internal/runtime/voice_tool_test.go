@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -31,6 +32,42 @@ func TestToolExecutorVoiceBuiltinStatusUsesWorkspace(t *testing.T) {
 	}
 }
 
+func TestVoiceToolDryRunWorkflows(t *testing.T) {
+	baseDir := t.TempDir()
+	media := filepath.Join(baseDir, "clip.mp4")
+	if err := os.WriteFile(media, []byte("not really media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exec := NewToolExecutor(baseDir)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cases := []struct {
+		name   string
+		input  string
+		action string
+	}{
+		{"extract", `{"action":"extract_audio","input_path":"clip.mp4","dry_run":true}`, "extract-audio"},
+		{"dub", `{"action":"dub","input_path":"clip.mp4","target_language":"en","dry_run":true}`, "dub-video"},
+		{"clone", `{"action":"clone","consent_confirmed":true,"text":"hello","dry_run":true}`, "voice-clone"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := exec.Execute(ctx, "voice", tc.input)
+			if err != nil {
+				t.Fatalf("voice %s failed: %v; output=%s", tc.name, err, output)
+			}
+			var parsed map[string]interface{}
+			if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+				t.Fatalf("voice output is not JSON: %v; output=%s", err, output)
+			}
+			if parsed["action"] != tc.action || parsed["mode"] != "planned" {
+				t.Fatalf("unexpected dry-run output: %#v", parsed)
+			}
+		})
+	}
+}
+
 func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	schema := voiceToolInputSchema()
 	properties, ok := schema["properties"].(map[string]interface{})
@@ -50,7 +87,7 @@ func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	if !ok {
 		t.Fatalf("action enum missing: %#v", action)
 	}
-	want := map[string]bool{"stt": false, "tts": false, "translate": false, "clone": false, "dub": false, "isolate": false, "youtube": false, "batch": false}
+	want := map[string]bool{"stt": false, "tts": false, "translate": false, "clone": false, "dub": false, "isolate": false, "youtube": false, "extract_audio": false, "batch": false}
 	for _, value := range values {
 		if _, ok := want[value]; ok {
 			want[value] = true

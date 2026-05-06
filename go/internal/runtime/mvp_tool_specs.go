@@ -714,23 +714,21 @@ func mvpToolSpecs() []ToolSpec {
 				"type":     "object",
 				"required": []string{"code", "language"},
 				"properties": map[string]interface{}{
-					"code":       map[string]interface{}{"type": "string"},
-					"language":   map[string]interface{}{"type": "string"},
-					"timeout_ms": map[string]interface{}{"type": "integer", "minimum": 1},
+					"code":     map[string]interface{}{"type": "string"},
+					"language": map[string]interface{}{"type": "string"},
 				},
 				"additionalProperties": false,
 			},
 		},
 		{
 			Name:               "powershell",
-			Description:        "Execute a PowerShell command with optional timeout.",
+			Description:        "Execute a PowerShell command and wait until it exits.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"command"},
 				"properties": map[string]interface{}{
 					"command":           map[string]interface{}{"type": "string"},
-					"timeout":           map[string]interface{}{"type": "integer", "minimum": 1},
 					"description":       map[string]interface{}{"type": "string"},
 					"run_in_background": map[string]interface{}{"type": "boolean"},
 				},

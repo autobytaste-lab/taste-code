@@ -717,7 +717,7 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	}
 }
 
-func TestChatHistoryItemEndpointDeletesSavedConversation(t *testing.T) {
+func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
@@ -756,15 +756,22 @@ func TestChatHistoryItemEndpointDeletesSavedConversation(t *testing.T) {
 	if body.Removed != 1 {
 		t.Fatalf("removed = %d, want 1", body.Removed)
 	}
-	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
-		t.Fatalf("session file should be removed, stat err=%v", err)
+	if body.Archived != 1 {
+		t.Fatalf("archived = %d, want 1", body.Archived)
 	}
-	if _, err := os.Stat(todoPath); !os.IsNotExist(err) {
-		t.Fatalf("todo store should be removed, stat err=%v", err)
+	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
+		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
+	}
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Fatalf("archived session file should exist, stat err=%v", err)
+	}
+	if _, err := os.Stat(todoPath); err != nil {
+		t.Fatalf("todo store should stay available, stat err=%v", err)
 	}
 }
 
-func TestChatHistoryItemEndpointDeletesSavedConversationWithPostAction(t *testing.T) {
+func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
@@ -777,7 +784,7 @@ func TestChatHistoryItemEndpointDeletesSavedConversationWithPostAction(t *testin
 	}
 
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
-	req := httptest.NewRequest(http.MethodPost, "/api/chat-history/chat", strings.NewReader(`{"action":"delete"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history/chat", strings.NewReader(`{"action":"archive"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -790,12 +797,19 @@ func TestChatHistoryItemEndpointDeletesSavedConversationWithPostAction(t *testin
 	if body.Removed != 1 {
 		t.Fatalf("removed = %d, want 1", body.Removed)
 	}
+	if body.Archived != 1 {
+		t.Fatalf("archived = %d, want 1", body.Archived)
+	}
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
-		t.Fatalf("session file should be removed, stat err=%v", err)
+		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
+	}
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Fatalf("archived session file should exist, stat err=%v", err)
 	}
 }
 
-func TestChatHistoryEndpointClearsProjectHistory(t *testing.T) {
+func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
@@ -835,21 +849,28 @@ func TestChatHistoryEndpointClearsProjectHistory(t *testing.T) {
 	if body.Removed != 2 {
 		t.Fatalf("removed = %d, want 2", body.Removed)
 	}
+	if body.Archived != 2 {
+		t.Fatalf("archived = %d, want 2", body.Archived)
+	}
 	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
 	if err != nil {
 		t.Fatalf("glob sessions: %v", err)
 	}
 	if len(matches) != 0 {
-		t.Fatalf("session files should be removed: %v", matches)
+		t.Fatalf("session files should be hidden from active history: %v", matches)
 	}
 	for id, todoPath := range todoPaths {
-		if _, err := os.Stat(todoPath); !os.IsNotExist(err) {
-			t.Fatalf("todo store %s should be removed, stat err=%v", id, err)
+		if _, err := os.Stat(todoPath); err != nil {
+			t.Fatalf("todo store %s should stay available, stat err=%v", id, err)
+		}
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		if _, err := os.Stat(archivePath); err != nil {
+			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
 		}
 	}
 }
 
-func TestChatHistoryEndpointClearsProjectHistoryWithPostAction(t *testing.T) {
+func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
@@ -864,7 +885,7 @@ func TestChatHistoryEndpointClearsProjectHistoryWithPostAction(t *testing.T) {
 	}
 
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
-	req := httptest.NewRequest(http.MethodPost, "/api/chat-history", strings.NewReader(`{"action":"clear"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history", strings.NewReader(`{"action":"archive"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -877,12 +898,21 @@ func TestChatHistoryEndpointClearsProjectHistoryWithPostAction(t *testing.T) {
 	if body.Removed != 2 {
 		t.Fatalf("removed = %d, want 2", body.Removed)
 	}
+	if body.Archived != 2 {
+		t.Fatalf("archived = %d, want 2", body.Archived)
+	}
 	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
 	if err != nil {
 		t.Fatalf("glob sessions: %v", err)
 	}
 	if len(matches) != 0 {
-		t.Fatalf("session files should be removed: %v", matches)
+		t.Fatalf("session files should be hidden from active history: %v", matches)
+	}
+	for _, id := range []string{"chat-a", "chat-b"} {
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		if _, err := os.Stat(archivePath); err != nil {
+			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
+		}
 	}
 }
 
@@ -1025,6 +1055,25 @@ func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
 	}
 	if event.ExitCode != 0 || event.Output != "hello" {
 		t.Fatalf("unexpected terminal event: %+v", event)
+	}
+}
+
+func TestRunTerminalCommandWaitsForCompletionUnlessContextCancelled(t *testing.T) {
+	ctx := context.Background()
+	started := time.Now()
+	event := runTerminalCommand(ctx, t.TempDir(), `python3 -c 'import time; time.sleep(0.05); print("build-complete", end="")'`)
+	if event.ExitCode != 0 || event.Output != "build-complete" || event.Error != "" {
+		t.Fatalf("terminal command should complete naturally, got %+v", event)
+	}
+	if time.Since(started) < 40*time.Millisecond {
+		t.Fatalf("terminal command returned before process completed: %s", time.Since(started))
+	}
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled := runTerminalCommand(cancelCtx, t.TempDir(), `python3 -c 'import time; time.sleep(5)'`)
+	if cancelled.ExitCode != 130 || !strings.Contains(cancelled.Error, "cancelled") {
+		t.Fatalf("cancelled terminal command = %+v, want exit 130 cancellation", cancelled)
 	}
 }
 

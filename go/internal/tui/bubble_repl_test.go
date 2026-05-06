@@ -708,8 +708,8 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 		t.Fatalf("streaming assistant should show animated writing status, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), "Writing.") {
-		t.Fatalf("streaming assistant should animate writing dots, got %#v", lines)
+	if strings.Contains(strings.Join(lines, "\n"), "Writing.") || strings.Contains(strings.Join(lines, "\n"), "Writing…") {
+		t.Fatalf("streaming assistant should not animate writing dots, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
 	if strings.Contains(strings.Join(lines, "\n"), "✱ Cooked") {
@@ -741,23 +741,23 @@ func TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLAssistantBulletAnimatesOnlyWhileStreaming(t *testing.T) {
+func TestBubbleREPLAssistantBulletStaysStaticWhileStreaming(t *testing.T) {
 	streaming0 := assistantBulletFrame(0)
 	streaming1 := assistantBulletFrame(1)
-	if streaming0 == streaming1 {
-		t.Fatalf("streaming bullet should animate across frames, got %q", streaming0)
+	if streaming0 != streaming1 || streaming0 != "●" {
+		t.Fatalf("streaming bullet should remain static, got %q then %q", streaming0, streaming1)
 	}
 
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
 	if !strings.Contains(strings.Join(lines, "\n"), streaming1+" ") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
-		t.Fatalf("streaming response should use animated bullet on status line only, got %#v", lines)
+		t.Fatalf("streaming response should use static bullet on status line only, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+	if !strings.Contains(strings.Join(lines, "\n"), "● hello") {
 		t.Fatalf("completed response should use fixed gray bullet, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true, Finish: "stop"}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
+	if !strings.Contains(strings.Join(lines, "\n"), "● hello") {
 		t.Fatalf("finished stream should use fixed gray bullet, got %#v", lines)
 	}
 }
@@ -1241,7 +1241,7 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	}
 
 	view := model.historyView()
-	if strings.Count(view, "Step  1") != 1 ||
+	if strings.Contains(view, "Step  1") ||
 		!strings.Contains(view, "◆ Exploring") ||
 		!strings.Contains(view, "2 tools") ||
 		!strings.Contains(view, "read README.md") ||
@@ -1254,8 +1254,7 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	if strings.Contains(view, "2 done") || strings.Contains(view, "concurrent") || strings.Contains(view, "parallel") {
 		t.Fatalf("compact grouped tools should not show done/parallel words:\n%s", view)
 	}
-	if strings.Index(view, "Step  1") > strings.Index(view, "◆ Exploring") ||
-		strings.Index(view, "◆ Exploring") > strings.Index(view, "● Done.") {
+	if strings.Index(view, "◆ Exploring") > strings.Index(view, "● Done.") {
 		t.Fatalf("tool section should preserve turn order:\n%s", view)
 	}
 
@@ -1464,14 +1463,14 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || !strings.Contains(view, "stdout 1 line") || !strings.Contains(view, "ok") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") {
-		t.Fatalf("tool result should show command and compact bash output by default:\n%s", view)
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || !strings.Contains(view, "stdout 1 line") || strings.Contains(view, "    ok") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") {
+		t.Fatalf("tool result should show command and metadata but not bash output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || !strings.Contains(view, "ok") {
-		t.Fatalf("ctrl+o should show formatted tool output:\n%s", view)
+	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "exit 0") || strings.Contains(view, "    ok") {
+		t.Fatalf("ctrl+o should keep bash output hidden in the TUI:\n%s", view)
 	}
 }
 
@@ -1483,8 +1482,8 @@ func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 	if phase := model.activePhaseLabel(); phase != "Thinking" {
 		t.Fatalf("busy model without output phase = %q, want Thinking", phase)
 	}
-	if label := animatedPhaseLabel("Thinking", 1); !strings.Contains(label, "Thinking.") {
-		t.Fatalf("thinking label should include phase and animated dots: %q", label)
+	if label := animatedPhaseLabel("Thinking", 1); strings.Contains(label, "Thinking.") || !strings.Contains(label, "Thinking") {
+		t.Fatalf("thinking label should include static phase without animated dots: %q", label)
 	}
 
 	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -1555,11 +1554,16 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	}
 	frame0 := strings.Join(renderToolBlockWithFrame(running, 80, false, 0), "\n")
 	frame1 := strings.Join(renderToolBlockWithFrame(running, 80, false, 1), "\n")
-	if !strings.Contains(frame0, "◆ bash running") {
-		t.Fatalf("running frame 0 should use filled diamond:\n%s", frame0)
+	plain0 := stripANSI(frame0)
+	plain1 := stripANSI(frame1)
+	if !strings.Contains(plain0, "- bash running") {
+		t.Fatalf("running frame 0 should use the simple spinner:\n%s", frame0)
 	}
-	if !strings.Contains(frame1, "◇ bash running") {
-		t.Fatalf("running frame 1 should animate diamond:\n%s", frame1)
+	if !strings.Contains(plain1, "\\ bash running") || frame0 == frame1 {
+		t.Fatalf("running frame 1 should animate the simple spinner/text:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
+	}
+	if plain0 != "- bash running $ ls\n  $ ls\n  running\n" || plain1 != "\\ bash running $ ls\n  $ ls\n  running\n" {
+		t.Fatalf("running reveal animation should keep readable text while animating glyph:\nframe0:\n%q\nframe1:\n%q", plain0, plain1)
 	}
 
 	done := running
@@ -1585,19 +1589,16 @@ func TestBubbleREPLBashToolCompactPreview(t *testing.T) {
 		!strings.Contains(compact, "exit 0") ||
 		!strings.Contains(compact, "1.2s") ||
 		!strings.Contains(compact, "stdout 5 lines") ||
-		!strings.Contains(compact, "ok pkg/a") ||
-		!strings.Contains(compact, "output lines hidden (ctrl+o)") ||
 		strings.Contains(compact, "ok pkg/e") ||
 		strings.Contains(compact, "{") {
-		t.Fatalf("compact bash block should show command, summary, and bounded preview:\n%s", compact)
+		t.Fatalf("compact bash block should show command and summary without raw JSON:\n%s", compact)
 	}
 
 	expanded := strings.Join(renderToolBlock(entry, 100, true), "\n")
-	if !strings.Contains(expanded, "stdout") ||
-		!strings.Contains(expanded, "ok pkg/e") ||
-		strings.Contains(expanded, "output lines hidden (ctrl+o)") ||
+	if !strings.Contains(expanded, "stdout 5 lines") ||
+		strings.Contains(expanded, "ok pkg/e") ||
 		strings.Contains(expanded, "{") {
-		t.Fatalf("expanded bash block should show full stdout without raw JSON:\n%s", expanded)
+		t.Fatalf("expanded bash block should keep the readable summary without raw JSON:\n%s", expanded)
 	}
 }
 
@@ -1613,7 +1614,6 @@ func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
 	if !strings.Contains(view, "$ npm test") ||
 		!strings.Contains(view, "exit 2") ||
 		!strings.Contains(view, "stderr 2 lines") ||
-		!strings.Contains(view, "failed test") ||
 		strings.Contains(view, "{") {
 		t.Fatalf("bash stderr summary should be readable without raw JSON:\n%s", view)
 	}
@@ -1669,12 +1669,13 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
 		Running:   true,
 	}, 80, false, 1), "\n")
-	if frame0 == frame1 ||
+	if !strings.Contains(stripANSI(frame0), "- ask running") ||
+		!strings.Contains(stripANSI(frame1), "\\ ask running") ||
 		!strings.Contains(frame0, "answer needed") ||
 		!strings.Contains(frame1, "answer needed") ||
 		strings.Contains(frame0, "waiting for answer") ||
 		strings.Contains(frame1, "waiting for answer") {
-		t.Fatalf("ask_user_question running block should keep text stable and animate color only:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
+		t.Fatalf("ask_user_question running block should keep text readable while the marker animates:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -1968,5 +1969,47 @@ func TestBubbleREPLSubmitsImageMarkerSummary(t *testing.T) {
 	}
 	if len(model.history) == 0 || !strings.Contains(model.history[0].Content, "📎 image: shot.png") {
 		t.Fatalf("history should show image attachment, got %#v", model.history)
+	}
+}
+
+func TestBubbleREPLTracksNewlyStreamedAssistantRevealRange(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.frame = 7
+	model.appendStreamingAssistant("Hello")
+	model.frame = 8
+	model.appendStreamingAssistant(" world")
+
+	if len(model.history) != 1 {
+		t.Fatalf("history len = %d, want 1", len(model.history))
+	}
+	entry := model.history[0]
+	if entry.Content != "Hello world" {
+		t.Fatalf("content = %q, want Hello world", entry.Content)
+	}
+	if entry.RevealStart != len([]rune("Hello")) || entry.RevealEnd != len([]rune("Hello world")) || entry.RevealFrame != 8 {
+		t.Fatalf("reveal range = [%d,%d] frame %d, want [5,11] frame 8", entry.RevealStart, entry.RevealEnd, entry.RevealFrame)
+	}
+}
+
+func TestRenderAssistantBlockAnimatesFreshStreamedCharacters(t *testing.T) {
+	entry := bubbleEntry{
+		Role:        "assistant",
+		Content:     "Stable fresh",
+		Streaming:   true,
+		RevealStart: len([]rune("Stable ")),
+		RevealEnd:   len([]rune("Stable fresh")),
+		RevealFrame: 4,
+	}
+	lines := renderAssistantBlockWithFrame(entry, 80, 4)
+	view := strings.Join(lines, "\n")
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "Stable fresh") {
+		t.Fatalf("render should keep all assistant text visible:\n%s", plain)
+	}
+	settled := strings.Join(renderAssistantBlockWithFrame(entry, 80, 4+assistantRevealAnimationFrames()+1), "\n")
+	if !strings.Contains(stripANSI(settled), "Stable fresh") {
+		t.Fatalf("animation should settle without changing assistant text:\ninitial=%q\nsettled=%q", plain, stripANSI(settled))
 	}
 }
