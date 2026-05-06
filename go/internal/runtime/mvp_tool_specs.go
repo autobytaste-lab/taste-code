@@ -19,7 +19,6 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"command":                   map[string]interface{}{"type": "string"},
 					"stdin":                     map[string]interface{}{"type": "string", "description": "Text to send to the command's standard input. Use newline-separated answers for commands that prompt for input."},
-					"timeout":                   map[string]interface{}{"type": "integer", "minimum": 1},
 					"description":               map[string]interface{}{"type": "string"},
 					"run_in_background":         map[string]interface{}{"type": "boolean"},
 					"dangerouslyDisableSandbox": map[string]interface{}{"type": "boolean"},
@@ -328,6 +327,12 @@ func mvpToolSpecs() []ToolSpec {
 			Description:        "Plan short-form video production, load bundled video workflows, create .planning/video artifacts, and smart-reframe local videos to 9:16.",
 			RequiredPermission: PermissionWorkspaceWrite,
 			InputSchema:        videoToolInputSchema(),
+		},
+		{
+			Name:               "voice",
+			Description:        "Plan and execute production voice workflows: transcription, translation, TTS, voice cloning planning, dubbing, vocal isolation, and YouTube audio extraction.",
+			RequiredPermission: PermissionWorkspaceWrite,
+			InputSchema:        voiceToolInputSchema(),
 		},
 		{
 			Name:               "tool_search",

@@ -535,6 +535,11 @@ func (e *BashExecutor) Execute(ctx context.Context, input string) (string, error
 	if err := parseJSON(input, &cmdInput); err != nil {
 		return "", fmt.Errorf("invalid bash input: %w", err)
 	}
+	// LLM tool calls may include tiny timeout values from provider-side schemas.
+	// The interactive runtime owns cancellation, so this wrapper should run
+	// until completion or until its parent context is explicitly cancelled.
+	cmdInput.Timeout = nil
+	cmdInput.IdleTimeoutMs = nil
 
 	if e.Cwd != "" {
 		cmdInput.Command = "cd " + e.Cwd + " && " + cmdInput.Command

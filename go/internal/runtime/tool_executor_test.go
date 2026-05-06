@@ -213,6 +213,91 @@ func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	}
 }
 
+func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+	input, err := json.Marshal(map[string]interface{}{
+		"command": `python3 -c 'import time; time.sleep(0.05); print("done", end="")'`,
+		"timeout": 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	output, err := exec.Execute(ctx, "bash", string(input))
+	if err != nil {
+		t.Fatalf("bash tool execution failed: %v; output=%s", err, output)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); stdout != "done" {
+		t.Fatalf("stdout = %q; want done", stdout)
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); interrupted {
+		t.Fatalf("bash should not be interrupted by model timeout: %s", output)
+	}
+	if reason, _ := parsed["returnCodeInterpretation"].(string); strings.Contains(reason, "timeout") {
+		t.Fatalf("returnCodeInterpretation = %q; should not be timeout", reason)
+	}
+}
+
+func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+	input, err := json.Marshal(map[string]interface{}{
+		"command":       `python3 -c 'import time; time.sleep(0.05); print("idle-ok", end="")'`,
+		"idleTimeoutMs": 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	output, err := exec.Execute(context.Background(), "bash", string(input))
+	if err != nil {
+		t.Fatalf("bash tool execution failed: %v; output=%s", err, output)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); stdout != "idle-ok" {
+		t.Fatalf("stdout = %q; want idle-ok", stdout)
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); interrupted {
+		t.Fatalf("bash should not be interrupted by model idle timeout: %s", output)
+	}
+}
+
+func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
+	input, err := json.Marshal(map[string]interface{}{
+		"command": `python3 -c 'import time; time.sleep(0.05); print("builtin-ok", end="")'`,
+		"timeout": 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	output, err := handleBashBuiltin(string(input))
+	if err != nil {
+		t.Fatalf("bash builtin execution failed: %v; output=%s", err, output)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash builtin output is not JSON: %v; output=%s", err, output)
+	}
+	if stdout, _ := parsed["stdout"].(string); stdout != "builtin-ok" {
+		t.Fatalf("stdout = %q; want builtin-ok", stdout)
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); interrupted {
+		t.Fatalf("bash builtin should not be interrupted by model timeout: %s", output)
+	}
+}
+
 func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)

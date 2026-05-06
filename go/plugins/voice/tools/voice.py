@@ -385,6 +385,168 @@ def dry_plan_action(input_data: dict, workflow: str, objective: str, extra: dict
     ok(payload)
 
 
+
+def output_path_for(input_data: dict, default_name: str, subdir: str = "outputs") -> Path:
+    paths = planning_paths(input_data)
+    raw = first_text(input_data.get("output_path"), input_data.get("output"))
+    default_output = (paths["outputs"] if subdir == "outputs" else paths["voice"] / subdir) / default_name
+    output = Path(raw or str(default_output)).expanduser()
+    if not output.is_absolute():
+        output = paths["workspace"] / output
+    output = ensure_under_workspace(output, paths["workspace"], "output_path")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    return output
+
+
+def record_artifact(input_data: dict, action: str, artifact: dict) -> None:
+    paths = planning_paths(input_data)
+    paths["voice"].mkdir(parents=True, exist_ok=True)
+    manifest = paths["voice"] / "OUTPUTS.jsonl"
+    row = {"created": utc_now(), "action": action, **artifact}
+    with manifest.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def read_text_source(input_data: dict) -> str:
+    text = first_text(input_data.get("text"), input_data.get("target_text"))
+    text_path = compact(input_data.get("text_path"))
+    if not text and text_path:
+        path = resolve_existing_input(input_data, "text_path")
+        text = path.read_text(encoding="utf-8")
+    return text
+
+
+def write_text_format(output: Path, text: str, fmt: str, segments: list | None = None) -> None:
+    fmt = (fmt or output.suffix.lstrip(".") or "txt").lower()
+    if fmt == "json":
+        output.write_text(json.dumps({"text": text, "segments": segments or []}, ensure_ascii=False, indent=2), encoding="utf-8")
+    elif fmt == "srt":
+        if segments:
+            output.write_text(segments_to_srt(segments), encoding="utf-8")
+        else:
+            output.write_text("1\n00:00:00,000 --> 00:00:05,000\n" + text.strip() + "\n", encoding="utf-8")
+    elif fmt == "vtt":
+        body = segments_to_vtt(segments) if segments else "WEBVTT\n\n00:00:00.000 --> 00:00:05.000\n" + text.strip() + "\n"
+        output.write_text(body, encoding="utf-8")
+    else:
+        output.write_text(text, encoding="utf-8")
+
+
+def format_ts(seconds: float, sep: str = ",") -> str:
+    seconds = max(0.0, float(seconds or 0.0))
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    ms = int(round((seconds - int(seconds)) * 1000))
+    return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
+
+
+def segments_to_srt(segments: list | None) -> str:
+    lines = []
+    for idx, seg in enumerate(segments or [], 1):
+        lines.extend([
+            str(idx),
+            f"{format_ts(seg.get('start', 0), ',')} --> {format_ts(seg.get('end', 0), ',')}",
+            compact(seg.get("text")),
+            "",
+        ])
+    return "\n".join(lines)
+
+
+def segments_to_vtt(segments: list | None) -> str:
+    lines = ["WEBVTT", ""]
+    for seg in segments or []:
+        lines.extend([
+            f"{format_ts(seg.get('start', 0), '.')} --> {format_ts(seg.get('end', 0), '.')}",
+            compact(seg.get("text")),
+            "",
+        ])
+    return "\n".join(lines)
+
+
+def stt(input_data: dict) -> None:
+    source = resolve_existing_input(input_data)
+    engine = first_text(input_data.get("engine"), input_data.get("stt_engine"), "faster-whisper").lower()
+    fmt = first_text(input_data.get("format"), "srt").lower()
+    output = output_path_for(input_data, f"{source.stem}.{fmt}")
+    dry_run = bool(input_data.get("dry_run"))
+    deps = dependency_status()
+    language = first_text(input_data.get("language"), input_data.get("source_language"), "auto")
+    model_size = first_text(input_data.get("model_size"), "base")
+    text = ""
+    segments = []
+
+    if engine in {"faster-whisper", "faster_whisper"} and deps["faster_whisper"]["available"] and not dry_run:
+        from faster_whisper import WhisperModel  # type: ignore
+        compute = first_text(input_data.get("compute_type"), "auto")
+        model = WhisperModel(model_size, compute_type=compute)
+        lang_arg = None if language == "auto" else language
+        segs, info = model.transcribe(str(source), language=lang_arg)
+        for seg in segs:
+            item = {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()}
+            segments.append(item)
+        text = "\n".join(seg["text"] for seg in segments)
+        write_text_format(output, text, fmt, segments)
+        record_artifact(input_data, "stt", {"engine": "faster-whisper", "input_path": str(source), "output_path": str(output), "language": getattr(info, "language", language)})
+        ok({"action": "stt", "engine": "faster-whisper", "input_path": str(source), "output_path": str(output), "format": fmt, "segments": len(segments), "dry_run": False})
+    elif engine in {"whisper", "openai-whisper", "openai_whisper"} and deps["openai_whisper"]["available"] and not dry_run:
+        import whisper  # type: ignore
+        model = whisper.load_model(model_size)
+        kwargs = {} if language == "auto" else {"language": language}
+        result = model.transcribe(str(source), **kwargs)
+        text = result.get("text", "")
+        segments = result.get("segments", []) or []
+        write_text_format(output, text, fmt, segments)
+        record_artifact(input_data, "stt", {"engine": "whisper", "input_path": str(source), "output_path": str(output), "language": result.get("language", language)})
+        ok({"action": "stt", "engine": "whisper", "input_path": str(source), "output_path": str(output), "format": fmt, "segments": len(segments), "dry_run": False})
+    else:
+        dry_plan_action(input_data, "speech-to-text", "Transcribe speech to text/subtitles", {"input_path": str(source), "output_path": str(output), "engine": engine, "reason": "dry_run requested or STT dependency unavailable"})
+
+
+def translate(input_data: dict) -> None:
+    text = read_text_source(input_data)
+    if not text and compact(input_data.get("input_path")):
+        text = resolve_existing_input(input_data).read_text(encoding="utf-8")
+    if not text:
+        fail("text, text_path, or input_path is required for translate")
+    source = first_text(input_data.get("source_language"), input_data.get("language"), "auto")
+    target = first_text(input_data.get("target_language"), "en")
+    translator = first_text(input_data.get("translator"), input_data.get("engine"), "deep-translator")
+    fmt = first_text(input_data.get("format"), "txt").lower()
+    output = output_path_for(input_data, f"translation-{safe_slug(target)}.{fmt}")
+    deps = dependency_status()
+    dry_run = bool(input_data.get("dry_run"))
+    if translator in {"deep-translator", "deep_translator", "google"} and deps["deep_translator"]["available"] and not dry_run:
+        from deep_translator import GoogleTranslator  # type: ignore
+        translated = GoogleTranslator(source="auto" if source == "auto" else source, target=target).translate(text)
+        write_text_format(output, translated, fmt)
+        record_artifact(input_data, "translate", {"output_path": str(output), "source_language": source, "target_language": target, "translator": "deep-translator"})
+        ok({"action": "translate", "translator": "deep-translator", "output_path": str(output), "source_language": source, "target_language": target, "dry_run": False})
+    else:
+        dry_plan_action(input_data, "translate-subtitles", "Translate text or subtitle artifacts", {"output_path": str(output), "source_language": source, "target_language": target, "translator": translator, "reason": "dry_run requested or translation dependency unavailable"})
+
+
+def isolate(input_data: dict) -> None:
+    source = resolve_existing_input(input_data)
+    paths = planning_paths(input_data)
+    output_dir = Path(first_text(input_data.get("output_path"), input_data.get("output"), str(paths["outputs"] / "stems"))).expanduser()
+    if not output_dir.is_absolute():
+        output_dir = paths["workspace"] / output_dir
+    output_dir = ensure_under_workspace(output_dir, paths["workspace"], "output_path")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    deps = dependency_status()
+    dry_run = bool(input_data.get("dry_run"))
+    if deps["demucs"]["available"] and not dry_run:
+        cmd = [sys.executable, "-m", "demucs", "-o", str(output_dir), str(source)]
+        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=3600)
+        if proc.returncode != 0:
+            fail(f"demucs failed: {proc.stderr or proc.stdout}")
+        record_artifact(input_data, "isolate", {"input_path": str(source), "output_dir": str(output_dir), "engine": "demucs"})
+        ok({"action": "isolate", "engine": "demucs", "input_path": str(source), "output_dir": str(output_dir), "dry_run": False, "stdout": proc.stdout[-4000:]})
+    else:
+        dry_plan_action(input_data, "isolate-vocals", "Separate vocals/accompaniment stems", {"input_path": str(source), "output_dir": str(output_dir), "reason": "dry_run requested or demucs unavailable"})
+
+
 def tts(input_data: dict) -> None:
     text = first_text(input_data.get("text"), input_data.get("target_text"))
     text_path = compact(input_data.get("text_path"))
@@ -413,6 +575,7 @@ def tts(input_data: dict) -> None:
         proc = subprocess.run(cmd, text=True, capture_output=True, timeout=300)
         if proc.returncode != 0:
             fail(f"edge-tts failed: {proc.stderr or proc.stdout}")
+        record_artifact(input_data, "tts", {"engine": "edge-tts", "voice": voice, "output_path": str(output)})
         ok({"action": "tts", "engine": "edge-tts", "voice": voice, "output_path": str(output), "dry_run": False})
     else:
         dry_plan_action(input_data, "tts", f"Generate TTS with {engine}", {"output_path": str(output), "reason": "dry_run requested or dependency unavailable"})
@@ -483,15 +646,17 @@ def main() -> None:
     elif action == "youtube":
         youtube(input_data)
     elif action == "stt":
-        validate_and_plan_media(input_data, "speech-to-text", "Transcribe speech to text/subtitles")
+        stt(input_data)
     elif action == "translate":
-        validate_and_plan_media(input_data, "translate-subtitles", "Translate text or subtitle artifacts")
+        translate(input_data)
     elif action == "clone":
+        if not bool(input_data.get("consent_confirmed")):
+            fail("consent_confirmed=true is required for voice cloning planning")
         dry_plan_action(input_data, "voice-clone", "Plan consent-gated zero-shot voice cloning")
     elif action == "dub":
         validate_and_plan_media(input_data, "dub-video", "Create translated/dubbed media pipeline")
     elif action == "isolate":
-        validate_and_plan_media(input_data, "isolate-vocals", "Separate vocals/accompaniment stems")
+        isolate(input_data)
     elif action == "batch":
         plan({**input_data, "name": "batch-pipeline"})
     else:

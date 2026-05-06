@@ -26,21 +26,17 @@ var defaultTaskRegistry = taskregistry.NewTaskRegistry()
 
 // handleBashBuiltin handles bash tool calls.
 func handleBashBuiltin(input string) (string, error) {
-	var bashInput tools.BashCommandInput
-	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
-		bashInput.Command = input
-	}
-	if bashInput.Command == "" {
+	bashInput := parseBashToolInput(input)
+	if strings.TrimSpace(bashInput.Command) == "" {
 		return "", fmt.Errorf("bash requires a command")
 	}
+	bashInput = disableModelBashTimeouts(bashInput)
 	// Check for workspace test branch preflight
 	if output := workspaceTestBranchPreflight(bashInput.Command); output != nil {
 		result, _ := toJSON(output)
 		return result, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	out, err := tools.ExecuteBash(ctx, bashInput)
+	out, err := tools.ExecuteBash(context.Background(), bashInput)
 	if err != nil {
 		return out.Stderr, err
 	}

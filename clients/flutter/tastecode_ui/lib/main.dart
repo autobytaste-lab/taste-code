@@ -25,6 +25,7 @@ const _line = Color(0xff3b4352);
 const _text = Color(0xfff2f4f8);
 const _muted = Color(0xffa8b0c0);
 const _toolRunningText = Color(0xff6f7787);
+const _toolDoneText = Color(0xff6f7787);
 const _softGrey = Color(0xff242b3a);
 const _softBlue = Color(0x187dd3fc);
 const _green = Color(0xff83d982);
@@ -32,12 +33,18 @@ const _red = Color(0xffff6b8a);
 const _yellow = Color(0xfff0d35a);
 const _terminalBackground = Color(0xff0b0e14);
 const _terminalText = Color(0xffd9e2f2);
+const _terminalPaneBackground = Color(0xf2080b10);
+const _terminalAccent = Color(0xff78e4c4);
+const _assistantBodyFontSize = 14.0;
+const _toolCallFontSize = _assistantBodyFontSize;
 const _minLeftSidebarWidth = 220.0;
 const _defaultLeftSidebarWidth = 292.0;
 const _maxLeftSidebarWidth = 520.0;
 const _minRightPanelWidth = 360.0;
 const _defaultRightPanelWidth = 560.0;
 const _maxRightPanelWidth = 820.0;
+const _minTerminalPanelHeight = 240.0;
+const _defaultTerminalPanelHeight = 360.0;
 const _reviewDiffFontSize = 12.0;
 const _reviewDiffLineHeight = 1.32;
 const _permissionModeReadOnly = 'read-only';
@@ -45,13 +52,13 @@ const _permissionModeWorkspaceWrite = 'workspace-write';
 const _permissionModeDangerFullAccess = 'danger-full-access';
 
 const _tasteCodeTerminalTheme = TerminalTheme(
-  cursor: Color(0xfff0d35a),
-  selection: Color(0x667dd3fc),
+  cursor: _terminalAccent,
+  selection: Color(0x6678e4c4),
   foreground: _terminalText,
-  background: _terminalBackground,
+  background: _terminalPaneBackground,
   black: Color(0xff000000),
   red: Color(0xffff6b8a),
-  green: Color(0xff83d982),
+  green: _terminalAccent,
   yellow: Color(0xfff0d35a),
   blue: Color(0xff7dd3fc),
   magenta: Color(0xffc084fc),
@@ -192,6 +199,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = _defaultLeftSidebarWidth;
   double _rightPanelWidth = _defaultRightPanelWidth;
+  double _terminalPanelHeight = _defaultTerminalPanelHeight;
   String _sidebarSearch = '';
   String _developerLogsError = '';
   String _gitError = '';
@@ -2060,6 +2068,24 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     });
   }
 
+  Future<void> _copyActiveChatConversation() async {
+    final chat = _activeChat;
+    final transcript = formatChatConversationTranscript(chat);
+    if (transcript.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No conversation to copy')),
+      );
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: transcript));
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${chat.messageCount} messages copied')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final showNewChatLanding = _messages.isEmpty;
@@ -2093,6 +2119,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               onPrepareCommit: () => _insertPrompt(
                 'Review the current workspace changes and prepare a concise commit summary.',
               ),
+              onCopyConversation: _copyActiveChatConversation,
               onOpenWorkspaceFolder: () =>
                   _revealSidebarProject(_activeSidebarProject),
               onToggleTerminal: () {
@@ -2134,129 +2161,162 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   final rightPanelWidth = _rightPanelWidth
                       .clamp(_minRightPanelWidth, maxRightPanelWidth)
                       .toDouble();
-                  final terminalHeight =
-                      constraints.maxHeight.clamp(280.0, 420.0).toDouble();
-                  return Stack(
+                  final maxTerminalHeight =
+                      math.max(180.0, constraints.maxHeight - 96);
+                  final minTerminalHeight =
+                      math.min(_minTerminalPanelHeight, maxTerminalHeight);
+                  final terminalHeight = _terminalPanelHeight
+                      .clamp(minTerminalHeight, maxTerminalHeight)
+                      .toDouble();
+                  return Column(
                     children: [
-                      Positioned.fill(
-                        child: Row(
+                      Expanded(
+                        child: Stack(
                           children: [
-                            if (showLeft)
-                              SizedBox(
-                                width: sidebarWidth,
-                                child: _ProjectSidebar(
-                                  projects: _sidebarProjects,
-                                  history: _projectChatHistory,
-                                  projectHistoryExpanded:
-                                      _projectHistoryExpanded,
-                                  searchController: _sidebarSearchController,
-                                  searchFocusNode: _sidebarSearchFocusNode,
-                                  searchQuery: _sidebarSearch,
-                                  onSearchChanged: (value) {
-                                    setState(() {
-                                      _sidebarSearch = value;
-                                    });
-                                  },
-                                  onNewChat: _startNewLocalChat,
-                                  onAddProject: _openAddProjectDialog,
-                                  onOpenProject: _openSidebarProject,
-                                  onRevealProject: _revealSidebarProject,
-                                  onToggleProjectHistory: _toggleProjectHistory,
-                                  onInsertCommand: _insertPrompt,
-                                  onOpenHistory: _openProjectHistory,
-                                  onRemoveHistory: _removeProjectChatHistory,
-                                  onClearHistory: _clearProjectChatHistory,
-                                  onOpenSettings: _openSettingsDialog,
-                                  onOpenPlugins: _openPluginManagerDialog,
-                                  onRefresh: _loadWorkspacePanels,
-                                  settings: _settings,
-                                ),
-                              ),
-                            if (showLeft)
-                              _SidebarResizeHandle(
-                                onDragDelta: (delta) {
-                                  setState(() {
-                                    _leftSidebarWidth =
-                                        (_leftSidebarWidth + delta)
-                                            .clamp(_minLeftSidebarWidth,
-                                                maxSidebarWidth)
-                                            .toDouble();
-                                  });
-                                },
-                                onReset: () {
-                                  setState(() {
-                                    _leftSidebarWidth =
-                                        _defaultLeftSidebarWidth.clamp(
-                                      _minLeftSidebarWidth,
-                                      maxSidebarWidth,
-                                    );
-                                  });
-                                },
-                              ),
-                            Expanded(
-                              child: Column(
+                            Positioned.fill(
+                              child: Row(
                                 children: [
+                                  if (showLeft)
+                                    SizedBox(
+                                      width: sidebarWidth,
+                                      child: _ProjectSidebar(
+                                        projects: _sidebarProjects,
+                                        history: _projectChatHistory,
+                                        projectHistoryExpanded:
+                                            _projectHistoryExpanded,
+                                        searchController:
+                                            _sidebarSearchController,
+                                        searchFocusNode:
+                                            _sidebarSearchFocusNode,
+                                        searchQuery: _sidebarSearch,
+                                        onSearchChanged: (value) {
+                                          setState(() {
+                                            _sidebarSearch = value;
+                                          });
+                                        },
+                                        onNewChat: _startNewLocalChat,
+                                        onAddProject: _openAddProjectDialog,
+                                        onOpenProject: _openSidebarProject,
+                                        onRevealProject: _revealSidebarProject,
+                                        onToggleProjectHistory:
+                                            _toggleProjectHistory,
+                                        onInsertCommand: _insertPrompt,
+                                        onOpenHistory: _openProjectHistory,
+                                        onRemoveHistory:
+                                            _removeProjectChatHistory,
+                                        onClearHistory:
+                                            _clearProjectChatHistory,
+                                        onOpenSettings: _openSettingsDialog,
+                                        onOpenPlugins: _openPluginManagerDialog,
+                                        onRefresh: _loadWorkspacePanels,
+                                        settings: _settings,
+                                      ),
+                                    ),
+                                  if (showLeft)
+                                    _SidebarResizeHandle(
+                                      onDragDelta: (delta) {
+                                        setState(() {
+                                          _leftSidebarWidth =
+                                              (_leftSidebarWidth + delta)
+                                                  .clamp(_minLeftSidebarWidth,
+                                                      maxSidebarWidth)
+                                                  .toDouble();
+                                        });
+                                      },
+                                      onReset: () {
+                                        setState(() {
+                                          _leftSidebarWidth =
+                                              _defaultLeftSidebarWidth.clamp(
+                                            _minLeftSidebarWidth,
+                                            maxSidebarWidth,
+                                          );
+                                        });
+                                      },
+                                    ),
                                   Expanded(
-                                    child: showNewChatLanding
-                                        ? _buildNewChatLanding()
-                                        : _buildConversation(),
+                                    child: Column(
+                                      children: [
+                                        Expanded(
+                                          child: showNewChatLanding
+                                              ? _buildNewChatLanding()
+                                              : _buildConversation(),
+                                        ),
+                                        if (!showNewChatLanding)
+                                          _buildComposer(),
+                                      ],
+                                    ),
                                   ),
-                                  if (!showNewChatLanding) _buildComposer(),
+                                  if (showRight)
+                                    _SidebarResizeHandle(
+                                      onDragDelta: (delta) {
+                                        setState(() {
+                                          _rightPanelWidth =
+                                              (_rightPanelWidth - delta)
+                                                  .clamp(_minRightPanelWidth,
+                                                      maxRightPanelWidth)
+                                                  .toDouble();
+                                        });
+                                      },
+                                      onReset: () {
+                                        setState(() {
+                                          _rightPanelWidth =
+                                              _defaultRightPanelWidth.clamp(
+                                            _minRightPanelWidth,
+                                            maxRightPanelWidth,
+                                          );
+                                        });
+                                      },
+                                    ),
+                                  if (showRight)
+                                    SizedBox(
+                                      width: rightPanelWidth,
+                                      child: _ReviewPanel(
+                                        diff: _diff,
+                                        todos: _visibleTodos,
+                                        gitStatus: _gitStatus,
+                                        gitLoading: _gitLoading,
+                                        gitError: _gitError,
+                                        latestTurnSummary:
+                                            _latestTurnChangeSummary,
+                                        mode: _reviewMode,
+                                        onModeChanged: (mode) {
+                                          setState(() {
+                                            _reviewMode = mode;
+                                          });
+                                        },
+                                        onRefresh: _refreshDiff,
+                                        onRefreshGit: _refreshGitStatus,
+                                        onCheckoutBranch: _checkoutGitBranch,
+                                        onAddGitReviewComment:
+                                            _addGitReviewComment,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
-                            if (showRight)
-                              _SidebarResizeHandle(
-                                onDragDelta: (delta) {
-                                  setState(() {
-                                    _rightPanelWidth =
-                                        (_rightPanelWidth - delta)
-                                            .clamp(_minRightPanelWidth,
-                                                maxRightPanelWidth)
-                                            .toDouble();
-                                  });
-                                },
-                                onReset: () {
-                                  setState(() {
-                                    _rightPanelWidth =
-                                        _defaultRightPanelWidth.clamp(
-                                      _minRightPanelWidth,
-                                      maxRightPanelWidth,
-                                    );
-                                  });
-                                },
-                              ),
-                            if (showRight)
-                              SizedBox(
-                                width: rightPanelWidth,
-                                child: _ReviewPanel(
-                                  diff: _diff,
-                                  todos: _visibleTodos,
-                                  gitStatus: _gitStatus,
-                                  gitLoading: _gitLoading,
-                                  gitError: _gitError,
-                                  latestTurnSummary: _latestTurnChangeSummary,
-                                  mode: _reviewMode,
-                                  onModeChanged: (mode) {
-                                    setState(() {
-                                      _reviewMode = mode;
-                                    });
-                                  },
-                                  onRefresh: _refreshDiff,
-                                  onRefreshGit: _refreshGitStatus,
-                                  onCheckoutBranch: _checkoutGitBranch,
-                                  onAddGitReviewComment: _addGitReviewComment,
+                            if (_developerLogsVisible)
+                              Positioned(
+                                left: 16,
+                                right: 16,
+                                bottom: 16,
+                                height: terminalHeight,
+                                child: _DeveloperLogsPanel(
+                                  logs: _developerLogs,
+                                  sources: _developerLogSources,
+                                  error: _developerLogsError,
+                                  loading: _developerLogsLoading,
+                                  onRefresh: () => _refreshDeveloperLogs(),
+                                  onClose: () =>
+                                      _setDeveloperLogsVisible(false),
                                 ),
                               ),
                           ],
                         ),
                       ),
                       if (_terminalVisible)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 16,
+                        SizedBox(
                           height: terminalHeight,
+                          width: double.infinity,
                           child: _TerminalPanel(
                             terminals: _embeddedTerminals,
                             activeTerminalId: _activeEmbeddedTerminal?.id,
@@ -2267,26 +2327,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                             },
                             onCreateTerminal: _createTerminal,
                             onClear: _clearActiveTerminalHistory,
-                            onClose: () {
+                            onResizeHeight: (deltaY) {
                               setState(() {
-                                _terminalVisible = false;
+                                _terminalPanelHeight = (_terminalPanelHeight -
+                                        deltaY)
+                                    .clamp(minTerminalHeight, maxTerminalHeight)
+                                    .toDouble();
                               });
                             },
-                          ),
-                        ),
-                      if (_developerLogsVisible)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 16,
-                          height: terminalHeight,
-                          child: _DeveloperLogsPanel(
-                            logs: _developerLogs,
-                            sources: _developerLogSources,
-                            error: _developerLogsError,
-                            loading: _developerLogsLoading,
-                            onRefresh: () => _refreshDeveloperLogs(),
-                            onClose: () => _setDeveloperLogsVisible(false),
                           ),
                         ),
                     ],
@@ -2355,7 +2403,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const _NewChatWelcomeBanner(),
+                      _NewChatWelcomeBanner(projectName: _projectName),
                       const SizedBox(height: 24),
                       _buildComposer(padding: EdgeInsets.zero),
                       const SizedBox(height: 18),
@@ -2401,6 +2449,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                 child: _MessageView(
                   message: message,
                   onAnswerAsk: _answerAsk,
+                  onStopTurn: _stopActiveChatTurn,
                 ),
               ),
             ),
@@ -2505,6 +2554,7 @@ class _Header extends StatelessWidget {
     required this.onNewChat,
     required this.onRefreshWorkspace,
     required this.onPrepareCommit,
+    required this.onCopyConversation,
     required this.onOpenWorkspaceFolder,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
@@ -2525,6 +2575,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onNewChat;
   final Future<void> Function() onRefreshWorkspace;
   final VoidCallback onPrepareCommit;
+  final VoidCallback onCopyConversation;
   final VoidCallback onOpenWorkspaceFolder;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
@@ -2632,11 +2683,17 @@ class _Header extends StatelessWidget {
             const SizedBox(width: 8),
           ],
           _HeaderIconButton(
+            tooltip: 'Copy chat',
+            icon: Icons.copy_all_outlined,
+            onPressed: onCopyConversation,
+          ),
+          const _TerminalSplitDivider(axis: Axis.vertical),
+          _HeaderIconButton(
             tooltip: terminalVisible ? 'Hide terminal' : 'Show terminal',
             icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
             onPressed: onToggleTerminal,
           ),
-          const SizedBox(width: 8),
+          const _TerminalSplitDivider(axis: Axis.vertical),
           _HeaderIconButton(
             tooltip:
                 developerLogsVisible ? 'Hide developer logs' : 'Developer logs',
@@ -2814,10 +2871,12 @@ class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,
     required this.onAnswerAsk,
+    required this.onStopTurn,
   });
 
   final ChatMessage message;
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
 
   @override
   Widget build(BuildContext context) {
@@ -2865,6 +2924,7 @@ class _MessageView extends StatelessWidget {
               ..._buildConversationElementWidgets(
                 message.displayElements,
                 onAnswerAsk: onAnswerAsk,
+                onStopTurn: onStopTurn,
                 selectableText: message.turnDone,
               ),
             ] else if (!message.turnDone) ...[
@@ -3033,7 +3093,6 @@ class _AnimatedDotsState extends State<_AnimatedDots>
 
 class _WorkingPulse extends StatefulWidget {
   const _WorkingPulse({
-    super.key,
     required this.size,
     required this.color,
   });
@@ -3104,45 +3163,10 @@ class _WorkingPulseState extends State<_WorkingPulse>
   }
 }
 
-class _ToolStatusGlyph extends StatelessWidget {
-  const _ToolStatusGlyph({
-    required this.tool,
-    required this.size,
-  });
-
-  final RuntimeTool tool;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final statusColor = tool.isError
-        ? _red
-        : tool.running
-            ? _toolRunningText
-            : _muted;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 160),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeOutCubic,
-      child: tool.running
-          ? _WorkingPulse(
-              key: const ValueKey('running'),
-              size: size,
-              color: statusColor,
-            )
-          : Icon(
-              toolIcon(tool.name, tool.input),
-              key: ValueKey(tool.isError ? 'failed' : 'idle'),
-              size: size,
-              color: statusColor,
-            ),
-    );
-  }
-}
-
 List<Widget> _buildConversationElementWidgets(
   List<ConversationElement> elements, {
   required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
+  required VoidCallback onStopTurn,
   required bool selectableText,
 }) {
   final widgets = <Widget>[];
@@ -3171,6 +3195,7 @@ List<Widget> _buildConversationElementWidgets(
       _ToolCallSection(
         tools: List<RuntimeTool>.unmodifiable(toolBuffer),
         showHeader: false,
+        onStopRunningTool: onStopTurn,
       ),
       'tools',
     );
@@ -3226,7 +3251,7 @@ class _AssistantTextBlock extends StatelessWidget {
   static const _style = TextStyle(
     color: _text,
     height: 1.55,
-    fontSize: 14,
+    fontSize: _assistantBodyFontSize,
   );
 
   @override
@@ -3349,7 +3374,7 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
   final body = baseStyle.copyWith(
     color: _text,
     fontWeight: FontWeight.w400,
-    fontSize: 14,
+    fontSize: _assistantBodyFontSize,
   );
   final compact = body.copyWith(fontSize: 13);
   final code = body.copyWith(
@@ -3774,10 +3799,12 @@ class _ToolCallSection extends StatelessWidget {
   const _ToolCallSection({
     required this.tools,
     this.showHeader = true,
+    this.onStopRunningTool,
   });
 
   final List<RuntimeTool> tools;
   final bool showHeader;
+  final VoidCallback? onStopRunningTool;
 
   @override
   Widget build(BuildContext context) {
@@ -3796,7 +3823,7 @@ class _ToolCallSection extends StatelessWidget {
                     'Tools',
                     style: TextStyle(
                       color: _muted,
-                      fontSize: 11,
+                      fontSize: _toolCallFontSize,
                       fontWeight: FontWeight.w400,
                       letterSpacing: 0,
                     ),
@@ -3804,7 +3831,10 @@ class _ToolCallSection extends StatelessWidget {
                 ),
                 Text(
                   '${groups.length} steps',
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: const TextStyle(
+                    color: _muted,
+                    fontSize: _toolCallFontSize,
+                  ),
                 ),
               ],
             ),
@@ -3812,19 +3842,25 @@ class _ToolCallSection extends StatelessWidget {
         for (final group in groups)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: group.exploring
-                ? _ToolActivityBlock(
-                    tools: group.tools,
-                    title: 'Exploring',
-                    icon: Icons.explore_outlined,
-                  )
-                : group.activity
-                    ? _ToolActivityBlock(
-                        tools: group.tools,
-                        title: 'Activity',
-                        icon: Icons.extension_outlined,
-                      )
-                    : _ToolRow(tool: group.tools.first),
+            child: SizedBox(
+              width: double.infinity,
+              child: group.exploring
+                  ? _ToolActivityBlock(
+                      tools: group.tools,
+                      title: 'Exploring',
+                      onStopRunningTool: onStopRunningTool,
+                    )
+                  : group.activity
+                      ? _ToolActivityBlock(
+                          tools: group.tools,
+                          title: 'Activity',
+                          onStopRunningTool: onStopRunningTool,
+                        )
+                      : _ToolRow(
+                          tool: group.tools.first,
+                          onStopRunningTool: onStopRunningTool,
+                        ),
+            ),
           ),
       ],
     );
@@ -3835,20 +3871,20 @@ class _ToolActivityBlock extends StatefulWidget {
   const _ToolActivityBlock({
     required this.tools,
     required this.title,
-    required this.icon,
+    this.onStopRunningTool,
   });
 
   final List<RuntimeTool> tools;
   final String title;
-  final IconData icon;
+  final VoidCallback? onStopRunningTool;
 
   @override
   State<_ToolActivityBlock> createState() => _ToolActivityBlockState();
 }
 
 class _ToolActivityBlockState extends State<_ToolActivityBlock> {
-  static const _rowHeight = 24.0;
-  static const _collapsedHeight = 92.0;
+  static const _rowHeight = 30.0;
+  static const _collapsedHeight = 114.0;
 
   bool _expanded = false;
 
@@ -3857,11 +3893,17 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     final tools = widget.tools;
     final running = tools.where((tool) => tool.running).length;
     final failed = tools.where((tool) => tool.isError).length;
+    final success = tools.isNotEmpty && running == 0 && failed == 0;
     final statusColor = failed > 0
         ? _red
         : running > 0
             ? _toolRunningText
-            : _muted;
+            : _green;
+    final titleColor = failed > 0
+        ? _red
+        : running > 0
+            ? _text
+            : _toolDoneText;
     final labels = tools.map(activityToolLabel).where((label) {
       return label.trim().isNotEmpty;
     }).toList();
@@ -3876,6 +3918,13 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     if (labels.length > 3) {
       metaParts.add('+${labels.length - 3}');
     }
+    final statusText = failed > 0
+        ? 'failed'
+        : running > 0
+            ? 'running'
+            : success
+                ? 'success'
+                : '';
     return InkWell(
       onTap: () {
         if (!overflows) {
@@ -3888,6 +3937,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
+        width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: running > 0
@@ -3902,13 +3952,11 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
           children: [
             Row(
               children: [
-                Icon(widget.icon, size: 15, color: statusColor),
-                const SizedBox(width: 8),
                 Text(
                   widget.title,
-                  style: const TextStyle(
-                    color: _text,
-                    fontSize: 12,
+                  style: TextStyle(
+                    color: titleColor,
+                    fontSize: _toolCallFontSize,
                     fontWeight: FontWeight.w400,
                   ),
                 ),
@@ -3917,20 +3965,12 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                   child: Text(
                     metaParts.join(' · '),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _muted, fontSize: 11),
-                  ),
-                ),
-                if (running > 0 || failed > 0) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    failed > 0 ? 'failed' : 'running',
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w400,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: _toolCallFontSize,
                     ),
                   ),
-                ],
+                ),
                 if (overflows) ...[
                   const SizedBox(width: 4),
                   Icon(
@@ -3940,6 +3980,18 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                     size: 16,
                     color: _muted,
                   ),
+                ],
+                if (statusText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  _ToolStatusIndicator(
+                    text: statusText,
+                    success: success,
+                    color: statusColor,
+                  ),
+                ],
+                if (running > 0 && widget.onStopRunningTool != null) ...[
+                  const SizedBox(width: 6),
+                  _ToolStopButton(onStop: widget.onStopRunningTool!),
                 ],
               ],
             ),
@@ -4005,32 +4057,34 @@ class _ActivityToolLine extends StatelessWidget {
         ? _red
         : tool.running
             ? _toolRunningText
-            : _muted;
+            : _green;
+    final statusText = toolLineStatusText(tool);
+    final success = toolLineSucceeded(tool);
+    final titleColor = tool.isError
+        ? _red
+        : tool.running
+            ? _muted
+            : _toolDoneText;
     return Row(
       children: [
-        _ToolStatusGlyph(tool: tool, size: 13),
-        const SizedBox(width: 7),
         Expanded(
           child: Text(
             activityToolLabel(tool),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: _muted,
-              fontSize: 11,
+            style: TextStyle(
+              color: titleColor,
+              fontSize: _toolCallFontSize,
               fontWeight: FontWeight.w400,
             ),
           ),
         ),
-        if (tool.running || tool.isError) ...[
+        if (statusText.isNotEmpty || success) ...[
           const SizedBox(width: 8),
-          Text(
-            tool.running ? 'running' : 'failed',
-            style: TextStyle(
-              color: statusColor,
-              fontSize: 10,
-              fontWeight: FontWeight.w400,
-            ),
+          _ToolStatusIndicator(
+            text: statusText,
+            success: success,
+            color: statusColor,
           ),
         ],
       ],
@@ -4039,9 +4093,13 @@ class _ActivityToolLine extends StatelessWidget {
 }
 
 class _ToolRow extends StatefulWidget {
-  const _ToolRow({required this.tool});
+  const _ToolRow({
+    required this.tool,
+    this.onStopRunningTool,
+  });
 
   final RuntimeTool tool;
+  final VoidCallback? onStopRunningTool;
 
   @override
   State<_ToolRow> createState() => _ToolRowState();
@@ -4054,16 +4112,19 @@ class _ToolRowState extends State<_ToolRow> {
   Widget build(BuildContext context) {
     final tool = widget.tool;
     final summary = buildToolLineSummary(tool);
+    final statusText = toolLineStatusText(tool);
+    final secondaryMeta = toolLineSecondaryMeta(tool, summary);
     final statusColor = tool.isError
         ? _red
         : tool.running
             ? _toolRunningText
-            : _muted;
+            : _green;
     final titleColor = tool.isError
         ? _red
         : tool.running
             ? _toolRunningText
-            : _text;
+            : _toolDoneText;
+    final success = toolLineSucceeded(tool);
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
     return InkWell(
@@ -4077,6 +4138,7 @@ class _ToolRowState extends State<_ToolRow> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
+        width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: tool.running
@@ -4091,26 +4153,27 @@ class _ToolRowState extends State<_ToolRow> {
           children: [
             Row(
               children: [
-                _ToolStatusGlyph(tool: tool, size: 15),
-                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     summary.title,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: titleColor,
-                      fontSize: 12,
+                      fontSize: _toolCallFontSize,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),
-                if (summary.meta.isNotEmpty) ...[
+                if (secondaryMeta.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      summary.meta,
+                      secondaryMeta,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 11),
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: _toolCallFontSize,
+                      ),
                     ),
                   ),
                 ],
@@ -4128,40 +4191,32 @@ class _ToolRowState extends State<_ToolRow> {
                     color: _red,
                   ),
                 ],
-                if (!tool.running && !tool.isError) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xff6f7787),
-                      shape: BoxShape.circle,
-                    ),
+                if (hasDetails) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: _muted,
                   ),
-                ] else ...[
+                ],
+                if (statusText.isNotEmpty || success) ...[
                   const SizedBox(width: 8),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),
-                    child: Text(
-                      tool.running ? 'running' : 'failed',
-                      key: ValueKey(tool.running ? 'running' : 'failed'),
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w400,
-                      ),
+                    child: _ToolStatusIndicator(
+                      key: ValueKey('$success:$statusText'),
+                      text: statusText,
+                      success: success,
+                      color: statusColor,
                     ),
                   ),
                 ],
-                const SizedBox(width: 4),
-                Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 16,
-                  color: _muted,
-                ),
+                if (tool.running && widget.onStopRunningTool != null) ...[
+                  const SizedBox(width: 6),
+                  _ToolStopButton(onStop: widget.onStopRunningTool!),
+                ],
               ],
             ),
             if (_expanded) ...[
@@ -4178,6 +4233,77 @@ class _ToolRowState extends State<_ToolRow> {
   }
 }
 
+class _ToolStopButton extends StatelessWidget {
+  const _ToolStopButton({required this.onStop});
+
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Stop current turn',
+      child: InkResponse(
+        onTap: onStop,
+        radius: 13,
+        borderRadius: BorderRadius.circular(999),
+        child: const SizedBox(
+          width: 22,
+          height: 22,
+          child: Icon(
+            Icons.stop_rounded,
+            size: 14,
+            color: _red,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolStatusIndicator extends StatelessWidget {
+  const _ToolStatusIndicator({
+    super.key,
+    required this.text,
+    required this.success,
+    required this.color,
+  });
+
+  final String text;
+  final bool success;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = success ? _successStatusMeta(text) : text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (success)
+          const Tooltip(
+            message: 'success',
+            child: Icon(
+              Icons.check_rounded,
+              size: 15,
+              color: _green,
+            ),
+          ),
+        if (label.isNotEmpty) ...[
+          if (success) const SizedBox(width: 4),
+          Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: success ? _muted : color,
+              fontSize: _toolCallFontSize,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _ToolDeltaChip extends StatelessWidget {
   const _ToolDeltaChip({required this.value, required this.color});
 
@@ -4190,7 +4316,7 @@ class _ToolDeltaChip extends StatelessWidget {
       value,
       style: TextStyle(
         color: color,
-        fontSize: 10,
+        fontSize: _toolCallFontSize,
         fontWeight: FontWeight.w400,
       ),
     );
@@ -4239,13 +4365,19 @@ class _CompactToolDetail extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => showToolFullDetailDialog(context, tool),
                 icon: const Icon(Icons.open_in_full, size: 14),
-                label: const Text('Full detail'),
+                label: const Text(
+                  'Full detail',
+                  style: TextStyle(fontSize: _toolCallFontSize),
+                ),
               ),
               const SizedBox(width: 8),
               TextButton.icon(
                 onPressed: () => copyToolFullData(context, tool),
                 icon: const Icon(Icons.copy, size: 14),
-                label: const Text('Copy details'),
+                label: const Text(
+                  'Copy details',
+                  style: TextStyle(fontSize: _toolCallFontSize),
+                ),
               ),
               const Spacer(),
               if (summary.filePath.isNotEmpty)
@@ -4255,7 +4387,10 @@ class _CompactToolDetail extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
-                    style: const TextStyle(color: _muted, fontSize: 10),
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: _toolCallFontSize,
+                    ),
                   ),
                 ),
             ],
@@ -4301,7 +4436,7 @@ class _PatchPreviewLine extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: color,
-          fontSize: 11,
+          fontSize: _toolCallFontSize,
           height: 1.25,
           fontFamily: 'monospace',
           fontWeight: added || removed ? FontWeight.w400 : FontWeight.w400,
@@ -4337,19 +4472,19 @@ class _ShortDetailLine extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: _muted,
-                fontSize: 10,
+                fontSize: _toolCallFontSize,
                 fontWeight: FontWeight.w400,
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(width: 6),
           Expanded(
             child: SelectableText(
               value,
               maxLines: 3,
               style: TextStyle(
                 color: color,
-                fontSize: 11,
+                fontSize: _toolCallFontSize,
                 height: 1.35,
                 fontFamily: 'monospace',
               ),
@@ -6815,7 +6950,7 @@ class _GitHeader extends StatelessWidget {
           size: 16,
           color: loading ? _blue : _yellow,
         ),
-        const SizedBox(width: 8),
+        const _TerminalSplitDivider(axis: Axis.vertical),
         Expanded(
           child: Text(
             branch.isEmpty ? 'Git workspace' : branch,
@@ -6833,7 +6968,7 @@ class _GitHeader extends StatelessWidget {
             '${status!.changedFiles} files',
             style: const TextStyle(color: _muted, fontSize: 12),
           ),
-          const SizedBox(width: 8),
+          const _TerminalSplitDivider(axis: Axis.vertical),
           Text(
             '+${status!.added}',
             style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
@@ -7340,7 +7475,7 @@ class _TodoProgressHeader extends StatelessWidget {
             fontWeight: FontWeight.w400,
           ),
         ),
-        const SizedBox(width: 8),
+        const _TerminalSplitDivider(axis: Axis.vertical),
         Text(
           '$percent%',
           style: const TextStyle(color: _muted, fontSize: 12),
@@ -8440,7 +8575,7 @@ class _TerminalPanel extends StatelessWidget {
     required this.onSelectTerminal,
     required this.onCreateTerminal,
     required this.onClear,
-    required this.onClose,
+    required this.onResizeHeight,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -8448,7 +8583,7 @@ class _TerminalPanel extends StatelessWidget {
   final ValueChanged<String> onSelectTerminal;
   final VoidCallback onCreateTerminal;
   final VoidCallback onClear;
-  final VoidCallback onClose;
+  final ValueChanged<double> onResizeHeight;
 
   EmbeddedTerminalSession? get activeTerminal {
     for (final terminal in terminals) {
@@ -8463,84 +8598,287 @@ class _TerminalPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final terminal = activeTerminal;
     final cwd = terminal?.cwd ?? '';
-    return Material(
-      color: Colors.transparent,
-      elevation: 28,
-      borderRadius: BorderRadius.circular(8),
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: _surface,
+        border: Border(top: BorderSide(color: _line)),
+      ),
       child: Column(
         children: [
+          _TerminalResizeHandle(onDragDelta: onResizeHeight),
+          _TerminalTopBar(
+            terminals: terminals,
+            activeTerminalId: terminal?.id,
+            cwd: cwd,
+            onSelectTerminal: onSelectTerminal,
+            onCreateTerminal: onCreateTerminal,
+            onClear: onClear,
+          ),
+          const Divider(height: 1, color: _line),
           Expanded(
+            child: _TerminalSplitView(
+              terminals: terminals,
+              activeTerminalId: terminal?.id,
+              onSelectTerminal: onSelectTerminal,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TerminalResizeHandle extends StatelessWidget {
+  const _TerminalResizeHandle({required this.onDragDelta});
+
+  final ValueChanged<double> onDragDelta;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (details) => onDragDelta(details.delta.dy),
+        child: SizedBox(
+          height: 8,
+          child: Center(
             child: Container(
+              width: 46,
+              height: 3,
               decoration: BoxDecoration(
-                color: _terminalBackground,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _line),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 28,
-                    offset: Offset(0, 12),
-                  ),
-                ],
+                color: const Color(0x55ffffff),
+                borderRadius: BorderRadius.circular(999),
               ),
-              child: Column(
-                children: [
-                  _TerminalTopBar(
-                    terminals: terminals,
-                    activeTerminalId: terminal?.id,
-                    cwd: cwd,
-                    onSelectTerminal: onSelectTerminal,
-                    onCreateTerminal: onCreateTerminal,
-                    onClear: onClear,
-                    onClose: onClose,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TerminalSplitView extends StatelessWidget {
+  const _TerminalSplitView({
+    required this.terminals,
+    required this.activeTerminalId,
+    required this.onSelectTerminal,
+  });
+
+  final List<EmbeddedTerminalSession> terminals;
+  final String? activeTerminalId;
+  final ValueChanged<String> onSelectTerminal;
+
+  @override
+  Widget build(BuildContext context) {
+    if (terminals.isEmpty) {
+      return const Center(
+        child: Text('No terminal active.',
+            style: TextStyle(color: Color(0xffa8b0c0))),
+      );
+    }
+    if (terminals.length == 1) {
+      return _TerminalPane(
+        terminal: terminals.first,
+        active: true,
+        onTap: () => onSelectTerminal(terminals.first.id),
+      );
+    }
+    if (terminals.length == 2) {
+      return Row(
+        children: [
+          Expanded(
+            child: _TerminalPane(
+              terminal: terminals[0],
+              active: terminals[0].id == activeTerminalId,
+              onTap: () => onSelectTerminal(terminals[0].id),
+            ),
+          ),
+          const _TerminalSplitDivider(axis: Axis.vertical),
+          Expanded(
+            child: _TerminalPane(
+              terminal: terminals[1],
+              active: terminals[1].id == activeTerminalId,
+              onTap: () => onSelectTerminal(terminals[1].id),
+            ),
+          ),
+        ],
+      );
+    }
+    final active = terminals.firstWhere(
+      (item) => item.id == activeTerminalId,
+      orElse: () => terminals.first,
+    );
+    final secondary =
+        terminals.where((item) => item.id != active.id).toList(growable: false);
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: _TerminalPane(
+            terminal: active,
+            active: true,
+            onTap: () => onSelectTerminal(active.id),
+          ),
+        ),
+        const _TerminalSplitDivider(axis: Axis.vertical),
+        Expanded(
+          flex: 2,
+          child: Column(
+            children: [
+              for (var index = 0; index < secondary.length; index++) ...[
+                Expanded(
+                  child: _TerminalPane(
+                    terminal: secondary[index],
+                    active: false,
+                    compact: true,
+                    onTap: () => onSelectTerminal(secondary[index].id),
                   ),
-                  const Divider(height: 1, color: _line),
-                  Expanded(
-                    child: terminal == null
-                        ? const Center(
-                            child: Text('No terminal active.',
-                                style: TextStyle(color: Color(0xffa8b0c0))))
-                        : TerminalView(
-                            terminal.terminal,
-                            controller: terminal.controller,
-                            autofocus: true,
-                            backgroundOpacity: 1,
-                            theme: _tasteCodeTerminalTheme,
-                            textStyle: const TerminalStyle(
-                              fontSize: 13,
-                              height: 1.22,
-                              fontFamily: 'Menlo',
-                              fontFamilyFallback: [
-                                'Monaco',
-                                'SF Mono',
-                                'Courier New',
-                                'monospace',
-                              ],
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            onSecondaryTapDown: (details, offset) async {
-                              final selection = terminal.controller.selection;
-                              if (selection != null) {
-                                final text =
-                                    terminal.terminal.buffer.getText(selection);
-                                terminal.controller.clearSelection();
-                                await Clipboard.setData(
-                                    ClipboardData(text: text));
-                                return;
-                              }
-                              final data =
-                                  await Clipboard.getData('text/plain');
-                              final text = data?.text;
-                              if (text != null && text.isNotEmpty) {
-                                terminal.terminal.paste(text);
-                              }
-                            },
-                          ),
+                ),
+                if (index != secondary.length - 1)
+                  const _TerminalSplitDivider(axis: Axis.horizontal),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TerminalSplitDivider extends StatelessWidget {
+  const _TerminalSplitDivider({required this.axis});
+
+  final Axis axis;
+
+  @override
+  Widget build(BuildContext context) {
+    if (axis == Axis.vertical) {
+      return const VerticalDivider(
+        width: 1,
+        thickness: 1,
+        color: _line,
+      );
+    }
+    return const Divider(
+      height: 1,
+      thickness: 1,
+      color: _line,
+    );
+  }
+}
+
+class _TerminalPane extends StatelessWidget {
+  const _TerminalPane({
+    required this.terminal,
+    required this.active,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  final EmbeddedTerminalSession terminal;
+  final bool active;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color:
+              _terminalPaneBackground.withValues(alpha: active ? 0.95 : 0.82),
+          border: Border.all(
+            color: active ? const Color(0x5578e4c4) : _line,
+          ),
+        ),
+        child: ClipRect(
+          child: Column(
+            children: [
+              _TerminalPaneHeader(terminal: terminal, active: active),
+              Expanded(
+                child: TerminalView(
+                  terminal.terminal,
+                  controller: terminal.controller,
+                  autofocus: active,
+                  backgroundOpacity: active ? 0.9 : 0.82,
+                  theme: _tasteCodeTerminalTheme,
+                  textStyle: TerminalStyle(
+                    fontSize: compact ? 12 : 13,
+                    height: 1.22,
+                    fontFamily: 'Menlo',
+                    fontFamilyFallback: const [
+                      'Monaco',
+                      'SF Mono',
+                      'Courier New',
+                      'monospace',
+                    ],
                   ),
-                ],
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 9 : 12,
+                    vertical: compact ? 7 : 10,
+                  ),
+                  onSecondaryTapDown: (details, offset) async {
+                    final selection = terminal.controller.selection;
+                    if (selection != null) {
+                      final text = terminal.terminal.buffer.getText(selection);
+                      terminal.controller.clearSelection();
+                      await Clipboard.setData(ClipboardData(text: text));
+                      return;
+                    }
+                    final data = await Clipboard.getData('text/plain');
+                    final text = data?.text;
+                    if (text != null && text.isNotEmpty) {
+                      terminal.terminal.paste(text);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TerminalPaneHeader extends StatelessWidget {
+  const _TerminalPaneHeader({
+    required this.terminal,
+    required this.active,
+  });
+
+  final EmbeddedTerminalSession terminal;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = terminal.title.trim().isNotEmpty
+        ? terminal.title.trim()
+        : terminal.name;
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      color: const Color(0x361f2430),
+      child: Row(
+        children: [
+          Icon(
+            terminal.running ? Icons.circle : Icons.circle_outlined,
+            size: 9,
+            color: active ? _terminalAccent : _muted,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? _terminalText : _muted,
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -8558,7 +8896,6 @@ class _TerminalTopBar extends StatelessWidget {
     required this.onSelectTerminal,
     required this.onCreateTerminal,
     required this.onClear,
-    required this.onClose,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -8567,18 +8904,23 @@ class _TerminalTopBar extends StatelessWidget {
   final ValueChanged<String> onSelectTerminal;
   final VoidCallback onCreateTerminal;
   final VoidCallback onClear;
-  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 42,
-      color: const Color(0xff151923),
+    return SizedBox(
+      height: 30,
       child: Row(
         children: [
           const SizedBox(width: 10),
-          const Icon(Icons.terminal, size: 17, color: _yellow),
-          const SizedBox(width: 8),
+          const Text(
+            'Terminal',
+            style: TextStyle(
+              color: _terminalText,
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -8596,17 +8938,17 @@ class _TerminalTopBar extends StatelessWidget {
           ),
           if (cwd.trim().isNotEmpty)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
+              constraints: const BoxConstraints(maxWidth: 220),
               child: Text(
                 cwd,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: _muted, fontSize: 11),
               ),
             ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           _TerminalToolbarButton(
-            tooltip: 'New terminal',
-            icon: Icons.add,
+            tooltip: 'Split terminal',
+            icon: Icons.call_split,
             onPressed: onCreateTerminal,
           ),
           _TerminalToolbarButton(
@@ -8614,12 +8956,7 @@ class _TerminalTopBar extends StatelessWidget {
             icon: Icons.delete_sweep_outlined,
             onPressed: onClear,
           ),
-          _TerminalToolbarButton(
-            tooltip: 'Close terminal panel',
-            icon: Icons.close,
-            onPressed: onClose,
-          ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
         ],
       ),
     );
@@ -8642,29 +8979,30 @@ class _TerminalTab extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        height: 34,
-        margin: const EdgeInsets.only(right: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        height: 24,
+        margin: const EdgeInsets.only(right: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? _terminalBackground : Colors.transparent,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(7)),
-          border: Border(
-            top: BorderSide(color: selected ? _line : Colors.transparent),
-            left: BorderSide(color: selected ? _line : Colors.transparent),
-            right: BorderSide(color: selected ? _line : Colors.transparent),
-            bottom: BorderSide(color: selected ? _yellow : Colors.transparent),
+          color: selected ? const Color(0x22ffffff) : const Color(0x0dffffff),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? const Color(0x55ffffff) : Colors.transparent,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.terminal, size: 14, color: selected ? _yellow : _muted),
+            Icon(
+              terminal.running ? Icons.circle : Icons.circle_outlined,
+              size: 9,
+              color: selected ? _terminalAccent : _muted,
+            ),
             const SizedBox(width: 6),
             Text(
               terminal.name,
               style: TextStyle(
-                color: selected ? _text : _muted,
-                fontSize: 12,
+                color: selected ? _terminalText : _muted,
+                fontSize: 11,
                 fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
               ),
             ),
@@ -8688,11 +9026,22 @@ class _TerminalToolbarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      visualDensity: VisualDensity.compact,
-      tooltip: tooltip,
-      onPressed: onPressed,
-      icon: Icon(icon, size: 17, color: _muted),
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onPressed,
+        radius: 16,
+        borderRadius: BorderRadius.circular(7),
+        child: SizedBox(
+          width: 26,
+          height: 26,
+          child: Icon(
+            icon,
+            size: 15,
+            color: _terminalText.withValues(alpha: 0.68),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -9101,7 +9450,9 @@ class _ComposerContextProgress extends StatelessWidget {
 }
 
 class _NewChatWelcomeBanner extends StatefulWidget {
-  const _NewChatWelcomeBanner();
+  const _NewChatWelcomeBanner({required this.projectName});
+
+  final String projectName;
 
   @override
   State<_NewChatWelcomeBanner> createState() => _NewChatWelcomeBannerState();
@@ -9110,14 +9461,16 @@ class _NewChatWelcomeBanner extends StatefulWidget {
 class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  late final int _questionIndex;
 
   @override
   void initState() {
     super.initState();
+    _questionIndex = math.Random().nextInt(3);
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    )..repeat();
+      duration: const Duration(milliseconds: 2200),
+    )..repeat(reverse: true);
   }
 
   @override
@@ -9128,82 +9481,108 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = _controller.value;
-        final pulse = t < 0.5 ? t * 2 : (1 - t) * 2;
-        final titleColor = Color.lerp(_text, _yellow, pulse * 0.26)!;
-        final cursorColor = Color.lerp(_line, _yellow, pulse)!;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'New chat',
-              style: TextStyle(
-                color: _muted,
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
+    final question = newChatWelcomeQuestion(
+      projectName: widget.projectName,
+      index: _questionIndex,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final textWidth = math.min(620.0, availableWidth);
+        final fontSize = newChatWelcomeFontSize(
+          width: textWidth,
+          text: question,
+        );
+        return AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final t = _controller.value;
+            final gradientBegin = Alignment(-1.0 + t * 0.7, -0.25);
+            final gradientEnd = Alignment(0.45 + t * 0.7, 0.28);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'New chat',
+                  style: TextStyle(
+                    color: _muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: ShaderMask(
+                    blendMode: BlendMode.srcIn,
+                    shaderCallback: (bounds) {
+                      return LinearGradient(
+                        begin: gradientBegin,
+                        end: gradientEnd,
+                        colors: const [
+                          Color(0xffd8dee9),
+                          Colors.white,
+                          Color(0xfff7f9fc),
+                          Color(0xffcfd7e6),
+                        ],
+                        stops: const [0, 0.36, 0.68, 1],
+                      ).createShader(bounds);
+                    },
                     child: Text(
-                      'Welcome to TasteCode',
+                      question,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: titleColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
+                        color: Colors.white,
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w600,
                         letterSpacing: 0,
-                        height: 1.05,
+                        height: 1.12,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 9,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: cursorColor.withValues(alpha: 0.32 + pulse * 0.46),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: 210,
-              height: 3,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: Stack(
-                  children: [
-                    Container(color: const Color(0xff2a3140)),
-                    Align(
-                      alignment: Alignment(-1 + (t * 2), 0),
-                      child: Container(
-                        width: 74,
-                        color: _yellow.withValues(alpha: 0.62),
-                      ),
-                    ),
-                  ],
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
   }
+}
+
+String newChatWelcomeQuestion({
+  required String projectName,
+  required int index,
+}) {
+  final project =
+      projectName.trim().isEmpty ? 'this project' : projectName.trim();
+  final questions = [
+    'How can I help you today?',
+    'How are you today?',
+    'What should I build with $project?',
+  ];
+  return questions[index.abs() % questions.length];
+}
+
+double newChatWelcomeFontSize({
+  required double width,
+  required String text,
+}) {
+  var size = 26.0;
+  if (width < 560) {
+    size = 24.0;
+  }
+  if (width < 420 || text.length > 48) {
+    size = 22.0;
+  }
+  if (width < 340 || text.length > 64) {
+    size = 20.0;
+  }
+  return size;
 }
 
 class _NewChatGuide extends StatelessWidget {
@@ -11021,6 +11400,58 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   );
 }
 
+String toolLineStatusText(RuntimeTool tool) {
+  final meta = toolStatusMeta(tool).trim();
+  if (meta.isNotEmpty) {
+    return meta;
+  }
+  if (tool.running) {
+    return 'running';
+  }
+  if (tool.isError) {
+    return 'error';
+  }
+  return '';
+}
+
+bool toolLineSucceeded(RuntimeTool tool) {
+  if (tool.running || tool.isError) {
+    return false;
+  }
+  final label = _toolStatusLabel(tool, _decodeToolMap(tool.output)).trim();
+  return label.isEmpty || label == 'success';
+}
+
+String _successStatusMeta(String statusText) {
+  var text = statusText.trim();
+  if (text == 'success') {
+    return '';
+  }
+  if (text.startsWith('success · ')) {
+    return text.substring('success · '.length).trim();
+  }
+  return text;
+}
+
+String toolLineSecondaryMeta(RuntimeTool tool, ToolLineSummary summary) {
+  final meta = summary.meta.trim();
+  if (meta.isEmpty) {
+    return '';
+  }
+  final status = toolLineStatusText(tool);
+  if (status.isEmpty) {
+    return meta;
+  }
+  if (meta == status) {
+    return '';
+  }
+  final prefix = '$status · ';
+  if (meta.startsWith(prefix)) {
+    return meta.substring(prefix.length).trim();
+  }
+  return meta;
+}
+
 List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
   final inputMap = _decodeToolMap(tool.input);
   final outputMap = _decodeToolMap(tool.output);
@@ -11737,6 +12168,108 @@ String toolFullData(RuntimeTool tool) {
   return formatToolFriendlyDetails(tool);
 }
 
+String formatChatConversationTranscript(ChatConversation chat) {
+  final messages = chat.messages.where(_chatMessageHasTranscriptContent);
+  if (messages.isEmpty) {
+    return '';
+  }
+  final lines = <String>[
+    '# ${chat.resolvedTitle}',
+    if (chat.workspacePath.trim().isNotEmpty)
+      'Workspace: ${chat.workspacePath}',
+    'Messages: ${chat.userCount} user / ${chat.assistantCount} assistant',
+    '',
+  ];
+  for (final message in messages) {
+    final role = message.role == MessageRole.user ? 'User' : 'Assistant';
+    lines.add('## $role');
+    final body = formatChatMessageTranscript(message).trimRight();
+    if (body.isNotEmpty) {
+      lines.add(body);
+    }
+    lines.add('');
+  }
+  return '${lines.join('\n').trimRight()}\n';
+}
+
+bool _chatMessageHasTranscriptContent(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trim().isNotEmpty;
+  }
+  for (final element in message.displayElements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        if (element.text.trim().isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return true;
+        }
+        break;
+    }
+  }
+  return false;
+}
+
+String formatChatMessageTranscript(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trimRight();
+  }
+  final lines = <String>[];
+  for (final element in message.displayElements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        final text = element.text.trimRight();
+        if (text.isNotEmpty) {
+          lines.add(text);
+        }
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          lines.add(_formatTranscriptToolLine(tool));
+        }
+        break;
+      case ConversationElementKind.ask:
+        final ask = element.ask;
+        if (ask != null) {
+          lines.add(_formatTranscriptAsk(ask));
+        }
+        break;
+    }
+  }
+  return lines.where((line) => line.trim().isNotEmpty).join('\n\n');
+}
+
+String _formatTranscriptToolLine(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final parts = <String>[
+    summary.title,
+    if (summary.meta.trim().isNotEmpty) summary.meta.trim(),
+    if (summary.added > 0 || summary.removed > 0)
+      '+${summary.added} -${summary.removed}',
+    if (summary.filePath.trim().isNotEmpty) summary.filePath.trim(),
+  ];
+  return '- Tool: ${parts.where((part) => part.trim().isNotEmpty).join(' · ')}';
+}
+
+String _formatTranscriptAsk(RuntimeAsk ask) {
+  final lines = <String>[
+    'Question: ${ask.question.trim()}',
+    if (ask.options.isNotEmpty) 'Options: ${ask.options.join(', ')}',
+    if (ask.answered && ask.answer.trim().isNotEmpty)
+      'Answer: ${ask.answer.trim()}',
+  ];
+  return lines.where((line) => line.trim().isNotEmpty).join('\n');
+}
+
 Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
   await Clipboard.setData(ClipboardData(text: toolFullData(tool)));
   if (!context.mounted) {
@@ -12074,7 +12607,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
         buildToolLineSummary(tool).title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: _text),
+        style: const TextStyle(color: _text, fontSize: _toolCallFontSize),
       ),
       content: SizedBox(
         width: 720,
@@ -12091,7 +12624,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
               data,
               style: const TextStyle(
                 color: _terminalText,
-                fontSize: 12,
+                fontSize: _toolCallFontSize,
                 height: 1.35,
                 fontFamily: 'monospace',
               ),
@@ -12103,11 +12636,17 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
         TextButton.icon(
           onPressed: () => copyToolFullData(context, tool),
           icon: const Icon(Icons.copy, size: 15),
-          label: const Text('Copy details'),
+          label: const Text(
+            'Copy details',
+            style: TextStyle(fontSize: _toolCallFontSize),
+          ),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: const Text(
+            'Close',
+            style: TextStyle(fontSize: _toolCallFontSize),
+          ),
         ),
       ],
     ),
@@ -13033,8 +13572,16 @@ class TasteCodeApi {
     String chatId, {
     String? cwd,
   }) async {
-    final response = await _client.delete(_uri(_withWorkspaceQuery(
-        '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    var response = await _client.post(
+      _uri(_withWorkspaceQuery(
+          '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'action': 'delete'}),
+    );
+    if (response.statusCode == 405) {
+      response = await _client.delete(_uri(_withWorkspaceQuery(
+          '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    }
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -13045,8 +13592,15 @@ class TasteCodeApi {
   Future<ChatHistoryMutationResult> clearProjectChatHistory({
     String? cwd,
   }) async {
-    final response = await _client
-        .delete(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
+    var response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/chat-history', cwd)),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'action': 'clear'}),
+    );
+    if (response.statusCode == 405) {
+      response = await _client
+          .delete(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
+    }
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }

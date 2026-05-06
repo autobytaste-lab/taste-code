@@ -1,0 +1,64 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestToolExecutorVoiceBuiltinStatusUsesWorkspace(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	output, err := exec.Execute(ctx, "voice", `{"action":"status"}`)
+	if err != nil {
+		t.Fatalf("voice status failed: %v; output=%s", err, output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("voice output is not JSON: %v; output=%s", err, output)
+	}
+	expectedWorkspace := baseDir
+	if resolved, err := filepath.EvalSymlinks(baseDir); err == nil {
+		expectedWorkspace = resolved
+	}
+	if parsed["action"] != "status" || parsed["workspace"] != expectedWorkspace {
+		t.Fatalf("unexpected voice status output: %#v", parsed)
+	}
+}
+
+func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
+	schema := voiceToolInputSchema()
+	properties, ok := schema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("voice schema properties missing: %#v", schema)
+	}
+	for _, key := range []string{"stt_engine", "tts_engine", "translator", "source_language", "target_language", "model_size", "compute_type", "reference_audio", "reference_text", "target_text", "consent_confirmed", "dry_run"} {
+		if _, ok := properties[key]; !ok {
+			t.Fatalf("voice schema missing %s", key)
+		}
+	}
+	action, ok := properties["action"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("action schema missing: %#v", properties["action"])
+	}
+	values, ok := action["enum"].([]string)
+	if !ok {
+		t.Fatalf("action enum missing: %#v", action)
+	}
+	want := map[string]bool{"stt": false, "tts": false, "translate": false, "clone": false, "dub": false, "isolate": false, "youtube": false, "batch": false}
+	for _, value := range values {
+		if _, ok := want[value]; ok {
+			want[value] = true
+		}
+	}
+	for value, found := range want {
+		if !found {
+			t.Fatalf("voice action enum missing %s: %#v", value, values)
+		}
+	}
+}

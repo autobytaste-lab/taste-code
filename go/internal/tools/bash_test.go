@@ -246,6 +246,23 @@ func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	}
 }
 
+func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
+	exec := &BashExecutor{}
+	output, err := exec.Execute(
+		context.Background(),
+		`{"command":"python3 -c 'import time; time.sleep(0.05); print(\"executor-ok\", end=\"\")'","timeout":1,"idleTimeoutMs":1}`,
+	)
+	if err != nil {
+		t.Fatalf("BashExecutor should ignore model timeouts: %v", err)
+	}
+	if !strings.Contains(output, "executor-ok") {
+		t.Fatalf("output = %q; want executor-ok", output)
+	}
+	if strings.Contains(output, "timeout") || strings.Contains(output, "interrupted") {
+		t.Fatalf("output should not report timeout/interrupted: %q", output)
+	}
+}
+
 func TestShortOutputUnchanged(t *testing.T) {
 	// Rust: short_output_unchanged
 	input := BashCommandInput{

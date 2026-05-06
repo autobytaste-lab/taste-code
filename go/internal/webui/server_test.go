@@ -764,6 +764,37 @@ func TestChatHistoryItemEndpointDeletesSavedConversation(t *testing.T) {
 	}
 }
 
+func TestChatHistoryItemEndpointDeletesSavedConversationWithPostAction(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}` + "\n"
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history/chat", strings.NewReader(`{"action":"delete"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if body.Removed != 1 {
+		t.Fatalf("removed = %d, want 1", body.Removed)
+	}
+	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
+		t.Fatalf("session file should be removed, stat err=%v", err)
+	}
+}
+
 func TestChatHistoryEndpointClearsProjectHistory(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
@@ -815,6 +846,43 @@ func TestChatHistoryEndpointClearsProjectHistory(t *testing.T) {
 		if _, err := os.Stat(todoPath); !os.IsNotExist(err) {
 			t.Fatalf("todo store %s should be removed, stat err=%v", id, err)
 		}
+	}
+}
+
+func TestChatHistoryEndpointClearsProjectHistoryWithPostAction(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	for _, id := range []string{"chat-a", "chat-b"} {
+		path := filepath.Join(sessionDir, id+".jsonl")
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatalf("write session %s: %v", id, err)
+		}
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history", strings.NewReader(`{"action":"clear"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode clear response: %v", err)
+	}
+	if body.Removed != 2 {
+		t.Fatalf("removed = %d, want 2", body.Removed)
+	}
+	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
+	if err != nil {
+		t.Fatalf("glob sessions: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("session files should be removed: %v", matches)
 	}
 }
 

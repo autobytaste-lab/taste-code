@@ -176,6 +176,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return executeBuiltinTool(canonicalName, input)
 	case "video":
 		return t.handleVideo(ctx, input)
+	case "voice":
+		return t.handleVoice(ctx, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
 		"team_create", "team_list", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
@@ -499,13 +501,11 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 }
 
 func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, error) {
-	var bashInput tools.BashCommandInput
-	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
-		bashInput.Command = strings.TrimSpace(input)
-	}
+	bashInput := parseBashToolInput(input)
 	if strings.TrimSpace(bashInput.Command) == "" {
 		return "", fmt.Errorf("bash requires a command")
 	}
+	bashInput = disableModelBashTimeouts(bashInput)
 	if strings.TrimSpace(t.baseDir) != "" {
 		bashInput.Command = "cd " + shellQuote(t.baseDir) + " && " + bashInput.Command
 	}
@@ -514,6 +514,23 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 		return output.Stderr, err
 	}
 	return toJSON(output)
+}
+
+func parseBashToolInput(input string) tools.BashCommandInput {
+	var bashInput tools.BashCommandInput
+	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
+		bashInput.Command = strings.TrimSpace(input)
+	}
+	return bashInput
+}
+
+func disableModelBashTimeouts(input tools.BashCommandInput) tools.BashCommandInput {
+	// Chat tools should keep running until the process exits or the user stops
+	// the turn. Model-supplied hard/idle timeouts are too eager for builds,
+	// tests, installs, and ordinary searches in large workspaces.
+	input.Timeout = nil
+	input.IdleTimeoutMs = nil
+	return input
 }
 
 func shellQuote(value string) string {
