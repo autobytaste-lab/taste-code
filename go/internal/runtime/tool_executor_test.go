@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
 func TestStaticToolExecutor(t *testing.T) {
@@ -266,6 +267,44 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 	if len(persisted) != 3 {
 		t.Fatalf("persisted todos len = %d, want 3; todos=%+v", len(persisted), persisted)
+	}
+}
+
+func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
+	baseDir := t.TempDir()
+	first := NewToolExecutor(baseDir).(*toolExecutor)
+	second := NewToolExecutor(baseDir).(*toolExecutor)
+	first.BindTodoSession(baseDir, "session-a", "")
+	second.BindTodoSession(baseDir, "session-b", "")
+
+	if _, err := first.Execute(context.Background(), "todo_write", `{"todos":[{"content":"First session task","activeForm":"Doing first","status":"in_progress"}]}`); err != nil {
+		t.Fatalf("first todo_write failed: %v", err)
+	}
+	if _, err := second.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Second session task","activeForm":"Doing second","status":"in_progress"}]}`); err != nil {
+		t.Fatalf("second todo_write failed: %v", err)
+	}
+
+	firstPath, err := sessionpkg.TodoStorePath(baseDir, "session-a", "")
+	if err != nil {
+		t.Fatalf("first path: %v", err)
+	}
+	secondPath, err := sessionpkg.TodoStorePath(baseDir, "session-b", "")
+	if err != nil {
+		t.Fatalf("second path: %v", err)
+	}
+	firstData, err := os.ReadFile(firstPath)
+	if err != nil {
+		t.Fatalf("read first todo store: %v", err)
+	}
+	secondData, err := os.ReadFile(secondPath)
+	if err != nil {
+		t.Fatalf("read second todo store: %v", err)
+	}
+	if strings.Contains(string(firstData), "Second session task") {
+		t.Fatalf("first session store contains second session todo: %s", firstData)
+	}
+	if strings.Contains(string(secondData), "First session task") {
+		t.Fatalf("second session store contains first session todo: %s", secondData)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	browsertools "github.com/autobytaste-lab/tastecode-go/internal/tools/browser"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
@@ -34,6 +35,9 @@ func toJSON(v interface{}) (string, error) {
 type toolExecutor struct {
 	fileOps         *tools.FileOps
 	baseDir         string
+	todoBaseDir     string
+	todoSessionID   string
+	todoSessionPath string
 	askUserQuestion AskUserQuestionHandler
 	mcpManager      *mcppkg.McpServerManager
 	browserManager  *browsertools.Manager
@@ -85,6 +89,15 @@ func (t *toolExecutor) SetSearchParallelism(n int) {
 		return
 	}
 	t.fileOps.SetSearchParallelism(n)
+}
+
+func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath string) {
+	if t == nil {
+		return
+	}
+	t.todoBaseDir = strings.TrimSpace(workspaceRoot)
+	t.todoSessionID = strings.TrimSpace(sessionID)
+	t.todoSessionPath = strings.TrimSpace(persistencePath)
 }
 
 // Execute dispatches a tool call to the appropriate handler.
@@ -871,10 +884,22 @@ type todoWriteOutput struct {
 }
 
 func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
-	return executeTodoWrite(t.baseDir, input)
+	storePath, err := t.todoStorePath()
+	if err != nil {
+		return "", err
+	}
+	return executeTodoWriteAtPath(storePath, input)
 }
 
 func executeTodoWrite(baseDir, input string) (string, error) {
+	storePath, err := todoStorePath(baseDir)
+	if err != nil {
+		return "", err
+	}
+	return executeTodoWriteAtPath(storePath, input)
+}
+
+func executeTodoWriteAtPath(storePath, input string) (string, error) {
 	var params struct {
 		Todos []todoItem `json:"todos"`
 	}
@@ -893,11 +918,6 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 		if strings.TrimSpace(todo.ActiveForm) == "" {
 			return "", fmt.Errorf("todo activeForm must not be empty")
 		}
-	}
-
-	storePath, err := todoStorePath(baseDir)
-	if err != nil {
-		return "", err
 	}
 
 	oldTodos := readPersistedTodos(storePath)
@@ -1176,17 +1196,18 @@ func todoMergeKey(content string) string {
 }
 
 func todoStorePath(baseDir string) (string, error) {
-	if configured := os.Getenv("TASTECODE_TODO_STORE"); configured != "" {
-		return configured, nil
+	return sessionpkg.TodoStorePath(baseDir, "", "")
+}
+
+func (t *toolExecutor) todoStorePath() (string, error) {
+	if t == nil {
+		return todoStorePath("")
 	}
+	baseDir := strings.TrimSpace(t.todoBaseDir)
 	if baseDir == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		baseDir = cwd
+		baseDir = t.baseDir
 	}
-	return filepath.Join(baseDir, ".tastecode-todos.json"), nil
+	return sessionpkg.TodoStorePath(baseDir, t.todoSessionID, t.todoSessionPath)
 }
 
 func readPersistedTodos(path string) []todoItem {

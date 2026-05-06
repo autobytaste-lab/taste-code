@@ -8,6 +8,8 @@ void main() {
     );
 
     expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Welcome to TasteCode'), findsOneWidget);
+    expect(find.text('Explore codebase'), findsOneWidget);
     expect(find.text('runtime offline'), findsNothing);
   });
 }

@@ -177,6 +177,15 @@ func (r *CommandRegistry) SetPermissionMode(mode runtime.PermissionMode) {
 	r.ctx.PermissionMode = mode
 }
 
+// SetModelProvider updates the model/provider labels exposed to slash command handlers.
+func (r *CommandRegistry) SetModelProvider(model string, provider string) {
+	if r == nil || r.ctx == nil {
+		return
+	}
+	r.ctx.ModelName = strings.TrimSpace(model)
+	r.ctx.ProviderName = strings.TrimSpace(provider)
+}
+
 // Register adds a command to the registry.
 func (r *CommandRegistry) Register(cmd *SlashCommand) {
 	r.commands[strings.ToLower(cmd.Name)] = cmd

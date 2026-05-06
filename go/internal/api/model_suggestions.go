@@ -124,6 +124,11 @@ func (c *Client) fetchProviderModels(ctx context.Context) ([]string, error) {
 	return models, nil
 }
 
+// ProviderModels returns model IDs advertised by the active provider's models endpoint.
+func (c *Client) ProviderModels(ctx context.Context) ([]string, error) {
+	return c.fetchProviderModels(ctx)
+}
+
 func (c *Client) providerModelsEndpoint() string {
 	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
 	if c.provider == config.ProviderAnthropic {
