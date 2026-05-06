@@ -2131,6 +2131,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	}
 
 	type webChatRuntime struct {
+		chatID      string
 		mu          sync.Mutex
 		emitMu      sync.Mutex
 		currentEmit tui.BubbleREPLEmit
@@ -2150,11 +2151,40 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 		}
 	}()
-	newWebChatRuntime := func(chatID string) *webChatRuntime {
-		chatSession := session.New().WithWorkspaceRoot(cwd)
+	resolveWebWorkspaceRoot := func(requested string) string {
+		requested = strings.TrimSpace(requested)
+		if requested == "" {
+			return cwd
+		}
+		if abs, err := filepath.Abs(requested); err == nil {
+			requested = abs
+		}
+		info, err := os.Stat(requested)
+		if err != nil || !info.IsDir() {
+			return cwd
+		}
+		return filepath.Clean(requested)
+	}
+	webChatKey := func(chatID string, workspaceRoot string) string {
+		chatID = strings.TrimSpace(chatID)
+		if chatID == "" {
+			chatID = "default"
+		}
+		return filepath.Clean(workspaceRoot) + "\x00" + chatID
+	}
+	newWebChatRuntime := func(chatID string, workspaceRoot string, chatStore *session.SessionStore, loaded *session.LoadedManagedSession) *webChatRuntime {
+		var chatSession *session.Session
+		var chatHandle session.SessionHandle
+		if loaded != nil && loaded.Session != nil {
+			chatSession = loaded.Session
+			chatHandle = loaded.Handle
+			chatSession.WithWorkspaceRoot(chatStore.WorkspaceRoot()).WithPersistencePath(chatHandle.Path)
+		} else {
+			chatSession = session.New().WithWorkspaceRoot(workspaceRoot)
+			chatHandle = chatStore.CreateHandle(chatSession.SessionID)
+			chatSession.WithPersistencePath(chatHandle.Path)
+		}
 		chatSession.Model = client.Model()
-		chatHandle := store.CreateHandle(chatSession.SessionID)
-		chatSession.WithPersistencePath(chatHandle.Path)
 		chatMonitor := processMonitor
 		if sessionMonitor, logErr := processMonitor.ForSession(chatSession.SessionID); logErr != nil {
 			processMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", chatID, "session_id", chatSession.SessionID)
@@ -2162,6 +2192,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			chatMonitor = sessionMonitor
 		}
 		state := &webChatRuntime{
+			chatID:  chatID,
 			session: chatSession,
 			handle:  chatHandle,
 			monitor: chatMonitor,
@@ -2182,35 +2213,47 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				return state.currentEmit
 			},
 		}
-		chatRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+		chatRuntimeOptions := replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 		state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
 		chatMonitor.Info("webui.chat_started",
 			"chat_id", chatID,
 			"session_id", chatSession.SessionID,
 			"model", client.Model(),
 			"provider", client.Provider().String(),
-			"cwd", cwd,
+			"cwd", workspaceRoot,
 			"autosave_path", chatHandle.Path,
 		)
 		return state
 	}
-	getWebChatRuntime := func(chatID string) *webChatRuntime {
+	getWebChatRuntime := func(chatID string, workspaceRoot string) *webChatRuntime {
 		chatID = strings.TrimSpace(chatID)
 		if chatID == "" {
 			chatID = "default"
 		}
+		workspaceRoot = resolveWebWorkspaceRoot(workspaceRoot)
+		chatStore, err := session.FromCwd(workspaceRoot)
+		if err != nil {
+			workspaceRoot = cwd
+			chatStore = store
+		}
+		key := webChatKey(chatID, workspaceRoot)
 		webChatsMu.Lock()
 		defer webChatsMu.Unlock()
-		if state := webChats[chatID]; state != nil {
+		if state := webChats[key]; state != nil {
 			return state
 		}
-		state := newWebChatRuntime(chatID)
-		webChats[chatID] = state
+		var loaded *session.LoadedManagedSession
+		if loadedSession, err := chatStore.LoadSession(chatID); err == nil {
+			loaded = &loadedSession
+		}
+		state := newWebChatRuntime(chatID, workspaceRoot, chatStore, loaded)
+		webChats[key] = state
 		return state
 	}
-	submitChat := func(ctx context.Context, chatID string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+	submitChat := func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 		input = strings.TrimSpace(input)
-		state := getWebChatRuntime(chatID)
+		workspaceRoot = resolveWebWorkspaceRoot(workspaceRoot)
+		state := getWebChatRuntime(chatID, workspaceRoot)
 		state.mu.Lock()
 		defer state.mu.Unlock()
 		state.emitMu.Lock()
@@ -2229,7 +2272,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			// primary REPL path while normal chat turns run independently.
 			return submit(ctx, input, emit)
 		}
-		if handled, message, err := handleDirectFileRequest(ctx, cwd, mode, input); handled {
+		if handled, message, err := handleDirectFileRequest(ctx, workspaceRoot, mode, input); handled {
 			if err != nil {
 				state.monitor.Error("webui.chat_direct_file_request_failed", err, "chat_id", chatID, "session_id", state.session.SessionID)
 			}
@@ -2288,6 +2331,24 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			if webOptions.Open {
 				openURL = openBrowserURL
 			}
+			webTodoStorePath := func(chatID string, workspaceRoot string) (string, error) {
+				chatID = strings.TrimSpace(chatID)
+				workspaceRoot = resolveWebWorkspaceRoot(workspaceRoot)
+				if chatID == "" || chatID == "default" {
+					if workspaceRoot == cwd {
+						return session.TodoStorePath(cwd, sess.SessionID, handle.Path)
+					}
+					return session.TodoStorePath(workspaceRoot, chatID, "")
+				}
+				key := webChatKey(chatID, workspaceRoot)
+				webChatsMu.Lock()
+				state := webChats[key]
+				webChatsMu.Unlock()
+				if state == nil || state.session == nil {
+					return session.TodoStorePath(workspaceRoot, chatID, "")
+				}
+				return session.TodoStorePath(workspaceRoot, state.session.SessionID, state.handle.Path)
+			}
 			err = webui.Serve(context.Background(), webui.Config{
 				Submit:          submit,
 				SubmitChat:      submitChat,
@@ -2312,6 +2373,91 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				Settings:        webSettings,
 				PluginConfig:    cfg.FeatureConfig.Plugins,
 				ConfigHome:      findConfigDir(),
+				TodoStorePath:   webTodoStorePath,
+				ProviderChoices: func() []webui.ProviderChoice {
+					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
+					out := make([]webui.ProviderChoice, 0, len(choices))
+					for _, choice := range choices {
+						out = append(out, webui.ProviderChoice{
+							ID:        choice.ID,
+							Label:     choice.Label,
+							Provider:  choice.Provider,
+							Model:     choice.Model,
+							BaseURL:   choice.BaseURL,
+							Auth:      choice.Auth,
+							Available: choice.Available,
+							Active:    choice.Active,
+							Detail:    choice.Detail,
+						})
+					}
+					return out
+				},
+				ProviderModels: func(ctx context.Context) ([]string, error) {
+					if client == nil {
+						return nil, fmt.Errorf("provider client is not configured")
+					}
+					return client.ProviderModels(ctx)
+				},
+				SwitchProvider: func(req webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error) {
+					result, err := switchProvider(commandspkg.ProviderSwitchRequest{
+						ID:      req.ID,
+						Model:   req.Model,
+						BaseURL: req.BaseURL,
+					})
+					if err != nil {
+						return webui.ProviderSwitchResult{}, err
+					}
+					commandRegistry.SetModelProvider(client.Model(), firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()))
+					webChatsMu.Lock()
+					for _, state := range webChats {
+						if state == nil || state.session == nil {
+							continue
+						}
+						state.mu.Lock()
+						state.session.Model = client.Model()
+						chatMonitor := state.monitor
+						if chatMonitor == nil {
+							chatMonitor = monitor
+						}
+						if chatMonitor == nil {
+							chatMonitor = logger.Default()
+						}
+						workspaceRoot := resolveWebWorkspaceRoot(state.session.WorkspaceRoot())
+						chatAskHandler := runtimepkg.AskUserQuestionHandler(func(ctx context.Context, input string) (string, error) {
+							state.emitMu.Lock()
+							chatEmit := state.currentEmit
+							state.emitMu.Unlock()
+							if chatEmit == nil {
+								return "", fmt.Errorf("ask_user_question UI prompt is not available for chat %s", state.chatID)
+							}
+							return askUserQuestionViaTUI(ctx, input, chatEmit)
+						})
+						chatPermissionPrompter := &tuiPermissionPrompter{
+							emit: func() tui.BubbleREPLEmit {
+								state.emitMu.Lock()
+								defer state.emitMu.Unlock()
+								return state.currentEmit
+							},
+						}
+						state.runtime = runtimepkg.New(
+							state.session,
+							client,
+							replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+						)
+						state.mu.Unlock()
+					}
+					webChatsMu.Unlock()
+					return webui.ProviderSwitchResult{
+						ID:           result.ID,
+						Label:        result.Label,
+						Provider:     result.Provider,
+						Model:        result.Model,
+						BaseURL:      result.BaseURL,
+						Auth:         result.Auth,
+						SettingsPath: result.SettingsPath,
+						ContextMax:   contextWindowMaxForModel(result.Model),
+					}, nil
+				},
 				SetPermissionMode: func(next config.PermissionMode) error {
 					mode = next
 					active := next

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' as io;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
@@ -15,6 +16,9 @@ void main() {
     expect(
         projectNameFromPath('/Users/dev/workspace/taste-code/'), 'taste-code');
     expect(projectNameFromPath(''), 'Project');
+    expect(normalizeWorkspacePath('/Users/dev/project/'), '/Users/dev/project');
+    expect(
+        sameWorkspacePath('/Users/dev/project/', '/Users/dev/project'), isTrue);
   });
 
   test('context progress clamps and formats token counts', () {
@@ -22,6 +26,123 @@ void main() {
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
     expect(formatContextTokens(256000), '256k');
     expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test('RuntimeGitStatus parses branch and review comment payload', () {
+    final status = RuntimeGitStatus.fromJson({
+      'root': '/repo',
+      'currentBranch': 'feature/ui',
+      'head': 'abc123',
+      'upstream': 'origin/feature/ui',
+      'ahead': 2,
+      'behind': 1,
+      'dirty': true,
+      'changedFiles': 3,
+      'added': 10,
+      'removed': 4,
+      'branches': [
+        {
+          'name': 'feature/ui',
+          'current': true,
+          'remote': false,
+          'upstream': 'origin/feature/ui',
+          'subject': 'Update ui'
+        },
+        {'name': 'origin/main', 'remote': true}
+      ],
+      'reviewComments': [
+        {
+          'id': 'comment-1',
+          'file': 'lib/main.dart',
+          'line': 12,
+          'body': 'Check branch selector',
+          'state': 'open'
+        }
+      ],
+    });
+
+    expect(status.currentBranch, 'feature/ui');
+    expect(status.ahead, 2);
+    expect(status.behind, 1);
+    expect(status.dirty, isTrue);
+    expect(status.branches, hasLength(2));
+    expect(status.branches.first.current, isTrue);
+    expect(status.branches.last.remote, isTrue);
+    expect(status.reviewComments.single.file, 'lib/main.dart');
+
+    expect(composerGitBranchLabel(status), 'feature/ui*');
+
+    final draft = GitReviewCommentDraft(
+      file: 'lib/main.dart',
+      line: 12,
+      body: 'Check branch selector',
+    );
+    expect(draft.toJson()['body'], 'Check branch selector');
+  });
+
+  test('loadLocalGitStatus reads a desktop git workspace', () async {
+    final version = await io.Process.run('git', ['--version']);
+    if (version.exitCode != 0) {
+      return;
+    }
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_git_ui_');
+    try {
+      await _runTestGit(dir.path, ['init', '-b', 'main']);
+      await _runTestGit(
+          dir.path, ['config', 'user.email', 'tastecode@example.com']);
+      await _runTestGit(dir.path, ['config', 'user.name', 'TasteCode']);
+      final file = io.File('${dir.path}/main.txt');
+      await file.writeAsString('hello\n');
+      await _runTestGit(dir.path, ['add', 'main.txt']);
+      await _runTestGit(dir.path, ['commit', '-m', 'initial']);
+      await file.writeAsString('hello\nworld\n');
+
+      final status = await loadLocalGitStatus(dir.path);
+
+      expect(status.currentBranch, 'main');
+      expect(status.dirty, isTrue);
+      expect(status.changedFiles, 1);
+      expect(status.added, 1);
+      expect(status.branches.single.name, 'main');
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('checkoutGitBranchWithRunner can track remote GitHub branches',
+      () async {
+    final calls = <List<String>>[];
+    final refs = {'refs/remotes/origin/github'};
+
+    await checkoutGitBranchWithRunner(
+      '/repo',
+      'origin/github',
+      runGit: (cwd, args) async {
+        calls.add(args);
+        if (args.length >= 4 &&
+            args[0] == 'show-ref' &&
+            refs.contains(args.last)) {
+          return '';
+        }
+        if (args.isNotEmpty && args[0] == 'show-ref') {
+          throw Exception('missing ref');
+        }
+        if (args.isNotEmpty && args[0] == 'switch') {
+          return '';
+        }
+        throw Exception('unexpected git call: $args');
+      },
+    );
+
+    expect(
+      calls.any((call) =>
+          call.length == 3 &&
+          call[0] == 'switch' &&
+          call[1] == '--track' &&
+          call[2] == 'origin/github'),
+      isTrue,
+    );
+    expect(remoteTrackingLocalName('origin/feature/github'), 'feature/github');
   });
 
   test('assistant turn status keeps working duration independent of text', () {
@@ -72,6 +193,7 @@ void main() {
 
   test('ProjectChatHistoryItem keeps user and assistant totals', () {
     final item = ProjectChatHistoryItem.fromJson({
+      'chatId': 'session-1',
       'title': 'Build dashboard',
       'preview': 'Done',
       'turnCount': 2,
@@ -81,6 +203,7 @@ void main() {
       'active': true,
     });
 
+    expect(item.chatId, 'session-1');
     expect(item.userCount, 2);
     expect(item.assistantCount, 3);
     expect(item.messageCount, 5);
@@ -100,6 +223,28 @@ void main() {
     expect(local.running, isTrue);
   });
 
+  test('ProjectChatConversation converts saved messages to chat', () {
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-1',
+      'title': 'Build dashboard',
+      'messages': [
+        {'role': 'user', 'text': 'Build dashboard'},
+        {'role': 'assistant', 'text': 'Done'},
+      ],
+    });
+
+    final chat =
+        conversation.toChatConversation(workspacePath: '/Users/dev/project-a');
+
+    expect(chat.id, 'session-1');
+    expect(chat.workspacePath, '/Users/dev/project-a');
+    expect(chat.resolvedTitle, 'Build dashboard');
+    expect(chat.messages, hasLength(2));
+    expect(chat.messages.first.role, MessageRole.user);
+    expect(chat.messages.last.role, MessageRole.assistant);
+    expect(chat.preview, 'Done');
+  });
+
   test('ChatConversation tracks active turn cancellation state', () async {
     final chat = ChatConversation(id: 'local-1', title: 'New chat');
     final subscription = const Stream<RuntimeEvent>.empty().listen((_) {});
@@ -110,6 +255,57 @@ void main() {
     expect(chat.canStop, isTrue);
 
     await subscription.cancel();
+  });
+
+  test('findReusableEmptyChat only reuses untouched chats', () {
+    final used = ChatConversation(id: 'local-1', title: 'New chat')
+      ..messages.add(ChatMessage.user('hello'));
+    final empty = ChatConversation(id: 'local-2', title: 'New chat');
+
+    expect(findReusableEmptyChat([used, empty]), same(empty));
+    expect(empty.isReusableEmptyChat, isTrue);
+
+    empty.queuedInputs = [
+      QueuedChatInput(
+        id: 1,
+        input: 'queued follow up',
+        displayText: 'queued follow up',
+        attachments: const [],
+      ),
+    ];
+
+    expect(empty.isReusableEmptyChat, isFalse);
+    expect(findReusableEmptyChat([used, empty]), isNull);
+  });
+
+  test('findReusableEmptyChatForWorkspace only reuses active project chats',
+      () {
+    final projectA = ChatConversation(
+      id: 'local-a',
+      title: 'New chat',
+      workspacePath: '/repo/a',
+    );
+    final projectB = ChatConversation(
+      id: 'local-b',
+      title: 'New chat',
+      workspacePath: '/repo/b',
+    );
+
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/a/'),
+      same(projectA),
+    );
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/b'),
+      same(projectB),
+    );
+
+    projectA.messages.add(ChatMessage.user('hello'));
+
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/a'),
+      isNull,
+    );
   });
 
   test('RuntimeLogSnapshot parses developer log payload', () {
@@ -303,6 +499,57 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(summary.changedFiles.single.path, 'lib/main.dart');
     expect(summary.added, 5);
     expect(summary.removed, 1);
+  });
+
+  test('latestTurnChangeSummary uses the newest assistant turn', () {
+    final older = ChatMessage.assistant('Older turn')
+      ..upsertTool(RuntimeTool(
+        id: 'write-old',
+        name: 'write_file',
+        input: '{"path":"lib/old.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/old.dart","addedLines":2,"removedLines":0}]}',
+        isError: false,
+        running: false,
+      ));
+    final latest = ChatMessage.assistant('Latest turn')
+      ..upsertTool(RuntimeTool(
+        id: 'write-new',
+        name: 'write_file',
+        input: '{"path":"lib/new.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/new.dart","addedLines":7,"removedLines":3}]}',
+        isError: false,
+        running: false,
+      ));
+
+    final summary = latestTurnChangeSummary([
+      ChatMessage.user('first'),
+      older,
+      ChatMessage.user('second'),
+      latest,
+    ]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'lib/new.dart');
+    expect(summary.added, 7);
+    expect(summary.removed, 3);
+
+    final noChange = ChatMessage.assistant('No changes')
+      ..upsertTool(RuntimeTool(
+        id: 'read-latest',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '{"content":"hello"}',
+        isError: false,
+        running: false,
+      ));
+
+    final noChangeSummary = latestTurnChangeSummary([older, latest, noChange]);
+
+    expect(noChangeSummary, isNotNull);
+    expect(noChangeSummary!.hasChanges, isFalse);
   });
 
   test('extractTodoListItems reads plan tool input', () {
@@ -705,4 +952,49 @@ diff --git a/test/app_test.dart b/test/app_test.dart
     expect(terminalPrompt('/Users/dev/workspace/taste-code'), 'taste-code');
     expect(stripAnsiCodes('\u001b[31merror\u001b[0m'), 'error');
   });
+
+  test('RuntimeProviderChoice parses provider menu payload', () {
+    final choice = RuntimeProviderChoice.fromJson({
+      'id': 'codex',
+      'label': 'codex',
+      'provider': 'openai',
+      'model': 'gpt-5.5',
+      'baseUrl': 'https://chatgpt.com/backend-api/codex/responses',
+      'auth': 'oauth',
+      'available': true,
+      'active': true,
+      'detail': 'OAuth ready',
+    });
+
+    expect(choice.displayName, 'codex');
+    expect(choice.summary, 'openai · gpt-5.5 · oauth');
+    expect(choice.available, isTrue);
+    expect(choice.active, isTrue);
+
+    final session = RuntimeSession(
+      model: 'gpt-5.5',
+      provider: 'codex',
+      sessionId: 'session-1',
+      autosavePath: '',
+      permissionMode: 'danger-full-access',
+      cwd: '/repo',
+      providerHealth: '',
+      providerError: '',
+      contextUsed: 1,
+      contextMax: 256000,
+    );
+    expect(composerProviderLabel(session, 'ready'), 'codex');
+    expect(composerModelLabel(session), 'gpt-5.5');
+    expect(activeProviderChoice([choice], session)?.id, 'codex');
+    expect(composerModelChoices(session, [choice], ['gpt-5.5', 'o4-mini']),
+        ['gpt-5.5', 'o4-mini']);
+    expect(markActiveProviderChoice([choice], 'local').single.active, isFalse);
+  });
+}
+
+Future<void> _runTestGit(String cwd, List<String> args) async {
+  final result = await io.Process.run('git', args, workingDirectory: cwd);
+  if (result.exitCode != 0) {
+    fail('git ${args.join(' ')} failed: ${result.stderr}${result.stdout}');
+  }
 }

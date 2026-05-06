@@ -255,6 +255,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 	for _, opt := range opts {
 		opt(r)
 	}
+	r.bindSessionTodoStore()
 
 	return r
 }
@@ -812,6 +813,15 @@ func (r *ConversationRuntime) applyParallelismToToolExecutor() {
 	}
 	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
 		exec.SetSearchParallelism(r.parallelism.SearchParallelism)
+	}
+}
+
+func (r *ConversationRuntime) bindSessionTodoStore() {
+	if r == nil || r.toolExecutor == nil || r.session == nil {
+		return
+	}
+	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
+		exec.BindTodoSession(r.session.WorkspaceRoot(), r.session.SessionID, r.session.PersistencePath())
 	}
 }
 

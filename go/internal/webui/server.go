@@ -22,6 +22,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	ptypkg "github.com/creack/pty"
 	"github.com/gorilla/websocket"
@@ -37,7 +38,7 @@ var terminalWSUpgrader = websocket.Upgrader{
 }
 
 // ChatSubmit runs one turn against a chat-scoped runtime.
-type ChatSubmit func(ctx context.Context, chatID string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 
 // Config contains the runtime bridge and static session metadata shown by the web UI.
 type Config struct {
@@ -66,6 +67,10 @@ type Config struct {
 	ConfigHome        string
 	LogPaths          []string
 	SetPermissionMode func(config.PermissionMode) error
+	TodoStorePath     func(chatID string, workspaceRoot string) (string, error)
+	ProviderChoices   func() []ProviderChoice
+	ProviderModels    func(context.Context) ([]string, error)
+	SwitchProvider    func(ProviderSwitchRequest) (ProviderSwitchResult, error)
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -177,13 +182,20 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/", server.handleIndex)
 	mux.HandleFunc("/api/session", server.handleSession)
 	mux.HandleFunc("/api/settings", server.handleSettings)
+	mux.HandleFunc("/api/providers", server.handleProviders)
+	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
+	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
 	mux.HandleFunc("/api/files", server.handleFiles)
 	mux.HandleFunc("/api/todos", server.handleTodos)
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
 	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
 	mux.HandleFunc("/api/chat-history", server.handleChatHistory)
+	mux.HandleFunc("/api/chat-history/", server.handleChatHistoryItem)
 	mux.HandleFunc("/api/sessions", server.handleSessions)
 	mux.HandleFunc("/api/diff", server.handleDiff)
+	mux.HandleFunc("/api/git/status", server.handleGitStatus)
+	mux.HandleFunc("/api/git/checkout", server.handleGitCheckout)
+	mux.HandleFunc("/api/git/comments", server.handleGitComments)
 	mux.HandleFunc("/api/logs", server.handleLogs)
 	mux.HandleFunc("/api/turn", server.handleTurn)
 	mux.HandleFunc("/api/ask/", server.handleAsk)
@@ -239,8 +251,9 @@ type sessionResponse struct {
 }
 
 type turnRequest struct {
-	Input  string `json:"input"`
-	ChatID string `json:"chatId,omitempty"`
+	Input         string `json:"input"`
+	ChatID        string `json:"chatId,omitempty"`
+	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 }
 
 type askRequest struct {
@@ -255,6 +268,48 @@ type settingsResponse struct {
 type settingsRequest struct {
 	WebUI          *config.WebUIConfig `json:"webUI,omitempty"`
 	PermissionMode *string             `json:"permissionMode,omitempty"`
+}
+
+// ProviderChoice describes one selectable LLM provider profile for web clients.
+type ProviderChoice struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
+	BaseURL   string `json:"baseUrl,omitempty"`
+	Auth      string `json:"auth,omitempty"`
+	Available bool   `json:"available"`
+	Active    bool   `json:"active"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// ProviderSwitchRequest asks the runtime to switch the active LLM provider.
+type ProviderSwitchRequest struct {
+	ID      string `json:"id"`
+	Model   string `json:"model,omitempty"`
+	BaseURL string `json:"baseUrl,omitempty"`
+}
+
+// ProviderSwitchResult reports the active LLM provider after a switch.
+type ProviderSwitchResult struct {
+	ID           string `json:"id"`
+	Label        string `json:"label,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	BaseURL      string `json:"baseUrl,omitempty"`
+	Auth         string `json:"auth,omitempty"`
+	SettingsPath string `json:"settingsPath,omitempty"`
+	ContextMax   uint32 `json:"contextMax,omitempty"`
+}
+
+type providersResponse struct {
+	Providers []ProviderChoice     `json:"providers"`
+	Active    ProviderSwitchResult `json:"active"`
+}
+
+type providerModelsResponse struct {
+	Models []string `json:"models"`
+	Error  string   `json:"error,omitempty"`
 }
 
 type fileTreeResponse struct {
@@ -330,6 +385,7 @@ type chatHistoryResponse struct {
 }
 
 type chatHistoryDTO struct {
+	ChatID         string `json:"chatId,omitempty"`
 	Title          string `json:"title"`
 	Preview        string `json:"preview,omitempty"`
 	Updated        string `json:"updated,omitempty"`
@@ -340,11 +396,72 @@ type chatHistoryDTO struct {
 	Active         bool   `json:"active,omitempty"`
 }
 
+type chatConversationResponse struct {
+	ChatID   string           `json:"chatId"`
+	Title    string           `json:"title"`
+	Messages []chatMessageDTO `json:"messages"`
+	Error    string           `json:"error,omitempty"`
+}
+
+type chatMessageDTO struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
 type diffResponse struct {
 	Diff       string `json:"diff"`
 	HasChanges bool   `json:"hasChanges"`
 	Truncated  bool   `json:"truncated,omitempty"`
 	Error      string `json:"error,omitempty"`
+}
+
+type gitStatusResponse struct {
+	Root           string             `json:"root,omitempty"`
+	CurrentBranch  string             `json:"currentBranch,omitempty"`
+	Head           string             `json:"head,omitempty"`
+	Upstream       string             `json:"upstream,omitempty"`
+	Ahead          int                `json:"ahead,omitempty"`
+	Behind         int                `json:"behind,omitempty"`
+	Dirty          bool               `json:"dirty"`
+	ChangedFiles   int                `json:"changedFiles,omitempty"`
+	Added          int                `json:"added,omitempty"`
+	Removed        int                `json:"removed,omitempty"`
+	Branches       []gitBranchDTO     `json:"branches"`
+	ReviewComments []gitReviewComment `json:"reviewComments,omitempty"`
+	Error          string             `json:"error,omitempty"`
+}
+
+type gitBranchDTO struct {
+	Name       string `json:"name"`
+	Current    bool   `json:"current,omitempty"`
+	Remote     bool   `json:"remote,omitempty"`
+	Upstream   string `json:"upstream,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Subject    string `json:"subject,omitempty"`
+	Ahead      int    `json:"ahead,omitempty"`
+	Behind     int    `json:"behind,omitempty"`
+	LastCommit string `json:"lastCommit,omitempty"`
+}
+
+type gitCheckoutRequest struct {
+	Branch string `json:"branch"`
+}
+
+type gitReviewComment struct {
+	ID        string `json:"id"`
+	File      string `json:"file,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Body      string `json:"body"`
+	Author    string `json:"author,omitempty"`
+	State     string `json:"state,omitempty"`
+	CreatedAt string `json:"createdAt,omitempty"`
+}
+
+type gitReviewCommentRequest struct {
+	File   string `json:"file,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Body   string `json:"body"`
+	Author string `json:"author,omitempty"`
 }
 
 type logsResponse struct {
@@ -576,6 +693,142 @@ func (s *Server) currentPermissionMode() string {
 	return mode.String()
 }
 
+func (s *Server) requestWorkspaceRoot(r *http.Request) string {
+	root := ""
+	if r != nil {
+		root = firstNonEmpty(
+			r.URL.Query().Get("workspaceRoot"),
+			r.URL.Query().Get("cwd"),
+		)
+	}
+	root = firstNonEmpty(root, strings.TrimSpace(s.cfg.CWD))
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if info, err := os.Stat(root); err == nil && info.IsDir() {
+		return filepath.Clean(root)
+	}
+	return strings.TrimSpace(s.cfg.CWD)
+}
+
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.providersResponse())
+}
+
+func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if s.cfg.ProviderModels == nil {
+		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: "provider model listing is not configured"})
+		return
+	}
+	models, err := s.cfg.ProviderModels(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
+}
+
+func (s *Server) handleProviderSwitch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.cfg.SwitchProvider == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider switching is not configured"})
+		return
+	}
+	var req ProviderSwitchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	req.ID = strings.TrimSpace(req.ID)
+	req.Model = strings.TrimSpace(req.Model)
+	req.BaseURL = strings.TrimSpace(req.BaseURL)
+	if req.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider id is required"})
+		return
+	}
+	result, err := s.cfg.SwitchProvider(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.applyProviderResult(result)
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) providersResponse() providersResponse {
+	choices := []ProviderChoice{}
+	if s.cfg.ProviderChoices != nil {
+		choices = s.cfg.ProviderChoices()
+	}
+	active := s.currentProviderResult(choices)
+	if len(choices) == 0 && (active.Model != "" || active.Provider != "") {
+		choices = append(choices, ProviderChoice{
+			ID:        firstNonEmpty(active.ID, active.Provider, "active"),
+			Label:     firstNonEmpty(active.Label, active.Provider, active.ID, "active"),
+			Provider:  active.Provider,
+			Model:     active.Model,
+			BaseURL:   active.BaseURL,
+			Auth:      active.Auth,
+			Available: true,
+			Active:    true,
+		})
+	}
+	return providersResponse{
+		Providers: choices,
+		Active:    active,
+	}
+}
+
+func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchResult {
+	provider := strings.TrimSpace(s.cfg.Provider)
+	model := strings.TrimSpace(s.cfg.Model)
+	id := provider
+	for _, choice := range choices {
+		if choice.Active {
+			id = firstNonEmpty(choice.ID, id)
+			provider = firstNonEmpty(choice.Provider, provider)
+			model = firstNonEmpty(choice.Model, model)
+			return ProviderSwitchResult{
+				ID:       id,
+				Label:    firstNonEmpty(choice.Label, id),
+				Provider: provider,
+				Model:    model,
+				BaseURL:  choice.BaseURL,
+				Auth:     choice.Auth,
+			}
+		}
+	}
+	return ProviderSwitchResult{
+		ID:       id,
+		Label:    provider,
+		Provider: provider,
+		Model:    model,
+	}
+}
+
+func (s *Server) applyProviderResult(result ProviderSwitchResult) {
+	if model := strings.TrimSpace(result.Model); model != "" {
+		s.cfg.Model = model
+	}
+	if provider := strings.TrimSpace(firstNonEmpty(result.Provider, result.ID, result.Label)); provider != "" {
+		s.cfg.Provider = provider
+	}
+	if result.ContextMax > 0 {
+		s.cfg.ContextMax = result.ContextMax
+	}
+}
+
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -614,7 +867,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		depth = min(parsed, settings.FileTreeMaxDepth)
 	}
-	root := strings.TrimSpace(s.cfg.CWD)
+	root := s.requestWorkspaceRoot(r)
 	if root == "" {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "workspace cwd is not configured"})
 		return
@@ -632,7 +885,10 @@ func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	path, err := todoStorePath(strings.TrimSpace(s.cfg.CWD))
+	path, err := s.todoStorePath(
+		strings.TrimSpace(r.URL.Query().Get("chatId")),
+		s.requestWorkspaceRoot(r),
+	)
 	if err != nil {
 		writeJSON(w, http.StatusOK, todosResponse{Todos: []todoDTO{}, Error: err.Error()})
 		return
@@ -647,6 +903,14 @@ func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 		resp.Error = err.Error()
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, error) {
+	if s.cfg.TodoStorePath != nil {
+		return s.cfg.TodoStorePath(chatID, workspaceRoot)
+	}
+	root := firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	return todoStorePath(root, strings.TrimSpace(s.cfg.SessionID), strings.TrimSpace(s.cfg.AutosavePath))
 }
 
 func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
@@ -691,7 +955,8 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	root := filepath.Join(strings.TrimSpace(s.cfg.CWD), ".tastecode", "sessions")
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
 	history := make([]chatHistoryDTO, 0)
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
@@ -720,6 +985,45 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		history = history[:limit]
 	}
 	writeJSON(w, http.StatusOK, chatHistoryResponse{History: history})
+}
+
+func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	rawID := strings.TrimPrefix(r.URL.Path, "/api/chat-history/")
+	if strings.TrimSpace(rawID) == "" || strings.Contains(rawID, "/") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chat id is required"})
+		return
+	}
+	chatID, err := urlPathUnescape(rawID)
+	if err != nil || strings.TrimSpace(chatID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid chat id"})
+		return
+	}
+	path, ok := s.resolveChatHistoryPath(chatID, s.requestWorkspaceRoot(r))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
+		return
+	}
+	loaded, err := sessionpkg.LoadFromPath(path)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	title := strings.TrimSpace(loaded.Title)
+	if item, ok := projectChatHistoryFromFile(path); ok && strings.TrimSpace(item.Title) != "" {
+		title = item.Title
+	}
+	if title == "" {
+		title = chatID
+	}
+	writeJSON(w, http.StatusOK, chatConversationResponse{
+		ChatID:   chatID,
+		Title:    title,
+		Messages: chatMessagesFromSession(loaded),
+	})
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
@@ -765,7 +1069,8 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	diff, truncated, err := workspaceGitDiff(r.Context(), s.cfg.CWD)
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	diff, truncated, err := workspaceGitDiff(r.Context(), workspaceRoot)
 	resp := diffResponse{
 		Diff:       diff,
 		HasChanges: strings.TrimSpace(diff) != "",
@@ -775,6 +1080,84 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		resp.Error = err.Error()
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	status, err := workspaceGitStatus(r.Context(), s.requestWorkspaceRoot(r))
+	if err != nil {
+		status.Error = err.Error()
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleGitCheckout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req gitCheckoutRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	branch := strings.TrimSpace(req.Branch)
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if err := validateGitBranchName(r.Context(), workspaceRoot, branch); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := checkoutGitBranch(r.Context(), workspaceRoot, branch); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	status, err := workspaceGitStatus(r.Context(), workspaceRoot)
+	if err != nil {
+		status.Error = err.Error()
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleGitComments(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		comments, err := readGitReviewComments(s.requestWorkspaceRoot(r))
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{"comments": []gitReviewComment{}, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"comments": comments})
+	case http.MethodPost:
+		var req gitReviewCommentRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		comment := gitReviewComment{
+			ID:        fmt.Sprintf("comment-%d", time.Now().UnixNano()),
+			File:      strings.TrimSpace(req.File),
+			Line:      max(0, req.Line),
+			Body:      strings.TrimSpace(req.Body),
+			Author:    strings.TrimSpace(req.Author),
+			State:     "open",
+			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		if comment.Body == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "comment body is required"})
+			return
+		}
+		comments, err := appendGitReviewComment(s.requestWorkspaceRoot(r), comment)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]interface{}{"comments": comments})
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+	}
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -1010,7 +1393,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		if chatID == "" {
 			chatID = "default"
 		}
-		result, err = s.cfg.SubmitChat(r.Context(), chatID, req.Input, emit)
+		result, err = s.cfg.SubmitChat(r.Context(), chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
 	} else {
 		if !s.turnMu.TryLock() {
 			writer.Write(streamEvent{Type: "queued"})
@@ -1587,7 +1970,9 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	if title == "" {
 		return chatHistoryDTO{}, false
 	}
+	chatID := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	return chatHistoryDTO{
+		ChatID:         chatID,
 		Title:          title,
 		Preview:        preview,
 		TurnCount:      userCount,
@@ -1595,6 +1980,65 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		AssistantCount: assistantCount,
 		MessageCount:   userCount + assistantCount,
 	}, true
+}
+
+func (s *Server) resolveChatHistoryPath(chatID string, workspaceRoot string) (string, bool) {
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" {
+		return "", false
+	}
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	if workspaceRoot == strings.TrimSpace(s.cfg.CWD) {
+		if path := strings.TrimSpace(s.cfg.AutosavePath); path != "" && sessionIDFromPath(path) == chatID {
+			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+				return path, true
+			}
+		}
+	}
+	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
+	var found string
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if found != "" || err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
+			return nil
+		}
+		if sessionIDFromPath(path) == chatID {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, found != ""
+}
+
+func sessionIDFromPath(path string) string {
+	base := filepath.Base(strings.TrimSpace(path))
+	ext := filepath.Ext(base)
+	if ext != "" {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return strings.TrimSpace(base)
+}
+
+func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
+	if sess == nil {
+		return []chatMessageDTO{}
+	}
+	messages := make([]chatMessageDTO, 0, len(sess.Messages))
+	for _, message := range sess.Messages {
+		role := string(message.Role)
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		text := strings.TrimSpace(message.TextContent())
+		if text == "" {
+			continue
+		}
+		messages = append(messages, chatMessageDTO{
+			Role: role,
+			Text: text,
+		})
+	}
+	return messages
 }
 
 func messageTextContent(message map[string]interface{}) string {
@@ -1645,18 +2089,8 @@ func urlPathUnescape(value string) (string, error) {
 	return url.PathUnescape(value)
 }
 
-func todoStorePath(baseDir string) (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("TASTECODE_TODO_STORE")); configured != "" {
-		return configured, nil
-	}
-	if baseDir == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		baseDir = cwd
-	}
-	return filepath.Join(baseDir, ".tastecode-todos.json"), nil
+func todoStorePath(baseDir, sessionID, persistencePath string) (string, error) {
+	return sessionpkg.TodoStorePath(baseDir, sessionID, persistencePath)
 }
 
 func readTodoStore(path string) ([]todoDTO, string, error) {
@@ -1847,6 +2281,297 @@ func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
 		return diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
 	}
 	return diff, false, firstErr
+}
+
+func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, error) {
+	root, err := gitOutput(ctx, cwd, "rev-parse", "--show-toplevel")
+	resp := gitStatusResponse{Branches: []gitBranchDTO{}}
+	if err != nil {
+		return resp, fmt.Errorf("git repository not found: %w", err)
+	}
+	root = strings.TrimSpace(root)
+	resp.Root = filepath.ToSlash(root)
+	resp.CurrentBranch = strings.TrimSpace(gitOutputString(ctx, root, "branch", "--show-current"))
+	resp.Head = strings.TrimSpace(gitOutputString(ctx, root, "rev-parse", "--short", "HEAD"))
+	resp.Upstream = strings.TrimSpace(gitOutputString(ctx, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"))
+	resp.Ahead, resp.Behind = gitAheadBehind(ctx, root, resp.Upstream)
+	resp.Branches = gitBranchList(ctx, root, resp.CurrentBranch)
+	resp.Dirty, resp.ChangedFiles, resp.Added, resp.Removed = gitWorkspaceChangeStats(ctx, root)
+	comments, commentErr := readGitReviewComments(root)
+	if commentErr == nil {
+		resp.ReviewComments = comments
+	} else if resp.Error == "" {
+		resp.Error = commentErr.Error()
+	}
+	return resp, nil
+}
+
+func gitOutput(ctx context.Context, cwd string, args ...string) (string, error) {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return "", fmt.Errorf("workspace cwd is not configured")
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "git", args...)
+	cmd.Dir = cwd
+	data, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(data))
+	if runCtx.Err() == context.DeadlineExceeded {
+		return text, fmt.Errorf("git %s timed out", strings.Join(args, " "))
+	}
+	if err != nil {
+		if text != "" {
+			return text, fmt.Errorf("%s", text)
+		}
+		return text, err
+	}
+	return text, nil
+}
+
+func gitOutputString(ctx context.Context, cwd string, args ...string) string {
+	out, err := gitOutput(ctx, cwd, args...)
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+func validateGitBranchName(ctx context.Context, cwd string, branch string) error {
+	if branch == "" {
+		return fmt.Errorf("branch is required")
+	}
+	if strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, "\x00\r\n") {
+		return fmt.Errorf("invalid branch name")
+	}
+	if _, err := gitOutput(ctx, cwd, "check-ref-format", "--branch", branch); err != nil {
+		return fmt.Errorf("invalid branch name: %w", err)
+	}
+	return nil
+}
+
+func checkoutGitBranch(ctx context.Context, cwd string, branch string) error {
+	branch = strings.TrimSpace(branch)
+	if gitRefExists(ctx, cwd, "refs/heads/"+branch) {
+		_, err := gitOutput(ctx, cwd, "switch", branch)
+		return err
+	}
+	if gitRefExists(ctx, cwd, "refs/remotes/"+branch) {
+		local := remoteTrackingLocalName(branch)
+		if local == "" {
+			return fmt.Errorf("cannot derive local branch name for remote branch %q", branch)
+		}
+		if gitRefExists(ctx, cwd, "refs/heads/"+local) {
+			_, err := gitOutput(ctx, cwd, "switch", local)
+			return err
+		}
+		_, err := gitOutput(ctx, cwd, "switch", "--track", branch)
+		return err
+	}
+	_, err := gitOutput(ctx, cwd, "switch", branch)
+	return err
+}
+
+func gitRefExists(ctx context.Context, cwd string, ref string) bool {
+	if strings.TrimSpace(ref) == "" {
+		return false
+	}
+	_, err := gitOutput(ctx, cwd, "show-ref", "--verify", "--quiet", ref)
+	return err == nil
+}
+
+func remoteTrackingLocalName(branch string) string {
+	branch = strings.TrimSpace(branch)
+	remote, local, ok := strings.Cut(branch, "/")
+	if !ok || strings.TrimSpace(remote) == "" {
+		return ""
+	}
+	local = strings.TrimSpace(local)
+	if local == "" || local == "HEAD" || strings.HasSuffix(local, "/HEAD") {
+		return ""
+	}
+	return local
+}
+
+func gitBranchList(ctx context.Context, cwd string, current string) []gitBranchDTO {
+	format := "%(refname:short)%09%(refname)%09%(HEAD)%09%(upstream:short)%09%(objectname:short)%09%(subject)%09%(committerdate:relative)"
+	out := gitOutputString(ctx, cwd, "for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes")
+	if strings.TrimSpace(out) == "" {
+		return []gitBranchDTO{}
+	}
+	branches := make([]gitBranchDTO, 0)
+	seen := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.SplitN(line, "\t", 7)
+		if len(parts) < 1 {
+			continue
+		}
+		name := strings.TrimSpace(parts[0])
+		if name == "" || strings.HasSuffix(name, "/HEAD") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		refname := ""
+		if len(parts) > 1 {
+			refname = strings.TrimSpace(parts[1])
+		}
+		item := gitBranchDTO{Name: name, Current: name == current, Remote: strings.HasPrefix(refname, "refs/remotes/")}
+		if len(parts) > 2 && strings.TrimSpace(parts[2]) == "*" {
+			item.Current = true
+		}
+		if len(parts) > 3 {
+			item.Upstream = strings.TrimSpace(parts[3])
+		}
+		if len(parts) > 4 {
+			item.Commit = strings.TrimSpace(parts[4])
+		}
+		if len(parts) > 5 {
+			item.Subject = strings.TrimSpace(parts[5])
+		}
+		if len(parts) > 6 {
+			item.LastCommit = strings.TrimSpace(parts[6])
+		}
+		item.Ahead, item.Behind = gitAheadBehind(ctx, cwd, item.Upstream)
+		branches = append(branches, item)
+	}
+	sort.SliceStable(branches, func(i, j int) bool {
+		if branches[i].Current != branches[j].Current {
+			return branches[i].Current
+		}
+		if branches[i].Remote != branches[j].Remote {
+			return !branches[i].Remote
+		}
+		return strings.ToLower(branches[i].Name) < strings.ToLower(branches[j].Name)
+	})
+	return branches
+}
+
+func gitAheadBehind(ctx context.Context, cwd string, upstream string) (int, int) {
+	upstream = strings.TrimSpace(upstream)
+	if upstream == "" {
+		return 0, 0
+	}
+	out := gitOutputString(ctx, cwd, "rev-list", "--left-right", "--count", upstream+"...HEAD")
+	fields := strings.Fields(out)
+	if len(fields) < 2 {
+		return 0, 0
+	}
+	behind, _ := strconv.Atoi(fields[0])
+	ahead, _ := strconv.Atoi(fields[1])
+	return ahead, behind
+}
+
+func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
+	status := gitOutputString(ctx, cwd, "status", "--porcelain=v1")
+	changed := map[string]bool{}
+	for _, line := range strings.Split(status, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(line) < 3 {
+			continue
+		}
+		path := strings.TrimSpace(line[2:])
+		if idx := strings.Index(path, " -> "); idx >= 0 {
+			path = strings.TrimSpace(path[idx+4:])
+		}
+		if path != "" {
+			changed[path] = true
+		}
+	}
+	added, removed := 0, 0
+	for _, args := range [][]string{
+		{"diff", "--numstat", "--"},
+		{"diff", "--cached", "--numstat", "--"},
+	} {
+		out := gitOutputString(ctx, cwd, args...)
+		for _, line := range strings.Split(out, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 3 {
+				continue
+			}
+			if value, err := strconv.Atoi(fields[0]); err == nil {
+				added += value
+			}
+			if value, err := strconv.Atoi(fields[1]); err == nil {
+				removed += value
+			}
+			changed[strings.Join(fields[2:], " ")] = true
+		}
+	}
+	return strings.TrimSpace(status) != "", len(changed), added, removed
+}
+
+func gitReviewCommentsPath(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return filepath.Join(".tastecode", "review-comments.json")
+	}
+	return filepath.Join(cwd, ".tastecode", "review-comments.json")
+}
+
+func readGitReviewComments(cwd string) ([]gitReviewComment, error) {
+	path := gitReviewCommentsPath(cwd)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []gitReviewComment{}, nil
+		}
+		return []gitReviewComment{}, err
+	}
+	var comments []gitReviewComment
+	if err := json.Unmarshal(data, &comments); err == nil {
+		return normalizeGitReviewComments(comments), nil
+	}
+	var wrapped struct {
+		Comments []gitReviewComment `json:"comments"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err != nil {
+		return []gitReviewComment{}, err
+	}
+	return normalizeGitReviewComments(wrapped.Comments), nil
+}
+
+func appendGitReviewComment(cwd string, comment gitReviewComment) ([]gitReviewComment, error) {
+	comments, err := readGitReviewComments(cwd)
+	if err != nil {
+		return nil, err
+	}
+	comments = append(comments, comment)
+	path := gitReviewCommentsPath(cwd)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	data, err := json.MarshalIndent(comments, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	return comments, nil
+}
+
+func normalizeGitReviewComments(comments []gitReviewComment) []gitReviewComment {
+	out := make([]gitReviewComment, 0, len(comments))
+	for _, comment := range comments {
+		comment.Body = strings.TrimSpace(comment.Body)
+		if comment.Body == "" {
+			continue
+		}
+		if comment.ID == "" {
+			comment.ID = fmt.Sprintf("comment-%d", len(out)+1)
+		}
+		if comment.State == "" {
+			comment.State = "open"
+		}
+		out = append(out, comment)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].CreatedAt > out[j].CreatedAt
+	})
+	return out
 }
 
 func (s *Server) ensureTerminalPTY(terminal *terminalSession) error {
@@ -2189,6 +2914,35 @@ func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func uniqueSortedStrings(values []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		key := strings.ToLower(value)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
 }
 
 var indexTemplate = template.Must(template.New("index").Parse(indexHTML))

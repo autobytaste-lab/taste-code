@@ -21,6 +21,7 @@ const _sidebarBackground = Color(0xff171c28);
 const _line = Color(0xff3b4352);
 const _text = Color(0xfff2f4f8);
 const _muted = Color(0xffa8b0c0);
+const _toolRunningText = Color(0xff6f7787);
 const _softGrey = Color(0xff242b3a);
 const _softBlue = Color(0x187dd3fc);
 const _green = Color(0xff83d982);
@@ -121,7 +122,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
   RuntimeDiff? _diff;
+  RuntimeGitStatus? _gitStatus;
   List<ProjectChatHistoryItem> _chatHistory = const [];
+  List<RuntimeProviderChoice> _providerChoices = const [];
+  List<String> _modelChoices = const [];
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
   List<ChatAttachment> _pendingAttachments = const [];
@@ -129,6 +133,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<RuntimeLogEntry> _developerLogs = const [];
   List<RuntimeLogSource> _developerLogSources = const [];
   String _activeChatId = '';
+  String _activeWorkspacePath = '';
   String? _activeEmbeddedTerminalId;
   int _nextChatId = 1;
   int _nextQueuedInputId = 1;
@@ -138,12 +143,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _terminalVisible = false;
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
+  bool _gitLoading = false;
+  bool _providerLoading = false;
+  bool _modelLoading = false;
   bool _projectHistoryExpanded = true;
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = _defaultLeftSidebarWidth;
   double _rightPanelWidth = _defaultRightPanelWidth;
   String _sidebarSearch = '';
   String _developerLogsError = '';
+  String _gitError = '';
+  String _providerError = '';
+  String _modelError = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
@@ -160,12 +171,17 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return _createLocalChat(activate: true);
     }
     for (final chat in _chats) {
-      if (chat.id == _activeChatId) {
+      if (chat.id == _activeChatId && _chatBelongsToActiveWorkspace(chat)) {
         return chat;
       }
     }
-    _activeChatId = _chats.first.id;
-    return _chats.first;
+    for (final chat in _chats) {
+      if (_chatBelongsToActiveWorkspace(chat)) {
+        _activeChatId = chat.id;
+        return chat;
+      }
+    }
+    return _createLocalChat(activate: true);
   }
 
   List<ChatMessage> get _messages => _activeChat.messages;
@@ -190,9 +206,19 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   ChatConversation _createLocalChat({required bool activate}) {
+    final workspacePath = _workspacePath;
+    final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
+    if (reusable != null) {
+      _removeDuplicateEmptyChats(reusable);
+      if (activate || _activeChatId.isEmpty) {
+        _activeChatId = reusable.id;
+      }
+      return reusable;
+    }
     final chat = ChatConversation(
       id: 'local-${_nextChatId++}',
       title: 'New chat',
+      workspacePath: workspacePath,
       context: _session == null
           ? null
           : RuntimeContext(
@@ -205,6 +231,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _activeChatId = chat.id;
     }
     return chat;
+  }
+
+  void _removeDuplicateEmptyChats(ChatConversation keep) {
+    _chats.removeWhere((chat) {
+      return chat.id != keep.id &&
+          chat.isReusableEmptyChat &&
+          sameWorkspacePath(chat.workspacePath, keep.workspacePath);
+    });
+  }
+
+  bool _chatBelongsToActiveWorkspace(ChatConversation chat) {
+    return sameWorkspacePath(chat.workspacePath, _workspacePath);
   }
 
   void _syncTurnElapsedTimer() {
@@ -260,12 +298,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       setState(() {
         _session = session;
+        if (_activeWorkspacePath.trim().isEmpty) {
+          _activeWorkspacePath = normalizeWorkspacePath(session.cwd);
+        }
         _context =
             RuntimeContext(used: session.contextUsed, max: session.contextMax);
         _status = 'ready';
       });
       unawaited(_loadWorkspacePanels());
       unawaited(_loadSettings());
+      unawaited(_loadProviders());
     } catch (error) {
       if (!mounted) {
         return;
@@ -372,6 +414,129 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _loadProviders() async {
+    setState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+    });
+    List<String> models = _modelChoices;
+    String modelError = '';
+    try {
+      final providers = await widget.api.fetchProviders();
+      try {
+        final fetchedModels = await widget.api.fetchProviderModels();
+        models = fetchedModels;
+      } catch (error) {
+        models = const [];
+        modelError = error.toString();
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _providerChoices = providers;
+        _modelChoices = models;
+        _providerLoading = false;
+        _modelLoading = false;
+        _modelError = modelError;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _providerChoices = const [];
+        _providerError = error.toString();
+        _providerLoading = false;
+        _modelLoading = false;
+      });
+    }
+  }
+
+  Future<void> _switchProvider(
+    RuntimeProviderChoice choice, {
+    String? model,
+  }) async {
+    if (!choice.available) {
+      setState(() {
+        _status = choice.detail.trim().isEmpty
+            ? '${choice.label} unavailable'
+            : choice.detail;
+      });
+      return;
+    }
+    setState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+      _status = model == null ? 'switching provider' : 'switching model';
+    });
+    try {
+      final provider = await widget.api.switchProvider(
+        choice.id,
+        model: model,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        final session = _session;
+        if (session != null) {
+          _session = session.copyWith(
+            model: provider.model.isEmpty ? null : provider.model,
+            provider: provider.provider.isEmpty
+                ? (provider.id.isEmpty ? null : provider.id)
+                : provider.provider,
+            contextMax: provider.contextMax == 0 ? null : provider.contextMax,
+          );
+        }
+        _providerChoices = markActiveProviderChoice(
+          _providerChoices,
+          provider.id.isEmpty ? choice.id : provider.id,
+        );
+        _providerLoading = false;
+        _modelLoading = false;
+        _status = model == null ? 'provider switched' : 'model switched';
+      });
+      unawaited(_loadProviders());
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _providerLoading = false;
+        _modelLoading = false;
+        _providerError = error.toString();
+        _status = model == null ? 'provider switch failed' : 'model failed';
+        _messages.add(
+          ChatMessage.assistant(model == null
+              ? 'Provider switch failed: $error'
+              : 'Model switch failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<void> _switchModel(String model) async {
+    final trimmed = model.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final choice = activeProviderChoice(_providerChoices, _session);
+    if (choice == null) {
+      setState(() {
+        _status = 'provider missing';
+        _messages.add(ChatMessage.assistant(
+            'Select a provider before switching the model.'));
+      });
+      return;
+    }
+    await _switchProvider(choice, model: trimmed);
+  }
+
   Future<bool> _requestMacOSFullDiskAccess() async {
     if (!io.Platform.isMacOS) {
       return true;
@@ -423,15 +588,32 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   Future<void> _loadWorkspacePanels() async {
     try {
-      final files = await widget.api.fetchFiles();
-      final chatHistory = await widget.api.fetchProjectChatHistory();
+      final workspacePath = _workspacePath;
+      final activeChatId = _activeChat.id;
+      final files = await widget.api.fetchFiles(cwd: workspacePath);
+      final chatHistory =
+          await widget.api.fetchProjectChatHistory(cwd: workspacePath);
       var todos = _workspaceTodos;
       try {
-        todos = await widget.api.fetchTodos();
+        todos = await widget.api.fetchTodos(
+          chatId: activeChatId,
+          cwd: workspacePath,
+        );
       } catch (_) {
         // Older web UI bridges may not expose persisted todos yet.
       }
-      final diff = await widget.api.fetchDiff();
+      final diff = await widget.api.fetchDiff(cwd: workspacePath);
+      RuntimeGitStatus? gitStatus = _gitStatus;
+      var gitError = '';
+      try {
+        gitStatus = await widget.api.fetchGitStatus(
+          fallbackCwd: workspacePath,
+          cwd: workspacePath,
+        );
+        gitError = gitStatus.error;
+      } catch (error) {
+        gitError = error.toString();
+      }
       if (!mounted) {
         return;
       }
@@ -440,6 +622,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _chatHistory = chatHistory;
         _workspaceTodos = todos;
         _diff = diff;
+        _gitStatus = gitStatus;
+        _gitError = gitError;
       });
     } catch (error) {
       if (!mounted) {
@@ -453,7 +637,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   Future<void> _refreshDiff() async {
     try {
-      final diff = await widget.api.fetchDiff();
+      final diff = await widget.api.fetchDiff(cwd: _workspacePath);
       if (!mounted) {
         return;
       }
@@ -470,9 +654,121 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _refreshGitStatus() async {
+    setState(() {
+      _gitLoading = true;
+      _gitError = '';
+    });
+    try {
+      final workspacePath = _workspacePath;
+      final status = await widget.api.fetchGitStatus(
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitStatus = status;
+        _gitError = status.error;
+        _gitLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitError = error.toString();
+        _gitLoading = false;
+      });
+    }
+  }
+
+  Future<void> _checkoutGitBranch(String branch) async {
+    final trimmed = branch.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    setState(() {
+      _gitLoading = true;
+      _gitError = '';
+      _status = 'switching branch';
+    });
+    try {
+      final workspacePath = _workspacePath;
+      final status = await widget.api.checkoutGitBranch(
+        trimmed,
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      final diff = await widget.api.fetchDiff(cwd: workspacePath);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitStatus = status;
+        _gitError = status.error;
+        _diff = diff;
+        _gitLoading = false;
+        _status = 'branch switched';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitError = error.toString();
+        _gitLoading = false;
+        _status = 'branch switch failed';
+      });
+    }
+  }
+
+  Future<void> _addGitReviewComment(GitReviewCommentDraft draft) async {
+    if (draft.body.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _gitLoading = true;
+      _gitError = '';
+    });
+    try {
+      final workspacePath = _workspacePath;
+      final comments = await widget.api.addGitReviewComment(
+        draft,
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      final current = _gitStatus;
+      setState(() {
+        if (current != null) {
+          _gitStatus = current.copyWith(reviewComments: comments);
+        }
+        _gitLoading = false;
+        _status = 'review comment added';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitError = error.toString();
+        _gitLoading = false;
+        _status = 'review comment failed';
+      });
+    }
+  }
+
   Future<void> _refreshTodos() async {
     try {
-      final todos = await widget.api.fetchTodos();
+      final activeChatId = _activeChat.id;
+      final todos = await widget.api.fetchTodos(
+        chatId: activeChatId,
+        cwd: _workspacePath,
+      );
       if (!mounted) {
         return;
       }
@@ -623,22 +919,36 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return _embeddedTerminals.isEmpty ? null : _embeddedTerminals.first;
   }
 
-  String get _terminalWorkspaceCWD {
+  String get _runtimeWorkspacePath {
     final sessionCWD = _session?.cwd.trim();
     if (sessionCWD != null && sessionCWD.isNotEmpty) {
-      return sessionCWD;
+      return normalizeWorkspacePath(sessionCWD);
     }
     final rootPath = _projectRoot?.path.trim();
     if (rootPath != null && rootPath.isNotEmpty) {
-      return rootPath;
+      return normalizeWorkspacePath(rootPath);
     }
-    return io.Directory.current.path;
+    return normalizeWorkspacePath(io.Directory.current.path);
+  }
+
+  String get _workspacePath {
+    final active = _activeWorkspacePath.trim();
+    if (active.isNotEmpty) {
+      return normalizeWorkspacePath(active);
+    }
+    return _runtimeWorkspacePath;
+  }
+
+  String get _terminalWorkspaceCWD {
+    return _workspacePath;
   }
 
   void _startNewLocalChat() {
     setState(() {
       _createLocalChat(activate: true);
+      _workspaceTodos = const [];
     });
+    unawaited(_refreshTodos());
     _focusNode.requestFocus();
   }
 
@@ -650,11 +960,36 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _focusNode.requestFocus();
   }
 
+  ChatConversation? _chatById(String id) {
+    final target = id.trim();
+    if (target.isEmpty) {
+      return null;
+    }
+    for (final chat in _chats) {
+      if (chat.id == target && _chatBelongsToActiveWorkspace(chat)) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
   void _openProjectHistory(ProjectChatHistoryItem item) {
-    if (item.chatId.trim().isNotEmpty) {
+    final chatId = item.chatId.trim();
+    if (chatId.isNotEmpty) {
+      if (_chatById(chatId) != null) {
+        setState(() {
+          _activeChatId = chatId;
+          _workspaceTodos = const [];
+        });
+        unawaited(_refreshTodos());
+        _focusNode.requestFocus();
+        return;
+      }
       setState(() {
-        _activeChatId = item.chatId;
+        _status = 'loading chat';
+        _workspaceTodos = const [];
       });
+      unawaited(_loadProjectHistoryConversation(item));
       _focusNode.requestFocus();
       return;
     }
@@ -663,12 +998,52 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  Future<void> _loadProjectHistoryConversation(
+    ProjectChatHistoryItem item,
+  ) async {
+    try {
+      final conversation = await widget.api.fetchProjectChatConversation(
+        item.chatId,
+        cwd: _workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      final loaded = conversation.toChatConversation(
+        context: _context,
+        workspacePath: _workspacePath,
+      );
+      setState(() {
+        final index = _chats.indexWhere((chat) => chat.id == loaded.id);
+        if (index >= 0) {
+          _chats[index] = loaded;
+        } else {
+          _chats.insert(0, loaded);
+        }
+        _activeChatId = loaded.id;
+        _workspaceTodos = const [];
+        _status = 'ready';
+      });
+      unawaited(_refreshTodos());
+      _scrollToBottom();
+      _focusNode.requestFocus();
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'chat load failed';
+      });
+    }
+  }
+
   String get _activeChatTitle {
     return _activeChat.resolvedTitle;
   }
 
   List<ProjectChatHistoryItem> get _projectChatHistory {
     final local = _chats
+        .where(_chatBelongsToActiveWorkspace)
         .map((chat) => ProjectChatHistoryItem.fromChat(
               chat,
               active: chat.id == _activeChatId,
@@ -681,30 +1056,56 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   String get _projectName {
-    final name = _projectRoot?.name.trim();
-    if (name != null && name.isNotEmpty) {
-      return name;
+    final activeProject = _activeSidebarProject;
+    if (activeProject.name.trim().isNotEmpty) {
+      return activeProject.name.trim();
     }
-    final cwd = _session?.cwd.trim();
-    if (cwd != null && cwd.isNotEmpty) {
-      return cwd.split(RegExp(r'[/\\]+')).last;
+    return projectNameFromPath(_workspacePath, fallback: 'taste-code');
+  }
+
+  SidebarProject get _activeSidebarProject {
+    final path = _workspacePath;
+    for (final project in _extraProjects) {
+      if (sameWorkspacePath(project.path, path)) {
+        return SidebarProject(
+          name: project.name,
+          path: normalizeWorkspacePath(project.path),
+          active: true,
+          runtime: sameWorkspacePath(project.path, _runtimeWorkspacePath),
+        );
+      }
     }
-    return 'taste-code';
+    final rootName = _projectRoot?.name.trim() ?? '';
+    return SidebarProject(
+      name: rootName.isEmpty
+          ? projectNameFromPath(path, fallback: 'taste-code')
+          : rootName,
+      path: path,
+      active: true,
+      runtime: sameWorkspacePath(path, _runtimeWorkspacePath),
+    );
   }
 
   List<SidebarProject> get _sidebarProjects {
-    final currentPath = _session?.cwd.trim() ?? '';
-    final current = SidebarProject(
-      name: _projectName,
-      path: currentPath,
-      active: true,
+    final runtimePath = _runtimeWorkspacePath;
+    final activePath = _workspacePath;
+    final runtimeProject = SidebarProject(
+      name: projectNameFromPath(runtimePath, fallback: 'taste-code'),
+      path: runtimePath,
+      active: sameWorkspacePath(activePath, runtimePath),
       runtime: true,
     );
     return [
-      current,
+      runtimeProject,
       for (final project in _extraProjects)
-        if (project.path.trim().isNotEmpty && project.path != currentPath)
-          project,
+        if (project.path.trim().isNotEmpty &&
+            !sameWorkspacePath(project.path, runtimePath))
+          SidebarProject(
+            name: project.name,
+            path: normalizeWorkspacePath(project.path),
+            active: sameWorkspacePath(project.path, activePath),
+            runtime: false,
+          ),
     ];
   }
 
@@ -729,6 +1130,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  TurnToolSummary? get _latestTurnChangeSummary {
+    return latestTurnChangeSummary(_activeChat.messages);
+  }
+
   void _toggleProjectHistory() {
     setState(() {
       _projectHistoryExpanded = !_projectHistoryExpanded;
@@ -743,26 +1148,41 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (project == null || project.path.trim().isEmpty || !mounted) {
       return;
     }
+    final normalizedProject = SidebarProject(
+      name: project.name,
+      path: normalizeWorkspacePath(project.path),
+    );
     setState(() {
       _extraProjects = [
-        project,
+        normalizedProject,
         for (final item in _extraProjects)
-          if (item.path != project.path) item,
+          if (!sameWorkspacePath(item.path, normalizedProject.path)) item,
       ];
       _status = 'project added';
     });
   }
 
   void _openSidebarProject(SidebarProject project) {
-    if (project.active) {
+    final path = normalizeWorkspacePath(project.path);
+    if (sameWorkspacePath(path, _workspacePath)) {
       setState(() {
         _projectHistoryExpanded = true;
       });
       return;
     }
-    _insertPrompt(
-      'Use project at "${project.path}" as the target project. Inspect it before making changes.',
-    );
+    setState(() {
+      _activeWorkspacePath = path;
+      _projectHistoryExpanded = true;
+      _workspaceTodos = const [];
+      _chatHistory = const [];
+      _diff = null;
+      _gitStatus = null;
+      _gitError = '';
+      _status = 'workspace selected';
+      _createLocalChat(activate: true);
+    });
+    unawaited(_loadWorkspacePanels());
+    _focusNode.requestFocus();
   }
 
   Future<void> _revealSidebarProject(SidebarProject project) async {
@@ -1032,8 +1452,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final done = Completer<void>();
     StreamSubscription<RuntimeEvent>? subscription;
     try {
-      subscription =
-          widget.api.streamTurn(queued.input, chatId: chat.id).listen(
+      subscription = widget.api
+          .streamTurn(
+        queued.input,
+        chatId: chat.id,
+        workspaceRoot: chat.workspacePath,
+      )
+          .listen(
         (event) {
           if (!mounted) {
             return;
@@ -1161,6 +1586,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               provider: provider.provider.isEmpty ? null : provider.provider,
               contextMax: provider.contextMax == 0 ? null : provider.contextMax,
             );
+            if (provider.provider.trim().isNotEmpty) {
+              _providerChoices =
+                  markActiveProviderChoice(_providerChoices, provider.provider);
+            }
             if (provider.contextMax > 0 && chat.context != null) {
               chat.context = RuntimeContext(
                   used: chat.context!.used, max: provider.contextMax);
@@ -1225,6 +1654,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                 contextMax:
                     provider.contextMax == 0 ? null : provider.contextMax,
               );
+              if (provider.provider.trim().isNotEmpty) {
+                _providerChoices = markActiveProviderChoice(
+                    _providerChoices, provider.provider);
+              }
             }
           }
           assistant.markTurnDone();
@@ -1307,6 +1740,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   @override
   Widget build(BuildContext context) {
+    final showNewChatLanding = _messages.isEmpty;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -1436,30 +1870,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                             Expanded(
                               child: Column(
                                 children: [
-                                  Expanded(child: _buildConversation()),
-                                  _Composer(
-                                    controller: _inputController,
-                                    focusNode: _focusNode,
-                                    busy: _busy,
-                                    session: _session,
-                                    permissionMode: _activePermissionMode,
-                                    contextWindow: _context,
-                                    status: _status,
-                                    todos: _activeTodoPopupTodos,
-                                    attachments: _pendingAttachments,
-                                    queuedInputs: _queuedInputs,
-                                    dropActive: _attachmentDropActive,
-                                    onInsertQuickPrompt: _insertPrompt,
-                                    onPickAttachments: _pickAttachments,
-                                    onFilesDropped: _addAttachmentFiles,
-                                    onRemoveAttachment: _removeAttachment,
-                                    onRemoveQueuedInput: _removeQueuedInput,
-                                    onDropActiveChanged:
-                                        _setAttachmentDropActive,
-                                    onSelectPermissionMode: _setPermissionMode,
-                                    onStopTurn: _stopActiveChatTurn,
-                                    onSubmit: _sendCurrentInput,
+                                  Expanded(
+                                    child: showNewChatLanding
+                                        ? _buildNewChatLanding()
+                                        : _buildConversation(),
                                   ),
+                                  if (!showNewChatLanding) _buildComposer(),
                                 ],
                               ),
                             ),
@@ -1490,6 +1906,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                 child: _ReviewPanel(
                                   diff: _diff,
                                   todos: _visibleTodos,
+                                  gitStatus: _gitStatus,
+                                  gitLoading: _gitLoading,
+                                  gitError: _gitError,
+                                  latestTurnSummary: _latestTurnChangeSummary,
                                   mode: _reviewMode,
                                   onModeChanged: (mode) {
                                     setState(() {
@@ -1497,6 +1917,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                     });
                                   },
                                   onRefresh: _refreshDiff,
+                                  onRefreshGit: _refreshGitStatus,
+                                  onCheckoutBranch: _checkoutGitBranch,
+                                  onAddGitReviewComment: _addGitReviewComment,
                                 ),
                               ),
                           ],
@@ -1551,6 +1974,76 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  Widget _buildComposer({
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
+  }) {
+    return _Composer(
+      controller: _inputController,
+      focusNode: _focusNode,
+      busy: _busy,
+      session: _session,
+      gitStatus: _gitStatus,
+      permissionMode: _activePermissionMode,
+      contextWindow: _context,
+      status: _status,
+      providerChoices: _providerChoices,
+      modelChoices: _modelChoices,
+      providerLoading: _providerLoading,
+      modelLoading: _modelLoading,
+      providerError: _providerError,
+      modelError: _modelError,
+      todos: _activeTodoPopupTodos,
+      attachments: _pendingAttachments,
+      queuedInputs: _queuedInputs,
+      dropActive: _attachmentDropActive,
+      padding: padding,
+      onInsertQuickPrompt: _insertPrompt,
+      onPickAttachments: _pickAttachments,
+      onFilesDropped: _addAttachmentFiles,
+      onRemoveAttachment: _removeAttachment,
+      onRemoveQueuedInput: _removeQueuedInput,
+      onDropActiveChanged: _setAttachmentDropActive,
+      onSelectPermissionMode: _setPermissionMode,
+      onSelectProvider: _switchProvider,
+      onSelectModel: _switchModel,
+      onStopTurn: _stopActiveChatTurn,
+      onSubmit: _sendCurrentInput,
+    );
+  }
+
+  Widget _buildNewChatLanding() {
+    return Container(
+      color: _surface,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final minHeight =
+              constraints.maxHeight > 56 ? constraints.maxHeight - 56 : 0.0;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minHeight),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 850),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const _NewChatWelcomeBanner(),
+                      const SizedBox(height: 24),
+                      _buildComposer(padding: EdgeInsets.zero),
+                      const SizedBox(height: 18),
+                      _NewChatGuide(onInsertPrompt: _insertPrompt),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildConversation() {
     if (_messages.isEmpty) {
       return Container(
@@ -1570,16 +2063,77 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         padding: const EdgeInsets.fromLTRB(24, 26, 24, 18),
         itemCount: _messages.length,
         itemBuilder: (context, index) {
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 850),
-              child: _MessageView(
-                message: _messages[index],
-                onAnswerAsk: _answerAsk,
+          final message = _messages[index];
+          return _ConversationEntrance(
+            key: ValueKey(
+              '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 850),
+                child: _MessageView(
+                  message: message,
+                  onAnswerAsk: _answerAsk,
+                ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _ConversationEntrance extends StatefulWidget {
+  const _ConversationEntrance({
+    super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  State<_ConversationEntrance> createState() => _ConversationEntranceState();
+}
+
+class _ConversationEntranceState extends State<_ConversationEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _offset;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    );
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _opacity = Tween<double>(begin: 0, end: 1).animate(curve);
+    _offset = Tween<Offset>(
+      begin: const Offset(0, 0.025),
+      end: Offset.zero,
+    ).animate(curve);
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(
+        position: _offset,
+        child: widget.child,
       ),
     );
   }
@@ -1963,28 +2517,40 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 18),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: _line)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _AssistantTurnStatusLine(message: message, now: now),
-          if (message.displayElements.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            ..._buildConversationElementWidgets(
-              message.displayElements,
-              onAnswerAsk: onAnswerAsk,
-            ),
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _AssistantTurnStatusLine(message: message, now: now),
+            if (message.displayElements.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ..._buildConversationElementWidgets(
+                message.displayElements,
+                onAnswerAsk: onAnswerAsk,
+              ),
+            ] else if (!message.turnDone) ...[
+              const SizedBox(height: 12),
+              const _AssistantThinkingLine(),
+            ],
+            if (!message.turnDone && message.displayElements.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const _StreamingCursorLine(),
+            ],
+            if (turnSummary != null && turnSummary.hasChanges) ...[
+              const SizedBox(height: 12),
+              _TurnSummaryCard(summary: turnSummary),
+            ],
           ],
-          if (turnSummary != null && turnSummary.hasChanges) ...[
-            const SizedBox(height: 12),
-            _TurnSummaryCard(summary: turnSummary),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -2003,32 +2569,243 @@ class _AssistantTurnStatusLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = assistantTurnStatusLabel(message, now);
     final active = !message.turnDone;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (active) ...[
-          const SizedBox(
-            width: 13,
-            height: 13,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation(_blue),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      child: Row(
+        key: ValueKey(active),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (active) ...[
+            const _WorkingPulse(size: 13, color: _blue),
+            const SizedBox(width: 8),
+          ] else ...[
+            const Icon(Icons.check_circle_outline, size: 14, color: _muted),
+            const SizedBox(width: 7),
+          ],
+          Text(
+            label,
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(width: 8),
-        ] else ...[
-          const Icon(Icons.check_circle_outline, size: 14, color: _muted),
-          const SizedBox(width: 7),
         ],
+      ),
+    );
+  }
+}
+
+class _AssistantThinkingLine extends StatelessWidget {
+  const _AssistantThinkingLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _AnimatedDots(color: _muted),
+        SizedBox(width: 8),
         Text(
-          label,
-          style: const TextStyle(
+          'Preparing response',
+          style: TextStyle(
             color: _muted,
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _StreamingCursorLine extends StatelessWidget {
+  const _StreamingCursorLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _WorkingPulse(size: 7, color: _yellow),
+        SizedBox(width: 7),
+        _AnimatedDots(color: _muted),
+      ],
+    );
+  }
+}
+
+class _AnimatedDots extends StatefulWidget {
+  const _AnimatedDots({required this.color});
+
+  final Color color;
+
+  @override
+  State<_AnimatedDots> createState() => _AnimatedDotsState();
+}
+
+class _AnimatedDotsState extends State<_AnimatedDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < 3; index++)
+              Opacity(
+                opacity: _dotOpacity(index),
+                child: Container(
+                  width: 4,
+                  height: 4,
+                  margin: EdgeInsets.only(right: index == 2 ? 0 : 4),
+                  decoration: BoxDecoration(
+                    color: widget.color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  double _dotOpacity(int index) {
+    final shifted = (_controller.value + (index * 0.18)) % 1.0;
+    if (shifted < 0.5) {
+      return 0.3 + shifted * 1.4;
+    }
+    return 1.0 - ((shifted - 0.5) * 1.2).clamp(0.0, 0.7);
+  }
+}
+
+class _WorkingPulse extends StatefulWidget {
+  const _WorkingPulse({
+    super.key,
+    required this.size,
+    required this.color,
+  });
+
+  final double size;
+  final Color color;
+
+  @override
+  State<_WorkingPulse> createState() => _WorkingPulseState();
+}
+
+class _WorkingPulseState extends State<_WorkingPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final scale = 0.72 + (_controller.value * 0.28);
+        final haloOpacity = 0.08 + (_controller.value * 0.22);
+        return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Transform.scale(
+                scale: scale,
+                child: Container(
+                  width: widget.size,
+                  height: widget.size,
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(alpha: haloOpacity),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Container(
+                width: widget.size * 0.48,
+                height: widget.size * 0.48,
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ToolStatusGlyph extends StatelessWidget {
+  const _ToolStatusGlyph({
+    required this.tool,
+    required this.size,
+  });
+
+  final RuntimeTool tool;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = tool.isError
+        ? _red
+        : tool.running
+            ? _toolRunningText
+            : _muted;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      child: tool.running
+          ? _WorkingPulse(
+              key: const ValueKey('running'),
+              size: size,
+              color: statusColor,
+            )
+          : Icon(
+              toolIcon(tool.name, tool.input),
+              key: ValueKey(tool.isError ? 'failed' : 'idle'),
+              size: size,
+              color: statusColor,
+            ),
     );
   }
 }
@@ -2039,6 +2816,7 @@ List<Widget> _buildConversationElementWidgets(
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
+  var blockIndex = 0;
 
   void addGap() {
     if (widgets.isNotEmpty) {
@@ -2046,15 +2824,25 @@ List<Widget> _buildConversationElementWidgets(
     }
   }
 
+  void addAnimatedBlock(Widget child, String keySuffix) {
+    widgets.add(_ConversationEntrance(
+      key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
+      child: child,
+    ));
+  }
+
   void flushTools() {
     if (toolBuffer.isEmpty) {
       return;
     }
     addGap();
-    widgets.add(_ToolCallSection(
-      tools: List<RuntimeTool>.unmodifiable(toolBuffer),
-      showHeader: false,
-    ));
+    addAnimatedBlock(
+      _ToolCallSection(
+        tools: List<RuntimeTool>.unmodifiable(toolBuffer),
+        showHeader: false,
+      ),
+      'tools',
+    );
     toolBuffer.clear();
   }
 
@@ -2067,10 +2855,13 @@ List<Widget> _buildConversationElementWidgets(
           continue;
         }
         addGap();
-        widgets.add(SelectableText(
-          text,
-          style: const TextStyle(color: _text, height: 1.55, fontSize: 15),
-        ));
+        addAnimatedBlock(
+          SelectableText(
+            text,
+            style: const TextStyle(color: _text, height: 1.55, fontSize: 15),
+          ),
+          'text',
+        );
         break;
       case ConversationElementKind.tool:
         final tool = element.tool;
@@ -2083,7 +2874,10 @@ List<Widget> _buildConversationElementWidgets(
         final ask = element.ask;
         if (ask != null) {
           addGap();
-          widgets.add(_AskPromptView(ask: ask, onAnswer: onAnswerAsk));
+          addAnimatedBlock(
+            _AskPromptView(ask: ask, onAnswer: onAnswerAsk),
+            'ask-${ask.id}',
+          );
         }
         break;
     }
@@ -2336,7 +3130,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     final statusColor = failed > 0
         ? _red
         : running > 0
-            ? _blue
+            ? _toolRunningText
             : _muted;
     final labels = tools.map(activityToolLabel).where((label) {
       return label.trim().isNotEmpty;
@@ -2361,8 +3155,18 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
           _expanded = !_expanded;
         });
       },
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: running > 0
+              ? const Color(0x08f0d35a)
+              : failed > 0
+                  ? const Color(0x0fff6b8a)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2470,11 +3274,11 @@ class _ActivityToolLine extends StatelessWidget {
     final statusColor = tool.isError
         ? _red
         : tool.running
-            ? _blue
+            ? _toolRunningText
             : _muted;
     return Row(
       children: [
-        Icon(toolIcon(tool.name, tool.input), size: 13, color: statusColor),
+        _ToolStatusGlyph(tool: tool, size: 13),
         const SizedBox(width: 7),
         Expanded(
           child: Text(
@@ -2523,9 +3327,13 @@ class _ToolRowState extends State<_ToolRow> {
     final statusColor = tool.isError
         ? _red
         : tool.running
-            ? _blue
+            ? _toolRunningText
             : _muted;
-    final titleColor = tool.isError || tool.running ? statusColor : _text;
+    final titleColor = tool.isError
+        ? _red
+        : tool.running
+            ? _toolRunningText
+            : _text;
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
     return InkWell(
@@ -2536,15 +3344,24 @@ class _ToolRowState extends State<_ToolRow> {
                 _expanded = !_expanded;
               });
             },
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: tool.running
+              ? const Color(0x0cf0d35a)
+              : tool.isError
+                  ? const Color(0x10ff6b8a)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(toolIcon(tool.name, tool.input),
-                    size: 15, color: statusColor),
+                _ToolStatusGlyph(tool: tool, size: 15),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -2581,18 +3398,7 @@ class _ToolRowState extends State<_ToolRow> {
                     color: _red,
                   ),
                 ],
-                if (tool.running || tool.isError) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    tool.running ? 'running' : 'failed',
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ] else ...[
+                if (!tool.running && !tool.isError) ...[
                   const SizedBox(width: 8),
                   Container(
                     width: 6,
@@ -2600,6 +3406,21 @@ class _ToolRowState extends State<_ToolRow> {
                     decoration: const BoxDecoration(
                       color: Color(0xff6f7787),
                       shape: BoxShape.circle,
+                    ),
+                  ),
+                ] else ...[
+                  const SizedBox(width: 8),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 160),
+                    child: Text(
+                      tool.running ? 'running' : 'failed',
+                      key: ValueKey(tool.running ? 'running' : 'failed'),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ),
                 ],
@@ -4276,22 +5097,45 @@ class _ReviewPanel extends StatelessWidget {
   const _ReviewPanel({
     required this.diff,
     required this.todos,
+    required this.gitStatus,
+    required this.gitLoading,
+    required this.gitError,
+    required this.latestTurnSummary,
     required this.mode,
     required this.onModeChanged,
     required this.onRefresh,
+    required this.onRefreshGit,
+    required this.onCheckoutBranch,
+    required this.onAddGitReviewComment,
   });
 
   final RuntimeDiff? diff;
   final List<TodoListItem> todos;
+  final RuntimeGitStatus? gitStatus;
+  final bool gitLoading;
+  final String gitError;
+  final TurnToolSummary? latestTurnSummary;
   final ReviewPanelMode mode;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final Future<void> Function() onRefresh;
+  final Future<void> Function() onRefreshGit;
+  final Future<void> Function(String branch) onCheckoutBranch;
+  final Future<void> Function(GitReviewCommentDraft draft)
+      onAddGitReviewComment;
 
   @override
   Widget build(BuildContext context) {
-    final lines = diff?.diff.split('\n') ?? const <String>[];
     final totals = _diffTotals(diff);
     final files = parseDiffFileSummaries(diff?.diff ?? '');
+    final reviewSummary = latestTurnSummary;
+    final reviewTotals = reviewSummary == null
+        ? const _DiffTotals(files: 0, added: 0, removed: 0)
+        : _DiffTotals(
+            files: reviewSummary.changedFiles.length,
+            added: reviewSummary.added,
+            removed: reviewSummary.removed,
+          );
+    final headerTotals = mode == ReviewPanelMode.review ? reviewTotals : totals;
     final todoProgress = buildTodoProgress(todos);
     return Container(
       decoration: const BoxDecoration(
@@ -4326,10 +5170,21 @@ class _ReviewPanel extends StatelessWidget {
                       selected: mode == ReviewPanelMode.review,
                       onTap: () => onModeChanged(ReviewPanelMode.review),
                     ),
+                    const SizedBox(width: 8),
+                    _ReviewModeTab(
+                      label: 'Git',
+                      icon: Icons.account_tree_outlined,
+                      selected: mode == ReviewPanelMode.git,
+                      onTap: () => onModeChanged(ReviewPanelMode.git),
+                    ),
                     const Spacer(),
                     IconButton(
-                      tooltip: 'Refresh diff',
-                      onPressed: onRefresh,
+                      tooltip: mode == ReviewPanelMode.git
+                          ? 'Refresh git'
+                          : 'Refresh diff',
+                      onPressed: mode == ReviewPanelMode.git
+                          ? onRefreshGit
+                          : onRefresh,
                       icon: const Icon(Icons.refresh, size: 18, color: _muted),
                     ),
                   ],
@@ -4337,12 +5192,16 @@ class _ReviewPanel extends StatelessWidget {
                 const SizedBox(height: 16),
                 if (mode == ReviewPanelMode.todos)
                   _TodoProgressHeader(progress: todoProgress)
+                else if (mode == ReviewPanelMode.git)
+                  _GitHeader(status: gitStatus, loading: gitLoading)
                 else
                   Row(
                     children: [
-                      const Text(
-                        'Last turn',
-                        style: TextStyle(
+                      Text(
+                        mode == ReviewPanelMode.review
+                            ? 'Latest turn'
+                            : 'Workspace diff',
+                        style: const TextStyle(
                           color: _text,
                           fontWeight: FontWeight.w800,
                           fontSize: 14,
@@ -4351,18 +5210,18 @@ class _ReviewPanel extends StatelessWidget {
                       const Icon(Icons.expand_more, size: 16, color: _muted),
                       const Spacer(),
                       Text(
-                        '${totals.files} files',
+                        '${headerTotals.files} files',
                         style: const TextStyle(color: _muted, fontSize: 12),
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '+${totals.added}',
+                        '+${headerTotals.added}',
                         style: const TextStyle(
                             color: _green, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '-${totals.removed}',
+                        '-${headerTotals.removed}',
                         style: const TextStyle(
                             color: _red, fontWeight: FontWeight.w800),
                       ),
@@ -4375,23 +5234,18 @@ class _ReviewPanel extends StatelessWidget {
           Expanded(
             child: mode == ReviewPanelMode.todos
                 ? _TodoSidebarView(todos: todos, progress: todoProgress)
-                : mode == ReviewPanelMode.summary
-                    ? _DiffSummaryView(diff: diff, files: files)
-                    : diff == null
-                        ? const Center(
-                            child: Text('Loading diff...',
-                                style: TextStyle(color: _muted)))
-                        : lines.where((line) => line.trim().isNotEmpty).isEmpty
-                            ? const Center(
-                                child: Text('No workspace diff.',
-                                    style: TextStyle(color: _muted)))
-                            : ListView.builder(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 10),
-                                itemCount: lines.length,
-                                itemBuilder: (context, index) => _DiffLine(
-                                    line: lines[index], number: index + 1),
-                              ),
+                : mode == ReviewPanelMode.git
+                    ? _GitSidebarView(
+                        status: gitStatus,
+                        loading: gitLoading,
+                        error: gitError,
+                        onRefresh: onRefreshGit,
+                        onCheckoutBranch: onCheckoutBranch,
+                        onAddReviewComment: onAddGitReviewComment,
+                      )
+                    : mode == ReviewPanelMode.summary
+                        ? _DiffSummaryView(diff: diff, files: files)
+                        : _LatestTurnReviewView(summary: reviewSummary),
           ),
         ],
       ),
@@ -4399,7 +5253,521 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, summary, review }
+enum ReviewPanelMode { todos, summary, review, git }
+
+class _GitHeader extends StatelessWidget {
+  const _GitHeader({required this.status, required this.loading});
+
+  final RuntimeGitStatus? status;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final branch = status?.currentBranch.trim() ?? '';
+    return Row(
+      children: [
+        Icon(
+          loading ? Icons.sync : Icons.account_tree_outlined,
+          size: 16,
+          color: loading ? _blue : _yellow,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            branch.isEmpty ? 'Git workspace' : branch,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: _text,
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        if (status != null) ...[
+          Text(
+            '${status!.changedFiles} files',
+            style: const TextStyle(color: _muted, fontSize: 12),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '+${status!.added}',
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '-${status!.removed}',
+            style: const TextStyle(color: _red, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GitSidebarView extends StatelessWidget {
+  const _GitSidebarView({
+    required this.status,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onCheckoutBranch,
+    required this.onAddReviewComment,
+  });
+
+  final RuntimeGitStatus? status;
+  final bool loading;
+  final String error;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(String branch) onCheckoutBranch;
+  final Future<void> Function(GitReviewCommentDraft draft) onAddReviewComment;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = status;
+    if (current == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                error.trim().isEmpty ? 'Loading Git status...' : error,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _muted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: loading ? null : onRefresh,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final localBranches =
+        current.branches.where((branch) => !branch.remote).toList();
+    final remoteBranches =
+        current.branches.where((branch) => branch.remote).toList();
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (error.trim().isNotEmpty)
+          _GitNotice(text: error, color: _red, icon: Icons.error_outline),
+        _GitOverview(status: current),
+        const SizedBox(height: 14),
+        _GitSectionTitle(
+          title: 'Branches',
+          trailing: loading ? 'loading' : '${localBranches.length} local',
+        ),
+        const SizedBox(height: 6),
+        for (final branch in localBranches)
+          _GitBranchTile(
+            branch: branch,
+            onTap: branch.current ? null : () => onCheckoutBranch(branch.name),
+          ),
+        if (remoteBranches.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _GitSectionTitle(
+            title: 'Remote branches',
+            trailing: '${remoteBranches.length}',
+          ),
+          const SizedBox(height: 6),
+          for (final branch in remoteBranches)
+            _GitBranchTile(
+              branch: branch,
+              onTap: () => onCheckoutBranch(branch.name),
+            ),
+        ],
+        const SizedBox(height: 16),
+        _GitSectionTitle(
+          title: 'Review comments',
+          trailing: '${current.reviewComments.length}',
+          actionIcon: Icons.add_comment_outlined,
+          onAction: () => _showGitReviewCommentDialog(
+            context,
+            onAddReviewComment,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (current.reviewComments.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'No review comments yet.',
+              style: TextStyle(color: _muted, fontSize: 12),
+            ),
+          )
+        else
+          for (final comment in current.reviewComments)
+            _GitReviewCommentTile(comment: comment),
+      ],
+    );
+  }
+}
+
+class _GitOverview extends StatelessWidget {
+  const _GitOverview({required this.status});
+
+  final RuntimeGitStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final syncText = [
+      if (status.upstream.trim().isNotEmpty) status.upstream,
+      if (status.ahead > 0) 'ahead ${status.ahead}',
+      if (status.behind > 0) 'behind ${status.behind}',
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.account_tree_outlined, color: _yellow, size: 17),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                status.currentBranch.isEmpty
+                    ? status.head
+                    : status.currentBranch,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _GitPill(
+              label: status.dirty ? 'dirty' : 'clean',
+              color: status.dirty ? _yellow : _green,
+            ),
+          ],
+        ),
+        if (syncText.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            syncText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _muted, fontSize: 12),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _GitPill(label: '${status.changedFiles} files', color: _muted),
+            _GitPill(label: '+${status.added}', color: _green),
+            _GitPill(label: '-${status.removed}', color: _red),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _GitSectionTitle extends StatelessWidget {
+  const _GitSectionTitle({
+    required this.title,
+    this.trailing = '',
+    this.actionIcon,
+    this.onAction,
+  });
+
+  final String title;
+  final String trailing;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: _text,
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const Spacer(),
+        if (trailing.isNotEmpty)
+          Text(
+            trailing,
+            style: const TextStyle(color: _muted, fontSize: 11),
+          ),
+        if (actionIcon != null) ...[
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onAction,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(actionIcon, size: 15, color: _yellow),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GitBranchTile extends StatelessWidget {
+  const _GitBranchTile({required this.branch, required this.onTap});
+
+  final RuntimeGitBranch branch;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = [
+      if (branch.upstream.isNotEmpty) branch.upstream,
+      if (branch.ahead > 0) 'ahead ${branch.ahead}',
+      if (branch.behind > 0) 'behind ${branch.behind}',
+      if (branch.subject.isNotEmpty) branch.subject,
+    ].join(' · ');
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+        child: Row(
+          children: [
+            Icon(
+              branch.current
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: 15,
+              color: branch.current ? _yellow : _muted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          branch.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: branch.remote ? _muted : _text,
+                            fontSize: 12,
+                            fontWeight: branch.current
+                                ? FontWeight.w900
+                                : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (branch.remote)
+                        const _GitPill(label: 'remote', color: _muted),
+                    ],
+                  ),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GitReviewCommentTile extends StatelessWidget {
+  const _GitReviewCommentTile({required this.comment});
+
+  final GitReviewComment comment;
+
+  @override
+  Widget build(BuildContext context) {
+    final location = [
+      if (comment.file.isNotEmpty) comment.file,
+      if (comment.line > 0) 'line ${comment.line}',
+    ].join(':');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.comment_outlined, color: _muted, size: 14),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  location.isEmpty ? 'General review' : location,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (comment.state.isNotEmpty)
+                _GitPill(label: comment.state, color: _yellow),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            comment.body,
+            style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GitNotice extends StatelessWidget {
+  const _GitNotice({
+    required this.text,
+    required this.color,
+    required this.icon,
+  });
+
+  final String text;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: color, fontSize: 12, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GitPill extends StatelessWidget {
+  const _GitPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        color: color,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+  }
+}
+
+Future<void> _showGitReviewCommentDialog(
+  BuildContext context,
+  Future<void> Function(GitReviewCommentDraft draft) onAdd,
+) async {
+  final fileController = TextEditingController();
+  final lineController = TextEditingController();
+  final bodyController = TextEditingController();
+  try {
+    final draft = await showDialog<GitReviewCommentDraft>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: _surface,
+          title: const Text(
+            'Add review comment',
+            style: TextStyle(color: _text),
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: fileController,
+                  decoration: const InputDecoration(
+                    labelText: 'File',
+                    hintText: 'lib/main.dart',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: lineController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Line',
+                    hintText: 'optional',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: bodyController,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Comment',
+                    hintText: 'What should be checked?',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(context).pop(GitReviewCommentDraft(
+                  file: fileController.text,
+                  line: int.tryParse(lineController.text.trim()) ?? 0,
+                  body: bodyController.text,
+                ));
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        );
+      },
+    );
+    if (draft != null && draft.body.trim().isNotEmpty) {
+      await onAdd(draft);
+    }
+  } finally {
+    fileController.dispose();
+    lineController.dispose();
+    bodyController.dispose();
+  }
+}
 
 class _TodoProgressHeader extends StatelessWidget {
   const _TodoProgressHeader({required this.progress});
@@ -4657,6 +6025,47 @@ class _ReviewModeTab extends StatelessWidget {
   }
 }
 
+class _LatestTurnReviewView extends StatelessWidget {
+  const _LatestTurnReviewView({required this.summary});
+
+  final TurnToolSummary? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = summary;
+    if (current == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No assistant turn yet.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _muted, height: 1.35),
+          ),
+        ),
+      );
+    }
+    if (!current.hasChanges) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No file changes in the latest turn.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _muted, height: 1.35),
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        for (final file in current.changedFiles) _DiffFileCard(file: file),
+      ],
+    );
+  }
+}
+
 class _DiffSummaryView extends StatelessWidget {
   const _DiffSummaryView({required this.diff, required this.files});
 
@@ -4747,69 +6156,6 @@ class _DiffFileCard extends StatelessWidget {
           Text(
             '-${file.removed}',
             style: const TextStyle(color: _red, fontWeight: FontWeight.w800),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DiffLine extends StatelessWidget {
-  const _DiffLine({required this.line, required this.number});
-
-  final String line;
-  final int number;
-
-  @override
-  Widget build(BuildContext context) {
-    final added = line.startsWith('+') && !line.startsWith('+++');
-    final removed = line.startsWith('-') && !line.startsWith('---');
-    final header = line.startsWith('diff ') ||
-        line.startsWith('@@') ||
-        line.startsWith('## ');
-    final bg = added
-        ? const Color(0x2634d399)
-        : removed
-            ? const Color(0x26ff6b8a)
-            : header
-                ? const Color(0x1f7dd3fc)
-                : Colors.transparent;
-    final fg = added
-        ? _green
-        : removed
-            ? const Color(0xffff8fa3)
-            : header
-                ? _blue
-                : _text;
-    return Container(
-      color: bg,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 42,
-            child: Text(
-              '$number',
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: _muted,
-                fontSize: 12,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: SelectableText(
-              line,
-              style: TextStyle(
-                color: fg,
-                fontSize: 12,
-                height: 1.35,
-                fontFamily: 'monospace',
-              ),
-            ),
           ),
         ],
       ),
@@ -5570,60 +6916,270 @@ class _ComposerContextProgress extends StatelessWidget {
         : pct >= 0.75
             ? _yellow
             : _green;
-    final label =
-        'ctx ${formatContextTokens(used)}/${formatContextTokens(max)}';
     return Tooltip(
       message:
           'Context window: ${formatContextTokens(used)} used of ${formatContextTokens(max)}',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 28,
-            height: 28,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    value: pct,
-                    strokeWidth: 3,
-                    backgroundColor: const Color(0x303b4352),
-                    valueColor: AlwaysStoppedAnimation(color),
-                  ),
-                ),
-                Text(
-                  '$percent',
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 8,
-                    fontWeight: FontWeight.w900,
-                    height: 1,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 7),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 86),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
+      child: SizedBox(
+        width: 28,
+        height: 28,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                value: pct,
+                strokeWidth: 3,
+                backgroundColor: const Color(0x303b4352),
+                valueColor: AlwaysStoppedAnimation(color),
               ),
             ),
-          ),
-        ],
+            Text(
+              '$percent',
+              style: TextStyle(
+                color: color,
+                fontSize: 8,
+                fontWeight: FontWeight.w900,
+                height: 1,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _NewChatWelcomeBanner extends StatefulWidget {
+  const _NewChatWelcomeBanner();
+
+  @override
+  State<_NewChatWelcomeBanner> createState() => _NewChatWelcomeBannerState();
+}
+
+class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        final pulse = t < 0.5 ? t * 2 : (1 - t) * 2;
+        final titleColor = Color.lerp(_text, _yellow, pulse * 0.26)!;
+        final cursorColor = Color.lerp(_line, _yellow, pulse)!;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'New chat',
+              style: TextStyle(
+                color: _muted,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Welcome to TasteCode',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: titleColor,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0,
+                        height: 1.05,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 9,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: cursorColor.withValues(alpha: 0.32 + pulse * 0.46),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: 210,
+              height: 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: Stack(
+                  children: [
+                    Container(color: const Color(0xff2a3140)),
+                    Align(
+                      alignment: Alignment(-1 + (t * 2), 0),
+                      child: Container(
+                        width: 74,
+                        color: _yellow.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NewChatGuide extends StatelessWidget {
+  const _NewChatGuide({required this.onInsertPrompt});
+
+  final ValueChanged<String> onInsertPrompt;
+
+  static const _actions = [
+    _NewChatGuideAction(
+      icon: Icons.travel_explore,
+      title: 'Explore codebase',
+      description: 'Map structure and entry points',
+      prompt: '/gsd explore',
+    ),
+    _NewChatGuideAction(
+      icon: Icons.route_outlined,
+      title: 'Plan next work',
+      description: 'Load the current roadmap step',
+      prompt: '/gsd next',
+    ),
+    _NewChatGuideAction(
+      icon: Icons.fact_check_outlined,
+      title: 'Review changes',
+      description: 'Check risks and changed files',
+      prompt: 'Review current changes and list risks before commit.',
+    ),
+    _NewChatGuideAction(
+      icon: Icons.bug_report_outlined,
+      title: 'Debug issue',
+      description: 'Investigate a bug from symptoms',
+      prompt: '/gsd debug ',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (final action in _actions)
+          _NewChatGuideChip(
+            action: action,
+            onTap: () => onInsertPrompt(action.prompt),
+          ),
+      ],
+    );
+  }
+}
+
+class _NewChatGuideChip extends StatelessWidget {
+  const _NewChatGuideChip({
+    required this.action,
+    required this.onTap,
+  });
+
+  final _NewChatGuideAction action;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        width: 198,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0x10ffffff),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0x223b4352)),
+        ),
+        child: Row(
+          children: [
+            Icon(action.icon, color: _yellow, size: 18),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    action.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    action.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NewChatGuideAction {
+  const _NewChatGuideAction({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.prompt,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final String prompt;
 }
 
 class _Composer extends StatelessWidget {
@@ -5632,13 +7188,21 @@ class _Composer extends StatelessWidget {
     required this.focusNode,
     required this.busy,
     required this.session,
+    required this.gitStatus,
     required this.permissionMode,
     required this.contextWindow,
     required this.status,
+    required this.providerChoices,
+    required this.modelChoices,
+    required this.providerLoading,
+    required this.modelLoading,
+    required this.providerError,
+    required this.modelError,
     required this.todos,
     required this.attachments,
     required this.queuedInputs,
     required this.dropActive,
+    this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
     required this.onFilesDropped,
@@ -5646,6 +7210,8 @@ class _Composer extends StatelessWidget {
     required this.onRemoveQueuedInput,
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
+    required this.onSelectProvider,
+    required this.onSelectModel,
     required this.onStopTurn,
     required this.onSubmit,
   });
@@ -5654,13 +7220,21 @@ class _Composer extends StatelessWidget {
   final FocusNode focusNode;
   final bool busy;
   final RuntimeSession? session;
+  final RuntimeGitStatus? gitStatus;
   final String permissionMode;
   final RuntimeContext? contextWindow;
   final String status;
+  final List<RuntimeProviderChoice> providerChoices;
+  final List<String> modelChoices;
+  final bool providerLoading;
+  final bool modelLoading;
+  final String providerError;
+  final String modelError;
   final List<TodoListItem> todos;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
   final bool dropActive;
+  final EdgeInsetsGeometry padding;
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
   final ValueChanged<List<XFile>> onFilesDropped;
@@ -5668,6 +7242,8 @@ class _Composer extends StatelessWidget {
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<RuntimeProviderChoice> onSelectProvider;
+  final ValueChanged<String> onSelectModel;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
 
@@ -5683,7 +7259,7 @@ class _Composer extends StatelessWidget {
       },
       child: Container(
         color: _surface,
-        padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
+        padding: padding,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
@@ -5769,135 +7345,296 @@ class _Composer extends StatelessWidget {
                           onInsertQuickPrompt: onInsertQuickPrompt,
                         ),
                         const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Tooltip(
-                              message: busy
-                                  ? 'Attach image or file to the next queued message'
-                                  : 'Attach image or file',
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: onPickAttachments,
-                                child: Container(
-                                  width: 32,
-                                  height: 32,
-                                  decoration: BoxDecoration(
-                                    color: attachments.isNotEmpty
-                                        ? const Color(0x22f0d35a)
-                                        : const Color(0x10ffffff),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: attachments.isNotEmpty
-                                          ? const Color(0x77f0d35a)
-                                          : const Color(0x223b4352),
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.attach_file,
-                                    color: _muted,
-                                    size: 18,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            _PermissionModeMenu(
-                              value: permissionMode,
-                              onSelected: onSelectPermissionMode,
-                            ),
-                            const Spacer(),
-                            if (attachments.isNotEmpty) ...[
-                              Text(
-                                '${attachments.length} files',
-                                style: const TextStyle(
-                                  color: _muted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            if ((contextWindow?.max ?? 0) > 0) ...[
-                              _ComposerContextProgress(
-                                contextWindow: contextWindow,
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 112),
-                              child: Text(
-                                session?.model ?? status,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: _muted, fontSize: 12),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.expand_more,
-                                color: _muted, size: 16),
-                            const SizedBox(width: 12),
-                            if (busy) ...[
-                              Tooltip(
-                                message: 'Stop current turn',
-                                child: InkWell(
-                                  onTap: onStopTurn,
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0x22ff6b8a),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: const Color(0x66ff6b8a),
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.stop_rounded,
-                                      size: 18,
-                                      color: _red,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            Tooltip(
-                              message: busy ? 'Queue message' : 'Send',
-                              child: InkWell(
-                                onTap: onSubmit,
-                                borderRadius: BorderRadius.circular(999),
-                                child: Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                    color: busy
-                                        ? const Color(0xff7dd3fc)
-                                        : _yellow,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    busy
-                                        ? Icons.playlist_add
-                                        : Icons.arrow_upward,
-                                    size: 18,
-                                    color: const Color(0xff171c28),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                        _ComposerFooter(
+                          busy: busy,
+                          attachments: attachments,
+                          permissionMode: permissionMode,
+                          contextWindow: contextWindow,
+                          onPickAttachments: onPickAttachments,
+                          onSelectPermissionMode: onSelectPermissionMode,
+                          onStopTurn: onStopTurn,
+                          onSubmit: onSubmit,
                         ),
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 5),
+                _ComposerMetaLine(
+                  session: session,
+                  gitStatus: gitStatus,
+                  providerChoices: providerChoices,
+                  modelChoices: modelChoices,
+                  providerLoading: providerLoading,
+                  modelLoading: modelLoading,
+                  providerError: providerError,
+                  modelError: modelError,
+                  status: status,
+                  onSelectProvider: onSelectProvider,
+                  onSelectModel: onSelectModel,
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ComposerFooter extends StatelessWidget {
+  const _ComposerFooter({
+    required this.busy,
+    required this.attachments,
+    required this.permissionMode,
+    required this.contextWindow,
+    required this.onPickAttachments,
+    required this.onSelectPermissionMode,
+    required this.onStopTurn,
+    required this.onSubmit,
+  });
+
+  final bool busy;
+  final List<ChatAttachment> attachments;
+  final String permissionMode;
+  final RuntimeContext? contextWindow;
+  final VoidCallback onPickAttachments;
+  final ValueChanged<String> onSelectPermissionMode;
+  final VoidCallback onStopTurn;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final leftGroup = _ComposerFooterGroup(
+      alignment: WrapAlignment.start,
+      children: [
+        _attachButton(),
+        _PermissionModeMenu(
+          value: permissionMode,
+          onSelected: onSelectPermissionMode,
+        ),
+      ],
+    );
+    final rightGroup = _ComposerFooterGroup(
+      alignment: WrapAlignment.end,
+      children: [
+        if (attachments.isNotEmpty) _attachmentCount(),
+        if ((contextWindow?.max ?? 0) > 0)
+          _ComposerContextProgress(contextWindow: contextWindow),
+        if (busy) _stopButton(),
+        _sendButton(),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 620) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: Alignment.centerLeft, child: leftGroup),
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: rightGroup),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: leftGroup,
+              ),
+            ),
+            const SizedBox(width: 24),
+            Flexible(
+              fit: FlexFit.loose,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: rightGroup,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _attachButton() {
+    return Tooltip(
+      message: busy
+          ? 'Attach image or file to the next queued message'
+          : 'Attach image or file',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onPickAttachments,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: attachments.isNotEmpty
+                ? const Color(0x22f0d35a)
+                : const Color(0x10ffffff),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: attachments.isNotEmpty
+                  ? const Color(0x77f0d35a)
+                  : const Color(0x223b4352),
+            ),
+          ),
+          child: const Icon(
+            Icons.attach_file,
+            color: _muted,
+            size: 18,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attachmentCount() {
+    return Text(
+      '${attachments.length} files',
+      style: const TextStyle(
+        color: _muted,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  Widget _stopButton() {
+    return Tooltip(
+      message: 'Stop current turn',
+      child: InkWell(
+        onTap: onStopTurn,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: const Color(0x22ff6b8a),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: const Color(0x66ff6b8a),
+            ),
+          ),
+          child: const Icon(
+            Icons.stop_rounded,
+            size: 18,
+            color: _red,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sendButton() {
+    return Tooltip(
+      message: busy ? 'Queue message' : 'Send',
+      child: InkWell(
+        onTap: onSubmit,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: busy ? const Color(0xff7dd3fc) : _yellow,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            busy ? Icons.playlist_add : Icons.arrow_upward,
+            size: 18,
+            color: const Color(0xff171c28),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerMetaLine extends StatelessWidget {
+  const _ComposerMetaLine({
+    required this.session,
+    required this.gitStatus,
+    required this.providerChoices,
+    required this.modelChoices,
+    required this.providerLoading,
+    required this.modelLoading,
+    required this.providerError,
+    required this.modelError,
+    required this.status,
+    required this.onSelectProvider,
+    required this.onSelectModel,
+  });
+
+  final RuntimeSession? session;
+  final RuntimeGitStatus? gitStatus;
+  final List<RuntimeProviderChoice> providerChoices;
+  final List<String> modelChoices;
+  final bool providerLoading;
+  final bool modelLoading;
+  final String providerError;
+  final String modelError;
+  final String status;
+  final ValueChanged<RuntimeProviderChoice> onSelectProvider;
+  final ValueChanged<String> onSelectModel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 2),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _ComposerGitBranch(status: gitStatus),
+              const SizedBox(width: 6),
+              _ComposerProviderMenu(
+                session: session,
+                choices: providerChoices,
+                loading: providerLoading,
+                error: providerError,
+                fallback: status,
+                onSelected: onSelectProvider,
+              ),
+              const SizedBox(width: 6),
+              _ComposerModelMenu(
+                session: session,
+                choices: providerChoices,
+                modelChoices: modelChoices,
+                loading: providerLoading || modelLoading,
+                error: modelError,
+                onSelected: onSelectModel,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerFooterGroup extends StatelessWidget {
+  const _ComposerFooterGroup({
+    required this.children,
+    required this.alignment,
+  });
+
+  final List<Widget> children;
+  final WrapAlignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: alignment,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: children,
     );
   }
 }
@@ -5972,6 +7709,365 @@ class _PermissionModeMenu extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _ComposerGitBranch extends StatelessWidget {
+  const _ComposerGitBranch({required this.status});
+
+  final RuntimeGitStatus? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = composerGitBranchLabel(status);
+    final available = label != 'no git';
+    return Tooltip(
+      message: available ? 'GitHub branch' : 'Git workspace unavailable',
+      child: _ComposerMetaPill(
+        label: 'Branch',
+        value: label,
+        icon: Icons.call_split,
+        color: available ? _yellow : _toolRunningText,
+        valueColor: available ? _text : _toolRunningText,
+      ),
+    );
+  }
+}
+
+class _ComposerMetaPill extends StatelessWidget {
+  const _ComposerMetaPill({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+    this.valueColor = _text,
+    this.loading = false,
+    this.error = false,
+    this.chevron = false,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+  final Color valueColor;
+  final bool loading;
+  final bool error;
+  final bool chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = error
+        ? const Color(0x44ff6b8a)
+        : color == _toolRunningText
+            ? const Color(0x183b4352)
+            : color.withValues(alpha: 0.18);
+    final backgroundColor = error
+        ? const Color(0x0cff6b8a)
+        : color == _toolRunningText
+            ? Colors.transparent
+            : color.withValues(alpha: 0.035);
+    return Container(
+      height: 24,
+      constraints: const BoxConstraints(maxWidth: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            loading ? Icons.sync : icon,
+            size: 12,
+            color: error
+                ? _red
+                : loading
+                    ? _yellow
+                    : color,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: error ? _red : valueColor,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (chevron) ...[
+            const SizedBox(width: 2),
+            Icon(
+              Icons.expand_more,
+              color: error ? _red : _muted,
+              size: 13,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ComposerProviderMenu extends StatelessWidget {
+  const _ComposerProviderMenu({
+    required this.session,
+    required this.choices,
+    required this.loading,
+    required this.error,
+    required this.fallback,
+    required this.onSelected,
+  });
+
+  final RuntimeSession? session;
+  final List<RuntimeProviderChoice> choices;
+  final bool loading;
+  final String error;
+  final String fallback;
+  final ValueChanged<RuntimeProviderChoice> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = composerProviderLabel(session, fallback);
+    final menuChoices = choices
+        .where((choice) => choice.id.trim().isNotEmpty)
+        .toList(growable: false);
+    final tooltip = error.trim().isEmpty
+        ? 'Switch LLM provider'
+        : 'Provider list failed: $error';
+    final child = _ComposerMetaPill(
+      label: 'Provider',
+      value: label,
+      icon: Icons.hub_outlined,
+      color: _blue,
+      valueColor: _text,
+      loading: loading,
+      error: error.trim().isNotEmpty,
+      chevron: menuChoices.isNotEmpty,
+    );
+    if (menuChoices.isEmpty) {
+      return Tooltip(message: tooltip, child: child);
+    }
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      color: _surface,
+      enabled: !loading,
+      onSelected: (id) {
+        final choice = menuChoices.firstWhere(
+          (choice) => choice.id == id,
+          orElse: () => menuChoices.first,
+        );
+        onSelected(choice);
+      },
+      itemBuilder: (context) => [
+        for (final choice in menuChoices)
+          PopupMenuItem<String>(
+            value: choice.id,
+            enabled: choice.available,
+            child: Row(
+              children: [
+                Icon(
+                  choice.active ? Icons.radio_button_checked : Icons.circle,
+                  size: choice.active ? 17 : 8,
+                  color: choice.active
+                      ? _yellow
+                      : (choice.available ? _muted : _toolRunningText),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        choice.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: choice.available ? _text : _toolRunningText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        choice.summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: choice.available ? _muted : _toolRunningText,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: child,
+    );
+  }
+}
+
+class _ComposerModelMenu extends StatelessWidget {
+  const _ComposerModelMenu({
+    required this.session,
+    required this.choices,
+    required this.modelChoices,
+    required this.loading,
+    required this.error,
+    required this.onSelected,
+  });
+
+  final RuntimeSession? session;
+  final List<RuntimeProviderChoice> choices;
+  final List<String> modelChoices;
+  final bool loading;
+  final String error;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = composerModelLabel(session);
+    final models = composerModelChoices(session, choices, modelChoices);
+    final tooltip =
+        error.trim().isEmpty ? 'Switch model' : 'Model list failed: $error';
+    final child = _ComposerMetaPill(
+      label: 'Model',
+      value: label,
+      icon: Icons.memory_outlined,
+      color: _green,
+      valueColor: _text,
+      loading: loading,
+      error: error.trim().isNotEmpty,
+      chevron: true,
+    );
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      color: _surface,
+      enabled: !loading,
+      onSelected: (value) async {
+        if (value == '__custom_model__') {
+          final custom = await _askForModel(context, label);
+          if (custom == null || custom.trim().isEmpty) {
+            return;
+          }
+          onSelected(custom.trim());
+          return;
+        }
+        onSelected(value);
+      },
+      itemBuilder: (context) => [
+        for (final model in models)
+          PopupMenuItem<String>(
+            value: model,
+            child: Row(
+              children: [
+                Icon(
+                  model.trim() == (session?.model.trim() ?? '')
+                      ? Icons.radio_button_checked
+                      : Icons.circle,
+                  size: model.trim() == (session?.model.trim() ?? '') ? 17 : 8,
+                  color: model.trim() == (session?.model.trim() ?? '')
+                      ? _yellow
+                      : _muted,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    model,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (models.isNotEmpty) const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          value: '__custom_model__',
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, color: _muted, size: 17),
+              SizedBox(width: 10),
+              Text(
+                'Custom model...',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: child,
+    );
+  }
+
+  Future<String?> _askForModel(BuildContext context, String current) async {
+    final controller = TextEditingController(
+      text: current == 'model' ? '' : current,
+    );
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            backgroundColor: _surface,
+            title: const Text(
+              'Model',
+              style: TextStyle(color: _text),
+            ),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'model name',
+                hintStyle: TextStyle(color: _muted),
+              ),
+              style: const TextStyle(color: _text),
+              onSubmitted: (value) => Navigator.of(context).pop(value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(controller.text.trim()),
+                child: const Text('Use'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 }
 
@@ -6464,6 +8560,16 @@ TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
     }
   }
   return TurnToolSummary(changedFiles: files.values.take(12).toList());
+}
+
+TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
+  for (final message in messages.toList().reversed) {
+    if (message.role != MessageRole.assistant) {
+      continue;
+    }
+    return buildTurnToolSummary(message.tools.values.toList());
+  }
+  return null;
 }
 
 class ToolLineSummary {
@@ -8138,12 +10244,14 @@ class ChatConversation {
   ChatConversation({
     required this.id,
     required this.title,
+    this.workspacePath = '',
     this.context,
     this.status = 'ready',
   });
 
   final String id;
   final String title;
+  final String workspacePath;
   final messages = <ChatMessage>[];
   final toolFeed = <RuntimeTool>[];
   List<QueuedChatInput> queuedInputs = const [];
@@ -8187,6 +10295,36 @@ class ChatConversation {
   bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
 
   bool get canStop => busy && activeTurnSubscription != null;
+
+  bool get isReusableEmptyChat {
+    return messages.isEmpty &&
+        toolFeed.isEmpty &&
+        queuedInputs.isEmpty &&
+        activeAssistant == null &&
+        !busy;
+  }
+}
+
+ChatConversation? findReusableEmptyChat(Iterable<ChatConversation> chats) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat) {
+      return chat;
+    }
+  }
+  return null;
+}
+
+ChatConversation? findReusableEmptyChatForWorkspace(
+  Iterable<ChatConversation> chats,
+  String workspacePath,
+) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat &&
+        sameWorkspacePath(chat.workspacePath, workspacePath)) {
+      return chat;
+    }
+  }
+  return null;
 }
 
 class ConversationElement {
@@ -8405,6 +10543,112 @@ bool isImageAttachmentPath(String path) {
       lower.endsWith('.tiff');
 }
 
+String _firstNonEmpty(Iterable<String> values) {
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return '';
+}
+
+String composerGitBranchLabel(RuntimeGitStatus? status) {
+  if (status == null) {
+    return 'no git';
+  }
+  final branch = status.currentBranch.trim();
+  final head = status.head.trim();
+  final dirty = status.dirty ? '*' : '';
+  if (branch.isNotEmpty) {
+    return '$branch$dirty';
+  }
+  if (head.isNotEmpty) {
+    return '$head$dirty';
+  }
+  return 'no git';
+}
+
+String composerProviderLabel(RuntimeSession? session, String fallback) {
+  final provider = session?.provider.trim() ?? '';
+  return _firstNonEmpty([provider, fallback, 'provider']);
+}
+
+String composerModelLabel(RuntimeSession? session) {
+  return _firstNonEmpty([session?.model ?? '', 'model']);
+}
+
+RuntimeProviderChoice? activeProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  RuntimeSession? session,
+) {
+  for (final choice in choices) {
+    if (choice.active) {
+      return choice;
+    }
+  }
+  final provider = session?.provider.trim().toLowerCase() ?? '';
+  if (provider.isEmpty) {
+    return null;
+  }
+  for (final choice in choices) {
+    final keys = [
+      choice.id,
+      choice.label,
+      choice.provider,
+    ].map((value) => value.trim().toLowerCase());
+    if (keys.contains(provider)) {
+      return choice;
+    }
+  }
+  return null;
+}
+
+List<String> composerModelChoices(
+  RuntimeSession? session,
+  List<RuntimeProviderChoice> choices,
+  List<String> providerModels,
+) {
+  final active = activeProviderChoice(choices, session);
+  final values = <String>[
+    session?.model ?? '',
+    ...providerModels,
+    active?.model ?? '',
+    for (final choice in choices)
+      if (choice.active) choice.model,
+  ];
+  final seen = <String>{};
+  final models = <String>[];
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      continue;
+    }
+    final key = trimmed.toLowerCase();
+    if (seen.add(key)) {
+      models.add(trimmed);
+    }
+  }
+  return models;
+}
+
+List<RuntimeProviderChoice> markActiveProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  String activeId,
+) {
+  final normalized = activeId.trim().toLowerCase();
+  return [
+    for (final choice in choices)
+      choice.copyWith(
+        active: [
+          choice.id,
+          choice.label,
+          choice.provider,
+        ].map((value) => value.trim().toLowerCase()).contains(normalized),
+      ),
+  ];
+}
+
 class TasteCodeApi {
   TasteCodeApi({
     required String baseUrl,
@@ -8417,6 +10661,8 @@ class TasteCodeApi {
   final String baseUrl;
   final http.Client _client;
   final http.Client Function() _streamClientFactory;
+  String? _gitFallbackTerminalId;
+  String _gitFallbackTerminalCWD = '';
 
   Future<RuntimeSession> fetchSession() async {
     final response = await _client.get(_uri('/api/session'));
@@ -8426,8 +10672,61 @@ class TasteCodeApi {
     return RuntimeSession.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
-  Future<FileEntry> fetchFiles({int depth = 3}) async {
-    final response = await _client.get(_uri('/api/files?depth=$depth'));
+  Future<List<RuntimeProviderChoice>> fetchProviders() async {
+    final response = await _client.get(_uri('/api/providers'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['providers'])
+        .map((item) => RuntimeProviderChoice.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<List<String>> fetchProviderModels() async {
+    final response = await _client.get(_uri('/api/providers/models'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    final error = _string(body['error']);
+    if (error.trim().isNotEmpty) {
+      throw TasteCodeApiException(response.statusCode, error);
+    }
+    return _list(body['models'])
+        .map((item) => _string(item))
+        .where((model) => model.trim().isNotEmpty)
+        .toList();
+  }
+
+  Future<RuntimeProviderState> switchProvider(
+    String id, {
+    String? model,
+    String? baseUrl,
+  }) async {
+    final body = <String, String>{'id': id.trim()};
+    final trimmedModel = model?.trim() ?? '';
+    if (trimmedModel.isNotEmpty) {
+      body['model'] = trimmedModel;
+    }
+    final trimmedBaseUrl = baseUrl?.trim() ?? '';
+    if (trimmedBaseUrl.isNotEmpty) {
+      body['baseUrl'] = trimmedBaseUrl;
+    }
+    final response = await _client.post(
+      _uri('/api/providers/switch'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeProviderState.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<FileEntry> fetchFiles({int depth = 3, String? cwd}) async {
+    final response = await _client
+        .get(_uri(_withWorkspaceQuery('/api/files?depth=$depth', cwd)));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -8435,8 +10734,10 @@ class TasteCodeApi {
     return FileEntry.fromJson(_jsonMap(body['root']));
   }
 
-  Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory() async {
-    final response = await _client.get(_uri('/api/chat-history'));
+  Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
+      {String? cwd}) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -8446,8 +10747,28 @@ class TasteCodeApi {
         .toList();
   }
 
-  Future<List<TodoListItem>> fetchTodos() async {
-    final response = await _client.get(_uri('/api/todos'));
+  Future<ProjectChatConversation> fetchProjectChatConversation(
+    String chatId, {
+    String? cwd,
+  }) async {
+    final response = await _client.get(_uri(_withWorkspaceQuery(
+        '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectChatConversation.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<TodoListItem>> fetchTodos({String? chatId, String? cwd}) async {
+    final params = <String, String>{};
+    if (chatId != null && chatId.trim().isNotEmpty) {
+      params['chatId'] = chatId.trim();
+    }
+    if (cwd != null && cwd.trim().isNotEmpty) {
+      params['workspaceRoot'] = cwd.trim();
+    }
+    final response = await _client.get(_uri(_withQuery('/api/todos', params)));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -8487,12 +10808,179 @@ class TasteCodeApi {
         .toList();
   }
 
-  Future<RuntimeDiff> fetchDiff() async {
-    final response = await _client.get(_uri('/api/diff'));
+  Future<RuntimeDiff> fetchDiff({String? cwd}) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/diff', cwd)));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeDiff.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeGitStatus> fetchGitStatus({
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/git/status', cwd)));
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return fetchGitStatusViaRuntimeTerminal(fallbackCwd);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeGitStatus> checkoutGitBranch(
+    String branch, {
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/checkout', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'branch': branch}),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      await checkoutGitBranchWithRunner(
+        fallbackCwd,
+        branch,
+        runGit: runGitViaRuntimeTerminal,
+      );
+      return fetchGitStatusViaRuntimeTerminal(fallbackCwd);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<GitReviewComment>> addGitReviewComment(
+    GitReviewCommentDraft draft, {
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/comments', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(draft.toJson()),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return appendGitReviewCommentViaRuntimeTerminal(fallbackCwd, draft);
+    }
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['comments'])
+        .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<RuntimeGitStatus> fetchGitStatusViaRuntimeTerminal(String cwd) {
+    return loadGitStatusWithRunner(
+      cwd,
+      runGit: runGitViaRuntimeTerminal,
+      readComments: readGitReviewCommentsViaRuntimeTerminal,
+    );
+  }
+
+  Future<String> runGitViaRuntimeTerminal(
+    String cwd,
+    List<String> args,
+  ) async {
+    return runShellViaRuntimeTerminal(
+      cwd,
+      'git ${args.map(shellQuote).join(' ')}',
+    );
+  }
+
+  Future<String> runShellViaRuntimeTerminal(String cwd, String command) async {
+    final terminalId = await _gitFallbackTerminal(cwd);
+    final event = await runTerminalCommand(terminalId, command);
+    if (event.exitCode != 0) {
+      final error = event.error.trim().isNotEmpty
+          ? event.error.trim()
+          : event.output.trim();
+      throw Exception(
+          error.isEmpty ? 'command failed with exit ${event.exitCode}' : error);
+    }
+    return event.output;
+  }
+
+  Future<String> _gitFallbackTerminal(String cwd) async {
+    final normalizedCWD = normalizeWorkspacePath(cwd);
+    final existing = _gitFallbackTerminalId;
+    if (existing != null &&
+        existing.trim().isNotEmpty &&
+        sameWorkspacePath(_gitFallbackTerminalCWD, normalizedCWD)) {
+      return existing;
+    }
+    final terminal = await createTerminal(name: 'Git workspace', cwd: cwd);
+    _gitFallbackTerminalId = terminal.id;
+    _gitFallbackTerminalCWD = normalizedCWD;
+    return terminal.id;
+  }
+
+  Future<List<GitReviewComment>> readGitReviewCommentsViaRuntimeTerminal(
+    String cwd,
+  ) async {
+    final path = localGitReviewCommentsPath(cwd);
+    final raw = await runShellViaRuntimeTerminal(
+      cwd,
+      'test -f ${shellQuote(path)} && cat ${shellQuote(path)} || true',
+    );
+    return parseGitReviewCommentsRaw(raw);
+  }
+
+  Future<List<GitReviewComment>> appendGitReviewCommentViaRuntimeTerminal(
+    String cwd,
+    GitReviewCommentDraft draft,
+  ) async {
+    final root = (await runGitViaRuntimeTerminal(
+      cwd,
+      ['rev-parse', '--show-toplevel'],
+    ))
+        .trim();
+    final now = DateTime.now().toUtc();
+    final comment = GitReviewComment(
+      id: 'comment-${now.microsecondsSinceEpoch}',
+      file: draft.file.trim(),
+      line: draft.line < 0 ? 0 : draft.line,
+      body: draft.body.trim(),
+      author: 'local',
+      state: 'open',
+      createdAt: now.toIso8601String(),
+    );
+    final script = [
+      'import json, os, sys',
+      'path = sys.argv[1]',
+      'comment = json.loads(sys.argv[2])',
+      'try:',
+      '    data = json.load(open(path))',
+      'except Exception:',
+      '    data = []',
+      'if isinstance(data, dict):',
+      '    data = data.get("comments", [])',
+      'if not isinstance(data, list):',
+      '    data = []',
+      'data.insert(0, comment)',
+      'os.makedirs(os.path.dirname(path), exist_ok=True)',
+      'open(path, "w").write(json.dumps(data, indent=2) + "\\n")',
+      'print(json.dumps(data))',
+    ].join('\n');
+    final raw = await runShellViaRuntimeTerminal(
+      root,
+      [
+        'python3',
+        '-c',
+        shellQuote(script),
+        shellQuote(localGitReviewCommentsPath(root)),
+        shellQuote(jsonEncode(gitReviewCommentToJson(comment))),
+      ].join(' '),
+    );
+    return parseGitReviewCommentsRaw(raw);
   }
 
   Future<RuntimeLogSnapshot> fetchLogs({int limit = 600}) async {
@@ -8556,11 +11044,19 @@ class TasteCodeApi {
     return TerminalEvent.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
-  Stream<RuntimeEvent> streamTurn(String input, {String? chatId}) async* {
+  Stream<RuntimeEvent> streamTurn(
+    String input, {
+    String? chatId,
+    String? workspaceRoot,
+  }) async* {
     final body = <String, String>{'input': input};
     final trimmedChatId = chatId?.trim() ?? '';
     if (trimmedChatId.isNotEmpty) {
       body['chatId'] = trimmedChatId;
+    }
+    final trimmedWorkspace = workspaceRoot?.trim() ?? '';
+    if (trimmedWorkspace.isNotEmpty) {
+      body['workspaceRoot'] = trimmedWorkspace;
     }
     final request = http.Request('POST', _uri('/api/turn'))
       ..headers['Content-Type'] = 'application/json'
@@ -8641,6 +11137,30 @@ class TasteCodeApi {
   }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
+
+  String _withWorkspaceQuery(String path, String? cwd) {
+    final workspace = cwd?.trim() ?? '';
+    if (workspace.isEmpty) {
+      return path;
+    }
+    return _withQuery(path, {'workspaceRoot': workspace});
+  }
+
+  String _withQuery(String path, Map<String, String> params) {
+    final filtered = <String, String>{
+      for (final entry in params.entries)
+        if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+    };
+    if (filtered.isEmpty) {
+      return path;
+    }
+    final separator = path.contains('?') ? '&' : '?';
+    final query = filtered.entries
+        .map((entry) =>
+            '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}')
+        .join('&');
+    return '$path$separator$query';
+  }
 
   void dispose() {
     _client.close();
@@ -8731,6 +11251,105 @@ class WebUISettings {
         'fileTreeMaxDepth': fileTreeMaxDepth,
         'chatHistoryLimit': chatHistoryLimit,
       };
+}
+
+class RuntimeProviderChoice {
+  RuntimeProviderChoice({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.model,
+    required this.baseUrl,
+    required this.auth,
+    required this.available,
+    required this.active,
+    required this.detail,
+  });
+
+  factory RuntimeProviderChoice.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderChoice(
+      id: _string(json['id']),
+      label: _string(json['label']),
+      provider: _string(json['provider']),
+      model: _string(json['model']),
+      baseUrl: _string(json['baseUrl']),
+      auth: _string(json['auth']),
+      available:
+          json.containsKey('available') ? _bool(json['available']) : true,
+      active: _bool(json['active']),
+      detail: _string(json['detail']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String provider;
+  final String model;
+  final String baseUrl;
+  final String auth;
+  final bool available;
+  final bool active;
+  final String detail;
+
+  String get displayName => _firstNonEmpty([label, id, provider, 'provider']);
+
+  String get summary {
+    final parts = [
+      if (provider.trim().isNotEmpty) provider.trim(),
+      if (model.trim().isNotEmpty) model.trim(),
+      if (auth.trim().isNotEmpty) auth.trim(),
+    ];
+    return parts.isEmpty ? detail : parts.join(' · ');
+  }
+
+  RuntimeProviderChoice copyWith({bool? active}) {
+    return RuntimeProviderChoice(
+      id: id,
+      label: label,
+      provider: provider,
+      model: model,
+      baseUrl: baseUrl,
+      auth: auth,
+      available: available,
+      active: active ?? this.active,
+      detail: detail,
+    );
+  }
+}
+
+class RuntimeProviderState {
+  RuntimeProviderState({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.model,
+    required this.baseUrl,
+    required this.auth,
+    required this.settingsPath,
+    required this.contextMax,
+  });
+
+  factory RuntimeProviderState.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderState(
+      id: _string(json['id']),
+      label: _string(json['label']),
+      provider: _string(json['provider']),
+      model: _string(json['model']),
+      baseUrl: _string(json['baseUrl']),
+      auth: _string(json['auth']),
+      settingsPath: _string(json['settingsPath']),
+      contextMax: _int(json['contextMax']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String provider;
+  final String model;
+  final String baseUrl;
+  final String auth;
+  final String settingsPath;
+  final int contextMax;
 }
 
 class RuntimeSession {
@@ -8881,6 +11500,69 @@ class ProjectChatHistoryItem {
   final String status;
 }
 
+class ProjectChatConversation {
+  ProjectChatConversation({
+    required this.chatId,
+    required this.title,
+    required this.messages,
+  });
+
+  factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
+    return ProjectChatConversation(
+      chatId: _string(json['chatId']),
+      title: _string(json['title'], fallback: 'Chat history'),
+      messages: _list(json['messages'])
+          .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+          .where((message) => message.text.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String chatId;
+  final String title;
+  final List<ProjectChatMessage> messages;
+
+  ChatConversation toChatConversation({
+    RuntimeContext? context,
+    String workspacePath = '',
+  }) {
+    final chat = ChatConversation(
+      id: chatId,
+      title: title.trim().isEmpty ? 'Chat history' : title.trim(),
+      workspacePath: workspacePath,
+      context: context,
+    );
+    for (final message in messages) {
+      chat.messages.add(message.toChatMessage());
+    }
+    return chat;
+  }
+}
+
+class ProjectChatMessage {
+  ProjectChatMessage({
+    required this.role,
+    required this.text,
+  });
+
+  factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
+    return ProjectChatMessage(
+      role: _string(json['role'], fallback: 'assistant'),
+      text: _string(json['text']),
+    );
+  }
+
+  final String role;
+  final String text;
+
+  ChatMessage toChatMessage() {
+    if (role.trim().toLowerCase() == 'user') {
+      return ChatMessage.user(text);
+    }
+    return ChatMessage.assistant(text);
+  }
+}
+
 class PluginSummaryItem {
   PluginSummaryItem({
     required this.id,
@@ -8943,6 +11625,583 @@ class RuntimeDiff {
   final bool hasChanges;
   final bool truncated;
   final String error;
+}
+
+class RuntimeGitStatus {
+  RuntimeGitStatus({
+    required this.root,
+    required this.currentBranch,
+    required this.head,
+    required this.upstream,
+    required this.ahead,
+    required this.behind,
+    required this.dirty,
+    required this.changedFiles,
+    required this.added,
+    required this.removed,
+    required this.branches,
+    required this.reviewComments,
+    required this.error,
+  });
+
+  factory RuntimeGitStatus.fromJson(Map<String, dynamic> json) {
+    return RuntimeGitStatus(
+      root: _string(json['root']),
+      currentBranch: _string(json['currentBranch']),
+      head: _string(json['head']),
+      upstream: _string(json['upstream']),
+      ahead: _int(json['ahead']),
+      behind: _int(json['behind']),
+      dirty: _bool(json['dirty']),
+      changedFiles: _int(json['changedFiles']),
+      added: _int(json['added']),
+      removed: _int(json['removed']),
+      branches: _list(json['branches'])
+          .map((item) => RuntimeGitBranch.fromJson(_jsonMap(item)))
+          .toList(),
+      reviewComments: _list(json['reviewComments'])
+          .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+          .toList(),
+      error: _string(json['error']),
+    );
+  }
+
+  factory RuntimeGitStatus.empty({String error = ''}) {
+    return RuntimeGitStatus(
+      root: '',
+      currentBranch: '',
+      head: '',
+      upstream: '',
+      ahead: 0,
+      behind: 0,
+      dirty: false,
+      changedFiles: 0,
+      added: 0,
+      removed: 0,
+      branches: const [],
+      reviewComments: const [],
+      error: error,
+    );
+  }
+
+  final String root;
+  final String currentBranch;
+  final String head;
+  final String upstream;
+  final int ahead;
+  final int behind;
+  final bool dirty;
+  final int changedFiles;
+  final int added;
+  final int removed;
+  final List<RuntimeGitBranch> branches;
+  final List<GitReviewComment> reviewComments;
+  final String error;
+
+  RuntimeGitStatus copyWith({
+    List<GitReviewComment>? reviewComments,
+    String? error,
+  }) {
+    return RuntimeGitStatus(
+      root: root,
+      currentBranch: currentBranch,
+      head: head,
+      upstream: upstream,
+      ahead: ahead,
+      behind: behind,
+      dirty: dirty,
+      changedFiles: changedFiles,
+      added: added,
+      removed: removed,
+      branches: branches,
+      reviewComments: reviewComments ?? this.reviewComments,
+      error: error ?? this.error,
+    );
+  }
+}
+
+class RuntimeGitBranch {
+  RuntimeGitBranch({
+    required this.name,
+    required this.current,
+    required this.remote,
+    required this.upstream,
+    required this.commit,
+    required this.subject,
+    required this.ahead,
+    required this.behind,
+    required this.lastCommit,
+  });
+
+  factory RuntimeGitBranch.fromJson(Map<String, dynamic> json) {
+    return RuntimeGitBranch(
+      name: _string(json['name']),
+      current: _bool(json['current']),
+      remote: _bool(json['remote']),
+      upstream: _string(json['upstream']),
+      commit: _string(json['commit']),
+      subject: _string(json['subject']),
+      ahead: _int(json['ahead']),
+      behind: _int(json['behind']),
+      lastCommit: _string(json['lastCommit']),
+    );
+  }
+
+  final String name;
+  final bool current;
+  final bool remote;
+  final String upstream;
+  final String commit;
+  final String subject;
+  final int ahead;
+  final int behind;
+  final String lastCommit;
+}
+
+class GitReviewComment {
+  GitReviewComment({
+    required this.id,
+    required this.file,
+    required this.line,
+    required this.body,
+    required this.author,
+    required this.state,
+    required this.createdAt,
+  });
+
+  factory GitReviewComment.fromJson(Map<String, dynamic> json) {
+    return GitReviewComment(
+      id: _string(json['id']),
+      file: _string(json['file']),
+      line: _int(json['line']),
+      body: _string(json['body']),
+      author: _string(json['author']),
+      state: _string(json['state']),
+      createdAt: _string(json['createdAt']),
+    );
+  }
+
+  final String id;
+  final String file;
+  final int line;
+  final String body;
+  final String author;
+  final String state;
+  final String createdAt;
+}
+
+class GitReviewCommentDraft {
+  GitReviewCommentDraft({
+    required this.file,
+    required this.line,
+    required this.body,
+  });
+
+  final String file;
+  final int line;
+  final String body;
+
+  Map<String, Object?> toJson() {
+    return {
+      'file': file.trim(),
+      'line': line,
+      'body': body.trim(),
+    };
+  }
+}
+
+Future<RuntimeGitStatus> loadLocalGitStatus(String cwd) async {
+  return loadGitStatusWithRunner(
+    cwd,
+    runGit: runLocalGit,
+    readComments: readLocalGitReviewComments,
+  );
+}
+
+Future<RuntimeGitStatus> loadGitStatusWithRunner(
+  String cwd, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+  required Future<List<GitReviewComment>> Function(String cwd) readComments,
+}) async {
+  final workspace = cwd.trim();
+  if (workspace.isEmpty) {
+    return RuntimeGitStatus.empty(error: 'Git workspace path is empty.');
+  }
+  String root;
+  try {
+    root = (await runGit(workspace, ['rev-parse', '--show-toplevel'])).trim();
+  } catch (error) {
+    return RuntimeGitStatus.empty(error: 'Git workspace unavailable: $error');
+  }
+  Future<String> optional(List<String> args) async {
+    try {
+      return await runGit(root, args);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  final currentBranch = (await optional(['branch', '--show-current'])).trim();
+  final head = (await optional(['rev-parse', '--short', 'HEAD'])).trim();
+  final upstream = (await optional([
+    'rev-parse',
+    '--abbrev-ref',
+    '--symbolic-full-name',
+    '@{upstream}',
+  ]))
+      .trim();
+  final sync = await loadGitAheadBehind(root, upstream, runGit: runGit);
+  final branches = await loadGitBranches(root, currentBranch, runGit: runGit);
+  final stats = await _loadGitStats(root, runGit: runGit);
+  final comments = await readComments(root);
+  return RuntimeGitStatus(
+    root: root,
+    currentBranch: currentBranch,
+    head: head,
+    upstream: upstream,
+    ahead: sync.ahead,
+    behind: sync.behind,
+    dirty: stats.dirty,
+    changedFiles: stats.changedFiles,
+    added: stats.added,
+    removed: stats.removed,
+    branches: branches,
+    reviewComments: comments,
+    error: '',
+  );
+}
+
+Future<String> runLocalGit(String cwd, List<String> args) async {
+  final result = await io.Process.run(
+    'git',
+    args,
+    workingDirectory: cwd.trim().isEmpty ? null : cwd.trim(),
+  );
+  final stdout = result.stdout?.toString() ?? '';
+  final stderr = result.stderr?.toString() ?? '';
+  if (result.exitCode != 0) {
+    final message = stderr.trim().isNotEmpty ? stderr.trim() : stdout.trim();
+    throw Exception(message.isEmpty
+        ? 'git ${args.join(' ')} failed with exit ${result.exitCode}'
+        : message);
+  }
+  return stdout;
+}
+
+Future<String> runLocalGitOptional(String cwd, List<String> args) async {
+  try {
+    return await runLocalGit(cwd, args);
+  } catch (_) {
+    return '';
+  }
+}
+
+typedef GitRunner = Future<String> Function(String cwd, List<String> args);
+
+Future<void> checkoutGitBranchWithRunner(
+  String cwd,
+  String branch, {
+  required GitRunner runGit,
+}) async {
+  final target = branch.trim();
+  if (isUnsafeGitBranchSelection(target)) {
+    throw Exception('invalid branch name');
+  }
+  if (await gitRefExistsWithRunner(cwd, 'refs/heads/$target', runGit: runGit)) {
+    await runGit(cwd, ['switch', target]);
+    return;
+  }
+  if (await gitRefExistsWithRunner(
+    cwd,
+    'refs/remotes/$target',
+    runGit: runGit,
+  )) {
+    final local = remoteTrackingLocalName(target);
+    if (local.isEmpty) {
+      throw Exception('cannot derive local branch name for $target');
+    }
+    if (await gitRefExistsWithRunner(
+      cwd,
+      'refs/heads/$local',
+      runGit: runGit,
+    )) {
+      await runGit(cwd, ['switch', local]);
+      return;
+    }
+    await runGit(cwd, ['switch', '--track', target]);
+    return;
+  }
+  await runGit(cwd, ['switch', target]);
+}
+
+Future<bool> gitRefExistsWithRunner(
+  String cwd,
+  String ref, {
+  required GitRunner runGit,
+}) async {
+  try {
+    await runGit(cwd, ['show-ref', '--verify', '--quiet', ref]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool isUnsafeGitBranchSelection(String branch) {
+  return branch.trim().isEmpty ||
+      branch.startsWith('-') ||
+      branch.contains('\u0000') ||
+      branch.contains('\n') ||
+      branch.contains('\r');
+}
+
+String remoteTrackingLocalName(String branch) {
+  final trimmed = branch.trim();
+  final slash = trimmed.indexOf('/');
+  if (slash <= 0 || slash == trimmed.length - 1) {
+    return '';
+  }
+  final local = trimmed.substring(slash + 1).trim();
+  if (local.isEmpty || local == 'HEAD' || local.endsWith('/HEAD')) {
+    return '';
+  }
+  return local;
+}
+
+Future<({int ahead, int behind})> loadGitAheadBehind(
+  String cwd,
+  String upstream, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  if (upstream.trim().isEmpty) {
+    return (ahead: 0, behind: 0);
+  }
+  var raw = '';
+  try {
+    raw = await runGit(
+      cwd,
+      ['rev-list', '--left-right', '--count', '${upstream.trim()}...HEAD'],
+    );
+  } catch (_) {
+    raw = '';
+  }
+  final fields = raw.trim().split(RegExp(r'\s+'));
+  if (fields.length < 2) {
+    return (ahead: 0, behind: 0);
+  }
+  return (
+    ahead: int.tryParse(fields[1]) ?? 0,
+    behind: int.tryParse(fields[0]) ?? 0,
+  );
+}
+
+Future<List<RuntimeGitBranch>> loadGitBranches(
+  String cwd,
+  String currentBranch, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  const format =
+      '%(refname:short)%09%(refname)%09%(HEAD)%09%(upstream:short)%09%(objectname:short)%09%(subject)%09%(committerdate:relative)';
+  var raw = '';
+  try {
+    raw = await runGit(cwd, [
+      'for-each-ref',
+      '--sort=-committerdate',
+      '--format=$format',
+      'refs/heads',
+      'refs/remotes',
+    ]);
+  } catch (_) {
+    raw = '';
+  }
+  final branches = <RuntimeGitBranch>[];
+  final seen = <String>{};
+  for (final line in raw.split('\n')) {
+    final parts = line.split('\t');
+    if (parts.isEmpty) {
+      continue;
+    }
+    final name = parts[0].trim();
+    if (name.isEmpty || name.endsWith('/HEAD') || seen.contains(name)) {
+      continue;
+    }
+    seen.add(name);
+    final refname = parts.length > 1 ? parts[1].trim() : '';
+    final head = parts.length > 2 ? parts[2].trim() : '';
+    branches.add(RuntimeGitBranch(
+      name: name,
+      current: name == currentBranch || head == '*',
+      remote: refname.startsWith('refs/remotes/'),
+      upstream: parts.length > 3 ? parts[3].trim() : '',
+      commit: parts.length > 4 ? parts[4].trim() : '',
+      subject: parts.length > 5 ? parts[5].trim() : '',
+      ahead: 0,
+      behind: 0,
+      lastCommit: parts.length > 6 ? parts[6].trim() : '',
+    ));
+  }
+  branches.sort((a, b) {
+    if (a.current != b.current) {
+      return a.current ? -1 : 1;
+    }
+    if (a.remote != b.remote) {
+      return a.remote ? 1 : -1;
+    }
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+  return branches;
+}
+
+Future<_LocalGitStats> _loadGitStats(
+  String cwd, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  var status = '';
+  try {
+    status = await runGit(cwd, ['status', '--porcelain=v1']);
+  } catch (_) {
+    status = '';
+  }
+  final changed = <String>{};
+  for (final rawLine in status.split('\n')) {
+    final line = rawLine.trimRight();
+    if (line.length < 4) {
+      continue;
+    }
+    var path = line.substring(3).trim();
+    final renameIndex = path.indexOf(' -> ');
+    if (renameIndex >= 0) {
+      path = path.substring(renameIndex + 4).trim();
+    }
+    if (path.isNotEmpty) {
+      changed.add(path);
+    }
+  }
+  var added = 0;
+  var removed = 0;
+  for (final args in const [
+    ['diff', '--numstat', '--'],
+    ['diff', '--cached', '--numstat', '--'],
+  ]) {
+    var raw = '';
+    try {
+      raw = await runGit(cwd, args);
+    } catch (_) {
+      raw = '';
+    }
+    for (final line in raw.split('\n')) {
+      final fields = line.split('\t');
+      if (fields.length < 3) {
+        continue;
+      }
+      added += int.tryParse(fields[0]) ?? 0;
+      removed += int.tryParse(fields[1]) ?? 0;
+      final path = fields.sublist(2).join('\t').trim();
+      if (path.isNotEmpty) {
+        changed.add(path);
+      }
+    }
+  }
+  return _LocalGitStats(
+    dirty: status.trim().isNotEmpty,
+    changedFiles: changed.length,
+    added: added,
+    removed: removed,
+  );
+}
+
+Future<List<GitReviewComment>> readLocalGitReviewComments(String cwd) async {
+  final file = io.File(localGitReviewCommentsPath(cwd));
+  if (!await file.exists()) {
+    return const [];
+  }
+  final raw = await file.readAsString();
+  return parseGitReviewCommentsRaw(raw);
+}
+
+List<GitReviewComment> parseGitReviewCommentsRaw(String raw) {
+  if (raw.trim().isEmpty) {
+    return const [];
+  }
+  final decoded = jsonDecode(raw);
+  final values = decoded is List
+      ? decoded
+      : decoded is Map
+          ? _list(decoded['comments'])
+          : const <Object?>[];
+  final comments = values
+      .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+      .where((comment) => comment.body.trim().isNotEmpty)
+      .toList();
+  comments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return comments;
+}
+
+Map<String, Object?> gitReviewCommentToJson(GitReviewComment comment) {
+  return {
+    'id': comment.id,
+    'file': comment.file,
+    'line': comment.line,
+    'body': comment.body,
+    'author': comment.author,
+    'state': comment.state,
+    'createdAt': comment.createdAt,
+  };
+}
+
+Future<List<GitReviewComment>> appendLocalGitReviewComment(
+  String cwd,
+  GitReviewCommentDraft draft,
+) async {
+  final root =
+      (await runLocalGit(cwd, ['rev-parse', '--show-toplevel'])).trim();
+  final comments = await readLocalGitReviewComments(root);
+  final now = DateTime.now().toUtc();
+  comments.insert(
+    0,
+    GitReviewComment(
+      id: 'comment-${now.microsecondsSinceEpoch}',
+      file: draft.file.trim(),
+      line: draft.line < 0 ? 0 : draft.line,
+      body: draft.body.trim(),
+      author: 'local',
+      state: 'open',
+      createdAt: now.toIso8601String(),
+    ),
+  );
+  final file = io.File(localGitReviewCommentsPath(root));
+  await file.parent.create(recursive: true);
+  final encoded = const JsonEncoder.withIndent('  ').convert(
+    comments.map(gitReviewCommentToJson).toList(),
+  );
+  await file.writeAsString('$encoded\n');
+  return comments;
+}
+
+String shellQuote(String value) {
+  if (value.isEmpty) {
+    return "''";
+  }
+  return "'${value.replaceAll("'", "'\"'\"'")}'";
+}
+
+String localGitReviewCommentsPath(String cwd) {
+  final workspace = cwd.trim().isEmpty ? io.Directory.current.path : cwd.trim();
+  return '${workspace.replaceAll(RegExp(r'[/\\]+$'), '')}/.tastecode/review-comments.json';
+}
+
+class _LocalGitStats {
+  const _LocalGitStats({
+    required this.dirty,
+    required this.changedFiles,
+    required this.added,
+    required this.removed,
+  });
+
+  final bool dirty;
+  final int changedFiles;
+  final int added;
+  final int removed;
 }
 
 class RuntimeEvent {
@@ -9513,6 +12772,30 @@ String summarizeToolInput(String raw) {
 String projectNameFromPath(String path, {String fallback = 'Project'}) {
   final parts = path.trim().split(RegExp(r'[/\\]+')).where((p) => p.isNotEmpty);
   return parts.isEmpty ? fallback : parts.last;
+}
+
+String normalizeWorkspacePath(String path) {
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  final normalized = trimmed.replaceAll(RegExp(r'[/\\]+$'), '');
+  if (normalized.isEmpty && trimmed.startsWith('/')) {
+    return '/';
+  }
+  return normalized;
+}
+
+bool sameWorkspacePath(String left, String right) {
+  final normalizedLeft = normalizeWorkspacePath(left);
+  final normalizedRight = normalizeWorkspacePath(right);
+  if (normalizedLeft.isEmpty || normalizedRight.isEmpty) {
+    return false;
+  }
+  if (io.Platform.isWindows) {
+    return normalizedLeft.toLowerCase() == normalizedRight.toLowerCase();
+  }
+  return normalizedLeft == normalizedRight;
 }
 
 const permissionModeOptions = <String>[

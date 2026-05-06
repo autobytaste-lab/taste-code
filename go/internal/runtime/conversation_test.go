@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"sync/atomic"
@@ -474,7 +473,11 @@ func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 		t.Fatalf("streamed todo result missing formatted output: %+v", streamedToolResults)
 	}
 
-	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
+	storePath, err := session.TodoStorePath(baseDir, sess.SessionID, sess.PersistencePath())
+	if err != nil {
+		t.Fatalf("todo store path: %v", err)
+	}
+	data, err := os.ReadFile(storePath)
 	if err != nil {
 		t.Fatalf("expected persisted todo store: %v", err)
 	}
