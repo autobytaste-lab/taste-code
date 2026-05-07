@@ -131,6 +131,13 @@ type BubbleREPLAgentStatus struct {
 	Model          string
 	Provider       string
 	WorkspaceMode  string
+	Conversation   []BubbleREPLAgentConversationLine
+}
+
+// BubbleREPLAgentConversationLine is a compact transcript preview for one agent.
+type BubbleREPLAgentConversationLine struct {
+	Role string
+	Text string
 }
 
 // BubbleREPLToolBlock carries one tool execution result for the conversation view.
@@ -338,7 +345,7 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 }
 
 func (m bubbleREPLModel) Init() tea.Cmd {
-	return bubbleAnimationTickCmd()
+	return tea.Batch(bubbleAnimationTickCmd(), bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
 }
 
 func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -393,7 +400,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.applyTurnChangedFilesToSummary()
 		m.scrollAfterHistoryChange()
-		return m, m.startNextQueuedTurn()
+		return m, m.afterTurnCmd()
 	case bubbleStreamDeltaMsg:
 		if msg.Text == "" {
 			return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
@@ -421,7 +428,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.applyTurnChangedFilesToSummary()
 				m.finish = ""
 				m.scrollAfterHistoryChange()
-				return m, m.startNextQueuedTurn()
+				return m, m.afterTurnCmd()
 			}
 			m.finishStreamingAssistant(msg.Duration, finish)
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
@@ -442,7 +449,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.llmTTFT = 0
 		m.llmDecodeTime = 0
 		m.scrollAfterHistoryChange()
-		return m, m.startNextQueuedTurn()
+		return m, m.afterTurnCmd()
 	case bubbleStreamFinishMsg:
 		reason := strings.TrimSpace(msg.Reason)
 		if reason == "" {
@@ -482,6 +489,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleWorkforceMsg:
 		m.mergeWorkforceEvent(msg.Workforce)
+		m.lastWorkforcePoll = time.Now()
 		if !msg.Silent {
 			if notice := formatWorkforceEventNotice(msg.Workforce); notice != "" {
 				m.history = append(m.history, bubbleEntry{Role: "workforce", Content: notice})
@@ -747,6 +755,10 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	m.turnSummaryIndex = len(m.history) - 1
 	m.scrollToBottom()
 	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
+}
+
+func (m *bubbleREPLModel) afterTurnCmd() tea.Cmd {
+	return tea.Batch(m.startNextQueuedTurn(), bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
 }
 
 func (m *bubbleREPLModel) startNextQueuedTurn() tea.Cmd {
@@ -1180,8 +1192,7 @@ func (m bubbleREPLModel) historyLines() []string {
 		entry := m.history[i]
 		switch entry.Role {
 		case "user":
-			line := promptBandStyle.Width(max(1, m.width)).Render("› " + entry.Content)
-			lines = append(lines, line, "")
+			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
 		case "assistant":
 			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
 		case "tool":
@@ -1973,50 +1984,109 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 func (m bubbleREPLModel) liveWorkforceView() string {
 	teams := m.sortedWorkforceTeams()
 	agents := m.sortedStandaloneWorkforceAgents()
-	var activeTeams []BubbleREPLTeamStatus
+	var visibleTeams []BubbleREPLTeamStatus
 	for _, team := range teams {
-		if isActiveWorkforceStatus(team.Status) {
-			activeTeams = append(activeTeams, normalizeWorkforceTeam(team))
+		team = normalizeWorkforceTeam(team)
+		if team.TeamID != "" {
+			visibleTeams = append(visibleTeams, team)
 		}
 	}
-	var activeAgents []BubbleREPLAgentStatus
+	var visibleAgents []BubbleREPLAgentStatus
 	for _, agent := range agents {
-		if isActiveWorkforceStatus(agent.Status) {
-			activeAgents = append(activeAgents, normalizeWorkforceAgent(agent))
+		agent = normalizeWorkforceAgent(agent)
+		if agent.AgentID != "" {
+			visibleAgents = append(visibleAgents, agent)
 		}
 	}
-	if len(activeTeams) == 0 && len(activeAgents) == 0 {
+	if len(visibleTeams) == 0 && len(visibleAgents) == 0 {
 		return ""
 	}
 	width := max(24, m.width-4)
+	lineBudget := m.liveWorkforceLineBudget()
 	var lines []string
-	lines = append(lines, workforceHeaderStyle.Render("Team progress"))
-	for i, team := range activeTeams {
+	appendLine := func(line string) bool {
+		if lineBudget > 0 && len(lines) >= lineBudget {
+			return false
+		}
+		lines = append(lines, line)
+		return true
+	}
+	if !appendLine(workforceHeaderStyle.Render("Team progress")) {
+		return ""
+	}
+	hidden := 0
+	for i, team := range visibleTeams {
 		if i >= 3 {
-			lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("... %d more active teams", len(activeTeams)-i)))
+			if !appendLine(workforceStatusStyle.Render(fmt.Sprintf("... %d more teams", len(visibleTeams)-i))) {
+				hidden++
+			}
 			break
 		}
-		lines = append(lines, fitLine("  "+formatLiveWorkforceTeamLine(team, width-2), width))
+		if !appendLine(fitLine("  "+formatLiveWorkforceTeamLine(team, width-2), width)) {
+			hidden += 1 + len(team.Agents)
+			break
+		}
 		for j, agent := range team.Agents {
 			agent = normalizeWorkforceAgent(agent)
 			if j >= 5 {
-				lines = append(lines, workforceAgentStyle.Render(fmt.Sprintf("    ... %d more lanes", len(team.Agents)-j)))
+				if !appendLine(workforceAgentStyle.Render(fmt.Sprintf("    ... %d more lanes", len(team.Agents)-j))) {
+					hidden++
+				}
 				break
 			}
-			lines = append(lines, fitLine("    "+formatLiveWorkforceAgentLine(agent), width))
+			for _, line := range renderLiveWorkforceAgentBlock(agent, m.frame, width) {
+				if !appendLine(line) {
+					hidden++
+					break
+				}
+			}
+			if lineBudget > 0 && len(lines) >= lineBudget {
+				hidden += len(team.Agents) - j - 1
+				break
+			}
 		}
 	}
-	if len(activeAgents) > 0 {
-		lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("  standalone agents working %d", len(activeAgents))))
-		for i, agent := range activeAgents {
+	if len(visibleAgents) > 0 && (lineBudget <= 0 || len(lines) < lineBudget) {
+		if !appendLine(workforceStatusStyle.Render(fmt.Sprintf("  standalone agents %d", len(visibleAgents)))) {
+			hidden++
+		}
+		for i, agent := range visibleAgents {
 			if i >= 4 {
-				lines = append(lines, workforceAgentStyle.Render(fmt.Sprintf("    ... %d more agents", len(activeAgents)-i)))
+				if !appendLine(workforceAgentStyle.Render(fmt.Sprintf("    ... %d more agents", len(visibleAgents)-i))) {
+					hidden++
+				}
 				break
 			}
-			lines = append(lines, fitLine("    "+formatLiveWorkforceAgentLine(agent), width))
+			for _, line := range renderLiveWorkforceAgentBlock(agent, m.frame, width) {
+				if !appendLine(line) {
+					hidden++
+					break
+				}
+			}
+			if lineBudget > 0 && len(lines) >= lineBudget {
+				hidden += len(visibleAgents) - i - 1
+				break
+			}
 		}
+	}
+	if hidden > 0 && len(lines) > 0 {
+		lines[len(lines)-1] = workforceAgentStyle.Render(fitLine(fmt.Sprintf("  ... %d hidden by panel size", hidden), width))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m bubbleREPLModel) liveWorkforceLineBudget() int {
+	if m.height <= 0 {
+		return 16
+	}
+	budget := m.height / 3
+	if budget < 8 {
+		budget = 8
+	}
+	if budget > 18 {
+		budget = 18
+	}
+	return budget
 }
 
 func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
@@ -2335,8 +2405,8 @@ var (
 	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
-	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
+	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#B9FBC0")).Background(lipgloss.Color("#123D24"))
+	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD6D6")).Background(lipgloss.Color("#4A1518"))
 	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
@@ -2353,6 +2423,27 @@ var (
 	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B"))
 )
 
+func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
+	content := markdownDisplayContent(strings.TrimRight(entry.Content, "\n"))
+	if strings.TrimSpace(content) == "" {
+		content = strings.TrimRight(entry.Content, "\n")
+	}
+	wrapped := wrapText(content, max(1, contentWidth))
+	if len(wrapped) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(wrapped)+1)
+	for i, line := range wrapped {
+		prefix := "  "
+		if i == 0 {
+			prefix = "› "
+		}
+		lines = append(lines, promptBandStyle.Width(max(1, bandWidth)).Render(prefix+line))
+	}
+	lines = append(lines, "")
+	return lines
+}
+
 func renderAssistantBlock(entry bubbleEntry, width int) []string {
 	return renderAssistantBlockWithFrame(entry, width, 0)
 }
@@ -2368,10 +2459,12 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		}
 		return nil
 	}
-	entry.Content = content
 	if looksLikeCodeReviewDiff(content) {
+		entry.Content = content
 		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
 	}
+	content = markdownDisplayContent(content)
+	entry.Content = content
 	var lines []string
 	statusRenderedFirst := entry.Streaming && entry.Finish == ""
 	if statusRenderedFirst {
@@ -2404,6 +2497,21 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 
 func renderAssistantTextLine(line string) string {
 	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return responseStyle.Render(line)
+	}
+	if isMarkdownRuleLine(trimmed) {
+		return ruleStyle.Render(line)
+	}
+	if isMarkdownCodeAddedLine(trimmed) {
+		return diffAddStyle.Render(line)
+	}
+	if isMarkdownCodeRemovedLine(trimmed) {
+		return diffRemoveStyle.Render(line)
+	}
+	if isMarkdownCodeDisplayLine(trimmed) {
+		return mutedStyle.Render(line)
+	}
 	if isGuideLabelLine(trimmed) {
 		return guideLabelStyle.Render(line)
 	}
@@ -2547,6 +2655,159 @@ func containsSlashCommand(line string) bool {
 	return false
 }
 
+func markdownDisplayContent(content string) string {
+	if strings.TrimSpace(content) == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+	out := make([]string, 0, len(lines))
+	inFence := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			if inFence {
+				inFence = false
+				continue
+			}
+			inFence = true
+			lang := strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
+			if lang == "" {
+				out = append(out, "Code")
+			} else {
+				out = append(out, "Code ("+lang+")")
+			}
+			continue
+		}
+		if inFence {
+			if line == "" {
+				out = append(out, "│")
+			} else {
+				out = append(out, "│ "+line)
+			}
+			continue
+		}
+		out = append(out, markdownDisplayLine(line))
+	}
+	return strings.Join(out, "\n")
+}
+
+func markdownDisplayLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return ""
+	}
+	if heading := markdownHeadingText(trimmed); heading != "" {
+		return heading
+	}
+	if isMarkdownRuleSource(trimmed) {
+		return "────────────────────────"
+	}
+	if strings.HasPrefix(trimmed, ">") {
+		quote := strings.TrimSpace(strings.TrimLeft(trimmed, ">"))
+		return "│ " + stripMarkdownInlineEmphasis(quote)
+	}
+	if item, ok := markdownTaskItem(trimmed); ok {
+		return item
+	}
+	if item, ok := markdownBulletItem(trimmed); ok {
+		return item
+	}
+	return stripMarkdownInlineEmphasis(line)
+}
+
+func markdownHeadingText(trimmed string) string {
+	count := 0
+	for count < len(trimmed) && trimmed[count] == '#' {
+		count++
+	}
+	if count == 0 || count > 6 || count >= len(trimmed) || trimmed[count] != ' ' {
+		return ""
+	}
+	return stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[count:]))
+}
+
+func markdownTaskItem(trimmed string) (string, bool) {
+	if len(trimmed) < 6 {
+		return "", false
+	}
+	marker := trimmed[:2]
+	if marker != "- " && marker != "* " && marker != "+ " {
+		return "", false
+	}
+	box := strings.ToLower(trimmed[2:5])
+	if box != "[ ]" && box != "[x]" {
+		return "", false
+	}
+	symbol := "☐"
+	if box == "[x]" {
+		symbol = "☑"
+	}
+	return symbol + " " + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[5:])), true
+}
+
+func markdownBulletItem(trimmed string) (string, bool) {
+	if len(trimmed) >= 3 {
+		marker := trimmed[:2]
+		if marker == "- " || marker == "* " || marker == "+ " {
+			return "• " + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[2:])), true
+		}
+	}
+	for i, r := range trimmed {
+		if r < '0' || r > '9' {
+			if i > 0 && i+1 < len(trimmed) && trimmed[i] == '.' && trimmed[i+1] == ' ' {
+				return trimmed[:i+2] + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[i+2:])), true
+			}
+			break
+		}
+	}
+	return "", false
+}
+
+func stripMarkdownInlineEmphasis(text string) string {
+	replacer := strings.NewReplacer("**", "", "__", "", "`", "")
+	return replacer.Replace(text)
+}
+
+func isMarkdownRuleSource(trimmed string) bool {
+	if len(trimmed) < 3 {
+		return false
+	}
+	first := trimmed[0]
+	if first != '-' && first != '*' && first != '_' {
+		return false
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] != first && trimmed[i] != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+func isMarkdownRuleLine(trimmed string) bool {
+	if trimmed == "" {
+		return false
+	}
+	for _, r := range trimmed {
+		if r != '─' {
+			return false
+		}
+	}
+	return true
+}
+
+func isMarkdownCodeDisplayLine(trimmed string) bool {
+	return trimmed == "Code" || strings.HasPrefix(trimmed, "Code (") || strings.HasPrefix(trimmed, "│")
+}
+
+func isMarkdownCodeAddedLine(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "│ +") && !strings.HasPrefix(trimmed, "│ +++")
+}
+
+func isMarkdownCodeRemovedLine(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "│ -") && !strings.HasPrefix(trimmed, "│ ---")
+}
+
 func normalizeAssistantDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
@@ -2634,15 +2895,17 @@ func renderChangedFileSummaryLine(stat changedFileSummary, width int) string {
 
 func renderCodeReviewDiffLine(line string, width int) string {
 	line = fitLine(line, width)
+	display := "  " + line
+	lineWidth := max(1, width+2)
 	switch {
 	case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "@@") || isDiffMetaPrefix(line):
-		return diffMetaStyle.Render("  " + line)
+		return diffMetaStyle.Render(display)
 	case strings.HasPrefix(line, "+"):
-		return diffAddStyle.Render("  " + line)
+		return diffAddStyle.Width(lineWidth).Render(display)
 	case strings.HasPrefix(line, "-"):
-		return diffRemoveStyle.Render("  " + line)
+		return diffRemoveStyle.Width(lineWidth).Render(display)
 	default:
-		return diffContextStyle.Render("  " + line)
+		return diffContextStyle.Render(display)
 	}
 }
 

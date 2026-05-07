@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -75,12 +76,14 @@ func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	releaseRunner := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseAgents := func() { releaseOnce.Do(func() { close(releaseRunner) }) }
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error {
 		<-releaseRunner
 		return nil
 	})
 	t.Cleanup(func() {
-		close(releaseRunner)
+		releaseAgents()
 		restore()
 	})
 	workspace := writeRuntimeRoutingSettings(t)
@@ -142,6 +145,88 @@ func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 	if len(status.Agents) != 1 || stringPtrValue(status.Agents[0].ModelEntryID) != "local-qwopus" || stringPtrValue(status.Agents[0].SelectedBy) != "model_router" {
 		t.Fatalf("team status should expose route metadata: %+v output=%s", status.Agents, statusJSON)
 	}
+	releaseAgents()
+	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+}
+
+func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configHome := filepath.Join(t.TempDir(), "config-home")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		return nil
+	})
+	t.Cleanup(restore)
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"codex",
+		"model":"gpt-5.5",
+		"baseURL":"https://chatgpt.com/backend-api/codex",
+		"auth":"oauth",
+		"oauthProvider":"codex",
+		"openAIAPI":"responses",
+		"providers":{"codex":{"type":"codex","baseURL":"https://chatgpt.com/backend-api/codex","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses","enabled":true}},
+		"models":{"codex-gpt-5.5":{"provider":"codex","model":"gpt-5.5","capabilities":["tool_call","reasoning"],"responsibilities":["implement","qa"]}},
+		"agentModelRouting":{"enabled":false,"responsibilities":{"implement":["codex-gpt-5.5"],"qa":["codex-gpt-5.5"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltin(`{"name":"default-route","tasks":[{"prompt":"implement default model","description":"implementation lane","responsibility":"implement","workspace_dir":"` + workspace + `"}]}`)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var teamResult struct {
+		Agents []struct {
+			Model        *string `json:"model"`
+			Provider     *string `json:"provider"`
+			BaseURL      *string `json:"base_url"`
+			ModelEntryID *string `json:"model_entry_id"`
+			SelectedBy   *string `json:"selected_by"`
+			ManifestFile string  `json:"manifest_file"`
+		} `json:"agents"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, teamJSON)
+	}
+	if len(teamResult.Warnings) != 0 || len(teamResult.Agents) != 1 {
+		t.Fatalf("unexpected team output: %+v raw=%s", teamResult, teamJSON)
+	}
+	agent := teamResult.Agents[0]
+	if stringPtrValue(agent.Model) != "gpt-5.5" ||
+		stringPtrValue(agent.Provider) != "openai" ||
+		stringPtrValue(agent.BaseURL) != "https://chatgpt.com/backend-api/codex" ||
+		stringPtrValue(agent.ModelEntryID) != "default" ||
+		stringPtrValue(agent.SelectedBy) != "default" {
+		t.Fatalf("agent should use configured default model, got %+v output=%s", agent, teamJSON)
+	}
+	select {
+	case manifest := <-seen:
+		if manifest.Model == nil || *manifest.Model != "gpt-5.5" {
+			t.Fatalf("manifest model = %v, want gpt-5.5", manifest.Model)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for launched agent")
+	}
+	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 }
 
 func TestDirectAgentRoutingUsesGSDResponsibilityAliases(t *testing.T) {
@@ -304,6 +389,7 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 					Responsibility *string `json:"responsibility"`
 					ModelEntryID   *string `json:"model_entry_id"`
 					SelectedBy     *string `json:"selected_by"`
+					ManifestFile   string  `json:"manifest_file"`
 				} `json:"agents"`
 				Warnings []string `json:"warnings"`
 			}
@@ -331,6 +417,12 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 				errs <- fmt.Errorf("team %d routes = %+v, want implement/local and review/planner", i, seen)
 				return
 			}
+			for _, agent := range teamResult.Agents {
+				if err := waitRuntimeAgentManifestStatus(agent.ManifestFile, "completed"); err != nil {
+					errs <- err
+					return
+				}
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -339,6 +431,30 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func waitForRuntimeAgentManifestStatus(t *testing.T, manifestFile string, want string) {
+	t.Helper()
+	if err := waitRuntimeAgentManifestStatus(manifestFile, want); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitRuntimeAgentManifestStatus(manifestFile string, want string) error {
+	deadline := time.Now().Add(time.Second)
+	for {
+		manifest, err := tools.LoadAgentManifestFile(manifestFile)
+		if err == nil && manifest.Status == want {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				return fmt.Errorf("agent manifest %s did not load before timeout: %w", manifestFile, err)
+			}
+			return fmt.Errorf("agent manifest %s status did not become %q", manifestFile, want)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

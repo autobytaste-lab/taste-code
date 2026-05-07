@@ -265,8 +265,8 @@ func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 }
 
 func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
-	installStubAgentRunner(t)
 	t.Setenv("HOME", t.TempDir())
+	installStubAgentRunner(t)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 
@@ -316,11 +316,14 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	if !strings.Contains(listJSON, `"count":3`) || !strings.Contains(listJSON, `"team_id"`) {
 		t.Fatalf("task list should include packet task and assigned team tasks: %s", listJSON)
 	}
+	for _, agent := range teamResult.Agents {
+		waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+	}
 }
 
 func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
-	installStubAgentRunner(t)
 	t.Setenv("HOME", t.TempDir())
+	installStubAgentRunner(t)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 
@@ -332,6 +335,9 @@ func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
 		Name      string   `json:"name"`
 		TaskIDs   []string `json:"task_ids"`
 		TaskCount int      `json:"task_count"`
+		Agents    []struct {
+			ManifestFile string `json:"manifest_file"`
+		} `json:"agents"`
 	}
 	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
 		t.Fatalf("team_create output should decode: %v; %s", err, teamJSON)
@@ -341,5 +347,8 @@ func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
 	}
 	if teamResult.TaskCount != 2 || len(teamResult.TaskIDs) != 2 {
 		t.Fatalf("team should still include all tasks: %+v; output=%s", teamResult, teamJSON)
+	}
+	for _, agent := range teamResult.Agents {
+		waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 	}
 }

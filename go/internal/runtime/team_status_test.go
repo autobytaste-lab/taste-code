@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg *string) {
@@ -65,6 +67,73 @@ func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	}
 }
 
+func TestTeamRegistryPersistsTeamsAcrossRegistryInstances(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	registry := NewTeamRegistry()
+	team := registry.Create("durable team", []string{"task-a"}, []string{"agent-a"})
+	if _, ok := registry.UpdateStatus(team.TeamID, TeamRunning); !ok {
+		t.Fatalf("expected status update to succeed")
+	}
+	data, err := os.ReadFile(teamManifestPath(registry.storeDir, team.TeamID))
+	if err != nil {
+		t.Fatalf("read persisted team: %v", err)
+	}
+	if !strings.Contains(string(data), `"status": "running"`) {
+		t.Fatalf("persisted team should use readable status strings: %s", string(data))
+	}
+
+	reloaded := NewTeamRegistry()
+	got, ok := reloaded.Get(team.TeamID)
+	if !ok {
+		t.Fatalf("reloaded registry should include team %s", team.TeamID)
+	}
+	if got.Name != "durable team" || got.Status != TeamRunning || len(got.AgentIDs) != 1 || got.AgentIDs[0] != "agent-a" {
+		t.Fatalf("unexpected reloaded team: %+v", got)
+	}
+
+	if _, err := reloaded.Delete(team.TeamID); err != nil {
+		t.Fatalf("delete persisted team: %v", err)
+	}
+	afterDelete := NewTeamRegistry()
+	if _, ok := afterDelete.Get(team.TeamID); ok {
+		t.Fatalf("deleted team should not reload")
+	}
+}
+
+func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-chat"
+	writeAgentManifestForTeamTest(t, agentID, "running", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentSession := session.New().WithPersistencePath(filepath.Join(filepath.Dir(manifestPath), agentID+".session.jsonl"))
+	if err := agentSession.PushUserText("please inspect the gateway files"); err != nil {
+		t.Fatal(err)
+	}
+	if err := agentSession.PushMessage(types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I am reading the gateway runtime and checking tests."}})); err != nil {
+		t.Fatal(err)
+	}
+	team := defaultTeamRegistry.Create("chat", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 || len(got.Agents[0].Conversation) != 2 {
+		t.Fatalf("team_get should include conversation preview: %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Conversation[0].Role != "user" || !strings.Contains(got.Agents[0].Conversation[1].Text, "gateway runtime") {
+		t.Fatalf("unexpected conversation preview: %+v", got.Agents[0].Conversation)
+	}
+}
+
 func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -82,6 +151,72 @@ func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	}
 	if got.Status != "failed" || got.Summary.Failed != 1 || got.Summary.Unknown != 1 || len(got.Warnings) != 1 {
 		t.Fatalf("unexpected failed aggregate: %+v output=%s", got, raw)
+	}
+}
+
+func TestTeamGetKeepsRunningTeamRunningWhenManifestTemporarilyMissing(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-running", "running", nil)
+	team := defaultTeamRegistry.Create("ship", []string{"task-a", "task-b"}, []string{"agent-running", "agent-not-yet-readable"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "running" || got.Summary.Running != 1 || got.Summary.Unknown != 1 {
+		t.Fatalf("running team should not fail for transient unknown lane: %+v output=%s", got, raw)
+	}
+}
+
+func TestTeamListRecoversFailedRegistryWhenAgentsAreStillRunning(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-running-recover", "running", nil)
+	team := defaultTeamRegistry.Create("ship", []string{"task-a", "task-b"}, []string{"agent-running-recover", "agent-not-yet-readable"})
+	if _, ok := defaultTeamRegistry.UpdateStatus(team.TeamID, TeamFailed); !ok {
+		t.Fatalf("expected team status update to succeed")
+	}
+
+	raw, err := handleTeamListBuiltin()
+	if err != nil {
+		t.Fatalf("team_list failed: %v", err)
+	}
+	var got struct {
+		Teams []teamStatusSnapshot `json:"teams"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_list output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Teams) != 1 || got.Teams[0].Status != "running" {
+		t.Fatalf("team_list should recover to running when agents are active: %+v output=%s", got.Teams, raw)
+	}
+	updated, ok := defaultTeamRegistry.Get(team.TeamID)
+	if !ok || updated.Status != TeamRunning {
+		t.Fatalf("registry status should recover to running, got ok=%v team=%+v", ok, updated)
+	}
+}
+
+func TestTeamGetTreatsWorkingAgentStatusAsRunning(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-working", "working", nil)
+	team := defaultTeamRegistry.Create("ship", []string{"task-a"}, []string{"agent-working"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "running" || got.Summary.Running != 1 || got.Summary.Unknown != 0 {
+		t.Fatalf("working agent should count as running: %+v output=%s", got, raw)
 	}
 }
 
@@ -154,6 +289,7 @@ func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
 			WorkspaceMode    string `json:"workspace_mode"`
 			WorkspaceRepo    string `json:"workspace_repo"`
 			WorkspaceManaged bool   `json:"workspace_managed"`
+			ManifestFile     string `json:"manifest_file"`
 		} `json:"agents"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
@@ -172,6 +308,7 @@ func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
 	if agent.WorkspaceDir == "" || agent.WorkspaceDir == repo {
 		t.Fatalf("workspace dir should be distinct managed worktree, got %+v", agent)
 	}
+	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 }
 
 func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {

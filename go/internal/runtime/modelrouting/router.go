@@ -80,6 +80,11 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 	providerValue := strings.TrimSpace(req.Explicit.Provider)
 	model := strings.TrimSpace(req.Explicit.Model)
 	baseURL := strings.TrimSpace(req.Explicit.BaseURL)
+	if providerValue == "" && baseURL == "" {
+		if decision, ok := defaultDecisionForConflictingExplicitModel(reg, req, plan, model); ok {
+			return decision, nil
+		}
+	}
 	providerID := ""
 	providerDisplay := providerValue
 	var providerAuth ProviderEndpoint
@@ -127,6 +132,57 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 		SelectionReason:       "Using explicit provider/model override.",
 	}
 	return decision, nil
+}
+
+func defaultDecisionForConflictingExplicitModel(reg Registry, req RouteRequest, plan CapabilityPlan, model string) (RouteDecision, bool) {
+	model = strings.TrimSpace(model)
+	if model == "" || reg.DefaultID == "" {
+		return RouteDecision{}, false
+	}
+	entry, ok := reg.Models[reg.DefaultID]
+	if !ok {
+		return RouteDecision{}, false
+	}
+	provider, ok := reg.Providers[entry.ProviderID]
+	if !ok || !provider.Enabled {
+		return RouteDecision{}, false
+	}
+	meta := api.MetadataForModel(model)
+	if meta == nil || providerKindMatchesConfig(meta.Provider, provider.Provider) {
+		return RouteDecision{}, false
+	}
+	decision := decisionForEntry(reg, entry, req.Responsibility, plan)
+	decision.SelectedBy = "default"
+	decision.Privacy = req.Privacy
+	decision.SelectionReason = fmt.Sprintf("Explicit model %q targets %s but no provider was supplied; using configured default %s for provider %s.", model, providerKindLabel(meta.Provider), entry.Model, provider.ID)
+	decision.Warnings = append(decision.Warnings, fmt.Sprintf("explicit model %q is incompatible with active provider %s; replaced with %s", model, provider.ID, entry.Model))
+	return decision, true
+}
+
+func providerKindMatchesConfig(kind api.ProviderKind, provider config.Provider) bool {
+	switch kind {
+	case api.ProviderAnthropic:
+		return provider == config.ProviderAnthropic
+	case api.ProviderOpenAI:
+		return provider == config.ProviderOpenAI || provider == config.ProviderDashScope
+	case api.ProviderXAI:
+		return provider == config.ProviderXAI
+	default:
+		return false
+	}
+}
+
+func providerKindLabel(kind api.ProviderKind) string {
+	switch kind {
+	case api.ProviderAnthropic:
+		return "anthropic"
+	case api.ProviderOpenAI:
+		return "openai"
+	case api.ProviderXAI:
+		return "xai"
+	default:
+		return "unknown"
+	}
 }
 
 func defaultDecision(reg Registry, responsibility AgentResponsibility, plan CapabilityPlan, privacy PrivacyHint, reason string) (RouteDecision, error) {

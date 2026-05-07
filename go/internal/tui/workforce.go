@@ -145,6 +145,7 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		Model:          workforceStringField(payload, "model"),
 		Provider:       workforceStringField(payload, "provider"),
 		WorkspaceMode:  workforceStringField(payload, "workspace_mode", "workspaceMode"),
+		Conversation:   workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
 	}
 }
 
@@ -202,6 +203,7 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.Model = strings.TrimSpace(agent.Model)
 	agent.Provider = strings.TrimSpace(agent.Provider)
 	agent.WorkspaceMode = strings.TrimSpace(agent.WorkspaceMode)
+	agent.Conversation = normalizeWorkforceConversation(agent.Conversation)
 	if agent.Status == "" {
 		agent.Status = "unknown"
 	}
@@ -389,9 +391,13 @@ func formatLiveWorkforceTeamLine(team BubbleREPLTeamStatus, width int) string {
 }
 
 func formatLiveWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
+	return formatLiveWorkforceAgentLineWithFrame(agent, 0)
+}
+
+func formatLiveWorkforceAgentLineWithFrame(agent BubbleREPLAgentStatus, frame int) string {
 	agent = normalizeWorkforceAgent(agent)
 	status := defaultString(agent.Status, "unknown")
-	parts := []string{workforceAgentLabel(agent), status}
+	parts := []string{workforceAgentLabel(agent), liveWorkforceAgentStatusLabel(status, frame)}
 	if agent.Activity != "" {
 		parts = append(parts, "now: "+agent.Activity)
 	}
@@ -408,6 +414,63 @@ func formatLiveWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
 		parts = append(parts, agent.WorkspaceMode)
 	}
 	return workforceAgentStyle.Render(strings.Join(parts, "  "))
+}
+
+func renderLiveWorkforceAgentBlock(agent BubbleREPLAgentStatus, frame, width int) []string {
+	agent = normalizeWorkforceAgent(agent)
+	lines := []string{fitLine("    "+formatLiveWorkforceAgentLineWithFrame(agent, frame), width)}
+	if width < 56 || len(agent.Conversation) == 0 {
+		return lines
+	}
+	const maxConversationLines = 3
+	blockWidth := max(24, width-8)
+	lines = append(lines, workforceAgentStyle.Render(fitLine("      conversation", width)))
+	for i, item := range agent.Conversation {
+		if i >= maxConversationLines {
+			lines = append(lines, workforceAgentStyle.Render(fitLine(fmt.Sprintf("      | ... %d hidden", len(agent.Conversation)-i), width)))
+			break
+		}
+		prefix := compactWorkforceRole(item.Role) + ": "
+		text := strings.Join(strings.Fields(item.Text), " ")
+		if text == "" {
+			continue
+		}
+		lines = append(lines, workforceAgentStyle.Render(fitLine("      | "+prefix+text, blockWidth)))
+	}
+	return lines
+}
+
+func compactWorkforceRole(role string) string {
+	role = strings.ToLower(strings.TrimSpace(role))
+	switch role {
+	case "assistant":
+		return "asst"
+	case "user", "tool", "system":
+		return role
+	case "":
+		return "msg"
+	default:
+		return role
+	}
+}
+
+func liveWorkforceAgentStatusLabel(status string, frame int) string {
+	status = normalizeWorkforceStatus(status)
+	if status == "" {
+		status = "unknown"
+	}
+	switch status {
+	case "completed", "complete", "done":
+		return "ok completed"
+	case "failed", "error":
+		return "x failed"
+	case "running", "working", "in_progress", "active":
+		return toolRunningStatusStyle(frame).Render("running")
+	case "created", "queued", "pending", "waiting":
+		return toolRunningStatusStyle(frame).Render(status)
+	default:
+		return "? " + status
+	}
 }
 
 func workforceProgressBar(completed, failed, total, width int) string {
@@ -511,6 +574,63 @@ func workforceIntField(payload map[string]interface{}, names ...string) int {
 		}
 	}
 	return 0
+}
+
+func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversationLine {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case []interface{}:
+			lines := make([]BubbleREPLAgentConversationLine, 0, len(typed))
+			for _, item := range typed {
+				switch line := item.(type) {
+				case string:
+					if text := strings.TrimSpace(line); text != "" {
+						lines = append(lines, BubbleREPLAgentConversationLine{Role: "message", Text: text})
+					}
+				case map[string]interface{}:
+					role := workforceStringField(line, "role")
+					text := workforceStringField(line, "text", "content", "message")
+					if strings.TrimSpace(text) != "" {
+						lines = append(lines, BubbleREPLAgentConversationLine{Role: role, Text: text})
+					}
+				}
+			}
+			if len(lines) > 0 {
+				return normalizeWorkforceConversation(lines)
+			}
+		case []string:
+			lines := make([]BubbleREPLAgentConversationLine, 0, len(typed))
+			for _, item := range typed {
+				if text := strings.TrimSpace(item); text != "" {
+					lines = append(lines, BubbleREPLAgentConversationLine{Role: "message", Text: text})
+				}
+			}
+			if len(lines) > 0 {
+				return normalizeWorkforceConversation(lines)
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []BubbleREPLAgentConversationLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	const maxLines = 6
+	out := make([]BubbleREPLAgentConversationLine, 0, min(maxLines, len(lines)))
+	for _, line := range lines {
+		role := strings.TrimSpace(line.Role)
+		text := strings.Join(strings.Fields(strings.TrimSpace(line.Text)), " ")
+		if text == "" {
+			continue
+		}
+		out = append(out, BubbleREPLAgentConversationLine{Role: role, Text: text})
+		if len(out) >= maxLines {
+			break
+		}
+	}
+	return out
 }
 
 func workforceMap(value interface{}) map[string]interface{} {

@@ -2181,12 +2181,24 @@ func contains(slice []string, item string) bool {
 func applyBaseURLEnvOverride(featureConfig *RuntimeFeatureConfig) {
 	provider := ProviderAnthropic
 	if featureConfig.DefaultProvider != nil && strings.TrimSpace(*featureConfig.DefaultProvider) != "" {
+		if isCodexProviderName(*featureConfig.DefaultProvider) {
+			return
+		}
 		if parsed, err := ParseProvider(*featureConfig.DefaultProvider); err == nil {
 			provider = parsed
 		}
 	}
 	if baseURL := ProviderBaseURLEnvValue(provider); baseURL != "" {
 		featureConfig.BaseURL = &baseURL
+	}
+}
+
+func isCodexProviderName(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "codex", "chatgpt", "openai-codex", "openai_codex":
+		return true
+	default:
+		return false
 	}
 }
 

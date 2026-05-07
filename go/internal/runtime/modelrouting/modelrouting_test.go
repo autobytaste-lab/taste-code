@@ -105,6 +105,53 @@ func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {
 	}
 }
 
+func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.T) {
+	cfg := routingTestConfig()
+	defaultProvider := "codex"
+	defaultModel := "gpt-5.5"
+	defaultBaseURL := "https://chatgpt.com/backend-api/codex"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
+	cfg.FeatureConfig.DefaultProvider = &defaultProvider
+	cfg.FeatureConfig.Model = &defaultModel
+	cfg.FeatureConfig.BaseURL = &defaultBaseURL
+	cfg.FeatureConfig.OpenAIAPI = openAIAPI
+	cfg.FeatureConfig.Auth = auth
+	cfg.FeatureConfig.OAuthProvider = oauthProvider
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		"codex": {
+			Type:          "codex",
+			BaseURL:       defaultBaseURL,
+			OpenAIAPI:     openAIAPI,
+			Auth:          auth,
+			OAuthProvider: oauthProvider,
+		},
+	}
+	cfg.FeatureConfig.Models = nil
+	cfg.FeatureConfig.AgentModelRouting.Enabled = false
+
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityImplement,
+		ToolUsing:      true,
+		Explicit: ExplicitModelOverride{
+			Model: "claude-sonnet-4-20250514",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.Model != "gpt-5.5" || decision.Provider != "openai" || decision.BaseURL != defaultBaseURL || decision.OpenAIAPI != "responses" || decision.Auth != "oauth" || decision.OAuthProvider != "codex" {
+		t.Fatalf("explicit Claude should be replaced with Codex default: %+v", decision)
+	}
+	if decision.SelectedBy != "default" || !strings.Contains(decision.SelectionReason, "Explicit model") {
+		t.Fatalf("decision should explain replacement: %+v", decision)
+	}
+	if len(decision.Warnings) == 0 || !strings.Contains(decision.Warnings[0], "replaced") {
+		t.Fatalf("decision should warn about replacement: %+v", decision.Warnings)
+	}
+}
+
 func TestResolveSkipsModelsMissingRequiredToolCapability(t *testing.T) {
 	cfg := routingTestConfig()
 	enabled := true

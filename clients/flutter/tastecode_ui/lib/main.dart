@@ -2674,7 +2674,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         case 'workforce':
           final workforce = event.workforce;
           if (workforce != null) {
-            final count = workforce.teams.length + workforce.agents.length;
+            final assistant = _ensureAssistantForChat(chat);
+            assistant.workforce = workforce;
+            final count = workforce.totalAgents;
             if (count > 0) {
               chat.status = 'workforce $count active';
             }

@@ -161,6 +161,7 @@ class ChatMessage {
   final tools = <String, RuntimeTool>{};
   final asks = <RuntimeAsk>[];
   final elements = <ConversationElement>[];
+  RuntimeWorkforce? workforce;
 
   Duration elapsed([DateTime? now]) {
     final end = completedAt ?? now ?? DateTime.now();
@@ -2919,19 +2920,196 @@ class RuntimeSubmitResult {
 
 class RuntimeWorkforce {
   RuntimeWorkforce({
+    required this.source,
     required this.teams,
     required this.agents,
   });
 
   factory RuntimeWorkforce.fromJson(Map<String, dynamic> json) {
     return RuntimeWorkforce(
-      teams: _list(json['teams']),
-      agents: _list(json['agents']),
+      source: _string(json['source']),
+      teams: _list(json['teams'])
+          .map((item) => RuntimeWorkforceTeam.fromJson(_jsonMap(item)))
+          .where((team) => team.teamId.trim().isNotEmpty || team.agents.isNotEmpty)
+          .toList(),
+      agents: _list(json['agents'])
+          .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
+          .where((agent) => agent.agentId.trim().isNotEmpty)
+          .toList(),
     );
   }
 
-  final List<Object?> teams;
-  final List<Object?> agents;
+  final String source;
+  final List<RuntimeWorkforceTeam> teams;
+  final List<RuntimeWorkforceAgent> agents;
+
+  int get totalAgents {
+    final nested = teams.fold<int>(0, (total, team) => total + team.agentCount);
+    return nested + agents.length;
+  }
+
+  bool get isEmpty => teams.isEmpty && agents.isEmpty;
+}
+
+class RuntimeWorkforceTeam {
+  RuntimeWorkforceTeam({
+    required this.teamId,
+    required this.name,
+    required this.status,
+    required this.taskCount,
+    required this.agentCount,
+    required this.summary,
+    required this.agents,
+  });
+
+  factory RuntimeWorkforceTeam.fromJson(Map<String, dynamic> json) {
+    final agents = _list(json['Agents'])
+        .followedBy(_list(json['agents']))
+        .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
+        .where((agent) => agent.agentId.trim().isNotEmpty)
+        .toList();
+    final agentCount = _int(
+      json['AgentCount'] ?? json['agentCount'] ?? json['agent_count'],
+      fallback: agents.length,
+    );
+    return RuntimeWorkforceTeam(
+      teamId: _string(json['TeamID'] ?? json['teamId'] ?? json['team_id'] ?? json['id']),
+      name: _string(json['Name'] ?? json['name']),
+      status: normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      taskCount: _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
+      agentCount: agentCount <= 0 ? agents.length : agentCount,
+      summary: RuntimeWorkforceSummary.fromJson(_jsonMap(json['Summary'] ?? json['summary'])),
+      agents: agents,
+    );
+  }
+
+  final String teamId;
+  final String name;
+  final String status;
+  final int taskCount;
+  final int agentCount;
+  final RuntimeWorkforceSummary summary;
+  final List<RuntimeWorkforceAgent> agents;
+
+  String get displayName {
+    if (name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    if (teamId.trim().isNotEmpty) {
+      return teamId.trim();
+    }
+    return 'team';
+  }
+
+  int get totalAgents => agentCount <= 0 ? agents.length : agentCount;
+}
+
+class RuntimeWorkforceSummary {
+  RuntimeWorkforceSummary({
+    required this.running,
+    required this.completed,
+    required this.failed,
+    required this.unknown,
+  });
+
+  factory RuntimeWorkforceSummary.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceSummary(
+      running: _int(json['Running'] ?? json['running']),
+      completed: _int(json['Completed'] ?? json['completed']),
+      failed: _int(json['Failed'] ?? json['failed']),
+      unknown: _int(json['Unknown'] ?? json['unknown']),
+    );
+  }
+
+  final int running;
+  final int completed;
+  final int failed;
+  final int unknown;
+}
+
+class RuntimeWorkforceAgent {
+  RuntimeWorkforceAgent({
+    required this.agentId,
+    required this.name,
+    required this.status,
+    required this.activity,
+    required this.responsibility,
+    required this.model,
+    required this.provider,
+    required this.workspaceMode,
+    required this.conversation,
+  });
+
+  factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceAgent(
+      agentId: _string(json['AgentID'] ?? json['agentId'] ?? json['agent_id'] ?? json['id']),
+      name: _string(json['Name'] ?? json['name']),
+      status: normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      activity: _string(json['Activity'] ?? json['activity'] ?? json['currentActivity'] ?? json['current_activity']),
+      responsibility: _string(json['Responsibility'] ?? json['responsibility']),
+      model: _string(json['Model'] ?? json['model']),
+      provider: _string(json['Provider'] ?? json['provider']),
+      workspaceMode: _string(json['WorkspaceMode'] ?? json['workspaceMode'] ?? json['workspace_mode']),
+      conversation: _list(json['Conversation'] ?? json['conversation'])
+          .map((item) => RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+          .where((line) => line.text.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String agentId;
+  final String name;
+  final String status;
+  final String activity;
+  final String responsibility;
+  final String model;
+  final String provider;
+  final String workspaceMode;
+  final List<RuntimeWorkforceConversationLine> conversation;
+
+  String get displayName {
+    for (final value in [name, responsibility, agentId]) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty) {
+        return trimmed;
+      }
+    }
+    return 'agent';
+  }
+}
+
+class RuntimeWorkforceConversationLine {
+  RuntimeWorkforceConversationLine({required this.role, required this.text});
+
+  factory RuntimeWorkforceConversationLine.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceConversationLine(
+      role: _string(json['Role'] ?? json['role'], fallback: 'message'),
+      text: _string(json['Text'] ?? json['text']),
+    );
+  }
+
+  final String role;
+  final String text;
+}
+
+String normalizeWorkforceStatus(String status) {
+  return status.trim().toLowerCase().replaceAll('-', '_');
+}
+
+bool isActiveWorkforceStatus(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'created':
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+    case 'queued':
+    case 'pending':
+    case 'waiting':
+      return true;
+    default:
+      return false;
+  }
 }
 
 String summarizeToolInput(String raw) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -16,10 +17,16 @@ import (
 func installStubAgentRunner(t *testing.T) {
 	t.Helper()
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	var wg sync.WaitGroup
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error {
+		wg.Add(1)
+		defer wg.Done()
 		return nil
 	})
-	t.Cleanup(restore)
+	t.Cleanup(func() {
+		wg.Wait()
+		restore()
+	})
 }
 
 func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {

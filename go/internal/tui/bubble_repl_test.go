@@ -1253,6 +1253,7 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 		return BubbleREPLSubmitResult{}, nil
 	})
 	model.width = 120
+	model.height = 60
 	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
 		Source: "team_list",
 		Teams: []BubbleREPLTeamStatus{{
@@ -1268,7 +1269,12 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 			},
 			Agents: []BubbleREPLAgentStatus{
 				{AgentID: "agent_1", Name: "researcher", Status: "completed", Responsibility: "research", Model: "qwopus"},
-				{AgentID: "agent_2", Name: "builder", Status: "running", Activity: "using bash", Responsibility: "implement", Model: "gpt-test", Provider: "openai", WorkspaceMode: "git_worktree"},
+				{AgentID: "agent_2", Name: "builder", Status: "running", Activity: "using bash", Responsibility: "implement", Model: "gpt-test", Provider: "openai", WorkspaceMode: "git_worktree", Conversation: []BubbleREPLAgentConversationLine{
+					{Role: "user", Text: "Implement the gateway route."},
+					{Role: "assistant", Text: "I am editing the route handler and preparing focused tests."},
+					{Role: "assistant", Text: "The route handler is patched and tests are running."},
+					{Role: "assistant", Text: "Extra transcript line should be hidden by the small block."},
+				}},
 				{AgentID: "agent_3", Name: "reviewer", Status: "failed", Responsibility: "review"},
 			},
 		}},
@@ -1287,9 +1293,141 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 		"now: using bash",
 		"implement",
 		"git_worktree",
+		"conversation",
+		"user: Implement the gateway route.",
+		"asst: I am editing the route handler",
+		"... 1 hidden",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("live workforce progress missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestBubbleREPLHidesAgentConversationWhenPanelIsFull(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 96
+	model.height = 24
+	agents := make([]BubbleREPLAgentStatus, 0, 6)
+	for i := 0; i < 6; i++ {
+		agents = append(agents, BubbleREPLAgentStatus{
+			AgentID: fmt.Sprintf("agent_%d", i),
+			Name:    fmt.Sprintf("worker-%d", i),
+			Status:  "running",
+			Conversation: []BubbleREPLAgentConversationLine{
+				{Role: "assistant", Text: "This line should be clipped when the panel reaches its height budget."},
+			},
+		})
+	}
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_clip",
+			Name:       "clip team",
+			Status:     "running",
+			AgentCount: len(agents),
+			Agents:     agents,
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	view := model.liveWorkforceView()
+	if !strings.Contains(view, "hidden by panel size") {
+		t.Fatalf("workforce panel should hide overflow:\n%s", view)
+	}
+	if got := len(strings.Split(view, "\n")); got > model.liveWorkforceLineBudget() {
+		t.Fatalf("workforce panel rendered %d lines, budget %d:\n%s", got, model.liveWorkforceLineBudget(), view)
+	}
+}
+
+func TestBubbleREPLKeepsFinishedWorkforcePanelVisible(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_failed",
+			Name:       "broken build",
+			Status:     "failed",
+			AgentCount: 2,
+			Summary: BubbleREPLTeamSummary{
+				Completed: 1,
+				Failed:    1,
+			},
+			Agents: []BubbleREPLAgentStatus{
+				{AgentID: "agent_ok", Name: "docs", Status: "completed", Activity: "completed"},
+				{AgentID: "agent_bad", Name: "api", Status: "failed", Activity: "failed: provider error"},
+			},
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	for _, want := range []string{
+		"Team progress",
+		"team broken build",
+		"failed",
+		"docs",
+		"ok completed",
+		"api",
+		"x failed",
+		"now: failed: provider error",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("finished workforce progress missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestBubbleREPLPollsWorkforceAfterTurnCompletes(t *testing.T) {
+	polled := false
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		WorkforceStatus: func() *BubbleREPLWorkforceEvent {
+			polled = true
+			return &BubbleREPLWorkforceEvent{
+				Source: "team_list",
+				Teams: []BubbleREPLTeamStatus{{
+					TeamID:     "team_poll",
+					Name:       "polled team",
+					Status:     "running",
+					AgentCount: 1,
+					Agents: []BubbleREPLAgentStatus{{
+						AgentID:  "agent_poll",
+						Name:     "worker",
+						Status:   "running",
+						Activity: "using bash",
+					}},
+				}},
+			}
+		},
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, cmd := model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{Output: "created team"}, Duration: time.Second})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("turn completion should schedule workforce poll")
+	}
+	msg := cmd()
+	if !polled {
+		t.Fatal("workforce provider was not polled")
+	}
+	workforceMsg, ok := msg.(bubbleWorkforceMsg)
+	if !ok {
+		t.Fatalf("poll command returned %T", msg)
+	}
+	next, _ = model.Update(workforceMsg)
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	for _, want := range []string{"Team progress", "polled team", "worker", "now: using bash"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("polled workforce view missing %q:\n%s", want, view)
 		}
 	}
 }
@@ -2349,5 +2487,56 @@ func TestBubbleREPLDisplaysMarkdownToolOutput(t *testing.T) {
 	}
 	if strings.Contains(view, "# Sprint Plan") {
 		t.Fatalf("markdown heading marker should not render raw:\n%s", view)
+	}
+}
+
+func TestBubbleREPLRendersAssistantMarkdownAsFormattedDisplay(t *testing.T) {
+	entry := bubbleEntry{Role: "assistant", Content: "# Plan\n\n- **Build** the thing\n- [x] Save `artifact`\n\n```go\nfmt.Println(\"hi\")\n```", Duration: time.Second}
+	view := stripANSI(strings.Join(renderAssistantBlock(entry, 80), "\n"))
+	for _, want := range []string{"● Plan", "• Build the thing", "☑ Save artifact", "Code (go)", "│ fmt.Println(\"hi\")"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("formatted markdown missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "```") || strings.Contains(view, "**Build**") {
+		t.Fatalf("raw markdown markers should be normalized:\n%s", view)
+	}
+}
+
+func TestBubbleREPLRendersUserMarkdownAsFormattedDisplay(t *testing.T) {
+	entry := bubbleEntry{Role: "user", Content: "## Tasks\n- [ ] Review `plan`"}
+	view := stripANSI(strings.Join(renderUserBlock(entry, 80, 100), "\n"))
+	if !strings.Contains(view, "› Tasks") || !strings.Contains(view, "☐ Review plan") {
+		t.Fatalf("user markdown should render in formatted display:\n%s", view)
+	}
+	if strings.Contains(view, "##") || strings.Contains(view, "`plan`") {
+		t.Fatalf("raw user markdown markers should be normalized:\n%s", view)
+	}
+}
+
+func TestBubbleREPLCodeDiffLinesRenderWithBackgroundColors(t *testing.T) {
+	entry := bubbleEntry{Role: "assistant", Content: "```diff\n-old line\n+new line\n context\n```", Duration: time.Second}
+	view := stripANSI(strings.Join(renderAssistantBlock(entry, 80), "\n"))
+	for _, want := range []string{"  -old line", "  +new line", "   context"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("diff code line should remain visible with diff marker %q:\n%s", want, view)
+		}
+	}
+	if isMarkdownCodeAddedLine("│ +new line") != true || isMarkdownCodeRemovedLine("│ -old line") != true {
+		t.Fatalf("fenced diff code lines should classify added/removed lines")
+	}
+	if isMarkdownCodeAddedLine("│ +++ b/file.go") || isMarkdownCodeRemovedLine("│ --- a/file.go") {
+		t.Fatalf("diff metadata should not classify as added/removed code")
+	}
+}
+
+func TestBubbleREPLCodeReviewDiffLinesRenderWithBackgroundColors(t *testing.T) {
+	added := stripANSI(renderCodeReviewDiffLine("+added", 40))
+	removed := stripANSI(renderCodeReviewDiffLine("-removed", 40))
+	if !strings.HasPrefix(added, "  +added") || !strings.HasPrefix(removed, "  -removed") {
+		t.Fatalf("diff lines should include add/remove prefixes, got %q and %q", added, removed)
+	}
+	if visibleRuneLen(added) != 42 || visibleRuneLen(removed) != 42 {
+		t.Fatalf("added/removed diff lines should be rendered as full-width colored rows, got widths %d and %d", visibleRuneLen(added), visibleRuneLen(removed))
 	}
 }

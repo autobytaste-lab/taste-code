@@ -25,13 +25,15 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 		t.Fatalf("handleAutonomousBuiltin: %v", err)
 	}
 	var got struct {
-		Mode      string                   `json:"mode"`
-		Action    string                   `json:"action"`
-		Objective string                   `json:"objective"`
-		TeamID    string                   `json:"team_id"`
-		Status    string                   `json:"status"`
-		Lanes     []map[string]interface{} `json:"lanes"`
-		Team      map[string]interface{}   `json:"team"`
+		Mode      string `json:"mode"`
+		Action    string `json:"action"`
+		Objective string `json:"objective"`
+		TeamID    string `json:"team_id"`
+		Status    string `json:"status"`
+		Lanes     []struct {
+			ManifestFile string `json:"manifest_file"`
+		} `json:"lanes"`
+		Team map[string]interface{} `json:"team"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("decode autonomous output: %v; %s", err, raw)
@@ -61,6 +63,9 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	if team, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(team.AgentIDs) != wantLanes {
 		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, team)
 	}
+	for _, lane := range got.Lanes {
+		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
+	}
 }
 
 func TestAutonomousCustomLanesAndStatus(t *testing.T) {
@@ -85,6 +90,9 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	}
 	var started struct {
 		TeamID string `json:"team_id"`
+		Lanes  []struct {
+			ManifestFile string `json:"manifest_file"`
+		} `json:"lanes"`
 	}
 	if err := json.Unmarshal([]byte(raw), &started); err != nil {
 		t.Fatal(err)
@@ -95,6 +103,9 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	}
 	if !strings.Contains(statusRaw, `"action":"status"`) || !strings.Contains(statusRaw, started.TeamID) {
 		t.Fatalf("unexpected status output: %s", statusRaw)
+	}
+	for _, lane := range started.Lanes {
+		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
 	}
 }
 

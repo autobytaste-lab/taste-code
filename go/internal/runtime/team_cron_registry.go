@@ -2,7 +2,11 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -35,28 +39,67 @@ func (s TeamStatus) String() string {
 	}
 }
 
+func (s TeamStatus) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.String())
+}
+
+func (s *TeamStatus) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*s = parseTeamStatus(text)
+		return nil
+	}
+	var numeric int
+	if err := json.Unmarshal(data, &numeric); err != nil {
+		return err
+	}
+	*s = TeamStatus(numeric)
+	return nil
+}
+
+func parseTeamStatus(status string) TeamStatus {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "created":
+		return TeamCreated
+	case "running":
+		return TeamRunning
+	case "completed", "complete", "done":
+		return TeamCompleted
+	case "failed", "error":
+		return TeamFailed
+	case "deleted":
+		return TeamDeleted
+	default:
+		return TeamCreated
+	}
+}
+
 // Team represents a group of parallel tasks.
 type Team struct {
-	TeamID    string
-	Name      string
-	TaskIDs   []string
-	AgentIDs  []string
-	Status    TeamStatus
-	CreatedAt uint64
-	UpdatedAt uint64
+	TeamID    string     `json:"team_id"`
+	Name      string     `json:"name"`
+	TaskIDs   []string   `json:"task_ids"`
+	AgentIDs  []string   `json:"agent_ids"`
+	Status    TeamStatus `json:"status"`
+	CreatedAt uint64     `json:"created_at"`
+	UpdatedAt uint64     `json:"updated_at"`
 }
 
 // TeamRegistry provides thread-safe in-memory team lifecycle management.
 type TeamRegistry struct {
-	mu      sync.Mutex
-	teams   map[string]Team
-	counter uint64
+	mu       sync.Mutex
+	teams    map[string]Team
+	counter  uint64
+	storeDir string
 }
 
 func NewTeamRegistry() *TeamRegistry {
-	return &TeamRegistry{
-		teams: make(map[string]Team),
+	r := &TeamRegistry{
+		teams:    make(map[string]Team),
+		storeDir: defaultTeamStoreDir(),
 	}
+	r.loadPersistedTeams()
+	return r
 }
 
 // Create creates a new team with the given name, task IDs, and optional agent IDs.
@@ -85,6 +128,7 @@ func (r *TeamRegistry) Create(name string, taskIDs []string, agentIDs ...[]strin
 		UpdatedAt: ts,
 	}
 	r.teams[teamID] = team
+	_ = r.persistTeamLocked(team)
 	return team
 }
 
@@ -107,6 +151,7 @@ func (r *TeamRegistry) UpdateStatus(teamID string, status TeamStatus) (Team, boo
 	team.Status = status
 	team.UpdatedAt = uint64(time.Now().Unix())
 	r.teams[teamID] = team
+	_ = r.persistTeamLocked(team)
 	return team, true
 }
 
@@ -130,6 +175,7 @@ func (r *TeamRegistry) Delete(teamID string) (Team, error) {
 		return Team{}, fmt.Errorf("team not found: %s", teamID)
 	}
 	delete(r.teams, teamID)
+	_ = r.removeTeamLocked(teamID)
 	return team, nil
 }
 
@@ -141,6 +187,7 @@ func (r *TeamRegistry) Remove(teamID string) bool {
 		return false
 	}
 	delete(r.teams, teamID)
+	_ = r.removeTeamLocked(teamID)
 	return true
 }
 
@@ -173,6 +220,98 @@ var (
 	defaultTeamRegistry = NewTeamRegistry()
 	defaultCronRegistry = NewCronScheduleRegistry()
 )
+
+func defaultTeamStoreDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".tastecode", "teams")
+}
+
+func teamManifestPath(storeDir, teamID string) string {
+	if storeDir == "" || teamID == "" {
+		return ""
+	}
+	return filepath.Join(storeDir, teamID+".json")
+}
+
+func (r *TeamRegistry) loadPersistedTeams() {
+	if r.storeDir == "" {
+		return
+	}
+	entries, err := os.ReadDir(r.storeDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(r.storeDir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var team Team
+		if err := json.Unmarshal(data, &team); err != nil || team.TeamID == "" {
+			continue
+		}
+		r.teams[team.TeamID] = sanitizePersistedTeam(team)
+		r.counter++
+	}
+}
+
+func sanitizePersistedTeam(team Team) Team {
+	team.TaskIDs = append([]string(nil), team.TaskIDs...)
+	team.AgentIDs = append([]string(nil), team.AgentIDs...)
+	if team.Status == TeamDeleted {
+		team.Status = TeamDeleted
+	}
+	return team
+}
+
+func (r *TeamRegistry) persistTeamLocked(team Team) error {
+	path := teamManifestPath(r.storeDir, team.TeamID)
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(team, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0644); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
+func (r *TeamRegistry) removeTeamLocked(teamID string) error {
+	path := teamManifestPath(r.storeDir, teamID)
+	if path == "" {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
 
 // CronScheduleRegistry provides thread-safe in-memory cron lifecycle management for teams.
 type CronScheduleRegistry struct {

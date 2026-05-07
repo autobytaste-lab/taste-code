@@ -1059,6 +1059,31 @@ func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
 	}
 }
 
+func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:12345/v1")
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "codex",
+		"baseURL": "https://chatgpt.com/backend-api/codex"
+	}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL = %v, want codex settings baseURL", cfg.FeatureConfig.BaseURL)
+	}
+}
+
 func TestLoadFromDir_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)

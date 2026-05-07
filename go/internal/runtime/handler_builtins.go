@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -70,6 +71,13 @@ func handleWebSearchBuiltin(input string) (string, error) {
 }
 
 // normalizeDomains lowercases and trims domain names for consistent matching.
+func optionalStringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
 func normalizeDomains(domains []string) []string {
 	if len(domains) == 0 {
 		return nil
@@ -599,6 +607,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
 	}
 	params.Name = strings.TrimSpace(params.Name)
+	logger.Default().Debug("team_create requested", "name", params.Name, "raw_task_count", len(params.Tasks))
 
 	taskIDs := make([]string, 0, len(params.Tasks))
 	launches := make([]teamAgentLaunch, 0, len(params.Tasks))
@@ -738,6 +747,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
+	logger.Default().Debug("team_create launching agents", "name", params.Name, "task_count", len(taskIDs), "launch_count", len(launches), "warning_count", len(warnings))
 	for _, launch := range launches {
 		description := strings.TrimSpace(launch.Description)
 		if description == "" {
@@ -777,19 +787,45 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
 		warnings = append(warnings, routeWarnings...)
 		if routeDecision != nil {
+			logger.Default().Debug("team_create route selected",
+				"task_id", launch.TaskID,
+				"lane_name", launch.Name,
+				"responsibility", string(routeDecision.Responsibility),
+				"privacy", string(routeDecision.Privacy),
+				"model_entry_id", routeDecision.ModelEntryID,
+				"provider", routeDecision.Provider,
+				"model", routeDecision.Model,
+				"selected_by", routeDecision.SelectedBy,
+				"fallback_chain", routeDecision.FallbackChain,
+			)
 			applyTeamRouteToAgentInput(&agentInput, *routeDecision)
 		}
+		logger.Default().Debug("team_create launching agent lane",
+			"task_id", launch.TaskID,
+			"description", description,
+			"name", launch.Name,
+			"workspace_dir", launch.WorkspaceDir,
+			"isolate_workspace", launch.Isolate != nil && *launch.Isolate,
+			"responsibility", optionalStringValue(agentInput.Responsibility),
+			"privacy", optionalStringValue(agentInput.Privacy),
+			"model", optionalStringValue(agentInput.Model),
+			"provider", optionalStringValue(agentInput.Provider),
+			"model_entry_id", optionalStringValue(agentInput.ModelEntryID),
+		)
 		agent, err := tools.ExecuteAgent(agentInput)
 		if err != nil {
+			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
 			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
 			continue
 		}
+		logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
 		agentIDs = append(agentIDs, agent.AgentID)
 		agents = append(agents, map[string]interface{}{
 			"task_id":                launch.TaskID,
 			"agent_id":               agent.AgentID,
 			"name":                   agent.Name,
 			"status":                 agent.Status,
+			"current_activity":       agent.CurrentActivity,
 			"model":                  agent.Model,
 			"provider":               agent.Provider,
 			"base_url":               agent.BaseURL,
@@ -814,6 +850,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	}
 
 	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
+	logger.Default().Debug("team_create completed", "team_id", team.TeamID, "name", team.Name, "task_count", len(taskIDs), "agent_count", len(agentIDs), "warnings", warnings)
 	for _, taskID := range taskIDs {
 		if err := defaultTaskRegistry.AssignTeam(taskID, team.TeamID); err != nil {
 			// Existing external task IDs may not be in the local registry yet.
@@ -879,12 +916,6 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	cfg, err := config.LoadFromDir(workspaceDir)
 	if err != nil {
 		return nil, []string{fmt.Sprintf("task %s route skipped: load config: %v", launch.TaskID, err)}
-	}
-	if !cfg.FeatureConfig.AgentModelRouting.Enabled &&
-		strings.TrimSpace(launch.Model) == "" &&
-		strings.TrimSpace(launch.Provider) == "" &&
-		strings.TrimSpace(launch.BaseURL) == "" {
-		return nil, nil
 	}
 	toolUsing := true
 	if launch.ToolUsing != nil {
@@ -1026,6 +1057,7 @@ func handleTeamGetBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("team not found: %s", params.TeamID)
 	}
 	snapshot := buildTeamStatusSnapshot(team)
+	logger.Default().Debug("team_get snapshot built", "team_id", team.TeamID, "status", snapshot.Status, "agent_count", snapshot.AgentCount, "running", snapshot.Summary.Running, "completed", snapshot.Summary.Completed, "failed", snapshot.Summary.Failed, "unknown", snapshot.Summary.Unknown, "warning_count", len(snapshot.Warnings))
 	status := TeamCreated
 	switch snapshot.Status {
 	case TeamRunning.String():
@@ -1046,6 +1078,7 @@ func handleTeamGetBuiltin(input string) (string, error) {
 // handleTeamListBuiltin returns all teams with aggregate status for each team.
 func handleTeamListBuiltin() (string, error) {
 	teams := defaultTeamRegistry.List()
+	logger.Default().Debug("team_list snapshot requested", "team_count", len(teams))
 	snapshots := make([]teamStatusSnapshot, 0, len(teams))
 	for _, team := range teams {
 		snapshot := buildTeamStatusSnapshot(team)
@@ -1084,7 +1117,11 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	logger.Default().Debug("team_delete requested", "team_id", team.TeamID, "name", team.Name, "agent_count", len(team.AgentIDs))
 	cleanupWarnings := cleanupTeamManagedWorktrees(team)
+	if len(cleanupWarnings) > 0 {
+		logger.Default().Debug("team_delete cleanup warnings", "team_id", team.TeamID, "warnings", cleanupWarnings)
+	}
 	result, _ := toJSON(map[string]interface{}{
 		"team_id":  team.TeamID,
 		"name":     team.Name,
