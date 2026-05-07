@@ -470,6 +470,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleAutonomousBuiltin(input)
 	case "automation":
 		return handleAutomationBuiltin(input)
+	case "railway":
+		return handleRailwayBuiltin(input)
 	case "video":
 		return handleVideoBuiltin(input)
 	case "tool_search":

@@ -804,6 +804,20 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
 		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
 	}
+	railwayServer := cfg.FeatureConfig.Mcp.Get("railway-mcp-server")
+	if railwayServer == nil {
+		t.Fatal("default settings should configure railway MCP server")
+	}
+	railwayStdio, ok := railwayServer.Config.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("railway MCP config type = %T, want McpStdioServerConfig", railwayServer.Config)
+	}
+	if railwayStdio.Command != "npx" {
+		t.Fatalf("railway MCP command = %q, want npx", railwayStdio.Command)
+	}
+	if len(railwayStdio.Args) != 2 || railwayStdio.Args[0] != "-y" || railwayStdio.Args[1] != "@railway/mcp-server" {
+		t.Fatalf("railway MCP args = %v, want [-y @railway/mcp-server]", railwayStdio.Args)
+	}
 }
 
 func TestLoadFromDirParsesLspServers(t *testing.T) {

@@ -54,6 +54,124 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 }
 
+func TestPairingEndpointVerifiesCode(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	getReq.Host = "192.168.1.10:8765"
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var pairing pairingResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&pairing); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+	if len(pairing.Code) != 6 || pairing.BaseURL != "http://192.168.1.10:8765" {
+		t.Fatalf("unexpected pairing response: %+v", pairing)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pairing.Code+`"}`))
+	verifyReq.Host = getReq.Host
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verified pairing: %v", err)
+	}
+	if verified.Token == "" || verified.Code != pairing.Code {
+		t.Fatalf("verified response missing token/code: %+v", verified)
+	}
+}
+
+func TestPairingEndpointAdvertisesCloudflarePublicURL(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.workers.dev",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	req.Host = "127.0.0.1:8765"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body pairingResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+	if body.PublicURL != "https://tastecode.example.workers.dev" {
+		t.Fatalf("publicUrl = %q", body.PublicURL)
+	}
+	if body.BaseURL != "http://127.0.0.1:8765" {
+		t.Fatalf("baseUrl = %q", body.BaseURL)
+	}
+}
+
+func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.com",
+	})
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionReq.Host = "tastecode.example.com"
+	sessionReq.Header.Set("CF-Ray", "abc-SJC")
+	sessionRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusUnauthorized {
+		t.Fatalf("session without token status = %d, want 401", sessionRec.Code)
+	}
+
+	pairReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	pairReq.Host = "tastecode.example.com"
+	pairReq.Header.Set("X-Forwarded-Proto", "https")
+	pairRec := httptest.NewRecorder()
+	handler.ServeHTTP(pairRec, pairReq)
+	if pairRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", pairRec.Code, pairRec.Body.String())
+	}
+	var pairing pairingResponse
+	if err := json.NewDecoder(pairRec.Body).Decode(&pairing); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pairing.Code+`"}`))
+	verifyReq.Host = "tastecode.example.com"
+	verifyReq.Header.Set("X-Forwarded-Proto", "https")
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verified pairing: %v", err)
+	}
+
+	authorizedReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	authorizedReq.Host = "tastecode.example.com"
+	authorizedReq.Header.Set("CF-Ray", "abc-SJC")
+	authorizedReq.Header.Set("Authorization", "Bearer "+verified.Token)
+	authorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(authorizedRec, authorizedReq)
+	if authorizedRec.Code != http.StatusOK {
+		t.Fatalf("session with token status = %d body=%s", authorizedRec.Code, authorizedRec.Body.String())
+	}
+}
+
 func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodOptions, "/api/turn", nil)

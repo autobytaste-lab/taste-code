@@ -717,21 +717,27 @@ func TestContextWindowMaxForUnknownModelDefaultsTo256K(t *testing.T) {
 	}
 }
 
-func TestMcpServerConfigsFromConfigIncludesGitHubStdio(t *testing.T) {
+func TestMcpServerConfigsFromConfigIncludesDefaultStdioServers(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	cfg, err := config.LoadFromDir(t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	servers := mcpServerConfigsFromConfig(cfg.FeatureConfig.Mcp)
-	if len(servers) != 1 {
-		t.Fatalf("servers len = %d, want 1: %+v", len(servers), servers)
+	if len(servers) != 2 {
+		t.Fatalf("servers len = %d, want 2: %+v", len(servers), servers)
 	}
 	if servers[0].Name != "github" || servers[0].Command != "docker" {
 		t.Fatalf("unexpected github MCP server config: %+v", servers[0])
 	}
 	if len(servers[0].Args) == 0 || servers[0].Args[len(servers[0].Args)-1] != "stdio" {
 		t.Fatalf("github MCP args should end with stdio: %+v", servers[0].Args)
+	}
+	if servers[1].Name != "railway-mcp-server" || servers[1].Command != "npx" {
+		t.Fatalf("unexpected railway MCP server config: %+v", servers[1])
+	}
+	if len(servers[1].Args) != 2 || servers[1].Args[0] != "-y" || servers[1].Args[1] != "@railway/mcp-server" {
+		t.Fatalf("railway MCP args = %+v, want [-y @railway/mcp-server]", servers[1].Args)
 	}
 }
 

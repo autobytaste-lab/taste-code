@@ -94,6 +94,53 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 }
 
+func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) {
+	repoRoot := t.TempDir()
+	workspaceRoot := filepath.Join(repoRoot, "clients", "flutter", "tastecode_ui")
+	libDir := filepath.Join(workspaceRoot, "lib")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatalf("mkdir lib dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(libDir, "main.dart"), []byte("void main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write main.dart: %v", err)
+	}
+	if _, err := osexec.Command("git", "-C", repoRoot, "init").CombinedOutput(); err != nil {
+		t.Skipf("git init unavailable: %v", err)
+	}
+
+	exec := NewToolExecutor(workspaceRoot)
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"find clients/flutter/tastecode_ui/lib -maxdepth 1 -type f -name '*.dart' -print"}`)
+	if err != nil {
+		t.Fatalf("repo-relative find should be rewritten to the git root: %v; output=%s", err, output)
+	}
+	expected := filepath.Join(repoRoot, "clients", "flutter", "tastecode_ui", "lib", "main.dart")
+	if !strings.Contains(output, expected) {
+		t.Fatalf("expected rewritten find output to contain %q, got %s", expected, output)
+	}
+}
+
+func TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspaceRoot, "lib"), 0o755); err != nil {
+		t.Fatalf("mkdir lib: %v", err)
+	}
+	command := normalizeAssistantBashPathOperands("find lib -name '*.dart' -print", workspaceRoot)
+	if !strings.Contains(command, filepath.Join(workspaceRoot, "lib")) {
+		t.Fatalf("expected lib operand to become absolute, got %q", command)
+	}
+	if !strings.Contains(command, "'*.dart'") {
+		t.Fatalf("quoted glob pattern should be preserved, got %q", command)
+	}
+
+	grepCommand := normalizeAssistantBashPathOperands("rg main.dart lib", workspaceRoot)
+	if strings.Contains(grepCommand, filepath.Join(workspaceRoot, "main.dart")) {
+		t.Fatalf("dotted search pattern should not become an absolute path, got %q", grepCommand)
+	}
+	if !strings.Contains(grepCommand, filepath.Join(workspaceRoot, "lib")) {
+		t.Fatalf("source directory operand should become absolute, got %q", grepCommand)
+	}
+}
+
 func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -960,6 +1007,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "automation":
 		return `{"action":"status","run_id":"probe"}`
+	case "railway":
+		return `{"action":"status"}`
 	case "video":
 		return `{"action":"status"}`
 	case "tool_search":
@@ -1093,6 +1142,7 @@ func rustToolNameAliases() map[string]string {
 		"TodoWrite":                    "todo_write",
 		"Skill":                        "skill",
 		"Agent":                        "agent",
+		"Railway":                      "railway",
 		"Video":                        "video",
 		"ToolSearch":                   "tool_search",
 		"ModelRegistryStatus":          "model_registry_status",
@@ -1153,5 +1203,39 @@ func rustToolNameAliases() map[string]string {
 		"RemoteTrigger":                "remote_trigger",
 		"MCP":                          "mcp",
 		"TestingPermission":            "testing_permission",
+	}
+}
+
+func TestRailwayMCPConfigAction(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+	output, err := exec.Execute(context.Background(), "railway", `{"action":"mcp_config","server_name":"railway"}`)
+	if err != nil {
+		t.Fatalf("railway mcp_config: %v", err)
+	}
+	var got struct {
+		ServerName string                            `json:"server_name"`
+		MCPServers map[string]map[string]interface{} `json:"mcpServers"`
+		AuthModes  []string                          `json:"auth_modes"`
+		NextSteps  []string                          `json:"next_steps"`
+	}
+	if err := json.Unmarshal([]byte(output), &got); err != nil {
+		t.Fatalf("decode output: %v\n%s", err, output)
+	}
+	if got.ServerName != "railway" {
+		t.Fatalf("server_name = %q, want railway", got.ServerName)
+	}
+	server := got.MCPServers["railway"]
+	if server == nil {
+		t.Fatalf("missing railway server in %#v", got.MCPServers)
+	}
+	if server["type"] != "stdio" || server["command"] != "npx" {
+		t.Fatalf("unexpected server config: %#v", server)
+	}
+	args, ok := server["args"].([]interface{})
+	if !ok || len(args) != 2 || args[0] != "-y" || args[1] != "@railway/mcp-server" {
+		t.Fatalf("args = %#v, want [-y @railway/mcp-server]", server["args"])
+	}
+	if len(got.AuthModes) == 0 || len(got.NextSteps) == 0 {
+		t.Fatalf("expected auth guidance and next steps: %#v", got)
 	}
 }

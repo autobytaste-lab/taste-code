@@ -1,8 +1,10 @@
 # TasteCode-Go Architecture
 
+Last updated: 2026-05-07
+
 ## 1. High-Level Overview
 
-TasteCode-Go is an AI coding assistant application written in Go. It provides an interactive terminal REPL, a browser UI, one-shot prompt execution, session persistence, built-in and plugin tools, MCP integration, local code intelligence, multi-agent orchestration, and telemetry.
+TasteCode-Go is an AI coding assistant application written in Go. It provides an interactive terminal REPL, a local browser/Web UI API, a Flutter desktop/mobile client shell, one-shot prompt execution, session persistence, built-in and plugin tools, MCP integration, local code intelligence, multi-agent orchestration, sandbox-aware command execution, and telemetry.
 
 The architecture follows a **layered, dependency-injected** design:
 
@@ -19,7 +21,7 @@ The architecture follows a **layered, dependency-injected** design:
 └───────────┴───────────┴──────────┴──────────┴──────────────────────┘
 ```
 
-The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations.
+The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations. UI-specific state such as project chat history, file uploads, and panels stays in client/Web UI layers; model turns, tools, permissions, sandbox status, and sessions stay in Go runtime/session packages.
 
 ---
 
@@ -46,6 +48,7 @@ Foundational types shared across the codebase:
 - Loaded from `.tastecode/settings.json`, `.tastecode.json`, home-directory settings, and environment variables.
 - Supports **scoped overrides** (workspace → home directory cascade via `config.Manager`).
 - Validates configuration at load time (`Validate()`) and normalizes feature defaults.
+- Parses sandbox configuration in both snake_case and camelCase forms so settings files and Web UI updates remain compatible (`filesystem_mode`/`filesystemMode`, `allowed_mounts`/`allowedMounts`, etc.).
 - Persists narrowly scoped UI mutations without rewriting unrelated settings, including plugin enablement (`SetPluginStateInSettings`) and browser/mac app server settings (`SetWebUIInSettings`).
 - `WebUIConfig` centralizes the local server host/port, read-header timeout, file-tree depth limits, and chat-history limit used by both the CLI `web` command and the Flutter/macOS client.
 
@@ -60,6 +63,7 @@ Foundational types shared across the codebase:
 - `SessionStore` — manages session lifecycle: create, load, list, fork, autosave.
 - Sessions are persisted as JSONL files (one line per message) under `.tastecode/sessions/`.
 - **Forking** creates a branch from the current session with parent tracking.
+- Session load repairs malformed provider transcripts before replay, including dropping unpaired tool uses/results and normalizing legacy tool-result-only messages to the `tool` role so exports and provider replay preserve valid tool pairs.
 
 ### `internal/acpx/` — ACPX Integration
 - Wraps the openclaw/acpx headless ACP client surface for editor and agent-protocol workflows.
@@ -86,6 +90,7 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `conversation.go` | `ConversationRuntime.RunTurn()` — the main loop: LLM request → stream events → tool execution → iteration |
 | `tool_executor.go` | Executes built-in tools (`bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`, etc.) with permission checks and hooks |
 | `permissions.go` / `permission_enforcer.go` | Permission policy engine: `readOnly` → `workspaceWrite` → `dangerFullAccess` escalation model |
+| `sandbox.go` + `internal/tools/sandbox.go` | Resolves sandbox capability/status and builds Linux namespace launchers used by bash execution and `tastecode sandbox` |
 | `compact.go` / `summary_compression.go` | Auto-compaction when token count exceeds threshold; LLM-driven summary compression |
 | `prompt_builder.go` | Builds system prompts with workspace context (CLAUDE.md, git status, diff) |
 | `mcp*.go` | MCP tool bridging — routes tool calls to external MCP servers |
@@ -138,7 +143,9 @@ Built on the BubbleTea TUI framework:
 ### `clients/flutter/tastecode_ui/` — Desktop/Mobile Client Shell
 - A Flutter client provides a richer local UI, including chat, project/runtime status panels, workspace browsing, settings, plugin management, and desktop/macOS packaging.
 - The client is intentionally thin: it communicates with the Go `internal/webui` HTTP API instead of embedding a separate conversation engine.
-- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go Web UI API shapes (settings, todos, plugins, runtime/session metadata).
+- Project management keeps sidebar chat history scoped to the active workspace. Archived history IDs are filtered locally so late panel refreshes do not reinsert archived chats, and untouched "New chat" placeholders are hidden from project history.
+- Chat input accepts text plus temporary attachments. Picked/dropped files and images are copied into an app-owned temp upload directory; prompts expose only those temporary paths to the assistant and never the user's original source path. Temporary uploads are deleted after processing, when removed from queued input, and on client disposal.
+- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go Web UI API shapes (settings, todos, plugins, runtime/session metadata) and UI-side helpers for tool previews, attachment prompt composition, temporary upload cleanup, archive filtering, and status rendering.
 
 ### `internal/tools/` — Built-in Tool Implementations
 Actual implementations of the core tools exposed to the LLM:
@@ -153,6 +160,8 @@ Actual implementations of the core tools exposed to the LLM:
 | `notebook/notebook_edit.go` | Jupyter notebook editing |
 | `pdf_extract.go` | PDF text extraction |
 | runtime tool adapters | Higher-level built-ins for video workflows, macOS automation, browser control, knowledge graph queries, model routing diagnostics, task/team workers, and structured planning helpers |
+
+Shell command execution returns structured stdout/stderr/exit metadata. Non-zero bash and PowerShell exits are surfaced as tool errors with the original output preserved, so the next assistant iteration can diagnose the failure and retry a corrected tool call instead of treating the command as a successful result.
 
 ### `internal/knowledgegraph/` — Local Code Knowledge Graph
 - Builds a persistent workspace index under `.tastecode/graph` with SQLite as the primary store plus JSON compatibility exports.
@@ -243,7 +252,7 @@ The core loop lives in `ConversationRuntime.RunTurn()`:
 ```
 
 **Step by step:**
-1. **User Input**: The TUI captures user text and passes it to `RunTurn(ctx, input)`.
+1. **User Input**: The TUI, Web UI, prompt command, or Flutter-backed API captures user text and passes it to `RunTurn(ctx, input)`. Flutter attachment prompts include only temporary upload paths.
 2. **Build Prompt**: System prompt is constructed from config + workspace context (CLAUDE.md, git status). Conversation history is assembled from the session's message list.
 3. **API Request**: Messages are sent via `api.Client.SendMessage()`, which returns a channel of stream events.
 4. **Stream Events**: Each event is handled:
@@ -251,9 +260,10 @@ The core loop lives in `ConversationRuntime.RunTurn()`:
    - `tool_use`: Permission check → tool execution (via `ToolExecutor.Execute()`) → tool result appended as a message.
    - `usage`: Token usage tracked cumulatively.
    - `message_delta` / `stop_reason`: Turn completion signal.
-5. **Iteration**: If the LLM requests more tool calls, steps 3–4 repeat (up to max iterations).
-6. **Auto-Compaction**: Before each API request, if input tokens exceed the threshold, the conversation is compacted by summarizing early messages via an LLM call.
-7. **Turn Complete**: Final assistant text and tool results are returned as a `TurnSummary`.
+5. **Tool result feedback**: Tool errors are preserved as `is_error` tool results. Bash and PowerShell non-zero exits include stdout, stderr, return-code interpretation, and an instruction for the assistant to diagnose and retry where possible.
+6. **Iteration**: If the LLM requests more tool calls, or needs to repair a failed call, steps 3–5 repeat (up to max iterations).
+7. **Auto-Compaction**: Before each API request, if input tokens exceed the threshold, the conversation is compacted by summarizing early messages via an LLM call.
+8. **Turn Complete**: Final assistant text and tool results are returned as a `TurnSummary`.
 
 ---
 
@@ -313,6 +323,12 @@ Three-tier permission model with escalation:
 Permission checks occur at two levels:
 1. **Pre-check** (`PermissionPolicy.Check()`): Quick allow/deny based on tool name and mode.
 2. **Contextual authorization** (`AuthorizeWithContext()`): Considers the specific input, permission context, and can prompt the user for approval via `PermissionPrompter`.
+
+Sandboxing is adjacent to, not a replacement for, permissions:
+- Permission mode decides whether a tool may run.
+- Sandbox config/status decides how shell commands are isolated when they run.
+- `tastecode sandbox` now reports the resolved runtime sandbox status from the same `internal/tools` implementation used by bash execution, including namespace support, network isolation, filesystem mode, allowed mounts, container markers, and fallback reasons.
+- Supported sandbox config keys accept both JSON naming styles used across the CLI and UI (`namespace_restrictions`/`namespaceRestrictions`, `network_isolation`/`networkIsolation`, `filesystem_mode`/`filesystemMode`, `allowed_mounts`/`allowedMounts`).
 
 ---
 
@@ -427,7 +443,8 @@ Optional JSONL trace files are written alongside logs, capturing API calls, tool
 
 ### Error Recovery
 - **Stream retries**: Empty streams from the API are retried up to 10 times.
-- **Session repair**: Malformed JSONL entries can be repaired using recovery recipes.
+- **Tool-call repair loop**: Failed tool executions are sent back to the provider as error tool results with actionable failure context, allowing the assistant to correct commands or tool inputs in the same turn.
+- **Session repair**: Malformed JSONL entries are repaired before replay; invalid tool-pair ordering is removed and legacy tool-result roles are normalized.
 - **MCP restarts**: Stdio subprocesses that crash are automatically restarted.
 
 ---
@@ -460,7 +477,7 @@ The `config.Manager` type orchestrates this cascade and merges configurations at
 | `export <session> [path]` | Export session to Markdown or text |
 | `state` | Show worker state from `.tastecode/worker-state.json` |
 | `chat` | Simple non-TUI chat mode (legacy) |
-| `sandbox` | Show sandbox status |
+| `sandbox` | Show resolved sandbox status and fallback reasons |
 | `acp` | Show ACP/Zed integration status and point to the acpx client surface |
 | `acpx` | Run or diagnose the openclaw/acpx headless ACP client (`doctor`, `repl`, `install-skill`, passthrough) |
 | `help [topic]` | Display help information |
@@ -475,6 +492,20 @@ Tests follow the Go convention of `*_test.go` files co-located with source:
 - **Helper fixtures**: Shared test helpers in `tools/test_helpers_test.go`.
 
 The dependency-injected design makes it easy to mock interfaces (`ToolExecutor`, `PermissionPolicy`) for isolated testing.
+
+Current full-suite verification command:
+
+```bash
+cd /Users/dev/autobytaste/taste-code/go
+go test ./...
+```
+
+Flutter UI runtime-model and helper coverage is maintained separately:
+
+```bash
+cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
+flutter test
+```
 
 ---
 

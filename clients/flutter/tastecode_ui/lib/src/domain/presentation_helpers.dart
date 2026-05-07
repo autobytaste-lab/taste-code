@@ -1,0 +1,2755 @@
+// Extracted from main.dart to keep UI components and runtime models maintainable.
+part of '../../main.dart';
+
+enum TodoStatus { pending, inProgress, completed }
+
+class TodoListItem {
+  const TodoListItem({
+    required this.content,
+    required this.status,
+    this.activeForm = '',
+  });
+
+  factory TodoListItem.fromJson(Map<String, dynamic> json) {
+    return TodoListItem(
+      content: _string(json['content'],
+          fallback: _string(json['task'],
+              fallback: _string(json['title'],
+                  fallback:
+                      _string(json['text'], fallback: _string(json['step']))))),
+      activeForm:
+          _string(json['activeForm'], fallback: _string(json['active_form'])),
+      status: _todoStatus(_string(json['status'],
+          fallback: _string(json['state'], fallback: 'pending'))),
+    );
+  }
+
+  final String content;
+  final TodoStatus status;
+  final String activeForm;
+}
+
+class TodoProgress {
+  const TodoProgress({
+    required this.total,
+    required this.completed,
+    required this.inProgress,
+  });
+
+  final int total;
+  final int completed;
+  final int inProgress;
+
+  int get pending => (total - completed - inProgress).clamp(0, total);
+  double get percent => total == 0 ? 0 : completed / total;
+}
+
+TodoProgress buildTodoProgress(List<TodoListItem> todos) {
+  return TodoProgress(
+    total: todos.length,
+    completed:
+        todos.where((todo) => todo.status == TodoStatus.completed).length,
+    inProgress:
+        todos.where((todo) => todo.status == TodoStatus.inProgress).length,
+  );
+}
+
+List<TodoListItem> activeTodoPopupTodos(
+  List<TodoListItem> todos, {
+  required bool turnActive,
+}) {
+  if (!turnActive || todos.isEmpty) {
+    return const [];
+  }
+  return todos;
+}
+
+List<TodoListItem> mergeTodoLists(
+  List<TodoListItem> persisted,
+  List<TodoListItem> transient,
+) {
+  if (persisted.isEmpty) {
+    return transient;
+  }
+  if (transient.isEmpty) {
+    return persisted;
+  }
+  final byContent = <String, TodoListItem>{};
+  for (final todo in persisted) {
+    final key = todo.content.trim();
+    if (key.isNotEmpty) {
+      byContent[key] = todo;
+    }
+  }
+  for (final todo in transient) {
+    final key = todo.content.trim();
+    if (key.isNotEmpty) {
+      byContent[key] = todo;
+    }
+  }
+  return byContent.values.toList();
+}
+
+Color todoStatusColor(TodoStatus status) {
+  return switch (status) {
+    TodoStatus.completed => _green,
+    TodoStatus.inProgress => _yellow,
+    TodoStatus.pending => _muted,
+  };
+}
+
+IconData todoStatusIcon(TodoStatus status) {
+  return switch (status) {
+    TodoStatus.completed => Icons.check_circle,
+    TodoStatus.inProgress => Icons.radio_button_checked,
+    TodoStatus.pending => Icons.radio_button_unchecked,
+  };
+}
+
+class TurnToolSummary {
+  const TurnToolSummary({
+    required this.changedFiles,
+    this.rawDiff = '',
+  });
+
+  final List<DiffFileSummary> changedFiles;
+  final String rawDiff;
+
+  bool get hasChanges => changedFiles.isNotEmpty;
+
+  int get added => changedFiles.fold<int>(0, (sum, file) => sum + file.added);
+
+  int get removed =>
+      changedFiles.fold<int>(0, (sum, file) => sum + file.removed);
+}
+
+TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
+  final files = <String, DiffFileSummary>{};
+  final rawDiffs = <String>[];
+  for (final tool in tools) {
+    final rawDiff = extractToolRawDiff(tool);
+    if (rawDiff.isNotEmpty) {
+      rawDiffs.add(rawDiff);
+    }
+    for (final file in extractChangedFileSummaries(tool)) {
+      final path = file.path.trim();
+      if (path.isEmpty) {
+        continue;
+      }
+      final existing = files[path];
+      files[path] = existing == null
+          ? file
+          : DiffFileSummary(
+              path: existing.path,
+              added: existing.added + file.added,
+              removed: existing.removed + file.removed,
+            );
+    }
+  }
+  return TurnToolSummary(
+    changedFiles: files.values.take(12).toList(),
+    rawDiff: rawDiffs.join('\n'),
+  );
+}
+
+TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
+  for (final message in messages.toList().reversed) {
+    if (message.role != MessageRole.assistant) {
+      continue;
+    }
+    return buildTurnToolSummary(message.tools.values.toList());
+  }
+  return null;
+}
+
+class ToolLineSummary {
+  const ToolLineSummary({
+    required this.title,
+    required this.meta,
+    required this.filePath,
+    required this.added,
+    required this.removed,
+    required this.color,
+  });
+
+  final String title;
+  final String meta;
+  final String filePath;
+  final int added;
+  final int removed;
+  final Color color;
+}
+
+class ToolFriendlyDetail {
+  const ToolFriendlyDetail({
+    required this.label,
+    required this.value,
+    this.isError = false,
+  });
+
+  final String label;
+  final String value;
+  final bool isError;
+}
+
+class ToolDisplayGroup {
+  const ToolDisplayGroup({
+    required this.tools,
+    required this.kind,
+  });
+
+  final List<RuntimeTool> tools;
+  final ToolDisplayGroupKind kind;
+
+  bool get exploring => kind == ToolDisplayGroupKind.exploring;
+  bool get activity => kind == ToolDisplayGroupKind.activity;
+  bool get independent => kind == ToolDisplayGroupKind.independent;
+}
+
+enum ToolDisplayGroupKind { exploring, activity, independent }
+
+List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
+  final groups = <ToolDisplayGroup>[];
+  var pending = <RuntimeTool>[];
+  ToolDisplayGroupKind? pendingKind;
+
+  void flushPending() {
+    if (pending.isEmpty || pendingKind == null) {
+      return;
+    }
+    groups.add(ToolDisplayGroup(
+      tools: List<RuntimeTool>.unmodifiable(pending),
+      kind: pendingKind!,
+    ));
+    pending = <RuntimeTool>[];
+    pendingKind = null;
+  }
+
+  void addPending(RuntimeTool tool, ToolDisplayGroupKind kind) {
+    if (pendingKind != kind) {
+      flushPending();
+      pendingKind = kind;
+    }
+    pending.add(tool);
+  }
+
+  for (final tool in tools) {
+    if (isIndependentTool(tool)) {
+      flushPending();
+      groups.add(ToolDisplayGroup(
+        tools: [tool],
+        kind: ToolDisplayGroupKind.independent,
+      ));
+      continue;
+    }
+    if (isExplorationTool(tool.name)) {
+      addPending(tool, ToolDisplayGroupKind.exploring);
+      continue;
+    }
+    addPending(tool, ToolDisplayGroupKind.activity);
+  }
+  flushPending();
+  return groups;
+}
+
+bool isExplorationTool(String name) {
+  final simple = simplifyToolName(name);
+  return simple == 'read' || simple == 'search';
+}
+
+bool isIndependentTool(RuntimeTool tool) {
+  return isFileChangeTool(tool) || isExecutionTool(tool);
+}
+
+bool isExecutionTool(RuntimeTool tool) {
+  return simplifyToolName(tool.name) == 'terminal';
+}
+
+bool isFileChangeTool(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+    return true;
+  }
+  if (_hasPatchChangeInput(tool.input)) {
+    return true;
+  }
+  if (extractToolPatchPreviewLines(tool).isNotEmpty) {
+    return true;
+  }
+  final totals = _toolChangeTotals(tool);
+  return totals.added > 0 || totals.removed > 0;
+}
+
+String activityToolLabel(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final title = summary.title.trim();
+  final meta = summary.meta.trim();
+  if (meta.isNotEmpty && title == simplifyToolName(tool.name)) {
+    return '$title $meta';
+  }
+  if (title.isNotEmpty && title != 'tool') {
+    return title;
+  }
+  if (meta.isNotEmpty) {
+    return meta;
+  }
+  return summarizeToolInput(tool.input);
+}
+
+String explorationToolLabel(RuntimeTool tool) => activityToolLabel(tool);
+
+String extractToolRawDiff(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
+  if (gitDiff is String && parseDiffFileSummaries(gitDiff).isNotEmpty) {
+    return gitDiff;
+  }
+  if (parseDiffFileSummaries(tool.output).isNotEmpty) {
+    return tool.output;
+  }
+  return '';
+}
+
+ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+  final patchLines = extractToolPatchPreviewLines(tool);
+  final totals = _toolChangeTotals(tool);
+  var filePath = _toolFilePath(inputMap, outputMap);
+  if (filePath.isEmpty) {
+    filePath = _patchToolFilePath(tool.input);
+  }
+  if (filePath.isEmpty) {
+    filePath = _patchToolFilePath(tool.output);
+  }
+  final patchVerb = _patchToolVerb(tool.input);
+  final hasPatchInput =
+      patchVerb.isNotEmpty || _hasPatchChangeInput(tool.input);
+  final isFileOperation = simple == 'read' ||
+      simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create';
+  final hasFileChange = simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      patchLines.isNotEmpty ||
+      hasPatchInput;
+  final hasFileTarget =
+      isFileOperation && filePath.isNotEmpty && _looksLikePath(filePath);
+  final command = _toolCommand(tool.input);
+  final statusMeta = toolStatusMeta(tool);
+  final title = simple == 'terminal' && command.isNotEmpty
+      ? 'run ${previewText(command, max: 64)}'
+      : hasFileChange
+          ? '${patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap)} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
+          : hasFileTarget
+              ? '${_fileToolVerb(simple, outputMap)} ${_basename(filePath)}'
+              : toolTitle(tool);
+  final inputMeta = hasFileChange || hasFileTarget || simple == 'terminal'
+      ? ''
+      : previewText(summarizeToolInput(tool.input), max: 90);
+  final meta = [
+    if (statusMeta.isNotEmpty) statusMeta,
+    if (inputMeta.isNotEmpty) inputMeta,
+  ].join(' · ');
+  final completedLegacyTimeout =
+      _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap);
+  final color = tool.isError && !completedLegacyTimeout
+      ? _red
+      : tool.running
+          ? _blue
+          : hasFileChange
+              ? _yellow
+              : _muted;
+  return ToolLineSummary(
+    title: title.trim().isEmpty ? 'tool' : title,
+    meta: meta,
+    filePath: filePath,
+    added: totals.added,
+    removed: totals.removed,
+    color: color,
+  );
+}
+
+String toolLineStatusText(RuntimeTool tool) {
+  final meta = toolStatusMeta(tool).trim();
+  if (meta.isNotEmpty) {
+    return meta;
+  }
+  if (tool.running) {
+    return 'running';
+  }
+  if (tool.isError) {
+    return 'error';
+  }
+  return '';
+}
+
+bool toolLineSucceeded(RuntimeTool tool) {
+  if (tool.running || toolLineFailed(tool)) {
+    return false;
+  }
+  final label = _toolStatusLabel(tool, _decodeToolMap(tool.output)).trim();
+  return label.isEmpty || label == 'success';
+}
+
+bool toolLineFailed(RuntimeTool tool) {
+  if (tool.running) {
+    return false;
+  }
+  final status = _toolStatusLabel(tool, _decodeToolMap(tool.output));
+  if (status == 'success') {
+    return false;
+  }
+  if (tool.isError) {
+    return true;
+  }
+  return _toolStatusIsFailure(status);
+}
+
+bool _toolStatusIsFailure(String status) {
+  final normalized = status.trim().toLowerCase();
+  if (normalized.isEmpty || normalized == 'success') {
+    return false;
+  }
+  if (normalized == 'timeout' ||
+      normalized == 'idle_timeout' ||
+      normalized == 'idle timeout' ||
+      normalized == 'interrupted' ||
+      normalized == 'error' ||
+      normalized == 'failed' ||
+      normalized == 'failure') {
+    return true;
+  }
+  return normalized.startsWith('exit ') ||
+      normalized.startsWith('exit_code:') ||
+      normalized.startsWith('exit code');
+}
+
+String _successStatusMeta(String statusText) {
+  var text = statusText.trim();
+  if (text == 'success') {
+    return '';
+  }
+  if (text.startsWith('success · ')) {
+    return text.substring('success · '.length).trim();
+  }
+  return text;
+}
+
+String toolLineSecondaryMeta(RuntimeTool tool, ToolLineSummary summary) {
+  final meta = summary.meta.trim();
+  if (meta.isEmpty) {
+    return '';
+  }
+  final status = toolLineStatusText(tool);
+  if (status.isEmpty) {
+    return meta;
+  }
+  if (meta == status) {
+    return '';
+  }
+  final prefix = '$status · ';
+  if (meta.startsWith(prefix)) {
+    return meta.substring(prefix.length).trim();
+  }
+  return meta;
+}
+
+List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+
+  final recordFiles = _changedFileRecordSummaries(outputMap);
+  if (recordFiles.isNotEmpty) {
+    return recordFiles;
+  }
+
+  final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
+  if (gitDiff is String && gitDiff.trim().isNotEmpty) {
+    final files = parseDiffFileSummaries(gitDiff);
+    if (files.isNotEmpty) {
+      return files;
+    }
+  }
+
+  final outputDiffFiles = parseDiffFileSummaries(tool.output);
+  if (outputDiffFiles.isNotEmpty) {
+    return outputDiffFiles;
+  }
+
+  final patch = _findNestedToolValue(outputMap, 'structuredPatch');
+  final patchTotals = _countPatchLines(patch);
+  if (patchTotals.added > 0 || patchTotals.removed > 0) {
+    final filePath = _toolFilePath(inputMap, outputMap);
+    if (filePath.isNotEmpty) {
+      return [
+        DiffFileSummary(
+          path: filePath,
+          added: patchTotals.added,
+          removed: patchTotals.removed,
+        ),
+      ];
+    }
+  }
+
+  final patchFiles = [
+    ...parsePatchFileSummaries(tool.input),
+    ...parsePatchFileSummaries(tool.output),
+  ];
+  if (patchFiles.isNotEmpty) {
+    return patchFiles;
+  }
+
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+    final summary = buildToolLineSummary(tool);
+    if (summary.filePath.isNotEmpty) {
+      return [
+        DiffFileSummary(
+          path: summary.filePath,
+          added: summary.added,
+          removed: summary.removed,
+        ),
+      ];
+    }
+  }
+
+  return const [];
+}
+
+List<DiffFileSummary> _changedFileRecordSummaries(
+  Map<String, dynamic> outputMap,
+) {
+  final files = <DiffFileSummary>[];
+
+  void collect(Iterable<Object?> records, {required bool allowZeroChange}) {
+    for (final item in records) {
+      final record = _jsonMap(item);
+      if (record.isEmpty) {
+        continue;
+      }
+      final path = _changedFileRecordPath(record);
+      if (path.isEmpty) {
+        continue;
+      }
+      final added = _int(record['addedLines'],
+          fallback: _int(record['added_lines'],
+              fallback:
+                  _int(record['additions'], fallback: _int(record['added']))));
+      final removed = _int(record['removedLines'],
+          fallback: _int(record['removed_lines'],
+              fallback: _int(record['deletions'],
+                  fallback: _int(record['removed']))));
+      if (!allowZeroChange && added == 0 && removed == 0) {
+        continue;
+      }
+      files.add(DiffFileSummary(path: path, added: added, removed: removed));
+    }
+  }
+
+  collect(_list(outputMap['changedFiles']), allowZeroChange: true);
+  collect(_list(outputMap['changed_files']), allowZeroChange: true);
+  collect(_list(outputMap['files']), allowZeroChange: false);
+  return files;
+}
+
+String _changedFileRecordPath(Map<String, dynamic> record) {
+  for (final key in const [
+    'path',
+    'filePath',
+    'file_path',
+    'file',
+    'name',
+  ]) {
+    final value = _string(record[key]).trim();
+    if (value.isNotEmpty && _looksLikePath(value)) {
+      return value;
+    }
+  }
+  return '';
+}
+
+_DiffTotals _toolChangeTotals(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final patch = _findNestedToolValue(outputMap, 'structuredPatch');
+  final patchTotals = _countPatchLines(patch);
+  if (patchTotals.added > 0 || patchTotals.removed > 0) {
+    return patchTotals;
+  }
+  final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
+  if (gitDiff is String && gitDiff.trim().isNotEmpty) {
+    return _diffTotals(RuntimeDiff(
+      diff: gitDiff,
+      hasChanges: true,
+      truncated: false,
+      error: '',
+    ));
+  }
+  final changedFileTotals = _countChangedFileRecords(outputMap);
+  if (changedFileTotals.added > 0 || changedFileTotals.removed > 0) {
+    return changedFileTotals;
+  }
+  final inputMap = _decodeToolMap(tool.input);
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'edit') {
+    return _DiffTotals(
+      files: 1,
+      added: _lineCount(_string(inputMap['new_string'])),
+      removed: _lineCount(_string(inputMap['old_string'])),
+    );
+  }
+  if (simple == 'write' || simple == 'create') {
+    final contentLines = _lineCount(_string(inputMap['content']));
+    final original = _findNestedToolValue(outputMap, 'originalFile');
+    return _DiffTotals(
+      files: 1,
+      added: contentLines,
+      removed: original is String ? _lineCount(original) : 0,
+    );
+  }
+  return const _DiffTotals(files: 0, added: 0, removed: 0);
+}
+
+_DiffTotals _countChangedFileRecords(Map<String, dynamic> outputMap) {
+  final records = [
+    ..._list(outputMap['changedFiles']),
+    ..._list(outputMap['changed_files']),
+    ..._list(outputMap['files']),
+  ];
+  var files = 0;
+  var added = 0;
+  var removed = 0;
+  for (final item in records) {
+    final record = _jsonMap(item);
+    if (record.isEmpty) {
+      continue;
+    }
+    files++;
+    added += _int(record['addedLines'],
+        fallback: _int(record['added_lines'],
+            fallback:
+                _int(record['additions'], fallback: _int(record['added']))));
+    removed += _int(record['removedLines'],
+        fallback: _int(record['removed_lines'],
+            fallback:
+                _int(record['deletions'], fallback: _int(record['removed']))));
+  }
+  return _DiffTotals(files: files, added: added, removed: removed);
+}
+
+List<String> extractToolPatchPreviewLines(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final patch = _findNestedToolValue(outputMap, 'structuredPatch');
+  if (patch is! List) {
+    return const [];
+  }
+  final lines = <String>[];
+  for (final hunk in patch) {
+    if (hunk is! Map) {
+      continue;
+    }
+    for (final line in _list(hunk['lines'])) {
+      final text = line.toString();
+      if (text.startsWith('+') || text.startsWith('-')) {
+        lines.add(text);
+      }
+    }
+  }
+  return lines;
+}
+
+_DiffTotals _countPatchLines(Object? patch) {
+  if (patch is! List) {
+    return const _DiffTotals(files: 0, added: 0, removed: 0);
+  }
+  var added = 0;
+  var removed = 0;
+  for (final hunk in patch) {
+    if (hunk is! Map) {
+      continue;
+    }
+    for (final rawLine in _list(hunk['lines'])) {
+      final line = rawLine.toString();
+      if (line.startsWith('+') && !line.startsWith('+++')) {
+        added++;
+      } else if (line.startsWith('-') && !line.startsWith('---')) {
+        removed++;
+      }
+    }
+  }
+  return _DiffTotals(
+    files: added > 0 || removed > 0 ? 1 : 0,
+    added: added,
+    removed: removed,
+  );
+}
+
+Map<String, dynamic> _decodeToolMap(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return <String, dynamic>{};
+  }
+  try {
+    return _jsonMap(jsonDecode(trimmed));
+  } catch (_) {
+    return <String, dynamic>{};
+  }
+}
+
+Object? _findNestedToolValue(Object? value, String key) {
+  if (value is Map) {
+    for (final entry in value.entries) {
+      if (entry.key.toString() == key) {
+        return entry.value;
+      }
+      final found = _findNestedToolValue(entry.value, key);
+      if (found != null) {
+        return found;
+      }
+    }
+  } else if (value is List) {
+    for (final item in value) {
+      final found = _findNestedToolValue(item, key);
+      if (found != null) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+String _toolFilePath(
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  for (final value in [
+    outputMap['filePath'],
+    outputMap['path'],
+    outputMap['file_path'],
+    outputMap['absolute_path'],
+    _findNestedToolValue(outputMap, 'filePath'),
+    _findNestedToolValue(outputMap, 'file_path'),
+    _findNestedToolValue(outputMap, 'path'),
+    _findNestedToolValue(outputMap, 'absolute_path'),
+    _findNestedToolValue(outputMap, 'targetPath'),
+    _findNestedToolValue(outputMap, 'target_path'),
+    inputMap['path'],
+    inputMap['filePath'],
+    inputMap['file_path'],
+    inputMap['absolute_path'],
+    inputMap['targetPath'],
+    inputMap['target_path'],
+    inputMap['file'],
+    _findNestedToolValue(inputMap, 'filePath'),
+    _findNestedToolValue(inputMap, 'file_path'),
+    _findNestedToolValue(inputMap, 'path'),
+    _findNestedToolValue(inputMap, 'absolute_path'),
+    _findNestedToolValue(inputMap, 'targetPath'),
+    _findNestedToolValue(inputMap, 'target_path'),
+  ]) {
+    final text = _string(value).trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+  }
+  return '';
+}
+
+String _fileToolVerb(String simple, Map<String, dynamic> outputMap) {
+  final type = _string(outputMap['type']).toLowerCase();
+  if (type == 'create') {
+    return 'created';
+  }
+  return switch (simple) {
+    'edit' => 'edited',
+    'write' => 'wrote',
+    'create' => 'created',
+    'read' => 'read',
+    _ => 'changed',
+  };
+}
+
+int _lineCount(String value) {
+  if (value.isEmpty) {
+    return 0;
+  }
+  final lines = value.split('\n');
+  if (lines.isNotEmpty && lines.last.isEmpty && value.endsWith('\n')) {
+    return lines.length - 1;
+  }
+  return lines.length;
+}
+
+List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  final summary = buildToolLineSummary(tool);
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+  final completedLegacyTimeout =
+      _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap);
+  final details = <ToolFriendlyDetail>[];
+  final seen = <String>{};
+
+  void add(String label, String value, {bool isError = false}) {
+    final normalized = value.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    final key = '${label.toLowerCase()}::$normalized';
+    if (!seen.add(key)) {
+      return;
+    }
+    details.add(ToolFriendlyDetail(
+      label: label,
+      value: normalized,
+      isError: isError,
+    ));
+  }
+
+  final target = summary.filePath.isNotEmpty
+      ? summary.filePath
+      : _firstKnownToolString(inputMap, const [
+          'path',
+          'filePath',
+          'file_path',
+          'absolute_path',
+          'targetPath',
+          'target_path',
+          'url',
+        ]);
+  if (target.isNotEmpty) {
+    add(_looksLikePath(target) ? 'file' : 'target', target);
+  }
+
+  final command = _toolCommand(tool.input);
+  if (command.isNotEmpty) {
+    add('command', command);
+  }
+
+  if (simple == 'search') {
+    final query = _firstKnownToolString(inputMap, const [
+      'query',
+      'pattern',
+      'search',
+      'needle',
+    ]);
+    add('search', query);
+    add('result', toolOutputPreview(tool));
+  } else if (simple == 'read') {
+    add('range', _toolReadLineRange(inputMap, outputMap));
+    add('result', toolOutputPreview(tool));
+  } else if (simple == 'terminal') {
+    final cwd = _firstKnownToolString(inputMap, const ['cwd', 'workingDir']);
+    final stderrLines = _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap)
+        ? const <String>[]
+        : _nonLegacyTimeoutStderrLines(
+            _firstKnownToolString(outputMap, const ['stderr']),
+          );
+    add('folder', cwd);
+    final autoInstall = _bashAutoInstallPreview(outputMap);
+    add('install', autoInstall,
+        isError:
+            autoInstall.contains('failed') || autoInstall.contains('skipped'));
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
+    add('stdout', _firstKnownToolString(outputMap, const ['stdout']));
+    add('stderr', stderrLines.join('\n'), isError: true);
+  } else if (isFileChangeTool(tool)) {
+    final totals = _toolChangeTotals(tool);
+    if (totals.added > 0 || totals.removed > 0) {
+      add('changes', '+${totals.added} -${totals.removed}');
+    }
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
+  } else if (simple == 'todo') {
+    final todos = _friendlyTodoDetail(inputMap, outputMap);
+    if (todos.isNotEmpty) {
+      add('todos', todos);
+    }
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
+  } else {
+    _addFriendlyKnownFields(add, inputMap);
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
+    if (details.length < 4) {
+      _addFriendlyGenericFields(add, inputMap);
+    }
+  }
+
+  if (tool.isError &&
+      !completedLegacyTimeout &&
+      details.every((detail) => !detail.isError)) {
+    final error = _firstKnownToolString(outputMap, const [
+      'error',
+      'message',
+      'detail',
+      'stderr',
+    ]);
+    add('error', error, isError: true);
+  }
+  if (details.isEmpty) {
+    add('summary', summary.title);
+  }
+  return details;
+}
+
+void _addFriendlyKnownFields(
+  void Function(String label, String value, {bool isError}) add,
+  Map<String, dynamic> inputMap,
+) {
+  for (final item in const [
+    ('action', ['action', 'mode']),
+    ('prompt', ['prompt', 'input', 'text']),
+    ('objective', ['objective', 'goal']),
+    ('url', ['url']),
+    ('query', ['query', 'pattern']),
+    ('target', ['target', 'name']),
+  ]) {
+    add(item.$1, _firstKnownToolString(inputMap, item.$2));
+  }
+}
+
+void _addFriendlyGenericFields(
+  void Function(String label, String value, {bool isError}) add,
+  Map<String, dynamic> inputMap,
+) {
+  var count = 0;
+  for (final entry in inputMap.entries) {
+    if (count >= 4 || _isInternalToolField(entry.key)) {
+      continue;
+    }
+    final value = _friendlyToolValue(entry.value);
+    if (value.isEmpty) {
+      continue;
+    }
+    add(_humanizeToolKey(entry.key), value);
+    count++;
+  }
+}
+
+bool _isInternalToolField(String key) {
+  final normalized = key.replaceAll('_', '').replaceAll('-', '').toLowerCase();
+  return const {
+    'id',
+    'tooluseid',
+    'toolcallid',
+    'callid',
+    'allowedmounts',
+    'sandboxpermissions',
+    'sandbox',
+    'timeoutms',
+    'timeout',
+    'metadata',
+    'raw',
+  }.contains(normalized);
+}
+
+String _friendlyTodoDetail(
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  final todos = [
+    ..._list(outputMap['newTodos']),
+    ..._list(outputMap['new_todos']),
+    ..._list(outputMap['todos']),
+    ..._list(inputMap['todos']),
+  ];
+  if (todos.isEmpty) {
+    return '';
+  }
+  return todos.take(8).map((item) {
+    final map = _jsonMap(item);
+    if (map.isEmpty) {
+      return '- ${item.toString()}';
+    }
+    final content = _string(map['content'],
+        fallback: _string(map['task'],
+            fallback: _string(map['title'], fallback: _string(map['text']))));
+    final status = _string(map['status'], fallback: _string(map['state']));
+    return status.trim().isEmpty ? '- $content' : '- [$status] $content';
+  }).join('\n');
+}
+
+String _toolReadLineRange(
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  final file = _jsonMap(outputMap['file']);
+  final source = file.isNotEmpty ? file : outputMap;
+  final start = _int(source['startLine'],
+      fallback: _int(source['start_line'],
+          fallback: _int(inputMap['startLine'],
+              fallback: _int(inputMap['start_line']))));
+  final count = _int(source['numLines'],
+      fallback: _int(source['num_lines'],
+          fallback:
+              _int(inputMap['limit'], fallback: _int(inputMap['lines']))));
+  if (count <= 0) {
+    return '';
+  }
+  final first = start <= 0 ? 1 : start;
+  return 'lines $first-${first + count - 1}';
+}
+
+String _toolCommand(String rawInput) {
+  final trimmed = rawInput.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  final inputMap = _decodeToolMap(trimmed);
+  if (inputMap.isEmpty) {
+    return trimmed.startsWith('{') || trimmed.startsWith('[') ? '' : trimmed;
+  }
+  final direct = _firstKnownToolString(inputMap, const [
+    'command',
+    'cmd',
+    'script',
+    'shellCommand',
+    'shell_command',
+  ]);
+  if (direct.isNotEmpty) {
+    return direct;
+  }
+  final arguments =
+      inputMap['arguments'] ?? inputMap['args'] ?? inputMap['argv'];
+  final fromArguments = _commandFromToolValue(arguments);
+  if (fromArguments.isNotEmpty) {
+    return fromArguments;
+  }
+  return '';
+}
+
+String _commandFromToolValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final parsed = _decodeToolMap(trimmed);
+    if (parsed.isNotEmpty) {
+      return _firstKnownToolString(parsed, const [
+        'command',
+        'cmd',
+        'script',
+        'shellCommand',
+        'shell_command',
+      ]);
+    }
+    return trimmed;
+  }
+  if (value is List) {
+    return value.map((item) => item.toString()).where((item) {
+      return item.trim().isNotEmpty;
+    }).join(' ');
+  }
+  if (value is Map) {
+    return _firstKnownToolString(_jsonMap(value), const [
+      'command',
+      'cmd',
+      'script',
+      'shellCommand',
+      'shell_command',
+    ]);
+  }
+  return '';
+}
+
+String toolStatusMeta(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  final status = _toolStatusLabel(tool, outputMap);
+  final duration = _toolDurationLabel(outputMap);
+  return [
+    if (status.isNotEmpty) status,
+    if (duration.isNotEmpty) duration,
+  ].join(' · ');
+}
+
+String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
+  if (tool.running) {
+    return 'running';
+  }
+  if (_bashOutputLooksFailedDespiteLegacyTimeout(outputMap)) {
+    return 'error';
+  }
+  if (_bashOutputLooksCompletedDespiteLegacyTimeout(outputMap)) {
+    return 'success';
+  }
+  if (_bool(outputMap['interrupted'])) {
+    final reason = _string(outputMap['returnCodeInterpretation'],
+            fallback: _string(outputMap['return_code_interpretation']))
+        .trim();
+    return reason.isEmpty ? 'interrupted' : reason;
+  }
+  final interpretation = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim();
+  if (interpretation.startsWith('exit_code:')) {
+    final code = interpretation.substring('exit_code:'.length).trim();
+    return code == '0' ? 'success' : 'exit $code';
+  }
+  if (interpretation.isNotEmpty) {
+    if (interpretation == 'ok' ||
+        interpretation == 'done' ||
+        interpretation == 'completed') {
+      return 'success';
+    }
+    return interpretation.replaceAll('_', ' ');
+  }
+  final exitCode = _optionalInt(outputMap['exitCode']) ??
+      _optionalInt(outputMap['exit_code']) ??
+      _optionalInt(outputMap['returnCode']) ??
+      _optionalInt(outputMap['return_code']);
+  if (exitCode != null) {
+    return exitCode == 0 ? 'success' : 'exit $exitCode';
+  }
+  if (simplifyToolName(tool.name) == 'terminal' &&
+      _toolFailureEvidenceTextLooksLikeFailure(
+        outputMap.isEmpty ? tool.output : _toolFailureEvidenceText(outputMap),
+      )) {
+    return 'error';
+  }
+  if (tool.isError) {
+    return 'error';
+  }
+  final status = _string(outputMap['status']).trim().toLowerCase();
+  if (status.isNotEmpty) {
+    if (status == 'ok' || status == 'done' || status == 'completed') {
+      return 'success';
+    }
+    return status;
+  }
+  if (tool.output.trim().isNotEmpty) {
+    return 'success';
+  }
+  return '';
+}
+
+bool _bashOutputLooksCompletedDespiteLegacyTimeout(
+  Map<String, dynamic> outputMap,
+) {
+  if (!_bool(outputMap['interrupted'])) {
+    return false;
+  }
+  final reason = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim()
+      .toLowerCase();
+  if (!_isLegacyTimeoutReason(reason)) {
+    return false;
+  }
+  if (_bashOutputLooksFailedDespiteLegacyTimeout(outputMap)) {
+    return false;
+  }
+  final stdout = _string(outputMap['stdout']).trim();
+  if (stdout.isEmpty) {
+    return false;
+  }
+  return _nonLegacyTimeoutStderrLines(_string(outputMap['stderr'])).isEmpty;
+}
+
+bool _bashOutputLooksFailedDespiteLegacyTimeout(
+  Map<String, dynamic> outputMap,
+) {
+  if (!_bool(outputMap['interrupted'])) {
+    return false;
+  }
+  final reason = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim()
+      .toLowerCase();
+  if (!_isLegacyTimeoutReason(reason)) {
+    return false;
+  }
+  return _toolFailureEvidenceTextLooksLikeFailure(
+    _toolFailureEvidenceText(outputMap),
+  );
+}
+
+bool _isLegacyTimeoutReason(String reason) {
+  return reason == 'timeout' ||
+      reason == 'idle_timeout' ||
+      reason == 'idle timeout';
+}
+
+List<String> _nonLegacyTimeoutStderrLines(String stderr) {
+  final lines = stderr
+      .split('\n')
+      .map((line) => line.trimRight())
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+  return [
+    for (final line in lines)
+      if (!_isLegacyTimeoutMarker(line)) line,
+  ];
+}
+
+bool _isLegacyTimeoutMarker(String text) {
+  final lower = text.trim().toLowerCase();
+  return lower == 'command interrupted: timeout' ||
+      lower == 'command interrupted: idle_timeout' ||
+      lower == 'command interrupted: idle timeout' ||
+      lower == 'command exceeded timeout' ||
+      lower.startsWith('command exceeded timeout of ');
+}
+
+String _toolFailureEvidenceText(Map<String, dynamic> outputMap) {
+  return [
+    _string(outputMap['stdout']),
+    _nonLegacyTimeoutStderrLines(_string(outputMap['stderr'])).join('\n'),
+    _string(outputMap['error']),
+    _string(outputMap['message']),
+    _string(outputMap['detail']),
+  ].where((item) => item.trim().isNotEmpty).join('\n');
+}
+
+bool _toolFailureEvidenceTextLooksLikeFailure(String text) {
+  final lower = text.toLowerCase();
+  if (lower.trim().isEmpty) {
+    return false;
+  }
+  return lower.contains('traceback (most recent call last)') ||
+      lower.contains('filenotfounderror') ||
+      lower.contains('modulenotfounderror') ||
+      lower.contains('permissionerror') ||
+      lower.contains('syntaxerror') ||
+      lower.contains('systemexit') ||
+      lower.contains('target block not found') ||
+      lower.contains('no such file or directory') ||
+      lower.contains('file not found');
+}
+
+String _toolDurationLabel(Map<String, dynamic> outputMap) {
+  final durationMs = _optionalInt(outputMap['durationMs']) ??
+      _optionalInt(outputMap['duration_ms']) ??
+      _optionalInt(outputMap['elapsedMs']) ??
+      _optionalInt(outputMap['elapsed_ms']);
+  if (durationMs == null || durationMs <= 0) {
+    return '';
+  }
+  if (durationMs < 1000) {
+    return '${durationMs}ms';
+  }
+  final seconds = durationMs / 1000;
+  return seconds >= 10
+      ? '${seconds.toStringAsFixed(0)}s'
+      : '${seconds.toStringAsFixed(1)}s';
+}
+
+int? _optionalInt(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(value.toString());
+}
+
+String _firstKnownToolString(Map<String, dynamic> map, List<String> keys) {
+  for (final key in keys) {
+    final value = _string(map[key]).trim();
+    if (value.isNotEmpty) {
+      return value;
+    }
+  }
+  for (final key in keys) {
+    final value = _findNestedToolValue(map, key);
+    final text = _string(value).trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+  }
+  return '';
+}
+
+String _friendlyToolValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    return trimmed;
+  }
+  if (value is num || value is bool) {
+    return value.toString();
+  }
+  if (value is List) {
+    if (value.isEmpty) {
+      return '';
+    }
+    return value.take(6).map(_friendlyToolValue).where((item) {
+      return item.trim().isNotEmpty;
+    }).join('\n');
+  }
+  if (value is Map) {
+    final map = _jsonMap(value);
+    for (final key in const ['message', 'summary', 'status', 'path', 'name']) {
+      final text = _string(map[key]).trim();
+      if (text.isNotEmpty) {
+        return text;
+      }
+    }
+    return '${map.length} fields';
+  }
+  return value.toString();
+}
+
+String toolFullData(RuntimeTool tool) {
+  return formatToolFriendlyDetails(tool);
+}
+
+String formatChatConversationTranscript(ChatConversation chat) {
+  final messages = chat.messages.where(_chatMessageHasTranscriptContent);
+  if (messages.isEmpty) {
+    return '';
+  }
+  final lines = <String>[
+    '# ${chat.resolvedTitle}',
+    if (chat.workspacePath.trim().isNotEmpty)
+      'Workspace: ${chat.workspacePath}',
+    'Messages: ${chat.userCount} user / ${chat.assistantCount} assistant',
+    '',
+  ];
+  for (final message in messages) {
+    final role = message.role == MessageRole.user ? 'User' : 'Assistant';
+    lines.add('## $role');
+    final body = formatChatMessageTranscript(message).trimRight();
+    if (body.isNotEmpty) {
+      lines.add(body);
+    }
+    lines.add('');
+  }
+  return '${lines.join('\n').trimRight()}\n';
+}
+
+String formatChatMessageCopyText(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trimRight();
+  }
+  final textBlocks = <String>[];
+  for (final element in message.displayElements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    final text = element.text.trimRight();
+    if (text.isNotEmpty) {
+      textBlocks.add(text);
+    }
+  }
+  if (textBlocks.isNotEmpty) {
+    return textBlocks.join('\n\n').trimRight();
+  }
+  return message.text.trimRight();
+}
+
+Future<void> copyChatMessageText(
+  BuildContext context,
+  ChatMessage message,
+) async {
+  final text = formatChatMessageCopyText(message).trimRight();
+  if (text.trim().isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Nothing to copy')),
+    );
+    return;
+  }
+  await Clipboard.setData(ClipboardData(text: text));
+  if (!context.mounted) {
+    return;
+  }
+  final label =
+      message.role == MessageRole.user ? 'Prompt copied' : 'Response copied';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+}
+
+bool _chatMessageHasTranscriptContent(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trim().isNotEmpty;
+  }
+  for (final element in message.displayElements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        if (element.text.trim().isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return true;
+        }
+        break;
+    }
+  }
+  return false;
+}
+
+String formatChatMessageTranscript(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trimRight();
+  }
+  final lines = <String>[];
+  for (final element in message.displayElements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        final text = element.text.trimRight();
+        if (text.isNotEmpty) {
+          lines.add(text);
+        }
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          lines.add(_formatTranscriptToolLine(tool));
+        }
+        break;
+      case ConversationElementKind.ask:
+        final ask = element.ask;
+        if (ask != null) {
+          lines.add(_formatTranscriptAsk(ask));
+        }
+        break;
+    }
+  }
+  return lines.where((line) => line.trim().isNotEmpty).join('\n\n');
+}
+
+String _formatTranscriptToolLine(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final parts = <String>[
+    summary.title,
+    if (summary.meta.trim().isNotEmpty) summary.meta.trim(),
+    if (summary.added > 0 || summary.removed > 0)
+      '+${summary.added} -${summary.removed}',
+    if (summary.filePath.trim().isNotEmpty) summary.filePath.trim(),
+  ];
+  return '- Tool: ${parts.where((part) => part.trim().isNotEmpty).join(' · ')}';
+}
+
+String _formatTranscriptAsk(RuntimeAsk ask) {
+  final lines = <String>[
+    'Question: ${ask.question.trim()}',
+    if (ask.options.isNotEmpty) 'Options: ${ask.options.join(', ')}',
+    if (ask.answered && ask.answer.trim().isNotEmpty)
+      'Answer: ${ask.answer.trim()}',
+  ];
+  return lines.where((line) => line.trim().isNotEmpty).join('\n');
+}
+
+Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
+  await Clipboard.setData(ClipboardData(text: toolFullData(tool)));
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Tool details copied')),
+  );
+}
+
+String formatToolFriendlyDetails(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final completedLegacyTimeout = _bashOutputLooksCompletedDespiteLegacyTimeout(
+      _decodeToolMap(tool.output));
+  final lines = <String>[
+    summary.title,
+    if (tool.running) 'status: running',
+    if (tool.isError && !completedLegacyTimeout) 'status: failed',
+  ];
+  for (final detail in buildToolFriendlyDetails(tool)) {
+    lines.add('${detail.label}: ${detail.value}');
+  }
+  return lines.join('\n');
+}
+
+Future<void> copyDeveloperLogEntry(
+  BuildContext context,
+  RuntimeLogEntry entry,
+) async {
+  await Clipboard.setData(ClipboardData(text: formatDeveloperLogEntry(entry)));
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Log line copied')),
+  );
+}
+
+Future<void> copyDeveloperLogs(
+  BuildContext context,
+  List<RuntimeLogEntry> logs,
+) async {
+  await Clipboard.setData(ClipboardData(text: formatDeveloperLogs(logs)));
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('${logs.length} log lines copied')),
+  );
+}
+
+String formatDeveloperLogs(List<RuntimeLogEntry> logs) {
+  return logs.map(formatDeveloperLogEntry).join('\n\n---\n\n');
+}
+
+String formatDeveloperLogSource(RuntimeLogSource source) {
+  final parts = <String>[
+    source.kind,
+    source.exists ? 'ok' : 'missing',
+    source.path,
+    if (source.exists) '${source.size} bytes',
+    if (source.modified.trim().isNotEmpty) 'modified ${source.modified}',
+    if (source.error.trim().isNotEmpty) 'error ${source.error}',
+  ];
+  return parts.where((part) => part.trim().isNotEmpty).join(' · ');
+}
+
+String formatDeveloperLogEntry(RuntimeLogEntry entry) {
+  final fields = <String>[
+    if (entry.timestamp.trim().isNotEmpty) 'timestamp: ${entry.timestamp}',
+    if (entry.level.trim().isNotEmpty) 'level: ${entry.level}',
+    if (entry.kind.trim().isNotEmpty) 'kind: ${entry.kind}',
+    if (entry.source.trim().isNotEmpty) 'source: ${entry.source}',
+    if (entry.message.trim().isNotEmpty) 'message: ${entry.message}',
+    if (entry.line.trim().isNotEmpty) 'raw: ${entry.line}',
+  ];
+  return fields.join('\n');
+}
+
+String toolOutputPreview(RuntimeTool tool) {
+  final raw = tool.output.trim();
+  if (raw.isEmpty) {
+    return '';
+  }
+  final parsed = _decodeToolMap(raw);
+  if (parsed.isEmpty) {
+    if (simplifyToolName(tool.name) == 'terminal' &&
+        _toolFailureEvidenceTextLooksLikeFailure(raw)) {
+      final failurePreview = _rawTerminalFailurePreview(raw);
+      if (failurePreview.isNotEmpty) {
+        return failurePreview;
+      }
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return '';
+      }
+      if (decoded is List) {
+        return '${decoded.length} items';
+      }
+      return _friendlyToolValue(decoded);
+    } catch (_) {
+      // Plain text output is already user-facing.
+    }
+    return raw;
+  }
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'terminal') {
+    return _bashToolOutputPreview(parsed);
+  }
+  if (tool.isError) {
+    return _firstToolString(parsed, const [
+          'error',
+          'message',
+          'detail',
+          'stderr',
+        ]) ??
+        _genericToolOutputPreview(parsed);
+  }
+  if (simple == 'read') {
+    return _readToolOutputPreview(parsed);
+  }
+  if (simple == 'search') {
+    return _searchToolOutputPreview(parsed);
+  }
+  if (simple == 'write' || simple == 'edit' || simple == 'create') {
+    return _fileChangeToolOutputPreview(tool, parsed);
+  }
+  if (simple == 'todo') {
+    return _todoToolOutputPreview(parsed);
+  }
+  if (simple == 'video') {
+    return _videoToolOutputPreview(parsed);
+  }
+  return _genericToolOutputPreview(parsed);
+}
+
+String _bashToolOutputPreview(Map<String, dynamic> parsed) {
+  final parts = <String>[];
+  final status = _toolStatusLabel(
+    RuntimeTool(
+      id: '',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: false,
+    ),
+    parsed,
+  );
+  if (status.isNotEmpty) {
+    parts.add(status);
+  }
+  final autoInstall = _bashAutoInstallPreview(parsed);
+  if (autoInstall.isNotEmpty) {
+    parts.add(autoInstall);
+  }
+  final stdout = _string(parsed['stdout']).trimRight();
+  final stderr = _string(parsed['stderr']).trimRight();
+  final stderrLines = _bashOutputLooksCompletedDespiteLegacyTimeout(parsed)
+      ? const <String>[]
+      : _nonLegacyTimeoutStderrLines(stderr);
+  final failurePreview = _bashFailureOutputPreview(parsed);
+  if (failurePreview.isNotEmpty) {
+    parts.add(failurePreview);
+  }
+  if (stdout.isNotEmpty) {
+    final stdoutLines = _lineCount(stdout);
+    if (failurePreview.isEmpty || stdoutLines > 1) {
+      parts.add('stdout $stdoutLines lines');
+    }
+  }
+  if (stderrLines.isNotEmpty) {
+    if (failurePreview.isEmpty || stderrLines.length > 1) {
+      parts.add('stderr ${stderrLines.length} lines');
+    }
+  }
+  final duration = _toolDurationLabel(parsed);
+  if (duration.isNotEmpty) {
+    parts.add(duration);
+  }
+  return parts.join(' · ');
+}
+
+String _bashFailureOutputPreview(Map<String, dynamic> parsed) {
+  if (!_toolFailureEvidenceTextLooksLikeFailure(
+      _toolFailureEvidenceText(parsed))) {
+    return '';
+  }
+  final bestLine = _bestFailureEvidenceLine([
+    _string(parsed['stdout']),
+    _nonLegacyTimeoutStderrLines(_string(parsed['stderr'])).join('\n'),
+    _firstKnownToolString(parsed, const ['error', 'message', 'detail']),
+  ]);
+  if (bestLine.isNotEmpty) {
+    return previewText(bestLine, max: 140);
+  }
+  final stdout = _string(parsed['stdout']).trimRight();
+  final stdoutLine = _firstNonEmptyLine(stdout);
+  if (stdoutLine.isNotEmpty) {
+    return 'stdout: ${previewText(stdoutLine, max: 140)}';
+  }
+  final stderrLines = _nonLegacyTimeoutStderrLines(_string(parsed['stderr']));
+  final stderrLine = stderrLines.isEmpty ? '' : stderrLines.first;
+  if (stderrLine.isNotEmpty) {
+    return 'stderr: ${previewText(stderrLine, max: 140)}';
+  }
+  final error = _firstKnownToolString(parsed, const [
+    'error',
+    'message',
+    'detail',
+  ]);
+  return error.isEmpty ? '' : previewText(error, max: 140);
+}
+
+String _bestFailureEvidenceLine(Iterable<String> texts) {
+  final lines = <String>[];
+  for (final text in texts) {
+    for (final line in text.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty && !_isLegacyTimeoutMarker(trimmed)) {
+        lines.add(trimmed);
+      }
+    }
+  }
+  for (final line in lines.reversed) {
+    if (_lineLooksLikeSpecificFailure(line)) {
+      return line;
+    }
+  }
+  for (final line in lines) {
+    if (_toolFailureEvidenceTextLooksLikeFailure(line)) {
+      return line;
+    }
+  }
+  return '';
+}
+
+bool _lineLooksLikeSpecificFailure(String line) {
+  final lower = line.toLowerCase();
+  return lower.contains('modulenotfounderror') ||
+      lower.contains('importerror') ||
+      lower.contains('filenotfounderror') ||
+      lower.contains('permissionerror') ||
+      lower.contains('syntaxerror') ||
+      lower.contains('nameerror') ||
+      lower.contains('typeerror') ||
+      lower.contains('valueerror') ||
+      lower.contains('no such file or directory') ||
+      lower.contains('file not found');
+}
+
+String _rawTerminalFailurePreview(String raw) {
+  final lines = raw
+      .split('\n')
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty && !_isLegacyTimeoutMarker(line))
+      .toList();
+  final bestLine = _bestFailureEvidenceLine(lines);
+  if (bestLine.isNotEmpty) {
+    return previewText(bestLine, max: 140);
+  }
+  for (final line in lines) {
+    if (_toolFailureEvidenceTextLooksLikeFailure(line)) {
+      return previewText(line, max: 140);
+    }
+  }
+  return '';
+}
+
+String _firstNonEmptyLine(String text) {
+  for (final line in text.split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return '';
+}
+
+String _bashAutoInstallPreview(Map<String, dynamic> parsed) {
+  final install = _jsonMap(parsed['autoInstall']);
+  if (install.isEmpty) {
+    return '';
+  }
+  final missing = _string(install['missingCommand']);
+  final manager = _string(install['manager']);
+  final pkg = _string(install['package']);
+  final target = missing.isNotEmpty
+      ? missing
+      : pkg.isNotEmpty
+          ? pkg
+          : 'tool';
+  if (_bool(install['succeeded'])) {
+    return manager.isEmpty
+        ? 'installed $target'
+        : 'installed $target with $manager';
+  }
+  final reason = _string(install['skippedReason']);
+  if (reason.isNotEmpty) {
+    return 'install skipped $target: $reason';
+  }
+  final error = _string(install['error']);
+  if (error.isNotEmpty) {
+    return 'install failed $target: ${previewText(error, max: 80)}';
+  }
+  if (_bool(install['attempted'])) {
+    return 'install attempted $target';
+  }
+  return '';
+}
+
+String _readToolOutputPreview(Map<String, dynamic> parsed) {
+  final file = _jsonMap(parsed['file']);
+  final source = file.isNotEmpty ? file : parsed;
+  final path =
+      _firstToolString(source, const ['path', 'filePath', 'file_path']);
+  final count = _int(source['numLines'], fallback: _int(source['num_lines']));
+  final start = _int(source['startLine'], fallback: _int(source['start_line']));
+  if (path != null && count > 0) {
+    final first = start <= 0 ? 1 : start;
+    return '$path · lines $first-${first + count - 1}';
+  }
+  return path ?? _genericToolOutputPreview(parsed);
+}
+
+String _searchToolOutputPreview(Map<String, dynamic> parsed) {
+  final matches =
+      _int(parsed['numMatches'], fallback: _int(parsed['num_matches']));
+  final files = _int(parsed['numFiles'], fallback: _int(parsed['num_files']));
+  if (matches > 0 || files > 0) {
+    return '$matches matches in $files files';
+  }
+  final count = _int(parsed['count'], fallback: _int(parsed['total']));
+  if (count > 0) {
+    return '$count results';
+  }
+  return _genericToolOutputPreview(parsed);
+}
+
+String _fileChangeToolOutputPreview(
+  RuntimeTool tool,
+  Map<String, dynamic> parsed,
+) {
+  final path =
+      _firstToolString(parsed, const ['path', 'filePath', 'file_path']) ??
+          buildToolLineSummary(tool).filePath;
+  final totals = _toolChangeTotals(tool);
+  final simple = simplifyToolName(tool.name);
+  final verb = simple == 'edit'
+      ? 'updated'
+      : simple == 'create'
+          ? 'created'
+          : 'written';
+  final parts = <String>[
+    if (path.trim().isNotEmpty) path else 'file',
+    verb,
+  ];
+  if (totals.added > 0 || totals.removed > 0) {
+    parts.add('+${totals.added} -${totals.removed}');
+  }
+  return parts.join(' · ');
+}
+
+String _todoToolOutputPreview(Map<String, dynamic> parsed) {
+  final todos = [
+    ..._list(parsed['newTodos']),
+    ..._list(parsed['new_todos']),
+    ..._list(parsed['todos']),
+  ];
+  if (todos.isEmpty) {
+    return _genericToolOutputPreview(parsed);
+  }
+  final completed = todos.where((item) {
+    final status = _string(_jsonMap(item)['status']).toLowerCase();
+    return status.contains('complete') || status == 'done';
+  }).length;
+  return 'todos updated · $completed/${todos.length} done';
+}
+
+String _videoToolOutputPreview(Map<String, dynamic> parsed) {
+  final parts = <String>[];
+  final action = _firstToolString(parsed, const ['action', 'mode']);
+  final status = _firstToolString(parsed, const ['status']);
+  final output = _firstToolString(parsed, const ['output_path', 'output']);
+  if (action != null) {
+    parts.add(action);
+  }
+  if (status != null) {
+    parts.add(status);
+  }
+  if (output != null) {
+    parts.add(output);
+  }
+  return parts.isEmpty ? _genericToolOutputPreview(parsed) : parts.join(' · ');
+}
+
+String _genericToolOutputPreview(Map<String, dynamic> parsed) {
+  final priority = <String>[
+    'message',
+    'status',
+    'summary',
+    'result',
+    'error',
+    'path',
+    'filePath',
+    'output_path',
+    'url',
+    'id',
+  ];
+  final lines = <String>[];
+  final used = <String>{};
+  void addKey(String key) {
+    if (used.contains(key) || !parsed.containsKey(key)) {
+      return;
+    }
+    final summary = _summarizeToolValue(parsed[key]);
+    if (summary.isEmpty) {
+      return;
+    }
+    used.add(key);
+    lines.add('${_humanizeToolKey(key)} $summary');
+  }
+
+  for (final key in priority) {
+    addKey(key);
+  }
+  for (final key in parsed.keys) {
+    if (lines.length >= 5) {
+      break;
+    }
+    addKey(key);
+  }
+  return lines.join(' · ');
+}
+
+String _summarizeToolValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    if (trimmed.contains('\n')) {
+      return '${_lineCount(trimmed)} lines';
+    }
+    return previewText(trimmed, max: 72);
+  }
+  if (value is num || value is bool) {
+    return value.toString();
+  }
+  if (value is List) {
+    return '${value.length} items';
+  }
+  if (value is Map) {
+    return '${value.length} fields';
+  }
+  return previewText(value.toString(), max: 72);
+}
+
+String _humanizeToolKey(String key) {
+  return key.replaceAll('_', ' ').replaceAllMapped(RegExp(r'([a-z])([A-Z])'),
+      (match) {
+    return '${match.group(1)} ${match.group(2)}';
+  }).toLowerCase();
+}
+
+String? _firstToolString(Map<String, dynamic> parsed, List<String> keys) {
+  for (final key in keys) {
+    final value = _string(parsed[key]).trim();
+    if (value.isNotEmpty) {
+      return value;
+    }
+  }
+  return null;
+}
+
+void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
+  final data = toolFullData(tool);
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: _surface,
+      title: Text(
+        buildToolLineSummary(tool).title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: _text, fontSize: _toolCallFontSize),
+      ),
+      content: SizedBox(
+        width: 720,
+        height: 520,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xff11151f),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: _line),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              data,
+              style: const TextStyle(
+                color: _terminalText,
+                fontSize: _toolCallFontSize,
+                height: 1.35,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton.icon(
+          onPressed: () => copyToolFullData(context, tool),
+          icon: const Icon(Icons.copy, size: 15),
+          label: const Text(
+            'Copy details',
+            style: TextStyle(fontSize: _toolCallFontSize),
+          ),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(
+            'Close',
+            style: TextStyle(fontSize: _toolCallFontSize),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+List<TodoListItem> extractTodoListItems(Iterable<RuntimeTool> tools) {
+  final fallbackTodos = <TodoListItem>[];
+  for (final tool in tools) {
+    final name = tool.name.toLowerCase();
+    if (!name.contains('todo') && !name.contains('plan')) {
+      continue;
+    }
+    final toolTodos = <TodoListItem>[
+      ..._extractTodosFromText(tool.output),
+      ..._extractTodosFromText(tool.input),
+    ];
+    if (_isTodoWriteToolName(name) && toolTodos.isNotEmpty) {
+      return _dedupeTodoList(toolTodos);
+    }
+    fallbackTodos.addAll(toolTodos);
+  }
+  return _dedupeTodoList(fallbackTodos);
+}
+
+bool _isTodoWriteToolName(String name) {
+  final normalized = name.replaceAll('_', '').replaceAll('-', '');
+  return normalized == 'todowrite' || normalized == 'todo';
+}
+
+List<TodoListItem> _dedupeTodoList(List<TodoListItem> todos) {
+  final seen = <String>{};
+  return [
+    for (final todo in todos)
+      if (todo.content.trim().isNotEmpty && seen.add(todo.content)) todo,
+  ];
+}
+
+List<TodoListItem> _extractTodosFromText(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const [];
+  }
+  try {
+    return _extractTodosFromDecoded(jsonDecode(trimmed));
+  } catch (_) {
+    return _extractTodosFromLines(trimmed);
+  }
+}
+
+List<TodoListItem> _extractTodosFromDecoded(Object? decoded) {
+  final todos = <TodoListItem>[];
+  if (decoded is Map) {
+    final list = decoded['newTodos'] ??
+        decoded['new_todos'] ??
+        decoded['todos'] ??
+        decoded['todo'] ??
+        decoded['plan'];
+    if (list is List) {
+      for (final item in list) {
+        if (item is Map) {
+          final content =
+              item['content'] ?? item['step'] ?? item['title'] ?? item['text'];
+          if (content != null) {
+            todos.add(TodoListItem(
+              content: content.toString(),
+              activeForm:
+                  (item['activeForm'] ?? item['active_form'] ?? '').toString(),
+              status: _todoStatus(
+                  (item['status'] ?? item['state'] ?? '').toString()),
+            ));
+          }
+        } else if (item != null) {
+          todos.add(TodoListItem(
+            content: item.toString(),
+            status: TodoStatus.pending,
+          ));
+        }
+      }
+    }
+  } else if (decoded is List) {
+    for (final item in decoded) {
+      todos.addAll(_extractTodosFromDecoded(item));
+    }
+  }
+  return todos;
+}
+
+List<TodoListItem> _extractTodosFromLines(String raw) {
+  final todos = <TodoListItem>[];
+  for (final line in raw.split('\n')) {
+    final trimmed = line.trim();
+    if (!trimmed.startsWith('- [') && !trimmed.toLowerCase().contains('todo')) {
+      continue;
+    }
+    var status = TodoStatus.pending;
+    if (trimmed.startsWith('- [x]') || trimmed.startsWith('- [X]')) {
+      status = TodoStatus.completed;
+    } else if (trimmed.contains('[~]') ||
+        trimmed.toLowerCase().contains('in_progress')) {
+      status = TodoStatus.inProgress;
+    }
+    final content = trimmed
+        .replaceFirst(RegExp(r'^[-*]\s*\[[ xX~]\]\s*'), '')
+        .replaceFirst(RegExp(r'^todo[:\s-]*', caseSensitive: false), '')
+        .trim();
+    if (content.isNotEmpty) {
+      todos.add(TodoListItem(content: content, status: status));
+    }
+  }
+  return todos;
+}
+
+TodoStatus _todoStatus(String raw) {
+  final status = raw.toLowerCase().replaceAll('-', '_');
+  if (status.contains('complete') || status == 'done') {
+    return TodoStatus.completed;
+  }
+  if (status.contains('progress') ||
+      status == 'running' ||
+      status == 'active') {
+    return TodoStatus.inProgress;
+  }
+  return TodoStatus.pending;
+}
+
+String toolTitle(RuntimeTool tool) {
+  final name = simplifyToolName(tool.name);
+  final meta = summarizeToolInput(tool.input);
+  if (meta.isEmpty) {
+    return name;
+  }
+  if (_looksLikePath(meta)) {
+    final verb = switch (name) {
+      'read' => 'read',
+      'edit' => 'edit',
+      'write' => 'write',
+      'create' => 'create',
+      _ => name,
+    };
+    return '$verb ${_basename(meta)}';
+  }
+  return name;
+}
+
+String simplifyToolName(String raw) {
+  final name = raw.trim().toLowerCase();
+  if (name.contains('edit')) {
+    return 'edit';
+  }
+  if (name.contains('write')) {
+    return 'write';
+  }
+  if (name.contains('create') && name.contains('file')) {
+    return 'create';
+  }
+  if (name.contains('read') || name.contains('open')) {
+    return 'read';
+  }
+  if (name == 'run' ||
+      name.startsWith('run_') ||
+      name.contains('terminal') ||
+      name.contains('bash') ||
+      name.contains('shell') ||
+      name.contains('exec')) {
+    return 'terminal';
+  }
+  if (name.contains('search') || name == 'rg') {
+    return 'search';
+  }
+  if (name.contains('todo') || name.contains('plan')) {
+    return 'todo';
+  }
+  return raw.trim().isEmpty ? 'tool' : raw.trim();
+}
+
+IconData toolIcon(String name, String input) {
+  final raw = name.trim().toLowerCase();
+  final compactInput = input.trim().toLowerCase();
+  final simple = simplifyToolName(name);
+  if (raw.contains('web') ||
+      raw.contains('fetch') ||
+      raw.contains('browser') ||
+      raw.contains('http') ||
+      compactInput.contains('"url"') ||
+      compactInput.startsWith('http://') ||
+      compactInput.startsWith('https://')) {
+    return Icons.public;
+  }
+  if (raw.contains('git') || raw.contains('branch') || raw.contains('commit')) {
+    return Icons.account_tree_outlined;
+  }
+  if (raw.contains('diff') || raw.contains('review')) {
+    return Icons.difference_outlined;
+  }
+  if (raw.contains('video') || raw.contains('movie')) {
+    return Icons.movie_outlined;
+  }
+  if (raw.contains('audio') ||
+      raw.contains('voice') ||
+      raw.contains('speech')) {
+    return Icons.mic_none_outlined;
+  }
+  if (raw.contains('image') ||
+      raw.contains('vision') ||
+      raw.contains('photo')) {
+    return Icons.image_outlined;
+  }
+  return switch (simple) {
+    'edit' => Icons.edit_outlined,
+    'write' => Icons.note_add_outlined,
+    'create' => Icons.note_add_outlined,
+    'read' => Icons.description_outlined,
+    'terminal' => Icons.terminal,
+    'search' => Icons.search,
+    'todo' => Icons.task_alt,
+    _ => Icons.extension_outlined,
+  };
+}
+
+String previewText(String raw, {int max = 120}) {
+  final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length <= max) {
+    return compact;
+  }
+  return '${compact.substring(0, max).trim()}...';
+}
+
+enum ArtifactOpenAction { finder, terminal, vscode, copyPath }
+
+class ArtifactFileLink {
+  const ArtifactFileLink({
+    required this.displayPath,
+    required this.reviewPath,
+    required this.absolutePath,
+  });
+
+  factory ArtifactFileLink.fromPath(String path, String workspacePath) {
+    final reviewPath = artifactReviewPath(path, workspacePath);
+    final displayPath = reviewPath.trim().isEmpty ? path.trim() : reviewPath;
+    return ArtifactFileLink(
+      displayPath: displayPath,
+      reviewPath: reviewPath,
+      absolutePath: artifactAbsolutePath(path, workspacePath),
+    );
+  }
+
+  final String displayPath;
+  final String reviewPath;
+  final String absolutePath;
+}
+
+Future<void> showArtifactLinkMenu(
+  BuildContext context,
+  Offset position,
+  ArtifactFileLink link,
+  Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact,
+) async {
+  final selected = await showMenu<ArtifactOpenAction>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      position.dx,
+      position.dy,
+    ),
+    color: _surface,
+    items: const [
+      PopupMenuItem(
+        value: ArtifactOpenAction.finder,
+        child: _ArtifactMenuRow(
+          icon: Icons.folder_open_outlined,
+          label: 'Reveal in Finder',
+        ),
+      ),
+      PopupMenuItem(
+        value: ArtifactOpenAction.terminal,
+        child: _ArtifactMenuRow(
+          icon: Icons.terminal,
+          label: 'Open in Terminal',
+        ),
+      ),
+      PopupMenuItem(
+        value: ArtifactOpenAction.vscode,
+        child: _ArtifactMenuRow(
+          icon: Icons.code,
+          label: 'Open in VS Code',
+        ),
+      ),
+      PopupMenuDivider(),
+      PopupMenuItem(
+        value: ArtifactOpenAction.copyPath,
+        child: _ArtifactMenuRow(
+          icon: Icons.copy,
+          label: 'Copy path',
+        ),
+      ),
+    ],
+  );
+  if (selected == null) {
+    return;
+  }
+  await onOpenArtifact(link.reviewPath, selected);
+}
+
+class _ArtifactMenuRow extends StatelessWidget {
+  const _ArtifactMenuRow({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: _muted),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _text,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+double contextProgressPercent({required int used, required int max}) {
+  if (max <= 0) {
+    return 0;
+  }
+  return (used / max).clamp(0.0, 1.0).toDouble();
+}
+
+int displayContextUsed({required int used, required int max}) {
+  if (max > 0 && used > max) {
+    return max;
+  }
+  return used < 0 ? 0 : used;
+}
+
+String formatContextUsage({
+  required int used,
+  required int max,
+  bool overLimit = false,
+}) {
+  final clamped = displayContextUsed(used: used, max: max);
+  final suffix = overLimit || (max > 0 && used > max) ? '+' : '';
+  return '${formatContextTokens(clamped)}$suffix';
+}
+
+RuntimeContext? freshChatRuntimeContext(RuntimeSession? session) {
+  if (session == null) {
+    return null;
+  }
+  return RuntimeContext(used: 0, max: session.contextMax);
+}
+
+String newLocalChatId(int sequence, {DateTime? now}) {
+  final timestamp = (now ?? DateTime.now()).microsecondsSinceEpoch;
+  return 'local-$timestamp-$sequence';
+}
+
+String formatContextTokens(int tokens) {
+  if (tokens >= 1000000) {
+    final value = tokens / 1000000;
+    return '${value.toStringAsFixed(value >= 10 ? 0 : 1)}m';
+  }
+  if (tokens >= 1000) {
+    return '${(tokens / 1000).round()}k';
+  }
+  return tokens.toString();
+}
+
+String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
+  final prefix = message.turnDone ? 'Worked' : 'Working';
+  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+}
+
+String formatTurnDuration(Duration duration) {
+  if (duration.isNegative) {
+    duration = Duration.zero;
+  }
+  final milliseconds = duration.inMilliseconds;
+  if (milliseconds < 1000) {
+    return '${milliseconds}ms';
+  }
+  if (duration.inMinutes < 1) {
+    return '${(milliseconds / 1000).toStringAsFixed(1)}s';
+  }
+  if (duration.inHours < 1) {
+    return '${duration.inMinutes}m ${duration.inSeconds.remainder(60)}s';
+  }
+  return '${duration.inHours}h ${duration.inMinutes.remainder(60)}m';
+}
+
+List<String> extractToolPaths(String raw) {
+  final paths = <String>{};
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const [];
+  }
+  try {
+    _collectPaths(jsonDecode(trimmed), paths);
+  } catch (_) {
+    for (final match in RegExp(
+      r'((?:[\w.-]+/)+[\w.@-]+\.[A-Za-z0-9]+)',
+    ).allMatches(trimmed)) {
+      paths.add(match.group(1)!);
+    }
+  }
+  return paths.take(12).toList();
+}
+
+List<ArtifactFileLink> extractArtifactFileLinks(
+  String raw,
+  String workspacePath,
+) {
+  final links = <ArtifactFileLink>[];
+  final seen = <String>{};
+  for (final candidate in extractArtifactFilePathCandidates(raw)) {
+    final link = ArtifactFileLink.fromPath(candidate, workspacePath);
+    final key = normalizeArtifactComparePath(link.reviewPath);
+    if (key.isEmpty || !seen.add(key)) {
+      continue;
+    }
+    links.add(link);
+  }
+  return links.take(12).toList(growable: false);
+}
+
+List<String> extractArtifactFilePathCandidates(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) {
+    return const [];
+  }
+  final candidates = <String>{};
+  for (final match in RegExp(
+    r'''(?:(?:/[^\s`"'<>()\[\]{}]+)|(?:(?:\.{1,2}/)?(?:[\w.-]+/)+[^\s`"'<>()\[\]{}]+))''',
+  ).allMatches(text)) {
+    if (match.start >= 1 && text.substring(0, match.start).endsWith(':')) {
+      continue;
+    }
+    final value = cleanArtifactCandidate(match.group(0) ?? '');
+    if (looksLikeArtifactFilePath(value)) {
+      candidates.add(value);
+    }
+  }
+  return candidates.toList(growable: false);
+}
+
+String cleanArtifactCandidate(String raw) {
+  var value = raw.trim();
+  while (value.isNotEmpty && RegExp(r'''[.,;:!?'"`\])}>]$''').hasMatch(value)) {
+    value = value.substring(0, value.length - 1).trimRight();
+  }
+  return value;
+}
+
+bool looksLikeArtifactFilePath(String value) {
+  final path = value.trim();
+  if (path.isEmpty || _looksLikeExternalLink(path)) {
+    return false;
+  }
+  if (path.contains('://') || path.startsWith('//')) {
+    return false;
+  }
+  final base = _basename(path).toLowerCase();
+  if (base.isEmpty || base == '.' || base == '..') {
+    return false;
+  }
+  if (base == 'dockerfile' || base == 'makefile') {
+    return true;
+  }
+  return RegExp(
+    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
+  ).hasMatch(base);
+}
+
+bool _looksLikeExternalLink(String value) {
+  final lower = value.trim().toLowerCase();
+  return lower.startsWith('http://') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('mailto:') ||
+      lower.startsWith('tel:');
+}
+
+String markdownArtifactPath(String href, String workspacePath) {
+  final value = href.trim();
+  if (value.isEmpty || _looksLikeExternalLink(value)) {
+    return '';
+  }
+  if (value.startsWith('artifact://')) {
+    final encoded = value.substring('artifact://'.length);
+    return Uri.decodeComponent(encoded);
+  }
+  final path = cleanArtifactCandidate(value);
+  return looksLikeArtifactFilePath(path)
+      ? artifactReviewPath(path, workspacePath)
+      : '';
+}
+
+String artifactAbsolutePath(String path, String workspacePath) {
+  var value =
+      cleanArtifactCandidate(path).replaceAll('\\', io.Platform.pathSeparator);
+  if (value.isEmpty) {
+    return '';
+  }
+  if (value.startsWith('~/')) {
+    final home = io.Platform.environment['HOME'] ?? '';
+    if (home.isNotEmpty) {
+      value = joinWorkspacePath(home, [value.substring(2)]);
+    }
+  }
+  final isWindowsAbsolute = RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value);
+  if (value.startsWith('/') || isWindowsAbsolute) {
+    return normalizeWorkspacePath(value);
+  }
+  final workspace = normalizeWorkspacePath(workspacePath);
+  if (workspace.isEmpty) {
+    return normalizeWorkspacePath(value);
+  }
+  return normalizeWorkspacePath(joinWorkspacePath(workspace, [value]));
+}
+
+String artifactReviewPath(String path, String workspacePath) {
+  final original = cleanArtifactCandidate(path).replaceAll('\\', '/');
+  if (original.isEmpty) {
+    return '';
+  }
+  final workspace = normalizeWorkspacePath(workspacePath).replaceAll('\\', '/');
+  final absolute =
+      artifactAbsolutePath(original, workspacePath).replaceAll('\\', '/');
+  if (workspace.isNotEmpty) {
+    final prefix = workspace.endsWith('/') ? workspace : '$workspace/';
+    if (absolute == workspace) {
+      return _basename(absolute);
+    }
+    if (absolute.startsWith(prefix)) {
+      return absolute.substring(prefix.length);
+    }
+  }
+  if (!original.startsWith('/') && !RegExp(r'^[A-Za-z]:/').hasMatch(original)) {
+    return normalizeArtifactComparePath(original);
+  }
+  return absolute;
+}
+
+String normalizeArtifactComparePath(String path) {
+  return cleanArtifactCandidate(path)
+      .replaceAll('\\', '/')
+      .replaceAll(RegExp(r'/+'), '/')
+      .replaceFirst(RegExp(r'^\./'), '')
+      .trim();
+}
+
+bool artifactPathMatchesDiff(String selectedPath, String diffPath) {
+  final selected = normalizeArtifactComparePath(selectedPath);
+  final diff = normalizeArtifactComparePath(diffPath);
+  if (selected.isEmpty || diff.isEmpty) {
+    return false;
+  }
+  if (selected == diff) {
+    return true;
+  }
+  return selected.endsWith('/$diff') || diff.endsWith('/$selected');
+}
+
+Future<String> openArtifactPath(
+  String absolutePath,
+  ArtifactOpenAction action,
+) async {
+  final target = normalizeWorkspacePath(absolutePath);
+  if (target.isEmpty) {
+    return '';
+  }
+  switch (action) {
+    case ArtifactOpenAction.finder:
+      if (io.Platform.isMacOS) {
+        final args = await io.File(target).exists()
+            ? ['-R', target]
+            : [await artifactParentDirectory(target)];
+        await runOpenArtifactProcess('/usr/bin/open', args);
+        return 'Opened in Finder';
+      }
+      final command = io.Platform.isWindows ? 'explorer' : 'xdg-open';
+      await runOpenArtifactProcess(
+          command, [await artifactParentDirectory(target)]);
+      return 'Opened folder';
+    case ArtifactOpenAction.terminal:
+      final directory = await artifactParentDirectory(target);
+      if (io.Platform.isMacOS) {
+        await runOpenArtifactProcess(
+            '/usr/bin/open', ['-a', 'Terminal', directory]);
+        return 'Opened in Terminal';
+      }
+      if (io.Platform.isWindows) {
+        await runOpenArtifactProcess(
+            'cmd', ['/c', 'start', 'cmd', '/K', 'cd', '/d', directory]);
+        return 'Opened in Terminal';
+      }
+      await runOpenArtifactProcess(
+          'x-terminal-emulator', ['--working-directory', directory]);
+      return 'Opened in Terminal';
+    case ArtifactOpenAction.vscode:
+      try {
+        await runOpenArtifactProcess('code', ['-g', target]);
+      } catch (_) {
+        if (!io.Platform.isMacOS) {
+          rethrow;
+        }
+        await runOpenArtifactProcess(
+            '/usr/bin/open', ['-a', 'Visual Studio Code', target]);
+      }
+      return 'Opened in VS Code';
+    case ArtifactOpenAction.copyPath:
+      return '';
+  }
+}
+
+Future<String> artifactParentDirectory(String absolutePath) async {
+  final directory = io.Directory(absolutePath);
+  if (await directory.exists()) {
+    return normalizeWorkspacePath(directory.path);
+  }
+  return normalizeWorkspacePath(io.File(absolutePath).parent.path);
+}
+
+Future<void> runOpenArtifactProcess(String command, List<String> args) async {
+  final result = await io.Process.run(command, args);
+  final stderr = result.stderr?.toString().trim() ?? '';
+  final stdout = result.stdout?.toString().trim() ?? '';
+  if (result.exitCode != 0) {
+    throw Exception(stderr.isNotEmpty
+        ? stderr
+        : stdout.isNotEmpty
+            ? stdout
+            : '$command exited ${result.exitCode}');
+  }
+}
+
+void _collectPaths(Object? value, Set<String> paths) {
+  if (value is Map) {
+    for (final entry in value.entries) {
+      final key = entry.key.toString().toLowerCase();
+      final item = entry.value;
+      if ((key.contains('path') || key == 'file') && item != null) {
+        final text = item.toString();
+        if (_looksLikePath(text)) {
+          paths.add(text);
+        }
+      }
+      _collectPaths(item, paths);
+    }
+  } else if (value is List) {
+    for (final item in value) {
+      _collectPaths(item, paths);
+    }
+  } else if (value is String && _looksLikePath(value)) {
+    paths.add(value);
+  }
+}
+
+bool _looksLikePath(String value) {
+  return value.contains('/') ||
+      RegExp(r'\.(go|dart|ts|tsx|js|jsx|py|md|json|yaml|yml|toml|rs|css|html)$')
+          .hasMatch(value);
+}
+
+bool _hasPatchChangeInput(String raw) {
+  return _patchToolFilePath(raw).isNotEmpty;
+}
+
+String _patchToolFilePath(String raw) {
+  final match = RegExp(
+    r'^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$',
+    multiLine: true,
+  ).firstMatch(raw);
+  return match?.group(1)?.trim() ?? '';
+}
+
+String _patchToolVerb(String raw) {
+  final match = RegExp(
+    r'^\*\*\* (Add|Update|Delete) File:',
+    multiLine: true,
+  ).firstMatch(raw);
+  return switch (match?.group(1)) {
+    'Add' => 'created',
+    'Update' => 'edited',
+    'Delete' => 'deleted',
+    _ => '',
+  };
+}
+
+String _basename(String path) {
+  final parts = path.split(RegExp(r'[/\\]+'));
+  return parts.isEmpty ? path : parts.last;
+}
+
+String terminalPrompt(String cwd) {
+  final base = _basename(cwd.trim());
+  return base.isEmpty ? '~' : base;
+}
+
+String stripAnsiCodes(String input) {
+  return input.replaceAll(RegExp(r'\x1B\[[0-9;]*m'), '');
+}
+
+List<TextSpan> ansiTextSpans(String input, {required Color fallbackColor}) {
+  final spans = <TextSpan>[];
+  final matcher = RegExp(r'\x1B\[([0-9;]*)m');
+  var cursor = 0;
+  var color = fallbackColor;
+  var bold = false;
+
+  void appendText(String text) {
+    if (text.isEmpty) {
+      return;
+    }
+    spans.add(TextSpan(
+      text: text,
+      style: TextStyle(
+        color: color,
+        fontWeight: bold ? FontWeight.w400 : FontWeight.w400,
+      ),
+    ));
+  }
+
+  for (final match in matcher.allMatches(input)) {
+    appendText(input.substring(cursor, match.start));
+    final codes = (match.group(1) ?? '0')
+        .split(';')
+        .where((part) => part.trim().isNotEmpty)
+        .map((part) => int.tryParse(part) ?? 0);
+    for (final code in codes) {
+      if (code == 0) {
+        color = fallbackColor;
+        bold = false;
+      } else if (code == 1) {
+        bold = true;
+      } else if (code == 22) {
+        bold = false;
+      } else {
+        color = _ansiColor(code) ?? color;
+      }
+    }
+    cursor = match.end;
+  }
+  appendText(input.substring(cursor));
+  return spans.isEmpty ? [TextSpan(text: stripAnsiCodes(input))] : spans;
+}
+
+Color? _ansiColor(int code) {
+  return switch (code) {
+    30 || 90 => const Color(0xff6f7787),
+    31 || 91 => _red,
+    32 || 92 => _green,
+    33 || 93 => _yellow,
+    34 || 94 => _blue,
+    35 || 95 => const Color(0xffc084fc),
+    36 || 96 => const Color(0xff67e8f9),
+    37 || 97 => _terminalText,
+    _ => null,
+  };
+}
