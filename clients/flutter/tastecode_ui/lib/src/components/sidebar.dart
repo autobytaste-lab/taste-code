@@ -21,6 +21,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
     required this.onOpenPlugins,
+    required this.onOpenServerControl,
     required this.onRefresh,
     required this.workspacePath,
     required this.settings,
@@ -44,6 +45,7 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
   final Future<void> Function() onOpenPlugins;
+  final VoidCallback onOpenServerControl;
   final Future<void> Function() onRefresh;
   final String workspacePath;
   final RuntimeSettings? settings;
@@ -82,6 +84,11 @@ class _ProjectSidebar extends StatelessWidget {
                   icon: Icons.grid_view_rounded,
                   label: 'Plugins',
                   onTap: () => unawaited(onOpenPlugins()),
+                ),
+                _SidebarAction(
+                  icon: Icons.dns_outlined,
+                  label: 'Server',
+                  onTap: onOpenServerControl,
                 ),
                 _SidebarAction(
                   icon: Icons.settings_outlined,

@@ -504,35 +504,119 @@ MCP connectivity:
 flowchart LR
     Config["MCP config"] --> Manager["internal/mcp.Manager"]
     Manager --> Stdio["stdio server process"]
-    Manager --> SSE["SSE/HTTP transport"]
+    Manager --> HTTP["HTTP / Streamable HTTP transport"]
+    Manager --> SSE["SSE transport"]
+    Manager --> WS["WebSocket transport"]
     Stdio --> Client["MCP client"]
+    HTTP --> Client
     SSE --> Client
+    WS --> Client
     Client --> Resources["resources"]
     Client --> Tools["tools"]
     Resources --> Runtime["runtime MCP handlers"]
     Tools --> Runtime
 ```
 
+MCP server configuration:
+
+TasteCode reads MCP servers from the merged `mcpServers` settings map. User,
+project, and local settings can define stdio servers and remote servers.
+
+```json
+{
+  "mcpServers": {
+    "local-stdio": {
+      "type": "stdio",
+      "command": "my-mcp-server",
+      "args": ["stdio"],
+      "env": {"EXAMPLE_TOKEN": "..."}
+    },
+    "remote-http": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers": {"Authorization": "Bearer ..."}
+    },
+    "remote-helper": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers_helper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$EXAMPLE_TOKEN\""
+    }
+  }
+}
+```
+
+Supported MCP transports in the Go runtime:
+
+- `stdio`: starts a local server process with `command`, `args`, and optional `env`.
+- `http`: remote Streamable HTTP endpoint, usually ending in `/mcp`.
+- `sse`: legacy remote SSE endpoint for older MCP servers.
+- `ws`: WebSocket MCP endpoint.
+- `claudeai-proxy`: TasteCode managed-proxy style endpoint.
+- `sdk`: parsed for config compatibility, but reported as unsupported by this Go runtime.
+
+Runtime MCP tools:
+
+- `mcp` executes a tool exposed by a connected MCP server. Call with
+  `{"server":"github","tool":"__list_tools"}` first to discover tools.
+- `list_mcp_resources` lists resources from a connected MCP server.
+- `read_mcp_resource` reads a resource URI from a connected MCP server.
+- `mcp_auth` manages OAuth for remote HTTP/SSE MCP servers. Supported actions are
+  `status`, `begin`/`login`, `exchange`, and `clear`/`logout`.
+
 Default MCP integrations:
 
-- New user settings include an `mcpServers.github` stdio server preset.
-- The preset runs `ghcr.io/github/github-mcp-server` through Docker and uses the server's `stdio` mode.
-- Authentication is supplied by the process environment. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before starting TasteCode.
-- Optional GitHub tool filtering can be supplied with `GITHUB_TOOLSETS`, which is passed through to the container.
-- At runtime, call the built-in `mcp` tool with `server: "github"`. Use `tool: "__list_tools"` first to discover available GitHub tools.
-- New user settings also include `mcpServers.railway-mcp-server` for Railway deployment automation.
-- The Railway preset runs `npx -y @railway/mcp-server` over stdio. Install and authenticate the Railway CLI with `railway login` before deploying.
-- At runtime, call the built-in `mcp` tool with `server: "railway-mcp-server"`. Use `tool: "__list_tools"` first to discover Railway tools such as deploy, variables, domains, logs, and project/service linking.
-- TasteCode also includes a built-in `railway` tool for native Railway API deployment automation. In the default TasteCode-managed mode it uses `RAILWAY_API_TOKEN` from the TasteCode runtime so end users only receive a live URL and optional domain setup. For BYO Railway, it can generate an OAuth PKCE URL, store scoped tokens under `.tastecode/railway-auth.json`, refresh tokens, read the connected Railway user, and execute Railway GraphQL API calls. See [docs/railway-option-b.md](docs/railway-option-b.md).
+- `github`: stdio preset for GitHub. It runs `ghcr.io/github/github-mcp-server`
+  through Docker in `stdio` mode. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before
+  starting TasteCode. Optional tool filtering can be supplied with
+  `GITHUB_TOOLSETS`, which is passed through to the container.
+- `railway-mcp-server`: stdio preset for Railway deployment automation. It runs
+  `npx -y @railway/mcp-server`. Install/authenticate the Railway CLI with
+  `railway login` before using the external MCP server.
+- `cloudflare-docs`: remote HTTP preset for Cloudflare documentation at
+  `https://docs.mcp.cloudflare.com/mcp`. This endpoint does not require a token.
+- `cloudflare-bindings`: remote HTTP preset for Cloudflare Workers bindings at
+  `https://bindings.mcp.cloudflare.com/mcp`. It uses `headers_helper` to inject
+  `Authorization: Bearer $CLOUDFLARE_API_TOKEN` when a token is available.
+- `cloudflare-observability`: remote HTTP preset for Cloudflare observability at
+  `https://observability.mcp.cloudflare.com/mcp`. It also uses
+  `CLOUDFLARE_API_TOKEN` through `headers_helper`.
+
+Cloudflare notes:
+
+- Remote Cloudflare MCP servers are real HTTP endpoints, not stdio commands.
+  `tastecode doctor` reports them as `remote http endpoint ...` and, for
+  authenticated Cloudflare servers, reminds you to set `CLOUDFLARE_API_TOKEN`
+  when it is missing.
+- You can add more Cloudflare product servers, such as the broad API server
+  `https://mcp.cloudflare.com/mcp`, by adding an `mcpServers` entry.
+- OAuth-backed Cloudflare MCP login can be configured with an `oauth` block and
+  completed with the `mcp_auth` tool. See
+  [docs/cloudflare-mcp-mobile-pairing.md](docs/cloudflare-mcp-mobile-pairing.md)
+  for examples.
 
 Example:
 
 ```sh
 export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
 export GITHUB_TOOLSETS=repos,issues,pull_requests
+export CLOUDFLARE_API_TOKEN=...
 railway login
 go run ./cmd/tastecode
 ```
+
+At runtime:
+
+```json
+{"server":"cloudflare-docs","tool":"__list_tools"}
+```
+
+TasteCode also includes a built-in `railway` tool for native Railway API
+deployment automation. In the default TasteCode-managed mode it uses
+`RAILWAY_API_TOKEN` from the TasteCode runtime so end users only receive a live
+URL and optional domain setup. For BYO Railway, it can generate an OAuth PKCE
+URL, store scoped tokens under `.tastecode/railway-auth.json`, refresh tokens,
+read the connected Railway user, and execute Railway GraphQL API calls. See
+[docs/railway-option-b.md](docs/railway-option-b.md).
 
 ### `internal/lsp`
 

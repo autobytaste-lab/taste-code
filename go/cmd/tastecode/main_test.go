@@ -717,28 +717,60 @@ func TestContextWindowMaxForUnknownModelDefaultsTo256K(t *testing.T) {
 	}
 }
 
-func TestMcpServerConfigsFromConfigIncludesDefaultStdioServers(t *testing.T) {
+func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	cfg, err := config.LoadFromDir(t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	servers := mcpServerConfigsFromConfig(cfg.FeatureConfig.Mcp)
-	if len(servers) != 2 {
-		t.Fatalf("servers len = %d, want 2: %+v", len(servers), servers)
+	if len(servers) != 5 {
+		t.Fatalf("servers len = %d, want 5: %+v", len(servers), servers)
 	}
-	if servers[0].Name != "github" || servers[0].Command != "docker" {
-		t.Fatalf("unexpected github MCP server config: %+v", servers[0])
+	byName := map[string]mcpServerConfigSummary{}
+	for _, server := range servers {
+		byName[server.Name] = mcpServerConfigSummary{
+			transport:     server.Transport,
+			command:       server.Command,
+			args:          server.Args,
+			url:           server.URL,
+			headersHelper: server.HeadersHelper,
+		}
 	}
-	if len(servers[0].Args) == 0 || servers[0].Args[len(servers[0].Args)-1] != "stdio" {
-		t.Fatalf("github MCP args should end with stdio: %+v", servers[0].Args)
+	github := byName["github"]
+	if github.command != "docker" {
+		t.Fatalf("unexpected github MCP server config: %+v", github)
 	}
-	if servers[1].Name != "railway-mcp-server" || servers[1].Command != "npx" {
-		t.Fatalf("unexpected railway MCP server config: %+v", servers[1])
+	if len(github.args) == 0 || github.args[len(github.args)-1] != "stdio" {
+		t.Fatalf("github MCP args should end with stdio: %+v", github.args)
 	}
-	if len(servers[1].Args) != 2 || servers[1].Args[0] != "-y" || servers[1].Args[1] != "@railway/mcp-server" {
-		t.Fatalf("railway MCP args = %+v, want [-y @railway/mcp-server]", servers[1].Args)
+	railway := byName["railway-mcp-server"]
+	if railway.command != "npx" {
+		t.Fatalf("unexpected railway MCP server config: %+v", railway)
 	}
+	if len(railway.args) != 2 || railway.args[0] != "-y" || railway.args[1] != "@railway/mcp-server" {
+		t.Fatalf("railway MCP args = %+v, want [-y @railway/mcp-server]", railway.args)
+	}
+	cloudflareDocs := byName["cloudflare-docs"]
+	if cloudflareDocs.transport != "http" || cloudflareDocs.url != "https://docs.mcp.cloudflare.com/mcp" {
+		t.Fatalf("unexpected Cloudflare docs MCP server config: %+v", cloudflareDocs)
+	}
+	cloudflareBindings := byName["cloudflare-bindings"]
+	if cloudflareBindings.transport != "http" || cloudflareBindings.url != "https://bindings.mcp.cloudflare.com/mcp" || !strings.Contains(cloudflareBindings.headersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("unexpected Cloudflare bindings MCP server config: %+v", cloudflareBindings)
+	}
+	cloudflareObservability := byName["cloudflare-observability"]
+	if cloudflareObservability.transport != "http" || cloudflareObservability.url != "https://observability.mcp.cloudflare.com/mcp" || !strings.Contains(cloudflareObservability.headersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("unexpected Cloudflare observability MCP server config: %+v", cloudflareObservability)
+	}
+}
+
+type mcpServerConfigSummary struct {
+	transport     string
+	command       string
+	args          []string
+	url           string
+	headersHelper string
 }
 
 func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
@@ -754,7 +786,7 @@ func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	}
 }
 
-func TestMcpServerConfigsFromConfigSurfacesRemoteUnsupported(t *testing.T) {
+func TestMcpServerConfigsFromConfigSupportsRemoteOAuth(t *testing.T) {
 	oauthClientID := "client-id"
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"github": {
@@ -774,17 +806,17 @@ func TestMcpServerConfigsFromConfigSurfacesRemoteUnsupported(t *testing.T) {
 	}}
 
 	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
-	if len(configs) != 1 || configs[0].Name != "github" {
-		t.Fatalf("configs = %+v, want one github stdio config", configs)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
 	}
-	if len(unsupported) != 1 {
-		t.Fatalf("unsupported len = %d, want 1: %+v", len(unsupported), unsupported)
+	if len(configs) != 2 {
+		t.Fatalf("configs len = %d, want 2: %+v", len(configs), configs)
 	}
-	if unsupported[0].ServerName != "remote" || unsupported[0].Transport != "http" || !unsupported[0].AuthRequired {
-		t.Fatalf("unexpected unsupported remote config: %+v", unsupported[0])
+	if configs[1].Name != "remote" || configs[1].Transport != "http" || configs[1].URL != "https://example.test/mcp" {
+		t.Fatalf("unexpected remote config: %+v", configs[1])
 	}
-	if !strings.Contains(unsupported[0].Reason, "https://example.test/mcp") {
-		t.Fatalf("unsupported reason should include URL: %+v", unsupported[0])
+	if configs[1].OAuth == nil || configs[1].OAuth.ClientID == nil || *configs[1].OAuth.ClientID != oauthClientID {
+		t.Fatalf("remote OAuth not preserved: %+v", configs[1].OAuth)
 	}
 }
 
@@ -2767,4 +2799,51 @@ func captureStdout(fn func(), t *testing.T) string {
 		t.Fatalf("failed to read captured output: %v", err)
 	}
 	return string(data)
+}
+
+func TestDoctorMCPCommandChecksTreatsCloudflareHTTPAsRemoteEndpoint(t *testing.T) {
+	t.Setenv("CLOUDFLARE_API_TOKEN", "")
+	helpers := `printf '{"Authorization":"Bearer %s"}' "$CLOUDFLARE_API_TOKEN"`
+	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"cloudflare-docs": {
+			Scope: config.ConfigSourceUser,
+			Config: config.McpRemoteServerConfig{
+				Transport: "http",
+				URL:       "https://docs.mcp.cloudflare.com/mcp",
+			},
+		},
+		"cloudflare-bindings": {
+			Scope: config.ConfigSourceUser,
+			Config: config.McpRemoteServerConfig{
+				Transport:     "http",
+				URL:           "https://bindings.mcp.cloudflare.com/mcp",
+				HeadersHelper: &helpers,
+			},
+		},
+	}}
+
+	checks := doctorMCPCommandChecks(collection)
+	if len(checks) != 2 {
+		t.Fatalf("checks len = %d, want 2: %+v", len(checks), checks)
+	}
+	for _, check := range checks {
+		if check.Status != "ok" {
+			t.Fatalf("%s status = %q, want ok (%s)", check.Name, check.Status, check.Message)
+		}
+		if !strings.Contains(check.Message, "remote http endpoint https://") {
+			t.Fatalf("%s message = %q, want remote http endpoint", check.Name, check.Message)
+		}
+		if strings.Contains(check.Message, "stdio command is empty") || strings.Contains(check.Message, "command \"\" not found") {
+			t.Fatalf("%s should not be treated as stdio: %q", check.Name, check.Message)
+		}
+	}
+	var sawTokenHint bool
+	for _, check := range checks {
+		if check.Name == "mcp:cloudflare-bindings" && strings.Contains(check.Message, "CLOUDFLARE_API_TOKEN") {
+			sawTokenHint = true
+		}
+	}
+	if !sawTokenHint {
+		t.Fatalf("expected authenticated Cloudflare server to include CLOUDFLARE_API_TOKEN hint: %+v", checks)
+	}
 }

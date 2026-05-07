@@ -86,6 +86,20 @@ const DefaultSettingsJSON = `{
         "-y",
         "@railway/mcp-server"
       ]
+    },
+    "cloudflare-docs": {
+      "type": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp"
+    },
+    "cloudflare-bindings": {
+      "type": "http",
+      "url": "https://bindings.mcp.cloudflare.com/mcp",
+      "headers_helper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$CLOUDFLARE_API_TOKEN\""
+    },
+    "cloudflare-observability": {
+      "type": "http",
+      "url": "https://observability.mcp.cloudflare.com/mcp",
+      "headers_helper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$CLOUDFLARE_API_TOKEN\""
     }
   },
   "planMode": {
@@ -1502,6 +1516,7 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 			URL:           url,
 			Headers:       headers,
 			HeadersHelper: helper,
+			OAuth:         parseMcpOAuthConfig(obj["oauth"]),
 		}
 
 	case "ws":
@@ -1535,6 +1550,64 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 	default:
 		return nil
 	}
+}
+
+func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
+	obj, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	cfg := &McpOAuthConfig{}
+	if clientID, ok := firstMcpStringValue(obj, "client_id", "clientId"); ok {
+		cfg.ClientID = &clientID
+	}
+	if port, ok := firstMcpUint16Value(obj, "callback_port", "callbackPort"); ok {
+		cfg.CallbackPort = &port
+	}
+	if metadataURL, ok := firstMcpStringValue(obj, "auth_server_metadata_url", "authServerMetadataUrl", "authServerMetadataURL"); ok {
+		cfg.AuthServerMetadataURL = &metadataURL
+	}
+	if xaa, ok := firstMcpBoolValue(obj, "xaa", "XAA"); ok {
+		cfg.XAA = &xaa
+	}
+	if cfg.ClientID == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
+		return nil
+	}
+	return cfg
+}
+
+func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bool) {
+	for _, key := range keys {
+		if value, ok := obj[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value), true
+		}
+	}
+	return "", false
+}
+
+func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bool) {
+	for _, key := range keys {
+		switch value := obj[key].(type) {
+		case float64:
+			if value > 0 && value <= 65535 {
+				return uint16(value), true
+			}
+		case int:
+			if value > 0 && value <= 65535 {
+				return uint16(value), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) {
+	for _, key := range keys {
+		if value, ok := obj[key].(bool); ok {
+			return value, true
+		}
+	}
+	return false, false
 }
 
 func parseLspServerConfig(language string, val interface{}) LspServerConfig {

@@ -211,16 +211,18 @@ func (*Repl) isCliAction() {}
 
 // Web starts the browser UI backed by the interactive runtime.
 type Web struct {
-	Model           string
-	AllowedTools    []string
-	PermissionMode  config.PermissionMode
-	BaseCommit      string
-	ReasoningEffort string
-	AllowBroadCwd   bool
-	Theme           string
-	Host            string
-	Port            int
-	Open            bool
+	Model            string
+	AllowedTools     []string
+	PermissionMode   config.PermissionMode
+	BaseCommit       string
+	ReasoningEffort  string
+	AllowBroadCwd    bool
+	Theme            string
+	Host             string
+	Port             int
+	Open             bool
+	PublicURL        string
+	CloudflareTunnel bool
 }
 
 func (*Web) isCliAction() {}
@@ -721,6 +723,8 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 	host := config.DefaultWebUIHost
 	port := config.DefaultWebUIPort
 	open := false
+	publicURL := ""
+	cloudflareTunnel := false
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -753,6 +757,16 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 			open = true
 		case arg == "--no-open":
 			open = false
+		case arg == "--public-url":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --public-url")
+			}
+			publicURL = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--public-url="):
+			publicURL = arg[len("--public-url="):]
+		case arg == "--cloudflare-tunnel":
+			cloudflareTunnel = true
 		default:
 			return nil, fmt.Errorf("unknown web option: %s", arg)
 		}
@@ -761,16 +775,18 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 		return nil, fmt.Errorf("--host cannot be empty")
 	}
 	return &Web{
-		Model:           resolveModel(model),
-		AllowedTools:    allowedTools,
-		PermissionMode:  mode,
-		BaseCommit:      baseCommit,
-		ReasoningEffort: reasoningEffort,
-		AllowBroadCwd:   allowBroadCwd,
-		Theme:           theme,
-		Host:            host,
-		Port:            port,
-		Open:            open,
+		Model:            resolveModel(model),
+		AllowedTools:     allowedTools,
+		PermissionMode:   mode,
+		BaseCommit:       baseCommit,
+		ReasoningEffort:  reasoningEffort,
+		AllowBroadCwd:    allowBroadCwd,
+		Theme:            theme,
+		Host:             host,
+		Port:             port,
+		Open:             open,
+		PublicURL:        publicURL,
+		CloudflareTunnel: cloudflareTunnel,
 	}, nil
 }
 

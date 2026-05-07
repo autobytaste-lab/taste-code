@@ -461,6 +461,65 @@ func openBrowserURL(rawURL string) error {
 	return cmd.Start()
 }
 
+func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.File) (string, func(), error) {
+	if _, err := exec.LookPath("cloudflared"); err != nil {
+		return "", nil, fmt.Errorf("cloudflared is not installed or not on PATH")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--url", localURL)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return "", nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		cancel()
+		return "", nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return "", nil, err
+	}
+	cleanup := func() {
+		cancel()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	urlCh := make(chan string, 1)
+	scanTunnelOutput := func(scanner *bufio.Scanner) {
+		re := regexp.MustCompile(`https://[a-zA-Z0-9.-]+\.trycloudflare\.com`)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if out != nil {
+				fmt.Fprintln(out, line)
+			}
+			if match := re.FindString(line); match != "" {
+				select {
+				case urlCh <- strings.TrimRight(match, "/"):
+				default:
+				}
+			}
+		}
+	}
+	go scanTunnelOutput(bufio.NewScanner(stdout))
+	go scanTunnelOutput(bufio.NewScanner(stderr))
+
+	select {
+	case tunnelURL := <-urlCh:
+		if out != nil {
+			fmt.Fprintf(out, "Cloudflare tunnel URL %s\n", tunnelURL)
+		}
+		return tunnelURL, cleanup, nil
+	case <-time.After(20 * time.Second):
+		cleanup()
+		return "", nil, fmt.Errorf("timed out waiting for cloudflared tunnel URL")
+	case <-ctx.Done():
+		cleanup()
+		return "", nil, ctx.Err()
+	}
+}
+
 type doctorCheck struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
@@ -555,6 +614,22 @@ func doctorMCPCommandChecks(collection config.McpConfigCollection) []doctorCheck
 	checks := make([]doctorCheck, 0, len(configs))
 	for _, server := range configs {
 		name := "mcp:" + server.Name
+		transport := strings.ToLower(strings.TrimSpace(server.Transport))
+		if transport == "" {
+			transport = "stdio"
+		}
+		if transport != "stdio" {
+			if strings.TrimSpace(server.URL) == "" {
+				checks = append(checks, doctorCheck{Name: name, Status: "warning", Message: fmt.Sprintf("%s URL is empty", transport)})
+				continue
+			}
+			message := fmt.Sprintf("remote %s endpoint %s", transport, server.URL)
+			if strings.Contains(strings.ToLower(server.Name), "cloudflare") && strings.TrimSpace(server.HeadersHelper) != "" && strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN")) == "" {
+				message += " (set CLOUDFLARE_API_TOKEN for authenticated tools)"
+			}
+			checks = append(checks, doctorCheck{Name: name, Status: "ok", Message: message})
+			continue
+		}
 		if strings.TrimSpace(server.Command) == "" {
 			checks = append(checks, doctorCheck{Name: name, Status: "warning", Message: "stdio command is empty"})
 			continue
@@ -1427,9 +1502,11 @@ func fileExists(path string) bool {
 }
 
 type replWebOptions struct {
-	Host string
-	Port int
-	Open bool
+	Host             string
+	Port             int
+	Open             bool
+	PublicURL        string
+	CloudflareTunnel bool
 }
 
 // runRepl starts the interactive REPL with the given parameters.
@@ -1443,9 +1520,11 @@ func runWeb(action *cli.Web) {
 		os.Exit(1)
 	}
 	runReplFrontend(action.Model, action.AllowedTools, action.PermissionMode, action.BaseCommit, action.ReasoningEffort, action.AllowBroadCwd, action.Theme, &replWebOptions{
-		Host: action.Host,
-		Port: action.Port,
-		Open: action.Open,
+		Host:             action.Host,
+		Port:             action.Port,
+		Open:             action.Open,
+		PublicURL:        action.PublicURL,
+		CloudflareTunnel: action.CloudflareTunnel,
 	})
 }
 
@@ -2594,6 +2673,23 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			if webOptions.Open {
 				openURL = openBrowserURL
 			}
+			publicBaseURL := strings.TrimRight(strings.TrimSpace(webOptions.PublicURL), "/")
+			var tunnelCleanup func()
+			if webOptions.CloudflareTunnel {
+				localHost := host
+				if localHost == "" || localHost == "0.0.0.0" || localHost == "::" {
+					localHost = "127.0.0.1"
+				}
+				localURL := "http://" + net.JoinHostPort(localHost, strconv.Itoa(port))
+				tunnelURL, cleanup, tunnelErr := startCloudflareQuickTunnel(context.Background(), localURL, os.Stdout)
+				if tunnelErr != nil {
+					fmt.Fprintf(os.Stderr, "Cloudflare tunnel failed: %v\n", tunnelErr)
+					os.Exit(1)
+				}
+				publicBaseURL = tunnelURL
+				tunnelCleanup = cleanup
+				defer tunnelCleanup()
+			}
 			webTodoStorePath := func(chatID string, workspaceRoot string) (string, error) {
 				chatID = strings.TrimSpace(chatID)
 				workspaceRoot = resolveWebWorkspaceRoot(workspaceRoot)
@@ -2738,6 +2834,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					commandRegistry.SetPermissionMode(runtimePermissionMode(mode))
 					return nil
 				},
+				PublicBaseURL: publicBaseURL,
 			})
 		} else {
 			err = tui.RunBubbleREPL(context.Background(), uiConfig, submit)
@@ -4468,25 +4565,17 @@ func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollect
 			}
 		case config.McpRemoteServerConfig:
 			transport := remoteMcpTransport(cfg.Transport)
-			if cfg.OAuth != nil {
-				unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, transport, cfg.URL, true, cfg.OAuth))
-			} else {
-				configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
-			}
+			configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), cfg.OAuth))
 		case *config.McpRemoteServerConfig:
 			if cfg != nil {
 				transport := remoteMcpTransport(cfg.Transport)
-				if cfg.OAuth != nil {
-					unsupported = append(unsupported, unsupportedMcpServerFromRemote(name, transport, cfg.URL, true, cfg.OAuth))
-				} else {
-					configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
-				}
+				configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), cfg.OAuth))
 			}
 		case config.McpWebSocketServerConfig:
-			configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
+			configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), nil))
 		case *config.McpWebSocketServerConfig:
 			if cfg != nil {
-				configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper)))
+				configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), nil))
 			}
 		case config.McpSdkServerConfig, *config.McpSdkServerConfig:
 			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "sdk", Reason: "SDK MCP transport is configured but not available in this Go runtime yet"})
@@ -4528,7 +4617,7 @@ func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bo
 	}
 }
 
-func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string, headersHelper string) mcppkg.ServerConfig {
+func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string, headersHelper string, oauth *config.McpOAuthConfig) mcppkg.ServerConfig {
 	copiedHeaders := make(map[string]string, len(headers))
 	for key, value := range headers {
 		copiedHeaders[key] = value
@@ -4539,6 +4628,7 @@ func mcpServerConfigFromRemote(name, transport, url string, headers map[string]s
 		URL:           url,
 		Headers:       copiedHeaders,
 		HeadersHelper: strings.TrimSpace(headersHelper),
+		OAuth:         oauth,
 	}
 }
 

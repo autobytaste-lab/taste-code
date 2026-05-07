@@ -1346,7 +1346,8 @@ func (sm *McpServerManager) initializeRemoteServer(ctx context.Context, serverNa
 			sm.markServerError(serverName, "spawn_connect", err)
 			return err
 		}
-		server.httpClient = NewMcpHTTPClientWithHeadersHelper(serverName, server.config.URL, server.config.Headers, server.config.HeadersHelper, sm.listToolsTimeoutMs)
+		headers := mergedMcpOAuthHeaders(serverName, server.config.Headers)
+		server.httpClient = NewMcpHTTPClientWithHeadersHelper(serverName, server.config.URL, headers, server.config.HeadersHelper, sm.listToolsTimeoutMs)
 	}
 
 	sm.markServerPhase(serverName, "initialize_handshake")
@@ -1414,7 +1415,7 @@ func (sm *McpServerManager) initializeWebSocketServer(ctx context.Context, serve
 			sm.markServerError(serverName, "spawn_connect", err)
 			return err
 		}
-		server.wsClient = NewMcpWebSocketClient(serverName, server.config.URL, server.config.Headers, server.config.HeadersHelper, sm.listToolsTimeoutMs)
+		server.wsClient = NewMcpWebSocketClient(serverName, server.config.URL, mergedMcpOAuthHeaders(serverName, server.config.Headers), server.config.HeadersHelper, sm.listToolsTimeoutMs)
 		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
 		defer cancel()
 		if err := server.wsClient.Connect(connectCtx); err != nil {
@@ -1494,10 +1495,7 @@ func (sm *McpServerManager) initializeSSEServer(ctx context.Context, serverName 
 			sm.markServerError(serverName, "spawn_connect", err)
 			return err
 		}
-		headers := make(map[string]string, len(server.config.Headers))
-		for key, value := range server.config.Headers {
-			headers[key] = value
-		}
+		headers := mergedMcpOAuthHeaders(serverName, server.config.Headers)
 		if strings.TrimSpace(server.config.HeadersHelper) != "" {
 			helperHeaders, err := RunHeadersHelper(ctx, server.config.HeadersHelper)
 			if err != nil {
@@ -1585,6 +1583,29 @@ func (sm *McpServerManager) initializeSSEServer(ctx context.Context, serverName 
 	}
 	sm.markServerPhase(serverName, "ready")
 	return nil
+}
+
+func mergedMcpOAuthHeaders(serverName string, headers map[string]string) map[string]string {
+	merged := make(map[string]string, len(headers)+1)
+	for key, value := range headers {
+		merged[key] = value
+	}
+	if hasAuthorizationHeader(merged) {
+		return merged
+	}
+	for key, value := range OAuthHeadersForServer(serverName) {
+		merged[key] = value
+	}
+	return merged
+}
+
+func hasAuthorizationHeader(headers map[string]string) bool {
+	for key := range headers {
+		if strings.EqualFold(strings.TrimSpace(key), "Authorization") {
+			return true
+		}
+	}
+	return false
 }
 
 func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, method string, params json.RawMessage, timeoutMs uint64) (*JsonRpcResponse, error) {

@@ -3702,7 +3702,43 @@ func (r *CommandRegistry) handleRename(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleCopy(args string, ctx *CommandContext) (string, error) {
-	return "Copy to clipboard: not available in CLI mode\nNote: this requires a TUI with clipboard access.", nil
+	sess := activeSession(ctx)
+	if sess == nil {
+		return "Copy not available without active session context", nil
+	}
+	format, filename, err := parseSessionExportArgs(args)
+	if err != nil {
+		return fmt.Sprintf("copy error: %v", err), nil
+	}
+	if filename != "" {
+		format = session.InferExportFormat(filename, format)
+	}
+	data, err := session.RenderExport(sess, format)
+	if err != nil {
+		return fmt.Sprintf("copy error: %v", err), nil
+	}
+	if filename != "" && !strings.EqualFold(filename, "clipboard") && !strings.EqualFold(filename, "pbcopy") {
+		path := resolveCommandPath(ctx, filename)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return fmt.Sprintf("copy error: %v", err), nil
+		}
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			return fmt.Sprintf("copy error: %v", err), nil
+		}
+		return fmt.Sprintf("Copied conversation export to file\n  File             %s\n  Format           %s\n  Session          %s\n  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
+	}
+	if err := writeClipboard(data); err == nil {
+		return fmt.Sprintf("Copied conversation to clipboard\n  Format           %s\n  Session          %s\n  Messages         %d", format, sess.SessionID, len(sess.Messages)), nil
+	}
+	copyDir := commandWorkspaceSubdir(ctx, ".tastecode", "copies")
+	if err := os.MkdirAll(copyDir, 0755); err != nil {
+		return fmt.Sprintf("copy error: %v", err), nil
+	}
+	path := filepath.Join(copyDir, fmt.Sprintf("%s-%d.%s", sanitizeShareFilename(sess.SessionID), time.Now().Unix(), exportExtension(format)))
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Sprintf("copy error: %v", err), nil
+	}
+	return fmt.Sprintf("Clipboard unavailable; wrote conversation export to file\n  File             %s\n  Format           %s\n  Session          %s\n  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
 }
 
 func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string, error) {
@@ -3746,10 +3782,46 @@ func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string,
 }
 
 func (r *CommandRegistry) handleFeedback(args string, ctx *CommandContext) (string, error) {
-	if args == "" {
-		return "Usage: /feedback <your feedback>\nSubmit feedback about the CLI.", nil
+	text := strings.TrimSpace(args)
+	if text == "" {
+		return "Usage: /feedback <your feedback>\nStores feedback locally in .tastecode/feedback.jsonl.", nil
 	}
-	return fmt.Sprintf("Feedback received: %s\nThank you for your input!", args), nil
+	feedbackDir := commandWorkspaceSubdir(ctx, ".tastecode")
+	if err := os.MkdirAll(feedbackDir, 0755); err != nil {
+		return fmt.Sprintf("feedback error: %v", err), nil
+	}
+	entry := map[string]interface{}{
+		"created_at": time.Now().UTC().Format(time.RFC3339Nano),
+		"feedback":   text,
+	}
+	if ctx != nil {
+		if ctx.Version != "" {
+			entry["version"] = ctx.Version
+		}
+		if ctx.ModelName != "" {
+			entry["model"] = ctx.ModelName
+		}
+		if ctx.ProviderName != "" {
+			entry["provider"] = ctx.ProviderName
+		}
+		if sess := activeSession(ctx); sess != nil {
+			entry["session_id"] = sess.SessionID
+		}
+	}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return fmt.Sprintf("feedback error: %v", err), nil
+	}
+	path := filepath.Join(feedbackDir, "feedback.jsonl")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return fmt.Sprintf("feedback error: %v", err), nil
+	}
+	defer file.Close()
+	if _, err := file.Write(append(line, '\n')); err != nil {
+		return fmt.Sprintf("feedback error: %v", err), nil
+	}
+	return fmt.Sprintf("Feedback saved\n  File             %s\nThank you for your input!", path), nil
 }
 
 func (r *CommandRegistry) handleHooks(args string, ctx *CommandContext) (string, error) {
@@ -4497,6 +4569,89 @@ func sanitizeShareFilename(name string) string {
 		}
 	}
 	return b.String()
+}
+
+func commandWorkspaceRoot(ctx *CommandContext) string {
+	if ctx != nil && strings.TrimSpace(ctx.CWD) != "" {
+		return ctx.CWD
+	}
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		return cwd
+	}
+	return "."
+}
+
+func commandWorkspaceSubdir(ctx *CommandContext, parts ...string) string {
+	joined := append([]string{commandWorkspaceRoot(ctx)}, parts...)
+	return filepath.Join(joined...)
+}
+
+func resolveCommandPath(ctx *CommandContext, path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return commandWorkspaceRoot(ctx)
+	}
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(commandWorkspaceRoot(ctx), path)
+}
+
+func exportExtension(format session.ExportFormat) string {
+	switch format {
+	case session.ExportFormatJSON:
+		return "json"
+	case session.ExportFormatMarkdown:
+		return "md"
+	case session.ExportFormatText:
+		return "txt"
+	default:
+		return strings.TrimPrefix(strings.ToLower(string(format)), ".")
+	}
+}
+
+func writeClipboard(data []byte) error {
+	commands := [][]string{
+		{"pbcopy"},
+		{"wl-copy"},
+		{"xclip", "-selection", "clipboard"},
+		{"xsel", "--clipboard", "--input"},
+	}
+	var lastErr error
+	for _, spec := range commands {
+		if _, err := exec.LookPath(spec[0]); err != nil {
+			lastErr = err
+			continue
+		}
+		cmd := exec.Command(spec[0], spec[1:]...)
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := cmd.Start(); err != nil {
+			lastErr = err
+			_ = stdin.Close()
+			continue
+		}
+		_, writeErr := stdin.Write(data)
+		closeErr := stdin.Close()
+		waitErr := cmd.Wait()
+		if writeErr == nil && closeErr == nil && waitErr == nil {
+			return nil
+		}
+		if writeErr != nil {
+			lastErr = writeErr
+		} else if closeErr != nil {
+			lastErr = closeErr
+		} else {
+			lastErr = waitErr
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no clipboard command found")
+	}
+	return lastErr
 }
 
 func activeSession(ctx *CommandContext) *session.Session {
