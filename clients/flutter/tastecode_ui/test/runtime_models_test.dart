@@ -1095,6 +1095,37 @@ void main() {
     );
   });
 
+  test('project chat history hides untouched new chat placeholders', () {
+    final empty = ChatConversation(id: 'local-empty', title: 'New chat');
+    final used = ChatConversation(id: 'local-used', title: 'New chat')
+      ..messages.add(ChatMessage.user('hello'));
+    final running = ChatConversation(id: 'local-running', title: 'New chat')
+      ..busy = true;
+
+    expect(chatVisibleInProjectHistory(empty), isFalse);
+    expect(chatVisibleInProjectHistory(used), isTrue);
+    expect(chatVisibleInProjectHistory(running), isTrue);
+  });
+
+  test('archived project chat ids are filtered from stale history reloads', () {
+    final history = [
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-a',
+        'title': 'A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-b',
+        'title': 'B',
+        'preview': '',
+      }),
+    ];
+
+    final visible = filterArchivedChatHistory(history, {'chat-a'});
+
+    expect(visible.map((item) => item.chatId), ['chat-b']);
+  });
+
   test('RuntimeLogSnapshot parses developer log payload', () {
     final snapshot = RuntimeLogSnapshot.fromJson({
       'sources': [

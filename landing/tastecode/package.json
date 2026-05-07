@@ -1,0 +1,11 @@
+{
+  "name": "tastecode-landing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone marketing landing page for TasteCode TUI and tastecode_ui macOS app.",
+  "scripts": {
+    "dev": "python3 -m http.server 5173 --bind 127.0.0.1",
+    "start": "python3 -m http.server 5173 --bind 127.0.0.1",
+    "check": "python3 scripts/check.py"
+  }
+}

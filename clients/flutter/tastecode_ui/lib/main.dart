@@ -523,6 +523,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
   List<RuntimeLogSource> _developerLogSources = const [];
+  final _archivedChatHistoryIds = <String, Set<String>>{};
   String _activeChatId = '';
   String _activeWorkspacePath = '';
   String? _activeEmbeddedTerminalId;
@@ -1017,9 +1018,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
+      if (!sameWorkspacePath(workspacePath, _workspacePath)) {
+        return;
+      }
       setState(() {
         _projectRoot = files;
-        _chatHistory = chatHistory;
+        _chatHistory = _visibleSavedChatHistoryForWorkspace(
+          workspacePath,
+          chatHistory,
+        );
         _workspaceTodos = todos;
         _diff = diff;
         _gitStatus = gitStatus;
@@ -1451,13 +1458,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (confirmed != true) {
       return;
     }
+    final archivedIds = history
+        .where((item) => !item.running)
+        .map((item) => item.chatId)
+        .where((id) => id.trim().isNotEmpty)
+        .toList();
     setState(() {
       _status = 'archiving history';
     });
     try {
       final result =
           await widget.api.archiveAllProjectChatHistory(cwd: _workspacePath);
-      _finishProjectChatHistoryArchiveAll(result.archived);
+      _finishProjectChatHistoryArchiveAll(result.archived, archivedIds);
     } catch (error) {
       if (isArchiveFallbackError(error)) {
         try {
@@ -1467,7 +1479,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           if (!mounted) {
             return;
           }
-          _finishProjectChatHistoryArchiveAll(archived);
+          _finishProjectChatHistoryArchiveAll(archived, archivedIds);
           return;
         } catch (_) {}
       }
@@ -1483,9 +1495,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _finishProjectChatHistoryArchive(String chatId, int archived) {
     setState(() {
+      _markChatHistoryArchived(_workspacePath, [chatId]);
       final totalArchived = archived + _removeLocalChatHistoryById(chatId);
-      _chatHistory =
-          _chatHistory.where((history) => history.chatId != chatId).toList();
+      _chatHistory = _visibleSavedChatHistoryForWorkspace(
+        _workspacePath,
+        _chatHistory,
+      );
       _ensureActiveChatForWorkspace();
       _workspaceTodos = const [];
       _status = totalArchived > 0 ? 'chat archived' : 'chat not found';
@@ -1495,11 +1510,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _focusNode.requestFocus();
   }
 
-  void _finishProjectChatHistoryArchiveAll(int archived) {
+  void _finishProjectChatHistoryArchiveAll(
+    int archived,
+    Iterable<String> archivedIds,
+  ) {
     setState(() {
+      _markChatHistoryArchived(_workspacePath, archivedIds);
       final totalArchived =
           archived + _removeLocalChatHistoryForActiveWorkspace();
-      _chatHistory = const [];
+      _chatHistory = _visibleSavedChatHistoryForWorkspace(
+        _workspacePath,
+        _chatHistory,
+      );
       _ensureActiveChatForWorkspace();
       _workspaceTodos = const [];
       _status =
@@ -1556,13 +1578,47 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   int _removeLocalChatHistoryForActiveWorkspace() {
     var removed = 0;
     _chats.removeWhere((chat) {
-      if (!_chatBelongsToActiveWorkspace(chat) || chat.hasLiveWork) {
+      if (!_chatBelongsToActiveWorkspace(chat) ||
+          chat.hasLiveWork ||
+          chat.isReusableEmptyChat) {
         return false;
       }
       removed++;
       return true;
     });
     return removed;
+  }
+
+  void _markChatHistoryArchived(String workspacePath, Iterable<String> ids) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty) {
+      return;
+    }
+    final archived = _archivedChatHistoryIds.putIfAbsent(
+      workspace,
+      () => <String>{},
+    );
+    for (final id in ids) {
+      final trimmed = id.trim();
+      if (trimmed.isNotEmpty) {
+        archived.add(trimmed);
+      }
+    }
+  }
+
+  Set<String> _archivedChatHistoryIdsForWorkspace(String workspacePath) {
+    return _archivedChatHistoryIds[normalizeWorkspacePath(workspacePath)] ??
+        const <String>{};
+  }
+
+  List<ProjectChatHistoryItem> _visibleSavedChatHistoryForWorkspace(
+    String workspacePath,
+    Iterable<ProjectChatHistoryItem> history,
+  ) {
+    return filterArchivedChatHistory(
+      history,
+      _archivedChatHistoryIdsForWorkspace(workspacePath),
+    );
   }
 
   void _ensureActiveChatForWorkspace() {
@@ -1582,6 +1638,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<ProjectChatHistoryItem> get _projectChatHistory {
     final local = _chats
         .where(_chatBelongsToActiveWorkspace)
+        .where(chatVisibleInProjectHistory)
         .map((chat) => ProjectChatHistoryItem.fromChat(
               chat,
               active: chat.id == _activeChatId,
@@ -1589,7 +1646,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         .toList();
     final seen = <String>{};
     final merged = <ProjectChatHistoryItem>[];
-    for (final item in [...local, ..._chatHistory]) {
+    final archived = _archivedChatHistoryIdsForWorkspace(_workspacePath);
+    for (final item in filterArchivedChatHistory(
+      [...local, ..._chatHistory],
+      archived,
+    )) {
       final id = item.chatId.trim();
       if (id.isEmpty || !seen.add(id)) {
         continue;
@@ -1702,8 +1763,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         for (final item in _extraProjects)
           if (!sameWorkspacePath(item.path, normalizedProject.path)) item,
       ];
-      _status = 'project added';
+      _activeWorkspacePath = normalizedProject.path;
+      _projectHistoryExpanded = true;
+      _workspaceTodos = const [];
+      _chatHistory = const [];
+      _selectedArtifactPath = '';
+      _diff = null;
+      _gitStatus = null;
+      _status = 'project opened';
+      _createLocalChat(activate: true);
     });
+    unawaited(_loadWorkspacePanels());
+    _focusNode.requestFocus();
   }
 
   void _openSidebarProject(SidebarProject project) {
@@ -15996,6 +16067,23 @@ ChatConversation? findReusableEmptyChatForWorkspace(
     }
   }
   return null;
+}
+
+bool chatVisibleInProjectHistory(ChatConversation chat) {
+  return !chat.isReusableEmptyChat;
+}
+
+List<ProjectChatHistoryItem> filterArchivedChatHistory(
+  Iterable<ProjectChatHistoryItem> history,
+  Set<String> archivedIds,
+) {
+  if (archivedIds.isEmpty) {
+    return history.toList();
+  }
+  return [
+    for (final item in history)
+      if (!archivedIds.contains(item.chatId.trim())) item,
+  ];
 }
 
 class ConversationElement {

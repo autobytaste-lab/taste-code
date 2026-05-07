@@ -27,7 +27,7 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Root directory:", root, "Absolute workspace root:", "Path guidance:", "use absolute paths", filepath.Join(root, "clients/flutter/tastecode_ui/lib"), "Languages:", "- go:", "Config files:", "go.mod"} {
+	for _, want := range []string{"Root directory:", root, "Absolute workspace root:", "Path guidance:", "Every tool-call argument", "read_file.path", filepath.Join(root, "clients/flutter/tastecode_ui/lib/main.dart"), "Languages:", "- go:", "Config files:", "go.mod"} {
 		if !strings.Contains(info, want) {
 			t.Fatalf("workspace info missing %q:\n%s", want, info)
 		}

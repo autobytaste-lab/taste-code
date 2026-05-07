@@ -73,9 +73,15 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("enter should submit command")
 	}
-	view := model.View()
+	view := stripANSI(model.View())
 	if !strings.Contains(view, "Thinking") {
 		t.Fatalf("view should show thinking immediately after submit:\n%s", view)
+	}
+	if strings.Contains(view, "Writing") {
+		t.Fatalf("view should not show duplicate writing spinner before assistant content arrives:\n%s", view)
+	}
+	if status := stripANSI(model.activeMainContentStatus()); strings.TrimSpace(status) != "" {
+		t.Fatalf("active status should be suppressed while the assistant placeholder renders thinking, got %q", status)
 	}
 	if !model.hasStreamingAssistant() {
 		t.Fatal("submit should create a streaming assistant placeholder")
@@ -181,6 +187,36 @@ func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 	}
 	if got := fmt.Sprint(palette[len(palette)/2]); got != "#FFFFFF" {
 		t.Fatalf("reveal highlight color = %q, want #FFFFFF", got)
+	}
+}
+
+func TestFitLineCountsANSISequencesAsZeroWidth(t *testing.T) {
+	styledThinking := animatedPhaseLabel("Thinking", 3)
+	if visible := stripANSI(fitLine("  "+styledThinking, 10)); visible != "  Thinking" {
+		t.Fatalf("fitLine should preserve full visible thinking label, got %q", visible)
+	}
+	if visible := stripANSI(fitLine("  "+styledThinking+" extra", 12)); visible != "  Thinking ~" {
+		t.Fatalf("fitLine should truncate by visible width after full label, got %q", visible)
+	}
+}
+
+func TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "done"}, nil
+	})
+	model.width = 12
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+
+	view := stripANSI(model.View())
+	if !strings.Contains(view, "Thinking") {
+		t.Fatalf("thinking spinner should render full label at narrow width, got:\n%s", view)
+	}
+	if strings.Contains(view, "● Thin\n") || strings.Contains(view, "● Thinki\n") {
+		t.Fatalf("thinking spinner label should not be partially truncated:\n%s", view)
 	}
 }
 

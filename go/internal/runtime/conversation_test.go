@@ -176,7 +176,7 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 	provider := staticPromptContextProvider{
 		branch: "feature/context",
 		status: " M internal/runtime/conversation.go",
-		info:   "Root directory: /repo\nRecent commits:\nabc123 initial",
+		info:   "Root directory: /repo\nPath guidance: Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path.\nRecent commits:\nabc123 initial",
 	}
 	rt := New(session.New(), newConversationTestClient(t, server.URL), WithPromptContextProvider(provider))
 	if _, err := rt.RunTurn(context.Background(), "hello", WithSystemPrompt("base instructions")); err != nil {
@@ -189,6 +189,8 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"Working directory status:",
 		"Workspace context:",
 		"Recent commits:",
+		"Every tool-call argument",
+		"read_file.path",
 		"## Assistant Visibility",
 		"Before calling one or more tools",
 		"## Host Environment",

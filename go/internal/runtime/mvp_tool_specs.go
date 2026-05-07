@@ -11,13 +11,13 @@ func mvpToolSpecs() []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:               "bash",
-			Description:        "Execute a shell command in the current workspace.",
+			Description:        "Execute a shell command in the current workspace. Use absolute paths for workspace files and directories inside the command; join repo-relative paths with the absolute workspace/git root before calling find, rg, cat, sed, dart, flutter, go, or python.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"command"},
 				"properties": map[string]interface{}{
-					"command":                   map[string]interface{}{"type": "string"},
+					"command":                   map[string]interface{}{"type": "string", "description": "Shell command to run. Use absolute workspace file paths, not repo-relative paths, when the command references files or directories."},
 					"stdin":                     map[string]interface{}{"type": "string", "description": "Text to send to the command's standard input. Use newline-separated answers for commands that prompt for input."},
 					"description":               map[string]interface{}{"type": "string"},
 					"run_in_background":         map[string]interface{}{"type": "boolean"},
@@ -33,13 +33,13 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "read_file",
-			Description:        "Read a text file from the workspace.",
+			Description:        "Read a text file from the workspace. The path argument should be an absolute path under the workspace/git root.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"path"},
 				"properties": map[string]interface{}{
-					"path":   map[string]interface{}{"type": "string"},
+					"path":   map[string]interface{}{"type": "string", "description": "Absolute path to the file. Convert repo-relative paths such as clients/flutter/tastecode_ui/lib/main.dart to /absolute/workspace/root/clients/flutter/tastecode_ui/lib/main.dart before calling this tool."},
 					"offset": map[string]interface{}{"type": "integer", "minimum": 0},
 					"limit":  map[string]interface{}{"type": "integer", "minimum": 1},
 				},
@@ -48,13 +48,13 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "write_file",
-			Description:        "Write a text file in the workspace.",
+			Description:        "Write a text file in the workspace. The path argument should be an absolute path under the workspace/git root.",
 			RequiredPermission: PermissionWorkspaceWrite,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"path", "content"},
 				"properties": map[string]interface{}{
-					"path":    map[string]interface{}{"type": "string"},
+					"path":    map[string]interface{}{"type": "string", "description": "Absolute path to the file. Convert repo-relative paths to absolute paths before calling this tool."},
 					"content": map[string]interface{}{"type": "string"},
 				},
 				"additionalProperties": false,
@@ -62,13 +62,13 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "edit_file",
-			Description:        "Replace text in a workspace file.",
+			Description:        "Replace text in a workspace file. The path argument should be an absolute path under the workspace/git root.",
 			RequiredPermission: PermissionWorkspaceWrite,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"path", "old_string", "new_string"},
 				"properties": map[string]interface{}{
-					"path":        map[string]interface{}{"type": "string"},
+					"path":        map[string]interface{}{"type": "string", "description": "Absolute path to the file. Convert repo-relative paths to absolute paths before calling this tool."},
 					"old_string":  map[string]interface{}{"type": "string"},
 					"new_string":  map[string]interface{}{"type": "string"},
 					"replace_all": map[string]interface{}{"type": "boolean"},
@@ -78,28 +78,28 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "glob_search",
-			Description:        "Find files by glob pattern.",
+			Description:        "Find files by glob pattern. If path is provided, it should be an absolute directory path under the workspace/git root.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"pattern"},
 				"properties": map[string]interface{}{
 					"pattern": map[string]interface{}{"type": "string"},
-					"path":    map[string]interface{}{"type": "string"},
+					"path":    map[string]interface{}{"type": "string", "description": "Absolute directory path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 				},
 				"additionalProperties": false,
 			},
 		},
 		{
 			Name:               "grep_search",
-			Description:        "Search file contents with a regex pattern.",
+			Description:        "Search file contents with a regex pattern. If path is provided, it should be an absolute directory or file path under the workspace/git root.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"pattern"},
 				"properties": map[string]interface{}{
 					"pattern":     map[string]interface{}{"type": "string"},
-					"path":        map[string]interface{}{"type": "string"},
+					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
 					"output_mode": map[string]interface{}{"type": "string"},
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},

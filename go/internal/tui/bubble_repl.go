@@ -1118,7 +1118,12 @@ func (m bubbleREPLModel) activeMainContentStatus() string {
 	if !m.busy || m.askPrompt != nil {
 		return ""
 	}
-	if m.hasStreamingAssistant() && !m.streamingAssistantContentEmpty() {
+	// The streaming assistant entry renders its own live status line. When it is
+	// still empty, that line is the initial "Thinking" placeholder; once content
+	// arrives, it becomes the assistant streaming status. Suppress the separate
+	// active main-content status in both cases so submitting chat input does not
+	// show duplicate spinners such as "Thinking" and "Writing" at the same time.
+	if m.hasStreamingAssistant() {
 		return ""
 	}
 	if phase := m.activePhaseLabel(); phase != "" {
@@ -4808,14 +4813,65 @@ func fitLine(line string, width int) string {
 	if width <= 0 {
 		width = 80
 	}
-	runes := []rune(line)
-	if len(runes) <= width {
+	if visibleRuneLen(line) <= width {
 		return line
 	}
 	if width <= 1 {
-		return string(runes[:width])
+		return truncateVisibleRunes(line, width)
 	}
-	return string(runes[:width-1]) + "~"
+	return truncateVisibleRunes(line, width-1) + "~"
+}
+
+func visibleRuneLen(s string) int {
+	count := 0
+	inEscape := false
+	for _, r := range s {
+		if inEscape {
+			if isANSISequenceTerminator(r) {
+				inEscape = false
+			}
+			continue
+		}
+		if r == '\x1b' {
+			inEscape = true
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func truncateVisibleRunes(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	visible := 0
+	inEscape := false
+	var b strings.Builder
+	for _, r := range s {
+		if inEscape {
+			b.WriteRune(r)
+			if isANSISequenceTerminator(r) {
+				inEscape = false
+			}
+			continue
+		}
+		if r == '\x1b' {
+			inEscape = true
+			b.WriteRune(r)
+			continue
+		}
+		if visible >= width {
+			break
+		}
+		b.WriteRune(r)
+		visible++
+	}
+	return b.String()
+}
+
+func isANSISequenceTerminator(r rune) bool {
+	return r >= '@' && r <= '~'
 }
 
 func shortenMiddle(s string, width int) string {
