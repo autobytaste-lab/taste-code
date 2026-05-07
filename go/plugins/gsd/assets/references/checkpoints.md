@@ -412,6 +412,8 @@ I'll verify: vercel whoami returns your account
 | Fly | `fly secrets set` | `fly secrets set DATABASE_URL=...` |
 | Supabase | `supabase secrets set` | `supabase secrets set MY_SECRET=value` |
 
+**Railway native automation:** Prefer TasteCode-managed Railway API deployment for non-technical users. The user should not see Railway, run CLI commands, or understand deployment. TasteCode owns infrastructure, deploys with `RAILWAY_API_TOKEN`, returns a live URL, and offers optional domain purchase/connection. Use user Railway OAuth only for explicit BYO Railway customers. If `railway-mcp-server` is available, use it as a supplemental deployment/discovery surface. Fall back to the Railway CLI only when API and MCP are unavailable.
+
 **Secret collection pattern:**
 ```xml
 <!-- WRONG: Asking user to add env vars in dashboard -->

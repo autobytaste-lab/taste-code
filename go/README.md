@@ -513,19 +513,24 @@ flowchart LR
     Tools --> Runtime
 ```
 
-Default GitHub MCP integration:
+Default MCP integrations:
 
 - New user settings include an `mcpServers.github` stdio server preset.
 - The preset runs `ghcr.io/github/github-mcp-server` through Docker and uses the server's `stdio` mode.
 - Authentication is supplied by the process environment. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before starting TasteCode.
 - Optional GitHub tool filtering can be supplied with `GITHUB_TOOLSETS`, which is passed through to the container.
 - At runtime, call the built-in `mcp` tool with `server: "github"`. Use `tool: "__list_tools"` first to discover available GitHub tools.
+- New user settings also include `mcpServers.railway-mcp-server` for Railway deployment automation.
+- The Railway preset runs `npx -y @railway/mcp-server` over stdio. Install and authenticate the Railway CLI with `railway login` before deploying.
+- At runtime, call the built-in `mcp` tool with `server: "railway-mcp-server"`. Use `tool: "__list_tools"` first to discover Railway tools such as deploy, variables, domains, logs, and project/service linking.
+- TasteCode also includes a built-in `railway` tool for native Railway API deployment automation. In the default TasteCode-managed mode it uses `RAILWAY_API_TOKEN` from the TasteCode runtime so end users only receive a live URL and optional domain setup. For BYO Railway, it can generate an OAuth PKCE URL, store scoped tokens under `.tastecode/railway-auth.json`, refresh tokens, read the connected Railway user, and execute Railway GraphQL API calls. See [docs/railway-option-b.md](docs/railway-option-b.md).
 
 Example:
 
 ```sh
 export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
 export GITHUB_TOOLSETS=repos,issues,pull_requests
+railway login
 go run ./cmd/tastecode
 ```
 

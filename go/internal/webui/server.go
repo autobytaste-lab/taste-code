@@ -3,6 +3,8 @@ package webui
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -30,6 +32,7 @@ import (
 
 const DefaultAddr = config.DefaultWebUIHost + ":8765"
 const maxTerminalBacklogBytes = 256 * 1024
+const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
 var turnStreamHeartbeatInterval = 10 * time.Second
 
@@ -73,6 +76,7 @@ type Config struct {
 	ProviderChoices   func() []ProviderChoice
 	ProviderModels    func(context.Context) ([]string, error)
 	SwitchProvider    func(ProviderSwitchRequest) (ProviderSwitchResult, error)
+	PublicBaseURL     string
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -175,15 +179,19 @@ func DisplayURL(addr string) string {
 func NewHandler(cfg Config) http.Handler {
 	cfg.Settings = normalizeWebUISettings(cfg.Settings)
 	server := &Server{
-		cfg:         cfg,
-		asks:        make(map[string]pendingAsk),
-		activeTurns: make(map[string]activeTurn),
-		terminals:   make(map[string]*terminalSession),
+		cfg:          cfg,
+		asks:         make(map[string]pendingAsk),
+		activeTurns:  make(map[string]activeTurn),
+		terminals:    make(map[string]*terminalSession),
+		pairedTokens: make(map[string]time.Time),
 	}
+	server.rotatePairingLocked(time.Now())
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", server.handleIndex)
 	mux.HandleFunc("/api/session", server.handleSession)
+	mux.HandleFunc("/api/pairing", server.handlePairing)
+	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
 	mux.HandleFunc("/api/settings", server.handleSettings)
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
@@ -205,7 +213,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
 	mux.HandleFunc("/api/terminals/", server.handleTerminalAction)
-	return withRuntimeAPICORS(mux)
+	return withRuntimeAPICORS(server.withPairingAuth(mux))
 }
 
 type Server struct {
@@ -222,6 +230,12 @@ type Server struct {
 	terminalMu     sync.Mutex
 	nextTerminalID uint64
 	terminals      map[string]*terminalSession
+
+	pairingMu      sync.Mutex
+	pairingCode    string
+	pairingToken   string
+	pairingExpires time.Time
+	pairedTokens   map[string]time.Time
 }
 
 type pendingAsk struct {
@@ -261,6 +275,20 @@ type sessionResponse struct {
 	BroadCWDAllowed bool   `json:"broadCwdAllowed,omitempty"`
 	ContextUsed     uint32 `json:"contextUsed"`
 	ContextMax      uint32 `json:"contextMax"`
+}
+
+type pairingResponse struct {
+	Code      string   `json:"code"`
+	Token     string   `json:"token,omitempty"`
+	ExpiresAt string   `json:"expiresAt"`
+	BaseURL   string   `json:"baseUrl"`
+	PublicURL string   `json:"publicUrl,omitempty"`
+	LANURLs   []string `json:"lanUrls"`
+	Message   string   `json:"message"`
+}
+
+type pairingVerifyRequest struct {
+	Code string `json:"code"`
 }
 
 type turnRequest struct {
@@ -658,7 +686,7 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Vary", "Origin")
 			if r.Method == http.MethodOptions {
@@ -668,6 +696,67 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *Server) withPairingAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodOptions || isPairingPath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !s.requiresPairingAuth(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !s.validPairingToken(bearerToken(r)) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token required"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isPairingPath(path string) bool {
+	return path == "/api/pairing" || path == "/api/pairing/verify"
+}
+
+func (s *Server) requiresPairingAuth(r *http.Request) bool {
+	if envBool("TASTECODE_REQUIRE_PAIRING_AUTH") {
+		return true
+	}
+	publicURL := strings.TrimSpace(firstNonEmpty(s.cfg.PublicBaseURL, os.Getenv("TASTECODE_PUBLIC_BASE_URL"), os.Getenv("TASTECODE_CLOUDFLARE_URL")))
+	if publicURL != "" && sameRequestHost(r, publicURL) {
+		return true
+	}
+	return isCloudflareForwardedRequest(r)
+}
+
+func bearerToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) < len("Bearer ") || !strings.EqualFold(auth[:len("Bearer ")], "Bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(auth[len("Bearer "):])
+}
+
+func (s *Server) validPairingToken(token string) bool {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return false
+	}
+	s.pairingMu.Lock()
+	defer s.pairingMu.Unlock()
+	now := time.Now()
+	for existing, expires := range s.pairedTokens {
+		if now.After(expires) {
+			delete(s.pairedTokens, existing)
+			continue
+		}
+		if existing == token {
+			return true
+		}
+	}
+	return token == s.pairingToken && now.Before(s.pairingExpires)
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -967,6 +1056,204 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ContextUsed:     s.cfg.ContextUsed,
 		ContextMax:      s.cfg.ContextMax,
 	})
+}
+
+func (s *Server) handlePairing(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.currentPairingResponse(r, false))
+}
+
+func (s *Server) handlePairingVerify(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req pairingVerifyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid pairing request"})
+		return
+	}
+	s.pairingMu.Lock()
+	defer s.pairingMu.Unlock()
+	now := time.Now()
+	if now.After(s.pairingExpires) {
+		s.rotatePairingLocked(now)
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "pairing code expired"})
+		return
+	}
+	if strings.TrimSpace(req.Code) != s.pairingCode {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid pairing code"})
+		return
+	}
+	s.pairedTokens[s.pairingToken] = now.Add(pairedRuntimeTokenTTL)
+	writeJSON(w, http.StatusOK, s.pairingResponseLocked(r, true))
+}
+
+func (s *Server) currentPairingResponse(r *http.Request, includeToken bool) pairingResponse {
+	s.pairingMu.Lock()
+	defer s.pairingMu.Unlock()
+	now := time.Now()
+	if s.pairingCode == "" || now.After(s.pairingExpires) {
+		s.rotatePairingLocked(now)
+	}
+	return s.pairingResponseLocked(r, includeToken)
+}
+
+func (s *Server) pairingResponseLocked(r *http.Request, includeToken bool) pairingResponse {
+	token := ""
+	if includeToken {
+		token = s.pairingToken
+	}
+	baseURL := requestBaseURL(r)
+	publicURL := strings.TrimSpace(firstNonEmpty(s.cfg.PublicBaseURL, os.Getenv("TASTECODE_PUBLIC_BASE_URL"), os.Getenv("TASTECODE_CLOUDFLARE_URL")))
+	if publicURL == "" && isCloudflareForwardedRequest(r) {
+		publicURL = requestForwardedBaseURL(r)
+	}
+	publicURL = strings.TrimRight(publicURL, "/")
+	lanURLs := prioritizedNetworkURLs(baseURL, localNetworkURLs(r))
+	return pairingResponse{
+		Code:      s.pairingCode,
+		Token:     token,
+		ExpiresAt: s.pairingExpires.UTC().Format(time.RFC3339),
+		BaseURL:   baseURL,
+		PublicURL: publicURL,
+		LANURLs:   lanURLs,
+		Message:   "Enter this code in the TasteCode mobile app to pair with this Mac runtime.",
+	}
+}
+
+func (s *Server) rotatePairingLocked(now time.Time) {
+	s.pairingCode = randomDigits(6)
+	s.pairingToken = randomURLToken(24)
+	s.pairingExpires = now.Add(10 * time.Minute)
+}
+
+func requestBaseURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if forwardedProto := firstForwardedValue(r.Header.Get("X-Forwarded-Proto")); forwardedProto == "https" || forwardedProto == "http" {
+		scheme = forwardedProto
+	}
+	host := r.Host
+	if host == "" {
+		host = r.URL.Host
+	}
+	return scheme + "://" + host
+}
+
+func requestForwardedBaseURL(r *http.Request) string {
+	scheme := firstForwardedValue(r.Header.Get("X-Forwarded-Proto"))
+	if scheme == "" {
+		scheme = "https"
+	}
+	host := firstForwardedValue(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = r.Host
+	}
+	if host == "" {
+		host = r.URL.Host
+	}
+	return strings.TrimRight(scheme+"://"+host, "/")
+}
+
+func firstForwardedValue(value string) string {
+	if idx := strings.Index(value, ","); idx >= 0 {
+		value = value[:idx]
+	}
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func sameRequestHost(r *http.Request, rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(stripPort(firstNonEmpty(r.Host, r.URL.Host)))
+	target := strings.ToLower(stripPort(parsed.Host))
+	return host != "" && target != "" && host == target
+}
+
+func stripPort(host string) string {
+	host = strings.TrimSpace(host)
+	if strings.HasPrefix(host, "[") {
+		if parsed, _, err := net.SplitHostPort(host); err == nil {
+			return strings.Trim(parsed, "[]")
+		}
+		return strings.Trim(host, "[]")
+	}
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		return parsed
+	}
+	if idx := strings.LastIndex(host, ":"); idx > -1 && strings.Count(host, ":") == 1 {
+		return host[:idx]
+	}
+	return host
+}
+
+func isCloudflareForwardedRequest(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("CF-Ray")) != "" ||
+		strings.TrimSpace(r.Header.Get("CF-Connecting-IP")) != "" ||
+		strings.TrimSpace(r.Header.Get("CF-Visitor")) != ""
+}
+
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func localNetworkURLs(r *http.Request) []string {
+	_, port, err := net.SplitHostPort(r.Host)
+	if err != nil || port == "" {
+		port = "8765"
+	}
+	urls := make([]string, 0)
+	ifaces, _ := net.Interfaces()
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ip, _, err := net.ParseCIDR(addr.String())
+			if err != nil || ip == nil || ip.To4() == nil {
+				continue
+			}
+			urls = append(urls, "http://"+net.JoinHostPort(ip.String(), port))
+		}
+	}
+	sort.Strings(urls)
+	return urls
+}
+
+func prioritizedNetworkURLs(primary string, urls []string) []string {
+	primary = strings.TrimSpace(primary)
+	seen := make(map[string]bool, len(urls)+1)
+	ordered := make([]string, 0, len(urls)+1)
+	if primary != "" {
+		seen[primary] = true
+		ordered = append(ordered, primary)
+	}
+	for _, url := range urls {
+		url = strings.TrimSpace(url)
+		if url == "" || seen[url] {
+			continue
+		}
+		seen[url] = true
+		ordered = append(ordered, url)
+	}
+	return ordered
 }
 
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
@@ -3291,6 +3578,32 @@ func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func randomDigits(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return strings.Repeat("0", n)
+	}
+	var out strings.Builder
+	for _, b := range buf {
+		out.WriteByte('0' + (b % 10))
+	}
+	return out.String()
+}
+
+func randomURLToken(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	return strings.TrimRight(base64.URLEncoding.EncodeToString(buf), "=")
 }
 
 func firstNonEmpty(values ...string) string {

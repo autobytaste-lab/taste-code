@@ -176,6 +176,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleAutonomousBuiltinWithContext(ctx, input)
 	case "automation":
 		return handleAutomationBuiltin(input)
+	case "railway":
+		return handleRailwayBuiltinWithWorkspace(input, t.baseDir)
 	case "video":
 		return t.handleVideo(ctx, input)
 	case "voice":
@@ -251,6 +253,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"grepsearch":                   "grep_search",
 		"notebookedit":                 "notebook_edit",
 		"powershell":                   "powershell",
+		"railway":                      "railway",
 		"readfile":                     "read_file",
 		"readmcpresource":              "read_mcp_resource",
 		"repl":                         "repl",
@@ -509,6 +512,7 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 	}
 	bashInput = disableModelBashTimeouts(bashInput)
 	if strings.TrimSpace(t.baseDir) != "" {
+		bashInput.Command = normalizeAssistantBashPathOperands(bashInput.Command, t.baseDir)
 		bashInput.Command = "cd " + shellQuote(t.baseDir) + " && " + bashInput.Command
 	}
 	output, err := tools.ExecuteBash(ctx, bashInput)
@@ -527,6 +531,143 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 		return result, err
 	}
 	return result, nil
+}
+
+func normalizeAssistantBashPathOperands(command string, workspaceRoot string) string {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if strings.TrimSpace(command) == "" || workspaceRoot == "" {
+		return command
+	}
+	gitRoot := nearestGitRoot(workspaceRoot)
+	if gitRoot == "" {
+		gitRoot = workspaceRoot
+	}
+	return rewriteShellCommandWords(command, func(word string) string {
+		return normalizeAssistantBashPathWord(word, workspaceRoot, gitRoot)
+	})
+}
+
+func normalizeAssistantBashPathWord(word string, workspaceRoot string, gitRoot string) string {
+	trimmed := strings.TrimSpace(word)
+	if trimmed == "" || filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "-") {
+		return word
+	}
+	if strings.ContainsAny(trimmed, "$`*?[]{};|&<>()\n\r") {
+		return word
+	}
+	if trimmed == "." || trimmed == ".." || strings.HasPrefix(trimmed, "../") || strings.Contains(trimmed, "/../") {
+		return word
+	}
+	if strings.Contains(trimmed, "=") && !strings.Contains(trimmed, "/") {
+		return word
+	}
+	if !looksLikeWorkspacePathOperand(trimmed) {
+		return word
+	}
+	workspaceCandidate := filepath.Clean(filepath.Join(workspaceRoot, trimmed))
+	if pathExists(workspaceCandidate) {
+		return workspaceCandidate
+	}
+	if gitRoot != "" && gitRoot != workspaceRoot {
+		gitCandidate := filepath.Clean(filepath.Join(gitRoot, trimmed))
+		if pathExists(gitCandidate) {
+			return gitCandidate
+		}
+	}
+	return word
+}
+
+func looksLikeWorkspacePathOperand(word string) bool {
+	if strings.Contains(word, "/") {
+		return true
+	}
+	if strings.HasPrefix(word, ".") {
+		return true
+	}
+	switch word {
+	case "app", "apps", "client", "clients", "lib", "src", "test", "tests", "web":
+		return true
+	default:
+		return false
+	}
+}
+
+func nearestGitRoot(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	cmd := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	root := strings.TrimSpace(string(out))
+	if root == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	return filepath.Clean(root)
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func rewriteShellCommandWords(command string, rewrite func(string) string) string {
+	var out strings.Builder
+	var word strings.Builder
+	quote := rune(0)
+	escaped := false
+	flush := func() {
+		if word.Len() == 0 {
+			return
+		}
+		out.WriteString(rewrite(word.String()))
+		word.Reset()
+	}
+	for _, r := range command {
+		if escaped {
+			word.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if quote == 0 && r == '\\' {
+			word.WriteRune(r)
+			escaped = true
+			continue
+		}
+		if r == '\'' || r == '"' {
+			if quote == 0 {
+				flush()
+				quote = r
+				out.WriteRune(r)
+				continue
+			}
+			if quote == r {
+				flush()
+				quote = 0
+				out.WriteRune(r)
+				continue
+			}
+		}
+		if quote == 0 && (r == ' ' || r == '\t' || r == '\n' || r == '\r') {
+			flush()
+			out.WriteRune(r)
+			continue
+		}
+		if quote == 0 && strings.ContainsRune(";|&<>()", r) {
+			flush()
+			out.WriteRune(r)
+			continue
+		}
+		word.WriteRune(r)
+	}
+	flush()
+	return out.String()
 }
 
 func parseBashToolInput(input string) tools.BashCommandInput {

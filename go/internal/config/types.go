@@ -78,6 +78,14 @@ const DefaultSettingsJSON = `{
         "ghcr.io/github/github-mcp-server",
         "stdio"
       ]
+    },
+    "railway-mcp-server": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@railway/mcp-server"
+      ]
     }
   },
   "planMode": {

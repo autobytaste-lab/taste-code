@@ -324,6 +324,33 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
+			Name:               "railway",
+			Description:        "Connect to Railway for deployment automation: generate MCP server config, use TasteCode-managed RAILWAY_API_TOKEN, connect BYO OAuth with PKCE, refresh tokens, read the user profile, and execute Railway GraphQL API calls.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"action": map[string]interface{}{
+						"type":        "string",
+						"description": "Railway action to run.",
+						"enum":        []string{"mcp_config", "mcp_setup", "mcp", "begin_auth", "auth_url", "exchange_code", "refresh", "status", "me", "graphql", "clear_auth", "logout"},
+					},
+					"server_name":   map[string]interface{}{"type": "string", "description": "MCP server name to render for action=mcp_config. Defaults to railway-mcp-server."},
+					"client_id":     map[string]interface{}{"type": "string", "description": "Railway OAuth app client ID. Defaults to RAILWAY_OAUTH_CLIENT_ID."},
+					"client_secret": map[string]interface{}{"type": "string", "description": "Railway OAuth client secret for confidential apps. Native PKCE apps can omit this."},
+					"redirect_uri":  map[string]interface{}{"type": "string", "description": "Registered Railway OAuth redirect URI. Defaults to RAILWAY_OAUTH_REDIRECT_URI or http://127.0.0.1:3000/callback."},
+					"scopes":        map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+					"state":         map[string]interface{}{"type": "string"},
+					"prompt":        map[string]interface{}{"type": "string"},
+					"code":          map[string]interface{}{"type": "string", "description": "Authorization code returned by Railway."},
+					"code_verifier": map[string]interface{}{"type": "string", "description": "PKCE verifier if exchanging without the pending auth file."},
+					"query":         map[string]interface{}{"type": "string", "description": "Railway GraphQL query or mutation for action graphql."},
+					"variables":     map[string]interface{}{"type": "object", "description": "Variables for the Railway GraphQL operation."},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:               "video",
 			Description:        "Plan short-form video production, load bundled video workflows, create .planning/video artifacts, and smart-reframe local videos to 9:16.",
 			RequiredPermission: PermissionWorkspaceWrite,
