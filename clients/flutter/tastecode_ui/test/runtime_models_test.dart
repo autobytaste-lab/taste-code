@@ -23,6 +23,46 @@ void main() {
         sameWorkspacePath('/Users/dev/project/', '/Users/dev/project'), isTrue);
   });
 
+  test('assistant artifact links resolve relative to the workspace', () {
+    final links = extractArtifactFileLinks(
+      'Updated lib/main.dart and /repo/.planning/ROADMAP.md. '
+          'External https://example.com/image.png is ignored.',
+      '/repo',
+    );
+
+    expect(links.map((link) => link.reviewPath), [
+      'lib/main.dart',
+      '.planning/ROADMAP.md',
+    ]);
+    expect(links.first.absolutePath, '/repo/lib/main.dart');
+    expect(markdownArtifactPath('lib/main.dart', '/repo'), 'lib/main.dart');
+    expect(markdownArtifactPath('https://example.com/a.md', '/repo'), isEmpty);
+  });
+
+  test(
+      'selected artifact path matches diff paths from relative or absolute input',
+      () {
+    expect(
+      artifactReviewPath(
+          '/repo/clients/flutter/tastecode_ui/lib/main.dart', '/repo'),
+      'clients/flutter/tastecode_ui/lib/main.dart',
+    );
+    expect(
+      artifactPathMatchesDiff(
+        'clients/flutter/tastecode_ui/lib/main.dart',
+        'clients/flutter/tastecode_ui/lib/main.dart',
+      ),
+      isTrue,
+    );
+    expect(
+      artifactPathMatchesDiff(
+        '/repo/clients/flutter/tastecode_ui/lib/main.dart',
+        'clients/flutter/tastecode_ui/lib/main.dart',
+      ),
+      isTrue,
+    );
+  });
+
   test('new chat welcome question can include current project', () {
     expect(
       newChatWelcomeQuestion(projectName: 'taste-code', index: 2),
@@ -42,11 +82,78 @@ void main() {
     );
   });
 
+  test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
+    expect(
+      tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
+      'Switch to GSD Product Builder mode',
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.defaultMode),
+      TasteCodeUIMode.gsd,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.gsd),
+      TasteCodeUIMode.defaultMode,
+    );
+
+    expect(gsdProductBuilderPrompt('new'), '/gsd new "Build a macOS app for "');
+    expect(gsdProductBuilderPrompt('improve'), '/gsd explore');
+    expect(
+      gsdProductBuilderPrompt('website'),
+      '/gsd copy https://example.com pricing page',
+    );
+    expect(gsdProductBuilderPrompt('progress'), '/gsd autonomous_status');
+    expect(gsdProductBuilderPrompt('roadmap'), '/gsd roadmap_analyze');
+    expect(gsdProductBuilderPrompt('phase'), '/gsd begin 1');
+    expect(gsdProductBuilderPrompt('build'), '/gsd start');
+    expect(gsdProductBuilderPrompt('complete'), '/gsd complete 1');
+    expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
+  });
+
   test('context progress clamps and formats token counts', () {
     expect(contextProgressPercent(used: 300000, max: 256000), 1.0);
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
     expect(formatContextTokens(256000), '256k');
     expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test('fresh chat context resets usage but keeps model max window', () {
+    final session = RuntimeSession(
+      model: 'gpt-5.5',
+      provider: 'codex',
+      sessionId: 'session-old',
+      autosavePath: '/repo/.tastecode/sessions/session-old.jsonl',
+      permissionMode: 'danger-full-access',
+      cwd: '/repo',
+      providerHealth: 'connected',
+      providerError: '',
+      contextUsed: 182000,
+      contextMax: 256000,
+    );
+
+    final context = freshChatRuntimeContext(session);
+
+    expect(context, isNotNull);
+    expect(context!.used, 0);
+    expect(context.max, 256000);
+  });
+
+  test('newLocalChatId includes timestamp to avoid backend session collisions',
+      () {
+    final first = newLocalChatId(
+      1,
+      now: DateTime.fromMicrosecondsSinceEpoch(1778000000000000),
+    );
+    final second = newLocalChatId(
+      1,
+      now: DateTime.fromMicrosecondsSinceEpoch(1778000000000001),
+    );
+
+    expect(first, 'local-1778000000000000-1');
+    expect(second, 'local-1778000000000001-1');
+    expect(first, isNot(second));
   });
 
   test('tool timeout output is classified as failed not success', () {
@@ -73,6 +180,38 @@ void main() {
     expect(toolLineSucceeded(timeout), isFalse);
     expect(toolLineFailed(ok), isFalse);
     expect(toolLineSucceeded(ok), isTrue);
+  });
+
+  test('legacy timeout marker with stdout displays as completed run result',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input:
+          '{"command":"rg -n \\"settingsDTO\\" go/internal/webui/server.go | sed -n \\"1,220p\\""}',
+      output: jsonEncode({
+        'stdout':
+            'go/internal/webui/server.go:265:type settingsResponse struct\n'
+                'go/internal/webui/server.go:655:func handleSettings()\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(toolLineStatusText(tool), 'success');
+    expect(toolLineFailed(tool), isFalse);
+    expect(toolLineSucceeded(tool), isTrue);
+    expect(preview, contains('stdout 2 lines'));
+    expect(preview, isNot(contains('timeout')));
+    expect(preview, isNot(contains('stderr')));
+    expect(details, contains('result: success'));
+    expect(details, isNot(contains('Command interrupted: timeout')));
   });
 
   test('final successful tool result replaces stale timeout state', () {
@@ -129,6 +268,37 @@ void main() {
     expect(merged.isError, isFalse);
     expect(toolLineFailed(merged), isFalse);
     expect(toolLineSucceeded(merged), isTrue);
+  });
+
+  test('late stale timeout does not replace real command failure output', () {
+    final finalFailure = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"python3 missing.py"}',
+      output: jsonEncode({
+        'stdout': 'Traceback\nFileNotFoundError: missing.py\n',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:1',
+      }),
+      isError: false,
+      running: false,
+    );
+    final staleTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(finalFailure, staleTimeout);
+
+    expect(merged.output, contains('FileNotFoundError'));
+    expect(merged.output, isNot(contains('Command interrupted: timeout')));
+    expect(toolLineStatusText(merged), 'exit 1');
+    expect(toolLineFailed(merged), isTrue);
   });
 
   test('running tool update clears stale timeout output', () {
@@ -539,6 +709,30 @@ void main() {
     expect(transcript, contains('- Tool: read main.dart'));
     expect(transcript, contains('Question: Choose target?'));
     expect(transcript, contains('Answer: desktop'));
+  });
+
+  test('formatChatMessageCopyText copies prompt and assistant response only',
+      () {
+    final user = ChatMessage.user('Build docs\nwith examples');
+    final assistant = ChatMessage.assistant('');
+    assistant.appendText('Done.\n\n```dart\nprint(1);\n```');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg docs"}',
+      output: '{"stdout":"docs.md"}',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText('Next step ready.');
+
+    expect(formatChatMessageCopyText(user), 'Build docs\nwith examples');
+    expect(
+      formatChatMessageCopyText(assistant),
+      'Done.\n\n```dart\nprint(1);\n```\n\nNext step ready.',
+    );
+    expect(formatChatMessageCopyText(assistant), isNot(contains('Tool:')));
+    expect(formatChatMessageCopyText(assistant), isNot(contains('rg docs')));
   });
 
   test('ChatConversation tracks active turn cancellation state', () async {
@@ -1213,6 +1407,60 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.title, 'run npm test');
     expect(summary.meta, contains('exit 1'));
     expect(summary.meta, contains('900ms'));
+  });
+
+  test('terminal output previews automatic missing tool install retry', () {
+    final tool = RuntimeTool(
+      id: 'bash-install',
+      name: 'bash',
+      input: '{"command":"rg TODO"}',
+      output: jsonEncode({
+        'stdout': 'src/main.go:1:TODO\n',
+        'interrupted': false,
+        'retriedAfterAutoInstall': true,
+        'autoInstall': {
+          'missingCommand': 'rg',
+          'package': 'ripgrep',
+          'manager': 'brew',
+          'attempted': true,
+          'succeeded': true,
+        },
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(preview, contains('installed rg with brew'));
+    expect(details, contains('install: installed rg with brew'));
+  });
+
+  test('bash traceback with exit_code is displayed as command failure', () {
+    final tool = RuntimeTool(
+      id: 'bash-python-error',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            'python3 - <<\'PY\'\nfrom pathlib import Path\nPath(\'missing.txt\').read_text()\nPY',
+      }),
+      output: jsonEncode({
+        'stdout':
+            'Traceback (most recent call last):\n  File "<stdin>", line 3, in <module>\nFileNotFoundError: [Errno 2] No such file or directory: missing.txt\n',
+        'stderr': '',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:1',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    expect(toolLineStatusText(tool), 'exit 1');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(toolOutputPreview(tool), contains('exit 1'));
+    expect(toolOutputPreview(tool), isNot(contains('timeout')));
   });
 
   test('toolOutputPreview avoids raw JSON in compact detail', () {

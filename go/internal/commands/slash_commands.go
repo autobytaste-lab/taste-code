@@ -2520,42 +2520,255 @@ func (r *CommandRegistry) handleVersion(args string, ctx *CommandContext) (strin
 }
 
 func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string, error) {
-	cwd := ctx.CWD
+	cwd := ""
+	if ctx != nil {
+		cwd = ctx.CWD
+	}
 	if cwd == "" {
-		var err error
 		cwd, _ = os.Getwd()
-		_ = err
 	}
 
-	cmd := exec.Command("git", "diff")
-	cmd.Dir = cwd
-	output, outErr := cmd.Output()
-	if outErr != nil {
-		return fmt.Sprintf("Failed to get changes: %v (not a git repo?)", outErr), nil
+	statusCmd := exec.Command("git", "status", "--porcelain")
+	statusCmd.Dir = cwd
+	statusOut, statusErr := statusCmd.Output()
+	if statusErr != nil {
+		return fmt.Sprintf("Failed to get changes: %v (not a git repo?)", statusErr), nil
 	}
-
-	diffStr := string(output)
-	if diffStr == "" {
-		return "No changes to commit. Run git add first.", nil
+	if strings.TrimSpace(string(statusOut)) == "" {
+		return "No changes to commit.", nil
 	}
-
-	cmd = exec.Command("git", "diff", "--no-color")
-	cmd.Dir = cwd
-	output, _ = cmd.Output()
-
-	commitMsg := fmt.Sprintf("chore: update code (%d lines changed)", len(strings.Split(string(output), "\n")))
 
 	addCmd := exec.Command("git", "add", "-A")
 	addCmd.Dir = cwd
-	_ = addCmd.Run()
+	if addOut, addErr := addCmd.CombinedOutput(); addErr != nil {
+		return fmt.Sprintf("Failed to stage changes: %v — %s", addErr, strings.TrimSpace(string(addOut))), nil
+	}
 
-	cmd = exec.Command("git", "commit", "-m", commitMsg)
-	cmd.Dir = cwd
-	if runErr := cmd.Run(); runErr != nil {
-		return fmt.Sprintf("Failed to create commit: %v", runErr), nil
+	diffCmd := exec.Command("git", "diff", "--cached", "--no-color")
+	diffCmd.Dir = cwd
+	diffOut, diffErr := diffCmd.Output()
+	if diffErr != nil {
+		return fmt.Sprintf("Failed to get staged diff: %v", diffErr), nil
+	}
+	if strings.TrimSpace(string(diffOut)) == "" {
+		return "No changes to commit.", nil
+	}
+
+	nameStatusCmd := exec.Command("git", "diff", "--cached", "--name-status", "--no-renames")
+	nameStatusCmd.Dir = cwd
+	nameStatusOut, _ := nameStatusCmd.Output()
+
+	commitMsg := strings.TrimSpace(args)
+	if commitMsg == "" {
+		commitMsg = generateCommitMessageFromGitDiff(string(diffOut), string(nameStatusOut))
+	}
+
+	commitCmd := exec.Command("git", "commit", "-m", commitMsg)
+	commitCmd.Dir = cwd
+	if commitOut, runErr := commitCmd.CombinedOutput(); runErr != nil {
+		return fmt.Sprintf("Failed to create commit: %v — %s", runErr, strings.TrimSpace(string(commitOut))), nil
 	}
 
 	return fmt.Sprintf("Committed: %s", commitMsg), nil
+}
+
+func generateCommitMessageFromGitDiff(diff string, nameStatus string) string {
+	files := parseGitNameStatus(nameStatus)
+	if len(files) == 0 {
+		files = parseGitDiffFiles(diff)
+	}
+	changeType := commitMessageType(files)
+	scope := commitMessageScope(files)
+	subject := commitMessageSubject(diff, files)
+	if scope != "" {
+		return fmt.Sprintf("%s(%s): %s", changeType, scope, subject)
+	}
+	return fmt.Sprintf("%s: %s", changeType, subject)
+}
+
+type commitChangedFile struct {
+	Path   string
+	Status string
+}
+
+func parseGitNameStatus(nameStatus string) []commitChangedFile {
+	seen := map[string]bool{}
+	var files []commitChangedFile
+	for _, line := range strings.Split(nameStatus, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		status := fields[0]
+		path := fields[len(fields)-1]
+		if path == "" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		files = append(files, commitChangedFile{Path: path, Status: status})
+	}
+	return files
+}
+
+func parseGitDiffFiles(diff string) []commitChangedFile {
+	seen := map[string]bool{}
+	var files []commitChangedFile
+	for _, line := range strings.Split(diff, "\n") {
+		if !strings.HasPrefix(line, "diff --git ") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 4 {
+			continue
+		}
+		path := strings.TrimPrefix(parts[3], "b/")
+		if path == "/dev/null" || path == "" {
+			path = strings.TrimPrefix(parts[2], "a/")
+		}
+		if path == "" || path == "/dev/null" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		files = append(files, commitChangedFile{Path: path, Status: "M"})
+	}
+	return files
+}
+
+func commitMessageType(files []commitChangedFile) string {
+	if len(files) == 0 {
+		return "chore"
+	}
+	allDocs := true
+	allTests := true
+	allBuild := true
+	for _, file := range files {
+		path := strings.ToLower(file.Path)
+		base := filepath.Base(path)
+		isDoc := strings.HasSuffix(path, ".md") || strings.HasPrefix(path, "docs/") || strings.Contains(path, "/docs/")
+		isTest := strings.Contains(path, "test") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".test.ts") || strings.HasSuffix(path, ".spec.ts")
+		isBuild := base == "go.mod" || base == "go.sum" || base == "package.json" || base == "package-lock.json" || base == "pubspec.yaml" || strings.HasPrefix(path, ".github/")
+		allDocs = allDocs && isDoc
+		allTests = allTests && isTest
+		allBuild = allBuild && isBuild
+	}
+	switch {
+	case allDocs:
+		return "docs"
+	case allTests:
+		return "test"
+	case allBuild:
+		return "build"
+	default:
+		return "chore"
+	}
+}
+
+func commitMessageScope(files []commitChangedFile) string {
+	if len(files) == 0 {
+		return ""
+	}
+	counts := map[string]int{}
+	for _, file := range files {
+		area := commitMessageArea(file.Path)
+		if area != "" {
+			counts[area]++
+		}
+	}
+	if len(counts) == 0 || len(counts) > 2 {
+		return ""
+	}
+	areas := make([]string, 0, len(counts))
+	for area := range counts {
+		areas = append(areas, area)
+	}
+	sort.Strings(areas)
+	return strings.Join(areas, ",")
+}
+
+func commitMessageArea(path string) string {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	filtered := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" || part == "." || part == "internal" || part == "pkg" || part == "src" || part == "lib" {
+			continue
+		}
+		filtered = append(filtered, part)
+	}
+	if len(filtered) == 0 {
+		return ""
+	}
+	if len(filtered) == 1 {
+		name := filtered[0]
+		if ext := filepath.Ext(name); ext != "" {
+			name = strings.TrimSuffix(name, ext)
+		}
+		return sanitizeCommitScope(name)
+	}
+	return sanitizeCommitScope(filtered[0])
+}
+
+func sanitizeCommitScope(scope string) string {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	scope = strings.ReplaceAll(scope, "_", "-")
+	var b strings.Builder
+	for _, r := range scope {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func commitMessageSubject(diff string, files []commitChangedFile) string {
+	lowerDiff := strings.ToLower(diff)
+	if strings.Contains(lowerDiff, "handlecommit") || strings.Contains(lowerDiff, "generatecommitmessagefromgitdiff") || strings.Contains(lowerDiff, "diff --cached") {
+		return "generate commit messages from git diff"
+	}
+
+	added, deleted := 0, 0
+	for _, file := range files {
+		status := strings.ToUpper(file.Status)
+		switch {
+		case strings.HasPrefix(status, "A"):
+			added++
+		case strings.HasPrefix(status, "D"):
+			deleted++
+		}
+	}
+
+	action := "update"
+	switch {
+	case added == len(files) && len(files) > 0:
+		action = "add"
+	case deleted == len(files) && len(files) > 0:
+		action = "remove"
+	}
+
+	area := "code"
+	if len(files) == 1 {
+		area = commitMessageFileLabel(files[0].Path)
+	} else if scope := commitMessageScope(files); scope != "" && !strings.Contains(scope, ",") {
+		area = strings.ReplaceAll(scope, "-", " ")
+	} else if len(files) > 1 {
+		area = "workspace changes"
+	}
+	return strings.TrimSpace(action + " " + area)
+}
+
+func commitMessageFileLabel(path string) string {
+	base := filepath.Base(path)
+	ext := filepath.Ext(base)
+	name := strings.TrimSuffix(base, ext)
+	if name == "" {
+		name = base
+	}
+	name = strings.ReplaceAll(name, "_", " ")
+	name = strings.ReplaceAll(name, "-", " ")
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string, error) {

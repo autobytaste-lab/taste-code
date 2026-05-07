@@ -360,6 +360,34 @@ func TestRepairMalformedMessagesDropsUnpairedToolResultBlocks(t *testing.T) {
 	}
 }
 
+func TestRepairMalformedMessagesDropsToolUsesWithoutResults(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("hello"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewTextBlock("I will inspect that."),
+			types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+		}),
+		types.NewUserText("new prompt"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewToolUseBlock("call_only", "read_file", `{"path":"README.md"}`),
+		}),
+	}
+
+	repaired := RepairMalformedMessages(messages)
+	if len(repaired) != 3 {
+		t.Fatalf("message count = %d, want 3: %#v", len(repaired), repaired)
+	}
+	if got := repaired[1].TextContent(); got != "I will inspect that." {
+		t.Fatalf("assistant text = %q, want preserved text", got)
+	}
+	if uses := repaired[1].ToolUses(); len(uses) != 0 {
+		t.Fatalf("assistant tool uses = %#v, want none", uses)
+	}
+	if got := repaired[2].TextContent(); got != "new prompt" {
+		t.Fatalf("final message text = %q, want new prompt", got)
+	}
+}
+
 func TestSaveAndLoadWithForkInfo(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "forked.jsonl")

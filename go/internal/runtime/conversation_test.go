@@ -131,6 +131,32 @@ func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	}
 }
 
+func TestConversationRuntimeRepairsDanglingToolUseBeforeProviderReplay(t *testing.T) {
+	sess := session.New()
+	sess.Messages = append(sess.Messages, types.NewUserText("first"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
+		types.NewTextBlock("I will inspect that."),
+		types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+	}))
+	sess.Messages = append(sess.Messages, types.NewUserText("fresh prompt"))
+	rt := &ConversationRuntime{session: sess}
+
+	rt.repairSessionMessagesForProviderReplay()
+
+	if len(sess.Messages) != 3 {
+		t.Fatalf("message count = %d, want 3: %#v", len(sess.Messages), sess.Messages)
+	}
+	if got := sess.Messages[1].TextContent(); got != "I will inspect that." {
+		t.Fatalf("assistant text = %q, want preserved text", got)
+	}
+	if uses := sess.Messages[1].ToolUses(); len(uses) != 0 {
+		t.Fatalf("tool uses = %#v, want repaired away", uses)
+	}
+	if got := sess.Messages[2].TextContent(); got != "fresh prompt" {
+		t.Fatalf("last user text = %q, want fresh prompt", got)
+	}
+}
+
 func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 	var systemPrompt string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

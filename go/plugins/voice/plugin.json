@@ -26,6 +26,8 @@
               "plan",
               "status",
               "scaffold",
+              "build",
+              "doctor",
               "stt",
               "transcribe",
               "translate",
@@ -203,6 +205,37 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "core",
+              "stt",
+              "isolation",
+              "clone",
+              "full"
+            ],
+            "description": "Production build dependency profile for action=build."
+          },
+          "consent_confirmed": {
+            "type": "boolean",
+            "description": "Explicit confirmation that the user has rights/consent for voice cloning or dubbing with likeness."
+          },
+          "install": {
+            "type": "boolean",
+            "description": "For action=build, create the local voice Python virtualenv and install runtime dependencies."
+          },
+          "download_heavy_models": {
+            "type": "boolean",
+            "description": "For action=build, prefetch heavy STT/separation models where supported after installing dependencies."
+          },
+          "download_models": {
+            "type": "boolean",
+            "description": "Alias for download_heavy_models."
+          },
+          "allow_clone_model_downloads": {
+            "type": "boolean",
+            "description": "Consent-gated acknowledgment for manual clone model download guidance."
           }
         }
       },

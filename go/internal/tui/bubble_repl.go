@@ -2130,42 +2130,42 @@ var (
 	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
 	guideLabelStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolDoneDetailStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#737985"))
-	toolDoneBodyStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#9AA0AA"))
-	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#6F7480"))
+	toolDoneDetailStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneBodyStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolErrorHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	toolHeaderDetailStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#86A7B8"))
-	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166"))
-	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6"))
-	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
-	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
-	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A"))
+	toolHeaderDetailStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
 	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FDE68A"))
-	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8EFA6"))
-	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
+	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
 	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	bashMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#93C5FD"))
-	bashSuccessLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashSuccessLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	bashErrorLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	bashOutputLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	bashOutputLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	bashMutedLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	compactDiffMetaStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CB9C9"))
-	compactDiffContextStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
+	compactDiffMetaStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	compactDiffContextStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166"))
 	changedFileSummaryLineStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E8B0"))
 	changedFileSummaryAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00A847"))
@@ -2834,7 +2834,18 @@ func isBashToolName(name string) bool {
 }
 
 func renderBashToolLine(line string, width int) string {
-	return fitLine(line, max(1, width))
+	line = fitLine(line, max(1, width))
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "$ "):
+		return bashPromptLineStyle.Render(line)
+	case strings.HasPrefix(trimmed, "exit "), strings.Contains(trimmed, " · "), strings.HasPrefix(trimmed, "background pid "), strings.HasPrefix(trimmed, "output saved "):
+		return bashMetaLineStyle.Render(line)
+	case strings.HasPrefix(trimmed, "no output"), strings.HasPrefix(trimmed, "running"):
+		return bashMutedLineStyle.Render(line)
+	default:
+		return bashOutputLineStyle.Render(line)
+	}
 }
 
 func isTodoToolName(name string) bool {
@@ -3278,7 +3289,7 @@ func phaseDots(frame int) string {
 }
 
 func simpleSpinner(frame int) string {
-	frames := []string{"-", "\\", "|", "/"}
+	frames := []string{"-", "\\", "|"}
 	return simpleSpinnerStyle(frame).Render(frames[positiveMod(frame, len(frames))])
 }
 
@@ -3971,6 +3982,7 @@ type bashOutputView struct {
 	RawOutputPath       string
 	PersistedOutputPath string
 	SandboxDisabled     bool
+	AutoInstall         string
 }
 
 func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputView {
@@ -3987,6 +3999,7 @@ func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputV
 		RawOutputPath:       firstStringField(parsed, "rawOutputPath", "raw_output_path"),
 		PersistedOutputPath: firstStringField(parsed, "persistedOutputPath", "persisted_output_path"),
 		SandboxDisabled:     boolField(parsed, "dangerouslyDisableSandbox", "dangerously_disable_sandbox"),
+		AutoInstall:         bashAutoInstallSummary(parsed),
 	}
 }
 
@@ -3999,6 +4012,9 @@ func bashSummaryLine(view bashOutputView) string {
 	}
 	if view.Duration != "" {
 		parts = append(parts, view.Duration)
+	}
+	if view.AutoInstall != "" {
+		parts = append(parts, view.AutoInstall)
 	}
 	if view.SandboxDisabled {
 		parts = append(parts, "sandbox disabled")
@@ -4015,6 +4031,47 @@ func bashSummaryLine(view bashOutputView) string {
 		parts = append(parts, "no output")
 	}
 	return strings.Join(parts, " · ")
+}
+
+func bashAutoInstallSummary(parsed map[string]interface{}) string {
+	install := mapField(parsed, "autoInstall", "auto_install")
+	if len(install) == 0 {
+		return ""
+	}
+	missing := strings.TrimSpace(firstStringField(install, "missingCommand", "missing_command"))
+	pkg := strings.TrimSpace(stringField(install, "package"))
+	manager := strings.TrimSpace(stringField(install, "manager"))
+	target := missing
+	if target == "" {
+		target = pkg
+	}
+	if target == "" {
+		target = "tool"
+	}
+	if boolField(install, "succeeded") {
+		if manager != "" {
+			return "installed " + target + " with " + manager
+		}
+		return "installed " + target
+	}
+	if reason := strings.TrimSpace(firstStringField(install, "skippedReason", "skipped_reason")); reason != "" {
+		return "install skipped " + target + ": " + bashPreviewLine(reason, 80)
+	}
+	if err := strings.TrimSpace(stringField(install, "error")); err != "" {
+		return "install failed " + target + ": " + bashPreviewLine(err, 80)
+	}
+	if boolField(install, "attempted") {
+		return "install attempted " + target
+	}
+	return ""
+}
+
+func bashPreviewLine(value string, limit int) string {
+	text := strings.Join(strings.Fields(value), " ")
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+	return strings.TrimSpace(text[:limit]) + "..."
 }
 
 func bashStatusMeta(parsed map[string]interface{}) string {

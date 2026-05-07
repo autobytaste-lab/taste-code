@@ -2378,3 +2378,58 @@ func writeMCPCommandHelperPayload(out io.Writer, value interface{}) error {
 	_, err = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(payload), payload)
 	return err
 }
+
+func TestGenerateCommitMessageFromGitDiffForCommitCommand(t *testing.T) {
+	diff := `diff --git a/internal/commands/slash_commands.go b/internal/commands/slash_commands.go
+index 1111111..2222222 100644
+--- a/internal/commands/slash_commands.go
++++ b/internal/commands/slash_commands.go
+@@ -1,2 +1,3 @@
+ func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string, error) {
++	commitMsg = generateCommitMessageFromGitDiff(diff, nameStatus)
+ }
+`
+	got := generateCommitMessageFromGitDiff(diff, "M\tinternal/commands/slash_commands.go\n")
+	want := "chore(commands): generate commit messages from git diff"
+	if got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}
+
+func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
+	workspace := t.TempDir()
+	runGit(t, workspace, "init")
+	runGit(t, workspace, "config", "user.email", "test@example.com")
+	runGit(t, workspace, "config", "user.name", "Test User")
+	if err := os.MkdirAll(filepath.Join(workspace, "internal", "commands"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(workspace, "internal", "commands", "slash_commands.go")
+	if err := os.WriteFile(filePath, []byte("package commands\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workspace, "add", ".")
+	runGit(t, workspace, "commit", "-m", "chore: initial")
+	if err := os.WriteFile(filePath, []byte("package commands\n\nfunc handleCommit() {}\nfunc generateCommitMessageFromGitDiff() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/commit")
+	if err != nil {
+		t.Fatalf("execute /commit: %v", err)
+	}
+	want := "Committed: chore(commands): generate commit messages from git diff"
+	if !strings.Contains(out, want) {
+		t.Fatalf("commit output missing %q:\n%s", want, out)
+	}
+	cmd := exec.Command("git", "log", "-1", "--pretty=%s")
+	cmd.Dir = workspace
+	log, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git log: %v\n%s", err, string(log))
+	}
+	if strings.TrimSpace(string(log)) != "chore(commands): generate commit messages from git diff" {
+		t.Fatalf("commit subject = %q", strings.TrimSpace(string(log)))
+	}
+}

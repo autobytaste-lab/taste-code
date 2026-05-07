@@ -47,6 +47,7 @@ func TestVoiceToolDryRunWorkflows(t *testing.T) {
 		input  string
 		action string
 	}{
+		{"build", `{"action":"build","profile":"core"}`, "build"},
 		{"extract", `{"action":"extract_audio","input_path":"clip.mp4","dry_run":true}`, "extract-audio"},
 		{"dub", `{"action":"dub","input_path":"clip.mp4","target_language":"en","dry_run":true}`, "dub-video"},
 		{"clone", `{"action":"clone","consent_confirmed":true,"text":"hello","dry_run":true}`, "voice-clone"},
@@ -61,7 +62,11 @@ func TestVoiceToolDryRunWorkflows(t *testing.T) {
 			if err := json.Unmarshal([]byte(output), &parsed); err != nil {
 				t.Fatalf("voice output is not JSON: %v; output=%s", err, output)
 			}
-			if parsed["action"] != tc.action || parsed["mode"] != "planned" {
+			wantMode := "planned"
+			if tc.action == "build" {
+				wantMode = "scaffolded"
+			}
+			if parsed["action"] != tc.action || parsed["mode"] != wantMode {
 				t.Fatalf("unexpected dry-run output: %#v", parsed)
 			}
 		})
@@ -74,7 +79,7 @@ func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	if !ok {
 		t.Fatalf("voice schema properties missing: %#v", schema)
 	}
-	for _, key := range []string{"stt_engine", "tts_engine", "translator", "source_language", "target_language", "model_size", "compute_type", "reference_audio", "reference_text", "target_text", "consent_confirmed", "dry_run"} {
+	for _, key := range []string{"stt_engine", "tts_engine", "translator", "source_language", "target_language", "model_size", "compute_type", "reference_audio", "reference_text", "target_text", "consent_confirmed", "dry_run", "profile", "install", "download_heavy_models", "download_models", "allow_clone_model_downloads"} {
 		if _, ok := properties[key]; !ok {
 			t.Fatalf("voice schema missing %s", key)
 		}
@@ -87,7 +92,7 @@ func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	if !ok {
 		t.Fatalf("action enum missing: %#v", action)
 	}
-	want := map[string]bool{"stt": false, "tts": false, "translate": false, "clone": false, "dub": false, "isolate": false, "youtube": false, "extract_audio": false, "batch": false}
+	want := map[string]bool{"stt": false, "tts": false, "translate": false, "clone": false, "dub": false, "isolate": false, "youtube": false, "extract_audio": false, "batch": false, "build": false, "doctor": false}
 	for _, value := range values {
 		if _, ok := want[value]; ok {
 			want[value] = true

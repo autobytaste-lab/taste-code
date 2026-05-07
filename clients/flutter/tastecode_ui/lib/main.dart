@@ -51,6 +51,61 @@ const _permissionModeReadOnly = 'read-only';
 const _permissionModeWorkspaceWrite = 'workspace-write';
 const _permissionModeDangerFullAccess = 'danger-full-access';
 
+enum TasteCodeUIMode {
+  defaultMode,
+  gsd,
+}
+
+String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.gsd:
+      return 'GSD';
+    case TasteCodeUIMode.defaultMode:
+      return 'Default';
+  }
+}
+
+String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.gsd:
+      return 'Switch to default chat mode';
+    case TasteCodeUIMode.defaultMode:
+      return 'Switch to GSD Product Builder mode';
+  }
+}
+
+TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.gsd:
+      return TasteCodeUIMode.defaultMode;
+    case TasteCodeUIMode.defaultMode:
+      return TasteCodeUIMode.gsd;
+  }
+}
+
+String gsdProductBuilderPrompt(String action) {
+  switch (action) {
+    case 'new':
+      return '/gsd new "Build a macOS app for "';
+    case 'improve':
+      return '/gsd explore';
+    case 'website':
+      return '/gsd copy https://example.com pricing page';
+    case 'progress':
+      return '/gsd autonomous_status';
+    case 'roadmap':
+      return '/gsd roadmap_analyze';
+    case 'build':
+      return '/gsd start';
+    case 'phase':
+      return '/gsd begin 1';
+    case 'complete':
+      return '/gsd complete 1';
+    default:
+      return '/gsd ';
+  }
+}
+
 const _tasteCodeTerminalTheme = TerminalTheme(
   cursor: _terminalAccent,
   selection: Color(0x6678e4c4),
@@ -192,7 +247,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _terminalVisible = false;
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
-  bool _gitLoading = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
   bool _projectHistoryExpanded = true;
@@ -202,15 +256,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   double _terminalPanelHeight = _defaultTerminalPanelHeight;
   String _sidebarSearch = '';
   String _developerLogsError = '';
-  String _gitError = '';
   String _providerError = '';
   String _modelError = '';
+  String _selectedArtifactPath = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
   final _pendingAssistantText = <String, StringBuffer>{};
   bool _scrollToBottomScheduled = false;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
+  TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
 
   @override
   void initState() {
@@ -254,30 +309,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   RuntimeContext? get _context => _activeChat.context;
-  set _context(RuntimeContext? value) {
-    _activeChat.context = value;
-  }
 
   ChatConversation _createLocalChat({required bool activate}) {
     final workspacePath = _workspacePath;
     final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
     if (reusable != null) {
       _removeDuplicateEmptyChats(reusable);
+      reusable.context = freshChatRuntimeContext(_session);
       if (activate || _activeChatId.isEmpty) {
         _activeChatId = reusable.id;
       }
       return reusable;
     }
     final chat = ChatConversation(
-      id: 'local-${_nextChatId++}',
+      id: newLocalChatId(_nextChatId++),
       title: 'New chat',
       workspacePath: workspacePath,
-      context: _session == null
-          ? null
-          : RuntimeContext(
-              used: _session!.contextUsed,
-              max: _session!.contextMax,
-            ),
+      context: freshChatRuntimeContext(_session),
     );
     _chats.insert(0, chat);
     if (activate || _activeChatId.isEmpty) {
@@ -355,8 +403,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         if (_activeWorkspacePath.trim().isEmpty) {
           _activeWorkspacePath = normalizeWorkspacePath(session.cwd);
         }
-        _context =
-            RuntimeContext(used: session.contextUsed, max: session.contextMax);
+        final activeChat = _activeChat;
+        activeChat.context = activeChat.isReusableEmptyChat
+            ? freshChatRuntimeContext(session)
+            : RuntimeContext(
+                used: session.contextUsed,
+                max: session.contextMax,
+              );
         _status = 'ready';
       });
       unawaited(_loadWorkspacePanels());
@@ -666,15 +719,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       final diff = await widget.api.fetchDiff(cwd: workspacePath);
       RuntimeGitStatus? gitStatus = _gitStatus;
-      var gitError = '';
       try {
         gitStatus = await widget.api.fetchGitStatus(
           fallbackCwd: workspacePath,
           cwd: workspacePath,
         );
-        gitError = gitStatus.error;
-      } catch (error) {
-        gitError = error.toString();
+      } catch (_) {
+        // Git status is optional for the composer branch control.
       }
       if (!mounted) {
         return;
@@ -685,7 +736,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _workspaceTodos = todos;
         _diff = diff;
         _gitStatus = gitStatus;
-        _gitError = gitError;
       });
     } catch (error) {
       if (!mounted) {
@@ -716,44 +766,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  Future<void> _refreshGitStatus() async {
-    setState(() {
-      _gitLoading = true;
-      _gitError = '';
-    });
-    try {
-      final workspacePath = _workspacePath;
-      final status = await widget.api.fetchGitStatus(
-        fallbackCwd: workspacePath,
-        cwd: workspacePath,
-      );
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _gitStatus = status;
-        _gitError = status.error;
-        _gitLoading = false;
-      });
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _gitError = error.toString();
-        _gitLoading = false;
-      });
-    }
-  }
-
   Future<void> _checkoutGitBranch(String branch) async {
     final trimmed = branch.trim();
     if (trimmed.isEmpty) {
       return;
     }
     setState(() {
-      _gitLoading = true;
-      _gitError = '';
       _status = 'switching branch';
     });
     try {
@@ -769,9 +787,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       setState(() {
         _gitStatus = status;
-        _gitError = status.error;
         _diff = diff;
-        _gitLoading = false;
         _status = 'branch switched';
       });
     } catch (error) {
@@ -779,47 +795,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       setState(() {
-        _gitError = error.toString();
-        _gitLoading = false;
         _status = 'branch switch failed';
-      });
-    }
-  }
-
-  Future<void> _addGitReviewComment(GitReviewCommentDraft draft) async {
-    if (draft.body.trim().isEmpty) {
-      return;
-    }
-    setState(() {
-      _gitLoading = true;
-      _gitError = '';
-    });
-    try {
-      final workspacePath = _workspacePath;
-      final comments = await widget.api.addGitReviewComment(
-        draft,
-        fallbackCwd: workspacePath,
-        cwd: workspacePath,
-      );
-      if (!mounted) {
-        return;
-      }
-      final current = _gitStatus;
-      setState(() {
-        if (current != null) {
-          _gitStatus = current.copyWith(reviewComments: comments);
-        }
-        _gitLoading = false;
-        _status = 'review comment added';
-      });
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _gitError = error.toString();
-        _gitLoading = false;
-        _status = 'review comment failed';
       });
     }
   }
@@ -1072,7 +1048,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       final loaded = conversation.toChatConversation(
-        context: _context,
+        context: freshChatRuntimeContext(_session),
         workspacePath: _workspacePath,
       );
       setState(() {
@@ -1444,9 +1420,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _projectHistoryExpanded = true;
       _workspaceTodos = const [];
       _chatHistory = const [];
+      _selectedArtifactPath = '';
       _diff = null;
       _gitStatus = null;
-      _gitError = '';
       _status = 'workspace selected';
       _createLocalChat(activate: true);
     });
@@ -1646,6 +1622,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       chat.stopRequested = true;
       chat.status = 'stopping';
     });
+    try {
+      await widget.api.stopTurn(
+        chatId: chat.id,
+        workspaceRoot: chat.workspacePath,
+      );
+    } catch (_) {
+      // Older runtime servers may not expose explicit stop yet.
+    }
     if (subscription == null) {
       return;
     }
@@ -2136,6 +2120,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               rightPanelVisible: _rightPanelVisible,
               terminalVisible: _terminalVisible,
               developerLogsVisible: _developerLogsVisible,
+              uiMode: _uiMode,
+              onToggleMode: () {
+                setState(() {
+                  _uiMode = toggledTasteCodeUIMode(_uiMode);
+                  _status = _uiMode == TasteCodeUIMode.gsd
+                      ? 'gsd mode'
+                      : 'default mode';
+                });
+              },
               onToggleLeftSidebar: () {
                 setState(() {
                   _leftSidebarVisible = !_leftSidebarVisible;
@@ -2305,11 +2298,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                       child: _ReviewPanel(
                                         diff: _diff,
                                         todos: _visibleTodos,
-                                        gitStatus: _gitStatus,
-                                        gitLoading: _gitLoading,
-                                        gitError: _gitError,
                                         latestTurnSummary:
                                             _latestTurnChangeSummary,
+                                        selectedArtifactPath:
+                                            _selectedArtifactPath,
                                         mode: _reviewMode,
                                         onModeChanged: (mode) {
                                           setState(() {
@@ -2317,10 +2309,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                           });
                                         },
                                         onRefresh: _refreshDiff,
-                                        onRefreshGit: _refreshGitStatus,
-                                        onCheckoutBranch: _checkoutGitBranch,
-                                        onAddGitReviewComment:
-                                            _addGitReviewComment,
                                       ),
                                     ),
                                 ],
@@ -2435,7 +2423,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _NewChatWelcomeBanner(projectName: _projectName),
+                      if (_uiMode == TasteCodeUIMode.gsd)
+                        _GSDProductBuilderLanding(onInsertPrompt: _insertPrompt)
+                      else
+                        _NewChatWelcomeBanner(projectName: _projectName),
                       const SizedBox(height: 24),
                       _buildComposer(padding: EdgeInsets.zero),
                       const SizedBox(height: 18),
@@ -2482,6 +2473,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   message: message,
                   onAnswerAsk: _answerAsk,
                   onStopTurn: _stopActiveChatTurn,
+                  workspacePath: _workspacePath,
+                  onShowArtifactInReview: _showArtifactInReview,
+                  onOpenArtifact: _openArtifact,
                 ),
               ),
             ),
@@ -2489,6 +2483,58 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         },
       ),
     );
+  }
+
+  void _showArtifactInReview(String path) {
+    final reviewPath = artifactReviewPath(path, _workspacePath);
+    if (reviewPath.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _selectedArtifactPath = reviewPath;
+      _rightPanelVisible = true;
+      _reviewMode = ReviewPanelMode.review;
+    });
+  }
+
+  Future<void> _openArtifact(
+    String path,
+    ArtifactOpenAction action,
+  ) async {
+    final absolutePath = artifactAbsolutePath(path, _workspacePath);
+    if (absolutePath.trim().isEmpty) {
+      return;
+    }
+    if (action == ArtifactOpenAction.copyPath) {
+      await Clipboard.setData(ClipboardData(text: absolutePath));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Artifact path copied')),
+        );
+      }
+      return;
+    }
+    try {
+      final result = await openArtifactPath(
+        absolutePath,
+        action,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (result.trim().isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result)),
+        );
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Open artifact failed: $error')),
+      );
+    }
   }
 }
 
@@ -2581,6 +2627,8 @@ class _Header extends StatelessWidget {
     required this.rightPanelVisible,
     required this.terminalVisible,
     required this.developerLogsVisible,
+    required this.uiMode,
+    required this.onToggleMode,
     required this.onToggleLeftSidebar,
     required this.onToggleReviewPanel,
     required this.onNewChat,
@@ -2602,6 +2650,8 @@ class _Header extends StatelessWidget {
   final bool rightPanelVisible;
   final bool terminalVisible;
   final bool developerLogsVisible;
+  final TasteCodeUIMode uiMode;
+  final VoidCallback onToggleMode;
   final VoidCallback onToggleLeftSidebar;
   final VoidCallback onToggleReviewPanel;
   final VoidCallback onNewChat;
@@ -2715,6 +2765,17 @@ class _Header extends StatelessWidget {
             const SizedBox(width: 8),
           ],
           _HeaderIconButton(
+            tooltip: tasteCodeUIModeTooltip(uiMode),
+            icon: uiMode == TasteCodeUIMode.gsd
+                ? Icons.route_outlined
+                : Icons.chat_bubble_outline,
+            selected: uiMode == TasteCodeUIMode.gsd,
+            onPressed: onToggleMode,
+          ),
+          const SizedBox(width: 8),
+          _ModeBadge(mode: uiMode, onPressed: onToggleMode),
+          const SizedBox(width: 8),
+          _HeaderIconButton(
             tooltip: 'Copy chat',
             icon: Icons.copy_all_outlined,
             onPressed: onCopyConversation,
@@ -2786,6 +2847,56 @@ class _HeaderIconButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(icon, size: 18, color: selected ? _yellow : _muted),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeBadge extends StatelessWidget {
+  const _ModeBadge({required this.mode, required this.onPressed});
+
+  final TasteCodeUIMode mode;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = mode == TasteCodeUIMode.gsd;
+    return Tooltip(
+      message: tasteCodeUIModeTooltip(mode),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onPressed,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0x1ff0d35a) : const Color(0x0fffffff),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color:
+                  selected ? const Color(0x66f0d35a) : const Color(0x223b4352),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected ? Icons.route_outlined : Icons.chat_bubble_outline,
+                size: 14,
+                color: selected ? _yellow : _muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                tasteCodeUIModeLabel(mode),
+                style: TextStyle(
+                  color: selected ? _yellow : _muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2904,11 +3015,18 @@ class _MessageView extends StatelessWidget {
     required this.message,
     required this.onAnswerAsk,
     required this.onStopTurn,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final ChatMessage message;
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
   final VoidCallback onStopTurn;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -2917,23 +3035,49 @@ class _MessageView extends StatelessWidget {
     final turnSummary = message.turnDone && message.tools.isNotEmpty
         ? buildTurnToolSummary(message.tools.values.toList())
         : null;
+    final copyText = formatChatMessageCopyText(message);
     if (isUser) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 620),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: _softGrey,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: SelectableText(
-              message.text,
-              style: const TextStyle(color: _text, height: 1.35),
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
+            final maxBubbleWidth = math.min(
+              620.0,
+              math.max(180.0, constraints.maxWidth - copyButtonWidth),
+            );
+            return Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (copyText.trim().isNotEmpty) ...[
+                    _MessageCopyButton(
+                      tooltip: 'Copy prompt',
+                      onPressed: () => copyChatMessageText(context, message),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _softGrey,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: SelectableText(
+                        message.text,
+                        style: const TextStyle(color: _text, height: 1.35),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
     }
@@ -2950,7 +3094,18 @@ class _MessageView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _AssistantTurnStatusLine(message: message, now: now),
+            Row(
+              children: [
+                Expanded(
+                  child: _AssistantTurnStatusLine(message: message, now: now),
+                ),
+                if (copyText.trim().isNotEmpty)
+                  _MessageCopyButton(
+                    tooltip: 'Copy response',
+                    onPressed: () => copyChatMessageText(context, message),
+                  ),
+              ],
+            ),
             if (message.displayElements.isNotEmpty) ...[
               const SizedBox(height: 10),
               ..._buildConversationElementWidgets(
@@ -2958,6 +3113,9 @@ class _MessageView extends StatelessWidget {
                 onAnswerAsk: onAnswerAsk,
                 onStopTurn: onStopTurn,
                 selectableText: message.turnDone,
+                workspacePath: workspacePath,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenArtifact: onOpenArtifact,
               ),
             ] else if (!message.turnDone) ...[
               const SizedBox(height: 12),
@@ -2969,9 +3127,49 @@ class _MessageView extends StatelessWidget {
             ],
             if (turnSummary != null && turnSummary.hasChanges) ...[
               const SizedBox(height: 12),
-              _TurnSummaryCard(summary: turnSummary),
+              _TurnSummaryCard(
+                summary: turnSummary,
+                workspacePath: workspacePath,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenArtifact: onOpenArtifact,
+              ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageCopyButton extends StatelessWidget {
+  const _MessageCopyButton({
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onPressed,
+        child: Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: const Icon(
+            Icons.content_copy,
+            size: 14,
+            color: _muted,
+          ),
         ),
       ),
     );
@@ -3055,6 +3253,151 @@ class _StreamingCursorLine extends StatelessWidget {
         SizedBox(width: 7),
         _AnimatedDots(color: _muted),
       ],
+    );
+  }
+}
+
+class _ArtifactLinkWrap extends StatelessWidget {
+  const _ArtifactLinkWrap({
+    required this.links,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final List<ArtifactFileLink> links;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (links.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final link in links.take(10))
+          _ArtifactLinkChip(
+            link: link,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenArtifact: onOpenArtifact,
+          ),
+      ],
+    );
+  }
+}
+
+class _ArtifactLinkChip extends StatelessWidget {
+  const _ArtifactLinkChip({
+    required this.link,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ArtifactFileLink link;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Tooltip(
+          message: 'Left click to review, right click for actions',
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0x183b82f6),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0x553b82f6)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 13,
+                  color: _blue,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    link.displayPath,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _blue,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      decoration: TextDecoration.underline,
+                      decorationColor: _blue,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineArtifactFileLink extends StatelessWidget {
+  const _InlineArtifactFileLink({
+    required this.link,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+    this.color = _blue,
+    this.fontSize = 12,
+  });
+
+  final ArtifactFileLink link;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final Color color;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Text(
+          link.displayPath,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w400,
+            decoration: TextDecoration.underline,
+            decorationColor: color,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -3200,6 +3543,10 @@ List<Widget> _buildConversationElementWidgets(
   required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
   required VoidCallback onStopTurn,
   required bool selectableText,
+  required String workspacePath,
+  required ValueChanged<String> onShowArtifactInReview,
+  required Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -3228,6 +3575,9 @@ List<Widget> _buildConversationElementWidgets(
         tools: List<RuntimeTool>.unmodifiable(toolBuffer),
         showHeader: false,
         onStopRunningTool: onStopTurn,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenArtifact: onOpenArtifact,
       ),
       'tools',
     );
@@ -3244,7 +3594,13 @@ List<Widget> _buildConversationElementWidgets(
         }
         addGap();
         addAnimatedBlock(
-          _AssistantTextBlock(text: text, selectable: selectableText),
+          _AssistantTextBlock(
+            text: text,
+            selectable: selectableText,
+            workspacePath: workspacePath,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenArtifact: onOpenArtifact,
+          ),
           'text',
         );
         break;
@@ -3275,10 +3631,17 @@ class _AssistantTextBlock extends StatelessWidget {
   const _AssistantTextBlock({
     required this.text,
     required this.selectable,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final String text;
   final bool selectable;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   static const _style = TextStyle(
     color: _text,
@@ -3288,17 +3651,41 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final artifactLinks = extractArtifactFileLinks(text, workspacePath);
+    Widget body;
     if (selectable) {
-      return _AssistantMarkdownBlock(
+      body = _AssistantMarkdownBlock(
         text: text,
         selectable: true,
         baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
       );
+    } else if (_assistantTextLooksMarkdown(text)) {
+      body = _StreamingAssistantMarkdownBlock(
+        text: text,
+        baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+      );
+    } else {
+      body = _StreamingAssistantText(text: text, style: _style);
     }
-    if (_assistantTextLooksMarkdown(text)) {
-      return _StreamingAssistantMarkdownBlock(text: text, baseStyle: _style);
+    if (artifactLinks.isEmpty) {
+      return body;
     }
-    return _StreamingAssistantText(text: text, style: _style);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        body,
+        const SizedBox(height: 8),
+        _ArtifactLinkWrap(
+          links: artifactLinks,
+          onShowArtifactInReview: onShowArtifactInReview,
+          onOpenArtifact: onOpenArtifact,
+        ),
+      ],
+    );
   }
 }
 
@@ -3307,11 +3694,15 @@ class _AssistantMarkdownBlock extends StatelessWidget {
     required this.text,
     required this.selectable,
     required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
   });
 
   final String text;
   final bool selectable;
   final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
 
   @override
   Widget build(BuildContext context) {
@@ -3322,7 +3713,11 @@ class _AssistantMarkdownBlock extends StatelessWidget {
       fitContent: false,
       styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
       syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
-      onTapLink: (_, href, __) => _copyMarkdownHref(href),
+      onTapLink: (_, href, __) => _handleMarkdownHref(
+        href,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+      ),
     );
   }
 }
@@ -3331,10 +3726,14 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
   const _StreamingAssistantMarkdownBlock({
     required this.text,
     required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
   });
 
   final String text;
   final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
 
   @override
   State<_StreamingAssistantMarkdownBlock> createState() =>
@@ -3383,12 +3782,33 @@ class _StreamingAssistantMarkdownBlockState
               fitContent: false,
               styleSheet: styleSheet,
               syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
-              onTapLink: (_, href, __) => _copyMarkdownHref(href),
+              onTapLink: (_, href, __) => _handleMarkdownHref(
+                href,
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+              ),
             ),
           ),
       ],
     );
   }
+}
+
+void _handleMarkdownHref(
+  String? href, {
+  required String workspacePath,
+  required ValueChanged<String> onShowArtifactInReview,
+}) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  final artifactPath = markdownArtifactPath(value, workspacePath);
+  if (artifactPath.isNotEmpty) {
+    onShowArtifactInReview(artifactPath);
+    return;
+  }
+  _copyMarkdownHref(value);
 }
 
 void _copyMarkdownHref(String? href) {
@@ -3674,9 +4094,18 @@ Duration _streamingSectionDelay(int index) {
 }
 
 class _TurnSummaryCard extends StatelessWidget {
-  const _TurnSummaryCard({required this.summary});
+  const _TurnSummaryCard({
+    required this.summary,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
 
   final TurnToolSummary summary;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -3739,15 +4168,13 @@ class _TurnSummaryCard extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          file.path,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: _text,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
+                        child: _InlineArtifactFileLink(
+                          link: ArtifactFileLink.fromPath(
+                            file.path,
+                            workspacePath,
                           ),
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -3832,11 +4259,18 @@ class _ToolCallSection extends StatelessWidget {
     required this.tools,
     this.showHeader = true,
     this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final List<RuntimeTool> tools;
   final bool showHeader;
   final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -3881,16 +4315,25 @@ class _ToolCallSection extends StatelessWidget {
                       tools: group.tools,
                       title: 'Exploring',
                       onStopRunningTool: onStopRunningTool,
+                      workspacePath: workspacePath,
+                      onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenArtifact: onOpenArtifact,
                     )
                   : group.activity
                       ? _ToolActivityBlock(
                           tools: group.tools,
                           title: 'Activity',
                           onStopRunningTool: onStopRunningTool,
+                          workspacePath: workspacePath,
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
                         )
                       : _ToolRow(
                           tool: group.tools.first,
                           onStopRunningTool: onStopRunningTool,
+                          workspacePath: workspacePath,
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
                         ),
             ),
           ),
@@ -3904,11 +4347,18 @@ class _ToolActivityBlock extends StatefulWidget {
     required this.tools,
     required this.title,
     this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final List<RuntimeTool> tools;
   final String title;
   final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   State<_ToolActivityBlock> createState() => _ToolActivityBlockState();
@@ -4078,7 +4528,13 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                           for (final tool in tools)
                             SizedBox(
                               height: _rowHeight,
-                              child: _ActivityToolLine(tool: tool),
+                              child: _ActivityToolLine(
+                                tool: tool,
+                                workspacePath: widget.workspacePath,
+                                onShowArtifactInReview:
+                                    widget.onShowArtifactInReview,
+                                onOpenArtifact: widget.onOpenArtifact,
+                              ),
                             ),
                         ],
                       ),
@@ -4095,9 +4551,18 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
 }
 
 class _ActivityToolLine extends StatelessWidget {
-  const _ActivityToolLine({required this.tool});
+  const _ActivityToolLine({
+    required this.tool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
 
   final RuntimeTool tool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -4114,6 +4579,10 @@ class _ActivityToolLine extends StatelessWidget {
         : tool.running
             ? _muted
             : _toolDoneText;
+    final summary = buildToolLineSummary(tool);
+    final artifactLink = summary.filePath.trim().isEmpty
+        ? null
+        : ArtifactFileLink.fromPath(summary.filePath, workspacePath);
     return Row(
       children: [
         _ToolIcon(
@@ -4123,28 +4592,36 @@ class _ActivityToolLine extends StatelessWidget {
         ),
         const SizedBox(width: 7),
         Expanded(
-          child: tool.running
-              ? _RunningToolRevealText(
-                  activityToolLabel(tool),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: _toolCallFontSize,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0,
-                  ),
+          child: artifactLink != null && !tool.running
+              ? _InlineArtifactFileLink(
+                  link: artifactLink,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenArtifact: onOpenArtifact,
+                  color: titleColor,
+                  fontSize: _toolCallFontSize,
                 )
-              : Text(
-                  activityToolLabel(tool),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: titleColor,
-                    fontSize: _toolCallFontSize,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0,
-                  ),
-                ),
+              : tool.running
+                  ? _RunningToolRevealText(
+                      activityToolLabel(tool),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: _toolCallFontSize,
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: 0,
+                      ),
+                    )
+                  : Text(
+                      activityToolLabel(tool),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: titleColor,
+                        fontSize: _toolCallFontSize,
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: 0,
+                      ),
+                    ),
         ),
         if (statusText.isNotEmpty || success) ...[
           const SizedBox(width: 8),
@@ -4185,7 +4662,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3000),
+      duration: const Duration(milliseconds: 2500),
     )..repeat();
   }
 
@@ -4214,9 +4691,9 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
               colors: [
-                Color(0xff333842),
+                Color(0xff999999),
                 Colors.white,
-                Color(0xff333842),
+                Color(0xff999999),
               ],
               stops: [0.2, 0.5, 0.8],
             ).createShader(Rect.fromLTWH(left, 0, width * 2, bounds.height));
@@ -4238,10 +4715,17 @@ class _ToolRow extends StatefulWidget {
   const _ToolRow({
     required this.tool,
     this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final RuntimeTool tool;
   final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   State<_ToolRow> createState() => _ToolRowState();
@@ -4383,6 +4867,9 @@ class _ToolRowState extends State<_ToolRow> {
               _CompactToolDetail(
                 tool: tool,
                 summary: summary,
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+                onOpenArtifact: widget.onOpenArtifact,
               ),
             ],
           ],
@@ -4551,10 +5038,17 @@ class _CompactToolDetail extends StatelessWidget {
   const _CompactToolDetail({
     required this.tool,
     required this.summary,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
   });
 
   final RuntimeTool tool;
   final ToolLineSummary summary;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -4606,13 +5100,15 @@ class _CompactToolDetail extends StatelessWidget {
               const Spacer(),
               if (summary.filePath.isNotEmpty)
                 Flexible(
-                  child: Text(
-                    summary.filePath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                      color: _muted,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _InlineArtifactFileLink(
+                      link: ArtifactFileLink.fromPath(
+                        summary.filePath,
+                        workspacePath,
+                      ),
+                      onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenArtifact: onOpenArtifact,
                       fontSize: _toolCallFontSize,
                     ),
                   ),
@@ -6962,36 +7458,24 @@ class _ReviewPanel extends StatelessWidget {
   const _ReviewPanel({
     required this.diff,
     required this.todos,
-    required this.gitStatus,
-    required this.gitLoading,
-    required this.gitError,
     required this.latestTurnSummary,
+    required this.selectedArtifactPath,
     required this.mode,
     required this.onModeChanged,
     required this.onRefresh,
-    required this.onRefreshGit,
-    required this.onCheckoutBranch,
-    required this.onAddGitReviewComment,
   });
 
   final RuntimeDiff? diff;
   final List<TodoListItem> todos;
-  final RuntimeGitStatus? gitStatus;
-  final bool gitLoading;
-  final String gitError;
   final TurnToolSummary? latestTurnSummary;
+  final String selectedArtifactPath;
   final ReviewPanelMode mode;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final Future<void> Function() onRefresh;
-  final Future<void> Function() onRefreshGit;
-  final Future<void> Function(String branch) onCheckoutBranch;
-  final Future<void> Function(GitReviewCommentDraft draft)
-      onAddGitReviewComment;
 
   @override
   Widget build(BuildContext context) {
     final totals = _diffTotals(diff);
-    final files = parseDiffFileSummaries(diff?.diff ?? '');
     final reviewSummary = latestTurnSummary;
     final hasReviewSummaryChanges = reviewSummary?.hasChanges ?? false;
     final reviewTotals = reviewSummary == null
@@ -7037,26 +7521,11 @@ class _ReviewPanel extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             _ReviewModeTab(
-                              label: 'Summary',
-                              icon: Icons.subject,
-                              selected: mode == ReviewPanelMode.summary,
-                              onTap: () =>
-                                  onModeChanged(ReviewPanelMode.summary),
-                            ),
-                            const SizedBox(width: 8),
-                            _ReviewModeTab(
                               label: 'Review',
                               icon: Icons.fact_check_outlined,
                               selected: mode == ReviewPanelMode.review,
                               onTap: () =>
                                   onModeChanged(ReviewPanelMode.review),
-                            ),
-                            const SizedBox(width: 8),
-                            _ReviewModeTab(
-                              label: 'Git',
-                              icon: Icons.account_tree_outlined,
-                              selected: mode == ReviewPanelMode.git,
-                              onTap: () => onModeChanged(ReviewPanelMode.git),
                             ),
                           ],
                         ),
@@ -7064,12 +7533,8 @@ class _ReviewPanel extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      tooltip: mode == ReviewPanelMode.git
-                          ? 'Refresh git'
-                          : 'Refresh diff',
-                      onPressed: mode == ReviewPanelMode.git
-                          ? onRefreshGit
-                          : onRefresh,
+                      tooltip: 'Refresh diff',
+                      onPressed: onRefresh,
                       icon: const Icon(Icons.refresh, size: 18, color: _muted),
                     ),
                     const Padding(
@@ -7085,16 +7550,12 @@ class _ReviewPanel extends StatelessWidget {
                 const SizedBox(height: 16),
                 if (mode == ReviewPanelMode.todos)
                   _TodoProgressHeader(progress: todoProgress)
-                else if (mode == ReviewPanelMode.git)
-                  _GitHeader(status: gitStatus, loading: gitLoading)
                 else
                   Row(
                     children: [
-                      Text(
-                        mode == ReviewPanelMode.review
-                            ? 'Latest turn'
-                            : 'Workspace diff',
-                        style: const TextStyle(
+                      const Text(
+                        'Latest turn',
+                        style: TextStyle(
                           color: _text,
                           fontWeight: FontWeight.w400,
                           fontSize: 14,
@@ -7129,26 +7590,12 @@ class _ReviewPanel extends StatelessWidget {
           Expanded(
             child: mode == ReviewPanelMode.todos
                 ? _TodoSidebarView(todos: todos, progress: todoProgress)
-                : mode == ReviewPanelMode.git
-                    ? _GitSidebarView(
-                        status: gitStatus,
-                        loading: gitLoading,
-                        error: gitError,
-                        onRefresh: onRefreshGit,
-                        onCheckoutBranch: onCheckoutBranch,
-                        onAddReviewComment: onAddGitReviewComment,
-                      )
-                    : mode == ReviewPanelMode.summary
-                        ? _DiffSummaryView(
-                            diff: diff,
-                            files: files,
-                            onRefresh: onRefresh,
-                          )
-                        : _LatestTurnReviewView(
-                            summary: reviewSummary,
-                            diff: diff,
-                            onRefresh: onRefresh,
-                          ),
+                : _LatestTurnReviewView(
+                    summary: reviewSummary,
+                    diff: diff,
+                    selectedArtifactPath: selectedArtifactPath,
+                    onRefresh: onRefresh,
+                  ),
           ),
         ],
       ),
@@ -7156,521 +7603,7 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, summary, review, git }
-
-class _GitHeader extends StatelessWidget {
-  const _GitHeader({required this.status, required this.loading});
-
-  final RuntimeGitStatus? status;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) {
-    final branch = status?.currentBranch.trim() ?? '';
-    return Row(
-      children: [
-        Icon(
-          loading ? Icons.sync : Icons.account_tree_outlined,
-          size: 16,
-          color: loading ? _blue : _yellow,
-        ),
-        const _TerminalSplitDivider(axis: Axis.vertical),
-        Expanded(
-          child: Text(
-            branch.isEmpty ? 'Git workspace' : branch,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: _text,
-              fontWeight: FontWeight.w400,
-              fontSize: 14,
-            ),
-          ),
-        ),
-        if (status != null) ...[
-          Text(
-            '${status!.changedFiles} files',
-            style: const TextStyle(color: _muted, fontSize: 12),
-          ),
-          const _TerminalSplitDivider(axis: Axis.vertical),
-          Text(
-            '+${status!.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '-${status!.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _GitSidebarView extends StatelessWidget {
-  const _GitSidebarView({
-    required this.status,
-    required this.loading,
-    required this.error,
-    required this.onRefresh,
-    required this.onCheckoutBranch,
-    required this.onAddReviewComment,
-  });
-
-  final RuntimeGitStatus? status;
-  final bool loading;
-  final String error;
-  final Future<void> Function() onRefresh;
-  final Future<void> Function(String branch) onCheckoutBranch;
-  final Future<void> Function(GitReviewCommentDraft draft) onAddReviewComment;
-
-  @override
-  Widget build(BuildContext context) {
-    final current = status;
-    if (current == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                error.trim().isEmpty ? 'Loading Git status...' : error,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: _muted, height: 1.35),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: loading ? null : onRefresh,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    final localBranches =
-        current.branches.where((branch) => !branch.remote).toList();
-    final remoteBranches =
-        current.branches.where((branch) => branch.remote).toList();
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        if (error.trim().isNotEmpty)
-          _GitNotice(text: error, color: _red, icon: Icons.error_outline),
-        _GitOverview(status: current),
-        const SizedBox(height: 14),
-        _GitSectionTitle(
-          title: 'Branches',
-          trailing: loading ? 'loading' : '${localBranches.length} local',
-        ),
-        const SizedBox(height: 6),
-        for (final branch in localBranches)
-          _GitBranchTile(
-            branch: branch,
-            onTap: branch.current ? null : () => onCheckoutBranch(branch.name),
-          ),
-        if (remoteBranches.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          _GitSectionTitle(
-            title: 'Remote branches',
-            trailing: '${remoteBranches.length}',
-          ),
-          const SizedBox(height: 6),
-          for (final branch in remoteBranches)
-            _GitBranchTile(
-              branch: branch,
-              onTap: () => onCheckoutBranch(branch.name),
-            ),
-        ],
-        const SizedBox(height: 16),
-        _GitSectionTitle(
-          title: 'Review comments',
-          trailing: '${current.reviewComments.length}',
-          actionIcon: Icons.add_comment_outlined,
-          onAction: () => _showGitReviewCommentDialog(
-            context,
-            onAddReviewComment,
-          ),
-        ),
-        const SizedBox(height: 6),
-        if (current.reviewComments.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
-            child: Text(
-              'No review comments yet.',
-              style: TextStyle(color: _muted, fontSize: 12),
-            ),
-          )
-        else
-          for (final comment in current.reviewComments)
-            _GitReviewCommentTile(comment: comment),
-      ],
-    );
-  }
-}
-
-class _GitOverview extends StatelessWidget {
-  const _GitOverview({required this.status});
-
-  final RuntimeGitStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final syncText = [
-      if (status.upstream.trim().isNotEmpty) status.upstream,
-      if (status.ahead > 0) 'ahead ${status.ahead}',
-      if (status.behind > 0) 'behind ${status.behind}',
-    ].join(' · ');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.account_tree_outlined, color: _yellow, size: 17),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                status.currentBranch.isEmpty
-                    ? status.head
-                    : status.currentBranch,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: _text,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ),
-            _GitPill(
-              label: status.dirty ? 'dirty' : 'clean',
-              color: status.dirty ? _yellow : _green,
-            ),
-          ],
-        ),
-        if (syncText.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            syncText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: _muted, fontSize: 12),
-          ),
-        ],
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _GitPill(label: '${status.changedFiles} files', color: _muted),
-            _GitPill(label: '+${status.added}', color: _green),
-            _GitPill(label: '-${status.removed}', color: _red),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _GitSectionTitle extends StatelessWidget {
-  const _GitSectionTitle({
-    required this.title,
-    this.trailing = '',
-    this.actionIcon,
-    this.onAction,
-  });
-
-  final String title;
-  final String trailing;
-  final IconData? actionIcon;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: _text,
-            fontSize: 12,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        const Spacer(),
-        if (trailing.isNotEmpty)
-          Text(
-            trailing,
-            style: const TextStyle(color: _muted, fontSize: 11),
-          ),
-        if (actionIcon != null) ...[
-          const SizedBox(width: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onAction,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(actionIcon, size: 15, color: _yellow),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _GitBranchTile extends StatelessWidget {
-  const _GitBranchTile({required this.branch, required this.onTap});
-
-  final RuntimeGitBranch branch;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final subtitle = [
-      if (branch.upstream.isNotEmpty) branch.upstream,
-      if (branch.ahead > 0) 'ahead ${branch.ahead}',
-      if (branch.behind > 0) 'behind ${branch.behind}',
-      if (branch.subject.isNotEmpty) branch.subject,
-    ].join(' · ');
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-        child: Row(
-          children: [
-            Icon(
-              branch.current
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              size: 15,
-              color: branch.current ? _yellow : _muted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          branch.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: branch.remote ? _muted : _text,
-                            fontSize: 12,
-                            fontWeight: branch.current
-                                ? FontWeight.w400
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                      if (branch.remote)
-                        const _GitPill(label: 'remote', color: _muted),
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 11),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GitReviewCommentTile extends StatelessWidget {
-  const _GitReviewCommentTile({required this.comment});
-
-  final GitReviewComment comment;
-
-  @override
-  Widget build(BuildContext context) {
-    final location = [
-      if (comment.file.isNotEmpty) comment.file,
-      if (comment.line > 0) 'line ${comment.line}',
-    ].join(':');
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.comment_outlined, color: _muted, size: 14),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  location.isEmpty ? 'General review' : location,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _text,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-              if (comment.state.isNotEmpty)
-                _GitPill(label: comment.state, color: _yellow),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            comment.body,
-            style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GitNotice extends StatelessWidget {
-  const _GitNotice({
-    required this.text,
-    required this.color,
-    required this.icon,
-  });
-
-  final String text;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(color: color, fontSize: 12, height: 1.35),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GitPill extends StatelessWidget {
-  const _GitPill({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: TextStyle(
-        color: color,
-        fontSize: 11,
-        fontWeight: FontWeight.w400,
-      ),
-    );
-  }
-}
-
-Future<void> _showGitReviewCommentDialog(
-  BuildContext context,
-  Future<void> Function(GitReviewCommentDraft draft) onAdd,
-) async {
-  final fileController = TextEditingController();
-  final lineController = TextEditingController();
-  final bodyController = TextEditingController();
-  try {
-    final draft = await showDialog<GitReviewCommentDraft>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: _surface,
-          title: const Text(
-            'Add review comment',
-            style: TextStyle(color: _text),
-          ),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: fileController,
-                  decoration: const InputDecoration(
-                    labelText: 'File',
-                    hintText: 'lib/main.dart',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: lineController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Line',
-                    hintText: 'optional',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: bodyController,
-                  minLines: 3,
-                  maxLines: 6,
-                  decoration: const InputDecoration(
-                    labelText: 'Comment',
-                    hintText: 'What should be checked?',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.of(context).pop(GitReviewCommentDraft(
-                  file: fileController.text,
-                  line: int.tryParse(lineController.text.trim()) ?? 0,
-                  body: bodyController.text,
-                ));
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        );
-      },
-    );
-    if (draft != null && draft.body.trim().isNotEmpty) {
-      await onAdd(draft);
-    }
-  } finally {
-    fileController.dispose();
-    lineController.dispose();
-    bodyController.dispose();
-  }
-}
+enum ReviewPanelMode { todos, review }
 
 class _TodoProgressHeader extends StatelessWidget {
   const _TodoProgressHeader({required this.progress});
@@ -7929,11 +7862,13 @@ class _LatestTurnReviewView extends StatelessWidget {
   const _LatestTurnReviewView({
     required this.summary,
     required this.diff,
+    required this.selectedArtifactPath,
     required this.onRefresh,
   });
 
   final TurnToolSummary? summary;
   final RuntimeDiff? diff;
+  final String selectedArtifactPath;
   final Future<void> Function() onRefresh;
 
   @override
@@ -7955,6 +7890,7 @@ class _LatestTurnReviewView extends StatelessWidget {
         fallbackFiles: current?.changedFiles ?? const [],
         emptyLabel: 'No file changes in the latest turn.',
         showFullFileNotice: true,
+        selectedArtifactPath: selectedArtifactPath,
         onRefresh: onRefresh,
       );
     }
@@ -7985,42 +7921,17 @@ class _LatestTurnReviewView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        for (final file in current.changedFiles) _DiffFileCard(file: file),
+        if (selectedArtifactPath.trim().isNotEmpty)
+          _SelectedArtifactNotice(path: selectedArtifactPath),
+        for (final file in orderDiffSummariesBySelection(
+          current.changedFiles,
+          selectedArtifactPath,
+        ))
+          _DiffFileCard(
+            file: file,
+            selected: artifactPathMatchesDiff(selectedArtifactPath, file.path),
+          ),
       ],
-    );
-  }
-}
-
-class _DiffSummaryView extends StatelessWidget {
-  const _DiffSummaryView({
-    required this.diff,
-    required this.files,
-    required this.onRefresh,
-  });
-
-  final RuntimeDiff? diff;
-  final List<DiffFileSummary> files;
-  final Future<void> Function() onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final currentDiff = diff;
-    if (currentDiff == null) {
-      return const Center(
-        child: Text('Loading diff...', style: TextStyle(color: _muted)),
-      );
-    }
-    if (files.isEmpty) {
-      return const Center(
-        child: Text('No workspace diff.', style: TextStyle(color: _muted)),
-      );
-    }
-    return _DiffCodeReviewView(
-      diff: currentDiff,
-      fallbackFiles: files,
-      emptyLabel: 'No workspace diff.',
-      showFullFileNotice: false,
-      onRefresh: onRefresh,
     );
   }
 }
@@ -8031,6 +7942,7 @@ class _DiffCodeReviewView extends StatelessWidget {
     required this.fallbackFiles,
     required this.emptyLabel,
     required this.showFullFileNotice,
+    required this.selectedArtifactPath,
     required this.onRefresh,
   });
 
@@ -8038,11 +7950,25 @@ class _DiffCodeReviewView extends StatelessWidget {
   final List<DiffFileSummary> fallbackFiles;
   final String emptyLabel;
   final bool showFullFileNotice;
+  final String selectedArtifactPath;
   final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final files = parseReviewDiffFiles(diff.diff);
+    final orderedFiles = orderReviewDiffFilesBySelection(
+      files,
+      selectedArtifactPath,
+    );
+    final orderedFallbackFiles = orderDiffSummariesBySelection(
+      fallbackFiles,
+      selectedArtifactPath,
+    );
+    final selectedHasMatch = selectedArtifactPath.trim().isNotEmpty &&
+        (files.any((file) =>
+                artifactPathMatchesDiff(selectedArtifactPath, file.path)) ||
+            fallbackFiles.any((file) =>
+                artifactPathMatchesDiff(selectedArtifactPath, file.path)));
     if (files.isEmpty && fallbackFiles.isEmpty) {
       return Center(
         child: Text(emptyLabel, style: const TextStyle(color: _muted)),
@@ -8052,6 +7978,11 @@ class _DiffCodeReviewView extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
         children: [
+          if (selectedArtifactPath.trim().isNotEmpty)
+            _SelectedArtifactNotice(
+              path: selectedArtifactPath,
+              matched: selectedHasMatch,
+            ),
           if (diff.truncated || diff.error.trim().isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),
@@ -8068,15 +7999,70 @@ class _DiffCodeReviewView extends StatelessWidget {
                 style: const TextStyle(color: _red, fontSize: 12),
               ),
             ),
-          if (files.isNotEmpty)
-            for (final file in files)
+          if (orderedFiles.isNotEmpty)
+            for (final file in orderedFiles)
               _DiffCodeFileView(
                 file: file,
                 showFullFileNotice: showFullFileNotice,
+                selected:
+                    artifactPathMatchesDiff(selectedArtifactPath, file.path),
                 onRefresh: onRefresh,
               )
           else
-            for (final file in fallbackFiles) _DiffFileCard(file: file),
+            for (final file in orderedFallbackFiles)
+              _DiffFileCard(
+                file: file,
+                selected: artifactPathMatchesDiff(
+                  selectedArtifactPath,
+                  file.path,
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectedArtifactNotice extends StatelessWidget {
+  const _SelectedArtifactNotice({
+    required this.path,
+    this.matched = true,
+  });
+
+  final String path;
+  final bool matched;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0x123b82f6),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x383b82f6)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            matched ? Icons.visibility_outlined : Icons.info_outline,
+            size: 15,
+            color: matched ? _blue : _muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              matched ? 'Reviewing $path' : 'No diff found for $path',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: matched ? _blue : _muted,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -8087,11 +8073,13 @@ class _DiffCodeFileView extends StatefulWidget {
   const _DiffCodeFileView({
     required this.file,
     required this.showFullFileNotice,
+    required this.selected,
     required this.onRefresh,
   });
 
   final ReviewDiffFile file;
   final bool showFullFileNotice;
+  final bool selected;
   final Future<void> Function() onRefresh;
 
   @override
@@ -8106,67 +8094,81 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
     final file = widget.file;
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      file.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _text,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '+${file.added}',
-                    style: const TextStyle(
-                      color: Color(0xff35df8c),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '-${file.removed}',
-                    style: const TextStyle(
-                      color: Color(0xffff4f61),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    color: _muted,
-                    size: 18,
-                  ),
-                ],
-              ),
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: widget.selected ? const Color(0x0f3b82f6) : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color:
+                widget.selected ? const Color(0x663b82f6) : Colors.transparent,
           ),
-          if (_expanded) ...[
-            if (widget.showFullFileNotice) ...[
-              const SizedBox(height: 10),
-              _DiffFullFileNotice(onRefresh: widget.onRefresh),
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(widget.selected ? 8 : 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          file.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: widget.selected ? _blue : _text,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '+${file.added}',
+                        style: const TextStyle(
+                          color: Color(0xff35df8c),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '-${file.removed}',
+                        style: const TextStyle(
+                          color: Color(0xffff4f61),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Icon(
+                        _expanded
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        color: _muted,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_expanded) ...[
+                if (widget.showFullFileNotice) ...[
+                  const SizedBox(height: 10),
+                  _DiffFullFileNotice(onRefresh: widget.onRefresh),
+                ],
+                const SizedBox(height: 9),
+                _DiffCodeBlock(lines: file.lines),
+              ],
             ],
-            const SizedBox(height: 9),
-            _DiffCodeBlock(lines: file.lines),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -8375,9 +8377,13 @@ class _DiffCodeLineView extends StatelessWidget {
 }
 
 class _DiffFileCard extends StatelessWidget {
-  const _DiffFileCard({required this.file});
+  const _DiffFileCard({
+    required this.file,
+    this.selected = false,
+  });
 
   final DiffFileSummary file;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -8385,8 +8391,11 @@ class _DiffFileCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.transparent,
+        color: selected ? const Color(0x0f3b82f6) : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
+        border: selected
+            ? Border.all(color: const Color(0x663b82f6))
+            : Border.all(color: Colors.transparent),
       ),
       child: Row(
         children: [
@@ -8403,8 +8412,8 @@ class _DiffFileCard extends StatelessWidget {
               file.path,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _text,
+              style: TextStyle(
+                color: selected ? _blue : _text,
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
               ),
@@ -8478,6 +8487,36 @@ class ReviewDiffFile {
   final int added;
   final int removed;
   final List<ReviewDiffLine> lines;
+}
+
+List<ReviewDiffFile> orderReviewDiffFilesBySelection(
+  List<ReviewDiffFile> files,
+  String selectedPath,
+) {
+  if (selectedPath.trim().isEmpty) {
+    return files;
+  }
+  return [
+    for (final file in files)
+      if (artifactPathMatchesDiff(selectedPath, file.path)) file,
+    for (final file in files)
+      if (!artifactPathMatchesDiff(selectedPath, file.path)) file,
+  ];
+}
+
+List<DiffFileSummary> orderDiffSummariesBySelection(
+  List<DiffFileSummary> files,
+  String selectedPath,
+) {
+  if (selectedPath.trim().isEmpty) {
+    return files;
+  }
+  return [
+    for (final file in files)
+      if (artifactPathMatchesDiff(selectedPath, file.path)) file,
+    for (final file in files)
+      if (!artifactPathMatchesDiff(selectedPath, file.path)) file,
+  ];
 }
 
 List<ReviewDiffFile> parseReviewDiffFiles(String rawDiff) {
@@ -9669,6 +9708,300 @@ class _ComposerContextProgress extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _GSDProductBuilderLanding extends StatelessWidget {
+  const _GSDProductBuilderLanding({required this.onInsertPrompt});
+
+  final ValueChanged<String> onInsertPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = [
+      (
+        Icons.add_task_outlined,
+        'Build a new app from an idea',
+        'Create product docs, requirements, roadmap, and first build step.',
+        'new',
+      ),
+      (
+        Icons.travel_explore_outlined,
+        'Improve this project',
+        'Map the existing codebase and turn it into a GSD roadmap.',
+        'improve',
+      ),
+      (
+        Icons.language_outlined,
+        'Copy a website style or flow',
+        'Use a reference URL to plan matching product screens or interactions.',
+        'website',
+      ),
+      (
+        Icons.fact_check_outlined,
+        'Check product progress',
+        'Show current phase, planning files, and recommended next action.',
+        'progress',
+      ),
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0x222f3548), Color(0x16151923)],
+        ),
+        border: Border.all(color: const Color(0x333b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0x1ff0d35a),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0x44f0d35a)),
+                ),
+                child: const Icon(Icons.route_outlined, color: _yellow),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GSD Product Builder',
+                      style: TextStyle(
+                        color: _text,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Guided planning → roadmap → autonomous build, without memorizing slash commands.',
+                      style: TextStyle(color: _muted, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const _GSDWorkflowRail(),
+          const SizedBox(height: 22),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final action in actions)
+                _GSDActionCard(
+                  icon: action.$1,
+                  title: action.$2,
+                  description: action.$3,
+                  onTap: () =>
+                      onInsertPrompt(gsdProductBuilderPrompt(action.$4)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _GSDCommandChip(
+                label: 'Review roadmap',
+                command: gsdProductBuilderPrompt('roadmap'),
+                onInsertPrompt: onInsertPrompt,
+              ),
+              _GSDCommandChip(
+                label: 'Begin phase 1',
+                command: gsdProductBuilderPrompt('phase'),
+                onInsertPrompt: onInsertPrompt,
+              ),
+              _GSDCommandChip(
+                label: 'Start autonomous build',
+                command: gsdProductBuilderPrompt('build'),
+                onInsertPrompt: onInsertPrompt,
+              ),
+              _GSDCommandChip(
+                label: 'Complete phase',
+                command: gsdProductBuilderPrompt('complete'),
+                onInsertPrompt: onInsertPrompt,
+              ),
+              _GSDCommandChip(
+                label: 'Advanced /gsd',
+                command: gsdProductBuilderPrompt('advanced'),
+                onInsertPrompt: onInsertPrompt,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GSDWorkflowRail extends StatelessWidget {
+  const _GSDWorkflowRail();
+
+  @override
+  Widget build(BuildContext context) {
+    const steps = [
+      ('1', 'Plan', 'Capture idea and constraints'),
+      ('2', 'Roadmap', 'Turn docs into phases'),
+      ('3', 'Build', 'Run the next phase'),
+      ('4', 'Ship', 'Review and complete'),
+    ];
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (final step in steps)
+          Container(
+            width: 186,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: const Color(0x0f0b0e14),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x223b4352)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0x1ff0d35a),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    step.$1,
+                    style: const TextStyle(
+                      color: _yellow,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        step.$2,
+                        style: const TextStyle(color: _text, fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        step.$3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _GSDActionCard extends StatelessWidget {
+  const _GSDActionCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        width: 392,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0x11242b3a),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0x263b4352)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: _yellow),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(color: _text, fontSize: 13),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    description,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Icon(Icons.arrow_forward, size: 16, color: _muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GSDCommandChip extends StatelessWidget {
+  const _GSDCommandChip({
+    required this.label,
+    required this.command,
+    required this.onInsertPrompt,
+  });
+
+  final String label;
+  final String command;
+  final ValueChanged<String> onInsertPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    return ActionChip(
+      avatar: const Icon(Icons.terminal, size: 15, color: _yellow),
+      label: Text(label),
+      tooltip: command,
+      backgroundColor: const Color(0x11242b3a),
+      side: const BorderSide(color: Color(0x263b4352)),
+      labelStyle: const TextStyle(color: _text, fontSize: 12),
+      onPressed: () => onInsertPrompt(command),
     );
   }
 }
@@ -11607,7 +11940,9 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
     if (statusMeta.isNotEmpty) statusMeta,
     if (inputMeta.isNotEmpty) inputMeta,
   ].join(' · ');
-  final color = tool.isError
+  final completedLegacyTimeout =
+      _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap);
+  final color = tool.isError && !completedLegacyTimeout
       ? _red
       : tool.running
           ? _blue
@@ -11650,11 +11985,14 @@ bool toolLineFailed(RuntimeTool tool) {
   if (tool.running) {
     return false;
   }
+  final status = _toolStatusLabel(tool, _decodeToolMap(tool.output));
+  if (status == 'success') {
+    return false;
+  }
   if (tool.isError) {
     return true;
   }
-  return _toolStatusIsFailure(
-      _toolStatusLabel(tool, _decodeToolMap(tool.output)));
+  return _toolStatusIsFailure(status);
 }
 
 bool _toolStatusIsFailure(String status) {
@@ -12036,6 +12374,8 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
   final summary = buildToolLineSummary(tool);
   final inputMap = _decodeToolMap(tool.input);
   final outputMap = _decodeToolMap(tool.output);
+  final completedLegacyTimeout =
+      _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap);
   final details = <ToolFriendlyDetail>[];
   final seen = <String>{};
 
@@ -12089,32 +12429,46 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
     add('result', toolOutputPreview(tool));
   } else if (simple == 'terminal') {
     final cwd = _firstKnownToolString(inputMap, const ['cwd', 'workingDir']);
+    final stderrLines = _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap)
+        ? const <String>[]
+        : _nonLegacyTimeoutStderrLines(
+            _firstKnownToolString(outputMap, const ['stderr']),
+          );
     add('folder', cwd);
-    add('result', toolOutputPreview(tool), isError: tool.isError);
+    final autoInstall = _bashAutoInstallPreview(outputMap);
+    add('install', autoInstall,
+        isError:
+            autoInstall.contains('failed') || autoInstall.contains('skipped'));
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
     add('stdout', _firstKnownToolString(outputMap, const ['stdout']));
-    add('stderr', _firstKnownToolString(outputMap, const ['stderr']),
-        isError: true);
+    add('stderr', stderrLines.join('\n'), isError: true);
   } else if (isFileChangeTool(tool)) {
     final totals = _toolChangeTotals(tool);
     if (totals.added > 0 || totals.removed > 0) {
       add('changes', '+${totals.added} -${totals.removed}');
     }
-    add('result', toolOutputPreview(tool), isError: tool.isError);
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
   } else if (simple == 'todo') {
     final todos = _friendlyTodoDetail(inputMap, outputMap);
     if (todos.isNotEmpty) {
       add('todos', todos);
     }
-    add('result', toolOutputPreview(tool), isError: tool.isError);
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
   } else {
     _addFriendlyKnownFields(add, inputMap);
-    add('result', toolOutputPreview(tool), isError: tool.isError);
+    add('result', toolOutputPreview(tool),
+        isError: tool.isError && !completedLegacyTimeout);
     if (details.length < 4) {
       _addFriendlyGenericFields(add, inputMap);
     }
   }
 
-  if (tool.isError && details.every((detail) => !detail.isError)) {
+  if (tool.isError &&
+      !completedLegacyTimeout &&
+      details.every((detail) => !detail.isError)) {
     final error = _firstKnownToolString(outputMap, const [
       'error',
       'message',
@@ -12307,6 +12661,9 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
   if (tool.running) {
     return 'running';
   }
+  if (_bashOutputLooksCompletedDespiteLegacyTimeout(outputMap)) {
+    return 'success';
+  }
   if (tool.isError) {
     return 'error';
   }
@@ -12315,6 +12672,21 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
             fallback: _string(outputMap['return_code_interpretation']))
         .trim();
     return reason.isEmpty ? 'interrupted' : reason;
+  }
+  final interpretation = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim();
+  if (interpretation.startsWith('exit_code:')) {
+    final code = interpretation.substring('exit_code:'.length).trim();
+    return code == '0' ? 'success' : 'exit $code';
+  }
+  if (interpretation.isNotEmpty) {
+    if (interpretation == 'ok' ||
+        interpretation == 'done' ||
+        interpretation == 'completed') {
+      return 'success';
+    }
+    return interpretation.replaceAll('_', ' ');
   }
   final exitCode = _optionalInt(outputMap['exitCode']) ??
       _optionalInt(outputMap['exit_code']) ??
@@ -12334,6 +12706,53 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
     return 'success';
   }
   return '';
+}
+
+bool _bashOutputLooksCompletedDespiteLegacyTimeout(
+  Map<String, dynamic> outputMap,
+) {
+  if (!_bool(outputMap['interrupted'])) {
+    return false;
+  }
+  final reason = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim()
+      .toLowerCase();
+  if (!_isLegacyTimeoutReason(reason)) {
+    return false;
+  }
+  final stdout = _string(outputMap['stdout']).trim();
+  if (stdout.isEmpty) {
+    return false;
+  }
+  return _nonLegacyTimeoutStderrLines(_string(outputMap['stderr'])).isEmpty;
+}
+
+bool _isLegacyTimeoutReason(String reason) {
+  return reason == 'timeout' ||
+      reason == 'idle_timeout' ||
+      reason == 'idle timeout';
+}
+
+List<String> _nonLegacyTimeoutStderrLines(String stderr) {
+  final lines = stderr
+      .split('\n')
+      .map((line) => line.trimRight())
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+  return [
+    for (final line in lines)
+      if (!_isLegacyTimeoutMarker(line)) line,
+  ];
+}
+
+bool _isLegacyTimeoutMarker(String text) {
+  final lower = text.trim().toLowerCase();
+  return lower == 'command interrupted: timeout' ||
+      lower == 'command interrupted: idle_timeout' ||
+      lower == 'command interrupted: idle timeout' ||
+      lower == 'command exceeded timeout' ||
+      lower.startsWith('command exceeded timeout of ');
 }
 
 String _toolDurationLabel(Map<String, dynamic> outputMap) {
@@ -12446,6 +12865,46 @@ String formatChatConversationTranscript(ChatConversation chat) {
   return '${lines.join('\n').trimRight()}\n';
 }
 
+String formatChatMessageCopyText(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text.trimRight();
+  }
+  final textBlocks = <String>[];
+  for (final element in message.displayElements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    final text = element.text.trimRight();
+    if (text.isNotEmpty) {
+      textBlocks.add(text);
+    }
+  }
+  if (textBlocks.isNotEmpty) {
+    return textBlocks.join('\n\n').trimRight();
+  }
+  return message.text.trimRight();
+}
+
+Future<void> copyChatMessageText(
+  BuildContext context,
+  ChatMessage message,
+) async {
+  final text = formatChatMessageCopyText(message).trimRight();
+  if (text.trim().isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Nothing to copy')),
+    );
+    return;
+  }
+  await Clipboard.setData(ClipboardData(text: text));
+  if (!context.mounted) {
+    return;
+  }
+  final label =
+      message.role == MessageRole.user ? 'Prompt copied' : 'Response copied';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+}
+
 bool _chatMessageHasTranscriptContent(ChatMessage message) {
   if (message.role == MessageRole.user) {
     return message.text.trim().isNotEmpty;
@@ -12536,10 +12995,12 @@ Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
 
 String formatToolFriendlyDetails(RuntimeTool tool) {
   final summary = buildToolLineSummary(tool);
+  final completedLegacyTimeout = _bashOutputLooksCompletedDespiteLegacyTimeout(
+      _decodeToolMap(tool.output));
   final lines = <String>[
     summary.title,
     if (tool.running) 'status: running',
-    if (tool.isError) 'status: failed',
+    if (tool.isError && !completedLegacyTimeout) 'status: failed',
   ];
   for (final detail in buildToolFriendlyDetails(tool)) {
     lines.add('${detail.label}: ${detail.value}');
@@ -12623,6 +13084,10 @@ String toolOutputPreview(RuntimeTool tool) {
     return raw;
   }
   final simple = simplifyToolName(tool.name);
+  if (_bashOutputLooksCompletedDespiteLegacyTimeout(parsed) &&
+      simple == 'terminal') {
+    return _bashToolOutputPreview(parsed);
+  }
   if (tool.isError) {
     return _firstToolString(parsed, const [
           'error',
@@ -12669,19 +13134,58 @@ String _bashToolOutputPreview(Map<String, dynamic> parsed) {
   if (status.isNotEmpty) {
     parts.add(status);
   }
+  final autoInstall = _bashAutoInstallPreview(parsed);
+  if (autoInstall.isNotEmpty) {
+    parts.add(autoInstall);
+  }
   final stdout = _string(parsed['stdout']).trimRight();
   final stderr = _string(parsed['stderr']).trimRight();
+  final stderrLines = _bashOutputLooksCompletedDespiteLegacyTimeout(parsed)
+      ? const <String>[]
+      : _nonLegacyTimeoutStderrLines(stderr);
   if (stdout.isNotEmpty) {
     parts.add('stdout ${_lineCount(stdout)} lines');
   }
-  if (stderr.isNotEmpty) {
-    parts.add('stderr ${_lineCount(stderr)} lines');
+  if (stderrLines.isNotEmpty) {
+    parts.add('stderr ${stderrLines.length} lines');
   }
   final duration = _toolDurationLabel(parsed);
   if (duration.isNotEmpty) {
     parts.add(duration);
   }
   return parts.join(' · ');
+}
+
+String _bashAutoInstallPreview(Map<String, dynamic> parsed) {
+  final install = _jsonMap(parsed['autoInstall']);
+  if (install.isEmpty) {
+    return '';
+  }
+  final missing = _string(install['missingCommand']);
+  final manager = _string(install['manager']);
+  final pkg = _string(install['package']);
+  final target = missing.isNotEmpty
+      ? missing
+      : pkg.isNotEmpty
+          ? pkg
+          : 'tool';
+  if (_bool(install['succeeded'])) {
+    return manager.isEmpty
+        ? 'installed $target'
+        : 'installed $target with $manager';
+  }
+  final reason = _string(install['skippedReason']);
+  if (reason.isNotEmpty) {
+    return 'install skipped $target: $reason';
+  }
+  final error = _string(install['error']);
+  if (error.isNotEmpty) {
+    return 'install failed $target: ${previewText(error, max: 80)}';
+  }
+  if (_bool(install['attempted'])) {
+    return 'install attempted $target';
+  }
+  return '';
 }
 
 String _readToolOutputPreview(Map<String, dynamic> parsed) {
@@ -13129,11 +13633,128 @@ String previewText(String raw, {int max = 120}) {
   return '${compact.substring(0, max).trim()}...';
 }
 
+enum ArtifactOpenAction { finder, terminal, vscode, copyPath }
+
+class ArtifactFileLink {
+  const ArtifactFileLink({
+    required this.displayPath,
+    required this.reviewPath,
+    required this.absolutePath,
+  });
+
+  factory ArtifactFileLink.fromPath(String path, String workspacePath) {
+    final reviewPath = artifactReviewPath(path, workspacePath);
+    final displayPath = reviewPath.trim().isEmpty ? path.trim() : reviewPath;
+    return ArtifactFileLink(
+      displayPath: displayPath,
+      reviewPath: reviewPath,
+      absolutePath: artifactAbsolutePath(path, workspacePath),
+    );
+  }
+
+  final String displayPath;
+  final String reviewPath;
+  final String absolutePath;
+}
+
+Future<void> showArtifactLinkMenu(
+  BuildContext context,
+  Offset position,
+  ArtifactFileLink link,
+  Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact,
+) async {
+  final selected = await showMenu<ArtifactOpenAction>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      position.dx,
+      position.dy,
+    ),
+    color: _surface,
+    items: const [
+      PopupMenuItem(
+        value: ArtifactOpenAction.finder,
+        child: _ArtifactMenuRow(
+          icon: Icons.folder_open_outlined,
+          label: 'Reveal in Finder',
+        ),
+      ),
+      PopupMenuItem(
+        value: ArtifactOpenAction.terminal,
+        child: _ArtifactMenuRow(
+          icon: Icons.terminal,
+          label: 'Open in Terminal',
+        ),
+      ),
+      PopupMenuItem(
+        value: ArtifactOpenAction.vscode,
+        child: _ArtifactMenuRow(
+          icon: Icons.code,
+          label: 'Open in VS Code',
+        ),
+      ),
+      PopupMenuDivider(),
+      PopupMenuItem(
+        value: ArtifactOpenAction.copyPath,
+        child: _ArtifactMenuRow(
+          icon: Icons.copy,
+          label: 'Copy path',
+        ),
+      ),
+    ],
+  );
+  if (selected == null) {
+    return;
+  }
+  await onOpenArtifact(link.reviewPath, selected);
+}
+
+class _ArtifactMenuRow extends StatelessWidget {
+  const _ArtifactMenuRow({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: _muted),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _text,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 double contextProgressPercent({required int used, required int max}) {
   if (max <= 0) {
     return 0;
   }
   return (used / max).clamp(0.0, 1.0).toDouble();
+}
+
+RuntimeContext? freshChatRuntimeContext(RuntimeSession? session) {
+  if (session == null) {
+    return null;
+  }
+  return RuntimeContext(used: 0, max: session.contextMax);
+}
+
+String newLocalChatId(int sequence, {DateTime? now}) {
+  final timestamp = (now ?? DateTime.now()).microsecondsSinceEpoch;
+  return 'local-$timestamp-$sequence';
 }
 
 String formatContextTokens(int tokens) {
@@ -13185,6 +13806,233 @@ List<String> extractToolPaths(String raw) {
     }
   }
   return paths.take(12).toList();
+}
+
+List<ArtifactFileLink> extractArtifactFileLinks(
+  String raw,
+  String workspacePath,
+) {
+  final links = <ArtifactFileLink>[];
+  final seen = <String>{};
+  for (final candidate in extractArtifactFilePathCandidates(raw)) {
+    final link = ArtifactFileLink.fromPath(candidate, workspacePath);
+    final key = normalizeArtifactComparePath(link.reviewPath);
+    if (key.isEmpty || !seen.add(key)) {
+      continue;
+    }
+    links.add(link);
+  }
+  return links.take(12).toList(growable: false);
+}
+
+List<String> extractArtifactFilePathCandidates(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) {
+    return const [];
+  }
+  final candidates = <String>{};
+  for (final match in RegExp(
+    r'''(?:(?:/[^\s`"'<>()\[\]{}]+)|(?:(?:\.{1,2}/)?(?:[\w.-]+/)+[^\s`"'<>()\[\]{}]+))''',
+  ).allMatches(text)) {
+    if (match.start >= 1 && text.substring(0, match.start).endsWith(':')) {
+      continue;
+    }
+    final value = cleanArtifactCandidate(match.group(0) ?? '');
+    if (looksLikeArtifactFilePath(value)) {
+      candidates.add(value);
+    }
+  }
+  return candidates.toList(growable: false);
+}
+
+String cleanArtifactCandidate(String raw) {
+  var value = raw.trim();
+  while (value.isNotEmpty && RegExp(r'''[.,;:!?'"`\])}>]$''').hasMatch(value)) {
+    value = value.substring(0, value.length - 1).trimRight();
+  }
+  return value;
+}
+
+bool looksLikeArtifactFilePath(String value) {
+  final path = value.trim();
+  if (path.isEmpty || _looksLikeExternalLink(path)) {
+    return false;
+  }
+  if (path.contains('://') || path.startsWith('//')) {
+    return false;
+  }
+  final base = _basename(path).toLowerCase();
+  if (base.isEmpty || base == '.' || base == '..') {
+    return false;
+  }
+  if (base == 'dockerfile' || base == 'makefile') {
+    return true;
+  }
+  return RegExp(
+    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
+  ).hasMatch(base);
+}
+
+bool _looksLikeExternalLink(String value) {
+  final lower = value.trim().toLowerCase();
+  return lower.startsWith('http://') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('mailto:') ||
+      lower.startsWith('tel:');
+}
+
+String markdownArtifactPath(String href, String workspacePath) {
+  final value = href.trim();
+  if (value.isEmpty || _looksLikeExternalLink(value)) {
+    return '';
+  }
+  if (value.startsWith('artifact://')) {
+    final encoded = value.substring('artifact://'.length);
+    return Uri.decodeComponent(encoded);
+  }
+  final path = cleanArtifactCandidate(value);
+  return looksLikeArtifactFilePath(path)
+      ? artifactReviewPath(path, workspacePath)
+      : '';
+}
+
+String artifactAbsolutePath(String path, String workspacePath) {
+  var value =
+      cleanArtifactCandidate(path).replaceAll('\\', io.Platform.pathSeparator);
+  if (value.isEmpty) {
+    return '';
+  }
+  if (value.startsWith('~/')) {
+    final home = io.Platform.environment['HOME'] ?? '';
+    if (home.isNotEmpty) {
+      value = joinWorkspacePath(home, [value.substring(2)]);
+    }
+  }
+  final isWindowsAbsolute = RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value);
+  if (value.startsWith('/') || isWindowsAbsolute) {
+    return normalizeWorkspacePath(value);
+  }
+  final workspace = normalizeWorkspacePath(workspacePath);
+  if (workspace.isEmpty) {
+    return normalizeWorkspacePath(value);
+  }
+  return normalizeWorkspacePath(joinWorkspacePath(workspace, [value]));
+}
+
+String artifactReviewPath(String path, String workspacePath) {
+  final original = cleanArtifactCandidate(path).replaceAll('\\', '/');
+  if (original.isEmpty) {
+    return '';
+  }
+  final workspace = normalizeWorkspacePath(workspacePath).replaceAll('\\', '/');
+  final absolute =
+      artifactAbsolutePath(original, workspacePath).replaceAll('\\', '/');
+  if (workspace.isNotEmpty) {
+    final prefix = workspace.endsWith('/') ? workspace : '$workspace/';
+    if (absolute == workspace) {
+      return _basename(absolute);
+    }
+    if (absolute.startsWith(prefix)) {
+      return absolute.substring(prefix.length);
+    }
+  }
+  if (!original.startsWith('/') && !RegExp(r'^[A-Za-z]:/').hasMatch(original)) {
+    return normalizeArtifactComparePath(original);
+  }
+  return absolute;
+}
+
+String normalizeArtifactComparePath(String path) {
+  return cleanArtifactCandidate(path)
+      .replaceAll('\\', '/')
+      .replaceAll(RegExp(r'/+'), '/')
+      .replaceFirst(RegExp(r'^\./'), '')
+      .trim();
+}
+
+bool artifactPathMatchesDiff(String selectedPath, String diffPath) {
+  final selected = normalizeArtifactComparePath(selectedPath);
+  final diff = normalizeArtifactComparePath(diffPath);
+  if (selected.isEmpty || diff.isEmpty) {
+    return false;
+  }
+  if (selected == diff) {
+    return true;
+  }
+  return selected.endsWith('/$diff') || diff.endsWith('/$selected');
+}
+
+Future<String> openArtifactPath(
+  String absolutePath,
+  ArtifactOpenAction action,
+) async {
+  final target = normalizeWorkspacePath(absolutePath);
+  if (target.isEmpty) {
+    return '';
+  }
+  switch (action) {
+    case ArtifactOpenAction.finder:
+      if (io.Platform.isMacOS) {
+        final args = await io.File(target).exists()
+            ? ['-R', target]
+            : [await artifactParentDirectory(target)];
+        await runOpenArtifactProcess('/usr/bin/open', args);
+        return 'Opened in Finder';
+      }
+      final command = io.Platform.isWindows ? 'explorer' : 'xdg-open';
+      await runOpenArtifactProcess(
+          command, [await artifactParentDirectory(target)]);
+      return 'Opened folder';
+    case ArtifactOpenAction.terminal:
+      final directory = await artifactParentDirectory(target);
+      if (io.Platform.isMacOS) {
+        await runOpenArtifactProcess(
+            '/usr/bin/open', ['-a', 'Terminal', directory]);
+        return 'Opened in Terminal';
+      }
+      if (io.Platform.isWindows) {
+        await runOpenArtifactProcess(
+            'cmd', ['/c', 'start', 'cmd', '/K', 'cd', '/d', directory]);
+        return 'Opened in Terminal';
+      }
+      await runOpenArtifactProcess(
+          'x-terminal-emulator', ['--working-directory', directory]);
+      return 'Opened in Terminal';
+    case ArtifactOpenAction.vscode:
+      try {
+        await runOpenArtifactProcess('code', ['-g', target]);
+      } catch (_) {
+        if (!io.Platform.isMacOS) {
+          rethrow;
+        }
+        await runOpenArtifactProcess(
+            '/usr/bin/open', ['-a', 'Visual Studio Code', target]);
+      }
+      return 'Opened in VS Code';
+    case ArtifactOpenAction.copyPath:
+      return '';
+  }
+}
+
+Future<String> artifactParentDirectory(String absolutePath) async {
+  final directory = io.Directory(absolutePath);
+  if (await directory.exists()) {
+    return normalizeWorkspacePath(directory.path);
+  }
+  return normalizeWorkspacePath(io.File(absolutePath).parent.path);
+}
+
+Future<void> runOpenArtifactProcess(String command, List<String> args) async {
+  final result = await io.Process.run(command, args);
+  final stderr = result.stderr?.toString().trim() ?? '';
+  final stdout = result.stdout?.toString().trim() ?? '';
+  if (result.exitCode != 0) {
+    throw Exception(stderr.isNotEmpty
+        ? stderr
+        : stdout.isNotEmpty
+            ? stdout
+            : '$command exited ${result.exitCode}');
+  }
 }
 
 void _collectPaths(Object? value, Set<String> paths) {
@@ -14217,6 +15065,29 @@ class TasteCodeApi {
       }
     } finally {
       streamClient.close();
+    }
+  }
+
+  Future<void> stopTurn({
+    String? chatId,
+    String? workspaceRoot,
+  }) async {
+    final body = <String, String>{};
+    final trimmedChatId = chatId?.trim() ?? '';
+    if (trimmedChatId.isNotEmpty) {
+      body['chatId'] = trimmedChatId;
+    }
+    final trimmedWorkspace = workspaceRoot?.trim() ?? '';
+    if (trimmedWorkspace.isNotEmpty) {
+      body['workspaceRoot'] = trimmedWorkspace;
+    }
+    final response = await _client.post(
+      _uri('/api/turn/stop'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
     }
   }
 
@@ -15477,10 +16348,20 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
     return incoming;
   }
   final incomingOutput = incoming.output.trim();
+  final incomingStaleTimeout = isStaleToolTimeoutOutput(incoming.output);
+  final previousStaleTimeout = isStaleToolTimeoutOutput(previous.output);
   var output = incomingOutput.isNotEmpty ? incoming.output : previous.output;
-  if (!incoming.isError &&
+  var isError = incoming.isError;
+  var running = incoming.running;
+  if (incomingStaleTimeout &&
+      !previousStaleTimeout &&
+      previous.output.trim().isNotEmpty) {
+    output = previous.output;
+    isError = previous.isError;
+    running = previous.running;
+  } else if (!incoming.isError &&
       incomingOutput.isEmpty &&
-      isStaleToolTimeoutOutput(previous.output)) {
+      previousStaleTimeout) {
     output = '';
   }
   return RuntimeTool(
@@ -15490,8 +16371,8 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
         : previous.name,
     input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
     output: output,
-    isError: incoming.isError,
-    running: incoming.running,
+    isError: isError,
+    running: running,
   );
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -196,6 +197,31 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
+	specs := mvpToolSpecs()
+	var bashSpec *ToolSpec
+	for i := range specs {
+		if specs[i].Name == "bash" {
+			bashSpec = &specs[i]
+			break
+		}
+	}
+	if bashSpec == nil {
+		t.Fatal("bash tool spec missing")
+	}
+	properties, ok := bashSpec.InputSchema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("bash schema properties missing: %#v", bashSpec.InputSchema)
+	}
+	autoInstall, ok := properties["autoInstallMissingTools"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("bash schema missing autoInstallMissingTools: %#v", properties)
+	}
+	if autoInstall["type"] != "boolean" {
+		t.Fatalf("autoInstallMissingTools type = %v, want boolean", autoInstall["type"])
+	}
+}
+
 func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -269,6 +295,65 @@ func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	}
 	if interrupted, _ := parsed["interrupted"].(bool); interrupted {
 		t.Fatalf("bash should not be interrupted by model idle timeout: %s", output)
+	}
+}
+
+func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
+	if _, err := osexec.LookPath("rg"); err != nil {
+		t.Skip("rg is required for this regression test")
+	}
+
+	baseDir := t.TempDir()
+	writeFile := func(path string, content string) {
+		t.Helper()
+		fullPath := filepath.Join(baseDir, path)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatalf("create test directory for %s: %v", path, err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			t.Fatalf("write test file %s: %v", path, err)
+		}
+	}
+	writeFile("go/internal/webui/server.go", strings.Repeat("// filler\n", 120)+"type settingsDTO struct{}\nfunc handleSettings() {}\n")
+	writeFile("go/internal/webui/server_test.go", "var settingsResponse = `ok`\n")
+	writeFile("go/internal/config/types.go", "type Config struct { SettingsPath string }\n")
+
+	exec := NewToolExecutor(baseDir)
+	input, err := json.Marshal(map[string]interface{}{
+		"command":       `rg -n "settingsDTO|handleSettings|SettingsPath|settingsResponse" go/internal/webui/server.go go/internal/webui/server_test.go go/internal/config/types.go | sed -n '1,220p' && sed -n '1,80p' go/internal/webui/server.go`,
+		"timeout":       1,
+		"idleTimeoutMs": 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	output, err := exec.Execute(ctx, "bash", string(input))
+	if err != nil {
+		t.Fatalf("bash tool execution failed: %v; output=%s", err, output)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	stdout, _ := parsed["stdout"].(string)
+	stderr, _ := parsed["stderr"].(string)
+	for _, want := range []string{"settingsDTO", "handleSettings", "settingsResponse", "SettingsPath"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout missing %q; stdout=%q", want, stdout)
+		}
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); interrupted {
+		t.Fatalf("bash should not be interrupted by model timeout fields: %s", output)
+	}
+	if reason, _ := parsed["returnCodeInterpretation"].(string); strings.Contains(reason, "timeout") {
+		t.Fatalf("returnCodeInterpretation = %q; should not be timeout", reason)
+	}
+	if strings.Contains(stderr, "Command interrupted: timeout") {
+		t.Fatalf("stderr should not contain timeout marker: %q", stderr)
 	}
 }
 
