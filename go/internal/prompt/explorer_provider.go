@@ -88,7 +88,7 @@ func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Root directory: %s\n", snapshot.Root))
-	sb.WriteString(workspacePathGuidance(snapshot.Root))
+	sb.WriteString(workspacePathGuidanceForRoots(snapshot.Root, snapshot.Git.Root))
 	if snapshot.Git.Root != "" {
 		sb.WriteString(fmt.Sprintf("Git root: %s\n", snapshot.Git.Root))
 	}

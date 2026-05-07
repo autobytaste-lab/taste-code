@@ -36,10 +36,31 @@ func TestFileContextProviderReadsGitContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("workspace info: %v", err)
 	}
-	for _, want := range []string{"Root directory:", repo, "Absolute workspace root:", "Path guidance:", "use absolute paths", filepath.Join(repo, "clients/flutter/tastecode_ui/lib"), "Git root:", "Recent commits:", "Diff stat:", "README.md", "Recently modified files:"} {
+	for _, want := range []string{"Root directory:", repo, "Absolute workspace root:", "Path guidance:", "Every tool-call argument", "read_file.path", "shell commands such as find", filepath.Join(repo, "clients/flutter/tastecode_ui/lib/main.dart"), "Git root:", "Recent commits:", "Diff stat:", "README.md", "Recently modified files:"} {
 		if !strings.Contains(info, want) {
 			t.Fatalf("workspace info missing %q:\n%s", want, info)
 		}
+	}
+}
+
+func TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths(t *testing.T) {
+	workspace := filepath.Join(string(filepath.Separator), "repo", "clients", "flutter", "tastecode_ui")
+	gitRoot := filepath.Join(string(filepath.Separator), "repo")
+
+	info := workspacePathGuidanceForRoots(workspace, gitRoot)
+
+	for _, want := range []string{
+		"Absolute workspace root: " + workspace,
+		"Absolute git root: " + gitRoot,
+		"join it with the absolute git root",
+		filepath.Join(gitRoot, "clients/flutter/tastecode_ui/lib/main.dart"),
+	} {
+		if !strings.Contains(info, want) {
+			t.Fatalf("workspace guidance missing %q:\n%s", want, info)
+		}
+	}
+	if strings.Contains(info, filepath.Join(workspace, "clients/flutter/tastecode_ui/lib/main.dart")) {
+		t.Fatalf("repo-relative example should use git root, not nested workspace root:\n%s", info)
 	}
 }
 

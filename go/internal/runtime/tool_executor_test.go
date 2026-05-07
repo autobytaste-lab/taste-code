@@ -237,6 +237,35 @@ func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	}
 }
 
+func TestBuiltInFileToolSchemasAskForAbsolutePaths(t *testing.T) {
+	for _, spec := range mvpToolSpecs() {
+		switch spec.Name {
+		case "bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search":
+		default:
+			continue
+		}
+		if !strings.Contains(strings.ToLower(spec.Description), "absolute") {
+			t.Fatalf("%s description should mention absolute paths: %q", spec.Name, spec.Description)
+		}
+		properties, ok := spec.InputSchema["properties"].(map[string]interface{})
+		if !ok {
+			t.Fatalf("%s schema properties missing: %#v", spec.Name, spec.InputSchema)
+		}
+		field := "path"
+		if spec.Name == "bash" {
+			field = "command"
+		}
+		prop, ok := properties[field].(map[string]interface{})
+		if !ok {
+			t.Fatalf("%s schema missing %s property: %#v", spec.Name, field, properties)
+		}
+		description, _ := prop["description"].(string)
+		if !strings.Contains(strings.ToLower(description), "absolute") {
+			t.Fatalf("%s.%s description should mention absolute paths: %q", spec.Name, field, description)
+		}
+	}
+}
+
 func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 

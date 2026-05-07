@@ -289,9 +289,13 @@ func (p *FileContextProvider) GetRecentFiles(limit int) ([]string, error) {
 func (p *FileContextProvider) GetWorkspaceInfo() (string, error) {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Root directory: %s\n", p.rootDir))
-	sb.WriteString(workspacePathGuidance(p.rootDir))
-	if gitRoot, err := p.runGitCached("git-root", maxGitContextBytes, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(gitRoot) != "" {
-		sb.WriteString(fmt.Sprintf("Git root: %s\n", strings.TrimSpace(gitRoot)))
+	gitRoot := ""
+	if root, err := p.runGitCached("git-root", maxGitContextBytes, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(root) != "" {
+		gitRoot = strings.TrimSpace(root)
+	}
+	sb.WriteString(workspacePathGuidanceForRoots(p.rootDir, gitRoot))
+	if gitRoot != "" {
+		sb.WriteString(fmt.Sprintf("Git root: %s\n", gitRoot))
 	}
 	if commits, err := p.runGitCached("recent-commits", maxGitContextBytes, "log", "-5", "--oneline", "--decorate", "--no-color"); err == nil && strings.TrimSpace(commits) != "" {
 		sb.WriteString("Recent commits:\n")
@@ -311,11 +315,34 @@ func (p *FileContextProvider) GetWorkspaceInfo() (string, error) {
 }
 
 func workspacePathGuidance(root string) string {
+	return workspacePathGuidanceForRoots(root, "")
+}
+
+func workspacePathGuidanceForRoots(root string, gitRoot string) string {
 	root = strings.TrimSpace(root)
 	if root == "" {
 		return ""
 	}
-	return fmt.Sprintf("Absolute workspace root: %s\nPath guidance: when generating shell or Python snippets that read, write, search, or edit workspace files, use absolute paths under this root instead of relying on the process current directory. For example, use %s/clients/flutter/tastecode_ui/lib instead of clients/flutter/tastecode_ui/lib, and join this root with repo-relative paths before calling Path(...).read_text() or write_text().\n", root, root)
+	gitRoot = strings.TrimSpace(gitRoot)
+	pathRoot := root
+	if gitRoot != "" {
+		pathRoot = gitRoot
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Absolute workspace root: %s\n", root))
+	if gitRoot != "" && gitRoot != root {
+		sb.WriteString(fmt.Sprintf("Absolute git root: %s\n", gitRoot))
+	}
+	sb.WriteString("Path guidance: before calling tools with file paths, convert workspace-relative or repo-relative paths to absolute paths. ")
+	sb.WriteString("Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path, write_file.path, edit_file.path, glob_search.path, grep_search.path, and shell commands such as find, rg, cat, sed, dart, flutter, go, or python. ")
+	sb.WriteString("Do not rely on the process current directory and do not pass repo-relative paths in tool-call JSON. ")
+	if gitRoot != "" && gitRoot != root {
+		sb.WriteString("When a user gives a repo-relative path, join it with the absolute git root. ")
+	} else {
+		sb.WriteString("When a user gives a repo-relative path, join it with the absolute workspace root. ")
+	}
+	sb.WriteString(fmt.Sprintf("For example, use %s/clients/flutter/tastecode_ui/lib/main.dart instead of clients/flutter/tastecode_ui/lib/main.dart, and use %s/clients/flutter/tastecode_ui/lib instead of clients/flutter/tastecode_ui/lib.\n", pathRoot, pathRoot))
+	return sb.String()
 }
 
 func (p *FileContextProvider) runGitCached(key string, maxBytes int, args ...string) (string, error) {
