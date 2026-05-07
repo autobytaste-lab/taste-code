@@ -20,6 +20,7 @@
       <nav class="site-nav" aria-label="Primary navigation">
         <a href="#features">Features</a>
         <a href="#partners">Partners</a>
+        <a href="#providers">LLM</a>
         <a href="#reviews">Reviews</a>
         <a href="#roadmap">Mobile</a>
         <a href="#download">Download</a>
@@ -57,18 +58,25 @@
               <span class="window-dot green"></span>
               <span class="window-title">tastecode_ui · macOS</span>
             </div>
-            <div class="app-preview">
+            <div class="app-preview real-ui-preview">
               <aside class="preview-sidebar">
-                <span></span><span></span><span></span><span></span>
+                <b>Projects</b>
+                <span class="active"></span><span></span><span></span><span></span>
+                <small>History · Todos · Plugins</small>
               </aside>
               <section class="preview-chat">
-                <div class="message user">Build subscription plans for coding users</div>
-                <div class="message assistant">Planning pricing, checkout, roadmap, and tests…</div>
-                <div class="tool-row"><b>tool</b><span>knowledge graph · review diff · run tests</span></div>
-                <div class="terminal-card">
-                  <code>$ tastecode tui</code>
-                  <code>✓ explore codebase</code>
-                  <code>✓ implement phase</code>
+                <div class="desktop-toolbar">
+                  <span>Update</span><span>GSD</span><span>Terminal</span><span>Logs</span>
+                </div>
+                <div class="message user">What should I build with taste-code?</div>
+                <div class="message assistant">Reviewing workspace, roadmap, and tool permissions…</div>
+                <div class="tool-row"><b>grep</b><span>go/internal/tui · clients/flutter/tastecode_ui</span></div>
+                <div class="terminal-card tui-startup">
+                  <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
+                  <code>provider • model</code>
+                  <code>cwd /Users/dev/autobytaste/taste-code</code>
+                  <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
+                  <code class="terminal-footer">↑ ready | model | taste-code | workspace-write · ctrl+o details</code>
                 </div>
               </section>
             </div>
@@ -121,6 +129,31 @@
         </div>
       </section>
 
+      <section id="tui-startup" class="section-shell reveal terminal-intro-section">
+        <div class="section-heading">
+          <p class="eyebrow">Real TUI startup reference</p>
+          <h2>The landing page now mirrors the terminal startup display.</h2>
+          <p>
+            TasteCode opens with a compact Bubble Tea terminal surface: title, provider/model line,
+            current workspace, ready status, permission mode, and the exact help cue users see before typing.
+          </p>
+        </div>
+        <div class="terminal-showcase">
+          <div class="terminal-card tui-startup large">
+            <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
+            <code>openai-compatible • gpt-4.1</code>
+            <code>cwd /Users/dev/autobytaste/taste-code</code>
+            <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
+            <code class="terminal-footer">↑ ready | gpt-4.1 | taste-code | workspace-write · ctrl+o details</code>
+          </div>
+          <div class="terminal-notes">
+            <article><b>Startup identity</b><span>Shows TasteCode version, selected provider/model, and workspace path immediately.</span></article>
+            <article><b>Permission clarity</b><span>Footer reflects safe modes like read-only, workspace-write, or full-access.</span></article>
+            <article><b>Tool display parity</b><span>Landing labels use compact TUI verbs such as bash, read, write, edit, grep, glob, search, fetch, todo, ask, and agent.</span></article>
+          </div>
+        </div>
+      </section>
+
       <section id="partners" class="section-shell reveal split-section">
         <div class="section-heading">
           <p class="eyebrow">LLM provider partner ecosystem</p>
@@ -138,6 +171,60 @@
         </div>
       </section>
 
+      <section id="providers" class="section-shell reveal provider-support-section">
+        <div class="section-heading">
+          <p class="eyebrow">LLM provider support</p>
+          <h2>Use Qwen, OpenAI, Anthropic, or your own compatible model stack.</h2>
+          <p>
+            TasteCode is provider-flexible: route coding work to the model family that fits your budget,
+            privacy needs, language preference, context window, and reasoning depth.
+          </p>
+        </div>
+        <div class="provider-support-grid">
+          <article class="provider-card qwen">
+            <div class="provider-logo qwen-logo"><img src="assets/logos/qwen.svg" alt="Qwen logo" /></div>
+            <h3>Qwen</h3>
+            <p>Great for multilingual coding, fast iteration, and teams that want strong open-model ecosystem options.</p>
+            <span>OpenAI-compatible endpoint support</span>
+          </article>
+          <article class="provider-card openai">
+            <div class="provider-logo openai-logo"><img src="assets/logos/openai.svg" alt="OpenAI logo" /></div>
+            <h3>OpenAI</h3>
+            <p>Use advanced reasoning, tool-aware coding flows, embeddings, and broad OpenAI-compatible integrations.</p>
+            <span>Chat · tools · embeddings · reasoning</span>
+          </article>
+          <article class="provider-card anthropic">
+            <div class="provider-logo anthropic-logo"><img src="assets/logos/anthropic.svg" alt="Anthropic logo" /></div>
+            <h3>Anthropic</h3>
+            <p>Ideal for careful long-context review, planning, code explanation, and high-signal implementation guidance.</p>
+            <span>Long-context coding and review</span>
+          </article>
+          <article class="provider-card custom">
+            <div class="provider-logo custom-logo" aria-label="Custom provider logo-style icon">
+              <svg viewBox="0 0 64 64" role="img" aria-hidden="true">
+                <rect x="12" y="14" width="40" height="36" rx="12" fill="none" stroke="#7dd3fc" stroke-width="6"/>
+                <path d="M22 32h20M34 23l9 9-9 9" stroke="#f7f9fc" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Custom / local</h3>
+            <p>Connect OpenAI-compatible gateways, self-hosted models, local runtimes, or enterprise model proxies.</p>
+            <span>Local-only and cloud routing policies</span>
+          </article>
+        </div>
+        <div class="routing-strip">
+          <span>Route by task:</span>
+          <b>research</b>
+          <b>implementation</b>
+          <b>debug</b>
+          <b>review</b>
+          <b>docs</b>
+          <b>QA</b>
+        </div>
+        <p class="provider-source-note">
+          Provider logos are downloaded and served locally from this landing page project for fast, dependency-free loading.
+        </p>
+      </section>
+
       <section id="macos" class="section-shell reveal macos-section">
         <div class="section-heading">
           <p class="eyebrow">macOS feature introduction</p>
@@ -148,9 +235,26 @@
           </p>
         </div>
         <div class="macos-layout">
-          <div class="macos-panel">
-            <div class="window-topbar"><span class="window-dot red"></span><span class="window-dot yellow"></span><span class="window-dot green"></span><span class="window-title">TasteCode review panel</span></div>
-            <div class="macos-lines"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="macos-panel screen-simulation">
+            <div class="window-topbar"><span class="window-dot red"></span><span class="window-dot yellow"></span><span class="window-dot green"></span><span class="window-title">tastecode_ui · real macOS screen simulation</span></div>
+            <div class="screen-grid">
+              <aside class="screen-sidebar">
+                <b>taste-code</b>
+                <span>Project chat</span>
+                <span>Explore codebase</span>
+                <span>Review changes</span>
+                <span>Debug issue</span>
+              </aside>
+              <main class="screen-main">
+                <div class="screen-header"><b>What should I build with taste-code?</b><small>api 127.0.0.1:8765</small></div>
+                <div class="screen-bubble">Agent turn running with visible tool calls and streamed response.</div>
+                <div class="screen-terminal"><code>$ tastecode tui</code><code>✓ bash running tests</code><code>✓ write landing/tastecode/index.html</code></div>
+              </main>
+              <aside class="screen-review">
+                <b>Review</b>
+                <span>Todos</span><span>Diffs</span><span>Logs</span>
+              </aside>
+            </div>
           </div>
           <div class="macos-list">
             <article><b>Project sidebar</b><span>Switch repos, reopen local chats, archive history, and keep active context visible.</span></article>
@@ -287,15 +391,34 @@
         </div>
       </section>
 
-      <section id="download" class="section-shell final-cta reveal">
-        <p class="eyebrow">Independent landing page</p>
-        <h2>Market TasteCode separately from the Flutter app.</h2>
-        <p>
-          This website is a standalone project that introduces TasteCode TUI and the tastecode_ui macOS app without being embedded in the Flutter client.
-        </p>
-        <div class="hero-actions center">
-          <a class="button primary" href="mailto:hello@tastecode.dev?subject=TasteCode%20early%20access">Request early access</a>
-          <a class="button secondary" href="#top">Back to top</a>
+      <section id="download" class="section-shell download-section reveal">
+        <div class="download-copy">
+          <p class="eyebrow">Download TasteCode</p>
+          <h2>Get the macOS app now. Scan for the mobile companion.</h2>
+          <p>
+            Download tastecode_ui for macOS from the Apple App Store-style channel, then scan the QR code to join the mobile companion preview for iPhone and Android roadmap testing.
+          </p>
+          <div class="download-actions">
+            <a class="app-store-badge" href="mailto:hello@tastecode.dev?subject=TasteCode%20macOS%20App%20Store%20access" aria-label="Download TasteCode on the Apple App Store">
+              <span class="apple-mark"></span>
+              <span><small>Download on the</small><strong>Apple App Store</strong></span>
+            </a>
+            <a class="button secondary" href="#top">Back to top</a>
+          </div>
+        </div>
+        <div class="download-device" aria-label="Mobile download QR code">
+          <div class="qr-card">
+            <div class="qr-code" role="img" aria-label="QR code to scan and download TasteCode mobile companion">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <h3>Scan to download mobile</h3>
+            <p>Open the mobile preview signup on your phone and get notified when the TasteCode companion app is ready.</p>
+          </div>
         </div>
       </section>
     </main>
