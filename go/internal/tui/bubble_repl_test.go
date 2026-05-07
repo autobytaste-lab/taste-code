@@ -220,6 +220,22 @@ func TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLActiveThinkingStatusDoesNotRenderThinTilde(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 7
+	model.busy = true
+
+	status := stripANSI(model.activeMainContentStatus())
+	if !strings.Contains(status, "Thinking") {
+		t.Fatalf("active thinking status should keep full label, got %q", status)
+	}
+	if strings.Contains(status, "Thin~") || strings.Contains(status, "Thin") && !strings.Contains(status, "Thinking") {
+		t.Fatalf("active thinking status should not truncate label to Thin~, got %q", status)
+	}
+}
+
 func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2125,5 +2141,43 @@ func TestRenderAssistantBlockAnimatesFreshStreamedCharacters(t *testing.T) {
 	settled := strings.Join(renderAssistantBlockWithFrame(entry, 80, 4+assistantRevealAnimationFrames()+1), "\n")
 	if !strings.Contains(stripANSI(settled), "Stable fresh") {
 		t.Fatalf("animation should settle without changing assistant text:\ninitial=%q\nsettled=%q", plain, stripANSI(settled))
+	}
+}
+
+func TestFormatMarkdownToolOutput(t *testing.T) {
+	parsed := map[string]interface{}{
+		"content_type": "text/markdown",
+		"content":      "# Report\n\n- first item\n1. numbered\n\n```go\nfmt.Println(\"hi\")\n```",
+	}
+	lines := formatMarkdownToolOutput(parsed)
+	joined := strings.Join(lines, "\n")
+	for _, want := range []string{"Report", "• first item", "1. numbered", "┄ go", "  fmt.Println(\"hi\")"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("markdown tool output missing %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "# Report") || strings.Contains(joined, "```") {
+		t.Fatalf("markdown markers should be rendered, not dumped raw:\n%s", joined)
+	}
+}
+
+func TestBubbleREPLDisplaysMarkdownToolOutput(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.showToolOutput = true
+	model.history = []bubbleEntry{
+		{Role: "tool", ToolName: "display_markdown", Content: `{"markdown":"# Sprint Plan\n\n- Build TUI markdown display\n- Ship tests"}`},
+	}
+
+	view := model.historyView()
+	for _, want := range []string{"◆ display markdown", "Sprint Plan", "• Build TUI markdown display", "• Ship tests"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("markdown tool output view missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "# Sprint Plan") {
+		t.Fatalf("markdown heading marker should not render raw:\n%s", view)
 	}
 }

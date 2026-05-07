@@ -172,8 +172,10 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleBrowser(ctx, canonicalName, input)
 	case "agent":
 		return t.handleAgent(input)
-	case "autonomous", "automation":
+	case "autonomous":
 		return handleAutonomousBuiltinWithContext(ctx, input)
+	case "automation":
+		return handleAutomationBuiltin(input)
 	case "video":
 		return t.handleVideo(ctx, input)
 	case "voice":
@@ -511,9 +513,20 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 	}
 	output, err := tools.ExecuteBash(ctx, bashInput)
 	if err != nil {
-		return output.Stderr, err
+		result, _ := toJSON(output)
+		if strings.TrimSpace(result) == "" || result == "null" {
+			result = output.Stderr
+		}
+		return result, err
 	}
-	return toJSON(output)
+	result, err := toJSON(output)
+	if err != nil {
+		return "", err
+	}
+	if err := shellOutputFailure(output, "bash command"); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func parseBashToolInput(input string) tools.BashCommandInput {
@@ -1646,13 +1659,31 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 		returnCodeInterpretation = &value
 	}
 	noOutputExpected := len(stdoutBytes) == 0 && len(stderrBytes) == 0
-	return toJSON(tools.BashCommandOutput{
+	output := tools.BashCommandOutput{
 		Stdout:                   string(stdoutBytes),
 		Stderr:                   string(stderrBytes),
 		Interrupted:              false,
 		ReturnCodeInterpretation: returnCodeInterpretation,
 		NoOutputExpected:         &noOutputExpected,
-	})
+	}
+	result, jsonErr := toJSON(output)
+	if jsonErr != nil {
+		return "", jsonErr
+	}
+	if err := shellOutputFailure(output, "PowerShell command"); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+func shellOutputFailure(output tools.BashCommandOutput, label string) error {
+	if output.Interrupted {
+		return fmt.Errorf("%s interrupted", label)
+	}
+	if output.ReturnCodeInterpretation == nil || strings.TrimSpace(*output.ReturnCodeInterpretation) == "" {
+		return nil
+	}
+	return fmt.Errorf("%s failed with %s", label, strings.TrimSpace(*output.ReturnCodeInterpretation))
 }
 
 // handleAgent dispatches an Agent tool call.

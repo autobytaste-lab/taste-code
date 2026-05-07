@@ -1319,8 +1319,8 @@ func TestPrintSandboxStatus_Text(t *testing.T) {
 	if !strings.Contains(output, "Sandbox") {
 		t.Errorf("expected 'Sandbox' in output, got: %s", output)
 	}
-	if !strings.Contains(output, "false") {
-		t.Errorf("expected 'false' in sandbox status, got: %s", output)
+	if !strings.Contains(output, "Enabled") || !strings.Contains(output, "Filesystem") {
+		t.Errorf("expected resolved sandbox fields, got: %s", output)
 	}
 }
 
@@ -1334,6 +1334,56 @@ func TestPrintSandboxStatus_JSON(t *testing.T) {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
 		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+	if parsed["filesystem_mode"] == "" {
+		t.Fatalf("expected filesystem_mode in sandbox JSON: %#v", parsed)
+	}
+}
+
+func TestPrintSandboxStatusUsesProjectConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, _ := os.Getwd()
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer os.Chdir(origWd)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get cwd: %v", err)
+	}
+
+	configJSON := `{
+  "sandbox": {
+    "enabled": true,
+    "namespaceRestrictions": false,
+    "networkIsolation": false,
+    "filesystemMode": "allow-list",
+    "allowedMounts": ["logs", "/tmp/cache"]
+  }
+}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(configJSON), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	output := captureStdout(func() {
+		printSandboxStatus(cli.OutputJSON)
+	}, t)
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+	}
+	if parsed["enabled"] != true {
+		t.Fatalf("enabled = %#v, want true; output=%s", parsed["enabled"], output)
+	}
+	if parsed["filesystem_mode"] != "allow-list" {
+		t.Fatalf("filesystem_mode = %#v, want allow-list; output=%s", parsed["filesystem_mode"], output)
+	}
+	mounts, ok := parsed["allowed_mounts"].([]interface{})
+	if !ok || len(mounts) != 2 {
+		t.Fatalf("allowed_mounts = %#v, want two mounts; output=%s", parsed["allowed_mounts"], output)
+	}
+	if mounts[0] != filepath.Join(cwd, "logs") || mounts[1] != "/tmp/cache" {
+		t.Fatalf("allowed_mounts = %#v, want normalized mounts", mounts)
 	}
 }
 

@@ -400,6 +400,75 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	}
 }
 
+func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\\n'; printf 'stderr-line\\n' >&2; exit 7"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read second request body: %v", err)
+			}
+			secondRequestBody = string(data)
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I saw the failure and fixed the command."}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	rt := New(sess, newConversationTestClient(t, server.URL), WithToolExecutor(NewToolExecutor(sess.WorkspaceRoot())), WithMaxIterations(3))
+
+	summary, err := rt.RunTurn(context.Background(), "run the command")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d; want 2", got)
+	}
+	if summary.Iterations != 2 {
+		t.Fatalf("iterations = %d; want failed tool iteration + repair assistant iteration", summary.Iterations)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d; want 1", len(summary.ToolResults))
+	}
+	resultBlocks := summary.ToolResults[0].ToolResults()
+	if len(resultBlocks) != 1 || !resultBlocks[0].IsError {
+		t.Fatalf("tool result should be marked error: %+v", resultBlocks)
+	}
+	for _, want := range []string{
+		"Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.",
+		"stdout-line",
+		"stderr-line",
+		"exit_code:7",
+		"bash command failed with exit_code:7",
+	} {
+		if !strings.Contains(resultBlocks[0].Output, want) {
+			t.Fatalf("tool result output missing %q:\n%s", want, resultBlocks[0].Output)
+		}
+		if !strings.Contains(secondRequestBody, want) {
+			t.Fatalf("second provider request missing %q:\n%s", want, secondRequestBody)
+		}
+	}
+	if !strings.Contains(secondRequestBody, `"is_error":true`) {
+		t.Fatalf("second provider request should mark failed tool result as is_error:\n%s", secondRequestBody)
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); !strings.Contains(got, "fixed") {
+		t.Fatalf("final assistant text = %q; want repair response", got)
+	}
+}
+
 func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	largeOutput := strings.Repeat("head-", 18000) + "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT" + strings.Repeat("tail-", 18000)
 	var requests atomic.Int32

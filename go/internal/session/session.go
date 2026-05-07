@@ -501,6 +501,7 @@ func RepairMalformedMessages(messages []types.ConversationMessage) []types.Conve
 	}
 	repaired := make([]types.ConversationMessage, 0, len(messages))
 	for _, msg := range messages {
+		msg = normalizeToolResultMessageRole(msg)
 		cleaned := repairMalformedBlocks(msg)
 		if len(cleaned.Blocks) == 0 {
 			continue
@@ -509,6 +510,19 @@ func RepairMalformedMessages(messages []types.ConversationMessage) []types.Conve
 	}
 	repaired = dropUnpairedToolUses(repaired)
 	return dropOrphanToolResults(repaired)
+}
+
+func normalizeToolResultMessageRole(msg types.ConversationMessage) types.ConversationMessage {
+	if msg.Role == types.MessageRoleTool || len(msg.Blocks) == 0 {
+		return msg
+	}
+	for _, block := range msg.Blocks {
+		if block.Type != "tool_result" {
+			return msg
+		}
+	}
+	msg.Role = types.MessageRoleTool
+	return msg
 }
 
 func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMessage {
