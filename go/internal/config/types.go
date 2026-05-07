@@ -2006,23 +2006,53 @@ func firstStringValue(values map[string]interface{}, keys ...string) string {
 	return strings.TrimSpace(value)
 }
 
+func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return false, false
+	}
+	b, ok := value.(bool)
+	return b, ok
+}
+
+func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]string, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return nil, false
+	}
+	switch v := value.(type) {
+	case []string:
+		return append([]string{}, v...), true
+	case []interface{}:
+		result := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				result = append(result, s)
+			}
+		}
+		return result, true
+	default:
+		return nil, false
+	}
+}
+
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	var cfg SandboxConfig
 	if e, ok := sb["enabled"].(bool); ok {
 		cfg.Enabled = &e
 	}
-	if nr, ok := sb["namespace_restrictions"].(bool); ok {
+	if nr, ok := firstBoolMapValue(sb, "namespace_restrictions", "namespaceRestrictions"); ok {
 		cfg.NamespaceRestrictions = &nr
 	}
-	if ni, ok := sb["network_isolation"].(bool); ok {
+	if ni, ok := firstBoolMapValue(sb, "network_isolation", "networkIsolation"); ok {
 		cfg.NetworkIsolation = &ni
 	}
-	if fm, ok := sb["filesystem_mode"].(string); ok && fm != "" {
+	if fm := firstStringValue(sb, "filesystem_mode", "filesystemMode"); fm != "" {
 		cfg.FilesystemMode = &fm
 	}
-	if amRaw, ok := sb["allowed_mounts"].([]interface{}); ok {
+	if amRaw, ok := firstStringSliceMapValue(sb, "allowed_mounts", "allowedMounts"); ok {
 		for _, v := range amRaw {
-			if s, ok := v.(string); ok {
+			if s := strings.TrimSpace(v); s != "" {
 				cfg.AllowedMounts = append(cfg.AllowedMounts, s)
 			}
 		}

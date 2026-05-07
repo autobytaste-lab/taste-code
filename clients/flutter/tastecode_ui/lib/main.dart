@@ -551,6 +551,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
   final _pendingAssistantText = <String, StringBuffer>{};
+  io.Directory? _uploadRoot;
   bool _scrollToBottomScheduled = false;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
@@ -672,6 +673,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     for (final chat in _chats) {
       unawaited(chat.activeTurnSubscription?.cancel());
+    }
+    final attachments = <ChatAttachment>[
+      ..._pendingAttachments,
+      for (final chat in _chats)
+        for (final queued in chat.queuedInputs) ...queued.attachments,
+    ];
+    unawaited(deleteTemporaryChatAttachments(attachments));
+    final uploadRoot = _uploadRoot;
+    if (uploadRoot != null) {
+      unawaited(uploadRoot.delete(recursive: true).catchError((_) {}));
     }
     widget.api.dispose();
     super.dispose();
@@ -1907,7 +1918,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         });
         return;
       }
-      _addAttachmentFiles(files);
+      unawaited(_addAttachmentFiles(files));
     } catch (error) {
       if (!mounted) {
         return;
@@ -1919,21 +1930,55 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _addAttachmentFiles(Iterable<XFile> files) {
-    _addAttachmentPaths(files.map((file) => file.path));
+  Future<void> _addAttachmentFiles(Iterable<XFile> files) async {
+    await _addAttachmentPaths(files.map((file) => file.path));
   }
 
-  void _addAttachmentPaths(Iterable<String> paths) {
+  Future<io.Directory> _ensureUploadRoot() async {
+    final existing = _uploadRoot;
+    if (existing != null && await existing.exists()) {
+      return existing;
+    }
+    final created = await io.Directory.systemTemp.createTemp(
+      'tastecode_ui_uploads_',
+    );
+    _uploadRoot = created;
+    return created;
+  }
+
+  Future<void> _addAttachmentPaths(Iterable<String> paths) async {
     final next = <ChatAttachment>[
       ..._pendingAttachments,
     ];
     final seen = next.map((item) => item.path).toSet();
     for (final rawPath in paths) {
       final path = rawPath.trim();
-      if (path.isEmpty || !seen.add(path)) {
+      if (path.isEmpty) {
         continue;
       }
-      next.add(ChatAttachment.fromPath(path));
+      try {
+        final root = await _ensureUploadRoot();
+        final attachment = await createTemporaryChatAttachmentFromPath(
+          path,
+          uploadRoot: root.path,
+        );
+        if (seen.add(attachment.path)) {
+          next.add(attachment);
+        } else {
+          unawaited(deleteTemporaryChatAttachments([attachment]));
+        }
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _status = 'upload failed';
+          _messages.add(
+            ChatMessage.assistant(
+                'Upload failed for ${_basename(path)}: $error'),
+          );
+        });
+      }
     }
     if (!mounted) {
       return;
@@ -1957,6 +2002,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           ? 'ready'
           : '${_pendingAttachments.length} attached';
     });
+    unawaited(deleteTemporaryChatAttachments([attachment]));
   }
 
   void _removeQueuedInput(QueuedChatInput queued) {
@@ -1971,6 +2017,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _status = '${_queuedInputs.length} queued';
       }
     });
+    unawaited(deleteTemporaryChatAttachments(queued.attachments));
   }
 
   void _setAttachmentDropActive(bool active) {
@@ -2126,6 +2173,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       _scrollToBottomIfActive(chat);
     } finally {
+      unawaited(deleteTemporaryChatAttachments(queued.attachments));
       if (mounted) {
         QueuedChatInput? nextQueued;
         _flushPendingAssistantText(chat: chat);
@@ -2764,7 +2812,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       padding: padding,
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
-      onFilesDropped: _addAttachmentFiles,
+      onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),
       onRemoveAttachment: _removeAttachment,
       onRemoveQueuedInput: _removeQueuedInput,
       onDropActiveChanged: _setAttachmentDropActive,
@@ -14915,6 +14963,14 @@ String _bashFailureOutputPreview(Map<String, dynamic> parsed) {
       _toolFailureEvidenceText(parsed))) {
     return '';
   }
+  final bestLine = _bestFailureEvidenceLine([
+    _string(parsed['stdout']),
+    _nonLegacyTimeoutStderrLines(_string(parsed['stderr'])).join('\n'),
+    _firstKnownToolString(parsed, const ['error', 'message', 'detail']),
+  ]);
+  if (bestLine.isNotEmpty) {
+    return previewText(bestLine, max: 140);
+  }
   final stdout = _string(parsed['stdout']).trimRight();
   final stdoutLine = _firstNonEmptyLine(stdout);
   if (stdoutLine.isNotEmpty) {
@@ -14933,12 +14989,53 @@ String _bashFailureOutputPreview(Map<String, dynamic> parsed) {
   return error.isEmpty ? '' : previewText(error, max: 140);
 }
 
+String _bestFailureEvidenceLine(Iterable<String> texts) {
+  final lines = <String>[];
+  for (final text in texts) {
+    for (final line in text.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty && !_isLegacyTimeoutMarker(trimmed)) {
+        lines.add(trimmed);
+      }
+    }
+  }
+  for (final line in lines.reversed) {
+    if (_lineLooksLikeSpecificFailure(line)) {
+      return line;
+    }
+  }
+  for (final line in lines) {
+    if (_toolFailureEvidenceTextLooksLikeFailure(line)) {
+      return line;
+    }
+  }
+  return '';
+}
+
+bool _lineLooksLikeSpecificFailure(String line) {
+  final lower = line.toLowerCase();
+  return lower.contains('modulenotfounderror') ||
+      lower.contains('importerror') ||
+      lower.contains('filenotfounderror') ||
+      lower.contains('permissionerror') ||
+      lower.contains('syntaxerror') ||
+      lower.contains('nameerror') ||
+      lower.contains('typeerror') ||
+      lower.contains('valueerror') ||
+      lower.contains('no such file or directory') ||
+      lower.contains('file not found');
+}
+
 String _rawTerminalFailurePreview(String raw) {
   final lines = raw
       .split('\n')
       .map((line) => line.trim())
       .where((line) => line.isNotEmpty && !_isLegacyTimeoutMarker(line))
       .toList();
+  final bestLine = _bestFailureEvidenceLine(lines);
+  if (bestLine.isNotEmpty) {
+    return previewText(bestLine, max: 140);
+  }
   for (final line in lines) {
     if (_toolFailureEvidenceTextLooksLikeFailure(line)) {
       return previewText(line, max: 140);
@@ -16223,6 +16320,7 @@ class ChatAttachment {
     required this.path,
     required this.name,
     required this.isImage,
+    this.temporary = false,
   });
 
   factory ChatAttachment.fromPath(String path) {
@@ -16237,6 +16335,7 @@ class ChatAttachment {
   final String path;
   final String name;
   final bool isImage;
+  final bool temporary;
 
   String get kind => isImage ? 'image' : 'file';
 }
@@ -16276,16 +16375,85 @@ String composePromptWithAttachments(
     buffer.writeln('Attached files:');
     for (final attachment in attachments) {
       buffer.writeln(
-        '- ${attachment.kind} "${attachment.name}": ${attachment.path}',
+        '- uploaded ${attachment.kind} "${attachment.name}": ${attachment.path}',
       );
     }
     buffer.writeln();
     buffer.write(
-      'Use these local file paths as attachments for this request. '
-      'Inspect image paths when visual context is needed.',
+      'Use only these temporary uploaded file paths for this request. '
+      'Do not access or infer the original source file paths. '
+      'Inspect uploaded image paths when visual context is needed.',
     );
   }
   return buffer.toString().trimRight();
+}
+
+Future<ChatAttachment> createTemporaryChatAttachmentFromPath(
+  String sourcePath, {
+  required String uploadRoot,
+}) async {
+  final source = io.File(sourcePath.trim());
+  if (!await source.exists()) {
+    throw io.FileSystemException('file does not exist', source.path);
+  }
+  final root = io.Directory(uploadRoot.trim());
+  await root.create(recursive: true);
+  final originalName = _basename(source.path);
+  final safeName = sanitizeUploadFileName(originalName);
+  final uploadPath = await uniqueUploadFilePath(root.path, safeName);
+  final copied = await source.copy(uploadPath);
+  return ChatAttachment(
+    path: copied.path,
+    name: originalName.trim().isEmpty ? safeName : originalName,
+    isImage: isImageAttachmentPath(originalName),
+    temporary: true,
+  );
+}
+
+Future<String> uniqueUploadFilePath(String uploadRoot, String fileName) async {
+  final safeName = sanitizeUploadFileName(fileName);
+  final ext = RegExp(r'\.[^.]*$').firstMatch(safeName)?.group(0) ?? '';
+  final stem = ext.isEmpty
+      ? safeName
+      : safeName.substring(0, safeName.length - ext.length);
+  var index = 0;
+  while (true) {
+    final name = index == 0 ? safeName : '$stem-$index$ext';
+    final path = joinWorkspacePath(uploadRoot, [name]);
+    if (!await io.File(path).exists()) {
+      return path;
+    }
+    index++;
+  }
+}
+
+String sanitizeUploadFileName(String name) {
+  final base = _basename(name.trim())
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f/\\:*?"<>|]+'), '_')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (base.isEmpty || base == '.' || base == '..') {
+    return 'upload';
+  }
+  return base.length > 120 ? base.substring(base.length - 120) : base;
+}
+
+Future<void> deleteTemporaryChatAttachments(
+  Iterable<ChatAttachment> attachments,
+) async {
+  for (final attachment in attachments) {
+    if (!attachment.temporary) {
+      continue;
+    }
+    try {
+      final file = io.File(attachment.path);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Temporary upload cleanup should never disrupt chat state.
+    }
+  }
 }
 
 bool isImageAttachmentPath(String path) {

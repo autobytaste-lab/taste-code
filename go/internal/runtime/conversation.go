@@ -1111,22 +1111,24 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 			"duration_ms", time.Since(started).Milliseconds(),
 		)
 
+		failureOutput := repairableToolFailureOutput(output, err)
+
 		// Post-failure hook: notify hooks about the error
 		if r.hookRunner != nil {
 			var postFailResult *HookResult
 			if r.hookProgressReporter != nil {
-				postFailResult = r.hookRunner.RunPostToolUseFailureWithContext(tu.ToolName, effectiveInput, fmt.Sprintf("Error: %v", err), abortSignal, r.hookProgressReporter)
+				postFailResult = r.hookRunner.RunPostToolUseFailureWithContext(tu.ToolName, effectiveInput, failureOutput, abortSignal, r.hookProgressReporter)
 			} else {
-				postFailResult = r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, fmt.Sprintf("Error: %v", err), abortSignal)
+				postFailResult = r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, failureOutput, abortSignal)
 			}
 
 			// Merge post-failure hook messages into error output
-			output = mergeHookFeedback(append(preHookMessages, postFailResult.Messages...), fmt.Sprintf("Error: %v", err), true)
+			output = mergeHookFeedback(append(preHookMessages, postFailResult.Messages...), failureOutput, true)
 			return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 		}
 
 		// Fallback when no hook runner — return error directly
-		output = mergeHookFeedback(preHookMessages, fmt.Sprintf("Error: %v", err), true)
+		output = mergeHookFeedback(preHookMessages, failureOutput, true)
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 	}
 
@@ -1158,6 +1160,19 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	)
 
 	return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, false), nil
+}
+
+func repairableToolFailureOutput(output string, err error) string {
+	errText := fmt.Sprintf("Error: %v", err)
+	trimmedOutput := strings.TrimSpace(output)
+	if trimmedOutput == "" {
+		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n" + errText
+	}
+	if strings.Contains(trimmedOutput, errText) {
+		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nOutput:\n" + strings.TrimRight(output, "\n")
+	}
+	return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nOutput:\n" +
+		strings.TrimRight(output, "\n") + "\n" + errText
 }
 
 func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string) {

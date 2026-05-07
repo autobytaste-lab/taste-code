@@ -429,6 +429,37 @@ void main() {
     expect(isStaleToolTimeoutOutput(tool.output), isFalse);
   });
 
+  test('legacy timeout marker with python import error shows module failure',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "python3 - <<'PY'\nfrom PIL import Image\nImage.open('/tmp/upload.jpg')\nPY",
+      }),
+      output: jsonEncode({
+        'stdout': 'Traceback (most recent call last):\n',
+        'stderr':
+            '  File "<stdin>", line 1, in <module>\nModuleNotFoundError: No module named \'PIL\'\nCommand interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('ModuleNotFoundError'));
+    expect(preview, contains('PIL'));
+    expect(preview, isNot(contains('timeout')));
+    expect(preview, isNot(contains('Traceback')));
+  });
+
   test('legacy timeout marker with find no such file shows stdout error', () {
     final tool = RuntimeTool(
       id: 'call-1',
@@ -453,7 +484,7 @@ void main() {
     expect(toolLineStatusText(tool), 'error');
     expect(toolLineFailed(tool), isTrue);
     expect(toolLineSucceeded(tool), isFalse);
-    expect(preview, contains('stdout: find: clients/flutter'));
+    expect(preview, contains('find: clients/flutter'));
     expect(preview, contains('No such file or directory'));
     expect(preview, isNot(contains('timeout')));
     expect(isStaleToolTimeoutOutput(tool.output), isFalse);
@@ -473,7 +504,7 @@ void main() {
     final preview = toolOutputPreview(tool);
 
     expect(toolLineStatusText(tool), 'error');
-    expect(preview, contains('stdout: find: clients/flutter'));
+    expect(preview, contains('find: clients/flutter'));
     expect(preview, contains('No such file or directory'));
     expect(preview, isNot(contains('Command interrupted: timeout')));
     expect(isStaleToolTimeoutOutput(tool.output), isFalse);
@@ -1837,10 +1868,60 @@ diff --git a/lib/main.dart b/lib/main.dart
     ]);
 
     expect(prompt, contains('Review this'));
-    expect(prompt, contains('- image "screenshot.png": /tmp/screenshot.png'));
-    expect(prompt, contains('- file "notes.md": /tmp/notes.md'));
+    expect(
+      prompt,
+      contains('- uploaded image "screenshot.png": /tmp/screenshot.png'),
+    );
+    expect(prompt, contains('- uploaded file "notes.md": /tmp/notes.md'));
+    expect(prompt, contains('temporary uploaded file paths'));
+    expect(prompt, contains('Do not access or infer the original'));
     expect(isImageAttachmentPath('/tmp/screenshot.png'), isTrue);
     expect(isImageAttachmentPath('/tmp/notes.md'), isFalse);
+  });
+
+  test('temporary chat attachments copy uploads and cleanup temp files',
+      () async {
+    final dir = await io.Directory.systemTemp.createTemp('tc-ui-upload-test-');
+    try {
+      final source = io.File(joinWorkspacePath(dir.path, ['notes.md']));
+      await source.writeAsString('private notes\n');
+      final uploadRoot = io.Directory(joinWorkspacePath(dir.path, ['uploads']));
+
+      final attachment = await createTemporaryChatAttachmentFromPath(
+        source.path,
+        uploadRoot: uploadRoot.path,
+      );
+
+      expect(attachment.temporary, isTrue);
+      expect(attachment.name, 'notes.md');
+      expect(attachment.path, isNot(source.path));
+      expect(attachment.path, startsWith(uploadRoot.path));
+      expect(await io.File(attachment.path).readAsString(), 'private notes\n');
+
+      await deleteTemporaryChatAttachments([attachment]);
+
+      expect(await source.exists(), isTrue);
+      expect(await io.File(attachment.path).exists(), isFalse);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('upload file names are sanitized and unique', () async {
+    final dir = await io.Directory.systemTemp.createTemp('tc-ui-upload-name-');
+    try {
+      expect(sanitizeUploadFileName('bad:name?.txt'), 'bad_name_.txt');
+      expect(sanitizeUploadFileName('../secret.txt'), 'secret.txt');
+
+      final first = await uniqueUploadFilePath(dir.path, 'notes.md');
+      await io.File(first).writeAsString('one');
+      final second = await uniqueUploadFilePath(dir.path, 'notes.md');
+
+      expect(first.endsWith('/notes.md'), isTrue);
+      expect(second.endsWith('/notes-1.md'), isTrue);
+    } finally {
+      await dir.delete(recursive: true);
+    }
   });
 
   test('QueuedChatInput preview prefers display text', () {

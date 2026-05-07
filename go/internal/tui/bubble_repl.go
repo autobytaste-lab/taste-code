@@ -1127,7 +1127,7 @@ func (m bubbleREPLModel) activeMainContentStatus() string {
 		return ""
 	}
 	if phase := m.activePhaseLabel(); phase != "" {
-		return fitLine("  "+animatedPhaseLabel(phase, m.frame)+activeMainContentStatusSuffix(m), m.width)
+		return renderActiveMainContentStatusLine(phase, m.frame, activeMainContentStatusSuffix(m), m.width)
 	}
 	return ""
 }
@@ -1140,6 +1140,28 @@ func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 		return mutedStyle.Render(" · ") + toolParallelStyle.Render(fmt.Sprintf("tools %d", running))
 	}
 	return ""
+}
+
+func renderActiveMainContentStatusLine(phase string, frame int, suffix string, width int) string {
+	label := "  " + animatedPhaseLabel(phase, frame)
+	labelWidth := visibleRuneLen(label)
+	if suffix == "" {
+		// Keep the phase label intact even when Bubble Tea reports a very narrow
+		// content width. Truncating here produced confusing labels like "Thin~"
+		// instead of the intended "Thinking" spinner state.
+		return label
+	}
+	if width <= 0 {
+		width = 80
+	}
+	if width <= labelWidth {
+		return label
+	}
+	line := label + suffix
+	if visibleRuneLen(line) <= width {
+		return line
+	}
+	return label + fitLine(suffix, width-labelWidth)
 }
 
 func (m bubbleREPLModel) footer() string {
@@ -3611,6 +3633,9 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 	}
 	if entry.IsError {
 		if parsed, ok := parseJSONMap(content); ok {
+			if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+				return lines
+			}
 			if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
 				return lines
 			}
@@ -3668,6 +3693,9 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 		}
 	}
 
+	if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+		return lines
+	}
 	if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
 		return lines
 	}
@@ -3720,6 +3748,9 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		return lines
 	}
 	if parsed, ok := parseJSONMap(content); ok {
+		if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
 		return formatGenericToolOutput(parsed)
 	}
 	if content != "" {
@@ -4447,6 +4478,129 @@ func formatCountToolOutput(parsed map[string]interface{}, field string, label st
 		return nil
 	}
 	return []string{fmt.Sprintf("%d %s", count, label)}
+}
+
+func formatMarkdownToolOutput(parsed map[string]interface{}) []string {
+	markdown := markdownToolText(parsed)
+	if strings.TrimSpace(markdown) == "" {
+		return nil
+	}
+	return renderMarkdownToolLines(markdown)
+}
+
+func markdownToolText(parsed map[string]interface{}) string {
+	if len(parsed) == 0 {
+		return ""
+	}
+	for _, key := range []string{"markdown", "displayMarkdown", "display_markdown"} {
+		if value := strings.TrimSpace(stringField(parsed, key)); value != "" {
+			return value
+		}
+	}
+	contentType := strings.ToLower(strings.TrimSpace(firstStringField(parsed, "contentType", "content_type", "mimeType", "mime_type", "format")))
+	if contentType == "" {
+		return ""
+	}
+	if contentType != "markdown" && contentType != "md" && !strings.Contains(contentType, "markdown") {
+		return ""
+	}
+	for _, key := range []string{"content", "text", "body", "output", "result", "message"} {
+		if value := strings.TrimSpace(stringField(parsed, key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func renderMarkdownToolLines(markdown string) []string {
+	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r\n"), "\r\n", "\n")
+	if strings.TrimSpace(markdown) == "" {
+		return nil
+	}
+	var lines []string
+	inFence := false
+	for _, raw := range strings.Split(markdown, "\n") {
+		line := strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			lang := strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
+			if lang == "" || !inFence {
+				lines = append(lines, "┄")
+			} else {
+				lines = append(lines, "┄ "+lang)
+			}
+			continue
+		}
+		if inFence {
+			lines = append(lines, "  "+line)
+			continue
+		}
+		lines = append(lines, renderMarkdownToolLine(line))
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+func renderMarkdownToolLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "#") {
+		level := 0
+		for level < len(trimmed) && trimmed[level] == '#' {
+			level++
+		}
+		if level > 0 && level < len(trimmed) && trimmed[level] == ' ' {
+			return strings.TrimSpace(trimmed[level:])
+		}
+	}
+	if strings.HasPrefix(trimmed, ">") {
+		return "│ " + strings.TrimSpace(strings.TrimLeft(trimmed, ">"))
+	}
+	if isMarkdownHorizontalRule(trimmed) {
+		return "────────"
+	}
+	if bullet, rest, ok := splitMarkdownBullet(trimmed); ok {
+		return bullet + " " + rest
+	}
+	return strings.TrimSpace(line)
+}
+
+func isMarkdownHorizontalRule(trimmed string) bool {
+	if len(trimmed) < 3 {
+		return false
+	}
+	r := rune(trimmed[0])
+	if r != '-' && r != '*' && r != '_' {
+		return false
+	}
+	for _, ch := range trimmed {
+		if ch != r && ch != ' ' && ch != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func splitMarkdownBullet(trimmed string) (string, string, bool) {
+	if len(trimmed) >= 2 {
+		marker := trimmed[0]
+		if (marker == '-' || marker == '*' || marker == '+') && trimmed[1] == ' ' {
+			return "•", strings.TrimSpace(trimmed[2:]), true
+		}
+	}
+	idx := 0
+	for idx < len(trimmed) && trimmed[idx] >= '0' && trimmed[idx] <= '9' {
+		idx++
+	}
+	if idx > 0 && idx+1 < len(trimmed) && trimmed[idx] == '.' && trimmed[idx+1] == ' ' {
+		return trimmed[:idx+1], strings.TrimSpace(trimmed[idx+2:]), true
+	}
+	return "", "", false
 }
 
 func formatGenericToolOutput(parsed map[string]interface{}) []string {

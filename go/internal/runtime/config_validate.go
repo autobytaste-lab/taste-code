@@ -215,9 +215,13 @@ var httpClientFields = []FieldSpec{
 
 var sandboxFields = []FieldSpec{
 	{"enabled", FieldBool},
+	{"namespace_restrictions", FieldBool},
 	{"namespaceRestrictions", FieldBool},
+	{"network_isolation", FieldBool},
 	{"networkIsolation", FieldBool},
+	{"filesystem_mode", FieldString},
 	{"filesystemMode", FieldString},
+	{"allowed_mounts", FieldStringArray},
 	{"allowedMounts", FieldStringArray},
 }
 

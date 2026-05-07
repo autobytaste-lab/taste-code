@@ -33,6 +33,7 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
+	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	"github.com/autobytaste-lab/tastecode-go/internal/webui"
@@ -172,10 +173,114 @@ func printStatus(model string, mode config.PermissionMode, format cli.OutputForm
 }
 
 func printSandboxStatus(format cli.OutputFormat) {
+	status, err := currentSandboxStatus()
+	if err != nil {
+		if format == cli.OutputJSON {
+			fmt.Printf(`{"kind":"sandbox","error":%s}`+"\n", jsonString(err.Error()))
+		} else {
+			fmt.Printf("Sandbox\n  Error            %s\n", err)
+		}
+		return
+	}
+	output := sandboxStatusOutputFromTools(status)
 	if format == cli.OutputJSON {
-		fmt.Println(`{"kind":"sandbox","enabled":false,"active":false}`)
+		data, err := json.Marshal(output)
+		if err != nil {
+			fmt.Printf(`{"kind":"sandbox","error":%s}`+"\n", jsonString(err.Error()))
+			return
+		}
+		fmt.Println(string(data))
 	} else {
-		fmt.Println("Sandbox\n  Enabled          false\n  Active           false")
+		fmt.Printf("Sandbox\n")
+		fmt.Printf("  Enabled          %t\n", output.Enabled)
+		fmt.Printf("  Active           %t\n", output.Active)
+		fmt.Printf("  Supported        %t\n", output.Supported)
+		fmt.Printf("  Namespace        requested=%t supported=%t active=%t\n", output.NamespaceRequested, output.NamespaceSupported, output.NamespaceActive)
+		fmt.Printf("  Network          requested=%t supported=%t active=%t\n", output.NetworkRequested, output.NetworkSupported, output.NetworkActive)
+		fmt.Printf("  Filesystem       mode=%s active=%t\n", output.FilesystemMode, output.FilesystemActive)
+		if len(output.AllowedMounts) > 0 {
+			fmt.Printf("  Allowed mounts   %s\n", strings.Join(output.AllowedMounts, ", "))
+		}
+		if output.InContainer {
+			fmt.Printf("  Container        true (%s)\n", strings.Join(output.ContainerMarkers, ", "))
+		} else {
+			fmt.Printf("  Container        false\n")
+		}
+		if output.FallbackReason != "" {
+			fmt.Printf("  Fallback         %s\n", output.FallbackReason)
+		}
+	}
+}
+
+type sandboxStatusOutput struct {
+	Kind               string   `json:"kind"`
+	Enabled            bool     `json:"enabled"`
+	Active             bool     `json:"active"`
+	Supported          bool     `json:"supported"`
+	NamespaceRequested bool     `json:"namespace_requested"`
+	NamespaceSupported bool     `json:"namespace_supported"`
+	NamespaceActive    bool     `json:"namespace_active"`
+	NetworkRequested   bool     `json:"network_requested"`
+	NetworkSupported   bool     `json:"network_supported"`
+	NetworkActive      bool     `json:"network_active"`
+	FilesystemMode     string   `json:"filesystem_mode"`
+	FilesystemActive   bool     `json:"filesystem_active"`
+	AllowedMounts      []string `json:"allowed_mounts"`
+	InContainer        bool     `json:"in_container"`
+	ContainerMarkers   []string `json:"container_markers"`
+	FallbackReason     string   `json:"fallback_reason,omitempty"`
+}
+
+func currentSandboxStatus() (toolspkg.SandboxStatus, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return toolspkg.SandboxStatus{}, err
+	}
+	cfg, err := config.LoadFromDir(cwd)
+	if err != nil {
+		return toolspkg.SandboxStatus{}, err
+	}
+	toolConfig := sandboxConfigFromFeature(cfg.FeatureConfig.Sandbox)
+	return toolspkg.ResolveSandboxStatus(&toolConfig, cwd), nil
+}
+
+func sandboxConfigFromFeature(cfg config.SandboxConfig) toolspkg.SandboxConfig {
+	var mode *toolspkg.FilesystemIsolationMode
+	if cfg.FilesystemMode != nil {
+		parsed := toolspkg.FilesystemIsolationModeFromString(*cfg.FilesystemMode)
+		mode = &parsed
+	}
+	return toolspkg.SandboxConfig{
+		Enabled:               cfg.Enabled,
+		NamespaceRestrictions: cfg.NamespaceRestrictions,
+		NetworkIsolation:      cfg.NetworkIsolation,
+		FilesystemMode:        mode,
+		AllowedMounts:         append([]string{}, cfg.AllowedMounts...),
+	}
+}
+
+func sandboxStatusOutputFromTools(status toolspkg.SandboxStatus) sandboxStatusOutput {
+	fallback := ""
+	if status.FallbackReason != nil {
+		fallback = *status.FallbackReason
+	}
+	return sandboxStatusOutput{
+		Kind:               "sandbox",
+		Enabled:            status.Enabled,
+		Active:             status.Active,
+		Supported:          status.Supported,
+		NamespaceRequested: status.Requested.NamespaceRestrictions,
+		NamespaceSupported: status.NamespaceSupported,
+		NamespaceActive:    status.NamespaceActive,
+		NetworkRequested:   status.Requested.NetworkIsolation,
+		NetworkSupported:   status.NetworkSupported,
+		NetworkActive:      status.NetworkActive,
+		FilesystemMode:     status.FilesystemMode.AsStr(),
+		FilesystemActive:   status.FilesystemActive,
+		AllowedMounts:      append([]string{}, status.AllowedMounts...),
+		InContainer:        status.InContainer,
+		ContainerMarkers:   append([]string{}, status.ContainerMarkers...),
+		FallbackReason:     fallback,
 	}
 }
 

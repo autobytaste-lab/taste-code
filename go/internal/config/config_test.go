@@ -1389,6 +1389,33 @@ func TestParseSandboxConfig(t *testing.T) {
 	}
 }
 
+func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
+	sb := map[string]interface{}{
+		"enabled":               true,
+		"namespaceRestrictions": true,
+		"networkIsolation":      true,
+		"filesystemMode":        "allow-list",
+		"allowedMounts":         []interface{}{"logs", "/tmp/cache"},
+	}
+
+	cfg := parseSandboxConfig(sb)
+	if cfg.Enabled == nil || !*cfg.Enabled {
+		t.Fatal("expected enabled=true")
+	}
+	if cfg.NamespaceRestrictions == nil || !*cfg.NamespaceRestrictions {
+		t.Fatal("expected namespaceRestrictions=true")
+	}
+	if cfg.NetworkIsolation == nil || !*cfg.NetworkIsolation {
+		t.Fatal("expected networkIsolation=true")
+	}
+	if cfg.FilesystemMode == nil || *cfg.FilesystemMode != "allow-list" {
+		t.Fatalf("filesystemMode = %#v, want allow-list", cfg.FilesystemMode)
+	}
+	if len(cfg.AllowedMounts) != 2 || cfg.AllowedMounts[0] != "logs" || cfg.AllowedMounts[1] != "/tmp/cache" {
+		t.Fatalf("allowedMounts = %#v", cfg.AllowedMounts)
+	}
+}
+
 func TestParseProviderFallbacks(t *testing.T) {
 	pf := map[string]interface{}{
 		"primary":   "claude-3-opus",
