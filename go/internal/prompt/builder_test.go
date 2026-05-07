@@ -36,7 +36,7 @@ func TestFileContextProviderReadsGitContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("workspace info: %v", err)
 	}
-	for _, want := range []string{"Root directory:", "Git root:", "Recent commits:", "Diff stat:", "README.md", "Recently modified files:"} {
+	for _, want := range []string{"Root directory:", repo, "Absolute workspace root:", "Path guidance:", "use absolute paths", filepath.Join(repo, "clients/flutter/tastecode_ui/lib"), "Git root:", "Recent commits:", "Diff stat:", "README.md", "Recently modified files:"} {
 		if !strings.Contains(info, want) {
 			t.Fatalf("workspace info missing %q:\n%s", want, info)
 		}

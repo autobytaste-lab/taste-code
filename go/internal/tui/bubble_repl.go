@@ -1210,7 +1210,7 @@ func (m bubbleREPLModel) footer() string {
 	for _, workforceStatus := range m.workforceFooterLines() {
 		lines = append(lines, fitLine("  "+workforceStatus, m.width))
 	}
-	lines = append(lines, fitLine("  "+session+help, m.width))
+	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details"), m.width))
 	return strings.Join(lines, "\n")
 }
 
@@ -2681,7 +2681,6 @@ func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOut
 		detailStyle = toolErrorHeaderStyle
 		status = " error"
 	} else if running > 0 {
-		glyph = runningToolGlyph(frame)
 		glyphStyle = toolHeaderStyle
 		nameText = animatedToolName("Exploring", frame, true)
 		statusStyle = toolHeaderStyle
@@ -2776,7 +2775,6 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		metaStyle = toolErrorHeaderStyle
 		status = " error"
 	} else if entry.Running {
-		glyph = runningToolGlyph(frame)
 		nameText = animatedToolName(name, frame, true)
 		statusStyle = toolHeaderStyle
 		glyphStyle = toolHeaderStyle
@@ -2797,13 +2795,16 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	if meta := toolHeaderMeta(entry, index, total); meta != "" {
 		header += metaStyle.Render("  ·  " + meta)
 	}
+	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+		header += mutedStyle.Render("  ·  ctrl+o details")
+	}
 	lines := []string{header}
 	contentWidth := max(1, width-2)
-	for _, line := range toolOutputDisplayLines(entry, showOutput, frame) {
+	for _, line := range preparedToolOutputDisplayLines(entry, showOutput, frame, contentWidth) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		rendered := "  " + fitLine(line, contentWidth)
+		rendered := "  " + line
 		if entry.IsError {
 			lines = append(lines, errorStyle.Render(rendered))
 		} else if askWaiting {
@@ -3268,46 +3269,12 @@ func toolParallelLabel(entry bubbleEntry) string {
 	return "parallel"
 }
 
-func runningToolGlyph(frame int) string {
-	return simpleSpinner(frame)
-}
-
 func animatedPhaseLabel(phase string, frame int) string {
 	phase = strings.TrimSpace(phase)
 	if phase == "" {
 		phase = "Thinking"
 	}
-	return simpleSpinner(frame) + " " + revealText(phase, frame, runningRevealPalette())
-}
-
-func phaseSpinner(frame int) string {
-	return simpleSpinner(frame)
-}
-
-func phaseDots(frame int) string {
-	return simpleSpinner(frame)
-}
-
-func simpleSpinner(frame int) string {
-	frames := []string{"-", "\\", "|"}
-	return simpleSpinnerStyle(frame).Render(frames[positiveMod(frame, len(frames))])
-}
-
-func simpleSpinnerStyle(frame int) lipgloss.Style {
-	palette := runningRevealPalette()
-	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))])
-}
-
-func phaseGradientStyle(frame int) lipgloss.Style {
-	palette := []lipgloss.Color{
-		"#F8EFA6",
-		"#FDE68A",
-		"#FACC15",
-		"#E3C75F",
-		"#F59E0B",
-		"#F0D166",
-	}
-	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame, len(palette))])
+	return revealText(phase, frame, runningRevealPalette())
 }
 
 func toolPhaseLabel(name string) string {
@@ -3570,6 +3537,53 @@ func askUserQuestionGradientColor(frame int) lipgloss.Color {
 	return palette[positiveMod(frame, len(palette))]
 }
 
+const toolOutputPreviewLineLimit = 8
+
+func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
+	if entry.Role != "tool" || entry.Running || entry.IsError {
+		return false
+	}
+	if strings.TrimSpace(entry.Content) == "" {
+		return false
+	}
+	if isFileChangeTool(displayToolName(entry.ToolName)) || isBashToolName(entry.ToolName) || isTodoToolName(entry.ToolName) || isAskUserQuestionTool(entry.ToolName) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "video":
+		return false
+	}
+	return true
+}
+
+func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int, width int) []string {
+	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+		return nil
+	}
+	raw := toolOutputDisplayLines(entry, showOutput, frame)
+	if len(raw) == 0 {
+		return nil
+	}
+	if width <= 0 {
+		width = 80
+	}
+	wrapped := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if strings.TrimSpace(line) == "" {
+			wrapped = append(wrapped, "")
+			continue
+		}
+		wrapped = append(wrapped, wrapText(line, width)...)
+	}
+	if showOutput || len(wrapped) <= toolOutputPreviewLineLimit || entry.Running || entry.IsError || isFileChangeTool(displayToolName(entry.ToolName)) {
+		return wrapped
+	}
+	hidden := len(wrapped) - toolOutputPreviewLineLimit
+	result := append([]string{}, wrapped[:toolOutputPreviewLineLimit]...)
+	result = append(result, fmt.Sprintf("... %d lines hidden (ctrl+o for details)", hidden))
+	return result
+}
+
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
 	content := strings.TrimSpace(entry.Content)
 	if !showOutput {
@@ -3699,6 +3713,12 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		lines := []string{askUserQuestionPromptCue(frame)}
 		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
 		return lines
+	}
+	if parsed, ok := parseJSONMap(content); ok {
+		return formatGenericToolOutput(parsed)
+	}
+	if content != "" {
+		return strings.Split(content, "\n")
 	}
 	return nil
 }

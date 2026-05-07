@@ -597,8 +597,10 @@ type askDTO struct {
 }
 
 type contextDTO struct {
-	Used uint32 `json:"used"`
-	Max  uint32 `json:"max"`
+	Used      uint32 `json:"used"`
+	Max       uint32 `json:"max"`
+	RawUsed   uint32 `json:"rawUsed,omitempty"`
+	OverLimit bool   `json:"overLimit,omitempty"`
 }
 
 type tokenSpeedDTO struct {
@@ -1929,10 +1931,8 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 		}})
 	}
 	if event.ContextWindow != nil {
-		events = append(events, streamEvent{Type: "context", Context: &contextDTO{
-			Used: event.ContextWindow.Used,
-			Max:  event.ContextWindow.Max,
-		}})
+		context := contextFromTUI(*event.ContextWindow)
+		events = append(events, streamEvent{Type: "context", Context: &context})
 	}
 	if event.TokenSpeed != nil {
 		events = append(events, streamEvent{Type: "token_speed", TokenSpeed: tokenSpeedFromTUI(*event.TokenSpeed)})
@@ -1979,13 +1979,26 @@ func submitResultFromTUI(result tui.BubbleREPLSubmitResult) *submitResultDTO {
 		tools = append(tools, *toolFromTUI(tool))
 	}
 	return &submitResultDTO{
-		Output: result.Output,
-		Tools:  tools,
-		Context: contextDTO{
-			Used: result.ContextWindow.Used,
-			Max:  result.ContextWindow.Max,
-		},
+		Output:   result.Output,
+		Tools:    tools,
+		Context:  contextFromTUI(result.ContextWindow),
 		Provider: providerFromTUI(result.Provider),
+	}
+}
+
+func contextFromTUI(contextWindow tui.BubbleREPLContextWindow) contextDTO {
+	used := contextWindow.Used
+	rawUsed := uint32(0)
+	overLimit := contextWindow.Max > 0 && contextWindow.Used > contextWindow.Max
+	if overLimit {
+		rawUsed = contextWindow.Used
+		used = contextWindow.Max
+	}
+	return contextDTO{
+		Used:      used,
+		Max:       contextWindow.Max,
+		RawUsed:   rawUsed,
+		OverLimit: overLimit,
 	}
 }
 

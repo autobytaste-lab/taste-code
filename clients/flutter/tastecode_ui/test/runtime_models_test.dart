@@ -23,6 +23,69 @@ void main() {
         sameWorkspacePath('/Users/dev/project/', '/Users/dev/project'), isTrue);
   });
 
+  test('local chat history archive moves jsonl files into archive storage',
+      () async {
+    final workspace =
+        await io.Directory.systemTemp.createTemp('tc-ui-archive-');
+    addTearDown(() async {
+      if (await workspace.exists()) {
+        await workspace.delete(recursive: true);
+      }
+    });
+    final session = io.File(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'sessions', 'session-1.jsonl'],
+    ));
+    await session.parent.create(recursive: true);
+    await session.writeAsString('{"role":"user"}\n');
+
+    final archived = await archiveLocalProjectChatHistoryFiles(
+      workspacePath: workspace.path,
+      chatId: 'session-1',
+    );
+
+    final archivedFile = io.File(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'archive', 'sessions', 'session-1.jsonl'],
+    ));
+    expect(archived, 1);
+    expect(await session.exists(), isFalse);
+    expect(await archivedFile.exists(), isTrue);
+  });
+
+  test('local chat history archive ignores inaccessible session listings',
+      () async {
+    final workspace =
+        await io.Directory.systemTemp.createTemp('tc-ui-archive-');
+    addTearDown(() async {
+      final sessions = io.Directory(joinWorkspacePath(
+        workspace.path,
+        const ['.tastecode', 'sessions'],
+      ));
+      if (!io.Platform.isWindows && await sessions.exists()) {
+        await io.Process.run('chmod', ['700', sessions.path]);
+      }
+      if (await workspace.exists()) {
+        await workspace.delete(recursive: true);
+      }
+    });
+    final sessions = io.Directory(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'sessions'],
+    ));
+    await sessions.create(recursive: true);
+    if (!io.Platform.isWindows) {
+      await io.Process.run('chmod', ['000', sessions.path]);
+    }
+
+    final archived = await archiveLocalProjectChatHistoryFiles(
+      workspacePath: workspace.path,
+      chatId: 'session-1',
+    );
+
+    expect(archived, 0);
+  });
+
   test('assistant artifact links resolve relative to the workspace', () {
     final links = extractArtifactFileLinks(
       'Updated lib/main.dart and /repo/.planning/ROADMAP.md. '
@@ -98,25 +161,146 @@ void main() {
       TasteCodeUIMode.defaultMode,
     );
 
-    expect(gsdProductBuilderPrompt('new'), '/gsd new "Build a macOS app for "');
+    expect(
+      gsdProductBuilderPrompt('new'),
+      '/gsd new auto=true "Build a macOS app for"',
+    );
+    expect(
+      gsdNewProductPrompt(r'Build a "quote" \ test'),
+      r'/gsd new auto=true "Build a \"quote\" \\ test"',
+    );
+    expect(gsdProductBuilderPresetBriefs(), hasLength(3));
+    expect(
+      gsdProductBuilderPresetBriefs().first,
+      contains('autonomous coding phases'),
+    );
     expect(gsdProductBuilderPrompt('improve'), '/gsd explore');
     expect(
       gsdProductBuilderPrompt('website'),
-      '/gsd copy https://example.com pricing page',
+      '/gsd copy https://example.com "pricing page" fidelity="as similar as possible"',
     );
-    expect(gsdProductBuilderPrompt('progress'), '/gsd autonomous_status');
+    expect(gsdProductBuilderPrompt('progress'), '/gsd status');
     expect(gsdProductBuilderPrompt('roadmap'), '/gsd roadmap_analyze');
     expect(gsdProductBuilderPrompt('phase'), '/gsd begin 1');
-    expect(gsdProductBuilderPrompt('build'), '/gsd start');
+    expect(gsdProductBuilderPrompt('build'), '/automation');
+    expect(gsdProductBuilderPrompt('continue'), '/automation continue');
     expect(gsdProductBuilderPrompt('complete'), '/gsd complete 1');
     expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
+  });
+
+  test('GSD builder helpers create guided command payloads', () {
+    final command = gsdNewProductCommand(
+      idea: 'A tool for planning invoices',
+      productType: GsdProductType.dashboardAdmin,
+      depth: GsdBuildDepth.businessReady,
+      workspacePath: '/Users/dev/autobytaste/taste-code',
+    );
+
+    expect(command, startsWith('/gsd new auto=true "'));
+    expect(command, contains('A tool for planning invoices'));
+    expect(command, contains('Product type: Dashboard or admin panel.'));
+    expect(command, contains('Build depth: Business Ready.'));
+    expect(command, contains('auth, analytics, deployment'));
+    expect(
+      command,
+      contains('Workspace root: /Users/dev/autobytaste/taste-code.'),
+    );
+    expect(command, contains('Use absolute paths under this workspace root'));
+
+    expect(gsdProductTypeLabel(GsdProductType.aiAssistant), 'AI assistant');
+    expect(gsdBuildDepthLabel(GsdBuildDepth.mvp), 'Polished MVP');
+    expect(
+      gsdBuildDepthDescription(GsdBuildDepth.prototype),
+      contains('Smallest useful version'),
+    );
+    expect(
+      gsdCopyWebsitePrompt(
+        url: '',
+        feature: '',
+        fidelity: GsdCopyFidelity.adaptToProject,
+      ),
+      '/gsd copy https://example.com "homepage flow" fidelity="adapt to current project"',
+    );
+    expect(
+      defaultGsdRoadmapPreviewSteps().map((step) => step.title),
+      contains('Start build session'),
+    );
+    expect(gsdStepStatusLabel(GsdStepStatus.blocked), 'Needs attention');
+  });
+
+  test('GSD planning file status detects .planning files in workspace tree',
+      () {
+    final root = FileEntry(
+      name: 'repo',
+      path: '/repo',
+      isDir: true,
+      children: [
+        FileEntry(
+          name: '.planning',
+          path: '/repo/.planning',
+          isDir: true,
+          children: [
+            FileEntry(
+              name: 'PROJECT.md',
+              path: '/repo/.planning/PROJECT.md',
+              isDir: false,
+              children: const [],
+            ),
+            FileEntry(
+              name: 'ROADMAP.md',
+              path: '/repo/.planning/ROADMAP.md',
+              isDir: false,
+              children: const [],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final statuses = gsdPlanningFileStatuses(root);
+
+    expect(fileEntryContainsPath(root, '.planning/ROADMAP.md'), isTrue);
+    expect(fileEntryContainsPath(root, '.planning/STATE.md'), isFalse);
+    expect(statuses.where((file) => file.exists).map((file) => file.name), [
+      'PROJECT.md',
+      'ROADMAP.md',
+    ]);
+    expect(statuses.singleWhere((file) => file.name == 'STATE.md').exists,
+        isFalse);
   });
 
   test('context progress clamps and formats token counts', () {
     expect(contextProgressPercent(used: 300000, max: 256000), 1.0);
     expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
+    expect(displayContextUsed(used: 300000, max: 256000), 256000);
+    expect(formatContextUsage(used: 300000, max: 256000), '256k+');
     expect(formatContextTokens(256000), '256k');
     expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test(
+      'runtime context records over-limit estimates without overfilling display',
+      () {
+    final context = RuntimeContext.fromJson({
+      'used': 300000,
+      'max': 256000,
+    });
+
+    expect(context.used, 256000);
+    expect(context.rawUsed, 300000);
+    expect(context.max, 256000);
+    expect(context.overLimit, isTrue);
+    expect(context.displayUsed, 256000);
+
+    final cappedContext = RuntimeContext.fromJson({
+      'used': 256000,
+      'rawUsed': 300000,
+      'max': 256000,
+      'overLimit': true,
+    });
+    expect(cappedContext.used, 256000);
+    expect(cappedContext.rawUsed, 300000);
+    expect(cappedContext.overLimit, isTrue);
   });
 
   test('fresh chat context resets usage but keeps model max window', () {
@@ -163,7 +347,7 @@ void main() {
       input: '{"command":"sleep 1"}',
       output:
           '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
-      isError: false,
+      isError: true,
       running: false,
     );
     final ok = RuntimeTool(
@@ -212,6 +396,87 @@ void main() {
     expect(preview, isNot(contains('stderr')));
     expect(details, contains('result: success'));
     expect(details, isNot(contains('Command interrupted: timeout')));
+  });
+
+  test('legacy timeout marker with python file error is not shown as timeout',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "python3 - <<'PY'\nfrom pathlib import Path\nPath('missing.txt').read_text()\nPY",
+      }),
+      output: jsonEncode({
+        'stdout':
+            'Traceback (most recent call last):\n  File "<stdin>", line 3, in <module>\nFileNotFoundError: [Errno 2] No such file or directory: missing.txt\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('error'));
+    expect(preview, contains('stdout'));
+    expect(preview, isNot(contains('timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
+  });
+
+  test('legacy timeout marker with find no such file shows stdout error', () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "find clients/flutter/tastecode_ui/lib -maxdepth 3 -type f -name '*.dart' -print",
+      }),
+      output: jsonEncode({
+        'stdout':
+            'find: clients/flutter/tastecode_ui/lib: No such file or directory\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('stdout: find: clients/flutter'));
+    expect(preview, contains('No such file or directory'));
+    expect(preview, isNot(contains('timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
+  });
+
+  test('raw terminal timeout text with find error previews real stdout', () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: 'find clients/flutter/tastecode_ui/lib -maxdepth 3',
+      output:
+          'result: timeout\nstdout: find: clients/flutter/tastecode_ui/lib: No such file or directory\nstderr: Command interrupted: timeout',
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(preview, contains('stdout: find: clients/flutter'));
+    expect(preview, contains('No such file or directory'));
+    expect(preview, isNot(contains('Command interrupted: timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
   });
 
   test('final successful tool result replaces stale timeout state', () {
@@ -299,6 +564,38 @@ void main() {
     expect(merged.output, isNot(contains('Command interrupted: timeout')));
     expect(toolLineStatusText(merged), 'exit 1');
     expect(toolLineFailed(merged), isTrue);
+  });
+
+  test('python file error replaces previous stale timeout placeholder', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"python3 edit.py"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final finalFailure = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: jsonEncode({
+        'stdout': 'SystemExit: target block not found\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalFailure);
+
+    expect(merged.output, contains('target block not found'));
+    expect(toolLineStatusText(merged), 'error');
+    expect(toolLineFailed(merged), isTrue);
+    expect(toolOutputPreview(merged), isNot(contains('timeout')));
   });
 
   test('running tool update clears stale timeout output', () {

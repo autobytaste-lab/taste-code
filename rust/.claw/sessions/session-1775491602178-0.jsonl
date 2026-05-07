@@ -1,4 +1,0 @@
-{"created_at_ms":1775491602178,"session_id":"session-1775491602178-0","type":"session_meta","updated_at_ms":1775491602178,"version":1}
-{"message":{"blocks":[{"text":"list the main directories in this repository","type":"text"}],"role":"user"},"type":"message"}
-{"message":{"blocks":[{"id":"399288819","input":"{\"command\":\"ls -la /Users/dev/.openclaw/workspace/claw-code/rust/ | head -30\"}","name":"bash","type":"tool_use"}],"role":"assistant","usage":{"cache_creation_input_tokens":0,"cache_read_input_tokens":5204,"input_tokens":5743,"output_tokens":47}},"type":"message"}
-{"message":{"blocks":[{"is_error":true,"output":"tool 'bash' requires danger-full-access permission; current mode is read-only","tool_name":"bash","tool_use_id":"399288819","type":"tool_result"}],"role":"tool"},"type":"message"}

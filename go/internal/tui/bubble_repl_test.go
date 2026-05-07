@@ -171,13 +171,7 @@ func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLSpinnerOmitsSlashFrameAndKeepsRevealPalette(t *testing.T) {
-	for frame := 0; frame < 24; frame++ {
-		if got := stripANSI(simpleSpinner(frame)); strings.Contains(got, "/") {
-			t.Fatalf("simpleSpinner(%d) = %q, should not include slash frame", frame, got)
-		}
-	}
-
+func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 	palette := runningRevealPalette()
 	if len(palette) == 0 {
 		t.Fatal("running reveal palette should not be empty")
@@ -1561,7 +1555,7 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
+func TestBubbleREPLRunningToolSpinnerAnimatesAndStopsWhenDone(t *testing.T) {
 	running := bubbleEntry{
 		Role:      "tool",
 		ToolName:  "bash",
@@ -1572,16 +1566,16 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	frame1 := strings.Join(renderToolBlockWithFrame(running, 80, false, 1), "\n")
 	plain0 := stripANSI(frame0)
 	plain1 := stripANSI(frame1)
-	if !strings.Contains(plain0, "- bash running") {
-		t.Fatalf("running frame 0 should use the simple spinner:\n%s", frame0)
+	if !strings.Contains(plain0, "◆ bash running") {
+		t.Fatalf("running frame 0 should use the fixed tool marker:\n%s", frame0)
 	}
-	if !strings.Contains(plain1, "\\ bash running") || frame0 == frame1 {
-		t.Fatalf("running frame 1 should animate the simple spinner/text:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
+	if !strings.Contains(plain1, "◆ bash running") {
+		t.Fatalf("running frame 1 should keep the fixed tool marker:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 	frame3 := strings.Join(renderToolBlockWithFrame(running, 80, false, 3), "\n")
 	plain3 := stripANSI(frame3)
-	if plain0 != "- bash running $ ls\n  $ ls\n  running\n" || plain1 != "\\ bash running $ ls\n  $ ls\n  running\n" || plain3 != "- bash running $ ls\n  $ ls\n  running\n" {
-		t.Fatalf("running reveal animation should keep readable text and avoid slash glyph while animating:\nframe0:\n%q\nframe1:\n%q\nframe3:\n%q", plain0, plain1, plain3)
+	if plain0 != "◆ bash running $ ls\n  $ ls\n  running\n" || plain1 != "◆ bash running $ ls\n  $ ls\n  running\n" || plain3 != "◆ bash running $ ls\n  $ ls\n  running\n" {
+		t.Fatalf("running reveal animation should keep readable text with a fixed marker:\nframe0:\n%q\nframe1:\n%q\nframe3:\n%q", plain0, plain1, plain3)
 	}
 
 	done := running
@@ -1667,6 +1661,51 @@ func TestBubbleREPLGenericJSONToolOutputIsReadable(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLToolOutputWrapsWidthAndHidesByHeight(t *testing.T) {
+	longLine := "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi"
+	entry := bubbleEntry{
+		Role:     "tool",
+		ToolName: "custom_tool",
+		Content:  strings.Join([]string{longLine, longLine, longLine, longLine}, "\n"),
+		IsError:  true,
+	}
+
+	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 34, false), "\n"))
+	if strings.Contains(collapsed, "~") {
+		t.Fatalf("tool output should wrap instead of truncating for width:\n%s", collapsed)
+	}
+	if !strings.Contains(collapsed, "omicron pi") {
+		t.Fatalf("width overflow alone should not hide tool output:\n%s", collapsed)
+	}
+
+	lines := make([]string, toolOutputPreviewLineLimit+3)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line %02d", i+1)
+	}
+	entry.IsError = false
+	entry.Content = strings.Join(lines, "\n")
+	collapsed = stripANSI(strings.Join(renderToolBlock(entry, 80, false), "\n"))
+	if !strings.Contains(collapsed, "ctrl+o details") || strings.Contains(collapsed, "line 01") || strings.Contains(collapsed, "lines hidden") {
+		t.Fatalf("completed generic tool output should collapse details into the tool row:\n%s", collapsed)
+	}
+
+	expanded := stripANSI(strings.Join(renderToolBlock(entry, 80, true), "\n"))
+	if strings.Contains(expanded, "lines hidden") || !strings.Contains(expanded, "line 11") {
+		t.Fatalf("ctrl+o expanded tool output should reveal details:\n%s", expanded)
+	}
+}
+
+func TestBubbleREPLFooterShowsCtrlOShortcut(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "shortcut"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	view := stripANSI(model.View())
+	if !strings.Contains(view, "ctrl+o details") {
+		t.Fatalf("footer should explain the ctrl+o display shortcut:\n%s", view)
+	}
+}
+
 func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1707,14 +1746,14 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
 		Running:   true,
 	}, 80, false, 3), "\n")
-	if !strings.Contains(stripANSI(frame0), "- ask running") ||
-		!strings.Contains(stripANSI(frame1), "\\ ask running") ||
+	if !strings.Contains(stripANSI(frame0), "◆ ask running") ||
+		!strings.Contains(stripANSI(frame1), "◆ ask running") ||
 		strings.Contains(stripANSI(frame3), "/ ask running") ||
 		!strings.Contains(frame0, "answer needed") ||
 		!strings.Contains(frame1, "answer needed") ||
 		strings.Contains(frame0, "waiting for answer") ||
 		strings.Contains(frame1, "waiting for answer") {
-		t.Fatalf("ask_user_question running block should keep text readable while the marker animates:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
+		t.Fatalf("ask_user_question running block should keep text readable with a fixed marker:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{

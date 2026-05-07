@@ -69,6 +69,13 @@ func TestStaticToolExecutor(t *testing.T) {
 
 func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	baseDir := t.TempDir()
+	nestedDir := filepath.Join(baseDir, "clients", "flutter", "tastecode_ui", "lib")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatalf("mkdir nested dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(nestedDir, "main.dart"), []byte("void main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write nested file: %v", err)
+	}
 	exec := NewToolExecutor(baseDir)
 	output, err := exec.Execute(context.Background(), "bash", `{"command":"pwd"}`)
 	if err != nil {
@@ -76,6 +83,14 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 	if !strings.Contains(output, baseDir) {
 		t.Fatalf("bash should run from base dir %q, got %s", baseDir, output)
+	}
+
+	output, err = exec.Execute(context.Background(), "bash", `{"command":"find clients/flutter/tastecode_ui/lib -maxdepth 1 -type f -name '*.dart' -print"}`)
+	if err != nil {
+		t.Fatalf("relative find should run from base dir: %v; output=%s", err, output)
+	}
+	if !strings.Contains(output, "clients/flutter/tastecode_ui/lib/main.dart") {
+		t.Fatalf("relative find should resolve from base dir %q, got %s", baseDir, output)
 	}
 }
 

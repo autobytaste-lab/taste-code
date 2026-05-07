@@ -1225,6 +1225,50 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+func TestTurnEndpointMarksContextWindowOverLimit(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{Used: 300_000, Max: 256_000}})
+			return tui.BubbleREPLSubmitResult{
+				ContextWindow: tui.BubbleREPLContextWindow{Used: 310_000, Max: 256_000},
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var contextEvent *streamEvent
+	var doneEvent *streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		switch event.Type {
+		case "context":
+			contextEvent = &event
+		case "done":
+			doneEvent = &event
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if contextEvent == nil || contextEvent.Context == nil || !contextEvent.Context.OverLimit {
+		t.Fatalf("context event should mark over-limit estimates: %#v", contextEvent)
+	}
+	if contextEvent.Context.Used != 256_000 || contextEvent.Context.RawUsed != 300_000 {
+		t.Fatalf("context event used/rawUsed = %d/%d, want 256000/300000", contextEvent.Context.Used, contextEvent.Context.RawUsed)
+	}
+	if doneEvent == nil || doneEvent.Result == nil || !doneEvent.Result.Context.OverLimit {
+		t.Fatalf("done result should mark over-limit estimates: %#v", doneEvent)
+	}
+	if doneEvent.Result.Context.Used != 256_000 || doneEvent.Result.Context.RawUsed != 310_000 {
+		t.Fatalf("done result used/rawUsed = %d/%d, want 256000/310000", doneEvent.Result.Context.Used, doneEvent.Result.Context.RawUsed)
+	}
+}
+
 func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	oldHeartbeat := turnStreamHeartbeatInterval
 	turnStreamHeartbeatInterval = 20 * time.Millisecond
