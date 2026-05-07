@@ -2,8 +2,8 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 required = {
-    "index.html": ["TasteCode TUI", "tastecode_ui", "Subscription plans", "Mobile companion"],
-    "styles.css": ["@keyframes", "pricing-card", "roadmap"],
+    "index.html": ["TasteCode TUI", "tastecode_ui", "Subscription plans", "Mobile companion", "LLM provider partner", "End user reviews", "Mobile UI introduction", "macOS feature introduction"],
+    "styles.css": ["@keyframes", "pricing-card", "roadmap", "partner-cloud", "review-grid", "phone-frame", "macos-layout"],
     "app.js": ["IntersectionObserver", "billingToggle"],
 }
 for rel, needles in required.items():
