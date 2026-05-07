@@ -7,8 +7,16 @@ class _ReviewPanel extends StatelessWidget {
     required this.todos,
     required this.latestTurnSummary,
     required this.selectedArtifactPath,
+    required this.selectedMarkdownArtifactPath,
+    required this.markdownTabs,
     required this.mode,
+    required this.todosTabOpen,
+    required this.reviewTabOpen,
     required this.onModeChanged,
+    required this.onSelectMarkdown,
+    required this.onCloseMode,
+    required this.onRestoreMode,
+    required this.onCloseMarkdown,
     required this.onRefresh,
   });
 
@@ -16,8 +24,16 @@ class _ReviewPanel extends StatelessWidget {
   final List<TodoListItem> todos;
   final TurnToolSummary? latestTurnSummary;
   final String selectedArtifactPath;
+  final String selectedMarkdownArtifactPath;
+  final List<_MarkdownArtifactTab> markdownTabs;
   final ReviewPanelMode mode;
+  final bool todosTabOpen;
+  final bool reviewTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
+  final ValueChanged<String> onSelectMarkdown;
+  final ValueChanged<ReviewPanelMode> onCloseMode;
+  final ValueChanged<ReviewPanelMode> onRestoreMode;
+  final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
 
   @override
@@ -32,10 +48,22 @@ class _ReviewPanel extends StatelessWidget {
             added: reviewSummary.added,
             removed: reviewSummary.removed,
           );
-    final headerTotals = mode == ReviewPanelMode.review
+    final selectedMarkdownTab = _selectedMarkdownTab(
+      markdownTabs,
+      selectedMarkdownArtifactPath,
+    );
+    final effectiveMode = _effectiveReviewPanelMode(
+      mode: mode,
+      todosTabOpen: todosTabOpen,
+      reviewTabOpen: reviewTabOpen,
+      hasMarkdownTabs: markdownTabs.isNotEmpty,
+    );
+    final headerTotals = effectiveMode == ReviewPanelMode.review
         ? (hasReviewSummaryChanges ? reviewTotals : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
+    final hasOpenTabs =
+        todosTabOpen || reviewTabOpen || markdownTabs.isNotEmpty;
     return Container(
       decoration: const BoxDecoration(
         color: _sidebarBackground,
@@ -60,25 +88,53 @@ class _ReviewPanel extends StatelessWidget {
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            _ReviewModeTab(
-                              label: 'Todos',
-                              icon: Icons.task_alt,
-                              selected: mode == ReviewPanelMode.todos,
-                              onTap: () => onModeChanged(ReviewPanelMode.todos),
-                            ),
-                            const SizedBox(width: 8),
-                            _ReviewModeTab(
-                              label: 'Review',
-                              icon: Icons.fact_check_outlined,
-                              selected: mode == ReviewPanelMode.review,
-                              onTap: () =>
-                                  onModeChanged(ReviewPanelMode.review),
-                            ),
+                            if (todosTabOpen)
+                              _ReviewModeTab(
+                                label: 'Todos',
+                                icon: Icons.task_alt,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.todos,
+                                onTap: () =>
+                                    onModeChanged(ReviewPanelMode.todos),
+                                onClose: () =>
+                                    onCloseMode(ReviewPanelMode.todos),
+                              ),
+                            if (todosTabOpen && reviewTabOpen)
+                              const SizedBox(width: 8),
+                            if (reviewTabOpen)
+                              _ReviewModeTab(
+                                label: 'Review',
+                                icon: Icons.fact_check_outlined,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.review,
+                                onTap: () =>
+                                    onModeChanged(ReviewPanelMode.review),
+                                onClose: () =>
+                                    onCloseMode(ReviewPanelMode.review),
+                              ),
+                            for (final tab in markdownTabs) ...[
+                              const SizedBox(width: 8),
+                              _ReviewModeTab(
+                                label: tab.title,
+                                icon: Icons.description_outlined,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.markdown &&
+                                        tab.reviewPath ==
+                                            selectedMarkdownTab?.reviewPath,
+                                onTap: () => onSelectMarkdown(tab.reviewPath),
+                                onClose: () => onCloseMarkdown(tab.reviewPath),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
+                    _ReviewRestoreTabsButton(
+                      todosTabOpen: todosTabOpen,
+                      reviewTabOpen: reviewTabOpen,
+                      onRestoreMode: onRestoreMode,
+                    ),
                     IconButton(
                       tooltip: 'Refresh diff',
                       onPressed: onRefresh,
@@ -95,9 +151,9 @@ class _ReviewPanel extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (mode == ReviewPanelMode.todos)
+                if (effectiveMode == ReviewPanelMode.todos)
                   _TodoProgressHeader(progress: todoProgress)
-                else
+                else if (effectiveMode == ReviewPanelMode.review)
                   Row(
                     children: [
                       const Text(
@@ -129,20 +185,30 @@ class _ReviewPanel extends StatelessWidget {
                             color: _red, fontWeight: FontWeight.w400),
                       ),
                     ],
-                  ),
+                  )
+                else if (selectedMarkdownTab != null)
+                  _MarkdownArtifactHeader(tab: selectedMarkdownTab)
+                else
+                  const SizedBox.shrink(),
               ],
             ),
           ),
           const Divider(height: 1, color: _line),
           Expanded(
-            child: mode == ReviewPanelMode.todos
-                ? _TodoSidebarView(todos: todos, progress: todoProgress)
-                : _LatestTurnReviewView(
-                    summary: reviewSummary,
-                    diff: diff,
-                    selectedArtifactPath: selectedArtifactPath,
-                    onRefresh: onRefresh,
-                  ),
+            child: !hasOpenTabs
+                ? const _EmptyRightPanelTabsView()
+                : effectiveMode == ReviewPanelMode.todos
+                    ? _TodoSidebarView(todos: todos, progress: todoProgress)
+                    : effectiveMode == ReviewPanelMode.review
+                        ? _LatestTurnReviewView(
+                            summary: reviewSummary,
+                            diff: diff,
+                            selectedArtifactPath: selectedArtifactPath,
+                            onRefresh: onRefresh,
+                          )
+                        : selectedMarkdownTab == null
+                            ? const _EmptyRightPanelTabsView()
+                            : _MarkdownArtifactView(tab: selectedMarkdownTab),
           ),
         ],
       ),
@@ -150,7 +216,70 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review }
+enum ReviewPanelMode { todos, review, markdown }
+
+class _MarkdownArtifactTab {
+  const _MarkdownArtifactTab({
+    required this.reviewPath,
+    required this.absolutePath,
+    required this.title,
+  });
+
+  factory _MarkdownArtifactTab.fromPath({
+    required String reviewPath,
+    required String absolutePath,
+  }) {
+    final title = _basename(reviewPath).trim();
+    return _MarkdownArtifactTab(
+      reviewPath: reviewPath,
+      absolutePath: absolutePath,
+      title: title.isEmpty ? 'Markdown' : title,
+    );
+  }
+
+  final String reviewPath;
+  final String absolutePath;
+  final String title;
+}
+
+ReviewPanelMode _effectiveReviewPanelMode({
+  required ReviewPanelMode mode,
+  required bool todosTabOpen,
+  required bool reviewTabOpen,
+  required bool hasMarkdownTabs,
+}) {
+  if (mode == ReviewPanelMode.todos && todosTabOpen) {
+    return mode;
+  }
+  if (mode == ReviewPanelMode.review && reviewTabOpen) {
+    return mode;
+  }
+  if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
+    return mode;
+  }
+  if (todosTabOpen) {
+    return ReviewPanelMode.todos;
+  }
+  if (reviewTabOpen) {
+    return ReviewPanelMode.review;
+  }
+  return ReviewPanelMode.markdown;
+}
+
+_MarkdownArtifactTab? _selectedMarkdownTab(
+  List<_MarkdownArtifactTab> tabs,
+  String selectedPath,
+) {
+  if (tabs.isEmpty) {
+    return null;
+  }
+  for (final tab in tabs) {
+    if (tab.reviewPath == selectedPath) {
+      return tab;
+    }
+  }
+  return tabs.last;
+}
 
 class _TodoProgressHeader extends StatelessWidget {
   const _TodoProgressHeader({required this.progress});
@@ -367,12 +496,14 @@ class _ReviewModeTab extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.onClose,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -392,17 +523,664 @@ class _ReviewModeTab extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: selected ? _text : _muted,
                 fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
                 fontSize: 13,
               ),
             ),
+            if (onClose != null) ...[
+              const SizedBox(width: 5),
+              InkResponse(
+                radius: 12,
+                onTap: onClose,
+                child: Icon(
+                  Icons.close,
+                  size: 13,
+                  color: selected ? _muted : const Color(0xff6f7787),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+class _ReviewRestoreTabsButton extends StatelessWidget {
+  const _ReviewRestoreTabsButton({
+    required this.todosTabOpen,
+    required this.reviewTabOpen,
+    required this.onRestoreMode,
+  });
+
+  final bool todosTabOpen;
+  final bool reviewTabOpen;
+  final ValueChanged<ReviewPanelMode> onRestoreMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasClosedTabs = !todosTabOpen || !reviewTabOpen;
+    return PopupMenuButton<ReviewPanelMode>(
+      tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
+      enabled: hasClosedTabs,
+      color: _surface,
+      onSelected: onRestoreMode,
+      itemBuilder: (context) => [
+        if (!todosTabOpen)
+          const PopupMenuItem(
+            value: ReviewPanelMode.todos,
+            child: _ArtifactMenuRow(
+              icon: Icons.task_alt,
+              label: 'Open Todos',
+            ),
+          ),
+        if (!reviewTabOpen)
+          const PopupMenuItem(
+            value: ReviewPanelMode.review,
+            child: _ArtifactMenuRow(
+              icon: Icons.fact_check_outlined,
+              label: 'Open Review',
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Icon(
+          Icons.add,
+          size: 18,
+          color: hasClosedTabs ? _muted : const Color(0xff4f596a),
+        ),
+      ),
+    );
+  }
+}
+
+class _MarkdownArtifactHeader extends StatelessWidget {
+  const _MarkdownArtifactHeader({required this.tab});
+
+  final _MarkdownArtifactTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(Icons.description_outlined, size: 16, color: _blue),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            tab.reviewPath,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: _text,
+              fontWeight: FontWeight.w400,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyRightPanelTabsView extends StatelessWidget {
+  const _EmptyRightPanelTabsView();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text(
+          'No tabs open. Use + to reopen Todo or Review.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _muted, height: 1.35),
+        ),
+      ),
+    );
+  }
+}
+
+class _MarkdownArtifactView extends StatefulWidget {
+  const _MarkdownArtifactView({required this.tab});
+
+  final _MarkdownArtifactTab tab;
+
+  @override
+  State<_MarkdownArtifactView> createState() => _MarkdownArtifactViewState();
+}
+
+class _MarkdownArtifactViewState extends State<_MarkdownArtifactView> {
+  late Future<String> _content;
+
+  @override
+  void initState() {
+    super.initState();
+    _content = _readMarkdownFile();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MarkdownArtifactView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab.absolutePath != widget.tab.absolutePath) {
+      _content = _readMarkdownFile();
+    }
+  }
+
+  Future<String> _readMarkdownFile() async {
+    return io.File(widget.tab.absolutePath).readAsString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String>(
+      future: _content,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Could not read ${widget.tab.reviewPath}: ${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _red, height: 1.35),
+              ),
+            ),
+          );
+        }
+        final data = snapshot.data ?? '';
+        if (data.trim().isEmpty) {
+          return Center(
+            child: Text(
+              '${widget.tab.reviewPath} is empty.',
+              style: const TextStyle(color: _muted),
+            ),
+          );
+        }
+        return _MarkdownArtifactDocument(data: data);
+      },
+    );
+  }
+}
+
+class _MarkdownArtifactDocument extends StatelessWidget {
+  const _MarkdownArtifactDocument({required this.data});
+
+  final String data;
+
+  @override
+  Widget build(BuildContext context) {
+    final blocks = _splitMarkdownArtifactBlocks(data);
+    final styleSheet = _assistantMarkdownStyleSheet(
+      context,
+      const TextStyle(
+        color: _text,
+        height: 1.5,
+        fontSize: 13,
+      ),
+    );
+    return Scrollbar(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        children: [
+          for (final block in blocks)
+            if (block.isMermaid)
+              _MermaidDiagramCard(source: block.content)
+            else if (block.content.trim().isNotEmpty)
+              MarkdownBody(
+                data: block.content,
+                selectable: true,
+                softLineBreak: true,
+                fitContent: false,
+                styleSheet: styleSheet,
+                syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+                onTapLink: (_, href, __) => _copyMarkdownHref(href),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MarkdownArtifactBlock {
+  const _MarkdownArtifactBlock({
+    required this.content,
+    required this.isMermaid,
+  });
+
+  final String content;
+  final bool isMermaid;
+}
+
+List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
+  final blocks = <_MarkdownArtifactBlock>[];
+  final buffer = StringBuffer();
+  final mermaid = StringBuffer();
+  var inFence = false;
+  var mermaidFence = false;
+
+  void flushMarkdown() {
+    final text = buffer.toString();
+    if (text.trim().isNotEmpty) {
+      blocks.add(_MarkdownArtifactBlock(content: text, isMermaid: false));
+    }
+    buffer.clear();
+  }
+
+  void flushMermaid() {
+    final text = mermaid.toString().trim();
+    if (text.isNotEmpty) {
+      blocks.add(_MarkdownArtifactBlock(content: text, isMermaid: true));
+    }
+    mermaid.clear();
+  }
+
+  for (final line in data.split('\n')) {
+    final trimmed = line.trimRight();
+    final fenceStart =
+        RegExp(r'^```\s*([A-Za-z0-9_-]+)?\s*$').firstMatch(trimmed);
+    if (!inFence && fenceStart != null) {
+      inFence = true;
+      mermaidFence = (fenceStart.group(1) ?? '').toLowerCase() == 'mermaid';
+      if (mermaidFence) {
+        flushMarkdown();
+      } else {
+        buffer.writeln(line);
+      }
+      continue;
+    }
+    if (inFence && trimmed == '```') {
+      if (mermaidFence) {
+        flushMermaid();
+      } else {
+        buffer.writeln(line);
+      }
+      inFence = false;
+      mermaidFence = false;
+      continue;
+    }
+    if (inFence && mermaidFence) {
+      mermaid.writeln(line);
+    } else {
+      buffer.writeln(line);
+    }
+  }
+  if (mermaidFence) {
+    flushMermaid();
+  }
+  flushMarkdown();
+  return blocks;
+}
+
+class _MermaidDiagramCard extends StatelessWidget {
+  const _MermaidDiagramCard({required this.source});
+
+  final String source;
+
+  @override
+  Widget build(BuildContext context) {
+    final diagram = _parseMermaidDiagram(source);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xff11151d),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x553b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_tree_outlined, size: 16, color: _blue),
+              const SizedBox(width: 8),
+              Text(
+                diagram.title,
+                style: const TextStyle(
+                  color: _yellow,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _MermaidDiagramView(diagram: diagram),
+          const SizedBox(height: 10),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              iconColor: _muted,
+              collapsedIconColor: _muted,
+              title: const Text(
+                'Source',
+                style: TextStyle(color: _muted, fontSize: 12),
+              ),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText(
+                    source,
+                    style: const TextStyle(
+                      color: Color(0xfff7f2d4),
+                      fontFamily: 'Menlo',
+                      fontSize: 11.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MermaidDiagram {
+  const _MermaidDiagram({
+    required this.title,
+    required this.nodes,
+    required this.edges,
+    this.sequence = false,
+  });
+
+  final String title;
+  final List<_MermaidNode> nodes;
+  final List<_MermaidEdge> edges;
+  final bool sequence;
+}
+
+class _MermaidNode {
+  const _MermaidNode(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+class _MermaidEdge {
+  const _MermaidEdge(this.from, this.to, this.label);
+
+  final String from;
+  final String to;
+  final String label;
+}
+
+_MermaidDiagram _parseMermaidDiagram(String source) {
+  final lines = source.split('\n').map((line) => line.trim()).where((line) {
+    return line.isNotEmpty && !line.startsWith('subgraph ') && line != 'end';
+  }).toList();
+  if (lines.isNotEmpty && lines.first.startsWith('sequenceDiagram')) {
+    return _parseMermaidSequence(lines.skip(1));
+  }
+  return _parseMermaidFlowchart(lines);
+}
+
+_MermaidDiagram _parseMermaidSequence(Iterable<String> lines) {
+  final labels = <String, String>{};
+  final edges = <_MermaidEdge>[];
+  for (final line in lines) {
+    final participant =
+        RegExp(r'^participant\s+(\S+)\s+as\s+(.+)$').firstMatch(line);
+    if (participant != null) {
+      labels[participant.group(1)!] = _cleanMermaidLabel(participant.group(2)!);
+      continue;
+    }
+    final edge = RegExp(r'^(\S+)\s*[-.]+>>\s*(\S+):\s*(.+)$').firstMatch(line);
+    if (edge != null) {
+      final from = edge.group(1)!;
+      final to = edge.group(2)!;
+      labels.putIfAbsent(from, () => from);
+      labels.putIfAbsent(to, () => to);
+      edges.add(_MermaidEdge(from, to, _cleanMermaidLabel(edge.group(3)!)));
+    }
+  }
+  return _MermaidDiagram(
+    title: 'Sequence diagram',
+    sequence: true,
+    nodes: [
+      for (final entry in labels.entries) _MermaidNode(entry.key, entry.value),
+    ],
+    edges: edges,
+  );
+}
+
+_MermaidDiagram _parseMermaidFlowchart(List<String> lines) {
+  final labels = <String, String>{};
+  final edges = <_MermaidEdge>[];
+  for (final line in lines
+      .skip(lines.isNotEmpty && lines.first.startsWith('flowchart') ? 1 : 0)) {
+    final edge =
+        RegExp(r'^(.+?)\s*--(?:>|\s*\|(.+?)\|\s*)\s*(.+)$').firstMatch(line);
+    if (edge == null) {
+      _collectMermaidNode(line, labels);
+      continue;
+    }
+    final fromExpr = edge.group(1)!.trim();
+    final toExpr = edge.group(3)!.trim();
+    final from = _collectMermaidNode(fromExpr, labels);
+    final to = _collectMermaidNode(toExpr, labels);
+    if (from.isNotEmpty && to.isNotEmpty) {
+      edges
+          .add(_MermaidEdge(from, to, _cleanMermaidLabel(edge.group(2) ?? '')));
+    }
+  }
+  return _MermaidDiagram(
+    title: 'Flowchart diagram',
+    nodes: [
+      for (final entry in labels.entries) _MermaidNode(entry.key, entry.value),
+    ],
+    edges: edges,
+  );
+}
+
+String _collectMermaidNode(String expression, Map<String, String> labels) {
+  final text = expression.trim();
+  if (text.isEmpty) {
+    return '';
+  }
+  final match = RegExp(r'^(\w+)\s*(?:\[(.+)\])?$').firstMatch(text);
+  if (match == null) {
+    final id = text.split(RegExp(r'\s+')).first;
+    labels.putIfAbsent(id, () => id);
+    return id;
+  }
+  final id = match.group(1)!;
+  final label = match.group(2);
+  labels.putIfAbsent(id, () => _cleanMermaidLabel(label ?? id));
+  return id;
+}
+
+String _cleanMermaidLabel(String value) {
+  return value
+      .trim()
+      .replaceAll(RegExp(r'^"|"$'), '')
+      .replaceAll('\\n', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+
+class _MermaidDiagramView extends StatelessWidget {
+  const _MermaidDiagramView({required this.diagram});
+
+  final _MermaidDiagram diagram;
+
+  @override
+  Widget build(BuildContext context) {
+    if (diagram.nodes.isEmpty) {
+      return const Text('Diagram has no parsed nodes.',
+          style: TextStyle(color: _muted));
+    }
+    if (diagram.sequence) {
+      return _SequenceDiagramView(diagram: diagram);
+    }
+    return _FlowchartDiagramView(diagram: diagram);
+  }
+}
+
+class _FlowchartDiagramView extends StatelessWidget {
+  const _FlowchartDiagramView({required this.diagram});
+
+  final _MermaidDiagram diagram;
+
+  @override
+  Widget build(BuildContext context) {
+    final outgoing = <String, List<_MermaidEdge>>{};
+    for (final edge in diagram.edges) {
+      outgoing.putIfAbsent(edge.from, () => <_MermaidEdge>[]).add(edge);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final node in diagram.nodes) _MermaidNodeChip(node: node),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final edge in diagram.edges)
+          _MermaidEdgeRow(
+            from: _nodeLabel(diagram, edge.from),
+            to: _nodeLabel(diagram, edge.to),
+            label: edge.label,
+          ),
+      ],
+    );
+  }
+}
+
+class _SequenceDiagramView extends StatelessWidget {
+  const _SequenceDiagramView({required this.diagram});
+
+  final _MermaidDiagram diagram;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final node in diagram.nodes) _MermaidNodeChip(node: node),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final edge in diagram.edges)
+          _MermaidEdgeRow(
+            from: _nodeLabel(diagram, edge.from),
+            to: _nodeLabel(diagram, edge.to),
+            label: edge.label,
+            sequence: true,
+          ),
+      ],
+    );
+  }
+}
+
+class _MermaidNodeChip extends StatelessWidget {
+  const _MermaidNodeChip({required this.node});
+
+  final _MermaidNode node;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0x187dd3fc),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x557dd3fc)),
+      ),
+      child: Text(
+        node.label,
+        style: const TextStyle(color: _text, fontSize: 12, height: 1.25),
+      ),
+    );
+  }
+}
+
+class _MermaidEdgeRow extends StatelessWidget {
+  const _MermaidEdgeRow({
+    required this.from,
+    required this.to,
+    required this.label,
+    this.sequence = false,
+  });
+
+  final String from;
+  final String to;
+  final String label;
+  final bool sequence;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+              child: Text(from,
+                  style: const TextStyle(color: _text, fontSize: 12))),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Icon(
+              sequence
+                  ? Icons.keyboard_double_arrow_right
+                  : Icons.arrow_forward,
+              color: _yellow,
+              size: 16,
+            ),
+          ),
+          Expanded(
+              child:
+                  Text(to, style: const TextStyle(color: _text, fontSize: 12))),
+          if (label.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                    color: _muted, fontSize: 11.5, height: 1.25),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _nodeLabel(_MermaidDiagram diagram, String id) {
+  for (final node in diagram.nodes) {
+    if (node.id == id) {
+      return node.label;
+    }
+  }
+  return id;
 }
 
 class _LatestTurnReviewView extends StatelessWidget {

@@ -829,6 +829,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   String _providerError = '';
   String _modelError = '';
   String _selectedArtifactPath = '';
+  String _selectedMarkdownArtifactPath = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
@@ -836,6 +837,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   io.Directory? _uploadRoot;
   bool _scrollToBottomScheduled = false;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
+  bool _todosTabOpen = true;
+  bool _reviewTabOpen = true;
+  final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
 
   @override
@@ -1494,7 +1498,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           _activeEmbeddedTerminalId = _embeddedTerminals[nextIndex].id;
         }
       }
-      _status = _embeddedTerminals.isEmpty ? 'terminal closed' : 'terminal closed';
+      _status =
+          _embeddedTerminals.isEmpty ? 'terminal closed' : 'terminal closed';
     });
     closed?.dispose();
   }
@@ -2055,6 +2060,30 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return latestTurnChangeSummary(_activeChat.messages);
   }
 
+  void _resetRightPanelTabsForWorkspace() {
+    _selectedArtifactPath = '';
+    _selectedMarkdownArtifactPath = '';
+    _markdownArtifactTabs.clear();
+    _todosTabOpen = true;
+    _reviewTabOpen = true;
+    _reviewMode = ReviewPanelMode.todos;
+  }
+
+  void _selectFirstOpenRightPanelTab() {
+    if (_todosTabOpen) {
+      _reviewMode = ReviewPanelMode.todos;
+      return;
+    }
+    if (_reviewTabOpen) {
+      _reviewMode = ReviewPanelMode.review;
+      return;
+    }
+    if (_markdownArtifactTabs.isNotEmpty) {
+      _reviewMode = ReviewPanelMode.markdown;
+      _selectedMarkdownArtifactPath = _markdownArtifactTabs.last.reviewPath;
+    }
+  }
+
   void _toggleProjectHistory() {
     setState(() {
       _projectHistoryExpanded = !_projectHistoryExpanded;
@@ -2083,7 +2112,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _projectHistoryExpanded = true;
       _workspaceTodos = const [];
       _chatHistory = const [];
-      _selectedArtifactPath = '';
+      _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
       _status = 'project opened';
@@ -2106,7 +2135,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _projectHistoryExpanded = true;
       _workspaceTodos = const [];
       _chatHistory = const [];
-      _selectedArtifactPath = '';
+      _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
       _status = 'workspace selected';
@@ -3223,10 +3252,62 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       todos: _visibleTodos,
       latestTurnSummary: _latestTurnChangeSummary,
       selectedArtifactPath: _selectedArtifactPath,
+      selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
+      markdownTabs: List.unmodifiable(_markdownArtifactTabs),
       mode: _reviewMode,
+      todosTabOpen: _todosTabOpen,
+      reviewTabOpen: _reviewTabOpen,
       onModeChanged: (mode) {
         setState(() {
           _reviewMode = mode;
+          if (mode == ReviewPanelMode.todos) {
+            _todosTabOpen = true;
+          } else if (mode == ReviewPanelMode.review) {
+            _reviewTabOpen = true;
+          }
+        });
+      },
+      onSelectMarkdown: (path) {
+        setState(() {
+          _selectedMarkdownArtifactPath = path;
+          _reviewMode = ReviewPanelMode.markdown;
+        });
+      },
+      onCloseMode: (mode) {
+        setState(() {
+          if (mode == ReviewPanelMode.todos) {
+            _todosTabOpen = false;
+          } else if (mode == ReviewPanelMode.review) {
+            _reviewTabOpen = false;
+          }
+          if (_reviewMode == mode) {
+            _selectFirstOpenRightPanelTab();
+          }
+        });
+      },
+      onRestoreMode: (mode) {
+        setState(() {
+          if (mode == ReviewPanelMode.todos) {
+            _todosTabOpen = true;
+          } else if (mode == ReviewPanelMode.review) {
+            _reviewTabOpen = true;
+          }
+          _reviewMode = mode;
+          _rightPanelVisible = true;
+        });
+      },
+      onCloseMarkdown: (path) {
+        setState(() {
+          _markdownArtifactTabs.removeWhere((tab) => tab.reviewPath == path);
+          if (_selectedMarkdownArtifactPath == path) {
+            _selectedMarkdownArtifactPath = _markdownArtifactTabs.isEmpty
+                ? ''
+                : _markdownArtifactTabs.last.reviewPath;
+          }
+          if (_reviewMode == ReviewPanelMode.markdown &&
+              _selectedMarkdownArtifactPath.isEmpty) {
+            _selectFirstOpenRightPanelTab();
+          }
         });
       },
       onRefresh: _refreshDiff,
@@ -3465,9 +3546,29 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (reviewPath.trim().isEmpty) {
       return;
     }
+    if (_isMarkdownArtifactPath(reviewPath)) {
+      final absolutePath = artifactAbsolutePath(reviewPath, _workspacePath);
+      if (absolutePath.trim().isEmpty) {
+        return;
+      }
+      setState(() {
+        final tab = _MarkdownArtifactTab.fromPath(
+          reviewPath: reviewPath,
+          absolutePath: absolutePath,
+        );
+        _markdownArtifactTabs
+          ..removeWhere((item) => item.reviewPath == reviewPath)
+          ..add(tab);
+        _selectedMarkdownArtifactPath = reviewPath;
+        _rightPanelVisible = true;
+        _reviewMode = ReviewPanelMode.markdown;
+      });
+      return;
+    }
     setState(() {
       _selectedArtifactPath = reviewPath;
       _rightPanelVisible = true;
+      _reviewTabOpen = true;
       _reviewMode = ReviewPanelMode.review;
     });
   }

@@ -2467,6 +2467,10 @@ bool looksLikeArtifactFilePath(String value) {
   ).hasMatch(base);
 }
 
+bool _isMarkdownArtifactPath(String path) {
+  return _basename(path).toLowerCase().endsWith('.md');
+}
+
 bool _looksLikeExternalLink(String value) {
   final lower = value.trim().toLowerCase();
   return lower.startsWith('http://') ||

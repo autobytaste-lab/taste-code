@@ -1478,16 +1478,22 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}
 }
 
-func TestTodoToolLineStyleUsesGrayToolOutputColor(t *testing.T) {
-	gray := fmt.Sprint(toolDoneBodyStyle.GetForeground())
-	if got := fmt.Sprint(todoToolLineStyle("  ✓ Write tests").GetForeground()); got != gray {
-		t.Fatalf("completed todo foreground = %s, want gray %s", got, gray)
+func TestTodoToolLineStyleUsesStatusColors(t *testing.T) {
+	completed := fmt.Sprint(todoDoneLineStyle.GetForeground())
+	active := fmt.Sprint(todoActiveLineStyle.GetForeground())
+	pending := fmt.Sprint(todoPendingLineStyle.GetForeground())
+
+	if got := fmt.Sprint(todoToolLineStyle("  ✓ Write tests").GetForeground()); got != completed {
+		t.Fatalf("completed todo foreground = %s, want %s", got, completed)
 	}
-	if got := fmt.Sprint(todoToolLineStyle("  ◆ Implement TUI todo list").GetForeground()); got != gray {
-		t.Fatalf("active todo foreground = %s, want gray %s", got, gray)
+	if got := fmt.Sprint(todoToolLineStyle("  ◆ Implement TUI todo list").GetForeground()); got != active {
+		t.Fatalf("active todo foreground = %s, want %s", got, active)
 	}
-	if got := fmt.Sprint(todoToolLineStyle("  ○ Run tests").GetForeground()); got != gray {
-		t.Fatalf("pending todo foreground = %s, want gray %s", got, gray)
+	if got := fmt.Sprint(todoToolLineStyle("  ○ Run tests").GetForeground()); got != pending {
+		t.Fatalf("pending todo foreground = %s, want %s", got, pending)
+	}
+	if completed == active || completed == pending || active == pending {
+		t.Fatalf("todo status colors should be distinct: completed=%s active=%s pending=%s", completed, active, pending)
 	}
 }
 
@@ -1507,8 +1513,8 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "bash running") || !strings.Contains(view, "$ ls -la") {
-		t.Fatalf("running tool block should be visible and non-empty:\n%s", view)
+	if !strings.Contains(view, "Executing running") || !strings.Contains(view, "$ ls -la") || strings.Contains(view, "  $ ls -la") {
+		t.Fatalf("running tool block should be visible as compact single line:\n%s", view)
 	}
 	if !strings.Contains(view, "● I will inspect the workspace.") {
 		t.Fatalf("tool use should keep assistant text above it:\n%s", view)
@@ -1522,7 +1528,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view = model.View()
-	if strings.Contains(view, "bash running") || strings.Contains(view, "command=ls -la") {
+	if strings.Contains(view, "Executing running") || strings.Contains(view, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
 	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || !strings.Contains(view, "stdout 1 line") || strings.Contains(view, "    ok") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") {
@@ -1618,16 +1624,16 @@ func TestBubbleREPLRunningToolSpinnerAnimatesAndStopsWhenDone(t *testing.T) {
 	frame1 := strings.Join(renderToolBlockWithFrame(running, 80, false, 1), "\n")
 	plain0 := stripANSI(frame0)
 	plain1 := stripANSI(frame1)
-	if !strings.Contains(plain0, "◆ bash running") {
+	if !strings.Contains(plain0, "◆ Executing running") {
 		t.Fatalf("running frame 0 should use the fixed tool marker:\n%s", frame0)
 	}
-	if !strings.Contains(plain1, "◆ bash running") {
+	if !strings.Contains(plain1, "◆ Executing running") {
 		t.Fatalf("running frame 1 should keep the fixed tool marker:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
 	frame3 := strings.Join(renderToolBlockWithFrame(running, 80, false, 3), "\n")
 	plain3 := stripANSI(frame3)
-	if plain0 != "◆ bash running $ ls\n  $ ls\n  running\n" || plain1 != "◆ bash running $ ls\n  $ ls\n  running\n" || plain3 != "◆ bash running $ ls\n  $ ls\n  running\n" {
-		t.Fatalf("running reveal animation should keep readable text with a fixed marker:\nframe0:\n%q\nframe1:\n%q\nframe3:\n%q", plain0, plain1, plain3)
+	if plain0 != "◆ Executing running $ ls\n" || plain1 != "◆ Executing running $ ls\n" || plain3 != "◆ Executing running $ ls\n" {
+		t.Fatalf("running reveal animation should keep readable compact text with a fixed marker:\nframe0:\n%q\nframe1:\n%q\nframe3:\n%q", plain0, plain1, plain3)
 	}
 
 	done := running
@@ -2033,6 +2039,39 @@ func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLIgnoresMouseEscapeSequencesInInput(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hello")})
+	model = next.(bubbleREPLModel)
+
+	mousePackets := []string{
+		"\x1b[<64;12;8M", // SGR wheel up press
+		"\x1b[<65;12;8M", // SGR wheel down press
+		"\x1b[64;12;8M",  // rxvt wheel packet
+		"\x1b[M`!!",      // X10 wheel packet
+	}
+	for _, packet := range mousePackets {
+		next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(packet)})
+		model = next.(bubbleREPLModel)
+	}
+
+	if got := string(model.input); got != "hello" {
+		t.Fatalf("mouse escape packets should not be inserted into input, got %q", got)
+	}
+	if model.cursor != len([]rune("hello")) {
+		t.Fatalf("cursor moved after ignored mouse packets: got %d", model.cursor)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" world")})
+	model = next.(bubbleREPLModel)
+	if got := string(model.input); got != "hello world" {
+		t.Fatalf("normal typing should still be inserted, got %q", got)
+	}
+}
+
 func TestBubbleREPLQuitCommandsExit(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		t.Fatalf("submit should not run for quit command")
@@ -2047,6 +2086,74 @@ func TestBubbleREPLQuitCommandsExit(t *testing.T) {
 	}
 	if cmd == nil {
 		t.Fatal("quit command should return tea.Quit command")
+	}
+}
+
+func TestBubbleREPLQuitCancelsSubmitContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	model := newBubbleREPLModel(ctx, BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.cancel = cancel
+	model.busy = true
+
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	model = next.(bubbleREPLModel)
+	if !model.quitting {
+		t.Fatal("ctrl+c should mark model as quitting")
+	}
+	if cmd == nil {
+		t.Fatal("ctrl+c should return tea.Quit command")
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("ctrl+c should cancel the active submit context")
+	}
+}
+
+func TestSendBubbleStreamMsgReturnsWhenContextCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	streamCh := make(chan tea.Msg, 1)
+	streamCh <- bubbleStreamDeltaMsg{Text: "fills buffer"}
+	cancel()
+
+	done := make(chan bool, 1)
+	go func() {
+		done <- sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: "blocked before fix"})
+	}()
+
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatal("send should report false when context is canceled")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("send should not block forever when stream receiver is gone")
+	}
+}
+
+func TestWaitBubbleStreamCmdReturnsWhenContextCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	streamCh := make(chan tea.Msg)
+	cmd := waitBubbleStreamCmd(ctx, streamCh)
+	if cmd == nil {
+		t.Fatal("wait command should be created for a non-nil stream")
+	}
+	cancel()
+
+	done := make(chan tea.Msg, 1)
+	go func() {
+		done <- cmd()
+	}()
+
+	select {
+	case msg := <-done:
+		if msg != nil {
+			t.Fatalf("canceled wait should return nil, got %#v", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("wait command should not block forever after cancellation")
 	}
 }
 
