@@ -1161,6 +1161,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     String? model,
   }) async {
     if (!choice.available) {
+      if (model == null && choice.canReauthorizeOAuth) {
+        await _reauthorizeCodexProvider(choice);
+        return;
+      }
       setState(() {
         _status = choice.detail.trim().isEmpty
             ? '${choice.label} unavailable'
@@ -1216,6 +1220,54 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           ChatMessage.assistant(model == null
               ? 'Provider switch failed: $error'
               : 'Model switch failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<void> _reauthorizeCodexProvider(RuntimeProviderChoice choice) async {
+    setState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+      _status = 'waiting for OAuth';
+    });
+    try {
+      await _api.reauthorizeCodexOAuth();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'OAuth complete';
+      });
+      await _loadProviders();
+      final refreshed = _providerChoices.firstWhere(
+        (candidate) => candidate.id == choice.id,
+        orElse: () => choice,
+      );
+      if (!refreshed.available) {
+        setState(() {
+          _providerLoading = false;
+          _modelLoading = false;
+          _status = refreshed.detail.trim().isEmpty
+              ? 'OAuth unavailable'
+              : refreshed.detail;
+        });
+        return;
+      }
+      await _switchProvider(refreshed);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _providerLoading = false;
+        _modelLoading = false;
+        _providerError = error.toString();
+        _status = 'OAuth failed';
+        _messages.add(
+          ChatMessage.assistant('Codex OAuth failed: $error'),
         );
       });
     }

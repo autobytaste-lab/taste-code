@@ -512,7 +512,10 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "web":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "web", "gateway", "desktop":
+			if topic == "gateway" || topic == "desktop" {
+				topic = "web"
+			}
 			return &HelpTopic{Topic: topic}, nil
 		}
 	}
@@ -583,7 +586,7 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "export":
 		return parseExportArgs(rest[1:], outputFormat)
 
-	case "web":
+	case "web", "gateway", "desktop":
 		return parseWebArgs(rest[1:], model, allowedToolValues, mode, baseCommit, reasoningEffort, allowBroadCwd, themeName)
 
 	case "prompt":
@@ -637,7 +640,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "web":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -647,7 +650,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web":
+		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -661,6 +664,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 
 	topic := rest[0]
 	switch topic {
+	case "gateway", "desktop":
+		return &HelpTopic{Topic: "web"}, nil
 	case "status":
 		return &HelpTopic{Topic: "status"}, nil
 	case "sandbox":

@@ -126,6 +126,7 @@ type BubbleREPLAgentStatus struct {
 	AgentID        string
 	Name           string
 	Status         string
+	Activity       string
 	Responsibility string
 	Model          string
 	Provider       string
@@ -162,7 +163,7 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 	defer cancel()
 	model := newBubbleREPLModel(replCtx, cfg, submit)
 	model.cancel = cancel
-	program := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	program := tea.NewProgram(model, bubbleREPLProgramOptions()...)
 	_, err := program.Run()
 	return err
 }
@@ -308,6 +309,14 @@ type bubbleSubmitDoneMsg struct {
 type bubbleAnimationTickMsg time.Time
 
 const workforcePollInterval = 2 * time.Second
+
+func bubbleREPLProgramOptions() []tea.ProgramOption {
+	// Do not enable Bubble Tea mouse tracking here. Terminal mouse tracking
+	// captures drag events, which prevents the terminal emulator from scanning
+	// and selecting conversation text for copy/paste. Keyboard PageUp/PageDown
+	// remain available for scrollback inside the alt-screen UI.
+	return []tea.ProgramOption{tea.WithAltScreen()}
+}
 
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
 	return bubbleREPLModel{
@@ -601,10 +610,10 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = len(m.input)
 			return m, nil
 		case tea.KeyPgUp:
-			m.scrollBy(-visibleHistoryLines(m.height))
+			m.scrollBy(-m.visibleHistoryLines())
 			return m, nil
 		case tea.KeyPgDown:
-			m.scrollBy(visibleHistoryLines(m.height))
+			m.scrollBy(m.visibleHistoryLines())
 			return m, nil
 		case tea.KeyUp:
 			if m.askPrompt != nil && m.moveAskSelection(-1) {
@@ -1099,6 +1108,10 @@ func (m bubbleREPLModel) View() string {
 		b.WriteString("\n")
 		b.WriteString(appStyle.Render(status))
 	}
+	if workforce := m.liveWorkforceView(); workforce != "" {
+		b.WriteString("\n")
+		b.WriteString(appStyle.Render(workforce))
+	}
 	b.WriteString("\n")
 	b.WriteString(appStyle.Render(m.footer()))
 	return appStyle.Render(b.String())
@@ -1143,7 +1156,7 @@ func pixelRobotTigerLogo() string {
 
 func (m bubbleREPLModel) historyView() string {
 	lines := m.historyLines()
-	visible := visibleHistoryLines(m.height)
+	visible := m.visibleHistoryLines()
 	if visible < 1 {
 		visible = 1
 	}
@@ -1318,7 +1331,7 @@ func (m bubbleREPLModel) footer() string {
 	for _, workforceStatus := range m.workforceFooterLines() {
 		lines = append(lines, fitLine("  "+workforceStatus, m.width))
 	}
-	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details"), m.width))
+	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn scroll · drag to select/copy"), m.width))
 	return strings.Join(lines, "\n")
 }
 
@@ -1957,6 +1970,55 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 	return lines
 }
 
+func (m bubbleREPLModel) liveWorkforceView() string {
+	teams := m.sortedWorkforceTeams()
+	agents := m.sortedStandaloneWorkforceAgents()
+	var activeTeams []BubbleREPLTeamStatus
+	for _, team := range teams {
+		if isActiveWorkforceStatus(team.Status) {
+			activeTeams = append(activeTeams, normalizeWorkforceTeam(team))
+		}
+	}
+	var activeAgents []BubbleREPLAgentStatus
+	for _, agent := range agents {
+		if isActiveWorkforceStatus(agent.Status) {
+			activeAgents = append(activeAgents, normalizeWorkforceAgent(agent))
+		}
+	}
+	if len(activeTeams) == 0 && len(activeAgents) == 0 {
+		return ""
+	}
+	width := max(24, m.width-4)
+	var lines []string
+	lines = append(lines, workforceHeaderStyle.Render("Team progress"))
+	for i, team := range activeTeams {
+		if i >= 3 {
+			lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("... %d more active teams", len(activeTeams)-i)))
+			break
+		}
+		lines = append(lines, fitLine("  "+formatLiveWorkforceTeamLine(team, width-2), width))
+		for j, agent := range team.Agents {
+			agent = normalizeWorkforceAgent(agent)
+			if j >= 5 {
+				lines = append(lines, workforceAgentStyle.Render(fmt.Sprintf("    ... %d more lanes", len(team.Agents)-j)))
+				break
+			}
+			lines = append(lines, fitLine("    "+formatLiveWorkforceAgentLine(agent), width))
+		}
+	}
+	if len(activeAgents) > 0 {
+		lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("  standalone agents working %d", len(activeAgents))))
+		for i, agent := range activeAgents {
+			if i >= 4 {
+				lines = append(lines, workforceAgentStyle.Render(fmt.Sprintf("    ... %d more agents", len(activeAgents)-i)))
+				break
+			}
+			lines = append(lines, fitLine("    "+formatLiveWorkforceAgentLine(agent), width))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
 	if len(m.workforceTeams) == 0 {
 		return nil
@@ -2169,7 +2231,7 @@ func (m *bubbleREPLModel) scrollAfterHistoryChange() {
 
 func (m *bubbleREPLModel) scrollToBottom() {
 	lines := len(m.historyLines())
-	visible := visibleHistoryLines(m.height)
+	visible := m.visibleHistoryLines()
 	m.scroll = lines - visible
 	if m.scroll < 0 {
 		m.scroll = 0
@@ -2179,7 +2241,7 @@ func (m *bubbleREPLModel) scrollToBottom() {
 
 func (m *bubbleREPLModel) clampScroll() {
 	lines := len(m.historyLines())
-	visible := visibleHistoryLines(m.height)
+	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {
 		maxScroll = 0
@@ -2194,12 +2256,23 @@ func (m *bubbleREPLModel) clampScroll() {
 
 func (m bubbleREPLModel) isScrolledToBottom() bool {
 	lines := len(m.historyLines())
-	visible := visibleHistoryLines(m.height)
+	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
 	return m.scroll >= maxScroll
+}
+
+func (m bubbleREPLModel) visibleHistoryLines() int {
+	visible := visibleHistoryLines(m.height)
+	if workforce := m.liveWorkforceView(); workforce != "" {
+		visible -= strings.Count(workforce, "\n") + 2
+	}
+	if visible < 1 {
+		return 1
+	}
+	return visible
 }
 
 func visibleHistoryLines(height int) int {
@@ -3493,7 +3566,7 @@ func splitNumberedDiffCode(line string) (string, string, bool) {
 func compactDiffRowStyle(fg lipgloss.Color, bold bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(fg)
 	if bold {
-		style = style
+		style = style.Bold(true)
 	}
 	return style
 }
@@ -3580,7 +3653,7 @@ func renderCompactCodeSyntax(code string) string {
 func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
 	if bold {
-		style = style
+		style = style.Bold(true)
 	}
 	if italic {
 		style = style.Italic(true)

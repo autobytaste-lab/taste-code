@@ -2513,3 +2513,76 @@ func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
 		t.Fatalf("commit subject = %q", strings.TrimSpace(string(log)))
 	}
 }
+
+func TestCommandRegistryVoiceShortcutExecutesVoicePluginTool(t *testing.T) {
+	tmp := t.TempDir()
+	manager := pluginManagerWithEchoTool(t, tmp, "voice", "voice")
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+
+	out, err := reg.Execute(`/voice build profile=full install=false`)
+	if err != nil {
+		t.Fatalf("execute /voice: %v", err)
+	}
+	for _, want := range []string{`"action": "build"`, `"profile": "full"`, `"install": false`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryVoiceShortcutFriendlyAliases(t *testing.T) {
+	tests := map[string][]string{
+		`/voice plan "dub the launch video"`:      {`"action": "plan"`, `"objective": "dub the launch video"`},
+		`/voice build full`:                       {`"action": "build"`, `"profile": "full"`},
+		`/voice tts "hello world" voice=Allison`:  {`"action": "tts"`, `"text": "hello world"`, `"voice": "Allison"`},
+		`/voice stt audio.mp3 language=auto`:      {`"action": "stt"`, `"input_path": "audio.mp3"`, `"language": "auto"`},
+		`/voice dub movie.mp4 target_language=en`: {`"action": "dub"`, `"input_path": "movie.mp4"`, `"target_language": "en"`},
+		`/voice youtube https://youtu.be/demo`:    {`"action": "youtube"`, `"url": "https://youtu.be/demo"`},
+		`/voice workflow dub-video`:               {`"action": "run"`, `"name": "dub-video"`},
+	}
+	for input, wants := range tests {
+		t.Run(input, func(t *testing.T) {
+			tmp := t.TempDir()
+			manager := pluginManagerWithEchoTool(t, tmp, "voice", "voice")
+			reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+			out, err := reg.Execute(input)
+			if err != nil {
+				t.Fatalf("execute %s: %v", input, err)
+			}
+			for _, want := range wants {
+				if !strings.Contains(out, want) {
+					t.Fatalf("output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	list, err := reg.Execute(`/voice list`)
+	if err != nil {
+		t.Fatalf("execute /voice list: %v", err)
+	}
+	if !strings.Contains(list, "Plugin tool: voice") || !strings.Contains(list, "speech-to-text") || !strings.Contains(list, "workflow_count") {
+		t.Fatalf("unexpected bundled voice list output:\n%s", list)
+	}
+	build, err := reg.Execute(`/voice build profile=core`)
+	if err != nil {
+		t.Fatalf("execute /voice build: %v", err)
+	}
+	for _, want := range []string{"Plugin tool: voice", "\"action\": \"build\"", "\"profile\": \"core\"", "requirements-voice.txt", "BUILD_MANIFEST.json"} {
+		if !strings.Contains(build, want) {
+			t.Fatalf("unexpected bundled voice build output missing %q:\n%s", want, build)
+		}
+	}
+}

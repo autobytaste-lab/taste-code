@@ -2991,7 +2991,7 @@ class _ComposerProviderMenu extends StatelessWidget {
         for (final choice in menuChoices)
           PopupMenuItem<String>(
             value: choice.id,
-            enabled: choice.available,
+            enabled: choice.available || choice.canReauthorizeOAuth,
             child: Row(
               children: [
                 Icon(
@@ -2999,7 +2999,9 @@ class _ComposerProviderMenu extends StatelessWidget {
                   size: choice.active ? 17 : 8,
                   color: choice.active
                       ? _yellow
-                      : (choice.available ? _muted : _toolRunningText),
+                      : (choice.available || choice.canReauthorizeOAuth
+                          ? _muted
+                          : _toolRunningText),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -3012,17 +3014,23 @@ class _ComposerProviderMenu extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: choice.available ? _text : _toolRunningText,
+                          color: choice.available || choice.canReauthorizeOAuth
+                              ? _text
+                              : _toolRunningText,
                           fontSize: 13,
                           fontWeight: FontWeight.w400,
                         ),
                       ),
                       Text(
-                        choice.summary,
+                        choice.canReauthorizeOAuth
+                            ? 'reauthorize ChatGPT OAuth'
+                            : choice.summary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: choice.available ? _muted : _toolRunningText,
+                          color: choice.available || choice.canReauthorizeOAuth
+                              ? _muted
+                              : _toolRunningText,
                           fontSize: 11,
                         ),
                       ),

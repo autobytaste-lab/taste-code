@@ -126,6 +126,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "gsd", Description: "Interact with the bundled GSD plugin", Handler: reg.handleGSD})
 	reg.Register(&SlashCommand{Name: "video", Description: "Plan or build short-form video workflows", Handler: reg.handleVideo})
+	reg.Register(&SlashCommand{Name: "voice", Description: "Plan or execute speech, TTS, dubbing, and audio workflows", Handler: reg.handleVoice})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
 	reg.Register(&SlashCommand{Name: "init", Description: "Create a starter CLAUDE.md for this repo", Handler: reg.handleInit})
 	reg.Register(&SlashCommand{Name: "diff", Description: "Show git diff for current workspace changes", Handler: reg.handleDiff})
@@ -1404,6 +1405,87 @@ func videoPayloadFromText(input string) (string, error) {
 		return marshalPluginPayload(payload)
 	default:
 		return pluginPayloadFromText(input)
+	}
+}
+
+func (r *CommandRegistry) handleVoice(args string, ctx *CommandContext) (string, error) {
+	args = strings.TrimSpace(args)
+	switch strings.ToLower(args) {
+	case "", "help", "-h", "--help":
+		return "Usage: /voice <action> [args]\nExamples:\n  /voice list\n  /voice status\n  /voice plan \"Create English dubbed audio from a Korean interview\"\n  /voice build profile=full\n  /voice tts text=\"Hello world\" engine=edge-tts voice=en-US-AriaNeural\n  /voice stt input_path=audio.mp3 engine=faster-whisper language=auto\n  /voice dub input_path=video.mp4 source_language=ko target_language=en\n  /voice youtube url=https://youtube.com/watch?v=... format=mp3 dry_run=true\n  /voice workflow dub-video\n\nEquivalent to: /plugin run voice <action> [args]", nil
+	}
+	payload, err := voicePayloadFromText(args)
+	if err != nil {
+		return err.Error(), nil
+	}
+	return executePluginToolSlash(ctx, "voice", payload)
+}
+
+func voicePayloadFromText(input string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" || strings.HasPrefix(input, "{") {
+		return pluginPayloadFromText(input)
+	}
+	fields, err := shellFields(input)
+	if err != nil {
+		return "", err
+	}
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	if key, _, ok := strings.Cut(fields[0], "="); ok && strings.TrimSpace(key) != "" {
+		payload := map[string]interface{}{}
+		applyGSDArgs(payload, fields, "")
+		if _, ok := payload["action"]; !ok {
+			return pluginPayloadFromText(input)
+		}
+		return marshalPluginPayload(payload)
+	}
+	action := strings.ToLower(fields[0])
+	switch action {
+	case "new", "plan", "scaffold":
+		payload := map[string]interface{}{"action": "plan"}
+		if action == "scaffold" {
+			payload["action"] = "scaffold"
+		}
+		applyGSDArgs(payload, fields[1:], "objective")
+		return marshalPluginPayload(payload)
+	case "status", "doctor", "build", "list", "search", "tts", "stt", "transcribe", "translate", "clone", "voice-clone", "voice_clone", "dub", "dubbing", "isolate", "separate", "youtube", "download", "extract", "extract-audio", "extract_audio", "batch":
+		payload := map[string]interface{}{"action": action}
+		applyGSDArgs(payload, fields[1:], defaultVoicePositionalKey(action))
+		return marshalPluginPayload(payload)
+	case "workflow":
+		payload := map[string]interface{}{"action": "run"}
+		applyGSDArgs(payload, fields[1:], "name")
+		return marshalPluginPayload(payload)
+	case "asset":
+		payload := map[string]interface{}{"action": "load"}
+		applyGSDArgs(payload, fields[1:], "type")
+		if _, ok := payload["name"]; !ok && len(fields) > 2 {
+			payload["name"] = fields[2]
+		}
+		return marshalPluginPayload(payload)
+	default:
+		return pluginPayloadFromText(input)
+	}
+}
+
+func defaultVoicePositionalKey(action string) string {
+	switch action {
+	case "build":
+		return "profile"
+	case "search":
+		return "query"
+	case "tts", "translate":
+		return "text"
+	case "stt", "transcribe", "dub", "dubbing", "isolate", "separate", "extract", "extract-audio", "extract_audio":
+		return "input_path"
+	case "youtube", "download":
+		return "url"
+	case "clone", "voice-clone", "voice_clone":
+		return "target_text"
+	default:
+		return ""
 	}
 }
 

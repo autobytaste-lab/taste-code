@@ -1,19 +1,15 @@
 # TasteCode
 
 <p align="center">
-  <a href="https://github.com/ultraworkers/tastecode">ultraworkers/tastecode</a>
+  <a href="https://github.com/autobytaste-lab/taste-code">autobytaste-lab/taste-code</a>
   ·
   <a href="./USAGE.md">Usage</a>
   ·
-  <a href="./rust/README.md">Rust workspace</a>
+  <a href="./go/README.md">Go runtime</a>
   ·
-  <a href="./go/cmd/tastecode/doc.go">Go implementation</a>
+  <a href="./clients/flutter/tastecode_ui/README.md">Flutter UI</a>
   ·
-  <a href="./PARITY.md">Parity</a>
-  ·
-  <a href="./ROADMAP.md">Roadmap</a>
-  ·
-  <a href="https://discord.gg/5TUQKqFWd">UltraWorkers Discord</a>
+  <a href="./go/docs/flutter-mac-mobile-runtime-architecture.md">Runtime architecture</a>
 </p>
 
 <p align="center">
@@ -22,10 +18,12 @@
 
 **TasteCode is a CLI agent harness for autonomous coding workflows.** It provides an interactive REPL, one-shot prompts, session persistence, multi-provider support (Anthropic, OpenAI-compatible, xAI, DashScope), and a rich tool system — all designed to be both human-friendly and machine-consumable.
 
-Available in **Rust** (stable) and **Go** (v0.1.0).
+The active implementation in this workspace is the **Go runtime** plus the
+**Flutter desktop/mobile client**.
 
 > [!TIP]
-> Start with [`USAGE.md`](./USAGE.md) for build instructions, auth setup, CLI commands, session management, and provider configuration. Run `tastecode doctor` as your first health check after building. See [`rust/README.md`](./rust/README.md) for the Rust workspace layout or scroll down for the Go implementation.
+> Run `make check` from the repository root before shipping changes. Run
+> `tastecode doctor` as the first runtime health check after building.
 
 ## What it does
 
@@ -47,56 +45,47 @@ Available in **Rust** (stable) and **Go** (v0.1.0).
 - **Remote triggers** — webhook integration and remote action dispatching
 - **OAuth authentication** — bearer token support alongside API keys
 
-## Quick start (Rust)
+## Quick Start
 
 ```bash
 # 1. Clone and build
-git clone https://github.com/ultraworkers/tastecode
-cd tastecode/rust
-cargo build --workspace
-
-# 2. Set your API key
-export ANTHROPIC_API_KEY="sk-ant-..."
-
-# 3. Verify everything is wired correctly
-./target/debug/tastecode doctor
-
-# 4. Run a prompt
-./target/debug/tastecode prompt "say hello"
-```
-
-> [!NOTE]
-> **Windows (PowerShell):** the binary is `tastecode.exe`. Use `.\target\debug\tastecode.exe` or run `cargo run -- prompt "say hello"` to skip path lookup.
-
-### Interactive REPL
-
-```bash
-cd rust
-./target/debug/tastecode
-# then type commands like: /status, /cost, /compact, /doctor
-```
-
-### JSON output for automation
-
-```bash
-./target/debug/tastecode --output-format json prompt "summarize src/main.rs"
-./target/debug/tastecode --output-format json status
-./target/debug/tastecode --output-format json sandbox
-```
-
-## Quick start (Go) — v0.1.0
-
-```bash
-# 1. Clone and build
-git clone https://github.com/ultraworkers/tastecode
-cd tastecode/go
+git clone https://github.com/autobytaste-lab/taste-code
+cd taste-code/go
 go build ./cmd/tastecode
 
 # 2. Set your API key
 export ANTHROPIC_API_KEY="sk-ant-..."
 
-# 3. Run a prompt
-./tastecode-go prompt "say hello"
+# 3. Run a health check and a prompt
+./tastecode doctor
+./tastecode prompt "say hello"
+```
+
+### Root Verification
+
+```bash
+make check
+make build
+```
+
+### Interactive REPL
+
+```bash
+cd go
+./tastecode
+# then type commands like: /status, /cost, /compact, /doctor
+```
+
+### Flutter macOS App
+
+```bash
+./server.sh
+```
+
+For Cloudflare Tunnel pairing:
+
+```bash
+./server.sh --tunnel
 ```
 
 ### Go CLI commands
@@ -230,15 +219,12 @@ Any model name not matching an alias is passed through verbatim — use this for
 
 | File | Purpose |
 |---|---|
-| [`USAGE.md`](./USAGE.md) | Build, auth, CLI commands, sessions, config, providers, mock harness |
-| [`rust/README.md`](./rust/README.md) | Crate map, features, workspace layout, model aliases |
+| [`Makefile`](./Makefile) | Root production checks and build entry points |
+| [`go/README.md`](./go/README.md) | Go runtime package map and operational notes |
 | [`go/cmd/tastecode/doc.go`](./go/cmd/tastecode/doc.go) | Go implementation entry point documentation |
-| [`PARITY.md`](./PARITY.md) | Rust-port parity status and migration notes |
-| [`ROADMAP.md`](./ROADMAP.md) | Active roadmap, clawability goals, immediate backlog |
-| [`PHILOSOPHY.md`](./PHILOSOPHY.md) | Project intent — autonomous development via coordinated agents |
-| [`docs/architecture.md`](./docs/architecture.md) | System architecture overview |
-| [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) | Context window growth, compaction, and performance tuning |
-| [`docs/container.md`](./docs/container.md) | Docker/Podman container workflow |
+| [`go/docs/architecture.md`](./go/docs/architecture.md) | Go runtime system architecture |
+| [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter macOS/mobile and Go runtime communication architecture |
+| [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter client setup |
 
 ## Ecosystem
 
@@ -250,28 +236,17 @@ TasteCode is part of the UltraWorkers toolchain:
 
 ## Verification
 
-### Rust
 ```bash
-cd rust
-cargo test --workspace
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-### Go
-```bash
-cd go
-go test ./...
-go vet ./...
-gofmt -w .
+make check
+make build
 ```
 
 ## Versions
 
 | Implementation | Version | Status |
 |---|---|---|
-| **Rust** | latest (main) | Stable — production-ready |
-| **Go** | `v0.1.0` ([tag](https://github.com/ultraworkers/tastecode/releases/tag/v0.1.0)) | Alpha — initial release, feature-complete core with TUI REPL |
+| **Go runtime** | `v0.1.0` | Active runtime |
+| **Flutter UI** | `0.1.0` | Active macOS/mobile client |
 
 ## Ownership / affiliation disclaimer
 

@@ -25,6 +25,7 @@ type CronRegistry struct {
 	entries map[string]*CronEntry
 	ticker  *time.Ticker
 	stopCh  chan struct{}
+	running bool
 	mu      sync.RWMutex
 }
 
@@ -32,8 +33,6 @@ type CronRegistry struct {
 func NewCronRegistry() *CronRegistry {
 	return &CronRegistry{
 		entries: make(map[string]*CronEntry),
-		ticker:  time.NewTicker(1 * time.Second),
-		stopCh:  make(chan struct{}),
 	}
 }
 
@@ -118,22 +117,45 @@ func (cr *CronRegistry) Tick() []string {
 
 // Start begins the cron scheduler loop.
 func (cr *CronRegistry) Start() {
-	go func() {
+	cr.mu.Lock()
+	if cr.running {
+		cr.mu.Unlock()
+		return
+	}
+	ticker := time.NewTicker(1 * time.Second)
+	stopCh := make(chan struct{})
+	cr.ticker = ticker
+	cr.stopCh = stopCh
+	cr.running = true
+	cr.mu.Unlock()
+
+	go func(ticker *time.Ticker, stopCh <-chan struct{}) {
+		defer ticker.Stop()
 		for {
 			select {
-			case <-cr.ticker.C:
+			case <-ticker.C:
 				cr.Tick()
-			case <-cr.stopCh:
-				cr.ticker.Stop()
+			case <-stopCh:
 				return
 			}
 		}
-	}()
+	}(ticker, stopCh)
 }
 
 // Stop halts the cron scheduler.
 func (cr *CronRegistry) Stop() {
-	close(cr.stopCh)
+	cr.mu.Lock()
+	if !cr.running {
+		cr.mu.Unlock()
+		return
+	}
+	stopCh := cr.stopCh
+	cr.stopCh = nil
+	cr.ticker = nil
+	cr.running = false
+	cr.mu.Unlock()
+
+	close(stopCh)
 }
 
 // parseDuration parses a simple duration string.

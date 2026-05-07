@@ -1977,6 +1977,17 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(composerModelChoices(session, [choice], ['gpt-5.5', 'o4-mini']),
         ['gpt-5.5', 'o4-mini']);
     expect(markActiveProviderChoice([choice], 'local').single.active, isFalse);
+
+    final expiredCodex = RuntimeProviderChoice.fromJson({
+      'id': 'chatgpt',
+      'label': 'ChatGPT',
+      'provider': 'openai',
+      'model': 'gpt-5.5',
+      'auth': 'oauth',
+      'available': false,
+      'detail': 'OAuth token expired',
+    });
+    expect(expiredCodex.canReauthorizeOAuth, isTrue);
   });
 }
 

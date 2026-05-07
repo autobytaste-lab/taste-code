@@ -1248,6 +1248,52 @@ func TestBubbleREPLDisplaysWorkforceStatusFromStream(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_1",
+			Name:       "ship feature",
+			Status:     "running",
+			TaskCount:  3,
+			AgentCount: 3,
+			Summary: BubbleREPLTeamSummary{
+				Running:   1,
+				Completed: 1,
+				Failed:    1,
+			},
+			Agents: []BubbleREPLAgentStatus{
+				{AgentID: "agent_1", Name: "researcher", Status: "completed", Responsibility: "research", Model: "qwopus"},
+				{AgentID: "agent_2", Name: "builder", Status: "running", Activity: "using bash", Responsibility: "implement", Model: "gpt-test", Provider: "openai", WorkspaceMode: "git_worktree"},
+				{AgentID: "agent_3", Name: "reviewer", Status: "failed", Responsibility: "review"},
+			},
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	view := model.View()
+	for _, want := range []string{
+		"Team progress",
+		"team ship feature",
+		"[######!!!!!!------]",
+		"done 1/3",
+		"run 1",
+		"fail 1",
+		"builder",
+		"now: using bash",
+		"implement",
+		"git_worktree",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("live workforce progress missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{
@@ -1295,7 +1341,6 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
-	model.width = 120
 	model.height = 40
 	model.history = []bubbleEntry{
 		{Role: "user", Content: "inspect"},
@@ -2036,6 +2081,24 @@ func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 	}
 	if !model.followTail {
 		t.Fatal("scrolling back to bottom should resume following the tail")
+	}
+}
+
+func TestBubbleREPLProgramOptionsDoNotEnableMouseTracking(t *testing.T) {
+	opts := bubbleREPLProgramOptions()
+	if len(opts) != 1 {
+		t.Fatalf("program options = %d, want only alt-screen so terminal selection remains available", len(opts))
+	}
+}
+
+func TestBubbleREPLFooterDocumentsTerminalTextSelection(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "session-test"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 140
+	view := stripANSI(model.View())
+	if !strings.Contains(view, "drag to select/copy") {
+		t.Fatalf("footer should advertise terminal text selection after mouse tracking is disabled:\n%s", view)
 	}
 }
 

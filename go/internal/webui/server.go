@@ -76,6 +76,7 @@ type Config struct {
 	ProviderChoices   func() []ProviderChoice
 	ProviderModels    func(context.Context) ([]string, error)
 	SwitchProvider    func(ProviderSwitchRequest) (ProviderSwitchResult, error)
+	CodexOAuthLogin   func(context.Context) (ProviderAuthResult, error)
 	PublicBaseURL     string
 }
 
@@ -189,6 +190,8 @@ func NewHandler(cfg Config) http.Handler {
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", server.handleIndex)
+	mux.HandleFunc("/api/health", server.handleHealth)
+	mux.HandleFunc("/api/gateway/status", server.handleGatewayStatus)
 	mux.HandleFunc("/api/session", server.handleSession)
 	mux.HandleFunc("/api/pairing", server.handlePairing)
 	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
@@ -196,6 +199,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
 	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
+	mux.HandleFunc("/api/providers/codex/oauth/login", server.handleCodexOAuthLogin)
 	mux.HandleFunc("/api/files", server.handleFiles)
 	mux.HandleFunc("/api/todos", server.handleTodos)
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
@@ -277,6 +281,37 @@ type sessionResponse struct {
 	ContextMax      uint32 `json:"contextMax"`
 }
 
+type healthResponse struct {
+	OK             bool   `json:"ok"`
+	Status         string `json:"status"`
+	RuntimeReady   bool   `json:"runtimeReady"`
+	SessionID      string `json:"sessionId,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	ProviderHealth string `json:"providerHealth,omitempty"`
+	ProviderError  string `json:"providerError,omitempty"`
+	CWD            string `json:"cwd,omitempty"`
+	Timestamp      string `json:"timestamp"`
+}
+
+type gatewayStatusResponse struct {
+	OK                  bool     `json:"ok"`
+	Status              string   `json:"status"`
+	RuntimeReady        bool     `json:"runtimeReady"`
+	SessionID           string   `json:"sessionId,omitempty"`
+	BaseURL             string   `json:"baseUrl"`
+	PublicURL           string   `json:"publicUrl,omitempty"`
+	LANURLs             []string `json:"lanUrls"`
+	PairingAvailable    bool     `json:"pairingAvailable"`
+	PairingCodeExpires  string   `json:"pairingCodeExpires,omitempty"`
+	PairingAuthRequired bool     `json:"pairingAuthRequired"`
+	CloudflareRequest   bool     `json:"cloudflareRequest"`
+	TunnelConfigured    bool     `json:"tunnelConfigured"`
+	TunnelHint          string   `json:"tunnelHint,omitempty"`
+	PermissionMode      string   `json:"permissionMode,omitempty"`
+	CWD                 string   `json:"cwd,omitempty"`
+	Message             string   `json:"message"`
+}
+
 type pairingResponse struct {
 	Code      string   `json:"code"`
 	Token     string   `json:"token,omitempty"`
@@ -354,6 +389,14 @@ type ProviderSwitchResult struct {
 	Auth         string `json:"auth,omitempty"`
 	SettingsPath string `json:"settingsPath,omitempty"`
 	ContextMax   uint32 `json:"contextMax,omitempty"`
+}
+
+type ProviderAuthResult struct {
+	Provider  string    `json:"provider"`
+	Status    string    `json:"status"`
+	Path      string    `json:"path,omitempty"`
+	AccountID string    `json:"accountId,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitempty"`
 }
 
 type providersResponse struct {
@@ -717,7 +760,7 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 }
 
 func isPairingPath(path string) bool {
-	return path == "/api/pairing" || path == "/api/pairing/verify"
+	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status"
 }
 
 func (s *Server) requiresPairingAuth(r *http.Request) bool {
@@ -972,6 +1015,23 @@ func (s *Server) handleProviderSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (s *Server) handleCodexOAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.cfg.CodexOAuthLogin == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Codex OAuth login is not configured"})
+		return
+	}
+	result, err := s.cfg.CodexOAuthLogin(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) providersResponse() providersResponse {
 	choices := []ProviderChoice{}
 	if s.cfg.ProviderChoices != nil {
@@ -1032,6 +1092,72 @@ func (s *Server) applyProviderResult(result ProviderSwitchResult) {
 	}
 	if result.ContextMax > 0 {
 		s.cfg.ContextMax = result.ContextMax
+	}
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	status := "ready"
+	if strings.TrimSpace(s.cfg.ProviderError) != "" {
+		status = "degraded"
+	}
+	writeJSON(w, http.StatusOK, healthResponse{
+		OK:             true,
+		Status:         status,
+		RuntimeReady:   s.cfg.Submit != nil,
+		SessionID:      s.cfg.SessionID,
+		Provider:       s.cfg.Provider,
+		ProviderHealth: s.cfg.ProviderHealth,
+		ProviderError:  s.cfg.ProviderError,
+		CWD:            s.cfg.CWD,
+		Timestamp:      time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) handleGatewayStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.currentGatewayStatus(r))
+}
+
+func (s *Server) currentGatewayStatus(r *http.Request) gatewayStatusResponse {
+	pairing := s.currentPairingResponse(r, false)
+	publicURL := strings.TrimSpace(pairing.PublicURL)
+	tunnelConfigured := publicURL != "" || strings.TrimSpace(os.Getenv("TASTECODE_CLOUDFLARE_URL")) != "" || strings.TrimSpace(os.Getenv("TASTECODE_PUBLIC_BASE_URL")) != ""
+	status := "ready"
+	message := "TasteCode desktop gateway is running on this Mac. Pair the mobile app with the current code to connect."
+	if strings.TrimSpace(s.cfg.ProviderError) != "" {
+		status = "degraded"
+		message = "TasteCode desktop gateway is running, but the selected model provider reported a problem."
+	}
+	tunnelHint := ""
+	if tunnelConfigured {
+		tunnelHint = "Public tunnel detected; mobile clients can use the public URL after pairing."
+	} else {
+		tunnelHint = "No public tunnel detected; use a LAN URL or start with --cloudflare-tunnel for remote access."
+	}
+	return gatewayStatusResponse{
+		OK:                  true,
+		Status:              status,
+		RuntimeReady:        s.cfg.Submit != nil,
+		SessionID:           s.cfg.SessionID,
+		BaseURL:             pairing.BaseURL,
+		PublicURL:           publicURL,
+		LANURLs:             pairing.LANURLs,
+		PairingAvailable:    pairing.Code != "",
+		PairingCodeExpires:  pairing.ExpiresAt,
+		PairingAuthRequired: s.requiresPairingAuth(r),
+		CloudflareRequest:   isCloudflareForwardedRequest(r),
+		TunnelConfigured:    tunnelConfigured,
+		TunnelHint:          tunnelHint,
+		PermissionMode:      s.currentPermissionMode(),
+		CWD:                 s.cfg.CWD,
+		Message:             message,
 	}
 }
 

@@ -90,6 +90,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
 	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
 	{Name: "video", Summary: "Plan or build short-form video workflows", ArgumentHint: strPtr("<new|ugc|clip|reframe|demo|youtube|storyboard|render-plan|status> [args]"), ResumeSupported: true},
+	{Name: "voice", Summary: "Plan or execute speech, TTS, dubbing, and audio workflows", ArgumentHint: strPtr("<plan|build|status|tts|stt|translate|dub|isolate|youtube> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
 	{Name: "autonomous", Aliases: []string{"auto"}, Summary: "Start or inspect autonomous multi-agent cowork mode", ArgumentHint: strPtr("[start <task>|status <team-id>]"), ResumeSupported: true},
 	{Name: "automation", Aliases: []string{"automate"}, Summary: "Run the next planned roadmap phase", ArgumentHint: strPtr("[status|continue]"), ResumeSupported: true},
@@ -406,7 +407,7 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
-var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "provider", "models"}
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "voice", "provider", "models"}
 
 // DefaultSlashCommandSuggestions returns the curated command guide shown for an
 // empty slash prompt in the TUI.
@@ -555,6 +556,8 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 		return suggestGSDArguments(remainder, limit)
 	case "video":
 		return suggestVideoArguments(remainder, limit)
+	case "voice":
+		return suggestVoiceArguments(remainder, limit)
 	case "models":
 		return suggestModelsArguments(remainder, limit)
 	case "provider", "providers":
@@ -586,6 +589,38 @@ func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSu
 	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
 	for _, item := range items {
 		name := strings.TrimPrefix(item.Command, "/video ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/voice plan", Hint: "\"<objective>\"", Summary: "Create a voice/audio planning session"},
+		{Command: "/voice build", Hint: "profile=<core|stt|isolation|clone|full> [install=true]", Summary: "Scaffold or build a local voice production runtime"},
+		{Command: "/voice status", Summary: "Show voice dependency and session status"},
+		{Command: "/voice tts", Hint: "text=\"<script>\" [engine=edge-tts] [voice=<id>]", Summary: "Generate or plan text-to-speech audio"},
+		{Command: "/voice stt", Hint: "input_path=<audio> [engine=faster-whisper]", Summary: "Transcribe speech to subtitles or text"},
+		{Command: "/voice translate", Hint: "text_path=<file> target_language=<lang>", Summary: "Translate text or subtitle artifacts"},
+		{Command: "/voice dub", Hint: "input_path=<video> target_language=<lang>", Summary: "Plan an end-to-end dubbed media pipeline"},
+		{Command: "/voice isolate", Hint: "input_path=<audio|video>", Summary: "Separate vocals and accompaniment stems"},
+		{Command: "/voice youtube", Hint: "url=<video-url> [format=mp3]", Summary: "Download or plan YouTube audio extraction"},
+		{Command: "/voice workflow", Hint: "<speech-to-text|tts|dub-video|voice-clone|batch-pipeline>", Summary: "Load a bundled voice workflow"},
+		{Command: "/voice list", Summary: "List bundled voice assets"},
+		{Command: "/voice search", Hint: "<query>", Summary: "Search bundled voice assets"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/voice ")
 		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
 			result = append(result, item)
 			if len(result) >= limit {

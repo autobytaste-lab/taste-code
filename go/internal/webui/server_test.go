@@ -54,6 +54,67 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 }
 
+func TestHealthEndpointIsUnauthenticatedPreflight(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		Provider:       "local",
+		ProviderHealth: "ok",
+		SessionID:      "session-health",
+		CWD:            t.TempDir(),
+		PermissionMode: "workspace-write",
+		PublicBaseURL:  "https://tastecode.example.com",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Host = "tastecode.example.com"
+	req.Header.Set("CF-Ray", "abc-SJC")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body healthResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	if !body.OK || !body.RuntimeReady || body.SessionID != "session-health" || body.Provider != "local" {
+		t.Fatalf("unexpected health body: %+v", body)
+	}
+}
+
+func TestGatewayStatusEndpointReportsPairingAndTunnel(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		SessionID:      "session-gateway",
+		CWD:            t.TempDir(),
+		PermissionMode: "danger-full-access",
+		PublicBaseURL:  "https://tastecode.example.com",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/gateway/status", nil)
+	req.Host = "tastecode.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("CF-Ray", "abc-SJC")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body gatewayStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode gateway status: %v", err)
+	}
+	if !body.OK || !body.RuntimeReady || !body.PairingAvailable || !body.PairingAuthRequired || !body.CloudflareRequest {
+		t.Fatalf("unexpected status booleans: %+v", body)
+	}
+	if body.SessionID != "session-gateway" || body.PublicURL != "https://tastecode.example.com" || !body.TunnelConfigured {
+		t.Fatalf("unexpected gateway identity/tunnel: %+v", body)
+	}
+	if body.PermissionMode != "danger-full-access" || body.BaseURL != "https://tastecode.example.com" {
+		t.Fatalf("unexpected gateway mode/base URL: %+v", body)
+	}
+}
+
 func TestPairingEndpointVerifiesCode(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -499,6 +560,40 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	}
 	if session.Provider != "codex" || session.Model != "gpt-5.5" || session.ContextMax != 256000 {
 		t.Fatalf("session not updated after provider switch: %+v", session)
+	}
+}
+
+func TestCodexOAuthLoginEndpoint(t *testing.T) {
+	called := false
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    t.TempDir(),
+		CodexOAuthLogin: func(ctx context.Context) (ProviderAuthResult, error) {
+			called = true
+			return ProviderAuthResult{
+				Provider:  "codex",
+				Status:    "ok",
+				Path:      "/tmp/auth.json",
+				AccountID: "acct_test",
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/providers/codex/oauth/login", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !called {
+		t.Fatalf("CodexOAuthLogin was not called")
+	}
+	var result ProviderAuthResult
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.Provider != "codex" || result.Status != "ok" || result.AccountID != "acct_test" {
+		t.Fatalf("unexpected result: %+v", result)
 	}
 }
 
