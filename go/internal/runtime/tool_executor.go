@@ -198,7 +198,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return executeBuiltinTool(canonicalName, input)
 	case "mcp_auth":
 		if t.mcpManager != nil {
-			return t.handleMcpAuth(input)
+			return t.handleMcpAuth(ctx, input)
 		}
 		return executeBuiltinTool(canonicalName, input)
 	case "mcp":
@@ -1208,44 +1208,20 @@ func (t *toolExecutor) handleMcpReadResource(ctx context.Context, input string) 
 	return toJSON(result)
 }
 
-func (t *toolExecutor) handleMcpAuth(input string) (string, error) {
-	var params struct {
-		Server string `json:"server"`
-	}
+func (t *toolExecutor) handleMcpAuth(ctx context.Context, input string) (string, error) {
+	var params mcppkg.McpOAuthRequest
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid mcp_auth input: %w", err)
 	}
-	requested := strings.TrimSpace(params.Server)
-	params.Server = t.resolveMcpServerName(params.Server)
 	if strings.TrimSpace(params.Server) == "" {
 		return "", fmt.Errorf("mcp_auth requires server")
 	}
-	for _, serverName := range t.mcpManager.ServerNames() {
-		if serverName == params.Server {
-			transport := "stdio"
-			for _, snapshot := range t.mcpManager.StatusSnapshots() {
-				if snapshot.ServerName == params.Server && snapshot.Transport != "" {
-					transport = snapshot.Transport
-					break
-				}
-			}
-			return toJSON(map[string]interface{}{
-				"server":    params.Server,
-				"status":    "configured",
-				"transport": transport,
-				"message":   fmt.Sprintf("%s MCP authentication is supplied by the configured transport settings", transport),
-			})
-		}
+	params.Server = t.resolveMcpServerName(params.Server)
+	result, err := t.mcpManager.Auth(ctx, params)
+	if err != nil {
+		return "", err
 	}
-	if unsupported, ok := t.mcpManager.UnsupportedServer(params.Server); ok {
-		return toJSON(mcpAuthUnsupportedStatus(unsupported))
-	}
-	if requested != params.Server {
-		if unsupported, ok := t.mcpManager.UnsupportedServer(requested); ok {
-			return toJSON(mcpAuthUnsupportedStatus(unsupported))
-		}
-	}
-	return "", fmt.Errorf("unknown MCP server %q", params.Server)
+	return toJSON(result)
 }
 
 func mcpAuthUnsupportedStatus(server mcppkg.UnsupportedMcpServer) map[string]interface{} {

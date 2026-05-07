@@ -652,6 +652,86 @@ func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryCopyWritesRequestedFile(t *testing.T) {
+	tmp := t.TempDir()
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("copy this transcript"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("copied response")}),
+	}
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		CWD: tmp,
+	})
+
+	out, err := reg.Execute("/copy --format text copies/session.txt")
+	if err != nil {
+		t.Fatalf("execute copy: %v", err)
+	}
+	if !strings.Contains(out, "Copied conversation export to file") || !strings.Contains(out, "session.txt") {
+		t.Fatalf("unexpected copy output:\n%s", out)
+	}
+	data, err := os.ReadFile(filepath.Join(tmp, "copies", "session.txt"))
+	if err != nil {
+		t.Fatalf("read copy file: %v", err)
+	}
+	for _, want := range []string{"Conversation Export", "copy this transcript", "copied response"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("copy file missing %q:\n%s", want, string(data))
+		}
+	}
+}
+
+func TestCommandRegistryFeedbackPersistsJSONL(t *testing.T) {
+	tmp := t.TempDir()
+	sess := session.New()
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+		CWD:          tmp,
+		Version:      "test-version",
+		ModelName:    "test-model",
+		ProviderName: "test-provider",
+	})
+
+	out, err := reg.Execute("/feedback please persist this")
+	if err != nil {
+		t.Fatalf("execute feedback: %v", err)
+	}
+	if !strings.Contains(out, "Feedback saved") || !strings.Contains(out, "feedback.jsonl") {
+		t.Fatalf("unexpected feedback output:\n%s", out)
+	}
+	data, err := os.ReadFile(filepath.Join(tmp, ".tastecode", "feedback.jsonl"))
+	if err != nil {
+		t.Fatalf("read feedback jsonl: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("feedback line count = %d, want 1: %q", len(lines), data)
+	}
+	var entry map[string]interface{}
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+		t.Fatalf("invalid feedback json: %v\n%s", err, lines[0])
+	}
+	for key, want := range map[string]string{
+		"feedback":   "please persist this",
+		"version":    "test-version",
+		"model":      "test-model",
+		"provider":   "test-provider",
+		"session_id": sess.SessionID,
+	} {
+		if entry[key] != want {
+			t.Fatalf("entry[%s] = %v, want %s; entry=%v", key, entry[key], want, entry)
+		}
+	}
+	if strings.TrimSpace(fmt.Sprint(entry["created_at"])) == "" {
+		t.Fatalf("created_at missing: %v", entry)
+	}
+}
+
 func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
 	tmp := t.TempDir()
 	sess := session.New()

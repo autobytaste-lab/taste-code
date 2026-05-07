@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 // State represents the lifecycle state of an MCP server connection.
@@ -53,7 +55,8 @@ type ServerConfig struct {
 	URL       string            `json:"url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
 	// HeadersHelper is an optional command that returns dynamic HTTP headers for remote MCP requests.
-	HeadersHelper string `json:"headers_helper,omitempty"`
+	HeadersHelper string                 `json:"headers_helper,omitempty"`
+	OAuth         *config.McpOAuthConfig `json:"oauth,omitempty"`
 }
 
 // Message represents a JSON-RPC message exchanged with an MCP server.

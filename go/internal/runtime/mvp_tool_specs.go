@@ -1320,7 +1320,10 @@ func mvpToolSpecs() []ToolSpec {
 				"type":     "object",
 				"required": []string{"server"},
 				"properties": map[string]interface{}{
-					"server": map[string]interface{}{"type": "string"},
+					"server":       map[string]interface{}{"type": "string"},
+					"action":       map[string]interface{}{"type": "string", "enum": []string{"status", "begin", "login", "exchange", "clear", "logout"}},
+					"code":         map[string]interface{}{"type": "string", "description": "OAuth authorization code returned to the callback URL. Required for action=exchange."},
+					"redirect_uri": map[string]interface{}{"type": "string", "description": "Optional loopback redirect URI override for action=begin."},
 				},
 				"additionalProperties": false,
 			},

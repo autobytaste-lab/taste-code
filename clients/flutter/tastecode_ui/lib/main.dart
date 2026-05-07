@@ -18,6 +18,7 @@ part 'src/components/sidebar.dart';
 part 'src/components/review_panel.dart';
 part 'src/components/terminal_panel.dart';
 part 'src/components/composer.dart';
+part 'src/components/server_control.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 
@@ -56,6 +57,8 @@ const _defaultRightPanelWidth = 560.0;
 const _maxRightPanelWidth = 820.0;
 const _minTerminalPanelHeight = 240.0;
 const _defaultTerminalPanelHeight = 360.0;
+const _minTerminalPanelWidth = 420.0;
+const _defaultTerminalPanelWidth = double.infinity;
 const _reviewDiffFontSize = 12.0;
 const _reviewDiffLineHeight = 1.32;
 const _permissionModeReadOnly = 'read-only';
@@ -820,6 +823,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   double _leftSidebarWidth = _defaultLeftSidebarWidth;
   double _rightPanelWidth = _defaultRightPanelWidth;
   double _terminalPanelHeight = _defaultTerminalPanelHeight;
+  double _terminalPanelWidth = _defaultTerminalPanelWidth;
   String _sidebarSearch = '';
   String _developerLogsError = '';
   String _providerError = '';
@@ -1471,6 +1475,28 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       terminal.clear();
       _status = 'terminal cleared';
     });
+  }
+
+  void _closeTerminal(String id) {
+    EmbeddedTerminalSession? closed;
+    setState(() {
+      final index = _embeddedTerminals.indexWhere((item) => item.id == id);
+      if (index < 0) {
+        return;
+      }
+      closed = _embeddedTerminals.removeAt(index);
+      if (_activeEmbeddedTerminalId == id) {
+        if (_embeddedTerminals.isEmpty) {
+          _activeEmbeddedTerminalId = null;
+          _terminalVisible = false;
+        } else {
+          final nextIndex = math.min(index, _embeddedTerminals.length - 1);
+          _activeEmbeddedTerminalId = _embeddedTerminals[nextIndex].id;
+        }
+      }
+      _status = _embeddedTerminals.isEmpty ? 'terminal closed' : 'terminal closed';
+    });
+    closed?.dispose();
   }
 
   void _setDeveloperLogsVisible(bool visible) {
@@ -2833,6 +2859,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  Future<void> _showServerControlDialog() async {
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _ServerControlDialog(
+        api: _api,
+        workspacePath: _workspacePath,
+        onPairRuntime: () {
+          Navigator.of(context).pop();
+          unawaited(_showPairRuntimeDialog());
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final showNewChatLanding = _messages.isEmpty;
@@ -2920,6 +2963,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                 }
                 _setDeveloperLogsVisible(!_developerLogsVisible);
               },
+              onOpenServerControl: _showServerControlDialog,
               onPairRuntime: _showPairRuntimeDialog,
             ),
             Expanded(
@@ -2952,6 +2996,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       math.min(_minTerminalPanelHeight, maxTerminalHeight);
                   final terminalHeight = _terminalPanelHeight
                       .clamp(minTerminalHeight, maxTerminalHeight)
+                      .toDouble();
+                  final maxTerminalWidth = constraints.maxWidth;
+                  final minTerminalWidth =
+                      math.min(_minTerminalPanelWidth, maxTerminalWidth);
+                  final terminalWidth = _terminalPanelWidth
+                      .clamp(minTerminalWidth, maxTerminalWidth)
                       .toDouble();
                   final contentBottomPadding = mobileLayout
                       ? math.max(
@@ -3070,27 +3120,59 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                         ),
                       ),
                       if (!mobileLayout && _terminalVisible)
-                        SizedBox(
-                          height: terminalHeight,
-                          width: double.infinity,
-                          child: _TerminalPanel(
-                            terminals: _embeddedTerminals,
-                            activeTerminalId: _activeEmbeddedTerminal?.id,
-                            onSelectTerminal: (id) {
-                              setState(() {
-                                _activeEmbeddedTerminalId = id;
-                              });
-                            },
-                            onCreateTerminal: _createTerminal,
-                            onClear: _clearActiveTerminalHistory,
-                            onResizeHeight: (deltaY) {
-                              setState(() {
-                                _terminalPanelHeight = (_terminalPanelHeight -
-                                        deltaY)
-                                    .clamp(minTerminalHeight, maxTerminalHeight)
-                                    .toDouble();
-                              });
-                            },
+                        Align(
+                          alignment: Alignment.bottomRight,
+                          child: SizedBox(
+                            height: terminalHeight,
+                            width: terminalWidth,
+                            child: Row(
+                              children: [
+                                _SidebarResizeHandle(
+                                  onDragDelta: (delta) {
+                                    setState(() {
+                                      final currentWidth =
+                                          terminalWidth.isFinite
+                                              ? terminalWidth
+                                              : maxTerminalWidth;
+                                      _terminalPanelWidth =
+                                          (currentWidth - delta)
+                                              .clamp(minTerminalWidth,
+                                                  maxTerminalWidth)
+                                              .toDouble();
+                                    });
+                                  },
+                                  onReset: () {
+                                    setState(() {
+                                      _terminalPanelWidth = maxTerminalWidth;
+                                    });
+                                  },
+                                ),
+                                Expanded(
+                                  child: _TerminalPanel(
+                                    terminals: _embeddedTerminals,
+                                    activeTerminalId:
+                                        _activeEmbeddedTerminal?.id,
+                                    onSelectTerminal: (id) {
+                                      setState(() {
+                                        _activeEmbeddedTerminalId = id;
+                                      });
+                                    },
+                                    onCreateTerminal: _createTerminal,
+                                    onCloseTerminal: _closeTerminal,
+                                    onClear: _clearActiveTerminalHistory,
+                                    onResizeHeight: (deltaY) {
+                                      setState(() {
+                                        _terminalPanelHeight =
+                                            (_terminalPanelHeight - deltaY)
+                                                .clamp(minTerminalHeight,
+                                                    maxTerminalHeight)
+                                                .toDouble();
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                     ],
@@ -3128,6 +3210,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsDialog,
       onOpenPlugins: _openPluginManagerDialog,
+      onOpenServerControl: _showServerControlDialog,
       onRefresh: _loadWorkspacePanels,
       workspacePath: _workspacePath,
       settings: _settings,
@@ -3198,6 +3281,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                 });
               },
               onCreateTerminal: _createTerminal,
+              onCloseTerminal: _closeTerminal,
               onClear: _clearActiveTerminalHistory,
               onResizeHeight: (_) {},
             ),

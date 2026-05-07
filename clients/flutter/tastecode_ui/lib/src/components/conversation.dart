@@ -102,6 +102,7 @@ class _Header extends StatelessWidget {
     required this.onOpenWorkspaceFolder,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
+    required this.onOpenServerControl,
     required this.onPairRuntime,
   });
 
@@ -127,6 +128,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onOpenWorkspaceFolder;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
+  final VoidCallback onOpenServerControl;
   final VoidCallback onPairRuntime;
 
   @override
@@ -253,6 +255,11 @@ class _Header extends StatelessWidget {
               icon: Icons.copy_all_outlined,
               onPressed: onCopyConversation,
             ),
+          _HeaderIconButton(
+            tooltip: 'Server control',
+            icon: Icons.dns_outlined,
+            onPressed: onOpenServerControl,
+          ),
           _HeaderIconButton(
             tooltip: 'Pair mobile device',
             icon: Icons.qr_code_2_outlined,

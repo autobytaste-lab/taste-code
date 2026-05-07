@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -818,6 +819,45 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if len(railwayStdio.Args) != 2 || railwayStdio.Args[0] != "-y" || railwayStdio.Args[1] != "@railway/mcp-server" {
 		t.Fatalf("railway MCP args = %v, want [-y @railway/mcp-server]", railwayStdio.Args)
 	}
+	cloudflareDocs := cfg.FeatureConfig.Mcp.Get("cloudflare-docs")
+	if cloudflareDocs == nil {
+		t.Fatal("default settings should configure Cloudflare docs MCP server")
+	}
+	docsRemote, ok := cloudflareDocs.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-docs MCP config type = %T, want McpRemoteServerConfig", cloudflareDocs.Config)
+	}
+	if docsRemote.Transport != "http" || docsRemote.URL != "https://docs.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-docs MCP = transport %q URL %q, want http docs endpoint", docsRemote.Transport, docsRemote.URL)
+	}
+	cloudflareBindings := cfg.FeatureConfig.Mcp.Get("cloudflare-bindings")
+	if cloudflareBindings == nil {
+		t.Fatal("default settings should configure Cloudflare bindings MCP server")
+	}
+	bindingsRemote, ok := cloudflareBindings.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-bindings MCP config type = %T, want McpRemoteServerConfig", cloudflareBindings.Config)
+	}
+	if bindingsRemote.Transport != "http" || bindingsRemote.URL != "https://bindings.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-bindings MCP = transport %q URL %q, want http bindings endpoint", bindingsRemote.Transport, bindingsRemote.URL)
+	}
+	if bindingsRemote.HeadersHelper == nil || !strings.Contains(*bindingsRemote.HeadersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("cloudflare-bindings headers helper = %#v, want CLOUDFLARE_API_TOKEN helper", bindingsRemote.HeadersHelper)
+	}
+	cloudflareObservability := cfg.FeatureConfig.Mcp.Get("cloudflare-observability")
+	if cloudflareObservability == nil {
+		t.Fatal("default settings should configure Cloudflare observability MCP server")
+	}
+	observabilityRemote, ok := cloudflareObservability.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-observability MCP config type = %T, want McpRemoteServerConfig", cloudflareObservability.Config)
+	}
+	if observabilityRemote.Transport != "http" || observabilityRemote.URL != "https://observability.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-observability MCP = transport %q URL %q, want http observability endpoint", observabilityRemote.Transport, observabilityRemote.URL)
+	}
+	if observabilityRemote.HeadersHelper == nil || !strings.Contains(*observabilityRemote.HeadersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("cloudflare-observability headers helper = %#v, want CLOUDFLARE_API_TOKEN helper", observabilityRemote.HeadersHelper)
+	}
 }
 
 func TestLoadFromDirParsesLspServers(t *testing.T) {
@@ -1178,10 +1218,16 @@ func TestParseMcpServerConfig_Stdio(t *testing.T) {
 }
 
 func TestParseMcpServerConfig_HTTP(t *testing.T) {
+	clientID := "client-123"
 	obj := map[string]interface{}{
 		"url":     "http://localhost:3000",
 		"type":    "sse",
 		"headers": map[string]interface{}{"Authorization": "Bearer token"},
+		"oauth": map[string]interface{}{
+			"client_id":                clientID,
+			"callback_port":            float64(8787),
+			"auth_server_metadata_url": "https://auth.example.test/.well-known/oauth-authorization-server",
+		},
 	}
 
 	cfg := parseMcpServerConfig("test", obj, "/path")
@@ -1197,6 +1243,12 @@ func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	}
 	if httpCfg.Headers["Authorization"] != "Bearer token" {
 		t.Errorf("unexpected headers: %v", httpCfg.Headers)
+	}
+	if httpCfg.OAuth == nil || httpCfg.OAuth.ClientID == nil || *httpCfg.OAuth.ClientID != clientID {
+		t.Fatalf("OAuth config not parsed: %+v", httpCfg.OAuth)
+	}
+	if httpCfg.OAuth.CallbackPort == nil || *httpCfg.OAuth.CallbackPort != 8787 {
+		t.Fatalf("OAuth callback port not parsed: %+v", httpCfg.OAuth)
 	}
 }
 

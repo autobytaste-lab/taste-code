@@ -7,6 +7,7 @@ class _TerminalPanel extends StatelessWidget {
     required this.activeTerminalId,
     required this.onSelectTerminal,
     required this.onCreateTerminal,
+    required this.onCloseTerminal,
     required this.onClear,
     required this.onResizeHeight,
   });
@@ -15,6 +16,7 @@ class _TerminalPanel extends StatelessWidget {
   final String? activeTerminalId;
   final ValueChanged<String> onSelectTerminal;
   final VoidCallback onCreateTerminal;
+  final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
   final ValueChanged<double> onResizeHeight;
 
@@ -45,6 +47,7 @@ class _TerminalPanel extends StatelessWidget {
             cwd: cwd,
             onSelectTerminal: onSelectTerminal,
             onCreateTerminal: onCreateTerminal,
+            onCloseTerminal: onCloseTerminal,
             onClear: onClear,
           ),
           const Divider(height: 1, color: _line),
@@ -253,6 +256,7 @@ class _TerminalPane extends StatelessWidget {
                     horizontal: compact ? 9 : 12,
                     vertical: compact ? 7 : 10,
                   ),
+                  deleteDetection: _isMobileLayout(context),
                   onSecondaryTapDown: (details, offset) async {
                     final selection = terminal.controller.selection;
                     if (selection != null) {
@@ -328,6 +332,7 @@ class _TerminalTopBar extends StatelessWidget {
     required this.cwd,
     required this.onSelectTerminal,
     required this.onCreateTerminal,
+    required this.onCloseTerminal,
     required this.onClear,
   });
 
@@ -336,6 +341,7 @@ class _TerminalTopBar extends StatelessWidget {
   final String cwd;
   final ValueChanged<String> onSelectTerminal;
   final VoidCallback onCreateTerminal;
+  final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
 
   @override
@@ -364,6 +370,7 @@ class _TerminalTopBar extends StatelessWidget {
                       terminal: item,
                       selected: item.id == activeTerminalId,
                       onTap: () => onSelectTerminal(item.id),
+                      onClose: () => onCloseTerminal(item.id),
                     ),
                 ],
               ),
@@ -401,11 +408,13 @@ class _TerminalTab extends StatelessWidget {
     required this.terminal,
     required this.selected,
     required this.onTap,
+    required this.onClose,
   });
 
   final EmbeddedTerminalSession terminal;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +446,21 @@ class _TerminalTab extends StatelessWidget {
                 color: selected ? _terminalText : _muted,
                 fontSize: 11,
                 fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Close terminal',
+              child: InkResponse(
+                onTap: onClose,
+                radius: 9,
+                child: Icon(
+                  Icons.close,
+                  size: 12,
+                  color: selected
+                      ? _terminalText.withValues(alpha: 0.72)
+                      : _muted.withValues(alpha: 0.72),
+                ),
               ),
             ),
           ],

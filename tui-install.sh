@@ -8,10 +8,10 @@
 # verification step. Supports Linux, macOS, and WSL.
 #
 # Usage:
-#   ./install.sh                # default build (fast)
-#   ./install.sh --release      # optimized release build (-ldflags -s -w)
-#   ./install.sh --no-verify    # skip post-install verification
-#   ./install.sh --help         # print usage
+#   ./tui-install.sh                # default build (fast)
+#   ./tui-install.sh --release      # optimized release build (-ldflags -s -w)
+#   ./tui-install.sh --no-verify    # skip post-install verification
+#   ./tui-install.sh --help         # print usage
 #
 # Environment overrides:
 #   TASTECODE_BUILD_PROFILE=debug|release   same as --release toggle
@@ -66,7 +66,7 @@ print_banner() {
 
 print_usage() {
     cat <<'EOF'
-Usage: ./install.sh [options]
+Usage: ./tui-install.sh [options]
 
 Options:
   --release       Build with optimized release flags (strip symbols).

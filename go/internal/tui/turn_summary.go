@@ -35,6 +35,16 @@ var writeTools = []string{
 	"edit_file",
 }
 
+const (
+	turnSummaryReset = "\x1b[0m"
+	turnSummaryDim   = "\x1b[2m"
+	turnSummaryBold  = "\x1b[1m"
+	turnSummaryBlue  = "\x1b[38;5;75m"
+	turnSummaryCyan  = "\x1b[38;5;81m"
+	turnSummaryGreen = "\x1b[38;5;114m"
+	turnSummaryGold  = "\x1b[38;5;220m"
+)
+
 // IsWriteTool returns true if the tool name is known to modify files.
 func IsWriteTool(name string) bool {
 	lower := strings.ToLower(name)
@@ -66,7 +76,7 @@ func ExtractFilePath(input string) *string {
 	return nil
 }
 
-// RenderTurnSummary renders a compact summary line after each completed assistant turn.
+// RenderTurnSummary renders a compact, scannable summary card after each completed assistant turn.
 func RenderTurnSummary(summary *MessageTurnSummary) string {
 	if summary == nil || len(summary.AssistantMessages) == 0 {
 		return ""
@@ -92,49 +102,53 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 		return ""
 	}
 
-	var parts []string
-
-	// Format tool list: "bash(3), edit(2)" or just "bash" if count=1.
-	for _, name := range sortedToolNames(toolCounts) {
-		count := toolCounts[name]
-		short := shortenToolName(name)
-		if count > 1 {
-			parts = append(parts, fmt.Sprintf("%s(%d)", short, count))
-		} else {
-			parts = append(parts, short)
-		}
-	}
-
-	result := "  ↳ " + strings.Join(parts, ", ")
-
-	if len(changedFiles) > 0 {
-		n := len(changedFiles)
-		result += fmt.Sprintf("  ·  \x1b[2m%d file%s changed\x1b[0m", n, func(n int) string {
-			if n == 1 {
-				return ""
-			} else {
-				return "s"
-			}
-		}(n))
-
-		// Show file names inline (up to 3).
-		var names []string
-		for _, p := range changedFiles[:min(3, len(changedFiles))] {
-			names = append(names, baseName(p))
-		}
-		extra := n - 3
-		if extra > 0 {
-			names = append(names, fmt.Sprintf("+%d more", extra))
-		}
-		result += fmt.Sprintf(" (\x1b[2m%s\x1b[0m)", strings.Join(names, ", "))
-	}
+	var lines []string
+	lines = append(lines, fmt.Sprintf("  %s╭─%s %s%sTurn summary%s", turnSummaryBlue, turnSummaryReset, turnSummaryBold, turnSummaryBlue, turnSummaryReset))
+	lines = append(lines, fmt.Sprintf("  %s│%s  %sTools%s    %s", turnSummaryBlue, turnSummaryReset, turnSummaryDim, turnSummaryReset, renderToolChips(toolCounts)))
+	lines = append(lines, fmt.Sprintf("  %s│%s  %sChanged%s  %s", turnSummaryBlue, turnSummaryReset, turnSummaryDim, turnSummaryReset, renderChangedFiles(changedFiles)))
 
 	if summary.CostDelta != nil && *summary.CostDelta > 0.0001 {
-		costStr := FormatCost(*summary.CostDelta)
-		result += fmt.Sprintf("  ·  \x1b[2m%s\x1b[0m", costStr)
+		lines = append(lines, fmt.Sprintf("  %s│%s  %sCost%s     %s%s%s", turnSummaryBlue, turnSummaryReset, turnSummaryDim, turnSummaryReset, turnSummaryGold, FormatCost(*summary.CostDelta), turnSummaryReset))
 	}
 
-	return result + "\n"
+	lines = append(lines, fmt.Sprintf("  %s╰─%s %sDone%s", turnSummaryBlue, turnSummaryReset, turnSummaryGreen, turnSummaryReset))
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func renderToolChips(counts map[string]int) string {
+	var parts []string
+	for _, name := range sortedToolNames(counts) {
+		count := counts[name]
+		short := shortenToolName(name)
+		label := short
+		if count > 1 {
+			label = fmt.Sprintf("%s ×%d", short, count)
+		}
+		parts = append(parts, fmt.Sprintf("%s%s%s", turnSummaryCyan, label, turnSummaryReset))
+	}
+	return strings.Join(parts, fmt.Sprintf(" %s•%s ", turnSummaryDim, turnSummaryReset))
+}
+
+func renderChangedFiles(changedFiles []string) string {
+	n := len(changedFiles)
+	if n == 0 {
+		return fmt.Sprintf("%sNo file edits%s", turnSummaryDim, turnSummaryReset)
+	}
+
+	var names []string
+	for _, p := range changedFiles[:min(3, n)] {
+		names = append(names, baseName(p))
+	}
+	if extra := n - 3; extra > 0 {
+		names = append(names, fmt.Sprintf("+%d more", extra))
+	}
+
+	fileLabel := "files"
+	if n == 1 {
+		fileLabel = "file"
+	}
+
+	return fmt.Sprintf("%s%d %s%s %s(%s)%s", turnSummaryGreen, n, fileLabel, turnSummaryReset, turnSummaryDim, strings.Join(names, ", "), turnSummaryReset)
 }
 
 func sortedToolNames(counts map[string]int) []string {

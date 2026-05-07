@@ -15,7 +15,7 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
-	b.WriteString("  tastecode web [--host HOST] [--port PORT] [--open]\n")
+	b.WriteString("  tastecode web [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
 	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
@@ -39,7 +39,7 @@ func RenderHelp() string {
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
 	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
-	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open]\n")
+	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open] [--public-url URL]\n")
 	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
@@ -142,11 +142,12 @@ func RenderHelpTopic(topic string) string {
 
 	case "web":
 		return `Web UI
-  Usage            tastecode web [--host HOST] [--port PORT] [--open]
+  Usage            tastecode web [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
   Purpose          run the same interactive runtime used by the TUI from a local browser
   Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
   Defaults         host 127.0.0.1 · port 8765
-  Examples         tastecode web · tastecode web --open · tastecode web --host 0.0.0.0 --port 9000`
+  Mobile           --cloudflare-tunnel starts a quick tunnel and advertises the public URL for iOS pairing
+  Examples         tastecode web · tastecode web --open · tastecode web --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)
