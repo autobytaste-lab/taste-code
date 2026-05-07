@@ -158,7 +158,10 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 	if submit == nil {
 		return fmt.Errorf("bubble repl requires submit handler")
 	}
-	model := newBubbleREPLModel(ctx, cfg, submit)
+	replCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	model := newBubbleREPLModel(replCtx, cfg, submit)
+	model.cancel = cancel
 	program := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := program.Run()
 	return err
@@ -166,6 +169,7 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 
 type bubbleREPLModel struct {
 	ctx               context.Context
+	cancel            context.CancelFunc
 	cfg               BubbleREPLConfig
 	submit            BubbleREPLSubmit
 	width             int
@@ -383,11 +387,11 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.startNextQueuedTurn()
 	case bubbleStreamDeltaMsg:
 		if msg.Text == "" {
-			return m, waitBubbleStreamCmd(m.streamCh)
+			return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 		}
 		m.appendStreamingAssistant(msg.Text)
 		m.scrollAfterHistoryChange()
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleSubmitDoneMsg:
 		m.busy = false
 		m.status = "ready"
@@ -441,11 +445,11 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history[idx].Finish = reason
 		}
 		m.scrollAfterHistoryChange()
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleStreamToolMsg:
 		m.upsertToolEntry(msg.Tool, msg.Duration)
 		m.scrollAfterHistoryChange()
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleAskPromptMsg:
 		m.askPrompt = &msg.Prompt
 		m.askSelected = 0
@@ -453,20 +457,20 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input = nil
 		m.cursor = 0
 		m.scrollAfterHistoryChange()
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleContextWindowMsg:
 		m.updateContextWindow(msg.ContextWindow)
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleTokenSpeedMsg:
 		m.updateTokenSpeed(msg.TokenSpeed)
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleCompactionMsg:
 		m.compactionNotice = formatCompactionNotice(msg.Compaction)
 		if m.compactionNotice != "" {
 			m.appendSystemNotice(m.compactionNotice)
 			m.scrollAfterHistoryChange()
 		}
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleWorkforceMsg:
 		m.mergeWorkforceEvent(msg.Workforce)
 		if !msg.Silent {
@@ -475,17 +479,17 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scrollAfterHistoryChange()
 			}
 		}
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleProviderMsg:
 		m.updateProviderInfo(&msg.Provider)
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleClipboardMsg:
 		if msg.Err != nil {
 			m.copyNotice = "copy failed: " + msg.Err.Error()
 		} else {
 			m.copyNotice = fmt.Sprintf("copied %s (%d chars)", defaultString(msg.Label, "output"), msg.Bytes)
 		}
-		return m, waitBubbleStreamCmd(m.streamCh)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case tea.MouseMsg:
 		switch msg.Type {
 		case tea.MouseWheelUp:
@@ -496,8 +500,14 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case tea.KeyMsg:
+		if isBubbleMouseEscapeKey(msg) {
+			return m, nil
+		}
 		switch msg.Type {
 		case tea.KeyCtrlC, tea.KeyEsc:
+			if m.cancel != nil {
+				m.cancel()
+			}
 			m.quitting = true
 			return m, tea.Quit
 		case tea.KeyCtrlO:
@@ -543,6 +553,9 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			submittedText, displayText := prepareBubblePromptWithImageMarkers(text)
 			lower := strings.ToLower(text)
 			if lower == "quit" || lower == "exit" || lower == "/quit" || lower == "/exit" {
+				if m.cancel != nil {
+					m.cancel()
+				}
 				m.quitting = true
 				return m, tea.Quit
 			}
@@ -633,6 +646,43 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func isBubbleMouseEscapeKey(msg tea.KeyMsg) bool {
+	if msg.Type == tea.KeyRunes {
+		return isBubbleMouseEscapeSequence(string(msg.Runes))
+	}
+	return isBubbleMouseEscapeSequence(msg.String())
+}
+
+func isBubbleMouseEscapeSequence(seq string) bool {
+	if seq == "" {
+		return false
+	}
+	// Some terminals can leak mouse tracking bytes as KeyMsg input instead of
+	// Bubble Tea MouseMsg values (for example SGR, rxvt, or X10 wheel packets).
+	// Treat those packets as UI events and never insert them into chat input.
+	if strings.HasPrefix(seq, "\x1b[<") || strings.HasPrefix(seq, "\x1b[M") {
+		return true
+	}
+	if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "M") {
+		body := strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "M")
+		parts := strings.Split(body, ";")
+		if len(parts) == 3 {
+			for _, part := range parts {
+				if part == "" {
+					return false
+				}
+				for _, r := range part {
+					if r < '0' || r > '9' {
+						return false
+					}
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	next := make([]rune, 0, len(m.input)+len(runes))
 	next = append(next, m.input[:m.cursor]...)
@@ -687,7 +737,7 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	m.turnChangedStats = nil
 	m.turnSummaryIndex = len(m.history) - 1
 	m.scrollToBottom()
-	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.streamCh), waitBubbleStreamCmd(m.streamCh))
+	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
 }
 
 func (m *bubbleREPLModel) startNextQueuedTurn() tea.Cmd {
@@ -943,50 +993,81 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 			started := time.Now()
 			output, err := submit(ctx, input, func(event BubbleREPLStreamEvent) {
 				if event.Text != "" {
-					streamCh <- bubbleStreamDeltaMsg{Text: event.Text}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: event.Text}) {
+						return
+					}
 				}
 				if event.FinishReason != "" {
-					streamCh <- bubbleStreamFinishMsg{Reason: event.FinishReason}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamFinishMsg{Reason: event.FinishReason}) {
+						return
+					}
 				}
 				if event.Tool != nil {
-					streamCh <- bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(started)}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(started)}) {
+						return
+					}
 				}
 				if event.Ask != nil {
-					streamCh <- bubbleAskPromptMsg{Prompt: *event.Ask}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleAskPromptMsg{Prompt: *event.Ask}) {
+						return
+					}
 				}
 				if event.ContextWindow != nil {
-					streamCh <- bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}) {
+						return
+					}
 				}
 				if event.TokenSpeed != nil {
-					streamCh <- bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed}) {
+						return
+					}
 				}
 				if event.Compaction != nil {
-					streamCh <- bubbleCompactionMsg{Compaction: *event.Compaction}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleCompactionMsg{Compaction: *event.Compaction}) {
+						return
+					}
 				}
 				if event.Workforce != nil {
-					streamCh <- bubbleWorkforceMsg{Workforce: *event.Workforce}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleWorkforceMsg{Workforce: *event.Workforce}) {
+						return
+					}
 				}
 				if event.Provider != nil {
-					streamCh <- bubbleProviderMsg{Provider: *event.Provider}
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleProviderMsg{Provider: *event.Provider}) {
+						return
+					}
 				}
 			})
-			streamCh <- bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)}
+			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)})
 			close(streamCh)
 		}()
 		return nil
 	}
 }
 
-func waitBubbleStreamCmd(streamCh <-chan tea.Msg) tea.Cmd {
+func sendBubbleStreamMsg(ctx context.Context, streamCh chan<- tea.Msg, msg tea.Msg) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case streamCh <- msg:
+		return true
+	}
+}
+
+func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 	if streamCh == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		msg, ok := <-streamCh
-		if !ok {
+		select {
+		case <-ctx.Done():
 			return nil
+		case msg, ok := <-streamCh:
+			if !ok {
+				return nil
+			}
+			return msg
 		}
-		return msg
 	}
 }
 
@@ -2168,12 +2249,12 @@ var (
 	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
+	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
+	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
 	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
 	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
 	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
@@ -2808,6 +2889,9 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		detailStyle = toolHeaderDetailStyle
 		metaStyle = mutedStyle
 		status = " running"
+		if isBashToolName(rawName) {
+			nameText = animatedToolName("Executing", frame, true)
+		}
 		if askWaiting {
 			nameText = askUserQuestionHeaderStyle(frame).Render(name)
 			glyphStyle = askUserQuestionHeaderStyle(frame)
@@ -2826,6 +2910,10 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		header += mutedStyle.Render("  ·  ctrl+o details")
 	}
 	lines := []string{header}
+	if entry.Running && isBashToolName(rawName) {
+		lines = append(lines, "")
+		return lines
+	}
 	contentWidth := max(1, width-2)
 	for _, line := range preparedToolOutputDisplayLines(entry, showOutput, frame, contentWidth) {
 		if strings.TrimSpace(line) == "" {
