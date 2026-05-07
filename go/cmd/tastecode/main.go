@@ -2131,14 +2131,18 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	}
 
 	type webChatRuntime struct {
-		chatID      string
-		mu          sync.Mutex
-		emitMu      sync.Mutex
-		currentEmit tui.BubbleREPLEmit
-		session     *session.Session
-		handle      session.SessionHandle
-		runtime     *runtimepkg.ConversationRuntime
-		monitor     *logger.Logger
+		chatID          string
+		mu              sync.Mutex
+		emitMu          sync.Mutex
+		currentEmit     tui.BubbleREPLEmit
+		session         *session.Session
+		handle          session.SessionHandle
+		runtime         *runtimepkg.ConversationRuntime
+		monitor         *logger.Logger
+		store           *session.SessionStore
+		commandRegistry *commandspkg.CommandRegistry
+		askHandler      runtimepkg.AskUserQuestionHandler
+		prompter        runtimepkg.PermissionPrompter
 	}
 	var webChatsMu sync.Mutex
 	webChats := map[string]*webChatRuntime{}
@@ -2196,6 +2200,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			session: chatSession,
 			handle:  chatHandle,
 			monitor: chatMonitor,
+			store:   chatStore,
 		}
 		chatAskHandler := runtimepkg.AskUserQuestionHandler(func(ctx context.Context, input string) (string, error) {
 			state.emitMu.Lock()
@@ -2213,8 +2218,110 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				return state.currentEmit
 			},
 		}
-		chatRuntimeOptions := replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+		state.askHandler = chatAskHandler
+		state.prompter = chatPermissionPrompter
+		webPluginTools := runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
+		webPluginToolProvider := func() []runtimepkg.PluginTool {
+			return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
+		}
+		chatRuntimeOptions := replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)
 		state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
+		state.commandRegistry = commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
+			PermissionMode:      runtimePermissionMode(mode),
+			Config:              &cfg.FeatureConfig,
+			CWD:                 workspaceRoot,
+			Version:             "0.1.0",
+			ModelName:           client.Model(),
+			ProviderName:        firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()),
+			ContextWindowTokens: contextWindowMaxForModel(client.Model()),
+			ActiveSession: func() *session.Session {
+				return state.session
+			},
+			ActiveRuntime: func() *runtimepkg.ConversationRuntime {
+				return state.runtime
+			},
+			MCPManager:    mcpManager,
+			PluginManager: pluginManager,
+			PersistPluginState: func(pluginID string, enabled bool) error {
+				return config.SetPluginStateInSettings(findConfigDir(), pluginID, enabled)
+			},
+			SetPlanMode: func(enabled bool, current runtimepkg.PermissionMode) (*config.PlanModeSettingsState, error) {
+				planState, err := config.SetPlanModeInSettings(findConfigDir(), enabled, configPermissionModeFromRuntime(current))
+				if err != nil {
+					return nil, err
+				}
+				mode = planState.ActivePermissionMode
+				cfg.FeatureConfig.PlanMode.Enabled = planState.Enabled
+				cfg.FeatureConfig.PlanMode.PreviousPermissionMode = planState.PreviousPermissionMode
+				active := planState.ActivePermissionMode
+				cfg.FeatureConfig.PermissionMode = &active
+				if rt != nil {
+					rt.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, pluginTools))
+				}
+				if state.runtime != nil {
+					state.runtime.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, webPluginTools))
+				}
+				return planState, nil
+			},
+			SessionPath: func() string {
+				return state.handle.Path
+			},
+			SaveSession: func() error {
+				return state.session.SaveToPath(state.handle.Path)
+			},
+			LoadSession: func(reference string) (*session.Session, string, error) {
+				if err := state.session.SaveToPath(state.handle.Path); err != nil {
+					return nil, "", fmt.Errorf("save current session: %w", err)
+				}
+				loaded, err := chatStore.LoadSession(reference)
+				if err != nil {
+					return nil, "", err
+				}
+				loaded.Session.WithWorkspaceRoot(chatStore.WorkspaceRoot()).WithPersistencePath(loaded.Handle.Path)
+				if loaded.Session.Model == "" {
+					loaded.Session.Model = client.Model()
+				}
+				state.session = loaded.Session
+				state.handle = loaded.Handle
+				state.runtime = runtimepkg.New(
+					state.session,
+					client,
+					replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)...,
+				)
+				return state.session, state.handle.Path, nil
+			},
+			ListSessions: func() ([]session.ManagedSessionSummary, error) {
+				return chatStore.ListSessions()
+			},
+			ForkSession: func(branchName string) (*session.Session, string, error) {
+				if err := state.session.SaveToPath(state.handle.Path); err != nil {
+					return nil, "", fmt.Errorf("save current session: %w", err)
+				}
+				branchName = strings.TrimSpace(branchName)
+				var branch *string
+				if branchName != "" {
+					branch = &branchName
+				}
+				forked, err := chatStore.ForkSession(state.session, branch)
+				if err != nil {
+					return nil, "", err
+				}
+				forked.Session.Model = client.Model()
+				forked.Session.WithWorkspaceRoot(chatStore.WorkspaceRoot()).WithPersistencePath(forked.Handle.Path)
+				state.session = forked.Session
+				state.handle = forked.Handle
+				state.runtime = runtimepkg.New(
+					state.session,
+					client,
+					replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)...,
+				)
+				return state.session, state.handle.Path, nil
+			},
+			ListProviders: func() []commandspkg.ProviderChoice {
+				return replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
+			},
+			SwitchProvider: switchProvider,
+		})
 		chatMonitor.Info("webui.chat_started",
 			"chat_id", chatID,
 			"session_id", chatSession.SessionID,
@@ -2268,9 +2375,60 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
 		}
 		if strings.HasPrefix(input, "/") {
-			// Slash commands can mutate global runtime state; keep them on the
-			// primary REPL path while normal chat turns run independently.
-			return submit(ctx, input, emit)
+			emitEstimatedContextWindow := func(extraChars int) {
+				emitEstimatedTUIContextWindow(emit, state.runtime, client.Model(), extraChars)
+			}
+			emitEstimatedContextWindow(len(input))
+			webPluginTools := runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
+			webPluginToolProvider := func() []runtimepkg.PluginTool {
+				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
+			}
+			if output, handled := handleReplSlashCommand(input, state.store, &state.session, &state.handle, &state.runtime, client, state.commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &state.monitor, state.askHandler, state.prompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs); handled {
+				emitEstimatedContextWindow(len(input) + len(output))
+				if state.monitor != nil {
+					state.monitor.Info("webui.command_handled", "chat_id", chatID, "session_id", state.session.SessionID, "command", slashCommandName(input), "cwd", workspaceRoot)
+				}
+				isGSDCommand := isGSDSlashCommand(input)
+				if isGSDCommand {
+					liveGSDChars := 0
+					updateGSDContext := func(extraChars int) {
+						liveGSDChars = max(liveGSDChars, extraChars)
+						emitEstimatedContextWindow(len(input) + len(output) + liveGSDChars)
+					}
+					if err := runGSDInteractiveDiscovery(ctx, output, state.commandRegistry, client, emit, updateGSDContext); err != nil {
+						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, err
+					}
+					if gsdOutputHasInteractivePrompt(output) {
+						return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
+					}
+					if shouldRunGSDImproveLive(input, output) {
+						return runAssistantTurnFor(ctx, buildGSDImproveLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+					}
+					if shouldRunGSDWebsiteCopyLive(input, output) {
+						return runAssistantTurnFor(ctx, buildGSDWebsiteCopyLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+					}
+					if shouldRunGSDAutonomousLive(input, output) {
+						return runAssistantTurnFor(ctx, buildGSDAutonomousLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+					}
+					if shouldRunGSDDebugLive(input, output) {
+						return runAssistantTurnFor(ctx, buildGSDDebugLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+					}
+					if shouldRunGSDCodebaseMapLive(input, output) {
+						return runAssistantTurnFor(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+					}
+				}
+				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
+					return tui.BubbleREPLSubmitResult{
+						ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
+						Provider:      replTUIProviderInfo(cfg, client),
+					}, nil
+				}
+				return tui.BubbleREPLSubmitResult{
+					Output:        output,
+					ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
+					Provider:      replTUIProviderInfo(cfg, client),
+				}, nil
+			}
 		}
 		if handled, message, err := handleDirectFileRequest(ctx, workspaceRoot, mode, input); handled {
 			if err != nil {
