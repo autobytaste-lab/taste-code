@@ -26,12 +26,6 @@ func routeAgentInputForWorkspace(input *tools.AgentInput, workspaceDir string) [
 	if err != nil {
 		return []string{fmt.Sprintf("agent route skipped: load config: %v", err)}
 	}
-	explicit := strings.TrimSpace(ptrValue(input.Model)) != "" ||
-		strings.TrimSpace(ptrValue(input.Provider)) != "" ||
-		strings.TrimSpace(firstNonEmpty(ptrValue(input.BaseURL), ptrValue(input.BaseURLCamel))) != ""
-	if !cfg.FeatureConfig.AgentModelRouting.Enabled && !explicit {
-		return nil
-	}
 	baseURL := firstNonEmpty(ptrValue(input.BaseURL), ptrValue(input.BaseURLCamel))
 	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
 		Responsibility: modelrouting.NormalizeResponsibility(ptrValue(input.Responsibility)),

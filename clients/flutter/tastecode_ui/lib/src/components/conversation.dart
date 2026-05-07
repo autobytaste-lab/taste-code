@@ -618,6 +618,10 @@ class _MessageView extends StatelessWidget {
               const SizedBox(height: 8),
               const _StreamingCursorLine(),
             ],
+            if (message.workforce != null && !message.workforce!.isEmpty) ...[
+              const SizedBox(height: 12),
+              _WorkforceProgressBlock(workforce: message.workforce!),
+            ],
             if (turnSummary != null && turnSummary.hasChanges) ...[
               const SizedBox(height: 12),
               _TurnSummaryCard(
@@ -747,6 +751,385 @@ class _StreamingCursorLine extends StatelessWidget {
         _AnimatedDots(color: _muted),
       ],
     );
+  }
+}
+
+class _WorkforceProgressBlock extends StatelessWidget {
+  const _WorkforceProgressBlock({required this.workforce});
+
+  final RuntimeWorkforce workforce;
+
+  @override
+  Widget build(BuildContext context) {
+    final standaloneAgents = workforce.agents;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0x14232b3a),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x553b4352)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.groups_2_outlined, size: 16, color: _blue),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Team agent progress',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${workforce.totalAgents} agents',
+                    style: const TextStyle(color: _muted, fontSize: 11),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (final team in workforce.teams) ...[
+                _WorkforceTeamHeader(team: team),
+                const SizedBox(height: 8),
+                _AgentCardWrap(
+                  agents: team.agents,
+                  maxWidth: constraints.maxWidth,
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (standaloneAgents.isNotEmpty)
+                _AgentCardWrap(
+                  agents: standaloneAgents,
+                  maxWidth: constraints.maxWidth,
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _WorkforceTeamHeader extends StatelessWidget {
+  const _WorkforceTeamHeader({required this.team});
+
+  final RuntimeWorkforceTeam team;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = math.max(1, team.totalAgents);
+    final completed = team.summary.completed.clamp(0, total);
+    final progress = completed / total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                team.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _text, fontSize: 12),
+              ),
+            ),
+            _WorkforceStatusPill(status: team.status),
+            const SizedBox(width: 8),
+            Text(
+              '$completed/$total done',
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            minHeight: 4,
+            value: progress.clamp(0.0, 1.0),
+            backgroundColor: _softGrey,
+            valueColor: AlwaysStoppedAnimation<Color>(
+              team.summary.failed > 0 ? _red : _green,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AgentCardWrap extends StatelessWidget {
+  const _AgentCardWrap({required this.agents, required this.maxWidth});
+
+  final List<RuntimeWorkforceAgent> agents;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (agents.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final cardWidth = maxWidth < 520 ? maxWidth : (maxWidth - 10) / 2;
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (final agent in agents.take(8))
+          SizedBox(
+            width: cardWidth.clamp(220.0, 390.0),
+            child: _AgentProgressCard(agent: agent),
+          ),
+        if (agents.length > 8)
+          SizedBox(
+            width: cardWidth.clamp(220.0, 390.0),
+            child: _HiddenAgentsCard(hidden: agents.length - 8),
+          ),
+      ],
+    );
+  }
+}
+
+class _AgentProgressCard extends StatelessWidget {
+  const _AgentProgressCard({required this.agent});
+
+  final RuntimeWorkforceAgent agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = agent.conversation.take(3).toList();
+    final hidden = math.max(0, agent.conversation.length - lines.length);
+    return Container(
+      height: 158,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: ClipRect(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _AgentStatusDot(status: agent.status),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    agent.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _text, fontSize: 12),
+                  ),
+                ),
+                _WorkforceStatusPill(status: agent.status),
+              ],
+            ),
+            if (agent.activity.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                agent.activity.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _muted, fontSize: 11),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Expanded(
+              child: lines.isEmpty
+                  ? const Text(
+                      'Waiting for conversation…',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: _muted, fontSize: 11),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final line in lines)
+                          _AgentConversationPreviewLine(line: line),
+                        if (hidden > 0)
+                          Text(
+                            '… $hidden hidden',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _muted,
+                              fontSize: 10,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            if (agent.model.trim().isNotEmpty || agent.provider.trim().isNotEmpty)
+              Text(
+                [agent.responsibility, agent.model, agent.provider]
+                    .where((value) => value.trim().isNotEmpty)
+                    .join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _muted, fontSize: 10),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AgentConversationPreviewLine extends StatelessWidget {
+  const _AgentConversationPreviewLine({required this.line});
+
+  final RuntimeWorkforceConversationLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 38,
+            child: Text(
+              compactWorkforceRole(line.role),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _blue, fontSize: 10),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              line.text.trim().replaceAll(RegExp(r'\s+'), ' '),
+              maxLines: 2,
+              overflow: TextOverflow.fade,
+              softWrap: true,
+              style: const TextStyle(color: _text, fontSize: 10, height: 1.2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HiddenAgentsCard extends StatelessWidget {
+  const _HiddenAgentsCard({required this.hidden});
+
+  final int hidden;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 74,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0x10242b3a),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Text(
+        '… $hidden more agents hidden',
+        style: const TextStyle(color: _muted, fontSize: 11),
+      ),
+    );
+  }
+}
+
+class _WorkforceStatusPill extends StatelessWidget {
+  const _WorkforceStatusPill({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = normalizeWorkforceStatus(status);
+    final color = workforceStatusColor(normalized);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        normalized.isEmpty ? 'unknown' : normalized,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: color, fontSize: 10),
+      ),
+    );
+  }
+}
+
+class _AgentStatusDot extends StatelessWidget {
+  const _AgentStatusDot({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    return isActiveWorkforceStatus(status)
+        ? const _WorkingPulse(size: 12, color: _blue)
+        : Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: workforceStatusColor(status),
+              shape: BoxShape.circle,
+            ),
+          );
+  }
+}
+
+Color workforceStatusColor(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'completed':
+    case 'complete':
+    case 'done':
+      return _green;
+    case 'failed':
+    case 'error':
+      return _red;
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+      return _blue;
+    case 'queued':
+    case 'pending':
+    case 'waiting':
+    case 'created':
+      return _yellow;
+    default:
+      return _muted;
+  }
+}
+
+String compactWorkforceRole(String role) {
+  switch (role.trim().toLowerCase()) {
+    case 'assistant':
+      return 'asst';
+    case 'user':
+    case 'tool':
+    case 'system':
+      return role.trim().toLowerCase();
+    case '':
+      return 'msg';
+    default:
+      return previewText(role.trim().toLowerCase(), max: 6);
   }
 }
 

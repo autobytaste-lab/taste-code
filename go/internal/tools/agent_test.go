@@ -257,6 +257,26 @@ func TestPersistAgentTerminalStatus_Error(t *testing.T) {
 	}
 }
 
+func TestClassifyLaneBlockerProviderFailures(t *testing.T) {
+	cases := []struct {
+		name string
+		err  string
+		want string
+	}{
+		{name: "auth", err: "401 unauthorized oauth token expired", want: "auth"},
+		{name: "rate limit", err: "provider returned 429 rate limit", want: "rate_limit"},
+		{name: "provider", err: "model claude-sonnet not found at base_url", want: "provider"},
+		{name: "context", err: "context window exceeded maximum tokens", want: "context_window"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyLaneBlocker(tc.err); got.Class != tc.want {
+				t.Fatalf("classifyLaneBlocker(%q) = %q, want %q", tc.err, got.Class, tc.want)
+			}
+		})
+	}
+}
+
 // --- Test: buildLaneFinishedSummary ---
 func TestBuildLaneFinishedSummary(t *testing.T) {
 	output := &AgentOutput{Name: "test-agent", Description: "do the thing"}
@@ -581,13 +601,14 @@ func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	store := NewAgentStore(t.TempDir())
 	started := make(chan string, 2)
 	release := make(chan struct{})
+	done := make(chan struct{}, 2)
 	restore := setAgentJobRunnerForTest(func(_ *AgentStore, job *AgentJob) error {
 		started <- job.Manifest.AgentID
 		<-release
+		done <- struct{}{}
 		return nil
 	})
 	defer restore()
-	defer close(release)
 
 	first, err := store.ExecuteAgent(AgentInput{Description: "first lane", Prompt: "do first task"})
 	if err != nil {
@@ -610,6 +631,34 @@ func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	}
 	if !seen[first.AgentID] || !seen[second.AgentID] {
 		t.Fatalf("started IDs should match spawned agents: seen=%v first=%s second=%s", seen, first.AgentID, second.AgentID)
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatalf("agent job %d did not finish after release", i+1)
+		}
+	}
+	waitForAgentTestStatus(t, first.ManifestFile, "completed")
+	waitForAgentTestStatus(t, second.ManifestFile, "completed")
+}
+
+func waitForAgentTestStatus(t *testing.T, manifestFile string, want string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for {
+		manifest, err := LoadAgentManifestFile(manifestFile)
+		if err == nil && manifest.Status == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				t.Fatalf("agent manifest %s did not load before timeout: %v", manifestFile, err)
+			}
+			t.Fatalf("agent manifest %s status did not become %q", manifestFile, want)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

@@ -3486,7 +3486,101 @@ func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, 
 	if err != nil {
 		return fmt.Sprintf("plan task error: %v", err), nil
 	}
-	return renderTaskDetail("Created planning task", raw), nil
+	artifactPath, artifactErr := writePlanCommandArtifact(ctx, task, prompt, raw)
+	result := renderTaskDetail("Created planning task", raw)
+	if artifactErr != nil {
+		return result + fmt.Sprintf("\n\nPlan artifact warning: %v", artifactErr), nil
+	}
+	if artifactPath != "" {
+		result += fmt.Sprintf("\n\nPersistent plan artifact: %s", artifactPath)
+	}
+	return result, nil
+}
+
+func writePlanCommandArtifact(ctx *CommandContext, task string, prompt string, rawTaskJSON string) (string, error) {
+	workspace := commandWorkspace(ctx)
+	if strings.TrimSpace(workspace) == "" {
+		return "", fmt.Errorf("workspace is unavailable")
+	}
+	planningDir := filepath.Join(workspace, ".planning")
+	if err := os.MkdirAll(planningDir, 0o755); err != nil {
+		return "", fmt.Errorf("create .planning directory: %w", err)
+	}
+
+	var taskPayload struct {
+		TaskID      string  `json:"task_id"`
+		Description *string `json:"description,omitempty"`
+		CreatedAt   int64   `json:"created_at"`
+	}
+	_ = json.Unmarshal([]byte(rawTaskJSON), &taskPayload)
+
+	slug := slugifyPlanArtifactName(task)
+	if slug == "" {
+		slug = "plan"
+	}
+	timestamp := time.Now().UTC().Format("20060102-150405")
+	filename := fmt.Sprintf("%s-%s.md", timestamp, slug)
+	path := filepath.Join(planningDir, filename)
+
+	createdAt := time.Now().UTC().Format(time.RFC3339)
+	if taskPayload.CreatedAt > 0 {
+		createdAt = time.Unix(taskPayload.CreatedAt, 0).UTC().Format(time.RFC3339)
+	}
+	description := "plan: " + firstLine(task)
+	if taskPayload.Description != nil && strings.TrimSpace(*taskPayload.Description) != "" {
+		description = strings.TrimSpace(*taskPayload.Description)
+	}
+
+	var sb strings.Builder
+	sb.WriteString("# Plan: ")
+	sb.WriteString(firstLine(task))
+	sb.WriteString("\n\n")
+	sb.WriteString("## Metadata\n\n")
+	if taskPayload.TaskID != "" {
+		sb.WriteString(fmt.Sprintf("- task_id: `%s`\n", taskPayload.TaskID))
+	}
+	sb.WriteString(fmt.Sprintf("- description: %s\n", description))
+	sb.WriteString(fmt.Sprintf("- created_at: %s\n", createdAt))
+	sb.WriteString(fmt.Sprintf("- workspace: `%s`\n", workspace))
+	sb.WriteString("\n## Task\n\n")
+	sb.WriteString(strings.TrimSpace(task))
+	sb.WriteString("\n\n## Planning Prompt\n\n")
+	sb.WriteString("```text\n")
+	sb.WriteString(strings.TrimSpace(prompt))
+	sb.WriteString("\n```\n\n")
+	sb.WriteString("## Plan Draft\n\n")
+	sb.WriteString("The planning task has been created. Record the resulting implementation plan here as it is refined.\n\n")
+	sb.WriteString("## Scope\n\n- TBD\n\n")
+	sb.WriteString("## Ordered Steps\n\n1. TBD\n\n")
+	sb.WriteString("## Risks\n\n- TBD\n\n")
+	sb.WriteString("## Validation\n\n- TBD\n")
+
+	if err := os.WriteFile(path, []byte(sb.String()), 0o644); err != nil {
+		return "", fmt.Errorf("write plan artifact: %w", err)
+	}
+	return path, nil
+}
+
+func slugifyPlanArtifactName(value string) string {
+	value = strings.ToLower(firstLine(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-' || r == '_' || r == ' ' || r == '/' || r == '.':
+			if b.Len() > 0 && !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+		if b.Len() >= 64 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 func setPlanMode(ctx *CommandContext, enabled bool) (string, error) {

@@ -805,8 +805,8 @@ func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 }
 
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
-	installStubAgentRunner(t)
 	t.Setenv("HOME", t.TempDir())
+	installStubAgentRunner(t)
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	exec := NewToolExecutor(t.TempDir())

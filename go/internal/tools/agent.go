@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
 // AgentInput is the input payload for the Agent tool.
@@ -144,7 +146,7 @@ func InstallAgentJobRunner(runner AgentJobRunner) func() {
 }
 
 const (
-	defaultAgentModel = "claude-sonnet-4-20250514"
+	defaultAgentModel = "gpt-5.5"
 )
 
 var reNonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
@@ -307,8 +309,29 @@ func writeAgentManifest(manifest *AgentOutput) error {
 	if err != nil {
 		return fmt.Errorf("marshal agent manifest: %w", err)
 	}
-	if err := os.WriteFile(manifest.ManifestFile, data, 0644); err != nil {
-		return fmt.Errorf("write agent manifest: %w", err)
+	dir := filepath.Dir(manifest.ManifestFile)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create agent manifest dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(manifest.ManifestFile)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp agent manifest: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp agent manifest: %w", err)
+	}
+	if err := tmp.Chmod(0644); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod temp agent manifest: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp agent manifest: %w", err)
+	}
+	if err := os.Rename(tmpName, manifest.ManifestFile); err != nil {
+		return fmt.Errorf("replace agent manifest: %w", err)
 	}
 	return nil
 }
@@ -391,6 +414,16 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 // classifyLaneBlocker classifies an error message into a blocker category.
 func classifyLaneBlocker(errMsg string) LaneEventBlocker {
 	lower := strings.ToLower(errMsg)
+	switch {
+	case strings.Contains(lower, "oauth") || strings.Contains(lower, "unauthorized") || strings.Contains(lower, "authentication") || strings.Contains(lower, "auth") || strings.Contains(lower, "api key") || strings.Contains(lower, "401"):
+		return LaneEventBlocker{Class: "auth", Message: errMsg}
+	case strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests") || strings.Contains(lower, "429"):
+		return LaneEventBlocker{Class: "rate_limit", Message: errMsg}
+	case strings.Contains(lower, "model") || strings.Contains(lower, "provider") || strings.Contains(lower, "base_url") || strings.Contains(lower, "base url") || strings.Contains(lower, "not found") || strings.Contains(lower, "404"):
+		return LaneEventBlocker{Class: "provider", Message: errMsg}
+	case strings.Contains(lower, "context") && (strings.Contains(lower, "window") || strings.Contains(lower, "length") || strings.Contains(lower, "tokens")):
+		return LaneEventBlocker{Class: "context_window", Message: errMsg}
+	}
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "access denied") {
 		return LaneEventBlocker{Class: "permission", Message: errMsg}
 	}
@@ -473,6 +506,34 @@ func laneEventRouteSelected(input AgentInput) *LaneEvent {
 	return &LaneEvent{Name: "route_selected", At: iso8601Now(), Data: data}
 }
 
+// agentLaneTrace logs and records a durable lane lifecycle event for debugging agent teams.
+func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[string]interface{}) {
+	if output == nil {
+		return
+	}
+	event := LaneEvent{Name: name, At: iso8601Now(), Detail: detail, Data: data}
+	output.LaneEvents = append(output.LaneEvents, event)
+	_ = writeAgentManifest(output)
+	args := []any{"agent_id", output.AgentID, "name", output.Name, "event", name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile}
+	if detail != nil {
+		args = append(args, "detail", *detail)
+	}
+	if data != nil {
+		args = append(args, "data", data)
+	}
+	logger.Default().Debug("agent lane event", args...)
+}
+
+func agentLaneLog(output *AgentOutput, msg string, args ...any) {
+	if output == nil {
+		logger.Default().Debug(msg, args...)
+		return
+	}
+	base := []any{"agent_id", output.AgentID, "name", output.Name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile, "output_file", output.OutputFile}
+	base = append(base, args...)
+	logger.Default().Debug(msg, base...)
+}
+
 func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspaceDir string, mode string, repo string, branch string, managed bool, note *string) {
 	isolate := input.IsolateWorkspace != nil && *input.IsolateWorkspace
 	providedWorkspace := ""
@@ -515,6 +576,9 @@ func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspa
 		msg := fmt.Sprintf("workspace isolation disabled: %v", err)
 		return workspaceSource, fallbackMode, "", "", false, &msg
 	}
+	if providedWorkspace != "" && pathsResolveSame(repoRoot, providedWorkspace) {
+		repoRoot = providedWorkspace
+	}
 	parent := filepath.Join(filepath.Dir(outputDir), "worktrees")
 	worktreeDir := filepath.Join(parent, agentID)
 	if err := os.MkdirAll(parent, 0755); err != nil {
@@ -543,6 +607,25 @@ func gitTopLevel(cwd string) (string, error) {
 		return "", fmt.Errorf("git repository root is empty")
 	}
 	return root, nil
+}
+
+func pathsResolveSame(left, right string) bool {
+	left = strings.TrimSpace(left)
+	right = strings.TrimSpace(right)
+	if left == "" || right == "" {
+		return false
+	}
+	leftAbs, leftErr := filepath.Abs(left)
+	rightAbs, rightErr := filepath.Abs(right)
+	if leftErr != nil || rightErr != nil {
+		return false
+	}
+	if leftAbs == rightAbs {
+		return true
+	}
+	leftResolved, leftErr := filepath.EvalSymlinks(leftAbs)
+	rightResolved, rightErr := filepath.EvalSymlinks(rightAbs)
+	return leftErr == nil && rightErr == nil && leftResolved == rightResolved
 }
 
 // agentStore manages in-memory state of spawned agents.
@@ -585,6 +668,16 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.md", agentID))
 	manifestFile := filepath.Join(outputDir, fmt.Sprintf("%s.json", agentID))
 	workspaceDir, workspaceMode, workspaceRepo, workspaceBranch, workspaceManaged, workspaceNote := prepareAgentWorkspace(agentID, outputDir, input)
+	logger.Default().Debug("agent workspace prepared",
+		"agent_id", agentID,
+		"workspace_dir", workspaceDir,
+		"workspace_mode", workspaceMode,
+		"workspace_repo", workspaceRepo,
+		"workspace_branch", workspaceBranch,
+		"workspace_managed", workspaceManaged,
+		"workspace_note", agentInputString(workspaceNote),
+		"store_dir", outputDir,
+	)
 
 	normalizedSubagentType := normalizeSubagentType(input.SubagentType)
 	model := resolveAgentModel(input.Model)
@@ -663,6 +756,15 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	if err := writeAgentManifest(&output); err != nil {
 		return nil, fmt.Errorf("write initial manifest: %w", err)
 	}
+	agentLaneLog(&output, "agent manifest created",
+		"subagent_type", normalizedSubagentType,
+		"model", model,
+		"provider", agentInputString(provider),
+		"base_url", agentInputString(baseURL),
+		"responsibility", agentInputString(input.Responsibility),
+		"privacy", agentInputString(input.Privacy),
+		"allowed_tool_count", len(allowedTools),
+	)
 
 	// Store in-memory.
 	s.mu.Lock()
@@ -679,15 +781,22 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Spawn agent in a goroutine.
 	go func() {
+		agentLaneTrace(&job.Manifest, "runner_started", nil, map[string]interface{}{
+			"workspace_dir":       job.WorkspaceDir,
+			"allowed_tool_count":  len(job.AllowedTools),
+			"system_prompt_count": len(job.SystemPrompt),
+		})
 		result := runAgentJob(s, &job)
 		if result != nil {
 			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
+			agentLaneLog(&job.Manifest, "agent runner failed", "error", errMsg)
 			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
 		} else {
 			summary := strings.TrimSpace(job.Result)
 			if summary == "" {
 				summary = fmt.Sprintf("Completed task: %s", input.Description)
 			}
+			agentLaneLog(&job.Manifest, "agent runner completed", "result_chars", len(summary))
 			persistAgentTerminalStatus(&job.Manifest, "completed", &summary, nil)
 		}
 	}()
@@ -769,11 +878,16 @@ func runAgentJob(s *AgentStore, job *AgentJob) error {
 	defer func() {
 		if r := recover(); r != nil {
 			errMsg := fmt.Sprintf("sub-agent panicked: %v", r)
+			agentLaneLog(&job.Manifest, "agent runner panicked", "panic", fmt.Sprintf("%v", r))
 			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
 		}
 	}()
 
-	return currentAgentJobRunner()(s, job)
+	err := currentAgentJobRunner()(s, job)
+	if err != nil {
+		agentLaneLog(&job.Manifest, "agent runner returned error", "error", err.Error())
+	}
+	return err
 }
 
 // AgentRegistry provides global access to agent operations.

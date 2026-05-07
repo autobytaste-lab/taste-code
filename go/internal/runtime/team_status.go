@@ -2,10 +2,17 @@ package runtime
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
+
+type teamAgentConversationLine struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
 
 type teamAgentSnapshot struct {
 	AgentID          string                       `json:"agent_id"`
@@ -35,6 +42,7 @@ type teamAgentSnapshot struct {
 	DerivedState     string                       `json:"derived_state,omitempty"`
 	Error            *string                      `json:"error,omitempty"`
 	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
+	Conversation     []teamAgentConversationLine  `json:"conversation,omitempty"`
 }
 
 type teamStatusSummary struct {
@@ -77,7 +85,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			warnings = append(warnings, fmt.Sprintf("agent %s manifest unavailable: %v", agentID, err))
 			continue
 		}
-		status := strings.TrimSpace(agent.Status)
+		status := normalizeTeamAgentStatus(agent.Status)
 		if status == "" {
 			status = "unknown"
 		}
@@ -86,7 +94,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			summary.Completed++
 		case "failed":
 			summary.Failed++
-		case "running":
+		case "running", "working", "created", "pending", "queued", "in_progress", "active":
 			summary.Running++
 		default:
 			summary.Unknown++
@@ -119,6 +127,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			DerivedState:     agent.DerivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,
+			Conversation:     loadAgentConversationPreview(agent),
 		})
 	}
 
@@ -139,6 +148,51 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	}
 }
 
+func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
+	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
+		return nil
+	}
+	sessionPath := filepath.Join(filepath.Dir(agent.ManifestFile), agent.AgentID+".session.jsonl")
+	agentSession, err := session.LoadFromPath(sessionPath)
+	if err != nil || agentSession == nil {
+		return nil
+	}
+	const maxLines = 6
+	lines := make([]teamAgentConversationLine, 0, maxLines)
+	for i := len(agentSession.Messages) - 1; i >= 0 && len(lines) < maxLines; i-- {
+		msg := agentSession.Messages[i]
+		text := strings.TrimSpace(msg.TextContent())
+		if text == "" {
+			continue
+		}
+		role := strings.TrimSpace(string(msg.Role))
+		if role == "" {
+			role = "message"
+		}
+		lines = append(lines, teamAgentConversationLine{
+			Role: role,
+			Text: compactAgentConversationText(text),
+		})
+	}
+	for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
+		lines[left], lines[right] = lines[right], lines[left]
+	}
+	return lines
+}
+
+func compactAgentConversationText(text string) string {
+	text = strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	const maxLen = 240
+	if len(text) <= maxLen {
+		return text
+	}
+	truncated := strings.TrimSpace(text[:maxLen])
+	if lastSpace := strings.LastIndex(truncated, " "); lastSpace > maxLen/2 {
+		truncated = truncated[:lastSpace]
+	}
+	return truncated + "..."
+}
+
 func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStatus {
 	if current == TeamDeleted {
 		return TeamDeleted
@@ -146,11 +200,23 @@ func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStat
 	if summary.Total == 0 {
 		return current
 	}
-	if summary.Failed > 0 || summary.Unknown > 0 {
+	if summary.Failed > 0 {
 		return TeamFailed
 	}
 	if summary.Completed == summary.Total {
 		return TeamCompleted
 	}
+	if summary.Running > 0 || summary.Completed > 0 || current == TeamRunning || current == TeamCreated {
+		return TeamRunning
+	}
+	if summary.Unknown > 0 {
+		return TeamFailed
+	}
 	return TeamRunning
+}
+
+func normalizeTeamAgentStatus(status string) string {
+	status = strings.ToLower(strings.TrimSpace(status))
+	status = strings.ReplaceAll(status, "-", "_")
+	return status
 }

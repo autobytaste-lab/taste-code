@@ -12,6 +12,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -46,8 +47,26 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	attempts := agentRunAttempts(cfg, job.Manifest)
+	logger.Default().Debug("runtime agent starting",
+		"agent_id", job.Manifest.AgentID,
+		"name", job.Manifest.Name,
+		"workspace_dir", workspaceDir,
+		"attempt_count", len(attempts),
+		"responsibility", stringPtrTrim(job.Manifest.Responsibility),
+		"privacy", stringPtrTrim(job.Manifest.Privacy),
+	)
 	var lastErr error
 	for idx, attempt := range attempts {
+		logger.Default().Debug("runtime agent route attempt",
+			"agent_id", job.Manifest.AgentID,
+			"attempt_index", idx,
+			"attempt_count", len(attempts),
+			"model_entry_id", attempt.ModelEntryID,
+			"provider", attempt.Provider,
+			"model", attempt.Model,
+			"base_url", attempt.BaseURL,
+			"required_capabilities", attempt.Required,
+		)
 		attemptCfg := applyAgentRunAttempt(cfg, attempt)
 		client, err := api.NewClient(attemptCfg)
 		if err != nil {
@@ -69,9 +88,11 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 		tracker := &agentRunTracker{}
 		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
 		if err == nil {
+			logger.Default().Debug("runtime agent attempt completed", "agent_id", job.Manifest.AgentID, "attempt_index", idx, "model", attempt.Model, "provider", attempt.Provider)
 			return nil
 		}
 		lastErr = err
+		logger.Default().Debug("runtime agent attempt failed", "agent_id", job.Manifest.AgentID, "attempt_index", idx, "model", attempt.Model, "provider", attempt.Provider, "error", err.Error(), "can_fallback", tracker.canFallback())
 		if idx+1 < len(attempts) && tracker.canFallback() {
 			recordAgentFallbackAttempt(&job.Manifest, attempt, err)
 			continue
@@ -86,6 +107,12 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 
 func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
 	updateAgentCurrentActivity(&job.Manifest, "starting runtime")
+	logger.Default().Debug("runtime agent client ready",
+		"agent_id", job.Manifest.AgentID,
+		"workspace_dir", workspaceDir,
+		"provider", client.Provider().String(),
+		"model", client.Model(),
+	)
 	agentSession := session.New()
 	agentSession.WithWorkspaceRoot(workspaceDir)
 	if job.Manifest.ManifestFile != "" {
@@ -136,6 +163,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			return err
 		}
 	}
+	logger.Default().Debug("runtime agent wrote result", "agent_id", job.Manifest.AgentID, "output_file", job.Manifest.OutputFile, "result_chars", len(result))
 	return nil
 }
 
@@ -519,6 +547,14 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 		Reason:       reason,
 		At:           time.Now().UTC().Format(time.RFC3339),
 	})
+	logger.Default().Debug("runtime agent fallback recorded",
+		"agent_id", manifest.AgentID,
+		"model_entry_id", attempt.ModelEntryID,
+		"provider", attempt.Provider,
+		"model", attempt.Model,
+		"base_url", attempt.BaseURL,
+		"reason", reason,
+	)
 	_ = tools.SaveAgentManifest(manifest)
 }
 

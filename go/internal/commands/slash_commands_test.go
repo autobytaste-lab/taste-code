@@ -1965,14 +1965,32 @@ func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 }
 
 func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
-	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
+	tmp := t.TempDir()
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp})
 	out, err := reg.Execute("/plan migrate slash command depth")
 	if err != nil {
 		t.Fatalf("execute /plan: %v", err)
 	}
-	for _, want := range []string{"Created planning task:", "plan: migrate slash command depth", "Plan the following work"} {
+	for _, want := range []string{"Created planning task:", "plan: migrate slash command depth", "Plan the following work", "Persistent plan artifact:"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("/plan output missing %q:\n%s", want, out)
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(tmp, ".planning", "*-migrate-slash-command-depth.md"))
+	if err != nil {
+		t.Fatalf("glob plan artifacts: %v", err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("expected one plan artifact, got %#v", matches)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatalf("read plan artifact: %v", err)
+	}
+	content := string(data)
+	for _, want := range []string{"# Plan: migrate slash command depth", "## Metadata", "## Planning Prompt", "Plan the following work", "## Plan Draft"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("plan artifact missing %q:\n%s", want, content)
 		}
 	}
 }

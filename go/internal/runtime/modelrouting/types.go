@@ -290,6 +290,8 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 		return config.ProviderOpenAI, "openai", true
 	case "openai-compatible", "openai-compatible-local", "local-openai":
 		return config.ProviderOpenAI, "openai-compatible", true
+	case "codex", "chatgpt", "openai-codex":
+		return config.ProviderOpenAI, "codex", true
 	case "xai", "grok":
 		return config.ProviderXAI, "xai", true
 	case "dashscope":
