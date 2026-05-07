@@ -171,6 +171,25 @@ func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLSpinnerOmitsSlashFrameAndKeepsRevealPalette(t *testing.T) {
+	for frame := 0; frame < 24; frame++ {
+		if got := stripANSI(simpleSpinner(frame)); strings.Contains(got, "/") {
+			t.Fatalf("simpleSpinner(%d) = %q, should not include slash frame", frame, got)
+		}
+	}
+
+	palette := runningRevealPalette()
+	if len(palette) == 0 {
+		t.Fatal("running reveal palette should not be empty")
+	}
+	if got := fmt.Sprint(palette[0]); got != "#999999" {
+		t.Fatalf("reveal base color = %q, want #999999", got)
+	}
+	if got := fmt.Sprint(palette[len(palette)/2]); got != "#FFFFFF" {
+		t.Fatalf("reveal highlight color = %q, want #FFFFFF", got)
+	}
+}
+
 func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1413,19 +1432,16 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}
 }
 
-func TestTodoToolLineStyleKeepsStatusHighlightAfterToolCompletes(t *testing.T) {
-	doneFG := fmt.Sprint(todoToolLineStyle("  ✓ Write tests").GetForeground())
-	if doneFG == fmt.Sprint(toolDoneBodyStyle.GetForeground()) {
-		t.Fatalf("completed todo line should not use generic completed tool gray")
+func TestTodoToolLineStyleUsesGrayToolOutputColor(t *testing.T) {
+	gray := fmt.Sprint(toolDoneBodyStyle.GetForeground())
+	if got := fmt.Sprint(todoToolLineStyle("  ✓ Write tests").GetForeground()); got != gray {
+		t.Fatalf("completed todo foreground = %s, want gray %s", got, gray)
 	}
-	if doneFG != fmt.Sprint(todoDoneLineStyle.GetForeground()) {
-		t.Fatalf("completed todo foreground = %s, want %s", doneFG, fmt.Sprint(todoDoneLineStyle.GetForeground()))
+	if got := fmt.Sprint(todoToolLineStyle("  ◆ Implement TUI todo list").GetForeground()); got != gray {
+		t.Fatalf("active todo foreground = %s, want gray %s", got, gray)
 	}
-	if got := fmt.Sprint(todoToolLineStyle("  ◆ Implement TUI todo list").GetForeground()); got != fmt.Sprint(todoActiveLineStyle.GetForeground()) {
-		t.Fatalf("active todo foreground = %s, want %s", got, fmt.Sprint(todoActiveLineStyle.GetForeground()))
-	}
-	if got := fmt.Sprint(todoToolLineStyle("  ○ Run tests").GetForeground()); got != fmt.Sprint(todoPendingLineStyle.GetForeground()) {
-		t.Fatalf("pending todo foreground = %s, want %s", got, fmt.Sprint(todoPendingLineStyle.GetForeground()))
+	if got := fmt.Sprint(todoToolLineStyle("  ○ Run tests").GetForeground()); got != gray {
+		t.Fatalf("pending todo foreground = %s, want gray %s", got, gray)
 	}
 }
 
@@ -1482,8 +1498,8 @@ func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 	if phase := model.activePhaseLabel(); phase != "Thinking" {
 		t.Fatalf("busy model without output phase = %q, want Thinking", phase)
 	}
-	if label := animatedPhaseLabel("Thinking", 1); strings.Contains(label, "Thinking.") || !strings.Contains(label, "Thinking") {
-		t.Fatalf("thinking label should include static phase without animated dots: %q", label)
+	if label := animatedPhaseLabel("Thinking", 1); strings.Contains(label, "Thinking.") || !strings.Contains(label, "Thinking") || strings.Contains(label, "\x1b[38;2") {
+		t.Fatalf("thinking label should include static untruncated phase without animated text styling: %q", label)
 	}
 
 	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -1562,8 +1578,10 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	if !strings.Contains(plain1, "\\ bash running") || frame0 == frame1 {
 		t.Fatalf("running frame 1 should animate the simple spinner/text:\nframe0:\n%s\nframe1:\n%s", frame0, frame1)
 	}
-	if plain0 != "- bash running $ ls\n  $ ls\n  running\n" || plain1 != "\\ bash running $ ls\n  $ ls\n  running\n" {
-		t.Fatalf("running reveal animation should keep readable text while animating glyph:\nframe0:\n%q\nframe1:\n%q", plain0, plain1)
+	frame3 := strings.Join(renderToolBlockWithFrame(running, 80, false, 3), "\n")
+	plain3 := stripANSI(frame3)
+	if plain0 != "- bash running $ ls\n  $ ls\n  running\n" || plain1 != "\\ bash running $ ls\n  $ ls\n  running\n" || plain3 != "- bash running $ ls\n  $ ls\n  running\n" {
+		t.Fatalf("running reveal animation should keep readable text and avoid slash glyph while animating:\nframe0:\n%q\nframe1:\n%q\nframe3:\n%q", plain0, plain1, plain3)
 	}
 
 	done := running
@@ -1572,6 +1590,20 @@ func TestBubbleREPLRunningToolGlyphAnimatesAndStopsWhenDone(t *testing.T) {
 	doneFrame := strings.Join(renderToolBlockWithFrame(done, 80, false, 1), "\n")
 	if !strings.Contains(doneFrame, "◆ bash") || strings.Contains(doneFrame, "◇ bash") || strings.Contains(doneFrame, "bash running") {
 		t.Fatalf("completed tool should stop animation and use fixed done header:\n%s", doneFrame)
+	}
+}
+
+func TestBubbleREPLBashCommandLineUsesGrayStyle(t *testing.T) {
+	line := "  $ go test ./..."
+	rendered := renderBashToolLine(line, 80)
+	if got := stripANSI(rendered); got != line {
+		t.Fatalf("rendered bash command text = %q", got)
+	}
+	if fg := fmt.Sprint(bashPromptLineStyle.GetForeground()); fg != "#8D929C" {
+		t.Fatalf("bash prompt foreground = %s, want gray #8D929C", fg)
+	}
+	if want := bashPromptLineStyle.Render(line); rendered != want {
+		t.Fatalf("bash command line should use bash prompt gray style:\ngot:  %q\nwant: %q", rendered, want)
 	}
 }
 
@@ -1669,8 +1701,15 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
 		Running:   true,
 	}, 80, false, 1), "\n")
+	frame3 := strings.Join(renderToolBlockWithFrame(bubbleEntry{
+		Role:      "tool",
+		ToolName:  "ask_user_question",
+		ToolInput: `{"question":"Which install target should I use?","options":["local","global"]}`,
+		Running:   true,
+	}, 80, false, 3), "\n")
 	if !strings.Contains(stripANSI(frame0), "- ask running") ||
 		!strings.Contains(stripANSI(frame1), "\\ ask running") ||
+		strings.Contains(stripANSI(frame3), "/ ask running") ||
 		!strings.Contains(frame0, "answer needed") ||
 		!strings.Contains(frame1, "answer needed") ||
 		strings.Contains(frame0, "waiting for answer") ||

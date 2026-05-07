@@ -1310,6 +1310,106 @@ func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	}
 }
 
+func TestChatTurnKeepsRunningWhenClientStreamCloses(t *testing.T) {
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			entered <- ctx
+			select {
+			case <-release:
+				done <- nil
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				done <- ctx.Err()
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-a","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var turnCtx context.Context
+	select {
+	case turnCtx = <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+	_ = res.Body.Close()
+
+	select {
+	case <-turnCtx.Done():
+		t.Fatal("chat turn context should not be tied to the client stream")
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("turn ended with error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for released turn")
+	}
+}
+
+func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
+	entered := make(chan struct{})
+	cancelled := make(chan error, 1)
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			<-ctx.Done()
+			cancelled <- ctx.Err()
+			return tui.BubbleREPLSubmitResult{}, ctx.Err()
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-stop","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+
+	stopRes, err := http.Post(server.URL+"/api/turn/stop", "application/json", strings.NewReader(`{"chatId":"chat-stop"}`))
+	if err != nil {
+		t.Fatalf("post stop: %v", err)
+	}
+	defer stopRes.Body.Close()
+	if stopRes.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(stopRes.Body)
+		t.Fatalf("stop status = %d, want 200: %s", stopRes.StatusCode, string(body))
+	}
+
+	select {
+	case err := <-cancelled:
+		if err != context.Canceled {
+			t.Fatalf("cancelled error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn cancellation")
+	}
+}
+
 func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})

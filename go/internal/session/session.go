@@ -507,6 +507,7 @@ func RepairMalformedMessages(messages []types.ConversationMessage) []types.Conve
 		}
 		repaired = append(repaired, cleaned)
 	}
+	repaired = dropUnpairedToolUses(repaired)
 	return dropOrphanToolResults(repaired)
 }
 
@@ -573,6 +574,59 @@ func dropOrphanToolResults(messages []types.ConversationMessage) []types.Convers
 		}
 	}
 	return result
+}
+
+func dropUnpairedToolUses(messages []types.ConversationMessage) []types.ConversationMessage {
+	result := make([]types.ConversationMessage, 0, len(messages))
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleAssistant {
+			result = append(result, msg)
+			continue
+		}
+		resultIDs := followingToolResultIDs(messages, i)
+		if len(resultIDs) == 0 {
+			cleaned := dropToolUseBlocks(msg, nil)
+			if len(cleaned.Blocks) > 0 {
+				result = append(result, cleaned)
+			}
+			continue
+		}
+		cleaned := dropToolUseBlocks(msg, resultIDs)
+		if len(cleaned.Blocks) > 0 {
+			result = append(result, cleaned)
+		}
+	}
+	return result
+}
+
+func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) types.ConversationMessage {
+	cleaned := msg
+	cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
+	for _, block := range msg.Blocks {
+		if block.Type != "tool_use" {
+			cleaned.Blocks = append(cleaned.Blocks, block)
+			continue
+		}
+		if keepIDs != nil && keepIDs[block.ToolUseID] {
+			cleaned.Blocks = append(cleaned.Blocks, block)
+		}
+	}
+	return cleaned
+}
+
+func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex int) map[string]bool {
+	ids := make(map[string]bool)
+	for i := assistantIndex + 1; i < len(messages); i++ {
+		if messages[i].Role != types.MessageRoleTool {
+			break
+		}
+		for _, block := range messages[i].Blocks {
+			if block.Type == "tool_result" && block.ToolUseID != "" {
+				ids[block.ToolUseID] = true
+			}
+		}
+	}
+	return ids
 }
 
 func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index int) int {

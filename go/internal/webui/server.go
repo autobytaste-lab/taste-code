@@ -175,9 +175,10 @@ func DisplayURL(addr string) string {
 func NewHandler(cfg Config) http.Handler {
 	cfg.Settings = normalizeWebUISettings(cfg.Settings)
 	server := &Server{
-		cfg:       cfg,
-		asks:      make(map[string]pendingAsk),
-		terminals: make(map[string]*terminalSession),
+		cfg:         cfg,
+		asks:        make(map[string]pendingAsk),
+		activeTurns: make(map[string]activeTurn),
+		terminals:   make(map[string]*terminalSession),
 	}
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
@@ -200,6 +201,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/git/comments", server.handleGitComments)
 	mux.HandleFunc("/api/logs", server.handleLogs)
 	mux.HandleFunc("/api/turn", server.handleTurn)
+	mux.HandleFunc("/api/turn/stop", server.handleTurnStop)
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
 	mux.HandleFunc("/api/terminals/", server.handleTerminalAction)
@@ -213,6 +215,10 @@ type Server struct {
 	nextAskID uint64
 	asks      map[string]pendingAsk
 
+	turnCancelMu sync.Mutex
+	nextTurnID   uint64
+	activeTurns  map[string]activeTurn
+
 	terminalMu     sync.Mutex
 	nextTerminalID uint64
 	terminals      map[string]*terminalSession
@@ -220,6 +226,11 @@ type Server struct {
 
 type pendingAsk struct {
 	Reply chan<- string
+}
+
+type activeTurn struct {
+	ID     uint64
+	Cancel context.CancelFunc
 }
 
 type terminalSession struct {
@@ -254,6 +265,11 @@ type sessionResponse struct {
 
 type turnRequest struct {
 	Input         string `json:"input"`
+	ChatID        string `json:"chatId,omitempty"`
+	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+}
+
+type turnStopRequest struct {
 	ChatID        string `json:"chatId,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 }
@@ -1549,7 +1565,9 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		if chatID == "" {
 			chatID = "default"
 		}
-		result, err = s.cfg.SubmitChat(r.Context(), chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
+		turnCtx, finishTurn := s.beginTurnContext(chatID)
+		defer finishTurn()
+		result, err = s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
 	} else {
 		if !s.turnMu.TryLock() {
 			writer.Write(streamEvent{Type: "queued"})
@@ -1574,6 +1592,71 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		Result:     submitResultFromTUI(result),
 		DurationMS: time.Since(start).Milliseconds(),
 	})
+}
+
+func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req turnStopRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	chatID := strings.TrimSpace(req.ChatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	if s.cancelTurn(chatID) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "not_running"})
+}
+
+func (s *Server) beginTurnContext(chatID string) (context.Context, func()) {
+	key := turnContextKey(chatID)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	s.turnCancelMu.Lock()
+	s.nextTurnID++
+	turnID := s.nextTurnID
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel}
+	s.turnCancelMu.Unlock()
+
+	finish := func() {
+		cancel()
+		s.turnCancelMu.Lock()
+		if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
+			delete(s.activeTurns, key)
+		}
+		s.turnCancelMu.Unlock()
+	}
+	return ctx, finish
+}
+
+func (s *Server) cancelTurn(chatID string) bool {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	turn, ok := s.activeTurns[key]
+	if ok {
+		delete(s.activeTurns, key)
+	}
+	s.turnCancelMu.Unlock()
+	if !ok || turn.Cancel == nil {
+		return false
+	}
+	turn.Cancel()
+	return true
+}
+
+func turnContextKey(chatID string) string {
+	key := strings.TrimSpace(chatID)
+	if key == "" {
+		return "default"
+	}
+	return key
 }
 
 func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {

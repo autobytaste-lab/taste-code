@@ -1006,11 +1006,15 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 
 func openAIResponsesInput(messages []types.ConversationMessage) []map[string]interface{} {
 	input := make([]map[string]interface{}, 0, len(messages))
+	pairedToolCallIDs := openAIResponsesPairedToolCallIDs(messages)
 	for _, msg := range messages {
 		switch msg.Role {
 		case types.MessageRoleTool:
 			for _, block := range msg.Blocks {
 				if block.Type != "tool_result" || strings.TrimSpace(block.ToolUseID) == "" {
+					continue
+				}
+				if _, ok := pairedToolCallIDs[block.ToolUseID]; !ok {
 					continue
 				}
 				input = append(input, map[string]interface{}{
@@ -1025,6 +1029,9 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 			}
 			for _, block := range msg.Blocks {
 				if block.Type != "tool_use" || strings.TrimSpace(block.ToolUseID) == "" || strings.TrimSpace(block.ToolName) == "" {
+					continue
+				}
+				if _, ok := pairedToolCallIDs[block.ToolUseID]; !ok {
 					continue
 				}
 				input = append(input, map[string]interface{}{
@@ -1048,6 +1055,41 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 		return []map[string]interface{}{{"role": "user", "content": ""}}
 	}
 	return input
+}
+
+func openAIResponsesPairedToolCallIDs(messages []types.ConversationMessage) map[string]struct{} {
+	paired := make(map[string]struct{})
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleAssistant {
+			continue
+		}
+		callIDs := make([]string, 0)
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_use" && strings.TrimSpace(block.ToolUseID) != "" && strings.TrimSpace(block.ToolName) != "" {
+				callIDs = append(callIDs, block.ToolUseID)
+			}
+		}
+		if len(callIDs) == 0 {
+			continue
+		}
+		resultIDs := make(map[string]struct{})
+		for j := i + 1; j < len(messages); j++ {
+			if messages[j].Role != types.MessageRoleTool {
+				break
+			}
+			for _, block := range messages[j].Blocks {
+				if block.Type == "tool_result" && strings.TrimSpace(block.ToolUseID) != "" {
+					resultIDs[block.ToolUseID] = struct{}{}
+				}
+			}
+		}
+		for _, id := range callIDs {
+			if _, ok := resultIDs[id]; ok {
+				paired[id] = struct{}{}
+			}
+		}
+	}
+	return paired
 }
 
 func openAIResponsesTools(tools []ToolDef) []map[string]interface{} {

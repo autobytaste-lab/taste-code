@@ -711,6 +711,36 @@ func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing
 	}
 }
 
+func TestBuildOpenAIResponsesRequestDropsFunctionCallsWithoutOutputs(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("Run search"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewTextBlock("I will search."),
+			types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+		}),
+		types.NewUserText("start a fresh question"),
+	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	input := req["input"].([]interface{})
+	for _, raw := range input {
+		item := raw.(map[string]interface{})
+		if item["type"] == "function_call" || item["type"] == "function_call_output" {
+			t.Fatalf("unpaired function call item should be dropped: %#v", input)
+		}
+	}
+	if len(input) != 3 {
+		t.Fatalf("input len = %d, want user + assistant text + user: %#v", len(input), input)
+	}
+}
+
 func TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas(t *testing.T) {
 	desc := "Execute a shell command"
 	tools := openAIResponsesTools([]ToolDef{{

@@ -309,6 +309,11 @@ func WithStreamCallback(callback func(types.AssistantEvent)) RunOption {
 // streams the response, executes any tool calls, and handles compaction.
 func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opts ...RunOption) (*types.TurnSummary, error) {
 	runOpts := applyRunOptions(opts...)
+	lastRoleBeforeRepair := types.MessageRole("")
+	if lastMsg := r.session.LastMessage(); lastMsg != nil {
+		lastRoleBeforeRepair = lastMsg.Role
+	}
+	r.repairSessionMessagesForProviderReplay()
 
 	// Record turn started telemetry
 	if r.sessionTracer != nil {
@@ -337,7 +342,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// all the context and we just need to retry the assistant call.
 	sessionHasPendingWork := false
 	if lastMsg := r.session.LastMessage(); lastMsg != nil {
-		sessionHasPendingWork = lastMsg.Role == types.MessageRoleUser || lastMsg.Role == types.MessageRoleTool
+		sessionHasPendingWork = lastMsg.Role == types.MessageRoleTool ||
+			(lastMsg.Role == types.MessageRoleUser && lastRoleBeforeRepair == types.MessageRoleUser)
 	}
 
 	if !sessionHasPendingWork {
@@ -589,6 +595,35 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	)
 
 	return &summary, nil
+}
+
+func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() {
+	if r == nil || r.session == nil || len(r.session.Messages) == 0 {
+		return
+	}
+	beforeMessages := len(r.session.Messages)
+	beforeBlocks := countMessageBlocks(r.session.Messages)
+	repaired := session.RepairMalformedMessages(r.session.Messages)
+	afterMessages := len(repaired)
+	afterBlocks := countMessageBlocks(repaired)
+	if beforeMessages != afterMessages || beforeBlocks != afterBlocks {
+		r.logInfo("turn.repaired_provider_replay_messages",
+			"session_id", r.session.SessionID,
+			"before_messages", beforeMessages,
+			"after_messages", afterMessages,
+			"before_blocks", beforeBlocks,
+			"after_blocks", afterBlocks,
+		)
+	}
+	r.session.Messages = repaired
+}
+
+func countMessageBlocks(messages []types.ConversationMessage) int {
+	total := 0
+	for _, msg := range messages {
+		total += len(msg.Blocks)
+	}
+	return total
 }
 
 // sendStreamMessage sends a message to the LLM and streams back events.

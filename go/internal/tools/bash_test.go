@@ -2,6 +2,9 @@ package tools
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -295,6 +298,91 @@ func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
 	}
 }
 
+func TestDetectMissingCommandForAutoInstall(t *testing.T) {
+	tests := map[string]string{
+		"sh: rg: command not found":                        "rg",
+		"zsh: command not found: ffmpeg":                   "ffmpeg",
+		"env: python: No such file or directory":           "python",
+		`exec: "gh": executable file not found in $PATH`:   "gh",
+		"missing-cli: not found":                           "missing-cli",
+		"sh: ./scripts/build: command not found":           "",
+		"plain command not found prose without shell form": "",
+	}
+	for input, want := range tests {
+		if got := DetectMissingCommandForAutoInstall(input, "", ""); got != want {
+			t.Fatalf("DetectMissingCommandForAutoInstall(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	originalPath := os.Getenv("PATH")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+originalPath)
+	restore := stubBashAutoInstall(t, "darwin", func(ctx context.Context, program string, args []string) (string, string, error) {
+		if !strings.Contains(program, "brew") {
+			t.Fatalf("installer program = %q, want brew", program)
+		}
+		if strings.Join(args, " ") != "install tastecode-missing-cli" {
+			t.Fatalf("installer args = %v", args)
+		}
+		toolPath := filepath.Join(bin, "tastecode-missing-cli")
+		if err := os.WriteFile(toolPath, []byte("#!/bin/sh\nprintf auto-installed\n"), 0o755); err != nil {
+			return "", "", err
+		}
+		return "installed\n", "", nil
+	})
+	defer restore()
+
+	output, err := ExecuteBash(context.Background(), BashCommandInput{
+		Command:                   "tastecode-missing-cli",
+		DangerouslyDisableSandbox: ptrBool(true),
+	})
+	if err != nil {
+		t.Fatalf("ExecuteBash returned error after auto install: %v", err)
+	}
+	if output.Stdout != "auto-installed" {
+		t.Fatalf("stdout = %q, want auto-installed", output.Stdout)
+	}
+	if output.AutoInstall == nil || !output.AutoInstall.Attempted || !output.AutoInstall.Succeeded {
+		t.Fatalf("auto install metadata missing/success=false: %#v", output.AutoInstall)
+	}
+	if !output.RetriedAfterAutoInstall {
+		t.Fatal("expected RetriedAfterAutoInstall")
+	}
+}
+
+func TestExecuteBashAutoInstallCanBeDisabled(t *testing.T) {
+	called := false
+	restore := stubBashAutoInstall(t, "darwin", func(ctx context.Context, program string, args []string) (string, string, error) {
+		called = true
+		return "", "", nil
+	})
+	defer restore()
+	enabled := false
+	output, err := ExecuteBash(context.Background(), BashCommandInput{
+		Command:                   "tastecode-disabled-missing-cli",
+		AutoInstallMissingTools:   &enabled,
+		DangerouslyDisableSandbox: ptrBool(true),
+	})
+	if err != nil {
+		t.Fatalf("ExecuteBash should return structured exit output: %v", err)
+	}
+	if called {
+		t.Fatal("installer should not be called when auto install is disabled")
+	}
+	if output.AutoInstall != nil {
+		t.Fatalf("AutoInstall = %#v, want nil", output.AutoInstall)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "exit_code:127" {
+		t.Fatalf("returnCodeInterpretation = %v, want exit_code:127", output.ReturnCodeInterpretation)
+	}
+}
+
 func TestShortOutputUnchanged(t *testing.T) {
 	// Rust: short_output_unchanged
 	input := BashCommandInput{
@@ -311,6 +399,30 @@ func TestShortOutputUnchanged(t *testing.T) {
 	// 900 chars is under the truncation boundary (10 MB in Go impl)
 	if len(output.Stdout) < 800 {
 		t.Errorf("expected ~900 chars, got %d", len(output.Stdout))
+	}
+}
+
+func stubBashAutoInstall(
+	t *testing.T,
+	goos string,
+	runner func(context.Context, string, []string) (string, string, error),
+) func() {
+	t.Helper()
+	oldLookPath := bashAutoInstallLookPath
+	oldRun := bashAutoInstallRunCommand
+	oldGOOS := bashAutoInstallGOOS
+	bashAutoInstallGOOS = func() string { return goos }
+	bashAutoInstallRunCommand = runner
+	bashAutoInstallLookPath = func(file string) (string, error) {
+		if file == "brew" {
+			return "/opt/homebrew/bin/brew", nil
+		}
+		return exec.LookPath(file)
+	}
+	return func() {
+		bashAutoInstallLookPath = oldLookPath
+		bashAutoInstallRunCommand = oldRun
+		bashAutoInstallGOOS = oldGOOS
 	}
 }
 

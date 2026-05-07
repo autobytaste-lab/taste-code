@@ -26,6 +26,7 @@ func mvpToolSpecs() []ToolSpec {
 					"isolateNetwork":            map[string]interface{}{"type": "boolean"},
 					"filesystemMode":            map[string]interface{}{"type": "string", "enum": []string{"off", "workspace-only", "allow-list"}},
 					"allowedMounts":             map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+					"autoInstallMissingTools":   map[string]interface{}{"type": "boolean", "description": "Set false to skip the automatic install-and-retry path when a shell command exits because an executable is missing."},
 				},
 				"additionalProperties": false,
 			},

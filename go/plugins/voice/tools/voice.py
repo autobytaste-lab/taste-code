@@ -289,6 +289,252 @@ def dependency_status() -> dict:
     return deps
 
 
+
+def production_profiles(input_data: dict) -> dict:
+    """Return curated dependency sets for safe production voice runtime builds.
+
+    The build action intentionally writes setup assets and diagnostics instead of
+    auto-downloading heavy model weights or executing consent-sensitive cloning
+    runtimes. Users can run the generated scripts after reviewing licenses,
+    hardware needs, and consent requirements.
+    """
+    return {
+        "core": {
+            "description": "Lightweight media, YouTube/audio extraction, translation, and edge TTS wrappers.",
+            "pip": ["edge-tts", "deep-translator", "yt-dlp"],
+            "system": ["ffmpeg"],
+            "models": [],
+        },
+        "stt": {
+            "description": "Speech-to-text production profile using Whisper-family engines.",
+            "pip": ["faster-whisper", "openai-whisper", "whisper-timestamped"],
+            "system": ["ffmpeg"],
+            "models": ["Whisper model selected at runtime via model_size"],
+        },
+        "isolation": {
+            "description": "Vocal/accompaniment separation with Demucs.",
+            "pip": ["demucs"],
+            "system": ["ffmpeg"],
+            "models": ["Demucs default model downloaded by demucs on first use"],
+        },
+        "clone": {
+            "description": "Consent-gated voice-cloning planning/runtime hooks for local engines.",
+            "pip": ["torch"],
+            "system": ["ffmpeg"],
+            "models": ["F5-TTS/E2-TTS/CosyVoice models: install manually per upstream license"],
+            "safety": "Requires consent_confirmed=true for clone planning; execution remains adapter-gated.",
+        },
+        "full": {
+            "description": "Complete voice production environment minus heavyweight/manual model installs.",
+            "pip": ["edge-tts", "deep-translator", "yt-dlp", "faster-whisper", "openai-whisper", "whisper-timestamped", "demucs", "torch"],
+            "system": ["ffmpeg"],
+            "models": ["Whisper runtime models", "Demucs default model", "Manual F5/E2/CosyVoice installs if legally/operationally approved"],
+        },
+    }
+
+
+def write_executable(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    try:
+        path.chmod(path.stat().st_mode | 0o111)
+    except OSError:
+        pass
+
+
+def truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def build_python_invocation(build_dir: Path) -> list[str]:
+    venv_python = build_dir / ".venv" / "bin" / "python"
+    if venv_python.exists():
+        return [str(venv_python)]
+    return [sys.executable]
+
+
+def run_build_step(cmd: list[str], cwd: Path, timeout: int = 7200) -> dict:
+    proc = subprocess.run(cmd, cwd=str(cwd), text=True, capture_output=True, timeout=timeout)
+    return {
+        "command": cmd,
+        "returncode": proc.returncode,
+        "stdout_tail": (proc.stdout or "")[-8000:],
+        "stderr_tail": (proc.stderr or "")[-8000:],
+    }
+
+
+def write_model_prefetch_script(build_dir: Path, profile_name: str, model_size: str) -> Path:
+    script = build_dir / "download_heavy_models.py"
+    content = """#!/usr/bin/env python3
+from __future__ import annotations
+import json
+import subprocess
+import sys
+
+MODEL_SIZE = __MODEL_SIZE__
+PROFILE = __PROFILE__
+results = []
+
+def record(name, ok, detail):
+    row = {"name": name, "ok": ok, "detail": detail}
+    results.append(row)
+    print(json.dumps(row, ensure_ascii=False), flush=True)
+
+try:
+    from faster_whisper import WhisperModel  # type: ignore
+    WhisperModel(MODEL_SIZE, compute_type="auto")
+    record("faster-whisper:" + MODEL_SIZE, True, "downloaded/available")
+except Exception as exc:
+    record("faster-whisper:" + MODEL_SIZE, False, repr(exc))
+
+try:
+    import whisper  # type: ignore
+    whisper.load_model(MODEL_SIZE)
+    record("openai-whisper:" + MODEL_SIZE, True, "downloaded/available")
+except Exception as exc:
+    record("openai-whisper:" + MODEL_SIZE, False, repr(exc))
+
+if PROFILE in {"isolation", "full"}:
+    try:
+        proc = subprocess.run([sys.executable, "-m", "demucs", "--help"], text=True, capture_output=True, timeout=300)
+        record("demucs", proc.returncode == 0, "module available; separation model downloads on first separation run")
+    except Exception as exc:
+        record("demucs", False, repr(exc))
+
+print(json.dumps({"ok": all(r["ok"] for r in results), "results": results}, ensure_ascii=False, indent=2))
+"""
+    content = content.replace("__MODEL_SIZE__", json.dumps(model_size)).replace("__PROFILE__", json.dumps(profile_name))
+    script.write_text(content, encoding="utf-8")
+    write_executable(script, content)
+    return script
+
+
+def build(input_data: dict) -> None:
+    profile_name = first_text(input_data.get("profile"), input_data.get("name"), input_data.get("args"), "full").lower()
+    profiles = production_profiles(input_data)
+    if profile_name not in profiles:
+        fail(f"unknown build profile: {profile_name}; expected one of {', '.join(sorted(profiles))}")
+    profile = profiles[profile_name]
+    paths = planning_paths(input_data)
+    build_dir = paths["voice"] / "build"
+    build_dir.mkdir(parents=True, exist_ok=True)
+
+    install_requested = truthy(input_data.get("install"))
+    download_requested = truthy(input_data.get("download_heavy_models")) or truthy(input_data.get("download_models"))
+    model_size = first_text(input_data.get("model_size"), "base")
+    allow_clone_downloads = truthy(input_data.get("allow_clone_model_downloads")) and truthy(input_data.get("consent_confirmed"))
+
+    pip_deps = list(dict.fromkeys(profile.get("pip", [])))
+    requirements = "\n".join(pip_deps) + ("\n" if pip_deps else "")
+    (build_dir / "requirements-voice.txt").write_text(requirements, encoding="utf-8")
+
+    install_lines = [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "cd \"$(dirname \"$0\")\"",
+        "python3 -m venv .venv",
+        "source .venv/bin/activate",
+        "python -m pip install --upgrade pip",
+        "if [ -s requirements-voice.txt ]; then python -m pip install -r requirements-voice.txt; fi",
+        "echo 'Voice production Python environment is ready.'",
+        "echo 'Install system dependencies manually if missing: " + ", ".join(profile.get("system", [])) + "'",
+    ]
+    write_executable(build_dir / "install_voice_runtime.sh", "\n".join(install_lines) + "\n")
+    prefetch_script = write_model_prefetch_script(build_dir, profile_name, model_size)
+
+    launcher = [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "SCRIPT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"",
+        "if [ -f \"$SCRIPT_DIR/.venv/bin/activate\" ]; then source \"$SCRIPT_DIR/.venv/bin/activate\"; fi",
+        f"export TASTECODE_PLUGIN_ROOT=\"{ROOT}\"",
+        "python \"$TASTECODE_PLUGIN_ROOT/tools/voice.py\" \"$@\"",
+    ]
+    write_executable(build_dir / "voice_tool.sh", "\n".join(launcher) + "\n")
+
+    if profile_name in {"clone", "full"}:
+        (build_dir / "CLONE_MODEL_DOWNLOADS.md").write_text("""# Clone Model Downloads
+
+Voice cloning model downloads are manual because F5-TTS, E2-TTS, and CosyVoice have different upstream licenses, checkpoints, hardware needs, and setup flows. Proceed only with explicit consent and rights to the reference voice.
+
+Suggested next steps:
+
+1. Confirm consent_confirmed=true for the project/persona.
+2. Select one engine: F5-TTS, E2-TTS, or CosyVoice.
+3. Follow upstream installation and checkpoint download instructions.
+4. Add a vetted local adapter before enabling execution beyond planning.
+""", encoding="utf-8")
+
+    step_results = []
+    if install_requested:
+        step_results.append({"step": "install", **run_build_step(["bash", str(build_dir / "install_voice_runtime.sh")], build_dir, timeout=7200)})
+    if download_requested:
+        if not install_requested and not (build_dir / ".venv" / "bin" / "python").exists():
+            step_results.append({"step": "install-before-download", **run_build_step(["bash", str(build_dir / "install_voice_runtime.sh")], build_dir, timeout=7200)})
+        step_results.append({"step": "download_heavy_models", **run_build_step(build_python_invocation(build_dir) + [str(prefetch_script)], build_dir, timeout=7200)})
+
+    deps = dependency_status()
+    manifest = {
+        "created": utc_now(),
+        "profile": profile_name,
+        "description": profile.get("description", ""),
+        "build_dir": str(build_dir),
+        "requirements": str(build_dir / "requirements-voice.txt"),
+        "installer": str(build_dir / "install_voice_runtime.sh"),
+        "launcher": str(build_dir / "voice_tool.sh"),
+        "prefetch_script": str(prefetch_script),
+        "install_requested": install_requested,
+        "download_heavy_models_requested": download_requested,
+        "model_size": model_size,
+        "system_dependencies": profile.get("system", []),
+        "python_dependencies": pip_deps,
+        "model_notes": profile.get("models", []),
+        "safety": profile.get("safety", "Voice cloning remains consent-gated and adapter/manual-install gated."),
+        "clone_model_downloads": "manual-reviewed-required" if allow_clone_downloads else "manual",
+        "dependency_status": deps,
+        "step_results": step_results,
+        "next_steps": [
+            "Review generated requirements and upstream package/model licenses.",
+            "Install system dependencies such as ffmpeg with your OS package manager.",
+            "Run install_voice_runtime.sh to create the local Python environment if install was not requested.",
+            "Run download_heavy_models.py from the build venv to prefetch Whisper models if download was not requested.",
+            "Use /voice status to verify readiness before production jobs.",
+        ],
+    }
+    (build_dir / "BUILD_MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    readme = f"""# Voice Production Build
+
+Profile: `{profile_name}`
+
+{profile.get('description', '')}
+
+## Files
+
+- `requirements-voice.txt` - Python runtime dependencies for this profile.
+- `install_voice_runtime.sh` - Creates `.venv` and installs Python dependencies.
+- `download_heavy_models.py` - Prefetches Whisper-family models and validates Demucs availability.
+- `voice_tool.sh` - Launches the bundled voice plugin using the build venv.
+- `BUILD_MANIFEST.json` - Dependency, model, safety, and next-step metadata.
+
+## Full build commands
+
+```bash
+./install_voice_runtime.sh
+./.venv/bin/python ./download_heavy_models.py
+```
+
+## Safety and licensing
+
+Heavy STT/separation models can be prefetched with `download_heavy_models=true`. Voice cloning engines/checkpoints remain manual and consent-gated. Review upstream licenses, hardware requirements, and consent before enabling cloning downloads or execution.
+"""
+    (build_dir / "README.md").write_text(readme, encoding="utf-8")
+    files = ["requirements-voice.txt", "install_voice_runtime.sh", "download_heavy_models.py", "voice_tool.sh", "BUILD_MANIFEST.json", "README.md"]
+    if (build_dir / "CLONE_MODEL_DOWNLOADS.md").exists():
+        files.append("CLONE_MODEL_DOWNLOADS.md")
+    ok({"action": "build", "profile": profile_name, "mode": "built" if install_requested or download_requested else "scaffolded", "build_dir": str(build_dir), "manifest": str(build_dir / "BUILD_MANIFEST.json"), "files": files, "step_results": step_results, "dependencies": deps})
+
+
 def status(input_data: dict) -> None:
     paths = planning_paths(input_data)
     sess = compact(input_data.get("session"))
@@ -795,10 +1041,12 @@ def main() -> None:
         run_asset(input_data)
     elif action == "plan":
         plan(input_data)
-    elif action == "status":
+    elif action in {"status", "doctor"}:
         status(input_data)
     elif action == "scaffold":
         scaffold(input_data)
+    elif action == "build":
+        build(input_data)
     elif action == "tts":
         tts(input_data)
     elif action == "youtube":

@@ -18,10 +18,22 @@ The `voice` plugin adds workflow-first voice and audio production capabilities t
 /voice list
 /voice plan "Create English dubbed version of a Korean interview"
 /voice status
+/voice build profile=full
 /voice tts text="Hello world" engine=edge-tts voice=en-US-AriaNeural
 /voice stt input_path=audio.mp3 engine=faster-whisper language=auto
 /voice dub input_path=video.mp4 source_language=ko target_language=en
 ```
+
+## Production Build
+
+Use `/voice build` to generate a reviewable local production-runtime scaffold under `.planning/voice/build`:
+
+- `requirements-voice.txt` for the selected dependency profile.
+- `install_voice_runtime.sh` to create a local Python virtual environment.
+- `voice_tool.sh` launcher bound to the bundled plugin.
+- `BUILD_MANIFEST.json` with dependency status, model notes, safety notes, and next steps.
+
+Supported profiles are `core`, `stt`, `isolation`, `clone`, and `full`. Heavy model downloads and cloning engines remain manual/consent-gated so production setup is explicit and license-aware.
 
 ## Planning Artifacts
 
