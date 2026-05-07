@@ -15,7 +15,7 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
-	b.WriteString("  tastecode web [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
+	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
 	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
@@ -141,13 +141,14 @@ func RenderHelpTopic(topic string) string {
   Related          /skills · Skill tool`
 
 	case "web":
-		return `Web UI
-  Usage            tastecode web [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
-  Purpose          run the same interactive runtime used by the TUI from a local browser
+		return `Web UI / Gateway
+  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
+  Purpose          run the same interactive runtime used by the TUI from a local browser or desktop app
   Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
   Defaults         host 127.0.0.1 · port 8765
+  Desktop          gateway and desktop are friendly aliases for non-technical macOS app/server-control flows
   Mobile           --cloudflare-tunnel starts a quick tunnel and advertises the public URL for iOS pairing
-  Examples         tastecode web · tastecode web --open · tastecode web --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
+  Examples         tastecode web · tastecode gateway --open · tastecode desktop --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)

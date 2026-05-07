@@ -1,0 +1,105 @@
+name: Workspace CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'codex/**'
+      - 'gaebal/**'
+      - 'omx-issue-*'
+    paths:
+      - .github/workflows/workspace-ci.yml
+      - .github/scripts/check_doc_source_of_truth.py
+      - Makefile
+      - Containerfile
+      - README.md
+      - go/**
+      - clients/flutter/tastecode_ui/**
+      - landing/tastecode/**
+      - server.sh
+      - client.sh
+      - simulator.sh
+      - tui-install.sh
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/workspace-ci.yml
+      - .github/scripts/check_doc_source_of_truth.py
+      - Makefile
+      - Containerfile
+      - README.md
+      - go/**
+      - clients/flutter/tastecode_ui/**
+      - landing/tastecode/**
+      - server.sh
+      - client.sh
+      - simulator.sh
+      - tui-install.sh
+  workflow_dispatch:
+
+concurrency:
+  group: workspace-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: make check-scripts
+
+  docs:
+    name: docs source-of-truth
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check docs and metadata for stale branding
+        run: python .github/scripts/check_doc_source_of_truth.py
+
+  go:
+    name: go test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Test Go runtime
+        run: make check-go
+      - name: Build Go runtime
+        run: make build-go
+
+  flutter:
+    name: flutter test and analyze
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Test and analyze Flutter UI
+        run: make check-flutter
+      - name: Build macOS app
+        run: make build-flutter-macos
+
+  landing:
+    name: landing check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check landing page
+        run: make check-landing

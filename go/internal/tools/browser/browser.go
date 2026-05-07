@@ -448,7 +448,10 @@ func pageWebSocket(ctx context.Context, port int) (string, error) {
 	client := &http.Client{Timeout: 500 * time.Millisecond}
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, base+"/json/new", nil)
-	_, _ = client.Do(req)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
 	resp, err := client.Get(base + "/json/list")
 	if err != nil {
 		return "", err

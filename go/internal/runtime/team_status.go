@@ -31,6 +31,7 @@ type teamAgentSnapshot struct {
 	WorkspaceNote    *string                      `json:"workspace_note,omitempty"`
 	StartedAt        *string                      `json:"started_at,omitempty"`
 	CompletedAt      *string                      `json:"completed_at,omitempty"`
+	CurrentActivity  string                       `json:"current_activity,omitempty"`
 	DerivedState     string                       `json:"derived_state,omitempty"`
 	Error            *string                      `json:"error,omitempty"`
 	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
@@ -114,6 +115,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			WorkspaceNote:    agent.WorkspaceNote,
 			StartedAt:        agent.StartedAt,
 			CompletedAt:      agent.CompletedAt,
+			CurrentActivity:  agent.CurrentActivity,
 			DerivedState:     agent.DerivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,

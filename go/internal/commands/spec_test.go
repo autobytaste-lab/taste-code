@@ -651,3 +651,28 @@ func TestParsePluginCommandEnableMissingName(t *testing.T) {
 		t.Error("expected error for enable without name")
 	}
 }
+
+func TestSuggestSlashCommandsIncludesVoice(t *testing.T) {
+	suggestions := SuggestSlashCommands("/voi", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/voice" {
+		t.Fatalf("suggestions = %v, want /voice first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsVoice(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/voice ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/voice plan" {
+		t.Fatalf("suggestions = %#v, want /voice plan first", suggestions)
+	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/voice build" || suggestions[2].Command != "/voice status" {
+		t.Fatalf("suggestions = %#v, want /voice build and /voice status", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/voice bu", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/voice build" || !strings.Contains(suggestions[0].Hint, "profile=") {
+		t.Fatalf("suggestions = %#v, want /voice build profile hint", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/voice wor", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/voice workflow" {
+		t.Fatalf("suggestions = %#v, want /voice workflow", suggestions)
+	}
+}

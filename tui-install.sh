@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # TasteCode Go installer
 #
@@ -87,6 +86,7 @@ EOF
 
 BUILD_PROFILE="${TASTECODE_BUILD_PROFILE:-debug}"
 SKIP_VERIFY="${TASTECODE_SKIP_VERIFY:-0}"
+TASTECODE_BIN_NAME="tastecode"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -170,7 +170,15 @@ ${COLOR_DIM}---------------${COLOR_RESET}
 EOF
 }
 
-trap 'rc=$?; if [ "$rc" -ne 0 ]; then error "installation failed (exit ${rc})"; print_troubleshooting; fi' EXIT
+on_exit() {
+    local exit_code="$?"
+    if [ "${exit_code}" -ne 0 ]; then
+        error "installation failed (exit ${exit_code})"
+        print_troubleshooting
+    fi
+}
+
+trap on_exit EXIT
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -278,8 +286,12 @@ step "Locating the Go module"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-if ! MODULE_ROOT="$(resolve_module_root "${SCRIPT_DIR}")"; then
-    error "Could not find go.mod from ${SCRIPT_DIR} or its parent directories"
+if MODULE_ROOT="$(resolve_module_root "${SCRIPT_DIR}")"; then
+    :
+elif [ -f "${SCRIPT_DIR}/go/go.mod" ]; then
+    MODULE_ROOT="${SCRIPT_DIR}/go"
+else
+    error "Could not find go.mod from ${SCRIPT_DIR}, ${SCRIPT_DIR}/go, or parent directories"
     exit 1
 fi
 
@@ -307,13 +319,20 @@ else
     MISSING_PREREQS=1
 fi
 
-# Validate Go version is >= 1.24 if we could detect it
+# Validate Go version is >= 1.24 if we could detect it.
+# Do numeric comparisons instead of lexical string comparisons so versions like
+# 1.9 do not incorrectly compare as newer than 1.24.
 if [ "${MISSING_PREREQS}" -eq 0 ]; then
-    GO_MAJOR_MINOR="$(echo "$(go version)" | grep -oE 'go[0-9]+\.[0-9]+' | head -1 | sed 's/^go//')"
+    GO_MAJOR_MINOR="$(go version | grep -oE 'go[0-9]+\.[0-9]+' | head -1 | sed 's/^go//')"
     if [ -n "${GO_MAJOR_MINOR}" ]; then
-        # Simple string comparison works for major.minor when both are numeric
         REQUIRED="1.24"
-        if [[ "${GO_MAJOR_MINOR}" < "${REQUIRED}" ]]; then
+        GO_MAJOR="${GO_MAJOR_MINOR%%.*}"
+        GO_MINOR="${GO_MAJOR_MINOR#*.}"
+        REQUIRED_MAJOR="${REQUIRED%%.*}"
+        REQUIRED_MINOR="${REQUIRED#*.}"
+
+        if [ "${GO_MAJOR}" -lt "${REQUIRED_MAJOR}" ] || \
+            { [ "${GO_MAJOR}" -eq "${REQUIRED_MAJOR}" ] && [ "${GO_MINOR}" -lt "${REQUIRED_MINOR}" ]; }; then
             error "Go ${REQUIRED} or later is required (found Go ${GO_MAJOR_MINOR})"
             MISSING_PREREQS=1
         else
@@ -343,7 +362,6 @@ fi
 # Step 4: prepare the install destination
 # ---------------------------------------------------------------------------
 
-TASTECODE_BIN_NAME="tastecode"
 INSTALL_BIN_DIR="${TASTECODE_INSTALL_BIN_DIR:-${HOME}/.tastecode/bin}"
 TASTECODE_BIN="${INSTALL_BIN_DIR}/${TASTECODE_BIN_NAME}"
 
@@ -437,7 +455,7 @@ if [ "${SKIP_VERIFY}" = "1" ]; then
     warn "verification skipped (--no-verify or TASTECODE_SKIP_VERIFY=1)"
 else
     info "running: tastecode version"
-    if VERSION_OUT="$("${TASTECODE_BIN}" version 2>&1 || true)"; then
+    if VERSION_OUT="$("${TASTECODE_BIN}" version 2>&1)"; then
         ok "tastecode version -> ${VERSION_OUT}"
     else
         error "tastecode version failed:"

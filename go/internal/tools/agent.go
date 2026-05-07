@@ -69,6 +69,7 @@ type AgentOutput struct {
 	CreatedAt             string                 `json:"createdAt"`
 	StartedAt             *string                `json:"startedAt,omitempty"`
 	CompletedAt           *string                `json:"completedAt,omitempty"`
+	CurrentActivity       string                 `json:"current_activity,omitempty"`
 	LaneEvents            []LaneEvent            `json:"lane_events,omitempty"`
 	CurrentBlocker        *LaneEventBlocker      `json:"current_blocker,omitempty"`
 	DerivedState          string                 `json:"derivedState"`
@@ -363,6 +364,7 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 
 	if errMsg != nil {
 		blocker := classifyLaneBlocker(*errMsg)
+		output.CurrentActivity = "failed: " + blocker.Class
 		output.CurrentBlocker = &blocker
 		output.LaneEvents = append(output.LaneEvents,
 			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
@@ -370,6 +372,7 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 		)
 		output.Error = errMsg
 	} else {
+		output.CurrentActivity = "completed"
 		output.CurrentBlocker = nil
 		finishedSummary := buildLaneFinishedSummary(output, result)
 		summaryData := map[string]interface{}{
@@ -471,42 +474,59 @@ func laneEventRouteSelected(input AgentInput) *LaneEvent {
 }
 
 func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspaceDir string, mode string, repo string, branch string, managed bool, note *string) {
+	isolate := input.IsolateWorkspace != nil && *input.IsolateWorkspace
+	providedWorkspace := ""
 	if input.WorkspaceDir != nil && strings.TrimSpace(*input.WorkspaceDir) != "" {
 		abs, err := filepath.Abs(strings.TrimSpace(*input.WorkspaceDir))
 		if err != nil {
 			msg := fmt.Sprintf("workspace_dir could not be resolved: %v", err)
 			return strings.TrimSpace(*input.WorkspaceDir), "provided", "", "", false, &msg
 		}
-		return abs, "provided", "", "", false, nil
+		providedWorkspace = abs
+		if !isolate {
+			return abs, "provided", "", "", false, nil
+		}
 	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
 		msg := fmt.Sprintf("current workspace could not be resolved: %v", err)
+		if providedWorkspace != "" {
+			return providedWorkspace, "provided", "", "", false, &msg
+		}
 		return ".", "shared", "", "", false, &msg
 	}
-	isolate := input.IsolateWorkspace != nil && *input.IsolateWorkspace
-	if !isolate || strings.EqualFold(os.Getenv("TASTECODE_AGENT_WORKTREE"), "off") {
+	workspaceSource := cwd
+	fallbackMode := "shared"
+	if providedWorkspace != "" {
+		workspaceSource = providedWorkspace
+		fallbackMode = "provided"
+	}
+	if !isolate {
 		return cwd, "shared", "", "", false, nil
 	}
+	if strings.EqualFold(os.Getenv("TASTECODE_AGENT_WORKTREE"), "off") {
+		msg := "workspace isolation disabled: TASTECODE_AGENT_WORKTREE=off"
+		return workspaceSource, fallbackMode, "", "", false, &msg
+	}
 
-	repoRoot, err := gitTopLevel(cwd)
+	repoRoot, err := gitTopLevel(workspaceSource)
 	if err != nil {
 		msg := fmt.Sprintf("workspace isolation disabled: %v", err)
-		return cwd, "shared", "", "", false, &msg
+		return workspaceSource, fallbackMode, "", "", false, &msg
 	}
 	parent := filepath.Join(filepath.Dir(outputDir), "worktrees")
 	worktreeDir := filepath.Join(parent, agentID)
 	if err := os.MkdirAll(parent, 0755); err != nil {
 		msg := fmt.Sprintf("workspace isolation disabled: create worktree parent: %v", err)
-		return cwd, "shared", repoRoot, "", false, &msg
+		return workspaceSource, fallbackMode, repoRoot, "", false, &msg
 	}
 	branch = "tastecode/agent-" + agentID
 	cmd := exec.Command("git", "worktree", "add", "-b", branch, worktreeDir, "HEAD")
 	cmd.Dir = repoRoot
 	if output, err := cmd.CombinedOutput(); err != nil {
 		msg := fmt.Sprintf("workspace isolation disabled: git worktree add failed: %v: %s", err, strings.TrimSpace(string(output)))
-		return cwd, "shared", repoRoot, branch, false, &msg
+		return workspaceSource, fallbackMode, repoRoot, branch, false, &msg
 	}
 	return worktreeDir, "git_worktree", repoRoot, branch, true, nil
 }
@@ -634,6 +654,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		CreatedAt:             createdAtStr,
 		StartedAt:             &createdAtStr,
 		CompletedAt:           nil,
+		CurrentActivity:       "starting",
 		LaneEvents:            laneEvents,
 		CurrentBlocker:        nil,
 		DerivedState:          "working",

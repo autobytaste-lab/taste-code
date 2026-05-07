@@ -672,6 +672,60 @@ func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 	}
 }
 
+func TestExecuteAgentIsolatesWhenWorkspaceDirProvided(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "agent-test@example.com")
+	runGit("config", "user.name", "Agent Test")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+
+	isolate := true
+	storeDir := filepath.Join(t.TempDir(), "agents")
+	store := NewAgentStore(storeDir)
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error { return nil })
+	defer restore()
+
+	output, err := store.ExecuteAgent(AgentInput{
+		Description:      "isolated provided lane",
+		Prompt:           "inspect workspace",
+		IsolateWorkspace: &isolate,
+		WorkspaceDir:     &repo,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent failed: %v", err)
+	}
+	if output.WorkspaceMode != "git_worktree" {
+		t.Fatalf("workspace mode = %q, want git_worktree; note=%v", output.WorkspaceMode, output.WorkspaceNote)
+	}
+	if !output.WorkspaceManaged {
+		t.Fatalf("workspace_managed = false, want true: %+v", output)
+	}
+	if output.WorkspaceRepo != repo {
+		t.Fatalf("workspace repo = %q, want provided repo %q", output.WorkspaceRepo, repo)
+	}
+	if output.WorkspaceDir == "" || output.WorkspaceDir == repo {
+		t.Fatalf("workspace dir should be a managed worktree distinct from provided repo, got %q", output.WorkspaceDir)
+	}
+	if _, err := os.Stat(filepath.Join(output.WorkspaceDir, "README.md")); err != nil {
+		t.Fatalf("worktree should contain repo files: %v", err)
+	}
+}
+
 // --- Test: runAgentJob panic recovery ---
 func TestRunAgentJob_PanicRecovery(t *testing.T) {
 	tmpDir := t.TempDir()

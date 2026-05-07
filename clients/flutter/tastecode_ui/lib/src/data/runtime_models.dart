@@ -634,6 +634,19 @@ class TasteCodeApi {
     return RuntimeProviderState.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeProviderAuthResult> reauthorizeCodexOAuth() async {
+    final response = await _client.post(
+      _uri('/api/providers/codex/oauth/login'),
+      headers: {'Content-Type': 'application/json'},
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeProviderAuthResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
   Future<FileEntry> fetchFiles({int depth = 3, String? cwd}) async {
     final response = await _client
         .get(_uri(_withWorkspaceQuery('/api/files?depth=$depth', cwd)));
@@ -1342,6 +1355,19 @@ class RuntimeProviderChoice {
     return parts.isEmpty ? detail : parts.join(' · ');
   }
 
+  bool get canReauthorizeOAuth {
+    if (available || auth.trim().toLowerCase() != 'oauth') {
+      return false;
+    }
+    final keys = [id, label, provider]
+        .map((value) => value.trim().toLowerCase())
+        .toSet();
+    return keys.contains('codex') ||
+        keys.contains('chatgpt') ||
+        keys.contains('openai-codex') ||
+        keys.contains('openai_codex');
+  }
+
   RuntimeProviderChoice copyWith({bool? active}) {
     return RuntimeProviderChoice(
       id: id,
@@ -1355,6 +1381,32 @@ class RuntimeProviderChoice {
       detail: detail,
     );
   }
+}
+
+class RuntimeProviderAuthResult {
+  RuntimeProviderAuthResult({
+    required this.provider,
+    required this.status,
+    required this.path,
+    required this.accountId,
+    required this.expiresAt,
+  });
+
+  factory RuntimeProviderAuthResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderAuthResult(
+      provider: _string(json['provider']),
+      status: _string(json['status']),
+      path: _string(json['path']),
+      accountId: _string(json['accountId']),
+      expiresAt: _string(json['expiresAt']),
+    );
+  }
+
+  final String provider;
+  final String status;
+  final String path;
+  final String accountId;
+  final String expiresAt;
 }
 
 class RuntimeProviderState {

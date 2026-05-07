@@ -2757,6 +2757,23 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					}
 					return client.ProviderModels(ctx)
 				},
+				CodexOAuthLogin: func(ctx context.Context) (webui.ProviderAuthResult, error) {
+					result, err := api.LoginCodexOAuth(ctx, api.CodexOAuthLoginOptions{
+						Originator:          "tastecode-ui",
+						ManualFallbackDelay: 5 * time.Minute,
+						OpenURL:             openBrowserURL,
+					})
+					if err != nil {
+						return webui.ProviderAuthResult{}, err
+					}
+					return webui.ProviderAuthResult{
+						Provider:  "codex",
+						Status:    "ok",
+						Path:      result.TokenPath,
+						AccountID: result.AccountID,
+						ExpiresAt: result.ExpiresAt,
+					}, nil
+				},
 				SwitchProvider: func(req webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error) {
 					result, err := switchProvider(commandspkg.ProviderSwitchRequest{
 						ID:      req.ID,

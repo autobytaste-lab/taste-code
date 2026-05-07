@@ -600,6 +600,59 @@ func TestParseArgs_WebRejectsInvalidPort(t *testing.T) {
 	}
 }
 
+func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want func(*Web) bool
+	}{
+		{
+			name: "gateway opens with public url",
+			args: []string{"gateway", "--open", "--public-url", "https://tastecode.example.com"},
+			want: func(w *Web) bool {
+				return w.Open && w.PublicURL == "https://tastecode.example.com" && !w.CloudflareTunnel
+			},
+		},
+		{
+			name: "desktop starts cloudflare tunnel",
+			args: []string{"desktop", "--cloudflare-tunnel", "--host", "0.0.0.0"},
+			want: func(w *Web) bool { return w.CloudflareTunnel && w.Host == "0.0.0.0" },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action, err := ParseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			w, ok := action.(*Web)
+			if !ok {
+				t.Fatalf("expected *Web, got %T", action)
+			}
+			if !tc.want(w) {
+				t.Fatalf("unexpected web action: %+v", w)
+			}
+		})
+	}
+}
+
+func TestParseArgs_GatewayAndDesktopHelpUseWebTopic(t *testing.T) {
+	for _, alias := range []string{"gateway", "desktop"} {
+		t.Run(alias, func(t *testing.T) {
+			action, err := ParseArgs([]string{alias, "--help"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			help, ok := action.(*HelpTopic)
+			if !ok {
+				t.Fatalf("expected *HelpTopic, got %T", action)
+			}
+			if help.Topic != "web" {
+				t.Fatalf("help topic = %q, want web", help.Topic)
+			}
+		})
+	}
+}
+
 // ─── Argument Parsing — Status, Sandbox, Doctor, ACP, State ───────────────────
 
 func TestParseArgs_Status(t *testing.T) {

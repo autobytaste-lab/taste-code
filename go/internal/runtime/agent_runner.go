@@ -56,7 +56,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
 				continue
 			}
-			return lastErr
+			return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
 		}
 		if missing := missingAgentRequiredCapabilities(client, attempt); len(missing) > 0 {
 			lastErr = fmt.Errorf("model %s is missing required capabilities: %s", client.Model(), strings.Join(missing, ", "))
@@ -64,7 +64,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
 				continue
 			}
-			return lastErr
+			return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
 		}
 		tracker := &agentRunTracker{}
 		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
@@ -76,15 +76,16 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 			recordAgentFallbackAttempt(&job.Manifest, attempt, err)
 			continue
 		}
-		return err
+		return fmt.Errorf("%w%s", err, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
 	}
 	if lastErr != nil {
-		return lastErr
+		return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
 	}
-	return fmt.Errorf("agent has no runnable model route")
+	return fmt.Errorf("agent has no runnable model route%s", agentModelSwitchGuidance(cfg, job.Manifest, attempts))
 }
 
 func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
+	updateAgentCurrentActivity(&job.Manifest, "starting runtime")
 	agentSession := session.New()
 	agentSession.WithWorkspaceRoot(workspaceDir)
 	if job.Manifest.ManifestFile != "" {
@@ -107,6 +108,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	summary, err := rt.RunTurn(context.Background(), job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
+			updateAgentActivityFromEvent(&job.Manifest, event)
 			if tracker != nil {
 				tracker.observeEvent(event)
 			}
@@ -127,6 +129,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		result = "Agent completed without text output."
 	}
 	job.Result = result
+	updateAgentCurrentActivity(&job.Manifest, "writing result")
 
 	if job.Manifest.OutputFile != "" {
 		if err := appendAgentResult(job.Manifest.OutputFile, result); err != nil {
@@ -134,6 +137,54 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		}
 	}
 	return nil
+}
+
+func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
+	if manifest == nil {
+		return
+	}
+	switch event.Type {
+	case types.EventMessageStart:
+		updateAgentCurrentActivity(manifest, "thinking")
+	case types.EventPromptProcessing:
+		updateAgentCurrentActivity(manifest, "provider processing prompt")
+	case types.EventPromptProcessingDone:
+		updateAgentCurrentActivity(manifest, "reading provider response")
+	case types.EventTextDelta:
+		updateAgentCurrentActivity(manifest, "writing response")
+	case types.EventToolUse:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		updateAgentCurrentActivity(manifest, "using "+toolName)
+	case types.EventToolResult:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		if event.IsError {
+			updateAgentCurrentActivity(manifest, "tool failed: "+toolName)
+		} else {
+			updateAgentCurrentActivity(manifest, "finished "+toolName)
+		}
+	case types.EventMessageStop:
+		updateAgentCurrentActivity(manifest, "finishing")
+	case "error":
+		updateAgentCurrentActivity(manifest, "provider error")
+	}
+}
+
+func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
+	if manifest == nil {
+		return
+	}
+	activity = strings.TrimSpace(activity)
+	if activity == "" || manifest.CurrentActivity == activity {
+		return
+	}
+	manifest.CurrentActivity = activity
+	_ = tools.SaveAgentManifest(manifest)
 }
 
 type agentRunAttempt struct {
@@ -188,7 +239,7 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 	}
 	attempts := []agentRunAttempt{primary}
 	if len(manifest.FallbackChain) == 0 {
-		return attempts
+		return append(attempts, implicitAgentFallbackAttempts(reg, manifest, primary)...)
 	}
 	seen := map[string]bool{primary.ModelEntryID: true}
 	for _, id := range manifest.FallbackChain {
@@ -222,6 +273,159 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 		seen[id] = true
 	}
 	return attempts
+}
+
+func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.AgentOutput, primary agentRunAttempt) []agentRunAttempt {
+	if strings.EqualFold(stringPtrTrim(manifest.SelectedBy), "explicit") {
+		return nil
+	}
+	if !reg.Policy.Enabled || strings.EqualFold(strings.TrimSpace(reg.Policy.FallbackPolicy), "none") {
+		return nil
+	}
+	maxFallbacks := reg.Policy.MaxFallbacks
+	if maxFallbacks == 0 {
+		maxFallbacks = 2
+	}
+	if maxFallbacks < 0 {
+		return nil
+	}
+	required := parseRouteCapabilities(manifest.RequiredCapabilities)
+	privacy := modelrouting.NormalizePrivacyHint(stringPtrTrim(manifest.Privacy))
+	primaryKey := agentAttemptKey(primary)
+	ids := make([]string, 0, len(reg.Models))
+	for id := range reg.Models {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	attempts := make([]agentRunAttempt, 0, maxFallbacks)
+	for _, id := range ids {
+		entry := reg.Models[id]
+		if !entry.Enabled || strings.TrimSpace(entry.Model) == "" {
+			continue
+		}
+		provider, ok := reg.Providers[entry.ProviderID]
+		if !ok || !provider.Enabled {
+			continue
+		}
+		if privacy == modelrouting.PrivacyLocalOnly && !provider.Local {
+			continue
+		}
+		if len(missingEntryCapabilities(entry.Capabilities, required)) > 0 {
+			continue
+		}
+		attempt := agentRunAttempt{
+			ModelEntryID:   entry.ID,
+			Provider:       provider.Provider.String(),
+			Model:          entry.Model,
+			BaseURL:        provider.BaseURL,
+			OpenAIAPI:      provider.OpenAIAPI,
+			APIKeyEnv:      provider.APIKeyEnv,
+			Auth:           provider.Auth,
+			OAuthProvider:  provider.OAuthProvider,
+			OAuthTokenEnv:  provider.OAuthTokenEnv,
+			OAuthTokenPath: provider.OAuthTokenPath,
+			Required:       append([]string(nil), manifest.RequiredCapabilities...),
+			Preferred:      append([]string(nil), manifest.PreferredCapabilities...),
+			Capabilities:   capabilityStrings(entry.Capabilities),
+		}
+		if agentAttemptKey(attempt) == primaryKey {
+			continue
+		}
+		attempts = append(attempts, attempt)
+		if len(attempts) >= maxFallbacks {
+			break
+		}
+	}
+	return attempts
+}
+
+func missingEntryCapabilities(have []api.ModelCapability, required []api.ModelCapability) []api.ModelCapability {
+	if len(required) == 0 {
+		return nil
+	}
+	missing := []api.ModelCapability{}
+	for _, requiredCap := range required {
+		found := false
+		for _, cap := range have {
+			if cap == requiredCap {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, requiredCap)
+		}
+	}
+	return missing
+}
+
+func agentAttemptKey(attempt agentRunAttempt) string {
+	return strings.Join([]string{
+		strings.ToLower(strings.TrimSpace(attempt.Provider)),
+		strings.ToLower(strings.TrimSpace(attempt.Model)),
+		strings.TrimRight(strings.TrimSpace(attempt.BaseURL), "/"),
+	}, "\x00")
+}
+
+func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOutput, attempts []agentRunAttempt) string {
+	reg, _ := modelrouting.LoadRegistry(cfg)
+	models := availableAgentModelChoices(reg, manifest, attempts)
+	if len(models) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nNo automatic agent model fallback succeeded. Ask the user to confirm switching this agent to one of the configured available models:")
+	for _, model := range models {
+		b.WriteString("\n  - ")
+		b.WriteString(model)
+	}
+	return b.String()
+}
+
+func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentOutput, attempts []agentRunAttempt) []string {
+	attempted := map[string]bool{}
+	for _, attempt := range attempts {
+		attempted[agentAttemptKey(attempt)] = true
+	}
+	required := parseRouteCapabilities(manifest.RequiredCapabilities)
+	privacy := modelrouting.NormalizePrivacyHint(stringPtrTrim(manifest.Privacy))
+	ids := make([]string, 0, len(reg.Models))
+	for id := range reg.Models {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	choices := []string{}
+	for _, id := range ids {
+		entry := reg.Models[id]
+		provider, ok := reg.Providers[entry.ProviderID]
+		if !ok || !entry.Enabled || !provider.Enabled {
+			continue
+		}
+		if privacy == modelrouting.PrivacyLocalOnly && !provider.Local {
+			continue
+		}
+		if len(missingEntryCapabilities(entry.Capabilities, required)) > 0 {
+			continue
+		}
+		attempt := agentRunAttempt{
+			ModelEntryID: entry.ID,
+			Provider:     provider.Provider.String(),
+			Model:        entry.Model,
+			BaseURL:      provider.BaseURL,
+		}
+		if attempted[agentAttemptKey(attempt)] {
+			continue
+		}
+		label := fmt.Sprintf("%s (%s/%s)", entry.ID, provider.Provider.String(), entry.Model)
+		if strings.TrimSpace(provider.BaseURL) != "" {
+			label += " at " + strings.TrimSpace(provider.BaseURL)
+		}
+		choices = append(choices, label)
+		if len(choices) >= 8 {
+			break
+		}
+	}
+	return choices
 }
 
 func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouting.ProviderEndpoint) agentRunAttempt {

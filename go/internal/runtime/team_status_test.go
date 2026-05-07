@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
@@ -19,13 +20,14 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 		t.Fatal(err)
 	}
 	manifest := tools.AgentOutput{
-		AgentID:      agentID,
-		Name:         agentID,
-		Status:       status,
-		OutputFile:   path + ".md",
-		ManifestFile: path,
-		DerivedState: status,
-		Error:        errMsg,
+		AgentID:         agentID,
+		Name:            agentID,
+		Status:          status,
+		OutputFile:      path + ".md",
+		ManifestFile:    path,
+		CurrentActivity: "testing " + status,
+		DerivedState:    status,
+		Error:           errMsg,
 	}
 	data, err := json.Marshal(manifest)
 	if err != nil {
@@ -53,6 +55,9 @@ func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	}
 	if got.Status != "completed" || got.Summary.Completed != 2 || got.Summary.Total != 2 {
 		t.Fatalf("unexpected completed aggregate: %+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 2 || got.Agents[0].CurrentActivity == "" {
+		t.Fatalf("team_get should expose agent current activity: %+v output=%s", got.Agents, raw)
 	}
 	updated, ok := defaultTeamRegistry.Get(team.TeamID)
 	if !ok || updated.Status != TeamCompleted {
@@ -108,6 +113,64 @@ func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
 	}
 	if statuses[completed.TeamID] != "completed" || statuses[running.TeamID] != "running" {
 		t.Fatalf("unexpected team statuses: %+v output=%s", statuses, raw)
+	}
+}
+
+func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error { return nil })
+	defer restore()
+
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "team-isolation@example.com")
+	runGit("config", "user.name", "Team Isolation")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{"name":"isolated","tasks":[{"prompt":"inspect workspace","description":"isolated lane","workspace_dir":%q,"isolate_workspace":true}]}`, repo))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var got struct {
+		Agents []struct {
+			WorkspaceDir     string `json:"workspace_dir"`
+			WorkspaceMode    string `json:"workspace_mode"`
+			WorkspaceRepo    string `json:"workspace_repo"`
+			WorkspaceManaged bool   `json:"workspace_managed"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 {
+		t.Fatalf("expected one launched agent, got %+v output=%s", got.Agents, raw)
+	}
+	agent := got.Agents[0]
+	if agent.WorkspaceMode != "git_worktree" || !agent.WorkspaceManaged {
+		t.Fatalf("team agent should use managed worktree, got %+v output=%s", agent, raw)
+	}
+	if agent.WorkspaceRepo != repo {
+		t.Fatalf("workspace repo = %q, want %q", agent.WorkspaceRepo, repo)
+	}
+	if agent.WorkspaceDir == "" || agent.WorkspaceDir == repo {
+		t.Fatalf("workspace dir should be distinct managed worktree, got %+v", agent)
 	}
 }
 

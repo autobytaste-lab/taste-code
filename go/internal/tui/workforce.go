@@ -140,6 +140,7 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		AgentID:        workforceStringField(payload, "agent_id", "agentId", "id"),
 		Name:           workforceStringField(payload, "name"),
 		Status:         workforceStringField(payload, "status", "derivedState", "derived_state"),
+		Activity:       workforceStringField(payload, "current_activity", "currentActivity", "activity"),
 		Responsibility: workforceStringField(payload, "responsibility"),
 		Model:          workforceStringField(payload, "model"),
 		Provider:       workforceStringField(payload, "provider"),
@@ -196,6 +197,7 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.AgentID = strings.TrimSpace(agent.AgentID)
 	agent.Name = strings.TrimSpace(agent.Name)
 	agent.Status = normalizeWorkforceStatus(agent.Status)
+	agent.Activity = strings.TrimSpace(agent.Activity)
 	agent.Responsibility = strings.TrimSpace(agent.Responsibility)
 	agent.Model = strings.TrimSpace(agent.Model)
 	agent.Provider = strings.TrimSpace(agent.Provider)
@@ -342,6 +344,104 @@ func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 		label = "team"
 	}
 	return fmt.Sprintf("team %s %s · agents %d/%d%s", label, defaultString(team.Status, "unknown"), running, total, detail)
+}
+
+func formatLiveWorkforceTeamLine(team BubbleREPLTeamStatus, width int) string {
+	team = normalizeWorkforceTeam(team)
+	total := team.AgentCount
+	if total <= 0 {
+		total = len(team.Agents)
+	}
+	completed := team.Summary.Completed
+	running := team.Summary.Running
+	failed := team.Summary.Failed
+	if total <= 0 {
+		total = completed + running + failed + team.Summary.Unknown
+	}
+	if total <= 0 {
+		total = 1
+	}
+	label := team.Name
+	if label == "" {
+		label = team.TeamID
+	}
+	if label == "" {
+		label = "team"
+	}
+	barWidth := 12
+	if width > 96 {
+		barWidth = 18
+	}
+	bar := workforceProgressBar(completed, failed, total, barWidth)
+	parts := []string{
+		fmt.Sprintf("team %s", label),
+		defaultString(team.Status, "unknown"),
+		bar,
+		fmt.Sprintf("done %d/%d", completed, total),
+	}
+	if running > 0 {
+		parts = append(parts, fmt.Sprintf("run %d", running))
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("fail %d", failed))
+	}
+	return workforceStatusStyle.Render(strings.Join(parts, " · "))
+}
+
+func formatLiveWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
+	agent = normalizeWorkforceAgent(agent)
+	status := defaultString(agent.Status, "unknown")
+	parts := []string{workforceAgentLabel(agent), status}
+	if agent.Activity != "" {
+		parts = append(parts, "now: "+agent.Activity)
+	}
+	if agent.Responsibility != "" {
+		parts = append(parts, agent.Responsibility)
+	}
+	if agent.Model != "" {
+		parts = append(parts, agent.Model)
+	}
+	if agent.Provider != "" {
+		parts = append(parts, agent.Provider)
+	}
+	if agent.WorkspaceMode != "" {
+		parts = append(parts, agent.WorkspaceMode)
+	}
+	return workforceAgentStyle.Render(strings.Join(parts, "  "))
+}
+
+func workforceProgressBar(completed, failed, total, width int) string {
+	if width <= 0 {
+		width = 12
+	}
+	if total <= 0 {
+		total = 1
+	}
+	if completed < 0 {
+		completed = 0
+	}
+	if failed < 0 {
+		failed = 0
+	}
+	if completed > total {
+		completed = total
+	}
+	if failed > total-completed {
+		failed = total - completed
+	}
+	doneCells := completed * width / total
+	failedCells := failed * width / total
+	if completed > 0 && doneCells == 0 {
+		doneCells = 1
+	}
+	if failed > 0 && failedCells == 0 && doneCells+failedCells < width {
+		failedCells = 1
+	}
+	if doneCells+failedCells > width {
+		failedCells = width - doneCells
+	}
+	pendingCells := width - doneCells - failedCells
+	return "[" + strings.Repeat("#", doneCells) + strings.Repeat("!", failedCells) + strings.Repeat("-", pendingCells) + "]"
 }
 
 func renderWorkforceBlock(content string, width int) []string {
