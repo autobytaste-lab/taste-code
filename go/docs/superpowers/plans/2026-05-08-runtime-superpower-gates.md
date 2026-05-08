@@ -1252,7 +1252,7 @@ git commit -m "feat: show superpower gate status in tui"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/conversation.dart`
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Write failing Dart model tests**
+- [x] **Step 1: Write failing Dart model tests**
 
 Add to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
@@ -1281,7 +1281,7 @@ test('RuntimeSuperpowerStatus handles missing object as inactive', () {
 });
 ```
 
-- [ ] **Step 2: Run Flutter test and verify failure**
+- [x] **Step 2: Run Flutter test and verify failure**
 
 Run:
 
@@ -1292,7 +1292,7 @@ flutter test test/runtime_models_test.dart --plain-name RuntimeSuperpowerStatus
 
 Expected: FAIL because `RuntimeSuperpowerStatus` does not exist.
 
-- [ ] **Step 3: Implement Dart runtime model**
+- [x] **Step 3: Implement Dart runtime model**
 
 In `runtime_models.dart`, add:
 
@@ -1361,7 +1361,7 @@ class RuntimeSuperpowerStatus {
 
 Add `RuntimeSuperpowerStatus superpower` to the existing runtime context/session model that parses `/api/session`, defaulting to inactive.
 
-- [ ] **Step 4: Render the UI indicator**
+- [x] **Step 4: Render the UI indicator**
 
 In the conversation/runtime chrome, add a small badge when `status.superpower.active` is true:
 
@@ -1386,7 +1386,7 @@ Widget superpowerBadge(RuntimeSuperpowerStatus status) {
 
 Use existing app theme colors if equivalent helpers are already present.
 
-- [ ] **Step 5: Run Flutter tests**
+- [x] **Step 5: Run Flutter tests**
 
 Run:
 
@@ -1397,7 +1397,7 @@ flutter test test/runtime_models_test.dart --plain-name RuntimeSuperpowerStatus
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit Flutter model and badge**
+- [x] **Step 6: Commit Flutter model and badge**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
