@@ -19,6 +19,7 @@ part 'src/components/review_panel.dart';
 part 'src/components/terminal_panel.dart';
 part 'src/components/composer.dart';
 part 'src/components/server_control.dart';
+part 'src/components/superpower_panel.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 
