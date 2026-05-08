@@ -84,3 +84,50 @@ func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
 		t.Fatalf("milestone did not round trip")
 	}
 }
+
+func TestSuperpowerInfersSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.InferFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "")
+	if !state.MilestoneComplete(MilestoneSpecWritten) {
+		t.Fatalf("spec write not inferred")
+	}
+	if state.SpecPath != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+		t.Fatalf("spec path = %q", state.SpecPath)
+	}
+}
+
+func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.MarkMilestone(MilestoneSpecCommitted)
+	state.MarkMilestone(MilestoneSpecSelfReviewed)
+	if !state.InferFromUserText("approved, proceed") {
+		t.Fatalf("approval should be inferred")
+	}
+	if state.Status != SuperpowerStatusCleared {
+		t.Fatalf("status = %q", state.Status)
+	}
+}
+
+func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.InferFromToolResult(
+		"bash",
+		`{"command":"git add docs/superpowers/specs/2026-05-08-demo-design.md && git commit -m 'docs: add demo spec'"}`,
+		"[codex/go 1a2b3c4d] docs: add demo spec\n 1 file changed",
+	)
+	if !state.MilestoneComplete(MilestoneSpecCommitted) {
+		t.Fatalf("spec commit not inferred")
+	}
+	if state.SpecCommit != "1a2b3c4d" {
+		t.Fatalf("commit hash = %q", state.SpecCommit)
+	}
+	state.InferFromToolResult("bash", "self-review completeness scan", "No placeholder issues found.")
+	if !state.MilestoneComplete(MilestoneSpecSelfReviewed) {
+		t.Fatalf("self review not inferred")
+	}
+	if state.Status != SuperpowerStatusAwaitingUserReview {
+		t.Fatalf("status = %q", state.Status)
+	}
+}
