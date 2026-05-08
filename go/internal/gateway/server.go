@@ -14,6 +14,7 @@ type ServerConfig struct {
 	Projects    *ProjectService
 	Workers     *WorkerManager
 	Sandbox     SandboxAdapter
+	Runtime     RuntimeBridge
 	BindAddress string
 	Version     string
 }
@@ -32,6 +33,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, s.handleCreateProject)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/gateway/audit":
 		s.withAuth(w, r, s.handleAudit)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/sessions"):
+		s.withAuth(w, r, s.handleCreateRuntimeSession)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):
+		s.withAuth(w, r, s.handleRuntimeMessage)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/events"):
+		s.withAuth(w, r, s.handleRuntimeEvents)
 	default:
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 	}
@@ -91,6 +98,95 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ PairedDev
 		return
 	}
 	writeJSON(w, http.StatusOK, events)
+}
+
+func projectIDFromSessionPath(path string) (ProjectID, bool) {
+	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "sessions" {
+		return "", false
+	}
+	return ProjectID(parts[0]), true
+}
+
+func sessionIDFromNestedPath(path, suffix string) (SessionID, bool) {
+	trimmed := strings.TrimPrefix(path, "/api/gateway/sessions/")
+	trimmed = strings.TrimSuffix(trimmed, suffix)
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	if trimmed == "" || strings.Contains(trimmed, "/") {
+		return "", false
+	}
+	return SessionID(trimmed), true
+}
+
+func (s *Server) handleCreateRuntimeSession(w http.ResponseWriter, r *http.Request, device PairedDevice) {
+	projectID, ok := projectIDFromSessionPath(r.URL.Path)
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "runtime_unavailable", Message: "runtime bridge is not configured", RequestID: requestID(r)})
+		return
+	}
+	if _, found, err := s.cfg.Repository.GetProject(r.Context(), projectID); err != nil || !found {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "project_not_found", Message: "project not found", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	session, err := s.cfg.Runtime.StartSession(r.Context(), projectID, input.Prompt)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "session_start_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	_, _ = s.cfg.Audit.Record(r.Context(), AuditEvent{Type: AuditWorkerStarted, ActorID: device.OwnerID, DeviceID: device.ID, ProjectID: projectID, SessionID: session.ID, Target: "runtime_session", Result: "success", RequestID: requestID(r)})
+	writeJSON(w, http.StatusCreated, session)
+}
+
+func (s *Server) handleRuntimeMessage(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/messages")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || strings.TrimSpace(input.Text) == "" {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_message", Message: "text is required", RequestID: requestID(r)})
+		return
+	}
+	event, err := s.cfg.Runtime.SendMessage(r.Context(), sessionID, input.Text)
+	if err != nil {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "session_not_found", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, event)
+}
+
+func (s *Server) handleRuntimeEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/events")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	if r.URL.Query().Get("once") == "1" {
+		_ = WriteSSE(w, "ready", map[string]any{"session_id": sessionID})
+		return
+	}
+	events, cancel := s.cfg.Runtime.Subscribe(r.Context(), sessionID)
+	defer cancel()
+	for event := range events {
+		if err := WriteSSE(w, string(event.Event), event); err != nil {
+			return
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
