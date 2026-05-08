@@ -670,6 +670,68 @@ func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	}
 }
 
+func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".planning"), 0o755); err != nil {
+		t.Fatalf("mkdir planning: %v", err)
+	}
+	path := filepath.Join(dir, ".planning", "ROADMAP.md")
+	if err := os.WriteFile(path, []byte("# Roadmap\n"), 0o644); err != nil {
+		t.Fatalf("write roadmap: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape(".planning/ROADMAP.md"), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body fileContentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode file content: %v", err)
+	}
+	if body.Content != "# Roadmap\n" {
+		t.Fatalf("content = %q, want roadmap", body.Content)
+	}
+	if body.Path != filepath.ToSlash(path) {
+		t.Fatalf("path = %q, want %q", body.Path, filepath.ToSlash(path))
+	}
+}
+
+func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape(outside), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	link := filepath.Join(dir, "linked.md")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape("linked.md"), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	raw := `[
@@ -800,6 +862,63 @@ func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
 	}
 	if body.Lines[0].Level != "ERROR" || body.Lines[0].Message != "tool.failed" {
 		t.Fatalf("unexpected log line: %+v", body.Lines[0])
+	}
+}
+
+func TestLogsEndpointScopesLinesToActiveChat(t *testing.T) {
+	dir := t.TempDir()
+	processLog := filepath.Join(dir, "tastecode.jsonl")
+	processRaw := strings.Join([]string{
+		`{"time":"2099-05-05T10:00:00Z","level":"INFO","msg":"other chat","chat_id":"chat-1","session_id":"session-1"}`,
+		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"active failed","chat_id":"chat-2","session_id":"session-2","error":"boom","tool":"read_file","path":".planning/ROADMAP.md"}`,
+		`{"time":"2099-05-05T10:00:01.5Z","level":"DEBUG","msg":"agent lane event","agent_id":"agent-active","status":"running","activity":"provider processing prompt"}`,
+		`{"time":"2099-05-05T10:00:02Z","level":"INFO","msg":"unscoped runtime line"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(processLog, []byte(processRaw), 0o644); err != nil {
+		t.Fatalf("write process log: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:   noopSubmit,
+		CWD:      dir,
+		LogPaths: []string{processLog},
+		LogSessionForChat: func(chatID string, workspaceRoot string) (string, error) {
+			if chatID == "chat-2" {
+				return "session-2", nil
+			}
+			return "", nil
+		},
+		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
+			return &tui.BubbleREPLWorkforceEvent{
+				Teams: []tui.BubbleREPLTeamStatus{{
+					TeamID: "team-active",
+					Agents: []tui.BubbleREPLAgentStatus{{
+						AgentID: "agent-active",
+					}},
+				}},
+			}
+		},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?chatId=chat-2&limit=20", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	if body.Scope.ChatID != "chat-2" || body.Scope.SessionID != "session-2" {
+		t.Fatalf("unexpected scope: %+v", body.Scope)
+	}
+	if len(body.Lines) != 2 {
+		t.Fatalf("lines len = %d, want 2: %+v", len(body.Lines), body.Lines)
+	}
+	if body.Lines[0].Message != "active failed" || body.Lines[0].Error != "boom" || body.Lines[0].Fields["tool"] != "read_file" {
+		t.Fatalf("unexpected active log: %+v", body.Lines[0])
+	}
+	if body.Lines[1].Message != "agent lane event" || body.Lines[1].Fields["agent_id"] != "agent-active" || body.Lines[1].Fields["activity"] != "provider processing prompt" {
+		t.Fatalf("unexpected agent log: %+v", body.Lines[1])
 	}
 }
 
@@ -1470,6 +1589,174 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"RenderFlex overflow","stack":"stack trace","context":"conversation"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	var created uiErrorDTO
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created error: %v", err)
+	}
+	if created.ID == "" || created.Message != "RenderFlex overflow" || created.Kind != "flutter" {
+		t.Fatalf("unexpected created error: %+v", created)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode ui errors: %v", err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Message != "RenderFlex overflow" {
+		t.Fatalf("unexpected ui errors: %+v", body.Errors)
+	}
+}
+
+func TestTurnEndpointDrainsUIErrorsIntoSummaryEvent(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+	reportReq := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"setState called after dispose","context":"sidebar"}`))
+	reportRec := httptest.NewRecorder()
+	handler.ServeHTTP(reportRec, reportReq)
+	if reportRec.Code != http.StatusCreated {
+		t.Fatalf("report status = %d, want 201: %s", reportRec.Code, reportRec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	var summary *uiErrorSummaryDTO
+	for _, event := range events {
+		if event.Type == "ui_error_summary" {
+			summary = event.UIErrors
+			break
+		}
+	}
+	if summary == nil || summary.Count != 1 || !strings.Contains(summary.SuggestedPrompt, "improve, fix, and optimize") {
+		t.Fatalf("missing ui error summary event: %#v", events)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var remaining uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&remaining); err != nil {
+		t.Fatalf("decode remaining errors: %v", err)
+	}
+	if len(remaining.Errors) != 0 {
+		t.Fatalf("expected drained errors, got %+v", remaining.Errors)
+	}
+}
+
+func TestUIErrorsEndpointPersistsThroughRuntimeSQLiteStore(t *testing.T) {
+	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open runtime sqlite: %v", err)
+	}
+	defer store.Close()
+	handler := NewHandler(Config{
+		Submit:       noopSubmit,
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"Persistent UI error"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	reusedHandler := NewHandler(Config{
+		Submit:       noopSubmit,
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	reusedHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode ui errors: %v", err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Message != "Persistent UI error" {
+		t.Fatalf("unexpected persisted errors: %+v", body.Errors)
+	}
+}
+
+func TestTurnEndpointDrainsSQLiteUIErrorsIntoSummaryEvent(t *testing.T) {
+	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open runtime sqlite: %v", err)
+	}
+	defer store.Close()
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	for _, message := range []string{"SQLite-backed UI error one", "SQLite-backed UI error two"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"`+message+`"}`))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("report status = %d, want 201: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var summary *uiErrorSummaryDTO
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		if event.Type == "ui_error_summary" {
+			summary = event.UIErrors
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if summary == nil || summary.Count != 2 || summary.Errors[0].Message != "SQLite-backed UI error one" {
+		t.Fatalf("unexpected sqlite ui summary: %+v", summary)
+	}
+	remaining, err := store.ListUIErrors(10)
+	if err != nil {
+		t.Fatalf("list remaining sqlite ui errors: %v", err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("sqlite ui errors should be drained, got %+v", remaining)
+	}
+}
+
 func TestTurnEndpointMarksContextWindowOverLimit(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -1596,6 +1883,167 @@ func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	}
 	if !seenDone {
 		t.Fatal("missing done event after release")
+	}
+}
+
+func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	old := webUITeamListWorkforce
+	webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
+		if workspaceRoot != dir {
+			t.Fatalf("workspaceRoot = %q, want %q", workspaceRoot, dir)
+		}
+		return &tui.BubbleREPLWorkforceEvent{
+			Source: "team_list",
+			Teams: []tui.BubbleREPLTeamStatus{{
+				TeamID:     "team-a",
+				Name:       "Implementation team",
+				Status:     "running",
+				AgentCount: 1,
+				Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID:        "agent-a",
+					Name:           "Builder",
+					Status:         "running",
+					Activity:       "using bash",
+					Responsibility: "implement",
+					Conversation: []tui.BubbleREPLAgentConversationLine{{
+						Role: "assistant",
+						Text: "I am editing the runtime files now.",
+					}},
+				}},
+			}},
+		}, nil
+	}
+	t.Cleanup(func() {
+		webUITeamListWorkforce = old
+	})
+
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    dir,
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/workforce?workspaceRoot="+url.QueryEscape(dir), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body workforceDTO
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode workforce: %v", err)
+	}
+	if body.Source != "team_list" || len(body.Teams) != 1 || len(body.Teams[0].Agents) != 1 {
+		t.Fatalf("unexpected workforce body: %+v", body)
+	}
+	agent := body.Teams[0].Agents[0]
+	if agent.Activity != "using bash" || len(agent.Conversation) != 1 || !strings.Contains(agent.Conversation[0].Text, "runtime files") {
+		t.Fatalf("agent behavior snapshot missing: %+v", agent)
+	}
+}
+
+func TestTurnEndpointPollsWorkforceStatusWhileRuntimeIsBusy(t *testing.T) {
+	oldHeartbeat := turnStreamHeartbeatInterval
+	turnStreamHeartbeatInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		turnStreamHeartbeatInterval = oldHeartbeat
+	})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	polls := 0
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			select {
+			case <-release:
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
+			polls++
+			return &tui.BubbleREPLWorkforceEvent{
+				Source: "team_list",
+				Teams: []tui.BubbleREPLTeamStatus{{
+					TeamID:     "team-a",
+					Name:       "team-a",
+					Status:     "running",
+					AgentCount: 1,
+					Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+					Agents: []tui.BubbleREPLAgentStatus{{
+						AgentID:  "agent-a",
+						Name:     "agent-a",
+						Status:   "running",
+						Activity: "writing response",
+						Conversation: []tui.BubbleREPLAgentConversationLine{{
+							Role: "assistant",
+							Text: "I am checking the code now.",
+						}},
+					}},
+				}},
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	events := make(chan streamEvent, 16)
+	scanErr := make(chan error, 1)
+	go func() {
+		defer close(events)
+		scanErr <- scanNDJSON(res.Body, func(event streamEvent) error {
+			events <- event
+			return nil
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn submit")
+	}
+
+	var workforce *workforceDTO
+	for workforce == nil {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("stream closed before workforce event")
+			}
+			if event.Type == "workforce" {
+				workforce = event.Workforce
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for workforce event")
+		}
+	}
+	if polls == 0 {
+		t.Fatal("workforce status provider was not polled")
+	}
+	if workforce.Source != "team_list" || len(workforce.Teams) != 1 || len(workforce.Teams[0].Agents) != 1 {
+		t.Fatalf("unexpected workforce payload: %#v", workforce)
+	}
+	conversation := workforce.Teams[0].Agents[0].Conversation
+	if len(conversation) != 1 || !strings.Contains(conversation[0].Text, "checking the code") {
+		t.Fatalf("workforce conversation not streamed: %#v", conversation)
+	}
+
+	close(release)
+	for range events {
+	}
+	if err := <-scanErr; err != nil {
+		t.Fatalf("scan stream: %v", err)
 	}
 }
 
@@ -1805,16 +2253,18 @@ func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
 
 func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	var gotWorkspaceRoot string
+	var gotDangerouslyDisableSandbox bool
 	handler := NewHandler(Config{
 		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotWorkspaceRoot = workspaceRoot
+			gotDangerouslyDisableSandbox = runtimepkg.DangerouslyDisableSandboxFromContext(ctx)
 			return tui.BubbleREPLSubmitResult{}, nil
 		},
 	})
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/api/turn",
-		strings.NewReader(`{"chatId":"chat-a","workspaceRoot":"/tmp/project-a","input":"hello"}`),
+		strings.NewReader(`{"chatId":"chat-a","workspaceRoot":"/tmp/project-a","input":"hello","dangerouslyDisableSandbox":true}`),
 	)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -1823,6 +2273,9 @@ func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	}
 	if gotWorkspaceRoot != "/tmp/project-a" {
 		t.Fatalf("workspaceRoot = %q, want /tmp/project-a", gotWorkspaceRoot)
+	}
+	if !gotDangerouslyDisableSandbox {
+		t.Fatal("dangerouslyDisableSandbox context flag = false, want true")
 	}
 }
 

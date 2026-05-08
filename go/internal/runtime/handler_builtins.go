@@ -600,8 +600,11 @@ type teamAgentLaunch struct {
 // handleTeamCreateBuiltin handles team creation.
 func handleTeamCreateBuiltin(input string) (string, error) {
 	var params struct {
-		Name  string        `json:"name"`
-		Tasks []interface{} `json:"tasks"`
+		Name        string        `json:"name"`
+		Tasks       []interface{} `json:"tasks"`
+		PlanningDir string        `json:"planning_dir"`
+		Cwd         string        `json:"cwd"`
+		Phase       string        `json:"phase"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
@@ -720,7 +723,20 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		})
 	}
 	if len(taskIDs) == 0 {
-		return "", fmt.Errorf("team_create requires at least one task prompt or task_id")
+		planningLaunches, planningWarnings, err := buildPlanningTeamLaunches(params.Cwd, params.PlanningDir, params.Phase)
+		warnings = append(warnings, planningWarnings...)
+		if err != nil {
+			return "", err
+		}
+		for _, launch := range planningLaunches {
+			created := defaultTaskRegistry.Create(launch.Prompt, launch.Description)
+			launch.TaskID = created.TaskID
+			taskIDs = append(taskIDs, created.TaskID)
+			launches = append(launches, launch)
+		}
+	}
+	if len(taskIDs) == 0 {
+		return "", fmt.Errorf("team_create requires at least one task prompt, task_id, or readable .planning roadmap")
 	}
 	if params.Name == "" {
 		for _, launch := range launches {
@@ -870,6 +886,181 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		"warnings":    warnings,
 	})
 	return result, nil
+}
+
+func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgentLaunch, []string, error) {
+	resolved, workspaceDir, err := resolvePlanningDir(cwd, planningDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	roadmapPath := filepath.Join(resolved, "ROADMAP.md")
+	roadmap, err := os.ReadFile(roadmapPath)
+	if err != nil {
+		return buildFallbackPlanningLaunch(resolved, workspaceDir, err)
+	}
+	phases := parsePlanningRoadmapPhases(string(roadmap), strings.TrimSpace(phaseFilter))
+	if len(phases) == 0 {
+		return buildFallbackPlanningLaunch(resolved, workspaceDir, nil)
+	}
+	launches := make([]teamAgentLaunch, 0, len(phases))
+	for _, phase := range phases {
+		prompt := planningPhasePrompt(resolved, workspaceDir, roadmapPath, phase)
+		description := compactTeamName("Planning " + phase.Title)
+		if description == "" {
+			description = "Execute .planning roadmap task"
+		}
+		name := compactTeamName(phase.Title)
+		launches = append(launches, teamAgentLaunch{
+			Prompt:         prompt,
+			Description:    description,
+			Name:           name,
+			Responsibility: "implement",
+			WorkspaceDir:   workspaceDir,
+			Isolate:        boolPtr(true),
+		})
+	}
+	return launches, nil, nil
+}
+
+type planningRoadmapPhase struct {
+	Number string
+	Title  string
+	Body   string
+}
+
+func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
+	workspaceDir := strings.TrimSpace(cwd)
+	if workspaceDir == "" {
+		var err error
+		workspaceDir, err = os.Getwd()
+		if err != nil {
+			return "", "", fmt.Errorf("team_create planning failed: get cwd: %w", err)
+		}
+	}
+	if !filepath.IsAbs(workspaceDir) {
+		abs, err := filepath.Abs(workspaceDir)
+		if err == nil {
+			workspaceDir = abs
+		}
+	}
+	resolved := strings.TrimSpace(planningDir)
+	if resolved == "" {
+		resolved = filepath.Join(workspaceDir, ".planning")
+	} else if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(workspaceDir, resolved)
+	}
+	st, err := os.Stat(resolved)
+	if err != nil || !st.IsDir() {
+		return "", workspaceDir, fmt.Errorf("team_create planning requires readable planning_dir (default .planning): %s", resolved)
+	}
+	return resolved, workspaceDir, nil
+}
+
+func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPhase {
+	lines := strings.Split(roadmap, "\n")
+	var phases []planningRoadmapPhase
+	var current *planningRoadmapPhase
+	flush := func() {
+		if current == nil {
+			return
+		}
+		current.Body = strings.TrimSpace(current.Body)
+		if phaseFilter == "" || strings.EqualFold(current.Number, phaseFilter) || strings.Contains(strings.ToLower(current.Title), strings.ToLower(phaseFilter)) {
+			phases = append(phases, *current)
+		}
+		current = nil
+	}
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## Phase ") {
+			flush()
+			title := strings.TrimSpace(strings.TrimPrefix(trimmed, "## "))
+			number := ""
+			rest := strings.TrimSpace(strings.TrimPrefix(title, "Phase "))
+			for _, r := range rest {
+				if r < '0' || r > '9' {
+					break
+				}
+				number += string(r)
+			}
+			current = &planningRoadmapPhase{Number: number, Title: title}
+			continue
+		}
+		if current != nil {
+			if strings.HasPrefix(trimmed, "## ") {
+				flush()
+				continue
+			}
+			current.Body += line + "\n"
+		}
+	}
+	flush()
+	return phases
+}
+
+func planningPhasePrompt(planningDir, workspaceDir, roadmapPath string, phase planningRoadmapPhase) string {
+	body := strings.TrimSpace(phase.Body)
+	if body == "" {
+		body = "Follow the phase objective from the roadmap and update implementation, tests, and docs as needed."
+	}
+	return fmt.Sprintf(`Execute this task from the workspace planning artifacts.
+
+Workspace root: %s
+Planning directory: %s
+Roadmap: %s
+Task: %s
+
+Roadmap task details:
+%s
+
+Instructions:
+- Read the relevant files in .planning before editing.
+- Use absolute paths under the workspace root for file and directory operations.
+- Implement the task end to end where possible.
+- Run targeted verification when practical.
+- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, roadmapPath, phase.Title, body)
+}
+
+func buildFallbackPlanningLaunch(planningDir, workspaceDir string, roadmapErr error) ([]teamAgentLaunch, []string, error) {
+	entries, err := os.ReadDir(planningDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("team_create planning failed: read planning_dir: %w", err)
+	}
+	var docs []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
+			continue
+		}
+		docs = append(docs, filepath.Join(planningDir, entry.Name()))
+	}
+	if len(docs) == 0 {
+		return nil, nil, fmt.Errorf("team_create planning found no ROADMAP.md or markdown tasks in %s", planningDir)
+	}
+	warnings := []string{}
+	if roadmapErr != nil {
+		warnings = append(warnings, fmt.Sprintf("ROADMAP.md unavailable; created a general .planning task: %v", roadmapErr))
+	}
+	prompt := fmt.Sprintf(`Execute the work described by the planning artifacts.
+
+Workspace root: %s
+Planning directory: %s
+Planning documents:
+- %s
+
+Instructions:
+- Read the listed .planning documents before editing.
+- Identify the next concrete implementation task and complete it end to end where possible.
+- Use absolute paths under the workspace root for file and directory operations.
+- Run targeted verification when practical.
+- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, strings.Join(docs, "\n- "))
+	return []teamAgentLaunch{{
+		Prompt:         prompt,
+		Description:    "Execute .planning task",
+		Name:           "planning task",
+		Responsibility: "implement",
+		WorkspaceDir:   workspaceDir,
+		Isolate:        boolPtr(true),
+	}}, warnings, nil
 }
 
 func compactTeamName(value string) string {

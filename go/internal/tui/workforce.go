@@ -145,6 +145,9 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		Model:          workforceStringField(payload, "model"),
 		Provider:       workforceStringField(payload, "provider"),
 		WorkspaceMode:  workforceStringField(payload, "workspace_mode", "workspaceMode"),
+		Error:          workforceStringField(payload, "error", "err"),
+		Blocker:        workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
+		DerivedState:   workforceStringField(payload, "derived_state", "derivedState"),
 		Conversation:   workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
 	}
 }
@@ -203,7 +206,15 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.Model = strings.TrimSpace(agent.Model)
 	agent.Provider = strings.TrimSpace(agent.Provider)
 	agent.WorkspaceMode = strings.TrimSpace(agent.WorkspaceMode)
+	agent.Error = strings.TrimSpace(agent.Error)
+	agent.Blocker = strings.TrimSpace(agent.Blocker)
+	agent.DerivedState = strings.TrimSpace(agent.DerivedState)
 	agent.Conversation = normalizeWorkforceConversation(agent.Conversation)
+	if agent.Error != "" {
+		agent.Status = "failed"
+	} else if agent.Status == "" && agent.DerivedState != "" {
+		agent.Status = normalizeWorkforceStatus(agent.DerivedState)
+	}
 	if agent.Status == "" {
 		agent.Status = "unknown"
 	}
@@ -611,6 +622,29 @@ func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversa
 		}
 	}
 	return nil
+}
+
+func workforceBlockerText(values ...interface{}) string {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case map[string]interface{}:
+			message := workforceStringField(typed, "message", "detail", "reason")
+			class := workforceStringField(typed, "class", "type", "kind")
+			switch {
+			case class != "" && message != "":
+				return class + ": " + message
+			case message != "":
+				return message
+			case class != "":
+				return class
+			}
+		case string:
+			if text := strings.TrimSpace(typed); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []BubbleREPLAgentConversationLine {

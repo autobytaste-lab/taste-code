@@ -1507,6 +1507,31 @@ String formatDeveloperLogs(List<RuntimeLogEntry> logs) {
   return logs.map(formatDeveloperLogEntry).join('\n\n---\n\n');
 }
 
+String formatRuntimeUIErrorSummary(RuntimeUIErrorSummary summary) {
+  final first = summary.errors.isEmpty ? null : summary.errors.first;
+  final lines = <String>[
+    '',
+    'TasteCode UI telemetry captured ${summary.count} error${summary.count == 1 ? '' : 's'} after this turn.',
+  ];
+  if (first != null) {
+    final surface = [
+      if (first.kind.trim().isNotEmpty) first.kind.trim(),
+      if (first.context.trim().isNotEmpty) first.context.trim(),
+      if (first.library.trim().isNotEmpty) first.library.trim(),
+    ].join(' / ');
+    lines.add('First error: ${first.message}');
+    if (surface.trim().isNotEmpty) {
+      lines.add('Surface: $surface');
+    }
+  }
+  if (summary.suggestedPrompt.trim().isNotEmpty) {
+    lines.add('');
+    lines.add('Improvement prompt: ${summary.suggestedPrompt}');
+  }
+  lines.add('');
+  return lines.join('\n');
+}
+
 String formatDeveloperLogSource(RuntimeLogSource source) {
   final parts = <String>[
     source.kind,
@@ -1525,10 +1550,86 @@ String formatDeveloperLogEntry(RuntimeLogEntry entry) {
     if (entry.level.trim().isNotEmpty) 'level: ${entry.level}',
     if (entry.kind.trim().isNotEmpty) 'kind: ${entry.kind}',
     if (entry.source.trim().isNotEmpty) 'source: ${entry.source}',
+    if (entry.chatId.trim().isNotEmpty) 'chat: ${entry.chatId}',
+    if (entry.sessionId.trim().isNotEmpty) 'session: ${entry.sessionId}',
     if (entry.message.trim().isNotEmpty) 'message: ${entry.message}',
+    if (entry.error.trim().isNotEmpty) 'error: ${entry.error}',
+    for (final item in entry.fields.entries) '${item.key}: ${item.value}',
     if (entry.line.trim().isNotEmpty) 'raw: ${entry.line}',
   ];
   return fields.join('\n');
+}
+
+String developerLogScopeLabel(
+  RuntimeLogScope scope,
+  int sourceCount,
+  int visibleLogCount,
+  int totalLogCount,
+) {
+  final parts = <String>[
+    if (scope.chatId.trim().isNotEmpty)
+      'chat ${previewText(scope.chatId, max: 18)}',
+    if (scope.sessionId.trim().isNotEmpty)
+      'session ${previewText(scope.sessionId, max: 18)}',
+    '$sourceCount sources',
+    '$visibleLogCount/$totalLogCount lines',
+  ];
+  return parts.join(' · ');
+}
+
+String developerLogIssueSummary(RuntimeLogEntry entry) {
+  if (entry.error.trim().isNotEmpty) {
+    return entry.error.trim();
+  }
+  final message = entry.message.trim();
+  if (message.isNotEmpty) {
+    return message;
+  }
+  return previewText(entry.line, max: 180);
+}
+
+String developerLogContextSummary(RuntimeLogEntry entry) {
+  final preferred = <String>[];
+  for (final key in const [
+    'tool',
+    'tool_name',
+    'command',
+    'path',
+    'file',
+    'cwd',
+    'provider',
+    'model',
+    'status',
+    'duration_ms',
+    'exit_code',
+  ]) {
+    final value = entry.fields[key]?.trim() ?? '';
+    if (value.isNotEmpty) {
+      preferred.add('$key: $value');
+    }
+  }
+  if (entry.chatId.trim().isNotEmpty) {
+    preferred.add('chat: ${entry.chatId}');
+  }
+  if (entry.sessionId.trim().isNotEmpty) {
+    preferred.add('session: ${entry.sessionId}');
+  }
+  return preferred.take(6).join(' · ');
+}
+
+String formatDeveloperLogKind(String kind) {
+  switch (kind.trim().toLowerCase()) {
+    case 'process':
+      return 'runtime';
+    case 'session':
+      return 'chat session';
+    case 'trace':
+      return 'trace';
+    case 'custom':
+      return 'custom';
+    default:
+      return kind.trim().isEmpty ? 'log' : kind.trim();
+  }
 }
 
 String toolOutputPreview(RuntimeTool tool) {

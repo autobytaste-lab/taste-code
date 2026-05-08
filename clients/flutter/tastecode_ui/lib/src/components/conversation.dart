@@ -243,10 +243,12 @@ class _Header extends StatelessWidget {
           ],
           _HeaderIconButton(
             tooltip: tasteCodeUIModeTooltip(uiMode),
-            icon: uiMode == TasteCodeUIMode.gsd
-                ? Icons.route_outlined
-                : Icons.chat_bubble_outline,
-            selected: uiMode == TasteCodeUIMode.gsd,
+            icon: switch (uiMode) {
+              TasteCodeUIMode.gsd => Icons.route_outlined,
+              TasteCodeUIMode.superpower => Icons.bolt_outlined,
+              TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+            },
+            selected: uiMode != TasteCodeUIMode.defaultMode,
             onPressed: onToggleMode,
           ),
           if (!narrow) ...[
@@ -404,7 +406,12 @@ class _ModeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selected = mode == TasteCodeUIMode.gsd;
+    final selected = mode != TasteCodeUIMode.defaultMode;
+    final icon = switch (mode) {
+      TasteCodeUIMode.gsd => Icons.route_outlined,
+      TasteCodeUIMode.superpower => Icons.bolt_outlined,
+      TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+    };
     return Tooltip(
       message: tasteCodeUIModeTooltip(mode),
       child: InkWell(
@@ -425,7 +432,7 @@ class _ModeBadge extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                selected ? Icons.route_outlined : Icons.chat_bubble_outline,
+                icon,
                 size: 14,
                 color: selected ? _yellow : _muted,
               ),
@@ -804,74 +811,151 @@ class _StreamingCursorLine extends StatelessWidget {
   }
 }
 
-class _WorkforceProgressBlock extends StatelessWidget {
+class _WorkforceProgressBlock extends StatefulWidget {
   const _WorkforceProgressBlock({required this.workforce});
 
   final RuntimeWorkforce workforce;
 
   @override
+  State<_WorkforceProgressBlock> createState() =>
+      _WorkforceProgressBlockState();
+}
+
+class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
-    final standaloneAgents = workforce.agents;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0x14232b3a),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x553b4352)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.groups_2_outlined, size: 16, color: _blue),
+    final agents = _workforceAgentLines(widget.workforce);
+    final counts = _WorkforceCounts.fromWorkforce(widget.workforce);
+    final runningAgents = agents
+        .where((agent) => isActiveWorkforceStatus(agent.agent.status))
+        .toList(growable: false);
+    final failed = counts.failed > 0;
+    final running =
+        runningAgents.isNotEmpty || widget.workforce.hasActiveAgents;
+    final titleColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : _toolDoneText;
+    final statusColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : _green;
+    final headline = runningAgents.isNotEmpty
+        ? '${runningAgents.first.agent.displayName} running'
+        : failed
+            ? '${counts.failed} failed'
+            : '${counts.done}/${math.max(1, counts.total)} done';
+    final meta = _workforceProgressMeta(widget.workforce, agents, counts);
+    final hasDetails = agents.isNotEmpty || widget.workforce.teams.isNotEmpty;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: const BoxDecoration(color: Colors.transparent),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: hasDetails
+                ? () {
+                    setState(() {
+                      _expanded = !_expanded;
+                    });
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.groups_2_outlined,
+                  size: 16,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: running
+                      ? _RunningToolRevealText(
+                          headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        )
+                      : Text(
+                          headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                ),
+                if (meta.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Flexible(
                     child: Text(
-                      'Team agent progress',
+                      meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _text,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
+                        color: _muted,
+                        fontSize: _responsiveToolCallFontSize(context),
                       ),
                     ),
                   ),
-                  Text(
-                    '${workforce.totalAgents} agents',
-                    style: const TextStyle(color: _muted, fontSize: 11),
+                ],
+                if (hasDetails) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: _muted,
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              for (final team in workforce.teams) ...[
-                _WorkforceTeamHeader(team: team),
-                const SizedBox(height: 8),
-                _AgentCardWrap(
-                  agents: team.agents,
-                  maxWidth: constraints.maxWidth,
+                const SizedBox(width: 8),
+                _ToolStatusIndicator(
+                  text: failed
+                      ? 'failed'
+                      : running
+                          ? 'running'
+                          : 'done',
+                  success: !failed && !running,
+                  color: statusColor,
                 ),
-                const SizedBox(height: 10),
               ],
-              if (standaloneAgents.isNotEmpty)
-                _AgentCardWrap(
-                  agents: standaloneAgents,
-                  maxWidth: constraints.maxWidth,
-                ),
-            ],
+            ),
           ),
-        );
-      },
+          if (_expanded) ...[
+            const SizedBox(height: 8),
+            for (final team in widget.workforce.teams)
+              _WorkforceTeamLine(team: team),
+            for (final agent in agents)
+              _WorkforceAgentLineView(
+                key: ValueKey(
+                    '${agent.teamName}:${agent.agent.agentId}:${agent.agent.conversation.length}'),
+                line: agent,
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
 
-class _WorkforceTeamHeader extends StatelessWidget {
-  const _WorkforceTeamHeader({required this.team});
+class _WorkforceTeamLine extends StatelessWidget {
+  const _WorkforceTeamLine({required this.team});
 
   final RuntimeWorkforceTeam team;
 
@@ -879,195 +963,26 @@ class _WorkforceTeamHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = math.max(1, team.totalAgents);
     final completed = team.summary.completed.clamp(0, total);
-    final progress = completed / total;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                team.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _text, fontSize: 12),
-              ),
-            ),
-            _WorkforceStatusPill(status: team.status),
-            const SizedBox(width: 8),
-            Text(
-              '$completed/$total done',
-              style: const TextStyle(color: _muted, fontSize: 11),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            minHeight: 4,
-            value: progress.clamp(0.0, 1.0),
-            backgroundColor: _softGrey,
-            valueColor: AlwaysStoppedAnimation<Color>(
-              team.summary.failed > 0 ? _red : _green,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AgentCardWrap extends StatelessWidget {
-  const _AgentCardWrap({required this.agents, required this.maxWidth});
-
-  final List<RuntimeWorkforceAgent> agents;
-  final double maxWidth;
-
-  @override
-  Widget build(BuildContext context) {
-    if (agents.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final cardWidth = maxWidth < 520 ? maxWidth : (maxWidth - 10) / 2;
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final agent in agents.take(8))
-          SizedBox(
-            width: cardWidth.clamp(220.0, 390.0),
-            child: _AgentProgressCard(agent: agent),
-          ),
-        if (agents.length > 8)
-          SizedBox(
-            width: cardWidth.clamp(220.0, 390.0),
-            child: _HiddenAgentsCard(hidden: agents.length - 8),
-          ),
-      ],
-    );
-  }
-}
-
-class _AgentProgressCard extends StatelessWidget {
-  const _AgentProgressCard({required this.agent});
-
-  final RuntimeWorkforceAgent agent;
-
-  @override
-  Widget build(BuildContext context) {
-    final lines = agent.conversation.take(3).toList();
-    final hidden = math.max(0, agent.conversation.length - lines.length);
-    return Container(
-      height: 158,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: _softGrey,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _line),
-      ),
-      child: ClipRect(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _AgentStatusDot(status: agent.status),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    agent.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _text, fontSize: 12),
-                  ),
-                ),
-                _WorkforceStatusPill(status: agent.status),
-              ],
-            ),
-            if (agent.activity.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                agent.activity.trim(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _muted, fontSize: 11),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Expanded(
-              child: lines.isEmpty
-                  ? const Text(
-                      'Waiting for conversation…',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _muted, fontSize: 11),
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final line in lines)
-                          _AgentConversationPreviewLine(line: line),
-                        if (hidden > 0)
-                          Text(
-                            '… $hidden hidden',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: _muted,
-                              fontSize: 10,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-            if (agent.model.trim().isNotEmpty || agent.provider.trim().isNotEmpty)
-              Text(
-                [agent.responsibility, agent.model, agent.provider]
-                    .where((value) => value.trim().isNotEmpty)
-                    .join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _muted, fontSize: 10),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AgentConversationPreviewLine extends StatelessWidget {
-  const _AgentConversationPreviewLine({required this.line});
-
-  final RuntimeWorkforceConversationLine line;
-
-  @override
-  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 38,
-            child: Text(
-              compactWorkforceRole(line.role),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _blue, fontSize: 10),
-            ),
-          ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 24),
+          const Icon(Icons.account_tree_outlined, size: 13, color: _muted),
+          const SizedBox(width: 7),
           Expanded(
             child: Text(
-              line.text.trim().replaceAll(RegExp(r'\s+'), ' '),
-              maxLines: 2,
-              overflow: TextOverflow.fade,
-              softWrap: true,
-              style: const TextStyle(color: _text, fontSize: 10, height: 1.2),
+              team.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 11),
             ),
+          ),
+          _WorkforceStatusPill(status: team.status),
+          const SizedBox(width: 8),
+          Text(
+            '$completed/$total done',
+            style: const TextStyle(color: _muted, fontSize: 11),
           ),
         ],
       ),
@@ -1075,25 +990,342 @@ class _AgentConversationPreviewLine extends StatelessWidget {
   }
 }
 
-class _HiddenAgentsCard extends StatelessWidget {
-  const _HiddenAgentsCard({required this.hidden});
+class _WorkforceAgentLine {
+  const _WorkforceAgentLine({
+    required this.agent,
+    required this.teamName,
+  });
 
-  final int hidden;
+  final RuntimeWorkforceAgent agent;
+  final String teamName;
+}
+
+class _WorkforceAgentLineView extends StatefulWidget {
+  const _WorkforceAgentLineView({super.key, required this.line});
+
+  final _WorkforceAgentLine line;
+
+  @override
+  State<_WorkforceAgentLineView> createState() =>
+      _WorkforceAgentLineViewState();
+}
+
+class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
+  bool _conversationExpanded = false;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 74,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: const Color(0x10242b3a),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _line),
+    final line = widget.line;
+    final agent = line.agent;
+    final color = workforceStatusColor(agent.status);
+    final detail = _agentDetailText(line);
+    final issue = _agentIssueText(agent);
+    final latest = agent.conversation.isEmpty
+        ? ''
+        : agent.conversation.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final hasConversation = agent.conversation.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: hasConversation
+                ? () {
+                    setState(() {
+                      _conversationExpanded = !_conversationExpanded;
+                    });
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Row(
+              children: [
+                const SizedBox(width: 24),
+                _AgentStatusDot(status: agent.status),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    agent.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isActiveWorkforceStatus(agent.status)
+                          ? _toolRunningText
+                          : color,
+                      fontSize: _responsiveToolCallFontSize(context),
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (agent.activity.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      agent.activity.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: _responsiveToolCallFontSize(context),
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasConversation) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _conversationExpanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 15,
+                    color: _muted,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _WorkforceStatusPill(status: agent.status),
+              ],
+            ),
+          ),
+          if (issue.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 47, top: 2),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, size: 12, color: _red),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      issue,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _red, fontSize: 10),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_conversationExpanded && hasConversation) ...[
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 47),
+              child: _AgentConversationTrace(lines: agent.conversation),
+            ),
+          ],
+          if (detail.isNotEmpty || latest.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 47, top: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (detail.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ),
+                  if (detail.isNotEmpty && latest.isNotEmpty)
+                    const Text(
+                      ' · ',
+                      style: TextStyle(color: _muted, fontSize: 10),
+                    ),
+                  if (latest.isNotEmpty)
+                    Expanded(
+                      child: Text(
+                        latest,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
-      child: Text(
-        '… $hidden more agents hidden',
-        style: const TextStyle(color: _muted, fontSize: 11),
-      ),
+    );
+  }
+}
+
+class _AgentConversationTrace extends StatelessWidget {
+  const _AgentConversationTrace({required this.lines});
+
+  final List<RuntimeWorkforceConversationLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = math.max(0, lines.length - 8);
+    final visible = lines.skip(hidden).toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in visible)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 42,
+                  child: Text(
+                    compactWorkforceRole(line.role),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _workforceConversationRoleColor(line.role),
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SelectableText(
+                    line.text.trim().replaceAll(RegExp(r'\s+'), ' '),
+                    style: TextStyle(
+                      color: _workforceConversationTextColor(line.role),
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (hidden > 0)
+          Text(
+            '$hidden older messages hidden',
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 10,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Color _workforceConversationRoleColor(String role) {
+  switch (compactWorkforceRole(role)) {
+    case 'err':
+      return _red;
+    case 'tool':
+      return _yellow;
+    default:
+      return _blue;
+  }
+}
+
+Color _workforceConversationTextColor(String role) {
+  switch (compactWorkforceRole(role)) {
+    case 'err':
+      return _red;
+    default:
+      return _terminalText;
+  }
+}
+
+List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {
+  return [
+    for (final team in workforce.teams)
+      for (final agent in team.agents)
+        _WorkforceAgentLine(agent: agent, teamName: team.displayName),
+    for (final agent in workforce.agents)
+      _WorkforceAgentLine(agent: agent, teamName: ''),
+  ];
+}
+
+String _workforceProgressMeta(
+  RuntimeWorkforce workforce,
+  List<_WorkforceAgentLine> agents,
+  _WorkforceCounts counts,
+) {
+  final activeNames = agents
+      .where((line) => isActiveWorkforceStatus(line.agent.status))
+      .map((line) => line.agent.displayName)
+      .where((name) => name.trim().isNotEmpty)
+      .take(2)
+      .join(', ');
+  final behavior = workforceBehaviorSnapshot(workforce);
+  final parts = <String>[
+    '${counts.total} agents',
+    if (counts.running > 0) '${counts.running} running',
+    if (counts.failed > 0) '${counts.failed} failed',
+    if (behavior.isNotEmpty) behavior,
+    if (activeNames.isNotEmpty && behavior.isEmpty) activeNames,
+  ];
+  return parts.join(' · ');
+}
+
+String _agentDetailText(_WorkforceAgentLine line) {
+  final agent = line.agent;
+  return [
+    if (line.teamName.trim().isNotEmpty) line.teamName,
+    agent.responsibility,
+    if (agent.derivedState.trim().isNotEmpty &&
+        normalizeWorkforceStatus(agent.derivedState) !=
+            normalizeWorkforceStatus(agent.status))
+      agent.derivedState,
+    agent.model,
+    agent.provider,
+  ].where((value) => value.trim().isNotEmpty).join(' · ');
+}
+
+String _agentIssueText(RuntimeWorkforceAgent agent) {
+  if (agent.error.trim().isNotEmpty) {
+    return agent.error.trim();
+  }
+  if (agent.blocker.trim().isNotEmpty) {
+    return agent.blocker.trim();
+  }
+  return '';
+}
+
+class _WorkforceCounts {
+  const _WorkforceCounts({
+    required this.total,
+    required this.running,
+    required this.done,
+    required this.failed,
+  });
+
+  final int total;
+  final int running;
+  final int done;
+  final int failed;
+
+  factory _WorkforceCounts.fromWorkforce(RuntimeWorkforce workforce) {
+    final agents = _workforceAgentLines(workforce);
+    var running = 0;
+    var done = 0;
+    var failed = 0;
+    for (final line in agents) {
+      final status = normalizeWorkforceStatus(line.agent.status);
+      if (_agentIssueText(line.agent).isNotEmpty) {
+        failed++;
+      } else if (isActiveWorkforceStatus(status)) {
+        running++;
+      } else if (status == 'failed' || status == 'error') {
+        failed++;
+      } else if (status == 'completed' ||
+          status == 'complete' ||
+          status == 'done') {
+        done++;
+      }
+    }
+    if (agents.isEmpty) {
+      for (final team in workforce.teams) {
+        running += team.summary.running;
+        done += team.summary.completed;
+        failed += team.summary.failed;
+      }
+    }
+    return _WorkforceCounts(
+      total: math.max(workforce.totalAgents, agents.length),
+      running: running,
+      done: done,
+      failed: failed,
     );
   }
 }
@@ -1176,6 +1408,8 @@ String compactWorkforceRole(String role) {
     case 'tool':
     case 'system':
       return role.trim().toLowerCase();
+    case 'error':
+      return 'err';
     case '':
       return 'msg';
     default:
@@ -3156,10 +3390,36 @@ class _AskPromptView extends StatefulWidget {
 
 class _AskPromptViewState extends State<_AskPromptView> {
   final _controller = TextEditingController();
+  final _focusNode = FocusNode(debugLabel: 'ask prompt options');
   final _selected = <String>{};
+  int _highlightedOption = 0;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+    _requestOptionFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AskPromptView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ask.id != widget.ask.id ||
+        oldWidget.ask.question != widget.ask.question) {
+      _selected.clear();
+      _highlightedOption = 0;
+    }
+    if (_highlightedOption >= widget.ask.options.length) {
+      _highlightedOption = math.max(0, widget.ask.options.length - 1);
+    }
+    _requestOptionFocus();
+  }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -3167,86 +3427,349 @@ class _AskPromptViewState extends State<_AskPromptView> {
   @override
   Widget build(BuildContext context) {
     final ask = widget.ask;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _softBlue,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x667dd3fc)),
+    final answered = ask.answered;
+    return KeyboardListener(
+      focusNode: _focusNode,
+      onKeyEvent: _handleKeyEvent,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: answered ? const Color(0x10191923) : _softBlue,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: answered ? const Color(0x333b4352) : const Color(0x667dd3fc),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  answered
+                      ? Icons.check_circle_outline
+                      : Icons.help_outline_rounded,
+                  size: 17,
+                  color: answered ? _green : _blue,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    answered ? 'Answered: ${ask.answer}' : ask.question,
+                    style: const TextStyle(
+                      color: _text,
+                      fontWeight: FontWeight.w400,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (ask.error != null) ...[
+              const SizedBox(height: 6),
+              Text(ask.error!, style: const TextStyle(color: _red)),
+            ],
+            if (!answered) ...[
+              if (ask.options.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in ask.options)
+                      _AskOptionButton(
+                        label: option,
+                        index: ask.options.indexOf(option) + 1,
+                        selected: _selected.contains(option),
+                        highlighted: _focusNode.hasFocus &&
+                            _highlightedOption == ask.options.indexOf(option),
+                        disabled: _submitting,
+                        onTap: () {
+                          _chooseOption(ask.options.indexOf(option));
+                        },
+                      ),
+                    if (ask.multiple && _selected.isNotEmpty)
+                      FilledButton.icon(
+                        onPressed: _submitting
+                            ? null
+                            : () => _submit(_selected.join(', ')),
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.check),
+                        label: const Text('Submit selected'),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText: 'Type an answer',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      enabled: !_submitting,
+                      onSubmitted: _submit,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Submit answer',
+                    onPressed:
+                        _submitting ? null : () => _submit(_controller.text),
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            ask.answered ? 'Answered: ${ask.answer}' : ask.question,
-            style: const TextStyle(
-              color: _text,
-              fontWeight: FontWeight.w400,
+    );
+  }
+
+  void _requestOptionFocus() {
+    if (widget.ask.answered || widget.ask.options.isEmpty) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.ask.answered || widget.ask.options.isEmpty) {
+        return;
+      }
+      if (!_focusNode.hasFocus) {
+        _focusNode.requestFocus();
+      }
+    });
+  }
+
+  void _handleFocusChange() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        widget.ask.answered ||
+        _submitting ||
+        widget.ask.options.isEmpty) {
+      return;
+    }
+    final optionIndex = _optionIndexForKey(event.logicalKey);
+    if (optionIndex != null) {
+      _chooseOption(optionIndex);
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
+        event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() {
+        _highlightedOption =
+            (_highlightedOption + 1) % widget.ask.options.length;
+      });
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(() {
+        _highlightedOption =
+            (_highlightedOption - 1 + widget.ask.options.length) %
+                widget.ask.options.length;
+      });
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      if (widget.ask.multiple && _selected.isNotEmpty) {
+        _submit(_selected.join(', '));
+        return;
+      }
+      _chooseOption(_highlightedOption);
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.space) {
+      _chooseOption(_highlightedOption);
+    }
+  }
+
+  int? _optionIndexForKey(LogicalKeyboardKey key) {
+    const digitKeys = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit9,
+    ];
+    const numpadKeys = [
+      LogicalKeyboardKey.numpad1,
+      LogicalKeyboardKey.numpad2,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad4,
+      LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6,
+      LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad8,
+      LogicalKeyboardKey.numpad9,
+    ];
+    var index = digitKeys.indexOf(key);
+    if (index < 0) {
+      index = numpadKeys.indexOf(key);
+    }
+    if (index < 0 || index >= widget.ask.options.length) {
+      return null;
+    }
+    return index;
+  }
+
+  void _chooseOption(int index) {
+    if (index < 0 ||
+        index >= widget.ask.options.length ||
+        widget.ask.answered ||
+        _submitting) {
+      return;
+    }
+    final option = widget.ask.options[index];
+    setState(() {
+      _highlightedOption = index;
+    });
+    if (widget.ask.multiple) {
+      setState(() {
+        if (_selected.contains(option)) {
+          _selected.remove(option);
+        } else {
+          _selected.add(option);
+        }
+      });
+      return;
+    }
+    _submit(option);
+  }
+
+  Future<void> _submit(String answer) async {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty || widget.ask.answered || _submitting) {
+      return;
+    }
+    setState(() {
+      _submitting = true;
+    });
+    await widget.onAnswer(widget.ask, trimmed);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _submitting = false;
+    });
+  }
+}
+
+class _AskOptionButton extends StatelessWidget {
+  const _AskOptionButton({
+    required this.label,
+    required this.index,
+    required this.selected,
+    required this.highlighted,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final int index;
+  final bool selected;
+  final bool highlighted;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: disabled ? 'Submitting answer' : 'Answer with this option',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: disabled ? null : onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? const Color(0x2427d17f)
+                : highlighted
+                    ? const Color(0x187dd3fc)
+                    : const Color(0x14191923),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? const Color(0x8827d17f)
+                  : highlighted
+                      ? const Color(0x887dd3fc)
+                      : const Color(0x333b4352),
             ),
           ),
-          if (ask.error != null) ...[
-            const SizedBox(height: 6),
-            Text(ask.error!, style: const TextStyle(color: _red)),
-          ],
-          if (!ask.answered) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final option in ask.options)
-                  ChoiceChip(
-                    label: Text(option),
-                    selected: _selected.contains(option),
-                    onSelected: (_) {
-                      if (ask.multiple) {
-                        setState(() {
-                          if (_selected.contains(option)) {
-                            _selected.remove(option);
-                          } else {
-                            _selected.add(option);
-                          }
-                        });
-                      } else {
-                        widget.onAnswer(ask, option);
-                      }
-                    },
-                  ),
-                if (ask.multiple && _selected.isNotEmpty)
-                  FilledButton.icon(
-                    onPressed: () => widget.onAnswer(ask, _selected.join(', ')),
-                    icon: const Icon(Icons.check),
-                    label: const Text('Submit'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'Type an answer',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    onSubmitted: (value) => widget.onAnswer(ask, value),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0x3327d17f)
+                      : const Color(0x18111117),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$index',
+                  style: TextStyle(
+                    color: selected
+                        ? _green
+                        : highlighted
+                            ? _blue
+                            : _muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'Submit answer',
-                  onPressed: () => widget.onAnswer(ask, _controller.text),
-                  icon: const Icon(Icons.send),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: disabled ? _muted : _text,
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
                 ),
-              ],
-            ),
-          ],
-        ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

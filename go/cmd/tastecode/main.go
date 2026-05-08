@@ -1595,6 +1595,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	interactiveTerminal := isInteractiveTerminal(os.Stdin)
 	webMode := webOptions != nil
 	supportsInteractivePrompts := webMode || interactiveTerminal
+	var webRuntimeStore *runtimepkg.RuntimeSQLiteStore
+	if webMode {
+		if runtimeStore, runtimeStoreErr := runtimepkg.OpenRuntimeSQLiteStore(runtimepkg.DefaultRuntimeSQLitePath(cwd)); runtimeStoreErr != nil {
+			monitor.Error("webui.runtime_sqlite_open_failed", runtimeStoreErr, "cwd", cwd)
+		} else {
+			webRuntimeStore = runtimeStore
+			defer webRuntimeStore.Close()
+		}
+	}
 	var currentEmitMu sync.Mutex
 	var currentEmit tui.BubbleREPLEmit
 	mcpManager := mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp, findConfigDir())
@@ -2287,6 +2296,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						return runAssistantTurn(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit)
 					}
 				}
+				if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
+					return runAssistantTurn(ctx, buildSuperpowerLivePrompt(input, output), emit)
+				}
 				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
 						ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)),
@@ -2359,6 +2371,42 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			chatID = "default"
 		}
 		return filepath.Clean(workspaceRoot) + "\x00" + chatID
+	}
+	webChatSessionMapKey := func(chatID string, workspaceRoot string) string {
+		chatID = strings.TrimSpace(chatID)
+		if chatID == "" {
+			chatID = "default"
+		}
+		return filepath.Clean(workspaceRoot) + "\x00" + chatID
+	}
+	loadPersistedWebChatReference := func(chatID string, workspaceRoot string) string {
+		if webRuntimeStore == nil {
+			return ""
+		}
+		reference, ok, err := webRuntimeStore.GetValue("web_chat_sessions", webChatSessionMapKey(chatID, workspaceRoot))
+		if err != nil {
+			processMonitor.Error("webui.chat_session_mapping_load_failed", err, "chat_id", chatID, "cwd", workspaceRoot)
+			return ""
+		}
+		if !ok {
+			return ""
+		}
+		return strings.TrimSpace(reference)
+	}
+	persistWebChatReference := func(chatID string, workspaceRoot string, state *webChatRuntime) {
+		if webRuntimeStore == nil || state == nil || state.session == nil {
+			return
+		}
+		reference := strings.TrimSpace(state.session.SessionID)
+		if reference == "" {
+			reference = strings.TrimSpace(state.handle.ID)
+		}
+		if reference == "" {
+			return
+		}
+		if err := webRuntimeStore.PutValue("web_chat_sessions", webChatSessionMapKey(chatID, workspaceRoot), reference); err != nil {
+			processMonitor.Error("webui.chat_session_mapping_save_failed", err, "chat_id", chatID, "session_id", reference, "cwd", workspaceRoot)
+		}
 	}
 	newWebChatRuntime := func(chatID string, workspaceRoot string, chatStore *session.SessionStore, loaded *session.LoadedManagedSession) *webChatRuntime {
 		var chatSession *session.Session
@@ -2467,6 +2515,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				}
 				state.session = loaded.Session
 				state.handle = loaded.Handle
+				persistWebChatReference(chatID, workspaceRoot, state)
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
@@ -2494,6 +2543,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				forked.Session.WithWorkspaceRoot(chatStore.WorkspaceRoot()).WithPersistencePath(forked.Handle.Path)
 				state.session = forked.Session
 				state.handle = forked.Handle
+				persistWebChatReference(chatID, workspaceRoot, state)
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
@@ -2536,8 +2586,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		var loaded *session.LoadedManagedSession
 		if loadedSession, err := chatStore.LoadSession(chatID); err == nil {
 			loaded = &loadedSession
+		} else if persistedReference := loadPersistedWebChatReference(chatID, workspaceRoot); persistedReference != "" {
+			if loadedSession, err := chatStore.LoadSession(persistedReference); err == nil {
+				loaded = &loadedSession
+			} else {
+				processMonitor.Error("webui.chat_session_mapping_resolve_failed", err, "chat_id", chatID, "session_reference", persistedReference, "cwd", workspaceRoot)
+			}
 		}
 		state := newWebChatRuntime(chatID, workspaceRoot, chatStore, loaded)
+		persistWebChatReference(chatID, workspaceRoot, state)
 		webChats[key] = state
 		return state
 	}
@@ -2600,6 +2657,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					if shouldRunGSDCodebaseMapLive(input, output) {
 						return runAssistantTurnFor(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
 					}
+				}
+				if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
+					return runAssistantTurnFor(ctx, buildSuperpowerLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
 				}
 				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
@@ -2708,6 +2768,24 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				}
 				return session.TodoStorePath(workspaceRoot, state.session.SessionID, state.handle.Path)
 			}
+			webLogSessionForChat := func(chatID string, workspaceRoot string) (string, error) {
+				chatID = strings.TrimSpace(chatID)
+				workspaceRoot = resolveWebWorkspaceRoot(workspaceRoot)
+				if chatID == "" || chatID == "default" {
+					if workspaceRoot == cwd {
+						return sess.SessionID, nil
+					}
+					return "", nil
+				}
+				key := webChatKey(chatID, workspaceRoot)
+				webChatsMu.Lock()
+				state := webChats[key]
+				webChatsMu.Unlock()
+				if state == nil || state.session == nil {
+					return "", nil
+				}
+				return state.session.SessionID, nil
+			}
 			err = webui.Serve(context.Background(), webui.Config{
 				Submit:          submit,
 				SubmitChat:      submitChat,
@@ -2732,13 +2810,17 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					}
 					return rt.SuperpowerState().PublicStatus()
 				},
-				Addr:          addr,
-				Stdout:        os.Stdout,
-				OpenURL:       openURL,
-				Settings:      webSettings,
-				PluginConfig:  cfg.FeatureConfig.Plugins,
-				ConfigHome:    findConfigDir(),
-				TodoStorePath: webTodoStorePath,
+
+				Addr:              addr,
+				Stdout:            os.Stdout,
+				OpenURL:           openURL,
+				Settings:          webSettings,
+				PluginConfig:      cfg.FeatureConfig.Plugins,
+				ConfigHome:        findConfigDir(),
+				TodoStorePath:     webTodoStorePath,
+				LogSessionForChat: webLogSessionForChat,
+				RuntimeStore:      webRuntimeStore,
+
 				ProviderChoices: func() []webui.ProviderChoice {
 					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
 					out := make([]webui.ProviderChoice, 0, len(choices))
@@ -2909,6 +2991,14 @@ func slashCommandName(input string) string {
 func isGSDSlashCommand(input string) bool {
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
 	return len(fields) > 0 && fields[0] == "/gsd"
+}
+
+func isSuperpowerSlashCommand(input string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
+	if len(fields) == 0 {
+		return false
+	}
+	return fields[0] == "/superpower" || fields[0] == "/superpowers"
 }
 
 func shouldSuppressGSDStaticTUIOutput(input string, interactive bool) bool {
@@ -3539,6 +3629,83 @@ func gsdInternalAnswerCommand(answer string) string {
 func gsdOutputHasInteractivePrompt(output string) bool {
 	_, ok := parseGSDDiscoveryPrompt(output)
 	return ok
+}
+
+func shouldRunSuperpowerLive(input string, output string) bool {
+	if !isSuperpowerSlashCommand(input) {
+		return false
+	}
+	prompt := extractSuperpowerPrompt(output)
+	if strings.TrimSpace(prompt) == "" {
+		return false
+	}
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
+	if len(fields) < 2 {
+		return false
+	}
+	switch fields[1] {
+	case "run", "use", "skill", "bootstrap":
+		return true
+	default:
+		// The shortcut treats an unknown first argument as a skill name.
+		return fields[1] != "guide" && fields[1] != "list" && fields[1] != "search" && fields[1] != "find" && fields[1] != "load" && fields[1] != "show" && fields[1] != "read"
+	}
+}
+
+func extractSuperpowerPrompt(output string) string {
+	if prompt := extractSuperpowerPromptFromJSON(output); prompt != "" {
+		return prompt
+	}
+	for offset := 0; offset < len(output); {
+		index := strings.Index(output[offset:], "{")
+		if index < 0 {
+			break
+		}
+		offset += index
+		if prompt := extractSuperpowerPromptFromJSON(output[offset:]); prompt != "" {
+			return prompt
+		}
+		offset++
+	}
+	return ""
+}
+
+func extractSuperpowerPromptFromJSON(output string) string {
+	var decoded struct {
+		OK    bool `json:"ok"`
+		Skill *struct {
+			Prompt string `json:"prompt"`
+		} `json:"skill"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(strings.TrimSpace(output)))
+	if err := decoder.Decode(&decoded); err != nil {
+		return ""
+	}
+	if !decoded.OK || decoded.Skill == nil {
+		return ""
+	}
+	return strings.TrimSpace(decoded.Skill.Prompt)
+}
+
+func buildSuperpowerLivePrompt(command string, output string) string {
+	prompt := extractSuperpowerPrompt(output)
+	if prompt == "" {
+		prompt = strings.TrimSpace(output)
+	}
+	var b strings.Builder
+	b.WriteString("Start live Superpower mode now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\n")
+	b.WriteString("Use the bundled Superpowers skill content below as the active workflow guidance. User instructions, repository instructions, and local TasteCode safety rules remain higher priority when they conflict.\n\n")
+	b.WriteString(prompt)
+	b.WriteString("\n\nTasteCode adaptation:\n")
+	b.WriteString("- Treat this as a real skill invocation, not a static summary. Apply the skill to the user's task now.\n")
+	b.WriteString("- Map Claude/Codex/Gemini-specific tool names in the upstream skill to the available TasteCode tools and slash commands.\n")
+	b.WriteString("- If the skill requires a prerequisite skill, explicitly load or apply that prerequisite before continuing.\n")
+	b.WriteString("- If the skill has hard gates, respect them and ask only the next required question instead of jumping to implementation.\n")
+	b.WriteString("- If no task/context was provided, start with the bootstrap guidance and ask one focused question about what the user wants to build or fix.\n")
+	return b.String()
 }
 
 func shouldRunGSDAutonomousLive(input string, output string) bool {

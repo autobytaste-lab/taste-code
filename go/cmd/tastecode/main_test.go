@@ -477,6 +477,66 @@ func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
 	}
 }
 
+func TestShouldRunSuperpowerLive(t *testing.T) {
+	output := `{"ok":true,"skill":{"name":"systematic-debugging","prompt":"Use systematic debugging now."}}`
+	if !shouldRunSuperpowerLive(`/superpower run systematic-debugging "login fails"`, output) {
+		t.Fatal("expected /superpower run output to trigger live skill execution")
+	}
+	if !shouldRunSuperpowerLive(`/superpower bootstrap "build todo app"`, output) {
+		t.Fatal("expected /superpower bootstrap output to trigger live skill execution")
+	}
+	if !shouldRunSuperpowerLive(`/superpowers systematic-debugging "login fails"`, output) {
+		t.Fatal("expected /superpowers skill shortcut to trigger live skill execution")
+	}
+	if shouldRunSuperpowerLive(`/superpower list`, `{"ok":true,"skills":[]}`) {
+		t.Fatal("expected /superpower list to remain static output")
+	}
+}
+
+func TestShouldRunSuperpowerLiveWithRenderedPluginOutput(t *testing.T) {
+	output := `Plugin tool: superpower
+  Plugin          superpower@bundled
+  Status          ok
+  Input
+    {
+      "action": "bootstrap",
+      "args": "build todo app"
+    }
+  Output
+    {
+      "ok": true,
+      "skill": {
+        "name": "using-superpowers",
+        "prompt": "Use Superpowers now. Task/context: build todo app"
+      }
+    }`
+	if !shouldRunSuperpowerLive(`/superpower bootstrap "build todo app"`, output) {
+		t.Fatal("expected rendered /superpower bootstrap output to trigger live skill execution")
+	}
+	prompt := extractSuperpowerPrompt(output)
+	if !strings.Contains(prompt, "Task/context: build todo app") {
+		t.Fatalf("unexpected extracted prompt: %q", prompt)
+	}
+}
+
+func TestBuildSuperpowerLivePromptUsesSkillPrompt(t *testing.T) {
+	output := `{"ok":true,"skill":{"name":"test-driven-development","prompt":"Use TDD. Task/context: add retry logic"}}`
+	prompt := buildSuperpowerLivePrompt(`/superpower run test-driven-development "add retry logic"`, output)
+	for _, want := range []string{
+		"Start live Superpower mode now.",
+		"/superpower run test-driven-development",
+		"Use TDD. Task/context: add retry logic",
+		"real skill invocation",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, `"ok":true`) {
+		t.Fatalf("prompt should not include raw plugin JSON:\n%s", prompt)
+	}
+}
+
 func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 	prompt := buildGSDCodebaseMapLivePrompt("/gsd map --focus arch", "GSD codebase explore\n  Codebase map    /tmp/project/.planning/codebase")
 	for _, want := range []string{
@@ -2121,7 +2181,7 @@ func writeReplConfig(t *testing.T, dir string, baseURL string) {
 	if err := os.MkdirAll(tasteDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","baseURL":%q}`, baseURL)
+	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","auth":"api","oauthProvider":"","baseURL":%q}`, baseURL)
 	if err := os.WriteFile(filepath.Join(tasteDir, "settings.json"), []byte(settings), 0644); err != nil {
 		t.Fatal(err)
 	}

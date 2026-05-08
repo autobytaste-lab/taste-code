@@ -133,6 +133,9 @@ type BubbleREPLAgentStatus struct {
 	Model          string
 	Provider       string
 	WorkspaceMode  string
+	Error          string
+	Blocker        string
+	DerivedState   string
 	Conversation   []BubbleREPLAgentConversationLine
 }
 
@@ -353,7 +356,7 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 }
 
 func (m bubbleREPLModel) Init() tea.Cmd {
-	return tea.Batch(bubbleAnimationTickCmd(), bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
+	return bubbleAnimationTickCmd()
 }
 
 func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -364,7 +367,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.frame++
 		cmd := bubbleAnimationTickCmd()
-		if m.cfg.WorkforceStatus != nil && time.Since(m.lastWorkforcePoll) >= workforcePollInterval {
+		if m.shouldPollWorkforce() && time.Since(m.lastWorkforcePoll) >= workforcePollInterval {
 			m.lastWorkforcePoll = time.Now()
 			return m, tea.Batch(cmd, bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
 		}
@@ -771,7 +774,22 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 }
 
 func (m *bubbleREPLModel) afterTurnCmd() tea.Cmd {
-	return tea.Batch(m.startNextQueuedTurn(), bubbleWorkforcePollCmd(m.cfg.WorkforceStatus))
+	return tea.Batch(m.startNextQueuedTurn(), m.workforcePollCmd())
+}
+
+func (m bubbleREPLModel) workforcePollCmd() tea.Cmd {
+	if !m.shouldPollWorkforce() {
+		return nil
+	}
+	return bubbleWorkforcePollCmd(m.cfg.WorkforceStatus)
+}
+
+func (m bubbleREPLModel) shouldPollWorkforce() bool {
+	if m.cfg.WorkforceStatus == nil {
+		return false
+	}
+	teams, agents := m.activeWorkforceCounts()
+	return teams > 0 || agents > 0
 }
 
 func (m *bubbleREPLModel) startNextQueuedTurn() tea.Cmd {

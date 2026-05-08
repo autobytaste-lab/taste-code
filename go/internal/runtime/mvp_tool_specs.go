@@ -1150,13 +1150,16 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "team_create",
-			Description:        "Create a team of sub-agents for parallel task execution.",
+			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase).",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
-				"required": []string{"tasks"},
+				"required": []string{},
 				"properties": map[string]interface{}{
-					"name": map[string]interface{}{"type": "string", "description": "Optional team name. If omitted, a name is generated from the first task."},
+					"name":         map[string]interface{}{"type": "string", "description": "Optional team name. If omitted, a name is generated from the first task."},
+					"planning_dir": map[string]interface{}{"type": "string", "description": "Optional .planning directory. Defaults to cwd/.planning when tasks are omitted."},
+					"cwd":          map[string]interface{}{"type": "string", "description": "Workspace root used to resolve planning_dir and launch planning-derived lanes."},
+					"phase":        map[string]interface{}{"type": "string", "description": "Optional roadmap phase number or title filter for planning-derived lanes."},
 					"tasks": map[string]interface{}{
 						"type": "array",
 						"items": map[string]interface{}{

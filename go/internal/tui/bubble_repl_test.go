@@ -1383,7 +1383,38 @@ func TestBubbleREPLKeepsFinishedWorkforcePanelVisible(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLPollsWorkforceAfterTurnCompletes(t *testing.T) {
+func TestBubbleREPLDoesNotPollWorkforceOnStartup(t *testing.T) {
+	polled := false
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		WorkforceStatus: func() *BubbleREPLWorkforceEvent {
+			polled = true
+			return &BubbleREPLWorkforceEvent{
+				Source: "team_list",
+				Teams: []BubbleREPLTeamStatus{{
+					TeamID:     "team_stale",
+					Name:       "stale team",
+					Status:     "running",
+					AgentCount: 1,
+				}},
+			}
+		},
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	cmd := model.Init()
+	if cmd == nil {
+		t.Fatal("startup should still schedule animation ticks")
+	}
+	if polled {
+		t.Fatal("startup should not poll workforce status")
+	}
+	if model.shouldPollWorkforce() {
+		t.Fatal("startup should not enable workforce polling before a direct workforce event")
+	}
+}
+
+func TestBubbleREPLPollsWorkforceAfterTrackedTurnCompletes(t *testing.T) {
 	polled := false
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		WorkforceStatus: func() *BubbleREPLWorkforceEvent {
@@ -1407,6 +1438,18 @@ func TestBubbleREPLPollsWorkforceAfterTurnCompletes(t *testing.T) {
 	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
+
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_create",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_poll",
+			Name:       "polled team",
+			Status:     "running",
+			AgentCount: 1,
+		}},
+	}})
+	model = next.(bubbleREPLModel)
+	polled = false
 
 	next, cmd := model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{Output: "created team"}, Duration: time.Second})
 	model = next.(bubbleREPLModel)

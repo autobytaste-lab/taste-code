@@ -76,7 +76,7 @@ func TestExecutesCommandWithInputAlias(t *testing.T) {
 
 func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 	input := BashCommandInput{
-		Command:                   "printf '%s,%s' \"$GIT_TERMINAL_PROMPT\" \"$GCM_INTERACTIVE\"",
+		Command:                   "printf '%s,%s,%s' \"$GIT_TERMINAL_PROMPT\" \"$GCM_INTERACTIVE\" \"$TASTECODE_RUNTIME\"",
 		Timeout:                   ptrUint64(1000),
 		DangerouslyDisableSandbox: ptrBool(true),
 	}
@@ -86,8 +86,8 @@ func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 		t.Fatalf("bash command should execute: %v", err)
 	}
 
-	if output.Stdout != "0,never" {
-		t.Fatalf("stdout = %q; want 0,never", output.Stdout)
+	if output.Stdout != "0,never,1" {
+		t.Fatalf("stdout = %q; want 0,never,1", output.Stdout)
 	}
 }
 
