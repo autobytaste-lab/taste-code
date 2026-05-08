@@ -17,6 +17,7 @@ type ServerConfig struct {
 	Workers     *WorkerManager
 	Sandbox     SandboxAdapter
 	Runtime     RuntimeBridge
+	Superpower  *SuperpowerService
 	BindAddress string
 	Version     string
 }
@@ -43,6 +44,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, s.handleCreateRuntimeSession)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/tools"):
 		s.withAuth(w, r, s.handleRuntimeTool)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower"):
+		s.withAuth(w, r, s.handleSuperpowerState)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/start"):
+		s.withAuth(w, r, s.handleSuperpowerStart)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/run"):
+		s.withAuth(w, r, s.handleSuperpowerRun)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/milestones"):
+		s.withAuth(w, r, s.handleSuperpowerMilestone)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/approve"):
+		s.withAuth(w, r, s.handleSuperpowerApprove)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/events"):
+		s.withAuth(w, r, s.handleSuperpowerEvents)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):
 		s.withAuth(w, r, s.handleRuntimeMessage)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/events"):
@@ -283,6 +296,173 @@ func (s *Server) handleRuntimeEvents(w http.ResponseWriter, r *http.Request, _ P
 			return
 		}
 	}
+}
+
+func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
+	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
+	trimmed = strings.TrimSuffix(trimmed, suffix)
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	if trimmed == "" || strings.Contains(trimmed, "/") {
+		return "", false
+	}
+	return ProjectID(trimmed), true
+}
+
+func (s *Server) requireSuperpower(w http.ResponseWriter, r *http.Request) (*SuperpowerService, bool) {
+	if s.cfg.Superpower == nil {
+		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "superpower_not_configured", Message: "Superpower service is not configured", RequestID: requestID(r)})
+		return nil, false
+	}
+	return s.cfg.Superpower, true
+}
+
+func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, projectID ProjectID) bool {
+	if _, found, err := s.cfg.Repository.GetProject(r.Context(), projectID); err != nil || !found {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "project_not_found", Message: "project not found", RequestID: requestID(r)})
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleSuperpowerState(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	state, err := service.GetProjectState(r.Context(), projectID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_state_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/start")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	var input SuperpowerRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	state, err := service.StartProjectWorkflow(r.Context(), projectID, input.Skill, input.Args)
+	if err != nil {
+		s.writeSuperpowerError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, state)
+}
+
+func (s *Server) handleSuperpowerRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/run")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	var input SuperpowerRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	state, err := service.RunProjectSkill(r.Context(), projectID, input.Skill, input.Args)
+	if err != nil {
+		s.writeSuperpowerError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleSuperpowerMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/milestones")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	var input SuperpowerMilestoneRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	state, err := service.RequestMilestone(r.Context(), projectID, input)
+	if err != nil {
+		s.writeSuperpowerError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/approve")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	var input struct {
+		Note string `json:"note"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&input)
+	state, err := service.ApproveUserReview(r.Context(), projectID, input.Note)
+	if err != nil {
+		s.writeSuperpowerError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/events")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	service, ok := s.requireSuperpower(w, r)
+	if !ok || !s.ensureProjectExists(w, r, projectID) {
+		return
+	}
+	if r.URL.Query().Get("once") == "1" {
+		_ = WriteSSE(w, "ready", map[string]any{"project_id": projectID})
+		return
+	}
+	events, cancel := service.SubscribeProject(r.Context(), projectID)
+	defer cancel()
+	_ = WriteSSE(w, "ready", map[string]any{"project_id": projectID})
+	for event := range events {
+		if err := WriteSSE(w, event.Type, event); err != nil {
+			return
+		}
+	}
+}
+
+func (s *Server) writeSuperpowerError(w http.ResponseWriter, r *http.Request, err error) {
+	if validation, ok := err.(SuperpowerValidationError); ok {
+		writeError(w, http.StatusConflict, validation.GatewayError(requestID(r)))
+		return
+	}
+	writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_operation_failed", Message: err.Error(), RequestID: requestID(r)})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
