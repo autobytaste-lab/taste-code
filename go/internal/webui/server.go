@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -574,10 +575,14 @@ type chatMessageDTO struct {
 }
 
 type diffResponse struct {
-	Diff       string `json:"diff"`
-	HasChanges bool   `json:"hasChanges"`
-	Truncated  bool   `json:"truncated,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Diff          string `json:"diff"`
+	HasChanges    bool   `json:"hasChanges"`
+	Truncated     bool   `json:"truncated,omitempty"`
+	BaseRef       string `json:"baseRef,omitempty"`
+	HeadRef       string `json:"headRef,omitempty"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	Warning       string `json:"warning,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 type gitStatusResponse struct {
@@ -1997,11 +2002,15 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workspaceRoot := s.requestWorkspaceRoot(r)
-	diff, truncated, err := workspaceGitDiff(r.Context(), workspaceRoot)
+	summary, diff, truncated, err := workspaceGitDiff(r.Context(), workspaceRoot)
 	resp := diffResponse{
-		Diff:       diff,
-		HasChanges: strings.TrimSpace(diff) != "",
-		Truncated:  truncated,
+		Diff:          diff,
+		HasChanges:    strings.TrimSpace(diff) != "" || len(summary.Files) > 0,
+		Truncated:     truncated,
+		BaseRef:       summary.BaseRef,
+		HeadRef:       summary.HeadRef,
+		DefaultBranch: summary.DefaultBranch,
+		Warning:       summary.Warning,
 	}
 	if err != nil {
 		resp.Error = err.Error()
@@ -3560,21 +3569,35 @@ func shouldSkipFileTreeEntry(name string) bool {
 	}
 }
 
-func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
+func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, string, bool, error) {
 	if strings.TrimSpace(cwd) == "" {
-		return "", false, fmt.Errorf("workspace cwd is not configured")
+		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("workspace cwd is not configured")
+	}
+	summary, err := gitpkg.ReviewDiffSummary(ctx, cwd)
+	if err != nil {
+		return summary, "", false, err
+	}
+	root := summary.RepoRoot
+	base := summary.BaseRef
+	if strings.TrimSpace(base) == "" {
+		base = "HEAD"
 	}
 	var out strings.Builder
 	var firstErr error
-	for _, part := range []struct {
+	parts := []struct {
 		Title string
 		Args  []string
 	}{
-		{Title: "Unstaged changes", Args: []string{"diff", "--no-ext-diff", "--"}},
-		{Title: "Staged changes", Args: []string{"diff", "--cached", "--no-ext-diff", "--"}},
-	} {
+		{Title: "Branch changes", Args: []string{"diff", "--no-ext-diff", base, "HEAD", "--"}},
+		{Title: "Unstaged changes", Args: []string{"diff", "--no-ext-diff", "HEAD", "--"}},
+		{Title: "Staged changes", Args: []string{"diff", "--cached", "--no-ext-diff", "HEAD", "--"}},
+	}
+	if summary.Warning != "" {
+		parts = parts[1:]
+	}
+	for _, part := range parts {
 		cmd := exec.CommandContext(ctx, "git", part.Args...)
-		cmd.Dir = cwd
+		cmd.Dir = root
 		data, err := cmd.CombinedOutput()
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", part.Title, err)
@@ -3590,12 +3613,59 @@ func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
 		out.WriteString("\n")
 		out.Write(data)
 	}
+	untracked := gitUntrackedDiffSection(ctx, root, summary.Files)
+	if untracked != "" {
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString(untracked)
+	}
 	diff := out.String()
 	const maxDiffBytes = 512 * 1024
 	if len(diff) > maxDiffBytes {
-		return diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
+		return summary, diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
 	}
-	return diff, false, firstErr
+	return summary, diff, false, firstErr
+}
+
+func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.ChangedFile) string {
+	var paths []string
+	for _, file := range files {
+		if file.Status == "untracked" && strings.TrimSpace(file.Path) != "" {
+			paths = append(paths, file.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	sort.Strings(paths)
+	var out strings.Builder
+	out.WriteString("## Untracked files\n")
+	for _, path := range paths {
+		out.WriteString("diff --git a/")
+		out.WriteString(path)
+		out.WriteString(" b/")
+		out.WriteString(path)
+		out.WriteString("\n")
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			out.WriteString("[untracked file unavailable]\n")
+			continue
+		}
+		out.WriteString("--- /dev/null\n")
+		out.WriteString("+++ b/")
+		out.WriteString(path)
+		out.WriteString("\n")
+		for _, line := range strings.Split(string(data), "\n") {
+			if line == "" {
+				continue
+			}
+			out.WriteString("+")
+			out.WriteString(line)
+			out.WriteString("\n")
+		}
+	}
+	return out.String()
 }
 
 func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, error) {
@@ -3611,7 +3681,7 @@ func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, err
 	resp.Upstream = strings.TrimSpace(gitOutputString(ctx, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"))
 	resp.Ahead, resp.Behind = gitAheadBehind(ctx, root, resp.Upstream)
 	resp.Branches = gitBranchList(ctx, root, resp.CurrentBranch)
-	resp.Dirty, resp.ChangedFiles, resp.Added, resp.Removed = gitWorkspaceChangeStats(ctx, root)
+	resp.Dirty, resp.ChangedFiles, resp.Added, resp.Removed = gitReviewChangeStats(ctx, root)
 	comments, commentErr := readGitReviewComments(root)
 	if commentErr == nil {
 		resp.ReviewComments = comments
@@ -3816,6 +3886,22 @@ func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, i
 		}
 	}
 	return strings.TrimSpace(status) != "", len(changed), added, removed
+}
+
+func gitReviewChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
+	summary, err := gitpkg.ReviewDiffSummary(ctx, cwd)
+	if err != nil {
+		return gitWorkspaceChangeStats(ctx, cwd)
+	}
+	added, removed := 0, 0
+	for _, file := range summary.Files {
+		added += file.Added
+		removed += file.Removed
+	}
+	if added == 0 && removed == 0 {
+		_, _, added, removed = gitWorkspaceChangeStats(ctx, cwd)
+	}
+	return len(summary.Files) > 0, len(summary.Files), added, removed
 }
 
 func gitReviewCommentsPath(cwd string) string {
