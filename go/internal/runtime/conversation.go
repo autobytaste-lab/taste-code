@@ -224,6 +224,11 @@ func WithPromptContextProvider(provider promptpkg.ContextProvider) Option {
 	}
 }
 
+// WithProjectContext enriches system prompts from a precomputed project context.
+func WithProjectContext(pc *ProjectContext) Option {
+	return WithPromptContextProvider(staticProjectContextProvider{pc: pc})
+}
+
 // WithWorkspacePromptContext enriches system prompts with git and workspace context.
 func WithWorkspacePromptContext(rootDir string) Option {
 	return WithPromptContextProvider(promptpkg.NewExplorerContextProvider(rootDir))
@@ -1540,6 +1545,39 @@ func postTurnCompactionReason(providerWindowExceeded, configuredThresholdExceede
 
 // Session returns the current session.
 func (r *ConversationRuntime) Session() *session.Session { return r.session }
+
+// SuperpowerState returns the current runtime Superpower gate state.
+func (r *ConversationRuntime) SuperpowerState() SuperpowerState {
+	if r == nil || r.session == nil {
+		return SuperpowerState{Status: SuperpowerStatusInactive}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return SuperpowerStateFromSession(r.session.Superpower)
+}
+
+// SetSuperpowerState persists the runtime Superpower gate state on the session.
+func (r *ConversationRuntime) SetSuperpowerState(state SuperpowerState) {
+	if r == nil || r.session == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.session.Superpower = state.ToSessionState()
+}
+
+// MarkSuperpowerMilestone records a Superpower milestone and persists the updated state.
+func (r *ConversationRuntime) MarkSuperpowerMilestone(milestone SuperpowerMilestone) SuperpowerState {
+	if r == nil || r.session == nil {
+		return SuperpowerState{Status: SuperpowerStatusInactive}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := SuperpowerStateFromSession(r.session.Superpower)
+	state.MarkMilestone(milestone)
+	r.session.Superpower = state.ToSessionState()
+	return state
+}
 
 // CumulativeUsage returns the cumulative token usage for this runtime.
 func (r *ConversationRuntime) CumulativeUsage() types.CumulativeUsage {

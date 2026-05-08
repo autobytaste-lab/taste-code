@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
 type SuperpowerSourceType string
@@ -173,4 +175,61 @@ func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 		}
 	}
 	return SuperpowerBlockResult{}
+}
+
+func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
+	milestones := map[string]bool{}
+	for key, value := range s.Milestones {
+		milestones[string(key)] = value
+	}
+	return &sessionpkg.SuperpowerState{
+		Active:         s.Active,
+		Skill:          s.Skill,
+		SourceType:     string(s.SourceType),
+		SourcePath:     s.SourcePath,
+		Gate:           string(s.Gate),
+		Status:         string(s.Status),
+		Blocked:        s.Blocked,
+		Milestones:     milestones,
+		NextRequired:   s.NextRequired,
+		SpecPath:       s.SpecPath,
+		SpecCommit:     s.SpecCommit,
+		Message:        s.Message,
+		ActivatedAtMS:  s.ActivatedAtMS,
+		UpdatedAtMS:    s.UpdatedAtMS,
+		Degraded:       s.Degraded,
+		DegradedReason: s.DegradedReason,
+	}
+}
+
+func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState {
+	if in == nil {
+		return SuperpowerState{Status: SuperpowerStatusInactive}
+	}
+	milestones := map[SuperpowerMilestone]bool{}
+	for key, value := range in.Milestones {
+		milestones[SuperpowerMilestone(key)] = value
+	}
+	status := SuperpowerStatus(in.Status)
+	if status == "" {
+		status = SuperpowerStatusInactive
+	}
+	return SuperpowerState{
+		Active:         in.Active,
+		Skill:          in.Skill,
+		SourceType:     SuperpowerSourceType(in.SourceType),
+		SourcePath:     in.SourcePath,
+		Gate:           SuperpowerGate(in.Gate),
+		Status:         status,
+		Blocked:        in.Blocked,
+		Milestones:     milestones,
+		NextRequired:   in.NextRequired,
+		SpecPath:       in.SpecPath,
+		SpecCommit:     in.SpecCommit,
+		Message:        in.Message,
+		ActivatedAtMS:  in.ActivatedAtMS,
+		UpdatedAtMS:    in.UpdatedAtMS,
+		Degraded:       in.Degraded,
+		DegradedReason: in.DegradedReason,
+	}
 }
