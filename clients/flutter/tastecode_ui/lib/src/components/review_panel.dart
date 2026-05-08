@@ -12,10 +12,19 @@ class _ReviewPanel extends StatelessWidget {
     required this.mode,
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.superpowerState,
+    required this.superpowerConnected,
+    required this.superpowerBusy,
+    required this.superpowerTabAvailable,
+    required this.superpowerTabOpen,
     required this.onModeChanged,
     required this.onSelectMarkdown,
     required this.onCloseMode,
     required this.onRestoreMode,
+    required this.onStartSuperpower,
+    required this.onRequestSuperpowerMilestone,
+    required this.onApproveSuperpower,
+    required this.onRefreshSuperpower,
     required this.onCloseMarkdown,
     required this.onRefresh,
     required this.onReadMarkdownArtifact,
@@ -30,10 +39,19 @@ class _ReviewPanel extends StatelessWidget {
   final ReviewPanelMode mode;
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final ProjectSuperpowerState superpowerState;
+  final bool superpowerConnected;
+  final bool superpowerBusy;
+  final bool superpowerTabAvailable;
+  final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<String> onSelectMarkdown;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
+  final Future<void> Function() onStartSuperpower;
+  final Future<void> Function(String milestone) onRequestSuperpowerMilestone;
+  final Future<void> Function() onApproveSuperpower;
+  final Future<void> Function() onRefreshSuperpower;
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
   final Future<String> Function(_MarkdownArtifactTab tab)
@@ -55,18 +73,23 @@ class _ReviewPanel extends StatelessWidget {
       markdownTabs,
       selectedMarkdownArtifactPath,
     );
-    final effectiveMode = _effectiveReviewPanelMode(
+    final effectiveMode = effectiveReviewPanelMode(
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
+      superpowerTabAvailable: superpowerTabAvailable,
+      superpowerTabOpen: superpowerTabOpen,
     );
     final headerTotals = effectiveMode == ReviewPanelMode.review
         ? (hasReviewSummaryChanges ? reviewTotals : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
-    final hasOpenTabs =
-        todosTabOpen || reviewTabOpen || markdownTabs.isNotEmpty;
+    final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
+    final hasOpenTabs = todosTabOpen ||
+        reviewTabOpen ||
+        superpowerVisible ||
+        markdownTabs.isNotEmpty;
     return Container(
       decoration: const BoxDecoration(
         color: _sidebarBackground,
@@ -115,6 +138,20 @@ class _ReviewPanel extends StatelessWidget {
                                 onClose: () =>
                                     onCloseMode(ReviewPanelMode.review),
                               ),
+                            if (superpowerVisible) ...[
+                              if (todosTabOpen || reviewTabOpen)
+                                const SizedBox(width: 8),
+                              _ReviewModeTab(
+                                label: 'Superpower',
+                                icon: Icons.bolt,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.superpower,
+                                onTap: () =>
+                                    onModeChanged(ReviewPanelMode.superpower),
+                                onClose: () =>
+                                    onCloseMode(ReviewPanelMode.superpower),
+                              ),
+                            ],
                             for (final tab in markdownTabs) ...[
                               const SizedBox(width: 8),
                               _ReviewModeTab(
@@ -136,6 +173,8 @@ class _ReviewPanel extends StatelessWidget {
                     _ReviewRestoreTabsButton(
                       todosTabOpen: todosTabOpen,
                       reviewTabOpen: reviewTabOpen,
+                      superpowerTabAvailable: superpowerTabAvailable,
+                      superpowerTabOpen: superpowerTabOpen,
                       onRestoreMode: onRestoreMode,
                     ),
                     IconButton(
@@ -189,6 +228,28 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.superpower)
+                  Row(
+                    children: [
+                      const Icon(Icons.bolt, size: 16, color: _blue),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Superpower workflow',
+                        style: TextStyle(
+                          color: _text,
+                          fontWeight: FontWeight.w400,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        superpowerState.active
+                            ? superpowerState.status
+                            : 'inactive',
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ],
+                  )
                 else if (selectedMarkdownTab != null)
                   _MarkdownArtifactHeader(tab: selectedMarkdownTab)
                 else
@@ -209,12 +270,23 @@ class _ReviewPanel extends StatelessWidget {
                             selectedArtifactPath: selectedArtifactPath,
                             onRefresh: onRefresh,
                           )
-                        : selectedMarkdownTab == null
-                            ? const _EmptyRightPanelTabsView()
-                            : _MarkdownArtifactView(
-                                tab: selectedMarkdownTab,
-                                onRead: onReadMarkdownArtifact,
-                              ),
+                        : effectiveMode == ReviewPanelMode.superpower
+                            ? SuperpowerPanel(
+                                state: superpowerState,
+                                connected: superpowerConnected,
+                                busy: superpowerBusy,
+                                onStart: onStartSuperpower,
+                                onRequestMilestone:
+                                    onRequestSuperpowerMilestone,
+                                onApprove: onApproveSuperpower,
+                                onRefresh: onRefreshSuperpower,
+                              )
+                            : selectedMarkdownTab == null
+                                ? const _EmptyRightPanelTabsView()
+                                : _MarkdownArtifactView(
+                                    tab: selectedMarkdownTab,
+                                    onRead: onReadMarkdownArtifact,
+                                  ),
           ),
         ],
       ),
@@ -222,7 +294,7 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review, markdown }
+enum ReviewPanelMode { todos, review, markdown, superpower }
 
 class _MarkdownArtifactTab {
   const _MarkdownArtifactTab({
@@ -248,16 +320,22 @@ class _MarkdownArtifactTab {
   final String title;
 }
 
-ReviewPanelMode _effectiveReviewPanelMode({
+ReviewPanelMode effectiveReviewPanelMode({
   required ReviewPanelMode mode,
   required bool todosTabOpen,
   required bool reviewTabOpen,
   required bool hasMarkdownTabs,
+  required bool superpowerTabAvailable,
+  required bool superpowerTabOpen,
 }) {
+  final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
   if (mode == ReviewPanelMode.todos && todosTabOpen) {
     return mode;
   }
   if (mode == ReviewPanelMode.review && reviewTabOpen) {
+    return mode;
+  }
+  if (mode == ReviewPanelMode.superpower && superpowerVisible) {
     return mode;
   }
   if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
@@ -268,6 +346,9 @@ ReviewPanelMode _effectiveReviewPanelMode({
   }
   if (reviewTabOpen) {
     return ReviewPanelMode.review;
+  }
+  if (superpowerVisible) {
+    return ReviewPanelMode.superpower;
   }
   return ReviewPanelMode.markdown;
 }
@@ -560,16 +641,22 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
   const _ReviewRestoreTabsButton({
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.superpowerTabAvailable,
+    required this.superpowerTabOpen,
     required this.onRestoreMode,
   });
 
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool superpowerTabAvailable;
+  final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
 
   @override
   Widget build(BuildContext context) {
-    final hasClosedTabs = !todosTabOpen || !reviewTabOpen;
+    final hasClosedTabs = !todosTabOpen ||
+        !reviewTabOpen ||
+        (superpowerTabAvailable && !superpowerTabOpen);
     return PopupMenuButton<ReviewPanelMode>(
       tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
       enabled: hasClosedTabs,
@@ -590,6 +677,14 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
             child: _ArtifactMenuRow(
               icon: Icons.fact_check_outlined,
               label: 'Open Review',
+            ),
+          ),
+        if (superpowerTabAvailable && !superpowerTabOpen)
+          const PopupMenuItem(
+            value: ReviewPanelMode.superpower,
+            child: _ArtifactMenuRow(
+              icon: Icons.bolt,
+              label: 'Open Superpower',
             ),
           ),
       ],
