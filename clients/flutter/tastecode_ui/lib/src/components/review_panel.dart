@@ -1444,11 +1444,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
               icon: Icons.warning_amber_outlined,
             ),
           if (baselineLabel.isNotEmpty)
-            _ReviewDiffNotice(
-              message: baselineLabel,
-              color: _muted,
-              icon: Icons.account_tree_outlined,
-            ),
+            _ReviewDiffBaselineNotice(message: baselineLabel),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(top: 24),
@@ -1473,11 +1469,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
               icon: Icons.warning_amber_outlined,
             ),
           if (baselineLabel.isNotEmpty)
-            _ReviewDiffNotice(
-              message: baselineLabel,
-              color: _muted,
-              icon: Icons.account_tree_outlined,
-            ),
+            _ReviewDiffBaselineNotice(message: baselineLabel),
           if (selectedArtifactPath.trim().isNotEmpty)
             _SelectedArtifactNotice(
               path: selectedArtifactPath,
@@ -1549,6 +1541,41 @@ String _shortGitRef(String value) {
     return trimmed.substring(0, 12);
   }
   return trimmed;
+}
+
+class _ReviewDiffBaselineNotice extends StatelessWidget {
+  const _ReviewDiffBaselineNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.account_tree_outlined,
+            size: 13,
+            color: _muted,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: _muted,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ReviewDiffNotice extends StatelessWidget {

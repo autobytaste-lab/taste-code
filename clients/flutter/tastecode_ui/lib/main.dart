@@ -542,6 +542,7 @@ const _tasteCodeTerminalTheme = TerminalTheme(
 
 const _pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const _pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
+const _sidebarProjectsKey = 'tastecode.sidebarProjects.v1';
 
 TasteCodeApi? _uiErrorReportingApi;
 
@@ -977,6 +978,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
+  Timer? _autoDiffRefreshTimer;
   Timer? _workforcePollTimer;
   Timer? _serverStatusTimer;
   final _workforcePollStartedAt = <String, DateTime>{};
@@ -997,6 +999,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     super.initState();
     _api = widget.api;
     _ensureLocalChat(activate: true);
+    unawaited(_loadPersistedSidebarProjects());
     _loadSession();
     _startServerStatusPolling();
   }
@@ -1196,6 +1199,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
+    _autoDiffRefreshTimer?.cancel();
     _workforcePollTimer?.cancel();
     _serverStatusTimer?.cancel();
     _superpowerSubscription?.cancel();
@@ -1335,14 +1339,99 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
+      final runtimeProjects = sidebarProjectsFromRuntimeWorkspaces(
+        workspaceList.workspaces,
+      );
+      final mergedProjects = _mergeSidebarProjectLists(
+        runtimeProjects,
+        _extraProjects,
+      );
       setState(() {
-        _extraProjects = sidebarProjectsFromRuntimeWorkspaces(
-          workspaceList.workspaces,
-        );
+        _extraProjects = mergedProjects;
       });
+      unawaited(_persistSidebarProjects(mergedProjects));
     } catch (_) {
       // Workspace registry is optional for older runtimes.
     }
+  }
+
+  Future<void> _loadPersistedSidebarProjects() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.getString(_sidebarProjectsKey) ?? '';
+      if (raw.trim().isEmpty) {
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return;
+      }
+      final projects = decoded
+          .map((item) => _jsonMap(item))
+          .map((item) => SidebarProject(
+                name: _string(item['name']),
+                path: normalizeWorkspacePath(_string(item['path'])),
+              ))
+          .where((project) => project.path.trim().isNotEmpty)
+          .toList();
+      if (!mounted || projects.isEmpty) {
+        return;
+      }
+      setState(() {
+        _extraProjects = _mergeSidebarProjectLists(_extraProjects, projects);
+      });
+    } catch (_) {
+      // Ignore malformed local project cache.
+    }
+  }
+
+  Future<void> _persistSidebarProjects(List<SidebarProject> projects) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final payload = [
+        for (final project in projects)
+          if (project.path.trim().isNotEmpty)
+            {
+              'name': project.name,
+              'path': normalizeWorkspacePath(project.path),
+            },
+      ];
+      await preferences.setString(_sidebarProjectsKey, jsonEncode(payload));
+    } catch (_) {
+      // The runtime registry remains the source of truth when preferences fail.
+    }
+  }
+
+  List<SidebarProject> _mergeSidebarProjectLists(
+    Iterable<SidebarProject> primary,
+    Iterable<SidebarProject> secondary,
+  ) {
+    final merged = <SidebarProject>[];
+    final seen = <String>{};
+    void addProject(SidebarProject project) {
+      final path = normalizeWorkspacePath(project.path);
+      if (path.isEmpty) {
+        return;
+      }
+      final key = path.toLowerCase();
+      if (!seen.add(key)) {
+        return;
+      }
+      merged.add(SidebarProject(
+        name: project.name.trim().isEmpty
+            ? projectNameFromPath(path, fallback: 'Project')
+            : project.name.trim(),
+        path: path,
+      ));
+    }
+
+    for (final project in primary) {
+      addProject(project);
+    }
+    for (final project in secondary) {
+      addProject(project);
+    }
+    return merged;
   }
 
   Future<void> _loadSettings() async {
@@ -1906,6 +1995,47 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _status = 'diff refresh failed';
       });
     }
+  }
+
+  void _scheduleAutoDiffRefresh() {
+    _autoDiffRefreshTimer?.cancel();
+    _autoDiffRefreshTimer = Timer(const Duration(milliseconds: 450), () {
+      _autoDiffRefreshTimer = null;
+      if (!mounted) {
+        return;
+      }
+      unawaited(_refreshDiff());
+    });
+  }
+
+  bool _eventShouldRefreshDiff(RuntimeEvent event) {
+    if (event.type == 'done' || event.type == 'error') {
+      final summary = event.result?.turnSummary ?? event.turnSummary;
+      if (summary?.hasChanges ?? false) {
+        return true;
+      }
+      final result = event.result;
+      if (result != null) {
+        return result.tools.any(_toolShouldRefreshDiff);
+      }
+    }
+    final tool = event.tool;
+    return tool != null && _toolShouldRefreshDiff(tool);
+  }
+
+  bool _toolShouldRefreshDiff(RuntimeTool tool) {
+    if (tool.running) {
+      return false;
+    }
+    if (extractChangedFileSummaries(tool).isNotEmpty ||
+        extractToolRawDiff(tool).trim().isNotEmpty) {
+      return true;
+    }
+    final simple = simplifyToolName(tool.name);
+    return simple == 'edit' ||
+        simple == 'write' ||
+        simple == 'create' ||
+        simple == 'update';
   }
 
   Future<void> _checkoutGitBranch(String branch) async {
@@ -2783,6 +2913,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final savedProjects = sidebarProjectsFromRuntimeWorkspaces(
       workspaceList.workspaces,
     );
+    final mergedSavedProjects = _mergeSidebarProjectLists(
+      savedProjects,
+      _extraProjects,
+    );
     final selectedProject = workspaceList.workspace == null
         ? normalizedProject
         : SidebarProject(
@@ -2790,7 +2924,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             path: normalizeWorkspacePath(workspaceList.workspace!.path),
           );
     setState(() {
-      _extraProjects = savedProjects;
+      _extraProjects = mergedSavedProjects;
       _activeWorkspacePath = selectedProject.path;
       _expandedProjectPaths
         ..clear()
@@ -2808,6 +2942,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _status = 'project opened';
       _ensureLocalChat(activate: true);
     });
+    unawaited(_persistSidebarProjects(mergedSavedProjects));
     unawaited(_loadWorkspacePanels());
     _focusNode.requestFocus();
   }
@@ -3494,6 +3629,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
       }
     });
+    if (_eventShouldRefreshDiff(event)) {
+      _scheduleAutoDiffRefresh();
+    }
     _scrollToBottomIfActive(chat);
   }
 
