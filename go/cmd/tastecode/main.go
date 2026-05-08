@@ -172,13 +172,16 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	if _, err := auth.BootstrapOwner(ctx); err != nil {
 		return err
 	}
+	audit := gatewaypkg.NewAuditService(repo, time.Now, 7*24*time.Hour)
+	superpower := newGatewaySuperpowerService(repo, audit, time.Now)
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
 		Repository:  repo,
 		Auth:        auth,
-		Audit:       gatewaypkg.NewAuditService(repo, time.Now, 7*24*time.Hour),
+		Audit:       audit,
 		Projects:    gatewaypkg.NewProjectService(repo, time.Now),
 		Workers:     gatewaypkg.NewWorkerManager(repo, time.Now),
 		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
+		Superpower:  superpower,
 		BindAddress: addr,
 		Version:     "0.1.0",
 	})
@@ -192,6 +195,10 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		return err
 	}
 	return nil
+}
+
+func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
+	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
 }
 
 func runSkillsCommand(args string, format cli.OutputFormat) error {
