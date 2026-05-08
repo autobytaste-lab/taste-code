@@ -86,6 +86,112 @@ func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 	}
 }
 
+func TestWorkspacesEndpointStartsEmpty(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        t.TempDir(),
+		ConfigHome: t.TempDir(),
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body workspacesResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode workspaces: %v", err)
+	}
+	if len(body.Workspaces) != 0 {
+		t.Fatalf("workspaces = %+v, want empty", body.Workspaces)
+	}
+}
+
+func TestWorkspacesEndpointAddsAndPersistsWorkspace(t *testing.T) {
+	configHome := t.TempDir()
+	workspace := t.TempDir()
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        t.TempDir(),
+		ConfigHome: configHome,
+	})
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(`{"name":"Demo","path":"`+filepath.ToSlash(workspace)+`"}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("post status = %d body=%s", postRec.Code, postRec.Body.String())
+	}
+	var postBody workspacesResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&postBody); err != nil {
+		t.Fatalf("decode post workspaces: %v", err)
+	}
+	if postBody.Workspace.Path != filepath.Clean(workspace) || postBody.Workspace.Name != "Demo" {
+		t.Fatalf("workspace = %+v", postBody.Workspace)
+	}
+	if len(postBody.Workspaces) != 1 {
+		t.Fatalf("workspaces = %+v, want one", postBody.Workspaces)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+	getRec := httptest.NewRecorder()
+	NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: configHome}).ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get status = %d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var getBody workspacesResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&getBody); err != nil {
+		t.Fatalf("decode get workspaces: %v", err)
+	}
+	if len(getBody.Workspaces) != 1 || getBody.Workspaces[0].Path != filepath.Clean(workspace) {
+		t.Fatalf("persisted workspaces = %+v", getBody.Workspaces)
+	}
+}
+
+func TestWorkspacesEndpointDeduplicatesTrailingSlash(t *testing.T) {
+	workspace := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
+
+	for _, name := range []string{"First", "Second"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(`{"name":"`+name+`","path":"`+filepath.ToSlash(workspace)+`/"}`))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	var body workspacesResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode workspaces: %v", err)
+	}
+	if len(body.Workspaces) != 1 || body.Workspaces[0].Name != "Second" {
+		t.Fatalf("workspaces = %+v, want one updated entry", body.Workspaces)
+	}
+}
+
+func TestWorkspacesEndpointRejectsMissingFolder(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(`{"name":"Missing","path":"`+filepath.ToSlash(missing)+`"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "Project folder does not exist") {
+		t.Fatalf("body = %s, want validation message", rec.Body.String())
+	}
+}
+
 func TestHealthEndpointIsUnauthenticatedPreflight(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:         noopSubmit,
