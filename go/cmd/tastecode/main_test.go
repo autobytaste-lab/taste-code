@@ -2907,3 +2907,14 @@ func TestDoctorMCPCommandChecksTreatsCloudflareHTTPAsRemoteEndpoint(t *testing.T
 		t.Fatalf("expected authenticated Cloudflare server to include CLOUDFLARE_API_TOKEN hint: %+v", checks)
 	}
 }
+
+func TestGatewayCommandRecognized(t *testing.T) {
+	args := []string{"tastecode", "gateway", "--addr", "127.0.0.1:0"}
+	mode, addr := classifyGatewayCommandForTest(args)
+	if mode != "gateway" {
+		t.Fatalf("mode = %q", mode)
+	}
+	if addr != "127.0.0.1:0" {
+		t.Fatalf("addr = %q", addr)
+	}
+}
