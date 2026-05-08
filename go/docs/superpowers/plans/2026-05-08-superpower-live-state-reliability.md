@@ -656,7 +656,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: keep superpower state i
 **Files:**
 - Modify: `go/internal/gateway/server_superpower_test.go`
 
-- [ ] **Step 1: Write failing or regression test for start then fetch**
+- [x] **Step 1: Write failing or regression test for start then fetch**
 
 Add this test after `TestServerSuperpowerStartMilestoneAndApprove` in `go/internal/gateway/server_superpower_test.go`:
 
@@ -696,7 +696,7 @@ func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run gateway test**
+- [x] **Step 2: Run gateway test**
 
 Run:
 
@@ -707,7 +707,7 @@ go test ./internal/gateway -run 'TestServerSuperpowerStartThenFetchReturnsActive
 
 Expected: PASS. If this fails, fix the gateway persistence/project-ID defect before continuing, keeping changes limited to the failing behavior.
 
-- [ ] **Step 3: Commit Task 5**
+- [x] **Step 3: Commit Task 5**
 
 Run:
 
