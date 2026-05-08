@@ -1,3 +1,4 @@
+// BranchLockIntent describes a lane's intent to lock a branch. DetectBranchLockCollisions finds overlapping lane intents on the same branch prefix, returning collision details for resolution.
 package git
 
 import (

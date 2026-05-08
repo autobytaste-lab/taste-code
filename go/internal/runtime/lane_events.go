@@ -1,3 +1,4 @@
+// LaneEventName enum defines the typed event stream for lane lifecycle (Started → Ready → Blocked → Red → Green → CommitCreated → PrOpened → MergeReady → Finished/Failed → Merged). Each event carries timestamp and payload for audit trails.
 package runtime
 
 import (
@@ -235,26 +236,26 @@ func (s SessionIdentity) WithPlaceholder(reason string) SessionIdentity {
 
 // LaneOwnership binds lane ownership and workflow scope.
 type LaneOwnership struct {
-	Owner          string
-	WorkflowScope  string
-	WatcherAction  WatcherAction
+	Owner         string
+	WorkflowScope string
+	WatcherAction WatcherAction
 }
 
 // LaneEventMetadata carries ordering, provenance, deduplication, and ownership info.
 type LaneEventMetadata struct {
-	Seq               uint64
-	Provenance        EventProvenance
-	SessionIdentity   *SessionIdentity
-	Ownership         *LaneOwnership
-	NudgeID           *string
-	EventFingerprint  *string
-	TimestampMs       uint64
+	Seq              uint64
+	Provenance       EventProvenance
+	SessionIdentity  *SessionIdentity
+	Ownership        *LaneOwnership
+	NudgeID          *string
+	EventFingerprint *string
+	TimestampMs      uint64
 }
 
 func NewLaneEventMetadata(seq uint64, provenance EventProvenance) LaneEventMetadata {
 	return LaneEventMetadata{
-		Seq:        seq,
-		Provenance: provenance,
+		Seq:         seq,
+		Provenance:  provenance,
 		TimestampMs: uint64(time.Now().UnixMilli()),
 	}
 }
@@ -281,12 +282,12 @@ func (m LaneEventMetadata) WithFingerprint(fingerprint string) LaneEventMetadata
 
 // LaneCommitProvenance carries commit provenance metadata.
 type LaneCommitProvenance struct {
-	Commit         string  `json:"commit"`
-	Branch         string  `json:"branch"`
-	Worktree       *string `json:"worktree,omitempty"`
-	CanonicalCommit *string `json:"canonicalCommit,omitempty"`
-	SupersededBy   *string `json:"supersededBy,omitempty"`
-	Lineage        []string `json:"lineage"`
+	Commit          string   `json:"commit"`
+	Branch          string   `json:"branch"`
+	Worktree        *string  `json:"worktree,omitempty"`
+	CanonicalCommit *string  `json:"canonicalCommit,omitempty"`
+	SupersededBy    *string  `json:"supersededBy,omitempty"`
+	Lineage         []string `json:"lineage"`
 }
 
 // LaneEventBlocker describes what blocked a lane.
@@ -297,13 +298,13 @@ type LaneEventBlocker struct {
 
 // LaneEvent represents a lane lifecycle event.
 type LaneEvent struct {
-	Event         LaneEventName
-	Status        LaneEventStatus
-	EmittedAt     string
-	FailureClass  *LaneFailureClass
-	Detail        *string
-	Data          map[string]interface{}
-	Metadata      LaneEventMetadata
+	Event        LaneEventName
+	Status       LaneEventStatus
+	EmittedAt    string
+	FailureClass *LaneFailureClass
+	Detail       *string
+	Data         map[string]interface{}
+	Metadata     LaneEventMetadata
 }
 
 // NewLaneEvent creates a minimal lane event.

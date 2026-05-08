@@ -1,3 +1,4 @@
+// Client abstraction: provider dispatch (Anthropic vs OpenAI-compatible), stream orchestration, model detection, and token tracking across requests.
 package api
 
 import (
@@ -7,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,15 +18,24 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+const defaultMaxOutputTokens = 4096
+
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
 type Client struct {
-	httpClient *http.Client
-	cfg        *config.RuntimeConfig
-	provider   config.Provider
-	baseURL    string
-	apiKey     string
-	model      string
+	httpClient     *http.Client
+	cfg            *config.RuntimeConfig
+	provider       config.Provider
+	baseURL        string
+	apiKey         string
+	openAIAPI      string
+	apiKeyEnv      string
+	authMode       string
+	oauthProvider  string
+	oauthTokenEnv  string
+	oauthTokenPath string
+	model          string
+	capabilities   map[string]ModelCapabilityRegistration
 }
 
 // NewClient creates a new API client from the given runtime configuration.
@@ -37,26 +49,37 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		model = *cfg.FeatureConfig.Model
 	}
 
-	baseURL := "https://api.anthropic.com"
+	provider, namedProvider := resolveConfiguredProvider(cfg)
+
+	baseURL := defaultBaseURL(provider)
 	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
 		baseURL = *cfg.FeatureConfig.BaseURL
 	}
-
-	provider := config.ProviderAnthropic
-	if cfg.FeatureConfig.DefaultProvider != nil && *cfg.FeatureConfig.DefaultProvider != "" {
-		p, err := config.ParseProvider(*cfg.FeatureConfig.DefaultProvider)
-		if err == nil {
-			provider = p
-		}
+	if namedProvider != nil && strings.TrimSpace(namedProvider.BaseURL) != "" {
+		baseURL = strings.TrimSpace(namedProvider.BaseURL)
+	}
+	if envBaseURL := config.ProviderBaseURLEnvValue(provider); envBaseURL != "" {
+		baseURL = envBaseURL
+	}
+	authSettings := resolveClientAuthSettings(cfg, provider, baseURL, namedProvider)
+	if shouldUseOpenAICodexBackend(provider, baseURL, authSettings, namedProvider, cfg.FeatureConfig.DefaultProvider) {
+		baseURL = openAICodexBackendBaseURL
 	}
 
 	return &Client{
-		httpClient: newSharedHTTPClient(),
-		cfg:        cfg,
-		provider:   provider,
-		baseURL:    baseURL,
-		apiKey:     "", // set via env or config
-		model:      model,
+		httpClient:     newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
+		cfg:            cfg,
+		provider:       provider,
+		baseURL:        baseURL,
+		apiKey:         "", // set via env or config
+		openAIAPI:      resolveOpenAIAPI(provider, baseURL, authSettings),
+		apiKeyEnv:      authSettings.apiKeyEnv,
+		authMode:       authSettings.authMode,
+		oauthProvider:  authSettings.oauthProvider,
+		oauthTokenEnv:  authSettings.oauthTokenEnv,
+		oauthTokenPath: authSettings.oauthTokenPath,
+		model:          model,
+		capabilities:   modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
 	}, nil
 }
 
@@ -66,12 +89,389 @@ func (c *Client) Provider() config.Provider { return c.provider }
 // Model returns the configured model name.
 func (c *Client) Model() string { return c.model }
 
+// Capabilities returns the resolved capability profile for the configured model.
+func (c *Client) Capabilities() ModelCapabilities {
+	if c == nil {
+		return CapabilitiesForModel("")
+	}
+	caps := CapabilitiesForModelWithOverrides(c.model, c.capabilities)
+	caps.Provider = providerKindFromConfig(c.provider)
+	return caps
+}
+
+// SupportsCapability reports whether the configured model supports a capability.
+func (c *Client) SupportsCapability(capability ModelCapability) bool {
+	return c.Capabilities().Has(capability)
+}
+
 // BaseURL returns the API base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCapabilityOverride) map[string]ModelCapabilityRegistration {
+	if len(overrides) == 0 {
+		return nil
+	}
+	registrations := make(map[string]ModelCapabilityRegistration)
+	for model, override := range overrides {
+		key := modelCapabilityKey(model)
+		if key == "" {
+			continue
+		}
+		registration := ModelCapabilityRegistration{
+			Provider:     providerKindFromString(override.Provider),
+			Capabilities: modelCapabilitiesFromNames(override.Capabilities),
+		}
+		registrations[key] = registration
+	}
+	if len(registrations) == 0 {
+		return nil
+	}
+	return registrations
+}
+
+type clientAuthSettings struct {
+	openAIAPI      string
+	apiKeyEnv      string
+	authMode       string
+	oauthProvider  string
+	oauthTokenEnv  string
+	oauthTokenPath string
+}
+
+func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
+	provider := config.ProviderAnthropic
+	if cfg == nil || cfg.FeatureConfig.DefaultProvider == nil {
+		return provider, nil
+	}
+	name := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+	if name == "" {
+		return provider, nil
+	}
+	if endpoint, ok := cfg.FeatureConfig.Providers[name]; ok {
+		if parsed, ok := providerFromEndpointType(endpoint.Type); ok {
+			return parsed, &endpoint
+		}
+	}
+	if parsed, err := config.ParseProvider(name); err == nil {
+		return parsed, nil
+	}
+	return provider, nil
+}
+
+func providerFromEndpointType(value string) (config.Provider, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "anthropic", "claude":
+		return config.ProviderAnthropic, true
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+		return config.ProviderOpenAI, true
+	case "xai", "grok":
+		return config.ProviderXAI, true
+	case "dashscope":
+		return config.ProviderDashScope, true
+	default:
+		return config.ProviderOpenAI, false
+	}
+}
+
+func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provider, baseURL string, named *config.ProviderEndpointConfig) clientAuthSettings {
+	var settings clientAuthSettings
+	if cfg != nil {
+		settings.openAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
+		settings.apiKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
+		settings.authMode = strings.TrimSpace(cfg.FeatureConfig.Auth)
+		settings.oauthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
+		settings.oauthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
+		settings.oauthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
+		if cfg.FeatureConfig.DefaultProvider != nil {
+			settings.inferOAuthFromAlias(*cfg.FeatureConfig.DefaultProvider)
+		}
+	}
+	if named != nil {
+		settings.mergeProvider(*named)
+		settings.inferOAuthFromAlias(named.Type)
+		return settings
+	}
+	if cfg == nil {
+		return settings
+	}
+	providerIDs := make([]string, 0, len(cfg.FeatureConfig.Providers))
+	for id := range cfg.FeatureConfig.Providers {
+		providerIDs = append(providerIDs, id)
+	}
+	sort.Strings(providerIDs)
+	for _, id := range providerIDs {
+		endpoint := cfg.FeatureConfig.Providers[id]
+		parsed, ok := providerFromEndpointType(endpoint.Type)
+		if !ok || parsed != provider {
+			continue
+		}
+		if strings.TrimSpace(endpoint.BaseURL) != "" && strings.TrimRight(strings.TrimSpace(endpoint.BaseURL), "/") != strings.TrimRight(strings.TrimSpace(baseURL), "/") {
+			continue
+		}
+		settings.mergeProvider(endpoint)
+		settings.inferOAuthFromAlias(endpoint.Type)
+		break
+	}
+	return settings
+}
+
+func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfig) {
+	if strings.TrimSpace(endpoint.APIKeyEnv) != "" {
+		s.apiKeyEnv = strings.TrimSpace(endpoint.APIKeyEnv)
+	}
+	if strings.TrimSpace(endpoint.OpenAIAPI) != "" {
+		s.openAIAPI = strings.TrimSpace(endpoint.OpenAIAPI)
+	}
+	if strings.TrimSpace(endpoint.Auth) != "" {
+		s.authMode = strings.TrimSpace(endpoint.Auth)
+	}
+	if strings.TrimSpace(endpoint.OAuthProvider) != "" {
+		s.oauthProvider = strings.TrimSpace(endpoint.OAuthProvider)
+	}
+	if strings.TrimSpace(endpoint.OAuthTokenEnv) != "" {
+		s.oauthTokenEnv = strings.TrimSpace(endpoint.OAuthTokenEnv)
+	}
+	if strings.TrimSpace(endpoint.OAuthTokenPath) != "" {
+		s.oauthTokenPath = strings.TrimSpace(endpoint.OAuthTokenPath)
+	}
+}
+
+func (s *clientAuthSettings) inferOAuthFromAlias(value string) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "chatgpt", "codex":
+		if strings.TrimSpace(s.authMode) == "" {
+			s.authMode = "oauth"
+		}
+		if strings.TrimSpace(s.oauthProvider) == "" {
+			s.oauthProvider = strings.ToLower(strings.TrimSpace(value))
+		}
+		if strings.TrimSpace(s.openAIAPI) == "" {
+			s.openAIAPI = "responses"
+		}
+	}
+}
+
+func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientAuthSettings) string {
+	explicit := normalizeOpenAIAPI(settings.openAIAPI)
+	if explicit != "" {
+		return explicit
+	}
+	if provider != config.ProviderOpenAI {
+		return "chat_completions"
+	}
+	mode := normalizedAuthMode(settings.authMode)
+	if isOfficialOpenAIBaseURL(baseURL) && (mode == "oauth" || mode == "chatgpt" || mode == "codex" || strings.TrimSpace(settings.oauthProvider) != "") {
+		return "responses"
+	}
+	return "chat_completions"
+}
+
+var openAICodexBackendBaseURL = "https://chatgpt.com/backend-api/codex"
+
+func CodexBackendBaseURL() string {
+	return openAICodexBackendBaseURL
+}
+
+func shouldUseOpenAICodexBackend(provider config.Provider, baseURL string, settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
+	if provider != config.ProviderOpenAI || !codexOAuthAuthSettings(settings, named, defaultProvider) {
+		return false
+	}
+	if defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider) && isLocalOpenAICompatibleBaseURL(baseURL) {
+		return true
+	}
+	if strings.TrimSpace(baseURL) == "" || isOfficialOpenAIBaseURL(baseURL) {
+		return true
+	}
+	return isOpenAICodexBackendBaseURL(baseURL)
+}
+
+func codexOAuthAuthSettings(settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
+	for _, value := range []string{
+		settings.authMode,
+		settings.oauthProvider,
+		settings.oauthTokenEnv,
+		settings.oauthTokenPath,
+	} {
+		if valueLooksCodexOAuth(value) {
+			return true
+		}
+	}
+	if named != nil {
+		for _, value := range []string{named.Type, named.Auth, named.OAuthProvider, named.OAuthTokenEnv, named.OAuthTokenPath} {
+			if valueLooksCodexOAuth(value) {
+				return true
+			}
+		}
+	}
+	if defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider) {
+		return true
+	}
+	return false
+}
+
+func valueLooksCodexOAuth(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "codex", "chatgpt", "openai-codex", "openai_codex":
+		return true
+	default:
+		return false
+	}
+}
+
+func isOpenAICodexBackendBaseURL(baseURL string) bool {
+	normalized := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
+	if normalized != "" && normalized == strings.TrimRight(strings.ToLower(strings.TrimSpace(openAICodexBackendBaseURL)), "/") {
+		return true
+	}
+	return normalized == "https://chatgpt.com/backend-api" ||
+		normalized == "https://chatgpt.com/backend-api/codex" ||
+		normalized == "https://chat.openai.com/backend-api" ||
+		normalized == "https://chat.openai.com/backend-api/codex"
+}
+
+func isLocalOpenAICompatibleBaseURL(baseURL string) bool {
+	host := normalizedURLHost(baseURL)
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "host.docker.internal" {
+		return true
+	}
+	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
+		return true
+	}
+	for i := 16; i <= 31; i++ {
+		if strings.HasPrefix(host, fmt.Sprintf("172.%d.", i)) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizedURLHost(rawURL string) string {
+	value := strings.ToLower(strings.TrimSpace(rawURL))
+	value = strings.TrimPrefix(value, "http://")
+	value = strings.TrimPrefix(value, "https://")
+	if idx := strings.Index(value, "/"); idx >= 0 {
+		value = value[:idx]
+	}
+	if idx := strings.LastIndex(value, "@"); idx >= 0 {
+		value = value[idx+1:]
+	}
+	value = strings.Trim(value, "[]")
+	if strings.Count(value, ":") == 1 {
+		value = strings.SplitN(value, ":", 2)[0]
+	}
+	return strings.TrimSpace(value)
+}
+
+func normalizeOpenAIAPI(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "response", "responses", "responses_api", "openai_responses", "openai-responses":
+		return "responses"
+	case "chat", "chat_completion", "chat-completion", "chat_completions", "chat-completions", "completions":
+		return "chat_completions"
+	default:
+		return ""
+	}
+}
+
+func modelCapabilitiesFromNames(names []string) []ModelCapability {
+	capabilities := make([]ModelCapability, 0, len(names))
+	for _, name := range names {
+		if capability, ok := ParseModelCapability(name); ok {
+			capabilities = append(capabilities, capability)
+		}
+	}
+	return capabilities
+}
+
+func providerKindFromString(provider string) ProviderKind {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "anthropic", "claude":
+		return ProviderAnthropic
+	case "xai", "grok":
+		return ProviderXAI
+	case "openai", "dashscope", "openai-compatible", "openai_compatible":
+		return ProviderOpenAI
+	default:
+		return ProviderUnknown
+	}
+}
+
+func providerKindFromConfig(provider config.Provider) ProviderKind {
+	switch provider {
+	case config.ProviderAnthropic:
+		return ProviderAnthropic
+	case config.ProviderXAI:
+		return ProviderXAI
+	case config.ProviderOpenAI, config.ProviderDashScope:
+		return ProviderOpenAI
+	default:
+		return ProviderUnknown
+	}
+}
+
+// CheckHealth verifies that the configured provider endpoint is reachable.
+// It uses the provider's models endpoint so startup health checks do not spend
+// generation tokens.
+func (c *Client) CheckHealth(ctx context.Context) error {
+	if c == nil {
+		return fmt.Errorf("api client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if c.usesOpenAICodexBackend() {
+		if c.providerBearerToken() == "" {
+			return fmt.Errorf("provider health check failed: Codex OAuth token is not available")
+		}
+		return nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.baseURL, "/")+"/models", nil)
+	if err != nil {
+		return err
+	}
+
+	switch c.provider {
+	case config.ProviderAnthropic:
+		req.Header.Set("anthropic-version", "2023-06-01")
+		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+			auth.ApplyHeaders(req)
+		} else if c.apiKey != "" {
+			req.Header.Set("x-api-key", c.apiKey)
+		}
+	default:
+		if bearer := c.providerBearerToken(); bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	body := strings.TrimSpace(string(bodyBytes))
+	if body != "" {
+		return fmt.Errorf("provider health check failed: HTTP %d: %s", resp.StatusCode, body)
+	}
+	return fmt.Errorf("provider health check failed: HTTP %d", resp.StatusCode)
+}
 
 // SendMessage sends a message to the LLM and streams back events via the provided channel.
 // The caller must drain the channel until it is closed.
 func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	events := make(chan types.AssistantEvent, 64)
 
 	go func() {
@@ -93,7 +493,7 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 		// AnthropicClient::send_message / stream_message before the HTTP request.
 		preflightReq := &MessageRequest{
 			Model:     model,
-			MaxTokens: uint32(opts.MaxTokens),
+			MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
 		}
 		switch c.provider {
 		case config.ProviderAnthropic:
@@ -136,11 +536,40 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
 			return
 		}
-		defer resp.Body.Close()
+		if resp.StatusCode >= 500 && c.provider != config.ProviderAnthropic && len(opts.Tools) > 0 {
+			originalStatus := resp.StatusCode
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			for _, fallbackTools := range openAICompatibleFallbackToolSets(messages, opts.Tools) {
+				if len(fallbackTools) == 0 || len(fallbackTools) >= len(opts.Tools) {
+					continue
+				}
+				fallbackOpts := opts
+				fallbackOpts.Tools = fallbackTools
+				for _, fallbackStream := range []bool{true, false} {
+					reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, fallbackStream)
+					if err != nil {
+						continue
+					}
+					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
+					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
+						resp = fallbackResp
+						goto handleResponse
+					}
+					if fallbackResp != nil {
+						fallbackResp.Body.Close()
+					}
+				}
+			}
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", originalStatus, string(bodyBytes))}
+			return
+		}
 
+	handleResponse:
+		defer resp.Body.Close()
 		if resp.StatusCode >= 400 {
 			bodyBytes, _ := io.ReadAll(resp.Body)
-			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))}
+			events <- types.AssistantEvent{Type: "error", TextDelta: c.providerModelSelectionError(ctx, resp.StatusCode, bodyBytes, model)}
 			return
 		}
 
@@ -157,16 +586,336 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 	return events, nil
 }
 
-// buildRequest constructs the JSON request body for the configured provider.
-func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+// GenerateText sends a non-streaming request and returns the concatenated text.
+// Use this for short internal planning prompts where an empty or malformed SSE
+// stream should not prevent providers that support normal chat completions from
+// answering.
+func (c *Client) GenerateText(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("api client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	model := c.model
 	if opts.Model != "" {
 		model = opts.Model
 	}
+	reqBody, err := c.buildRequestWithStream(messages, opts, false)
+	if err != nil {
+		return "", fmt.Errorf("build request: %w", err)
+	}
+	preflightReq := &MessageRequest{
+		Model:     model,
+		MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
+	}
+	switch c.provider {
+	case config.ProviderAnthropic:
+		if opts.SystemPrompt != "" {
+			preflightReq.System = &opts.SystemPrompt
+		}
+		preflightReq.Messages = messagesToInputMessages(messages)
+	default:
+		if opts.SystemPrompt != "" {
+			sysMsg := InputMessage{
+				Role:    "system",
+				Content: []InputContentBlock{{Type: "text", Text: &opts.SystemPrompt}},
+			}
+			inputMessages := make([]InputMessage, 0, len(messages)+1)
+			inputMessages = append(inputMessages, sysMsg)
+			for _, msg := range messages {
+				inputMessages = append(inputMessages, conversationToInputMessage(msg))
+			}
+			preflightReq.Messages = inputMessages
+		} else {
+			preflightReq.Messages = messagesToInputMessages(messages)
+		}
+	}
+	if err := PreflightMessageRequest(preflightReq); err != nil {
+		return "", fmt.Errorf("preflight check failed: %w", err)
+	}
+
+	var resp *http.Response
+	switch c.provider {
+	case config.ProviderAnthropic:
+		resp, err = c.doAnthropicRequest(ctx, reqBody)
+	default:
+		resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
+	}
+	if err != nil {
+		return "", fmt.Errorf("API error: %w", err)
+	}
+	defer resp.Body.Close()
+	bodyBytes, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return "", readErr
+	}
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("%s", c.providerModelSelectionError(ctx, resp.StatusCode, bodyBytes, model))
+	}
+	if isSSEPayload(resp.Header.Get("Content-Type"), bodyBytes) {
+		return textFromStreamingPayload(bodyBytes)
+	}
+	switch c.provider {
+	case config.ProviderAnthropic:
+		return textFromAnthropicMessageResponse(bodyBytes)
+	default:
+		if c.usesOpenAIResponsesAPI() {
+			return textFromOpenAIResponsesResponse(bodyBytes)
+		}
+		events, err := parseChatCompletionResponse(string(bodyBytes), opts.MaxTokens)
+		if err != nil {
+			return "", err
+		}
+		return textFromAssistantEvents(events), nil
+	}
+}
+
+func isSSEPayload(contentType string, body []byte) bool {
+	if strings.Contains(strings.ToLower(contentType), "text/event-stream") {
+		return true
+	}
+	return strings.HasPrefix(strings.TrimSpace(string(body)), "data:")
+}
+
+func textFromStreamingPayload(body []byte) (string, error) {
+	scanner := bufio.NewScanner(bytes.NewReader(body))
+	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+	var out strings.Builder
+	var dataLines []string
+	flush := func() error {
+		if len(dataLines) == 0 {
+			return nil
+		}
+		payload := strings.TrimSpace(strings.Join(dataLines, "\n"))
+		dataLines = nil
+		if payload == "" || payload == "[DONE]" {
+			return nil
+		}
+		text, err := textFromStreamingJSONFrame(payload)
+		if err != nil {
+			return err
+		}
+		out.WriteString(text)
+		return nil
+	}
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			if err := flush(); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("stream error: %w", err)
+	}
+	if err := flush(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func textFromStreamingJSONFrame(payload string) (string, error) {
+	var frame map[string]interface{}
+	if err := json.Unmarshal([]byte(payload), &frame); err != nil {
+		return "", fmt.Errorf("SSE parse error: %w", err)
+	}
+	if message := providerErrorMessage(frame["error"]); message != "" {
+		return "", fmt.Errorf("provider stream error: %s", message)
+	}
+
+	eventType, _ := frame["type"].(string)
+	switch eventType {
+	case "content_block_delta":
+		if delta, ok := frame["delta"].(map[string]interface{}); ok {
+			return textFromUntypedProviderContent(delta["text"]), nil
+		}
+	case "response.output_text.delta", "response.text.delta":
+		return textFromUntypedProviderContent(frame["delta"]), nil
+	}
+
+	var out strings.Builder
+	if choices, ok := frame["choices"].([]interface{}); ok {
+		for _, item := range choices {
+			choice, _ := item.(map[string]interface{})
+			if delta, ok := choice["delta"].(map[string]interface{}); ok {
+				out.WriteString(textFromUntypedProviderContent(delta["content"]))
+				out.WriteString(textFromUntypedProviderContent(delta["text"]))
+			}
+			if message, ok := choice["message"].(map[string]interface{}); ok {
+				content := textFromUntypedProviderContent(message["content"])
+				if content == "" {
+					content = questionFromReasoningContent(textFromUntypedProviderContent(message["reasoning_content"]))
+				}
+				out.WriteString(content)
+			}
+		}
+	}
+	if delta, ok := frame["delta"].(map[string]interface{}); ok {
+		out.WriteString(textFromUntypedProviderContent(delta["text"]))
+		out.WriteString(textFromUntypedProviderContent(delta["content"]))
+	}
+	out.WriteString(textFromUntypedProviderContent(frame["delta"]))
+	out.WriteString(textFromUntypedProviderContent(frame["text"]))
+	out.WriteString(textFromUntypedProviderContent(frame["content"]))
+	return out.String(), nil
+}
+
+func providerErrorMessage(value interface{}) string {
+	switch errValue := value.(type) {
+	case string:
+		return strings.TrimSpace(errValue)
+	case map[string]interface{}:
+		for _, key := range []string{"message", "error", "detail"} {
+			if text := textFromUntypedProviderContent(errValue[key]); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func textFromUntypedProviderContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []interface{}:
+		var out strings.Builder
+		for _, item := range v {
+			out.WriteString(textFromUntypedProviderContent(item))
+		}
+		return out.String()
+	case map[string]interface{}:
+		for _, key := range []string{"text", "content", "delta"} {
+			if text := textFromUntypedProviderContent(v[key]); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+func questionFromReasoningContent(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	lines := strings.Split(value, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := cleanReasoningQuestionLine(lines[i])
+		if line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func cleanReasoningQuestionLine(line string) string {
+	line = strings.TrimSpace(line)
+	if line == "" || !strings.Contains(line, "?") {
+		return ""
+	}
+	line = strings.TrimPrefix(line, "*")
+	line = strings.TrimSpace(line)
+	if idx := strings.LastIndex(line, ":"); idx >= 0 && strings.Contains(line[idx+1:], "?") {
+		line = strings.TrimSpace(line[idx+1:])
+	}
+	line = strings.Trim(line, "\"'`*_ ")
+	if idx := strings.Index(line, "?"); idx >= 0 {
+		line = strings.TrimSpace(line[:idx+1])
+	}
+	if len([]rune(line)) < 8 {
+		return ""
+	}
+	return line
+}
+
+func textFromAnthropicMessageResponse(body []byte) (string, error) {
+	var resp MessageResponse
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+	var out strings.Builder
+	for _, block := range resp.Content {
+		if block.Text != nil {
+			out.WriteString(*block.Text)
+		}
+	}
+	return out.String(), nil
+}
+
+func textFromOpenAIResponsesResponse(body []byte) (string, error) {
+	var resp struct {
+		OutputText string `json:"output_text"`
+		Output     []struct {
+			Type    string `json:"type"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
+		Error interface{} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+	if message := providerErrorMessage(resp.Error); message != "" {
+		return "", fmt.Errorf("provider response error: %s", message)
+	}
+	if strings.TrimSpace(resp.OutputText) != "" {
+		return resp.OutputText, nil
+	}
+	var out strings.Builder
+	for _, item := range resp.Output {
+		if item.Type != "" && item.Type != "message" {
+			continue
+		}
+		for _, content := range item.Content {
+			if content.Text != "" && (content.Type == "" || content.Type == "output_text" || content.Type == "text") {
+				out.WriteString(content.Text)
+			}
+		}
+	}
+	return out.String(), nil
+}
+
+func textFromAssistantEvents(events []types.AssistantEvent) string {
+	var out strings.Builder
+	for _, event := range events {
+		if event.TextDelta != "" {
+			out.WriteString(event.TextDelta)
+		}
+	}
+	return out.String()
+}
+
+// buildRequest constructs the JSON request body for the configured provider.
+func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOptions) ([]byte, error) {
+	return c.buildRequestWithStream(messages, opts, true)
+}
+
+func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
+	model := c.model
+	if opts.Model != "" {
+		model = opts.Model
+	}
+	maxTokens := effectiveMaxTokens(opts.MaxTokens)
+	if c.provider != config.ProviderAnthropic && c.usesOpenAIResponsesAPI() {
+		return c.buildOpenAIResponsesRequest(messages, opts, model, maxTokens, stream)
+	}
 	reqBody := map[string]interface{}{
-		"model":    model,
-		"max_tokens": opts.MaxTokens,
-		"stream":   true,
+		"model":      model,
+		"max_tokens": maxTokens,
+		"stream":     stream,
 	}
 
 	if opts.Temperature != nil {
@@ -181,19 +930,542 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	case config.ProviderAnthropic:
 		reqBody["system"] = opts.SystemPrompt
 		reqBody["messages"] = messages
-	default:
-		// Prepend system prompt as a system message for OpenAI-compatible APIs
-		if opts.SystemPrompt != "" {
-			sysMsg := types.ConversationMessage{
-				Role:   types.MessageRoleSystem,
-				Blocks: []types.ContentBlock{{Type: "text", Text: opts.SystemPrompt}},
-			}
-			messages = append([]types.ConversationMessage{sysMsg}, messages...)
+		if len(opts.Tools) > 0 {
+			reqBody["tools"] = opts.Tools
 		}
-		reqBody["messages"] = messages
+		if opts.ToolChoice != nil {
+			reqBody["tool_choice"] = opts.ToolChoice
+		}
+	default:
+		// OpenAI-compatible APIs expect chat-completions messages, not the
+		// internal session shape.
+		wireModel := stripRoutingPrefix(model)
+		delete(reqBody, "max_tokens")
+		maxTokensKey := "max_tokens"
+		if strings.HasPrefix(wireModel, "gpt-5") {
+			maxTokensKey = "max_completion_tokens"
+		}
+		reqBody["model"] = wireModel
+		reqBody[maxTokensKey] = maxTokens
+		var msgArray []map[string]interface{}
+		if opts.SystemPrompt != "" {
+			msgArray = append(msgArray, map[string]interface{}{
+				"role":    "system",
+				"content": opts.SystemPrompt,
+			})
+		}
+		for _, msg := range messages {
+			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
+		}
+		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
+		if len(opts.Tools) > 0 {
+			reqBody["tools"] = openAICompatibleTools(opts.Tools)
+		}
+		if opts.ToolChoice != nil {
+			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
+		}
+		if stream && c.provider == config.ProviderOpenAI {
+			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
+		}
 	}
 
 	return json.Marshal(reqBody)
+}
+
+func (c *Client) usesOpenAIResponsesAPI() bool {
+	return c != nil && c.provider == config.ProviderOpenAI && normalizeOpenAIAPI(c.openAIAPI) == "responses"
+}
+
+// buildOpenAIResponsesRequest builds the documented POST /v1/responses payload.
+// Reference: https://developers.openai.com/api/reference/resources/responses/methods/create
+func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
+	wireModel := stripRoutingPrefix(model)
+	payload := map[string]interface{}{
+		"model":  wireModel,
+		"input":  openAIResponsesInput(messages),
+		"stream": stream,
+		"store":  !c.usesOpenAICodexBackend(),
+	}
+	if !c.usesOpenAICodexBackend() {
+		payload["max_output_tokens"] = maxTokens
+	}
+	if strings.TrimSpace(opts.SystemPrompt) != "" {
+		payload["instructions"] = opts.SystemPrompt
+	}
+	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
+		payload["temperature"] = *opts.Temperature
+	}
+	if len(opts.Tools) > 0 {
+		payload["tools"] = openAIResponsesTools(opts.Tools)
+	}
+	if opts.ToolChoice != nil {
+		payload["tool_choice"] = openAIResponsesToolChoice(opts.ToolChoice)
+	}
+	return json.Marshal(payload)
+}
+
+func openAIResponsesInput(messages []types.ConversationMessage) []map[string]interface{} {
+	input := make([]map[string]interface{}, 0, len(messages))
+	pairedToolCallIDs := openAIResponsesPairedToolCallIDs(messages)
+	for _, msg := range messages {
+		switch msg.Role {
+		case types.MessageRoleTool:
+			for _, block := range msg.Blocks {
+				if block.Type != "tool_result" || strings.TrimSpace(block.ToolUseID) == "" {
+					continue
+				}
+				if _, ok := pairedToolCallIDs[block.ToolUseID]; !ok {
+					continue
+				}
+				input = append(input, map[string]interface{}{
+					"type":    "function_call_output",
+					"call_id": block.ToolUseID,
+					"output":  block.Output,
+				})
+			}
+		case types.MessageRoleAssistant:
+			if text := msg.TextContent(); text != "" {
+				input = append(input, map[string]interface{}{"role": "assistant", "content": text})
+			}
+			for _, block := range msg.Blocks {
+				if block.Type != "tool_use" || strings.TrimSpace(block.ToolUseID) == "" || strings.TrimSpace(block.ToolName) == "" {
+					continue
+				}
+				if _, ok := pairedToolCallIDs[block.ToolUseID]; !ok {
+					continue
+				}
+				input = append(input, map[string]interface{}{
+					"type":      "function_call",
+					"call_id":   block.ToolUseID,
+					"name":      block.ToolName,
+					"arguments": defaultJSONString(block.ToolInput),
+				})
+			}
+		default:
+			if text := msg.TextContent(); text != "" {
+				role := string(msg.Role)
+				if role == "" {
+					role = "user"
+				}
+				input = append(input, map[string]interface{}{"role": role, "content": text})
+			}
+		}
+	}
+	if len(input) == 0 {
+		return []map[string]interface{}{{"role": "user", "content": ""}}
+	}
+	return input
+}
+
+func openAIResponsesPairedToolCallIDs(messages []types.ConversationMessage) map[string]struct{} {
+	paired := make(map[string]struct{})
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleAssistant {
+			continue
+		}
+		callIDs := make([]string, 0)
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_use" && strings.TrimSpace(block.ToolUseID) != "" && strings.TrimSpace(block.ToolName) != "" {
+				callIDs = append(callIDs, block.ToolUseID)
+			}
+		}
+		if len(callIDs) == 0 {
+			continue
+		}
+		resultIDs := make(map[string]struct{})
+		for j := i + 1; j < len(messages); j++ {
+			if messages[j].Role != types.MessageRoleTool {
+				break
+			}
+			for _, block := range messages[j].Blocks {
+				if block.Type == "tool_result" && strings.TrimSpace(block.ToolUseID) != "" {
+					resultIDs[block.ToolUseID] = struct{}{}
+				}
+			}
+		}
+		for _, id := range callIDs {
+			if _, ok := resultIDs[id]; ok {
+				paired[id] = struct{}{}
+			}
+		}
+	}
+	return paired
+}
+
+func openAIResponsesTools(tools []ToolDef) []map[string]interface{} {
+	result := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		entry := map[string]interface{}{
+			"type":       "function",
+			"name":       tool.Name,
+			"parameters": normalizeOpenAIResponsesParameters(tool.InputSchema),
+			"strict":     true,
+		}
+		if tool.Description != nil {
+			entry["description"] = *tool.Description
+		}
+		result = append(result, entry)
+	}
+	return result
+}
+
+func openAIResponsesToolChoice(choice *ToolChoice) interface{} {
+	if choice == nil {
+		return nil
+	}
+	switch choice.Type {
+	case "auto":
+		return "auto"
+	case "any", "required":
+		return "required"
+	case "tool":
+		return map[string]interface{}{"type": "function", "name": choice.Name}
+	default:
+		return choice.Type
+	}
+}
+
+func defaultJSONString(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "{}"
+	}
+	return value
+}
+
+func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
+	result := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		function := map[string]interface{}{
+			"name":       tool.Name,
+			"parameters": normalizeOpenAIParameters(tool.InputSchema),
+		}
+		if tool.Description != nil {
+			function["description"] = *tool.Description
+		}
+		result = append(result, map[string]interface{}{
+			"type":     "function",
+			"function": function,
+		})
+	}
+	return result
+}
+
+func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
+	base := map[string]struct{}{
+		"bash":        {},
+		"read_file":   {},
+		"write_file":  {},
+		"edit_file":   {},
+		"glob_search": {},
+		"grep_search": {},
+		"tool_search": {},
+	}
+	filtered := make([]ToolDef, 0, len(base))
+	for _, tool := range tools {
+		if _, ok := base[tool.Name]; ok {
+			filtered = append(filtered, tool)
+		}
+	}
+	if len(filtered) == 0 {
+		return tools
+	}
+	return filtered
+}
+
+func openAICompatibleFallbackToolSets(messages []types.ConversationMessage, tools []ToolDef) [][]ToolDef {
+	var result [][]ToolDef
+	if inferred := inferOpenAICompatibleTools(messages, tools); len(inferred) > 0 {
+		result = append(result, inferred)
+	}
+	result = append(result, openAICompatibleFallbackTools(tools))
+	return result
+}
+
+func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []ToolDef) []ToolDef {
+	text := latestUserText(messages)
+	if text == "" {
+		return nil
+	}
+	lower := strings.ToLower(text)
+	var wanted []string
+	switch {
+	case strings.Contains(lower, "create") && strings.Contains(lower, "file"),
+		strings.Contains(lower, "write") && strings.Contains(lower, "file"):
+		wanted = []string{"write_file"}
+	case strings.Contains(lower, "edit") && strings.Contains(lower, "file"):
+		wanted = []string{"edit_file", "read_file"}
+	case strings.Contains(lower, "read") && strings.Contains(lower, "file"):
+		wanted = []string{"read_file"}
+	case strings.Contains(lower, "grep") || strings.Contains(lower, "search"):
+		wanted = []string{"grep_search", "glob_search", "read_file"}
+	case strings.Contains(lower, "run") || strings.Contains(lower, "command") || strings.Contains(lower, "shell"):
+		wanted = []string{"bash"}
+	default:
+		return nil
+	}
+	return filterToolsByName(tools, wanted)
+}
+
+func latestUserText(messages []types.ConversationMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return messages[i].TextContent()
+		}
+	}
+	return ""
+}
+
+func filterToolsByName(tools []ToolDef, names []string) []ToolDef {
+	wanted := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		wanted[name] = struct{}{}
+	}
+	filtered := make([]ToolDef, 0, len(names))
+	for _, tool := range tools {
+		if _, ok := wanted[tool.Name]; ok {
+			filtered = append(filtered, tool)
+		}
+	}
+	return filtered
+}
+
+func openAICompatibleToolChoice(choice *ToolChoice) interface{} {
+	if choice == nil {
+		return nil
+	}
+	switch choice.Type {
+	case "auto":
+		return "auto"
+	case "any", "required":
+		return "required"
+	case "tool":
+		return map[string]interface{}{
+			"type": "function",
+			"function": map[string]interface{}{
+				"name": choice.Name,
+			},
+		}
+	default:
+		return choice.Type
+	}
+}
+
+func normalizeOpenAIParameters(schema json.RawMessage) map[string]interface{} {
+	params := map[string]interface{}{}
+	if len(schema) > 0 {
+		_ = json.Unmarshal(schema, &params)
+	}
+	normalizeOpenAIObjectSchema(params)
+	if params["type"] == nil {
+		params["type"] = "object"
+	}
+	normalizeOpenAIObjectSchema(params)
+	return params
+}
+
+func normalizeOpenAIResponsesParameters(schema json.RawMessage) map[string]interface{} {
+	params := normalizeOpenAIParameters(schema)
+	normalizeOpenAIResponsesStrictSchema(params)
+	return params
+}
+
+func normalizeOpenAIObjectSchema(value interface{}) {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		return
+	}
+	if obj["type"] == "object" {
+		if _, ok := obj["properties"].(map[string]interface{}); !ok {
+			obj["properties"] = map[string]interface{}{}
+		}
+		if _, ok := obj["additionalProperties"]; !ok {
+			obj["additionalProperties"] = false
+		}
+	}
+	if props, ok := obj["properties"].(map[string]interface{}); ok {
+		for _, prop := range props {
+			normalizeOpenAIObjectSchema(prop)
+		}
+	}
+	if items, ok := obj["items"]; ok {
+		normalizeOpenAIObjectSchema(items)
+	}
+}
+
+func normalizeOpenAIResponsesStrictSchema(value interface{}) {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		return
+	}
+	normalizeOpenAIResponsesSchemaSubset(obj)
+
+	if props, ok := obj["properties"].(map[string]interface{}); ok {
+		originalRequired := openAISchemaRequiredSet(obj)
+		keys := make([]string, 0, len(props))
+		for key := range props {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			prop := props[key]
+			normalizeOpenAIResponsesStrictSchema(prop)
+			if !originalRequired[key] {
+				markOpenAISchemaNullable(prop)
+			}
+		}
+		obj["required"] = keys
+		if openAISchemaLooksObject(obj) && obj["type"] == nil {
+			obj["type"] = "object"
+		}
+		obj["additionalProperties"] = false
+	} else if openAISchemaLooksObject(obj) {
+		obj["properties"] = map[string]interface{}{}
+		obj["required"] = []string{}
+		obj["additionalProperties"] = false
+	}
+
+	if items, ok := obj["items"]; ok {
+		normalizeOpenAIResponsesStrictSchema(items)
+	}
+	for _, key := range []string{"anyOf", "oneOf", "allOf"} {
+		values, ok := obj[key].([]interface{})
+		if !ok {
+			continue
+		}
+		for _, item := range values {
+			normalizeOpenAIResponsesStrictSchema(item)
+		}
+	}
+	for _, key := range []string{"$defs", "definitions"} {
+		defs, ok := obj[key].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		for _, def := range defs {
+			normalizeOpenAIResponsesStrictSchema(def)
+		}
+	}
+}
+
+func normalizeOpenAIResponsesSchemaSubset(obj map[string]interface{}) {
+	// The Responses strict-schema validator accepts a JSON Schema subset. Some
+	// common annotations, including format:"uri", are rejected for function tools.
+	delete(obj, "format")
+}
+
+func openAISchemaRequiredSet(obj map[string]interface{}) map[string]bool {
+	required := map[string]bool{}
+	switch values := obj["required"].(type) {
+	case []interface{}:
+		for _, value := range values {
+			if key, ok := value.(string); ok {
+				required[key] = true
+			}
+		}
+	case []string:
+		for _, key := range values {
+			required[key] = true
+		}
+	}
+	return required
+}
+
+func openAISchemaLooksObject(obj map[string]interface{}) bool {
+	if openAISchemaHasType(obj, "object") {
+		return true
+	}
+	_, hasProps := obj["properties"]
+	return hasProps
+}
+
+func openAISchemaHasType(obj map[string]interface{}, want string) bool {
+	switch value := obj["type"].(type) {
+	case string:
+		return value == want
+	case []interface{}:
+		for _, item := range value {
+			if text, ok := item.(string); ok && text == want {
+				return true
+			}
+		}
+	case []string:
+		for _, item := range value {
+			if item == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func markOpenAISchemaNullable(value interface{}) {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		return
+	}
+	if enum, ok := obj["enum"].([]interface{}); ok && !openAIEnumContainsNull(enum) {
+		obj["enum"] = append(enum, nil)
+	}
+	switch typ := obj["type"].(type) {
+	case string:
+		if typ != "null" {
+			obj["type"] = []interface{}{typ, "null"}
+		}
+	case []interface{}:
+		if !openAITypeListContains(typ, "null") {
+			obj["type"] = append(typ, "null")
+		}
+	case []string:
+		if !openAIStringListContains(typ, "null") {
+			obj["type"] = append(typ, "null")
+		}
+	default:
+		if values, ok := obj["anyOf"].([]interface{}); ok {
+			obj["anyOf"] = appendNullSchema(values)
+			return
+		}
+		if values, ok := obj["oneOf"].([]interface{}); ok {
+			obj["oneOf"] = appendNullSchema(values)
+			return
+		}
+	}
+}
+
+func openAIEnumContainsNull(values []interface{}) bool {
+	for _, value := range values {
+		if value == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func openAITypeListContains(values []interface{}, want string) bool {
+	for _, value := range values {
+		if text, ok := value.(string); ok && text == want {
+			return true
+		}
+	}
+	return false
+}
+
+func openAIStringListContains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func appendNullSchema(values []interface{}) []interface{} {
+	for _, value := range values {
+		obj, ok := value.(map[string]interface{})
+		if ok && openAISchemaHasType(obj, "null") {
+			return values
+		}
+	}
+	return append(values, map[string]interface{}{"type": "null"})
 }
 
 // --- Conversation-to-InputMessage conversion helpers for preflight ---
@@ -231,10 +1503,10 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 		case "tool_result":
 			content := []ToolResultContent{{Type: "text", Text: b.Output}}
 			blocks = append(blocks, InputContentBlock{
-				Type:      "tool_result",
-				ToolUseID: &b.ToolUseID,
+				Type:       "tool_result",
+				ToolUseID:  &b.ToolUseID,
 				ToolResult: &content,
-				IsError:   &b.IsError,
+				IsError:    &b.IsError,
 			})
 		}
 	}
@@ -248,13 +1520,30 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 func (c *Client) EstimateTokens(messages []types.ConversationMessage) int {
 	total := 0
 	for _, msg := range messages {
-		contentLen := len(msg.TextContent())
+		contentLen := estimateMessageContentChars(msg)
 		// Rough estimate: ~4 chars per token for English text
 		total += contentLen / 4
 		if msg.Role == types.MessageRoleUser || msg.Role == types.MessageRoleAssistant {
 			total += 3 // role prefix overhead
 		} else if msg.Role == types.MessageRoleTool {
 			total += 5 // tool result overhead
+		}
+	}
+	return total
+}
+
+func estimateMessageContentChars(msg types.ConversationMessage) int {
+	total := 0
+	for _, block := range msg.Blocks {
+		switch block.Type {
+		case "text":
+			total += len(block.Text)
+		case "tool_use":
+			total += len(block.ToolName) + len(block.ToolInput)
+		case "tool_result":
+			total += len(block.ToolName) + len(block.Output)
+		default:
+			total += len(block.Text) + len(block.Output) + len(block.ToolName) + len(block.ToolInput)
 		}
 	}
 	return total
@@ -310,6 +1599,9 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 				currentToolUseID = event.ContentBlock.ID
 				currentToolName = event.ContentBlock.Name
 				currentToolInput.Reset()
+				if initialInput := initialToolInputJSON(event.ContentBlock.Input); initialInput != "" {
+					currentToolInput.WriteString(initialInput)
+				}
 			}
 
 		case "content_block_delta":
@@ -364,6 +1656,20 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 	}
 }
 
+func initialToolInputJSON(input any) string {
+	if input == nil {
+		return ""
+	}
+	if object, ok := input.(map[string]interface{}); ok && len(object) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(input)
+	if err != nil || string(data) == "null" || string(data) == "{}" {
+		return ""
+	}
+	return string(data)
+}
+
 // --- SSE Streaming: OpenAI-compatible ---
 
 func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
@@ -371,8 +1677,13 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
 
 	var currentText strings.Builder
+	var rawBody strings.Builder
 	var totalPromptTokens int
 	var totalCompletionTokens int
+	var sawDataFrame bool
+	var currentEvent string
+	var promptProcessingEndEmitted bool
+	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -380,80 +1691,373 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		}
 
 		line := scanner.Text()
-		if line == "" || !strings.HasPrefix(line, "data: ") {
+		if line == "" {
+			currentEvent = ""
 			continue
 		}
+		if strings.HasPrefix(line, "event:") {
+			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			promptProcessingEndEmitted = false
+			switch currentEvent {
+			case "prompt_processing.start", "prompt_processing.progress":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessing}
+			case "prompt_processing.end":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			rawBody.WriteString(line)
+			rawBody.WriteByte('\n')
+			continue
+		}
+		sawDataFrame = true
 
-		dataStr := strings.TrimPrefix(line, "data: ")
+		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if currentEvent == "prompt_processing.start" || currentEvent == "prompt_processing.progress" || currentEvent == "prompt_processing.end" {
+			if currentEvent == "prompt_processing.end" && !promptProcessingEndEmitted {
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
+			continue
+		}
 		if dataStr == "[DONE]" {
 			break
 		}
 
-		var event struct {
-			Choices []struct {
-				Delta struct {
-					Role    string `json:"role,omitempty"`
-					Content string `json:"content,omitempty"`
-					ToolCalls []struct {
-						ID       string `json:"id,omitempty"`
-						Type     string `json:"type,omitempty"`
-						Function struct {
-							Name      string `json:"name,omitempty"`
-							Arguments string `json:"arguments,omitempty"`
-						} `json:"function,omitempty"`
-					} `json:"tool_calls,omitempty"`
-				} `json:"delta"`
-				FinishReason string `json:"finish_reason,omitempty"`
-			} `json:"choices"`
-			Usage struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
-				TotalTokens      int `json:"total_tokens"`
-			} `json:"usage"`
-		}
-
-		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			continue
-		}
-
-		for _, choice := range event.Choices {
-			if choice.Delta.Content != "" {
-				events <- types.NewTextDeltaEvent(choice.Delta.Content)
-				currentText.WriteString(choice.Delta.Content)
-			}
-
-			// Handle tool calls (OpenAI function calling format)
-			for _, tc := range choice.Delta.ToolCalls {
-				if tc.Function.Name != "" {
-					inputStr := tc.Function.Arguments
-					events <- types.NewToolUseEvent(tc.ID, tc.Function.Name, inputStr)
-				} else if tc.Function.Arguments != "" {
-					// Append partial JSON to existing tool use
-					events <- types.AssistantEvent{Type: "tool_use", ToolInput: tc.Function.Arguments}
-				}
-			}
-
-			if choice.FinishReason == "stop" || choice.FinishReason == "tool_calls" {
-				// Finish reason received; usage will come in a separate chunk
-			}
-		}
-
-		if event.Usage.TotalTokens > 0 {
-			totalPromptTokens = event.Usage.PromptTokens
-			totalCompletionTokens = event.Usage.CompletionTokens
-
-			usage := types.TokenUsage{
-				InputTokens:  uint32(totalPromptTokens),
-				OutputTokens: uint32(totalCompletionTokens),
-			}
-			events <- types.NewUsageEvent(usage)
 		}
 	}
 
 	if err := scanner.Err(); err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+		return
 	}
+
+	if !sawDataFrame && strings.TrimSpace(rawBody.String()) != "" {
+		if c.usesOpenAIResponsesAPI() {
+			text, err := textFromOpenAIResponsesResponse([]byte(rawBody.String()))
+			if err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
+				return
+			}
+			if text != "" {
+				events <- types.NewTextDeltaEvent(text)
+			}
+			return
+		}
+		parsed, err := parseChatCompletionResponse(rawBody.String(), 0)
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
+			return
+		}
+		for _, event := range parsed {
+			events <- event
+		}
+	}
+}
+
+func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) error {
+	var frame map[string]interface{}
+	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
+		return err
+	}
+	if handled, err := processOpenAIResponsesFrame(frame, events, currentText, totalPromptTokens, totalCompletionTokens, toolCalls); handled || err != nil {
+		return err
+	}
+
+	var event openAICompatibleStreamChunk
+	if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
+		return err
+	}
+
+	if event.Error.Message != "" {
+		return fmt.Errorf("provider stream error: %s", event.Error.Message)
+	}
+
+	for _, choice := range event.Choices {
+		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
+			events <- types.NewTextDeltaEvent(content)
+			currentText.WriteString(content)
+		}
+
+		// Handle tool calls (OpenAI function calling format)
+		for _, tc := range choice.Delta.ToolCalls {
+			state := toolCalls[tc.Index]
+			if state == nil {
+				state = &openAICompatibleToolCallState{}
+				toolCalls[tc.Index] = state
+			}
+			if tc.ID != "" {
+				state.id = tc.ID
+			}
+			if tc.Function.Name != "" {
+				state.name = tc.Function.Name
+			}
+			if tc.Function.Arguments != "" {
+				state.arguments.WriteString(tc.Function.Arguments)
+			}
+		}
+
+		if choice.FinishReason == "tool_calls" {
+			flushOpenAICompatibleToolCalls(events, toolCalls)
+		}
+	}
+
+	if event.Usage.TotalTokens > 0 {
+		*totalPromptTokens = event.Usage.PromptTokens
+		*totalCompletionTokens = event.Usage.CompletionTokens
+
+		usage := types.TokenUsage{
+			InputTokens:  uint32(*totalPromptTokens),
+			OutputTokens: uint32(*totalCompletionTokens),
+		}
+		events <- types.NewUsageEvent(usage)
+	}
+	return nil
+}
+
+func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) (bool, error) {
+	eventType, _ := frame["type"].(string)
+	if eventType == "" {
+		return false, nil
+	}
+	if !strings.HasPrefix(eventType, "response.") && eventType != "error" {
+		return false, nil
+	}
+	if message := providerErrorMessage(frame["error"]); message != "" {
+		return true, fmt.Errorf("provider stream error: %s", message)
+	}
+	switch eventType {
+	case "response.output_text.delta", "response.text.delta":
+		text := textFromUntypedProviderContent(frame["delta"])
+		if text != "" {
+			events <- types.NewTextDeltaEvent(text)
+			currentText.WriteString(text)
+		}
+	case "response.output_text.done", "response.text.done":
+		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["text"]))
+	case "response.content_part.done":
+		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["part"]))
+	case "response.function_call_arguments.delta":
+		index := uint32FromInterface(frame["output_index"])
+		state := toolCalls[index]
+		if state == nil {
+			state = &openAICompatibleToolCallState{}
+			toolCalls[index] = state
+		}
+		if id := textFromUntypedProviderContent(frame["call_id"]); id != "" {
+			state.id = id
+		} else if id := textFromUntypedProviderContent(frame["item_id"]); id != "" && state.id == "" {
+			state.id = id
+		}
+		state.arguments.WriteString(textFromUntypedProviderContent(frame["delta"]))
+	case "response.function_call_arguments.done":
+		index := uint32FromInterface(frame["output_index"])
+		state := toolCalls[index]
+		if state == nil {
+			state = &openAICompatibleToolCallState{}
+			toolCalls[index] = state
+		}
+		if id := textFromUntypedProviderContent(frame["call_id"]); id != "" {
+			state.id = id
+		} else if id := textFromUntypedProviderContent(frame["item_id"]); id != "" && state.id == "" {
+			state.id = id
+		}
+		if name := textFromUntypedProviderContent(frame["name"]); name != "" {
+			state.name = name
+		}
+		if arguments := textFromUntypedProviderContent(frame["arguments"]); arguments != "" {
+			state.arguments.Reset()
+			state.arguments.WriteString(arguments)
+		}
+		flushOpenAICompatibleToolCallIndex(events, toolCalls, index)
+	case "response.output_item.done":
+		index := uint32FromInterface(frame["output_index"])
+		item, _ := frame["item"].(map[string]interface{})
+		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "message" {
+			emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(item["content"]))
+			return true, nil
+		}
+		if _, exists := toolCalls[index]; !exists {
+			return true, nil
+		}
+		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "function_call" {
+			id := textFromUntypedProviderContent(item["call_id"])
+			if id == "" {
+				id = textFromUntypedProviderContent(item["id"])
+			}
+			name := textFromUntypedProviderContent(item["name"])
+			arguments := defaultJSONString(textFromUntypedProviderContent(item["arguments"]))
+			if id != "" && name != "" {
+				events <- types.NewToolUseEvent(id, name, arguments)
+				delete(toolCalls, index)
+			}
+		}
+	case "response.completed":
+		if response, ok := frame["response"].(map[string]interface{}); ok {
+			emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+		}
+	case "response.failed", "response.incomplete", "error":
+		if response, ok := frame["response"].(map[string]interface{}); ok {
+			if message := providerErrorMessage(response["error"]); message != "" {
+				return true, fmt.Errorf("provider stream error: %s", message)
+			}
+		}
+	}
+	return true, nil
+}
+
+func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	emitted := currentText.String()
+	if emitted == text {
+		return
+	}
+	if strings.HasPrefix(text, emitted) {
+		text = strings.TrimPrefix(text, emitted)
+	}
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	events <- types.NewTextDeltaEvent(text)
+	currentText.WriteString(text)
+}
+
+func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) {
+	usage, ok := raw.(map[string]interface{})
+	if !ok {
+		return
+	}
+	inputTokens := intFromInterface(usage["input_tokens"])
+	outputTokens := intFromInterface(usage["output_tokens"])
+	if inputTokens == 0 && outputTokens == 0 {
+		return
+	}
+	*totalPromptTokens = inputTokens
+	*totalCompletionTokens = outputTokens
+	events <- types.NewUsageEvent(types.TokenUsage{
+		InputTokens:  uint32(inputTokens),
+		OutputTokens: uint32(outputTokens),
+	})
+}
+
+func uint32FromInterface(value interface{}) uint32 {
+	n := intFromInterface(value)
+	if n < 0 {
+		return 0
+	}
+	return uint32(n)
+}
+
+func intFromInterface(value interface{}) int {
+	switch v := value.(type) {
+	case float64:
+		return int(v)
+	case float32:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case uint32:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+type openAICompatibleToolCallState struct {
+	id        string
+	name      string
+	arguments strings.Builder
+}
+
+func flushOpenAICompatibleToolCallIndex(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, index uint32) {
+	state := toolCalls[index]
+	if state == nil || state.id == "" || state.name == "" {
+		return
+	}
+	events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
+	delete(toolCalls, index)
+}
+
+func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState) {
+	indices := make([]int, 0, len(toolCalls))
+	for index := range toolCalls {
+		indices = append(indices, int(index))
+	}
+	sort.Ints(indices)
+	for _, rawIndex := range indices {
+		index := uint32(rawIndex)
+		state := toolCalls[index]
+		if state == nil || state.id == "" || state.name == "" {
+			delete(toolCalls, index)
+			continue
+		}
+		events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
+		delete(toolCalls, index)
+	}
+}
+
+type openAICompatibleStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Role      string          `json:"role,omitempty"`
+			Content   json.RawMessage `json:"content,omitempty"`
+			ToolCalls []struct {
+				Index    uint32 `json:"index,omitempty"`
+				ID       string `json:"id,omitempty"`
+				Type     string `json:"type,omitempty"`
+				Function struct {
+					Name      string `json:"name,omitempty"`
+					Arguments string `json:"arguments,omitempty"`
+				} `json:"function,omitempty"`
+			} `json:"tool_calls,omitempty"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason,omitempty"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func textFromOpenAIContent(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &blocks); err == nil {
+		var b strings.Builder
+		for _, block := range blocks {
+			if block.Text != "" && (block.Type == "" || block.Type == "text" || block.Type == "output_text") {
+				b.WriteString(block.Text)
+			}
+		}
+		return b.String()
+	}
+	return ""
 }
 
 // --- HTTP request helpers ---
@@ -472,28 +2076,79 @@ func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*htt
 }
 
 func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
-	url := c.baseURL + "/chat/completions"
+	url := chatCompletionsEndpoint(c.baseURL)
+	if c.usesOpenAIResponsesAPI() {
+		url = openAIResponsesEndpoint(c.baseURL)
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if bearer := c.providerBearerToken(); bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	c.applyOpenAICodexBackendHeaders(req)
 
 	return c.httpClient.Do(req)
 }
 
+func (c *Client) applyOpenAICodexBackendHeaders(req *http.Request) {
+	if c == nil || req == nil || !c.usesOpenAICodexBackend() {
+		return
+	}
+	req.Header.Set("Origin", "https://chatgpt.com")
+	req.Header.Set("Referer", "https://chatgpt.com/codex")
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", "TasteCode/0.1.0")
+	}
+	if accountID := c.providerChatGPTAccountID(); accountID != "" {
+		req.Header.Set("ChatGPT-Account-Id", accountID)
+	}
+}
+
+func (c *Client) usesOpenAICodexBackend() bool {
+	return c != nil && c.provider == config.ProviderOpenAI && isOpenAICodexBackendBaseURL(c.baseURL)
+}
+
+func (c *Client) providerChatGPTAccountID() string {
+	if c == nil || !c.usesOpenAICodexBackend() {
+		return ""
+	}
+	for _, path := range c.oauthTokenPathCandidates() {
+		if !c.shouldUseCodexOAuthTokenFile(path) {
+			continue
+		}
+		if accountID := readCodexOAuthAccountIDFile(path); accountID != "" {
+			return accountID
+		}
+	}
+	return ""
+}
+
 // --- HTTP client ---
 
-func newSharedHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 5 * time.Minute,
-		Transport: &http.Transport{
-			MaxIdleConns:        10,
-			MaxIdleConnsPerHost: 5,
-			IdleConnTimeout:     90 * time.Second,
-		},
+func newSharedHTTPClient(timeout ...time.Duration) *http.Client {
+	client := &http.Client{Transport: newStreamingTransport()}
+	if len(timeout) > 0 && timeout[0] > 0 {
+		client.Timeout = timeout[0]
+	}
+	return client
+}
+
+func newStreamingTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                  http.ProxyFromEnvironment,
+		DialContext:            (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:      true,
+		MaxIdleConns:           10,
+		MaxIdleConnsPerHost:    5,
+		IdleConnTimeout:        90 * time.Second,
+		TLSHandshakeTimeout:    10 * time.Second,
+		ResponseHeaderTimeout:  providerResponseHeaderTimeout,
+		ExpectContinueTimeout:  1 * time.Second,
+		MaxResponseHeaderBytes: 1 << 20,
 	}
 }
 
@@ -502,11 +2157,11 @@ func defaultBaseURL(p config.Provider) string {
 	case config.ProviderAnthropic:
 		return "https://api.anthropic.com"
 	case config.ProviderOpenAI:
-		return "https://api.openai.com"
+		return "https://api.openai.com/v1"
 	case config.ProviderXAI:
-		return "https://api.x.ai"
+		return "https://api.x.ai/v1"
 	case config.ProviderDashScope:
-		return "https://dashscope.aliyuncs.com/compatible-mode"
+		return "https://dashscope.aliyuncs.com/compatible-mode/v1"
 	default:
 		return "https://api.anthropic.com"
 	}
@@ -516,7 +2171,16 @@ func defaultBaseURL(p config.Provider) string {
 type SendOptions struct {
 	Model         string
 	SystemPrompt  string
+	Tools         []ToolDef
+	ToolChoice    *ToolChoice
 	Temperature   *float64
 	MaxTokens     int
 	StopSequences []string
+}
+
+func effectiveMaxTokens(requested int) int {
+	if requested > 0 {
+		return requested
+	}
+	return defaultMaxOutputTokens
 }

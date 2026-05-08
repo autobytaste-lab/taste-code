@@ -1,11 +1,114 @@
+// Provider enum, PermissionMode enum, RuntimeFeatureConfig with MCP/Git/Plugin compaction/tool config structs. Defines DefaultSettingsJSON as the baseline settings file created for new users/projects.
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// DefaultSettingsJSON is the baseline settings file created for a new user or project config.
+const DefaultSettingsJSON = `{
+  "defaultProvider": "anthropic",
+  "model": "",
+  "baseURL": "",
+  "modelCapabilities": {},
+  "providers": {},
+  "models": {},
+  "agentModelRouting": {
+    "enabled": false
+  },
+  "compaction": {
+    "input_token_threshold": 100000,
+    "output_token_threshold": 32768,
+    "max_tokens": 4096
+  },
+  "httpClient": {
+    "timeoutMs": 0
+  },
+  "webUI": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "readHeaderTimeoutMs": 15000,
+    "fileTreeDefaultDepth": 2,
+    "fileTreeMaxDepth": 5,
+    "chatHistoryLimit": 80
+  },
+  "performance": {
+    "auto": true,
+    "toolReadParallelism": 0,
+    "toolWriteParallelism": 1,
+    "searchParallelism": 0,
+    "explorerParallelism": 0,
+    "agentLaneParallelism": 0,
+    "mcpParallelismPerServer": 0
+  },
+  "knowledgeGraph": {
+    "enabled": true,
+    "autoBuild": false,
+    "autoUpdate": true,
+    "storageDir": ".tastecode/graph",
+    "maxImpactDepth": 2,
+    "maxContextFiles": 20,
+    "maxContextTokens": 4000,
+    "languages": ["go", "typescript", "javascript", "python"],
+    "embeddings": {
+      "enabled": false,
+      "provider": "local-hash",
+      "model": "lexical-v1",
+      "dimensions": 128
+    }
+  },
+  "mcpServers": {
+    "github": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "-e",
+        "GITHUB_TOOLSETS",
+        "ghcr.io/github/github-mcp-server",
+        "stdio"
+      ]
+    },
+    "railway-mcp-server": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@railway/mcp-server"
+      ]
+    },
+    "cloudflare-docs": {
+      "type": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp"
+    },
+    "cloudflare-bindings": {
+      "type": "http",
+      "url": "https://bindings.mcp.cloudflare.com/mcp",
+      "headers_helper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$CLOUDFLARE_API_TOKEN\""
+    },
+    "cloudflare-observability": {
+      "type": "http",
+      "url": "https://observability.mcp.cloudflare.com/mcp",
+      "headers_helper": "printf '{\"Authorization\":\"Bearer %s\"}' \"$CLOUDFLARE_API_TOKEN\""
+    }
+  },
+  "planMode": {
+    "enabled": false
+  },
+  "lspServers": {},
+  "maxIterations": 2147483647,
+  "permissionMode": "danger-full-access"
+}`
 
 // Provider identifies the LLM provider.
 type Provider int
@@ -37,7 +140,7 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai":
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil
@@ -46,6 +149,31 @@ func ParseProvider(s string) (Provider, error) {
 	default:
 		return 0, fmt.Errorf("unknown provider: %s", s)
 	}
+}
+
+// ProviderBaseURLEnv returns the environment variable that overrides baseURL for a provider.
+func ProviderBaseURLEnv(provider Provider) string {
+	switch provider {
+	case ProviderAnthropic:
+		return "ANTHROPIC_BASE_URL"
+	case ProviderOpenAI:
+		return "OPENAI_BASE_URL"
+	case ProviderXAI:
+		return "XAI_BASE_URL"
+	case ProviderDashScope:
+		return "DASHSCOPE_BASE_URL"
+	default:
+		return ""
+	}
+}
+
+// ProviderBaseURLEnvValue reads the provider-specific base URL override from the process environment.
+func ProviderBaseURLEnvValue(provider Provider) string {
+	envName := ProviderBaseURLEnv(provider)
+	if envName == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(envName))
 }
 
 // PermissionMode represents the permission level.
@@ -73,11 +201,11 @@ func (m PermissionMode) String() string {
 // ParsePermissionMode parses a permission mode string.
 func ParsePermissionMode(s string) (PermissionMode, error) {
 	switch strings.ToLower(s) {
-	case "default", "plan", "read-only":
+	case "default", "plan", "read-only", "readonly", "read_only":
 		return PermissionReadOnly, nil
-	case "acceptedits", "auto", "workspace-write":
+	case "acceptedits", "auto", "workspace-write", "workspace_write":
 		return PermissionWorkspaceWrite, nil
-	case "dontask", "danger-full-access":
+	case "dontask", "danger-full-access", "danger_full_access":
 		return PermissionDangerFullAccess, nil
 	default:
 		return 0, fmt.Errorf("unknown permission mode: %s", s)
@@ -157,17 +285,18 @@ type McpOAuthConfig struct {
 
 // McpRemoteServerConfig defines an HTTP/SSE-based MCP server.
 type McpRemoteServerConfig struct {
-	URL            string            `json:"url"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	HeadersHelper  *string           `json:"headers_helper,omitempty"`
-	OAuth          *McpOAuthConfig   `json:"oauth,omitempty"`
+	Transport     string            `json:"type,omitempty"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	HeadersHelper *string           `json:"headers_helper,omitempty"`
+	OAuth         *McpOAuthConfig   `json:"oauth,omitempty"`
 }
 
 // McpWebSocketServerConfig defines a WebSocket-based MCP server.
 type McpWebSocketServerConfig struct {
-	URL            string            `json:"url"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	HeadersHelper  *string           `json:"headers_helper,omitempty"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	HeadersHelper *string           `json:"headers_helper,omitempty"`
 }
 
 // McpSdkServerConfig defines an SDK-based MCP server.
@@ -183,8 +312,8 @@ type McpManagedProxyServerConfig struct {
 
 // ScopedMcpServerConfig pairs an MCP config with its source scope.
 type ScopedMcpServerConfig struct {
-	Scope  ConfigSource        `json:"-"`
-	Config McpServerConfig     `json:"config"`
+	Scope  ConfigSource    `json:"-"`
+	Config McpServerConfig `json:"config"`
 }
 
 // McpServerConfig is a union type for all MCP server variants.
@@ -208,19 +337,19 @@ func (c *McpConfigCollection) Get(name string) *ScopedMcpServerConfig {
 
 // OAuthConfig holds OAuth client configuration.
 type OAuthConfig struct {
-	ClientID            string   `json:"client_id"`
-	AuthorizeURL        string   `json:"authorize_url"`
-	TokenURL            string   `json:"token_url"`
-	CallbackPort        *uint16  `json:"callback_port,omitempty"`
-	ManualRedirectURL   *string  `json:"manual_redirect_url,omitempty"`
-	Scopes              []string `json:"scopes,omitempty"`
+	ClientID          string   `json:"client_id"`
+	AuthorizeURL      string   `json:"authorize_url"`
+	TokenURL          string   `json:"token_url"`
+	CallbackPort      *uint16  `json:"callback_port,omitempty"`
+	ManualRedirectURL *string  `json:"manual_redirect_url,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
 }
 
 // RuntimeHookConfig holds hook command lists.
 type RuntimeHookConfig struct {
-	PreToolUse          []string `json:"pre_tool_use,omitempty"`
-	PostToolUse         []string `json:"post_tool_use,omitempty"`
-	PostToolUseFailure  []string `json:"post_tool_use_failure,omitempty"`
+	PreToolUse         []string `json:"pre_tool_use,omitempty"`
+	PostToolUse        []string `json:"post_tool_use,omitempty"`
+	PostToolUseFailure []string `json:"post_tool_use_failure,omitempty"`
 }
 
 // Merge merges another hook config into this one, deduplicating.
@@ -244,12 +373,12 @@ func (h *RuntimeHookConfig) Merge(other *RuntimeHookConfig) {
 
 // RuntimePluginConfig holds plugin-related settings.
 type RuntimePluginConfig struct {
-	EnabledPlugins     map[string]bool `json:"enabled_plugins,omitempty"`
-	ExternalDirectories []string       `json:"external_directories,omitempty"`
-	InstallRoot        *string         `json:"install_root,omitempty"`
-	RegistryPath       *string         `json:"registry_path,omitempty"`
-	BundledRoot        *string         `json:"bundled_root,omitempty"`
-	MaxOutputTokens    *uint32         `json:"max_output_tokens,omitempty"`
+	EnabledPlugins      map[string]bool `json:"enabled_plugins,omitempty"`
+	ExternalDirectories []string        `json:"external_directories,omitempty"`
+	InstallRoot         *string         `json:"install_root,omitempty"`
+	RegistryPath        *string         `json:"registry_path,omitempty"`
+	BundledRoot         *string         `json:"bundled_root,omitempty"`
+	MaxOutputTokens     *uint32         `json:"max_output_tokens,omitempty"`
 }
 
 // StateFor returns the enabled state for a plugin, falling back to defaultEnabled.
@@ -268,6 +397,420 @@ func (p *RuntimePluginConfig) SetPluginState(id string, enabled bool) {
 	p.EnabledPlugins[id] = enabled
 }
 
+// SetPluginStateInSettings persists plugin enablement to settings.json under
+// plugins.enabled while preserving unrelated settings keys.
+func SetPluginStateInSettings(configDir, id string, enabled bool) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("plugin id is required")
+	}
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+
+	settings := make(map[string]interface{})
+	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return fmt.Errorf("parse settings: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read settings: %w", err)
+	}
+
+	plugins, ok := settings["plugins"].(map[string]interface{})
+	if !ok || plugins == nil {
+		plugins = make(map[string]interface{})
+		settings["plugins"] = plugins
+	}
+	enabledMap, ok := plugins["enabled"].(map[string]interface{})
+	if !ok || enabledMap == nil {
+		enabledMap = make(map[string]interface{})
+		plugins["enabled"] = enabledMap
+	}
+	enabledMap[id] = enabled
+
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		return fmt.Errorf("write settings: %w", err)
+	}
+	return nil
+}
+
+// ProviderSelectionSettings is the persisted subset of a live provider switch.
+type ProviderSelectionSettings struct {
+	ID             string
+	Model          string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Endpoint       *ProviderEndpointConfig
+}
+
+// ProviderSelectionSettingsState describes the persisted provider selection.
+type ProviderSelectionSettingsState struct {
+	SettingsPath string
+	Changed      bool
+}
+
+// SetProviderSelectionInSettings persists the active default provider and
+// optional provider endpoint to settings.json while preserving unrelated keys.
+func SetProviderSelectionInSettings(configDir string, selection ProviderSelectionSettings) (*ProviderSelectionSettingsState, error) {
+	id := strings.TrimSpace(selection.ID)
+	if id == "" {
+		return nil, fmt.Errorf("provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+	before, _ := json.Marshal(settings)
+
+	settings["defaultProvider"] = id
+	setOrDeleteStringSetting(settings, "model", selection.Model)
+	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
+	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
+	setOrDeleteStringSetting(settings, "apiKeyEnv", selection.APIKeyEnv)
+	setOrDeleteStringSetting(settings, "auth", selection.Auth)
+	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
+	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
+	setOrDeleteStringSetting(settings, "oauthTokenPath", selection.OAuthTokenPath)
+
+	if selection.Endpoint != nil {
+		providers, _ := settings["providers"].(map[string]interface{})
+		if providers == nil {
+			providers = make(map[string]interface{})
+			settings["providers"] = providers
+		}
+		providers[id] = providerEndpointSettingsMap(*selection.Endpoint)
+	}
+
+	if err := writeSettingsMap(settingsPath, settings); err != nil {
+		return nil, err
+	}
+	after, _ := json.Marshal(settings)
+	return &ProviderSelectionSettingsState{
+		SettingsPath: settingsPath,
+		Changed:      string(before) != string(after),
+	}, nil
+}
+
+func setOrDeleteStringSetting(settings map[string]interface{}, key string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		delete(settings, key)
+		return
+	}
+	settings[key] = value
+}
+
+func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]interface{} {
+	out := make(map[string]interface{})
+	if endpoint.Type != "" {
+		out["type"] = endpoint.Type
+	}
+	if endpoint.BaseURL != "" {
+		out["baseURL"] = endpoint.BaseURL
+	}
+	if endpoint.OpenAIAPI != "" {
+		out["openAIAPI"] = endpoint.OpenAIAPI
+	}
+	if endpoint.APIKeyEnv != "" {
+		out["apiKeyEnv"] = endpoint.APIKeyEnv
+	}
+	if endpoint.Auth != "" {
+		out["auth"] = endpoint.Auth
+	}
+	if endpoint.OAuthProvider != "" {
+		out["oauthProvider"] = endpoint.OAuthProvider
+	}
+	if endpoint.OAuthTokenEnv != "" {
+		out["oauthTokenEnv"] = endpoint.OAuthTokenEnv
+	}
+	if endpoint.OAuthTokenPath != "" {
+		out["oauthTokenPath"] = endpoint.OAuthTokenPath
+	}
+	if endpoint.Enabled != nil {
+		out["enabled"] = *endpoint.Enabled
+	}
+	if endpoint.Priority != 0 {
+		out["priority"] = endpoint.Priority
+	}
+	if endpoint.Local {
+		out["local"] = true
+	}
+	return out
+}
+
+// SetWebUIInSettings persists browser/mac app server settings to settings.json while preserving unrelated keys.
+func SetWebUIInSettings(configDir string, web WebUIConfig) error {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	normalized := DefaultWebUIConfig()
+	if strings.TrimSpace(web.Host) != "" {
+		normalized.Host = strings.TrimSpace(web.Host)
+	}
+	if web.Port > 0 {
+		normalized.Port = web.Port
+	}
+	if web.ReadHeaderTimeoutMS > 0 {
+		normalized.ReadHeaderTimeoutMS = web.ReadHeaderTimeoutMS
+	}
+	if web.FileTreeDefaultDepth >= 0 {
+		normalized.FileTreeDefaultDepth = web.FileTreeDefaultDepth
+	}
+	if web.FileTreeMaxDepth >= 0 {
+		normalized.FileTreeMaxDepth = web.FileTreeMaxDepth
+	}
+	if normalized.FileTreeMaxDepth < normalized.FileTreeDefaultDepth {
+		normalized.FileTreeMaxDepth = normalized.FileTreeDefaultDepth
+	}
+	if web.ChatHistoryLimit > 0 {
+		normalized.ChatHistoryLimit = web.ChatHistoryLimit
+	}
+	settings["webUI"] = map[string]interface{}{
+		"host":                 normalized.Host,
+		"port":                 normalized.Port,
+		"readHeaderTimeoutMs":  normalized.ReadHeaderTimeoutMS,
+		"fileTreeDefaultDepth": normalized.FileTreeDefaultDepth,
+		"fileTreeMaxDepth":     normalized.FileTreeMaxDepth,
+		"chatHistoryLimit":     normalized.ChatHistoryLimit,
+	}
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetPermissionModeInSettings persists the active permission mode to
+// settings.json while preserving unrelated keys.
+func SetPermissionModeInSettings(configDir string, mode PermissionMode) error {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	settings["permissionMode"] = mode.String()
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// PlanModeSettingsState describes the persisted and effective planning-mode state.
+type PlanModeSettingsState struct {
+	Enabled                bool
+	PreviousPermissionMode *PermissionMode
+	ActivePermissionMode   PermissionMode
+	SettingsPath           string
+	Changed                bool
+}
+
+// SetPlanModeInSettings persists planning mode to settings.json and updates
+// permissionMode to read-only while planning is enabled. Disabling restores the
+// permission mode that was active before EnterPlanMode.
+func SetPlanModeInSettings(configDir string, enabled bool, current PermissionMode) (*PlanModeSettingsState, error) {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+
+	before, _ := json.Marshal(settings)
+	planMode, _ := settings["planMode"].(map[string]interface{})
+	if planMode == nil {
+		planMode = make(map[string]interface{})
+		settings["planMode"] = planMode
+	}
+
+	active := current
+	var previous *PermissionMode
+	if enabled {
+		if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+			previous = &prev
+		} else {
+			prev := current
+			if current == PermissionReadOnly {
+				if existing, ok := settings["permissionMode"].(string); ok {
+					if parsed, err := ParsePermissionMode(existing); err == nil && parsed != PermissionReadOnly {
+						prev = parsed
+					}
+				}
+			}
+			previous = &prev
+		}
+		planMode["enabled"] = true
+		planMode["previousPermissionMode"] = previous.String()
+		active = PermissionReadOnly
+		settings["permissionMode"] = active.String()
+	} else {
+		if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+			previous = &prev
+			active = prev
+		} else {
+			active = PermissionDangerFullAccess
+		}
+		planMode["enabled"] = false
+		delete(planMode, "previousPermissionMode")
+		settings["permissionMode"] = active.String()
+	}
+
+	if err := writeSettingsMap(settingsPath, settings); err != nil {
+		return nil, err
+	}
+	after, _ := json.Marshal(settings)
+	return &PlanModeSettingsState{
+		Enabled:                enabled,
+		PreviousPermissionMode: previous,
+		ActivePermissionMode:   active,
+		SettingsPath:           settingsPath,
+		Changed:                string(before) != string(after),
+	}, nil
+}
+
+// ReadPlanModeFromSettings reads planning-mode state without mutating settings.
+func ReadPlanModeFromSettings(configDir string) (*PlanModeSettingsState, error) {
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return nil, err
+	}
+	active := PermissionDangerFullAccess
+	if raw, ok := settings["permissionMode"].(string); ok {
+		if parsed, err := ParsePermissionMode(raw); err == nil {
+			active = parsed
+		}
+	}
+	planMode, _ := settings["planMode"].(map[string]interface{})
+	enabled, _ := planMode["enabled"].(bool)
+	var previous *PermissionMode
+	if prev, ok := parsePlanPreviousPermissionMode(planMode); ok {
+		previous = &prev
+	}
+	return &PlanModeSettingsState{
+		Enabled:                enabled,
+		PreviousPermissionMode: previous,
+		ActivePermissionMode:   active,
+		SettingsPath:           settingsPath,
+		Changed:                false,
+	}, nil
+}
+
+func readSettingsMap(configDir string) (map[string]interface{}, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return nil, "", err
+	}
+	settings := make(map[string]interface{})
+	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return nil, "", fmt.Errorf("parse settings: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, "", fmt.Errorf("read settings: %w", err)
+	}
+	return settings, settingsPath, nil
+}
+
+// ReadSettingsJSON returns the settings.json path and full formatted JSON,
+// creating a default settings file when one does not exist.
+func ReadSettingsJSON(configDir string) (string, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return "", "", fmt.Errorf("read settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		data = []byte("{}")
+	}
+	formatted, err := formatSettingsJSON(data)
+	if err != nil {
+		return "", "", err
+	}
+	return settingsPath, string(formatted), nil
+}
+
+// WriteSettingsJSON validates and writes a complete settings.json document.
+func WriteSettingsJSON(configDir string, raw string) (string, string, error) {
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return "", "", fmt.Errorf("create settings dir: %w", err)
+	}
+	formatted, err := formatSettingsJSON([]byte(raw))
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(settingsPath, formatted, 0644); err != nil {
+		return "", "", fmt.Errorf("write settings: %w", err)
+	}
+	return settingsPath, string(formatted), nil
+}
+
+func formatSettingsJSON(data []byte) ([]byte, error) {
+	var raw interface{}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, fmt.Errorf("parse settings: %w", err)
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("parse settings: multiple JSON values are not allowed")
+	}
+	if _, ok := raw.(map[string]interface{}); !ok {
+		return nil, fmt.Errorf("settings.json must be a JSON object")
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, bytes.TrimSpace(data), "", "  "); err != nil {
+		return nil, fmt.Errorf("format settings: %w", err)
+	}
+	formatted.WriteByte('\n')
+	return formatted.Bytes(), nil
+}
+
+func writeSettingsMap(settingsPath string, settings map[string]interface{}) error {
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		return fmt.Errorf("write settings: %w", err)
+	}
+	return nil
+}
+
+func parsePlanPreviousPermissionMode(planMode map[string]interface{}) (PermissionMode, bool) {
+	if planMode == nil {
+		return 0, false
+	}
+	raw, ok := planMode["previousPermissionMode"].(string)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return 0, false
+	}
+	parsed, err := ParsePermissionMode(raw)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, true
+}
+
 // RuntimePermissionRuleConfig holds permission rule lists.
 type RuntimePermissionRuleConfig struct {
 	Allow []string `json:"allow,omitempty"`
@@ -277,11 +820,11 @@ type RuntimePermissionRuleConfig struct {
 
 // SandboxConfig holds sandbox settings.
 type SandboxConfig struct {
-	Enabled              *bool                `json:"enabled,omitempty"`
-	NamespaceRestrictions *bool               `json:"namespace_restrictions,omitempty"`
-	NetworkIsolation     *bool                `json:"network_isolation,omitempty"`
-	FilesystemMode       *string              `json:"filesystem_mode,omitempty"`
-	AllowedMounts        []string             `json:"allowed_mounts,omitempty"`
+	Enabled               *bool    `json:"enabled,omitempty"`
+	NamespaceRestrictions *bool    `json:"namespace_restrictions,omitempty"`
+	NetworkIsolation      *bool    `json:"network_isolation,omitempty"`
+	FilesystemMode        *string  `json:"filesystem_mode,omitempty"`
+	AllowedMounts         []string `json:"allowed_mounts,omitempty"`
 }
 
 // ProviderFallbackConfig holds the provider fallback chain.
@@ -296,33 +839,188 @@ func (f *ProviderFallbackConfig) IsEmpty() bool {
 
 // CompactionConfig holds compaction-related settings.
 type CompactionConfig struct {
-	InputTokenThreshold    int `json:"input_token_threshold,omitempty"`
-	OutputTokenThreshold   int `json:"output_token_threshold,omitempty"`
-	MaxTokens              int `json:"max_tokens,omitempty"`
+	InputTokenThreshold  int `json:"input_token_threshold,omitempty"`
+	OutputTokenThreshold int `json:"output_token_threshold,omitempty"`
+	MaxTokens            int `json:"max_tokens,omitempty"`
 }
 
 func (c *CompactionConfig) IsEmpty() bool {
 	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
 }
 
+// HTTPClientConfig holds process-wide API HTTP client settings.
+type HTTPClientConfig struct {
+	// TimeoutMS maps to net/http Client.Timeout. A value <= 0 leaves streaming requests uncapped.
+	TimeoutMS int `json:"timeoutMs,omitempty"`
+}
+
+const (
+	DefaultWebUIHost                = "127.0.0.1"
+	DefaultWebUIPort                = 8765
+	DefaultWebUIReadHeaderTimeoutMS = 15000
+	DefaultWebUIFileTreeDepth       = 2
+	DefaultWebUIFileTreeMaxDepth    = 5
+	DefaultWebUIChatHistoryLimit    = 80
+)
+
+// WebUIConfig holds browser/mac app runtime server and workspace panel settings.
+type WebUIConfig struct {
+	Host                 string `json:"host,omitempty"`
+	Port                 int    `json:"port,omitempty"`
+	ReadHeaderTimeoutMS  int    `json:"readHeaderTimeoutMs,omitempty"`
+	FileTreeDefaultDepth int    `json:"fileTreeDefaultDepth,omitempty"`
+	FileTreeMaxDepth     int    `json:"fileTreeMaxDepth,omitempty"`
+	ChatHistoryLimit     int    `json:"chatHistoryLimit,omitempty"`
+}
+
+func DefaultWebUIConfig() WebUIConfig {
+	return WebUIConfig{
+		Host:                 DefaultWebUIHost,
+		Port:                 DefaultWebUIPort,
+		ReadHeaderTimeoutMS:  DefaultWebUIReadHeaderTimeoutMS,
+		FileTreeDefaultDepth: DefaultWebUIFileTreeDepth,
+		FileTreeMaxDepth:     DefaultWebUIFileTreeMaxDepth,
+		ChatHistoryLimit:     DefaultWebUIChatHistoryLimit,
+	}
+}
+
+// PerformanceConfig holds hardware-aware parallelism settings.
+type PerformanceConfig struct {
+	Auto                    *bool `json:"auto,omitempty"`
+	ToolReadParallelism     int   `json:"toolReadParallelism,omitempty"`
+	ToolWriteParallelism    int   `json:"toolWriteParallelism,omitempty"`
+	SearchParallelism       int   `json:"searchParallelism,omitempty"`
+	ExplorerParallelism     int   `json:"explorerParallelism,omitempty"`
+	AgentLaneParallelism    int   `json:"agentLaneParallelism,omitempty"`
+	MCPParallelismPerServer int   `json:"mcpParallelismPerServer,omitempty"`
+}
+
+// KnowledgeGraphEmbeddingConfig configures optional semantic embeddings for the local graph.
+type KnowledgeGraphEmbeddingConfig struct {
+	Enabled    bool
+	Provider   string
+	Model      string
+	BaseURL    string
+	Dimensions int
+}
+
+// KnowledgeGraphConfig holds code graph indexing and retrieval settings.
+type KnowledgeGraphConfig struct {
+	Enabled          *bool
+	AutoBuild        bool
+	AutoUpdate       bool
+	StorageDir       string
+	MaxImpactDepth   int
+	MaxContextFiles  int
+	MaxContextTokens int
+	Languages        []string
+	Embeddings       KnowledgeGraphEmbeddingConfig
+}
+
+// ModelCapabilityOverride configures provider/capability metadata for a custom model.
+type ModelCapabilityOverride struct {
+	Provider     string
+	Capabilities []string
+}
+
+// ProviderEndpointConfig configures a named LLM provider endpoint used by
+// multi-provider agent routing. Type accepts provider names such as
+// anthropic, openai, openai-compatible, chatgpt, codex, xai, and dashscope.
+type ProviderEndpointConfig struct {
+	Type           string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
+	Enabled        *bool
+	Priority       int
+	Local          bool
+}
+
+// ModelRegistryEntryConfig configures one named model entry for agent routing.
+type ModelRegistryEntryConfig struct {
+	Provider         string
+	Model            string
+	Capabilities     []string
+	Responsibilities []string
+	Quality          int
+	Speed            int
+	Cost             int
+	ContextWindow    uint32
+	MaxOutputTokens  uint32
+	Enabled          *bool
+}
+
+// AgentModelRoutingConfig controls responsibility-aware model routing.
+type AgentModelRoutingConfig struct {
+	Enabled               bool
+	DefaultProfile        string
+	LocalFirst            bool
+	FallbackPolicy        string
+	MaxFallbacks          int
+	HealthCacheTTLSeconds int
+	Responsibilities      map[string][]string
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
-	Hooks            RuntimeHookConfig
-	Plugins          RuntimePluginConfig
-	Mcp              McpConfigCollection
-	OAuth            *OAuthConfig
-	Model            *string
-	SystemPrompt     *string
-	Temperature      *float64
-	BaseURL          *string
-	DefaultProvider  *string
-	Compaction       CompactionConfig
-	Aliases          map[string]string
-	PermissionMode   *PermissionMode
-	PermissionRules  RuntimePermissionRuleConfig
-	Sandbox          SandboxConfig
+	Hooks             RuntimeHookConfig
+	Plugins           RuntimePluginConfig
+	Mcp               McpConfigCollection
+	Lsp               LspConfigCollection
+	OAuth             *OAuthConfig
+	Model             *string
+	SystemPrompt      *string
+	Temperature       *float64
+	BaseURL           *string
+	DefaultProvider   *string
+	OpenAIAPI         string
+	APIKeyEnv         string
+	Auth              string
+	OAuthProvider     string
+	OAuthTokenEnv     string
+	OAuthTokenPath    string
+	ModelCapabilities map[string]ModelCapabilityOverride
+	Providers         map[string]ProviderEndpointConfig
+	Models            map[string]ModelRegistryEntryConfig
+	AgentModelRouting AgentModelRoutingConfig
+	Compaction        CompactionConfig
+	HTTPClient        HTTPClientConfig
+	WebUI             WebUIConfig
+	Performance       PerformanceConfig
+	KnowledgeGraph    KnowledgeGraphConfig
+	PlanMode          PlanModeConfig
+	MaxIterations     int
+	Aliases           map[string]string
+	PermissionMode    *PermissionMode
+	PermissionRules   RuntimePermissionRuleConfig
+	Sandbox           SandboxConfig
 	ProviderFallbacks ProviderFallbackConfig
-	TrustedRoots     []string
+	TrustedRoots      []string
+}
+
+// PlanModeConfig stores the worktree-local planning mode override.
+type PlanModeConfig struct {
+	Enabled                bool
+	PreviousPermissionMode *PermissionMode
+}
+
+// LspServerConfig configures a language server used by the lsp tool.
+type LspServerConfig struct {
+	Language     string   `json:"language"`
+	Command      string   `json:"command"`
+	Args         []string `json:"args,omitempty"`
+	RootPath     string   `json:"rootPath,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Disabled     bool     `json:"disabled,omitempty"`
+}
+
+// LspConfigCollection holds configured LSP servers keyed by language.
+type LspConfigCollection struct {
+	Servers map[string]LspServerConfig
 }
 
 // ConfigEntry represents a discovered config file.
@@ -333,16 +1031,16 @@ type ConfigEntry struct {
 
 // RuntimeConfig is the fully merged runtime configuration.
 type RuntimeConfig struct {
-	Merged         map[string]interface{}
-	LoadedEntries  []ConfigEntry
-	FeatureConfig  RuntimeFeatureConfig
+	Merged        map[string]interface{}
+	LoadedEntries []ConfigEntry
+	FeatureConfig RuntimeFeatureConfig
 }
 
 // Validate checks that the config has required fields.
 func (c *RuntimeConfig) Validate() error {
 	if c.FeatureConfig.PermissionMode == nil {
-		// Default to workspace write if not specified
-		mode := PermissionWorkspaceWrite
+		// Default to full access unless the user explicitly selects a stricter mode.
+		mode := PermissionDangerFullAccess
 		c.FeatureConfig.PermissionMode = &mode
 	}
 	return nil
@@ -368,8 +1066,8 @@ func (c *RuntimeConfig) AsJSON() map[string]interface{} {
 
 // ConfigLoader discovers and merges configuration files.
 type ConfigLoader struct {
-	Cwd         string
-	ConfigHome  string
+	Cwd        string
+	ConfigHome string
 }
 
 // NewConfigLoader creates a loader for the given working directory and config home.
@@ -411,6 +1109,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	merged := make(map[string]interface{})
 	var entries []ConfigEntry
 	mcpServers := make(map[string]ScopedMcpServerConfig)
+	lspServers := make(map[string]LspServerConfig)
 
 	for _, entry := range l.Discover() {
 		data, err := os.ReadFile(entry.Path)
@@ -442,11 +1141,20 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 		}
 
+		if serversRaw, ok := parsed["lspServers"]; ok {
+			if servers, ok := serversRaw.(map[string]interface{}); ok {
+				for language, val := range servers {
+					lspServers[language] = parseLspServerConfig(language, val)
+				}
+			}
+		}
+
 		entries = append(entries, entry)
 	}
 
 	featureConfig := RuntimeFeatureConfig{
 		Mcp: McpConfigCollection{Servers: mcpServers},
+		Lsp: LspConfigCollection{Servers: lspServers},
 	}
 
 	// Parse model from merged config
@@ -495,6 +1203,62 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			featureConfig.DefaultProvider = &s
 		}
 	}
+	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
+	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
+		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+	} else if apiKeyEnv, ok := merged["api_key_env"].(string); ok {
+		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+	}
+	if auth, ok := merged["auth"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if auth, ok := merged["authMode"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if auth, ok := merged["auth_mode"].(string); ok {
+		featureConfig.Auth = strings.TrimSpace(auth)
+	}
+	if oauthProvider, ok := merged["oauthProvider"].(string); ok {
+		featureConfig.OAuthProvider = strings.TrimSpace(oauthProvider)
+	} else if oauthProvider, ok := merged["oauth_provider"].(string); ok {
+		featureConfig.OAuthProvider = strings.TrimSpace(oauthProvider)
+	}
+	if oauthTokenEnv, ok := merged["oauthTokenEnv"].(string); ok {
+		featureConfig.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+	} else if oauthTokenEnv, ok := merged["oauth_token_env"].(string); ok {
+		featureConfig.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+	}
+	if oauthTokenPath, ok := merged["oauthTokenPath"].(string); ok {
+		featureConfig.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+	} else if oauthTokenPath, ok := merged["oauth_token_path"].(string); ok {
+		featureConfig.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+	}
+
+	if capsRaw, ok := merged["modelCapabilities"]; ok {
+		featureConfig.ModelCapabilities = parseModelCapabilityOverrides(capsRaw)
+	}
+	if providersRaw, ok := merged["providers"]; ok {
+		if providers, ok := providersRaw.(map[string]interface{}); ok {
+			featureConfig.Providers = parseProviderEndpointConfigs(providers)
+		}
+	}
+	if modelsRaw, ok := merged["models"]; ok {
+		if models, ok := modelsRaw.(map[string]interface{}); ok {
+			featureConfig.Models = parseModelRegistryEntryConfigs(models)
+		}
+	}
+	if routingRaw, ok := merged["agentModelRouting"]; ok {
+		if routing, ok := routingRaw.(map[string]interface{}); ok {
+			featureConfig.AgentModelRouting = parseAgentModelRoutingConfig(routing)
+		}
+	}
+
+	applyBaseURLEnvOverride(&featureConfig)
+
+	// Parse runtime iteration cap. A missing or non-positive value means the runtime default maximum.
+	if maxIterationsRaw, ok := merged["maxIterations"]; ok {
+		if n, ok := maxIterationsRaw.(float64); ok {
+			featureConfig.MaxIterations = int(n)
+		}
+	}
 
 	// Parse compaction settings
 	if compRaw, ok := merged["compaction"]; ok {
@@ -510,6 +1274,88 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.MaxTokens = int(mt)
 			}
 			featureConfig.Compaction = cfg
+		}
+	}
+
+	// Parse HTTP client settings. timeoutMs maps directly to http.Client.Timeout;
+	// 0 or missing means no whole-request timeout so SSE streams can run to completion.
+	if httpClientRaw, ok := merged["httpClient"]; ok {
+		if httpClient, ok := httpClientRaw.(map[string]interface{}); ok {
+			var cfg HTTPClientConfig
+			if timeoutMs, ok := httpClient["timeoutMs"].(float64); ok {
+				cfg.TimeoutMS = int(timeoutMs)
+			} else if timeoutMs, ok := httpClient["timeout_ms"].(float64); ok {
+				cfg.TimeoutMS = int(timeoutMs)
+			}
+			featureConfig.HTTPClient = cfg
+		}
+	}
+
+	featureConfig.WebUI = DefaultWebUIConfig()
+	if webRaw, ok := merged["webUI"]; ok {
+		if web, ok := webRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.WebUI
+			if host, ok := web["host"].(string); ok && strings.TrimSpace(host) != "" {
+				cfg.Host = strings.TrimSpace(host)
+			}
+			if n, ok := web["port"].(float64); ok && n > 0 {
+				cfg.Port = int(n)
+			}
+			if n, ok := web["readHeaderTimeoutMs"].(float64); ok && n > 0 {
+				cfg.ReadHeaderTimeoutMS = int(n)
+			}
+			if n, ok := web["read_header_timeout_ms"].(float64); ok && n > 0 {
+				cfg.ReadHeaderTimeoutMS = int(n)
+			}
+			if n, ok := web["fileTreeDefaultDepth"].(float64); ok && n >= 0 {
+				cfg.FileTreeDefaultDepth = int(n)
+			}
+			if n, ok := web["fileTreeMaxDepth"].(float64); ok && n >= 0 {
+				cfg.FileTreeMaxDepth = int(n)
+			}
+			if n, ok := web["chatHistoryLimit"].(float64); ok && n > 0 {
+				cfg.ChatHistoryLimit = int(n)
+			}
+			if cfg.FileTreeMaxDepth < cfg.FileTreeDefaultDepth {
+				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth
+			}
+			featureConfig.WebUI = cfg
+		}
+	}
+
+	// Parse performance settings. A zero parallelism value delegates to
+	// hardware-aware defaults computed by the runtime.
+	if perfRaw, ok := merged["performance"]; ok {
+		if perf, ok := perfRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.Performance
+			if auto, ok := perf["auto"].(bool); ok {
+				cfg.Auto = &auto
+			}
+			if n, ok := perf["toolReadParallelism"].(float64); ok {
+				cfg.ToolReadParallelism = int(n)
+			}
+			if n, ok := perf["toolWriteParallelism"].(float64); ok {
+				cfg.ToolWriteParallelism = int(n)
+			}
+			if n, ok := perf["searchParallelism"].(float64); ok {
+				cfg.SearchParallelism = int(n)
+			}
+			if n, ok := perf["explorerParallelism"].(float64); ok {
+				cfg.ExplorerParallelism = int(n)
+			}
+			if n, ok := perf["agentLaneParallelism"].(float64); ok {
+				cfg.AgentLaneParallelism = int(n)
+			}
+			if n, ok := perf["mcpParallelismPerServer"].(float64); ok {
+				cfg.MCPParallelismPerServer = int(n)
+			}
+			featureConfig.Performance = cfg
+		}
+	}
+
+	if kgRaw, ok := merged["knowledgeGraph"]; ok {
+		if kg, ok := kgRaw.(map[string]interface{}); ok {
+			featureConfig.KnowledgeGraph = parseKnowledgeGraphConfig(kg)
 		}
 	}
 
@@ -531,6 +1377,21 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 					}
 				}
 			}
+		}
+	}
+
+	if planRaw, ok := merged["planMode"]; ok {
+		if plan, ok := planRaw.(map[string]interface{}); ok {
+			var planMode PlanModeConfig
+			if enabled, ok := plan["enabled"].(bool); ok {
+				planMode.Enabled = enabled
+			}
+			if previousRaw, ok := plan["previousPermissionMode"].(string); ok {
+				if previous, err := ParsePermissionMode(previousRaw); err == nil {
+					planMode.PreviousPermissionMode = &previous
+				}
+			}
+			featureConfig.PlanMode = planMode
 		}
 	}
 
@@ -651,9 +1512,11 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 			helper = &h
 		}
 		return McpRemoteServerConfig{
+			Transport:     serverType,
 			URL:           url,
 			Headers:       headers,
 			HeadersHelper: helper,
+			OAuth:         parseMcpOAuthConfig(obj["oauth"]),
 		}
 
 	case "ws":
@@ -687,6 +1550,392 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 	default:
 		return nil
 	}
+}
+
+func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
+	obj, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	cfg := &McpOAuthConfig{}
+	if clientID, ok := firstMcpStringValue(obj, "client_id", "clientId"); ok {
+		cfg.ClientID = &clientID
+	}
+	if port, ok := firstMcpUint16Value(obj, "callback_port", "callbackPort"); ok {
+		cfg.CallbackPort = &port
+	}
+	if metadataURL, ok := firstMcpStringValue(obj, "auth_server_metadata_url", "authServerMetadataUrl", "authServerMetadataURL"); ok {
+		cfg.AuthServerMetadataURL = &metadataURL
+	}
+	if xaa, ok := firstMcpBoolValue(obj, "xaa", "XAA"); ok {
+		cfg.XAA = &xaa
+	}
+	if cfg.ClientID == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
+		return nil
+	}
+	return cfg
+}
+
+func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bool) {
+	for _, key := range keys {
+		if value, ok := obj[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value), true
+		}
+	}
+	return "", false
+}
+
+func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bool) {
+	for _, key := range keys {
+		switch value := obj[key].(type) {
+		case float64:
+			if value > 0 && value <= 65535 {
+				return uint16(value), true
+			}
+		case int:
+			if value > 0 && value <= 65535 {
+				return uint16(value), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) {
+	for _, key := range keys {
+		if value, ok := obj[key].(bool); ok {
+			return value, true
+		}
+	}
+	return false, false
+}
+
+func parseLspServerConfig(language string, val interface{}) LspServerConfig {
+	cfg := LspServerConfig{Language: language}
+	obj, ok := val.(map[string]interface{})
+	if !ok {
+		return cfg
+	}
+
+	if lang, ok := obj["language"].(string); ok && lang != "" {
+		cfg.Language = lang
+	}
+	if command, ok := obj["command"].(string); ok {
+		cfg.Command = command
+	}
+	if rootPath, ok := obj["rootPath"].(string); ok {
+		cfg.RootPath = rootPath
+	} else if rootPath, ok := obj["root_path"].(string); ok {
+		cfg.RootPath = rootPath
+	}
+	if disabled, ok := obj["disabled"].(bool); ok {
+		cfg.Disabled = disabled
+	}
+	if args, ok := obj["args"].([]interface{}); ok {
+		for _, arg := range args {
+			if s, ok := arg.(string); ok {
+				cfg.Args = append(cfg.Args, s)
+			}
+		}
+	}
+	if capabilities, ok := obj["capabilities"].([]interface{}); ok {
+		for _, capability := range capabilities {
+			if s, ok := capability.(string); ok {
+				cfg.Capabilities = append(cfg.Capabilities, s)
+			}
+		}
+	}
+	return cfg
+}
+
+func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
+	var cfg KnowledgeGraphConfig
+	if enabled, ok := kg["enabled"].(bool); ok {
+		cfg.Enabled = &enabled
+	}
+	if autoBuild, ok := kg["autoBuild"].(bool); ok {
+		cfg.AutoBuild = autoBuild
+	}
+	if autoUpdate, ok := kg["autoUpdate"].(bool); ok {
+		cfg.AutoUpdate = autoUpdate
+	}
+	if storageDir, ok := kg["storageDir"].(string); ok {
+		cfg.StorageDir = strings.TrimSpace(storageDir)
+	}
+	if n, ok := kg["maxImpactDepth"].(float64); ok {
+		cfg.MaxImpactDepth = int(n)
+	}
+	if n, ok := kg["maxContextFiles"].(float64); ok {
+		cfg.MaxContextFiles = int(n)
+	}
+	if n, ok := kg["maxContextTokens"].(float64); ok {
+		cfg.MaxContextTokens = int(n)
+	}
+	if raw, ok := kg["languages"].([]interface{}); ok {
+		cfg.Languages = parseStringList(raw)
+	}
+	if raw, ok := kg["embeddings"].(map[string]interface{}); ok {
+		cfg.Embeddings = parseKnowledgeGraphEmbeddingConfig(raw)
+	}
+	return cfg
+}
+
+func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGraphEmbeddingConfig {
+	var cfg KnowledgeGraphEmbeddingConfig
+	if enabled, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = enabled
+	}
+	if provider, ok := raw["provider"].(string); ok {
+		cfg.Provider = strings.TrimSpace(provider)
+	}
+	if model, ok := raw["model"].(string); ok {
+		cfg.Model = strings.TrimSpace(model)
+	}
+	if baseURL, ok := raw["base_url"].(string); ok {
+		cfg.BaseURL = strings.TrimSpace(baseURL)
+	}
+	if baseURL, ok := raw["baseUrl"].(string); ok {
+		cfg.BaseURL = strings.TrimSpace(baseURL)
+	}
+	if cfg.BaseURL == "" {
+		if baseURL, ok := raw["baseURL"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		}
+	}
+	if n, ok := raw["dimensions"].(float64); ok {
+		cfg.Dimensions = int(n)
+	}
+	return cfg
+}
+
+func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOverride {
+	models, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	overrides := make(map[string]ModelCapabilityOverride)
+	for model, value := range models {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			continue
+		}
+		var override ModelCapabilityOverride
+		switch typed := value.(type) {
+		case []interface{}:
+			override.Capabilities = parseStringList(typed)
+		case string:
+			override.Capabilities = []string{strings.TrimSpace(typed)}
+		case map[string]interface{}:
+			if provider, ok := typed["provider"].(string); ok {
+				override.Provider = strings.TrimSpace(provider)
+			}
+			if caps, ok := typed["capabilities"].([]interface{}); ok {
+				override.Capabilities = parseStringList(caps)
+			} else if cap, ok := typed["capability"].(string); ok {
+				override.Capabilities = []string{strings.TrimSpace(cap)}
+			}
+		}
+		if override.Provider == "" && len(override.Capabilities) == 0 {
+			continue
+		}
+		overrides[model] = override
+	}
+	if len(overrides) == 0 {
+		return nil
+	}
+	return overrides
+}
+
+func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]ProviderEndpointConfig {
+	providers := make(map[string]ProviderEndpointConfig)
+	for id, value := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		obj, ok := value.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		var cfg ProviderEndpointConfig
+		if typ, ok := obj["type"].(string); ok {
+			cfg.Type = strings.TrimSpace(typ)
+		}
+		if baseURL, ok := obj["baseURL"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		} else if baseURL, ok := obj["baseUrl"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		} else if baseURL, ok := obj["base_url"].(string); ok {
+			cfg.BaseURL = strings.TrimSpace(baseURL)
+		}
+		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
+		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
+			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {
+			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
+		}
+		if auth, ok := obj["auth"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		} else if auth, ok := obj["authMode"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		} else if auth, ok := obj["auth_mode"].(string); ok {
+			cfg.Auth = strings.TrimSpace(auth)
+		}
+		if oauthProvider, ok := obj["oauthProvider"].(string); ok {
+			cfg.OAuthProvider = strings.TrimSpace(oauthProvider)
+		} else if oauthProvider, ok := obj["oauth_provider"].(string); ok {
+			cfg.OAuthProvider = strings.TrimSpace(oauthProvider)
+		}
+		if oauthTokenEnv, ok := obj["oauthTokenEnv"].(string); ok {
+			cfg.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+		} else if oauthTokenEnv, ok := obj["oauth_token_env"].(string); ok {
+			cfg.OAuthTokenEnv = strings.TrimSpace(oauthTokenEnv)
+		}
+		if oauthTokenPath, ok := obj["oauthTokenPath"].(string); ok {
+			cfg.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+		} else if oauthTokenPath, ok := obj["oauth_token_path"].(string); ok {
+			cfg.OAuthTokenPath = strings.TrimSpace(oauthTokenPath)
+		}
+		if enabled, ok := obj["enabled"].(bool); ok {
+			cfg.Enabled = &enabled
+		}
+		if priority, ok := obj["priority"].(float64); ok {
+			cfg.Priority = int(priority)
+		}
+		if local, ok := obj["local"].(bool); ok {
+			cfg.Local = local
+		}
+		providers[id] = cfg
+	}
+	if len(providers) == 0 {
+		return nil
+	}
+	return providers
+}
+
+func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]ModelRegistryEntryConfig {
+	models := make(map[string]ModelRegistryEntryConfig)
+	for id, value := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		obj, ok := value.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		var cfg ModelRegistryEntryConfig
+		if provider, ok := obj["provider"].(string); ok {
+			cfg.Provider = strings.TrimSpace(provider)
+		}
+		if model, ok := obj["model"].(string); ok {
+			cfg.Model = strings.TrimSpace(model)
+		}
+		if caps, ok := obj["capabilities"].([]interface{}); ok {
+			cfg.Capabilities = parseStringList(caps)
+		}
+		if responsibilities, ok := obj["responsibilities"].([]interface{}); ok {
+			cfg.Responsibilities = parseStringList(responsibilities)
+		}
+		if quality, ok := obj["quality"].(float64); ok {
+			cfg.Quality = int(quality)
+		}
+		if speed, ok := obj["speed"].(float64); ok {
+			cfg.Speed = int(speed)
+		}
+		if cost, ok := obj["cost"].(float64); ok {
+			cfg.Cost = int(cost)
+		}
+		if contextWindow, ok := obj["contextWindow"].(float64); ok {
+			cfg.ContextWindow = uint32(contextWindow)
+		} else if contextWindow, ok := obj["context_window"].(float64); ok {
+			cfg.ContextWindow = uint32(contextWindow)
+		}
+		if maxOutputTokens, ok := obj["maxOutputTokens"].(float64); ok {
+			cfg.MaxOutputTokens = uint32(maxOutputTokens)
+		} else if maxOutputTokens, ok := obj["max_output_tokens"].(float64); ok {
+			cfg.MaxOutputTokens = uint32(maxOutputTokens)
+		}
+		if enabled, ok := obj["enabled"].(bool); ok {
+			cfg.Enabled = &enabled
+		}
+		models[id] = cfg
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	return models
+}
+
+func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingConfig {
+	var cfg AgentModelRoutingConfig
+	if enabled, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = enabled
+	}
+	if defaultProfile, ok := raw["defaultProfile"].(string); ok {
+		cfg.DefaultProfile = strings.TrimSpace(defaultProfile)
+	} else if defaultProfile, ok := raw["default_profile"].(string); ok {
+		cfg.DefaultProfile = strings.TrimSpace(defaultProfile)
+	}
+	if localFirst, ok := raw["localFirst"].(bool); ok {
+		cfg.LocalFirst = localFirst
+	} else if localFirst, ok := raw["local_first"].(bool); ok {
+		cfg.LocalFirst = localFirst
+	}
+	if fallbackPolicy, ok := raw["fallbackPolicy"].(string); ok {
+		cfg.FallbackPolicy = strings.TrimSpace(fallbackPolicy)
+	} else if fallbackPolicy, ok := raw["fallback_policy"].(string); ok {
+		cfg.FallbackPolicy = strings.TrimSpace(fallbackPolicy)
+	}
+	if maxFallbacks, ok := raw["maxFallbacks"].(float64); ok {
+		cfg.MaxFallbacks = int(maxFallbacks)
+	} else if maxFallbacks, ok := raw["max_fallbacks"].(float64); ok {
+		cfg.MaxFallbacks = int(maxFallbacks)
+	}
+	if ttl, ok := raw["healthCacheTTLSeconds"].(float64); ok {
+		cfg.HealthCacheTTLSeconds = int(ttl)
+	} else if ttl, ok := raw["health_cache_ttl_seconds"].(float64); ok {
+		cfg.HealthCacheTTLSeconds = int(ttl)
+	}
+	if responsibilities, ok := raw["responsibilities"].(map[string]interface{}); ok {
+		cfg.Responsibilities = make(map[string][]string)
+		for responsibility, value := range responsibilities {
+			responsibility = strings.TrimSpace(responsibility)
+			if responsibility == "" {
+				continue
+			}
+			switch typed := value.(type) {
+			case []interface{}:
+				cfg.Responsibilities[responsibility] = parseStringList(typed)
+			case string:
+				if model := strings.TrimSpace(typed); model != "" {
+					cfg.Responsibilities[responsibility] = []string{model}
+				}
+			}
+		}
+		if len(cfg.Responsibilities) == 0 {
+			cfg.Responsibilities = nil
+		}
+	}
+	return cfg
+}
+
+func parseStringList(raw []interface{}) []string {
+	seen := map[string]bool{}
+	var values []string
+	for _, item := range raw {
+		value, ok := item.(string)
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		values = append(values, value)
+	}
+	return values
 }
 
 func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
@@ -777,7 +2026,7 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 			}
 		}
 	}
-	if extRaw, ok := plugins["external_directories"]; ok {
+	if extRaw, ok := firstMapValue(plugins, "externalDirectories", "external_directories"); ok {
 		if arr, ok := extRaw.([]interface{}); ok {
 			for _, v := range arr {
 				if s, ok := v.(string); ok {
@@ -786,16 +2035,86 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 			}
 		}
 	}
-	if ir, ok := plugins["install_root"].(string); ok && ir != "" {
+	if ir, ok := firstStringMapValue(plugins, "installRoot", "install_root"); ok && ir != "" {
 		cfg.InstallRoot = &ir
 	}
-	if rp, ok := plugins["registry_path"].(string); ok && rp != "" {
+	if rp, ok := firstStringMapValue(plugins, "registryPath", "registry_path"); ok && rp != "" {
 		cfg.RegistryPath = &rp
 	}
-	if br, ok := plugins["bundled_root"].(string); ok && br != "" {
+	if br, ok := firstStringMapValue(plugins, "bundledRoot", "bundled_root"); ok && br != "" {
 		cfg.BundledRoot = &br
 	}
+	if mot, ok := firstMapValue(plugins, "maxOutputTokens", "max_output_tokens"); ok {
+		switch v := mot.(type) {
+		case float64:
+			if v > 0 {
+				n := uint32(v)
+				cfg.MaxOutputTokens = &n
+			}
+		case int:
+			if v > 0 {
+				n := uint32(v)
+				cfg.MaxOutputTokens = &n
+			}
+		}
+	}
 	return cfg
+}
+
+func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func firstStringMapValue(values map[string]interface{}, keys ...string) (string, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return "", false
+	}
+	s, ok := value.(string)
+	return s, ok
+}
+
+func firstStringValue(values map[string]interface{}, keys ...string) string {
+	value, ok := firstStringMapValue(values, keys...)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return false, false
+	}
+	b, ok := value.(bool)
+	return b, ok
+}
+
+func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]string, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return nil, false
+	}
+	switch v := value.(type) {
+	case []string:
+		return append([]string{}, v...), true
+	case []interface{}:
+		result := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				result = append(result, s)
+			}
+		}
+		return result, true
+	default:
+		return nil, false
+	}
 }
 
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
@@ -803,18 +2122,18 @@ func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	if e, ok := sb["enabled"].(bool); ok {
 		cfg.Enabled = &e
 	}
-	if nr, ok := sb["namespace_restrictions"].(bool); ok {
+	if nr, ok := firstBoolMapValue(sb, "namespace_restrictions", "namespaceRestrictions"); ok {
 		cfg.NamespaceRestrictions = &nr
 	}
-	if ni, ok := sb["network_isolation"].(bool); ok {
+	if ni, ok := firstBoolMapValue(sb, "network_isolation", "networkIsolation"); ok {
 		cfg.NetworkIsolation = &ni
 	}
-	if fm, ok := sb["filesystem_mode"].(string); ok && fm != "" {
+	if fm := firstStringValue(sb, "filesystem_mode", "filesystemMode"); fm != "" {
 		cfg.FilesystemMode = &fm
 	}
-	if amRaw, ok := sb["allowed_mounts"].([]interface{}); ok {
+	if amRaw, ok := firstStringSliceMapValue(sb, "allowed_mounts", "allowedMounts"); ok {
 		for _, v := range amRaw {
-			if s, ok := v.(string); ok {
+			if s := strings.TrimSpace(v); s != "" {
 				cfg.AllowedMounts = append(cfg.AllowedMounts, s)
 			}
 		}
@@ -859,10 +2178,54 @@ func contains(slice []string, item string) bool {
 	return false
 }
 
+func applyBaseURLEnvOverride(featureConfig *RuntimeFeatureConfig) {
+	provider := ProviderAnthropic
+	if featureConfig.DefaultProvider != nil && strings.TrimSpace(*featureConfig.DefaultProvider) != "" {
+		if isCodexProviderName(*featureConfig.DefaultProvider) {
+			return
+		}
+		if parsed, err := ParseProvider(*featureConfig.DefaultProvider); err == nil {
+			provider = parsed
+		}
+	}
+	if baseURL := ProviderBaseURLEnvValue(provider); baseURL != "" {
+		featureConfig.BaseURL = &baseURL
+	}
+}
+
+func isCodexProviderName(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "codex", "chatgpt", "openai-codex", "openai_codex":
+		return true
+	default:
+		return false
+	}
+}
+
 // LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.
 func LoadFromDir(dir string) (*RuntimeConfig, error) {
-	l := NewConfigLoader(dir, filepath.Join(dir, ".tastecode"))
+	configHome := defaultConfigHome()
+	if err := ensureDefaultSettings(filepath.Join(configHome, "settings.json")); err != nil {
+		return nil, err
+	}
+	l := NewConfigLoader(dir, configHome)
 	return l.Load()
+}
+
+func ensureDefaultSettings(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat default settings: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create default settings dir: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(DefaultSettingsJSON), 0644); err != nil {
+		return fmt.Errorf("write default settings: %w", err)
+	}
+	return nil
 }
 
 // defaultConfigHome returns the default per-user config directory.

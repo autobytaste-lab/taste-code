@@ -1,0 +1,102 @@
+package runtime
+
+import (
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+func TestSessionTracerRecordsContextCompaction(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordContextCompaction("preflight", &types.AutoCompactionEvent{
+		RemovedMessageCount: 4,
+		Reason:              string(ContextCompactionEmergency),
+		TaskKind:            string(ContextTaskDebug),
+		BeforeTokens:        1200,
+		AfterTokens:         700,
+		RequiredFreeTokens:  300,
+		AvailableFreeTokens: 100,
+		Pressure:            1.5,
+	})
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil {
+		t.Fatal("missing session trace record")
+	}
+	if record.SessionID != "session-1" {
+		t.Fatalf("session id = %q, want session-1", record.SessionID)
+	}
+	if record.Sequence != 0 {
+		t.Fatalf("sequence = %d, want 0", record.Sequence)
+	}
+	if record.Name != "context_compaction" {
+		t.Fatalf("trace name = %q, want context_compaction", record.Name)
+	}
+	if got := record.Attributes["stage"]; got != "preflight" {
+		t.Fatalf("stage = %v, want preflight", got)
+	}
+	if got := record.Attributes["saved_tokens"]; got != 500 {
+		t.Fatalf("saved_tokens = %v, want 500", got)
+	}
+	if got := record.Attributes["removed_message_count"]; got != 4 {
+		t.Fatalf("removed_message_count = %v, want 4", got)
+	}
+}
+
+func TestSessionTracerRecordsProviderContextProjection(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordProviderContextProjection(2000, 1250, 12, 12)
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "provider_context_projection" {
+		t.Fatalf("trace record = %#v, want provider_context_projection", record)
+	}
+	if got := record.Attributes["saved_tokens"]; got != 750 {
+		t.Fatalf("saved_tokens = %v, want 750", got)
+	}
+	if got := record.Attributes["projected_messages"]; got != 12 {
+		t.Fatalf("projected_messages = %v, want 12", got)
+	}
+}
+
+func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithSessionTracer(tracer))
+
+	rt.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+		RemovedMessageCount: 2,
+		Reason:              string(ContextCompactionRelevance),
+		BeforeTokens:        900,
+		AfterTokens:         600,
+	})
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "context_compaction" {
+		t.Fatalf("trace record = %#v, want context_compaction", record)
+	}
+	if got := record.Attributes["stage"]; got != "preflight" {
+		t.Fatalf("stage = %v, want preflight", got)
+	}
+	if rt.preflightAutoCompaction == nil || rt.preflightAutoCompaction.RemovedMessageCount != 2 {
+		t.Fatalf("preflight event = %#v, want removed count 2", rt.preflightAutoCompaction)
+	}
+}

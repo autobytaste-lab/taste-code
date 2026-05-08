@@ -1,3 +1,4 @@
+// ExcludedPatterns defines directories/files to skip (target, .git, node_modules, __pycache__, etc.) and scanDirectoryTree walks the workspace for context injection into system prompts.
 package runtime
 
 import (
@@ -30,18 +31,18 @@ var ExcludedPatterns = []string{
 
 // ScanResult holds the outcome of a codebase scan.
 type ScanResult struct {
-	TotalBytes     uint64  `json:"total_bytes"`
-	TotalLines     uint64  `json:"total_lines"`
-	EstimatedTokens uint32 `json:"estimated_tokens"`
-	FileCount      uint32  `json:"file_count"`
+	TotalBytes      uint64  `json:"total_bytes"`
+	TotalLines      uint64  `json:"total_lines"`
+	EstimatedTokens uint32  `json:"estimated_tokens"`
+	FileCount       uint32  `json:"file_count"`
 	ComplexityScore float64 `json:"complexity_score"`
 }
 
 // CodebaseScanner scans the project codebase to estimate total size and complexity.
 type CodebaseScanner struct {
-	rootPath          string
-	excludedPatterns  []string
-	maxDepth          int // 0 = unlimited
+	rootPath         string
+	excludedPatterns []string
+	maxDepth         int // 0 = unlimited
 }
 
 // NewCodebaseScanner creates a new scanner rooted at the given path.

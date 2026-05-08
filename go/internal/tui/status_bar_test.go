@@ -22,13 +22,13 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	budget := uint32(200_000)
 	branch := "main"
 	bar := StatusBar{
-		Model:           "claude-sonnet-4",
-		InputTokens:     12_000,
-		OutputTokens:    847,
-		TokenBudget:     &budget,
-		CostUSD:         0.042,
-		SessionID:       "abc123def456",
-		GitBranch:       &branch,
+		Model:             "claude-sonnet-4",
+		InputTokens:       12_000,
+		OutputTokens:      847,
+		TokenBudget:       &budget,
+		CostUSD:           0.042,
+		SessionID:         "abc123def456",
+		GitBranch:         &branch,
 		ContextWindowUsed: 0,
 	}
 	line := bar.FormatPlain(200)
@@ -49,6 +49,24 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	}
 }
 
+func TestFormatPlainShowsSuperpowerStatus(t *testing.T) {
+	bar := DefaultStatusBar()
+	bar.Superpower = "brainstorming · gate active"
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "Superpower:brainstorming · gate active") {
+		t.Fatalf("expected superpower status in status line, got: %s", line)
+	}
+}
+
+func TestFormatPlainShowsTokenSpeed(t *testing.T) {
+	bar := DefaultStatusBar()
+	bar.TokensPerSecond = 24.5
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "speed:24.5 tok/s") {
+		t.Fatalf("expected token speed in status line, got: %s", line)
+	}
+}
+
 func TestInSegmentShownWithMax(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -66,12 +84,40 @@ func TestInSegmentShownWithMax(t *testing.T) {
 	}
 }
 
+func TestInSegmentClampsOverLimitUsage(t *testing.T) {
+	ctxMax := uint32(200_000)
+	bar := DefaultStatusBar()
+	bar.ContextWindowUsed = 300_000
+	bar.ContextWindowMax = &ctxMax
+
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "in:200,000+/200k") ||
+		strings.Contains(line, "300,000/200k") {
+		t.Fatalf("expected context window display to cap at max with overflow marker, got: %s", line)
+	}
+}
+
 func TestInSegmentShownWithoutMax(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.ContextWindowUsed = 12_345
 	line := bar.FormatPlain(200)
 	if !strings.Contains(line, "in:12,345") {
 		t.Errorf("expected 'in:12,345' in status line, got: %s", line)
+	}
+}
+
+func TestLlmStatusLineClampsContextPercent(t *testing.T) {
+	ctxMax := uint32(200_000)
+	bar := DefaultStatusBar()
+	bar.LlmStatus = LlmStreaming
+	bar.ContextWindowUsed = 300_000
+	bar.ContextWindowMax = &ctxMax
+
+	var out strings.Builder
+	bar.queueLlmStatusLine(&out, 160)
+	rendered := out.String()
+	if !strings.Contains(rendered, "100%") || strings.Contains(rendered, "150%") {
+		t.Fatalf("expected live status line to cap context percent at 100%%, got: %s", rendered)
 	}
 }
 
@@ -144,12 +190,12 @@ func TestLlmStatusString(t *testing.T) {
 		want   string
 	}{
 		{LlmIdle, "idle"},
-		{LlmWaiting, "waiting…"},
-		{LlmPromptProcessing, "processing…"},
-		{LlmThinking, "thinking…"},
-		{LlmStreaming, "streaming…"},
-		{LlmPlanning, "planning…"},
-		{LlmExecutingTool, "executing…"},
+		{LlmWaiting, "waiting"},
+		{LlmPromptProcessing, "processing"},
+		{LlmThinking, "thinking"},
+		{LlmStreaming, "streaming"},
+		{LlmPlanning, "planning"},
+		{LlmExecutingTool, "executing"},
 	}
 	for _, tt := range tests {
 		if got := tt.status.String(); got != tt.want {

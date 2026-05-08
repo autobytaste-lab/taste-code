@@ -1,0 +1,34 @@
+package gateway
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestWorkerManagerStartsOneWorkerPerProjectAndStopsForMemoryPressure(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	manager := NewWorkerManager(repo, func() time.Time { return now })
+
+	first, err := manager.EnsureWorker(ctx, "proj-1")
+	if err != nil {
+		t.Fatalf("EnsureWorker first: %v", err)
+	}
+	second, err := manager.EnsureWorker(ctx, "proj-1")
+	if err != nil {
+		t.Fatalf("EnsureWorker second: %v", err)
+	}
+	if first.ID != second.ID {
+		t.Fatalf("expected worker reuse, got %q and %q", first.ID, second.ID)
+	}
+
+	stopped, err := manager.StopIdleForMemoryPressure(ctx, 1)
+	if err != nil {
+		t.Fatalf("StopIdleForMemoryPressure: %v", err)
+	}
+	if stopped != 1 {
+		t.Fatalf("stopped = %d", stopped)
+	}
+}

@@ -1,3 +1,4 @@
+// GreenLevel enum (TargetedTests → Package → Workspace → MergeReady) defines test coverage depth required before merge. GreenContract specifies minimum level and verification commands per project type.
 package runtime
 
 import "fmt"

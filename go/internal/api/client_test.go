@@ -2,11 +2,16 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -15,6 +20,9 @@ import (
 // newTestClient creates a minimal client for testing without full config validation.
 func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Client {
 	t.Helper()
+	if envName := config.ProviderBaseURLEnv(provider); envName != "" {
+		t.Setenv(envName, "")
+	}
 	model := "claude-sonnet-4-20250514"
 	featureCfg := config.RuntimeFeatureConfig{
 		Model:           &model,
@@ -36,6 +44,9 @@ func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Clie
 
 func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL string, model string) *Client {
 	t.Helper()
+	if envName := config.ProviderBaseURLEnv(provider); envName != "" {
+		t.Setenv(envName, "")
+	}
 	featureCfg := config.RuntimeFeatureConfig{
 		Model:           &model,
 		DefaultProvider: ptrString(provider.String()),
@@ -60,9 +71,9 @@ func TestDefaultBaseURL(t *testing.T) {
 		want     string
 	}{
 		{config.ProviderAnthropic, "https://api.anthropic.com"},
-		{config.ProviderOpenAI, "https://api.openai.com"},
-		{config.ProviderXAI, "https://api.x.ai"},
-		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode"},
+		{config.ProviderOpenAI, "https://api.openai.com/v1"},
+		{config.ProviderXAI, "https://api.x.ai/v1"},
+		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode/v1"},
 	}
 
 	for _, tt := range tests {
@@ -77,6 +88,817 @@ func TestDefaultBaseURL(t *testing.T) {
 	// Unknown provider falls back to Anthropic
 	if got := defaultBaseURL(config.Provider(99)); got != "https://api.anthropic.com" {
 		t.Errorf("defaultBaseURL(unknown) = %q, want https://api.anthropic.com", got)
+	}
+}
+
+func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
+	client := newSharedHTTPClient()
+	if client.Timeout != 0 {
+		t.Fatalf("shared streaming client timeout = %v, want no whole-request timeout", client.Timeout)
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+	}
+	if transport.ResponseHeaderTimeout != 10*time.Minute {
+		t.Fatalf("streaming client response-header timeout = %v, want 10m", transport.ResponseHeaderTimeout)
+	}
+}
+
+func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
+	client := newSharedHTTPClient(2500 * time.Millisecond)
+	if client.Timeout != 2500*time.Millisecond {
+		t.Fatalf("shared streaming client timeout = %v, want 2500ms", client.Timeout)
+	}
+}
+
+func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	var gotPath string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if gotPath != "/models" {
+		t.Fatalf("health path = %q, want /models", gotPath)
+	}
+	if gotAuth != "Bearer sk-test" {
+		t.Fatalf("Authorization = %q, want Bearer sk-test", gotAuth)
+	}
+}
+
+func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_AUTH_TOKEN", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	codexHome := filepath.Join(t.TempDir(), ".codex")
+	t.Setenv("CODEX_HOME", codexHome)
+	if err := os.MkdirAll(codexHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	token := testJWT(time.Now().Add(time.Hour))
+	authJSON := fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"access_token":%q,"refresh_token":"refresh"}}`, token)
+	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(authJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	provider := config.ProviderOpenAI.String()
+	model := "gpt-5.4"
+	baseURL := server.URL
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         &baseURL,
+			Auth:            "oauth",
+			OAuthProvider:   "codex",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if gotAuth != "Bearer "+token {
+		t.Fatalf("Authorization = %q, want codex OAuth bearer", gotAuth)
+	}
+}
+
+func TestClientDoesNotSendCodexOAuthToCustomOpenAIBaseURLByDefault(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_AUTH_TOKEN", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	codexHome := filepath.Join(t.TempDir(), ".codex")
+	t.Setenv("CODEX_HOME", codexHome)
+	if err := os.MkdirAll(codexHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	token := testJWT(time.Now().Add(time.Hour))
+	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"access_token":%q}}`, token)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if gotAuth != "" {
+		t.Fatalf("Authorization = %q, want no automatic OAuth bearer for custom baseURL", gotAuth)
+	}
+}
+
+func TestClientNamedOpenAIProviderCanRequireOAuthTokenEnv(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("TASTECODE_TEST_OPENAI_OAUTH", "oauth-from-env")
+	providerName := "openai-chatgpt"
+	model := "gpt-5.4"
+	baseURL := ""
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+	}))
+	defer server.Close()
+	baseURL = server.URL
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:          "openai",
+					BaseURL:       baseURL,
+					Auth:          "oauth",
+					OAuthProvider: "chatgpt",
+					OAuthTokenEnv: "TASTECODE_TEST_OPENAI_OAUTH",
+					Enabled:       boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI || client.BaseURL() != baseURL {
+		t.Fatalf("client provider/baseURL = %s %s", client.Provider(), client.BaseURL())
+	}
+	text, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "hi"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("GenerateText error: %v", err)
+	}
+	if text != "ok" {
+		t.Fatalf("text = %q, want ok", text)
+	}
+	if gotAuth != "Bearer oauth-from-env" {
+		t.Fatalf("Authorization = %q, want OAuth env bearer", gotAuth)
+	}
+}
+
+func TestClientChatGPTAliasUsesResponsesAPIWithOAuthBearer(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("TASTECODE_TEST_OPENAI_OAUTH", "oauth-from-env")
+	providerName := "openai-chatgpt"
+	model := "gpt-5.5"
+	var gotPath string
+	var gotAuth string
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"resp_test","object":"response","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:          "chatgpt",
+					BaseURL:       server.URL + "/v1",
+					Auth:          "oauth",
+					OAuthProvider: "chatgpt",
+					OAuthTokenEnv: "TASTECODE_TEST_OPENAI_OAUTH",
+					Enabled:       boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	text, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("write a haiku about ai"),
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("GenerateText error: %v", err)
+	}
+	if text != "ok" {
+		t.Fatalf("text = %q, want ok", text)
+	}
+	if gotPath != "/v1/responses" {
+		t.Fatalf("request path = %q, want /v1/responses", gotPath)
+	}
+	if gotAuth != "Bearer oauth-from-env" {
+		t.Fatalf("Authorization = %q, want OAuth bearer", gotAuth)
+	}
+	if gotBody["model"] != "gpt-5.5" || gotBody["max_output_tokens"] != float64(16) || gotBody["store"] != true {
+		t.Fatalf("unexpected Responses body: %#v", gotBody)
+	}
+	if _, ok := gotBody["input"].([]interface{}); !ok {
+		t.Fatalf("Responses body should use input array: %#v", gotBody)
+	}
+	if _, exists := gotBody["messages"]; exists {
+		t.Fatalf("Responses body should not use chat messages: %#v", gotBody)
+	}
+}
+
+func TestClientCodexOAuthRoutesOfficialBaseURLToCodexBackend(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	t.Setenv("OPENAI_BASE_URL", "")
+	tokenPath := filepath.Join(t.TempDir(), "auth.json")
+	token := testJWT(time.Now().Add(time.Hour))
+	if err := os.WriteFile(tokenPath, []byte(fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"access_token":%q,"account_id":"acct_test"}}`, token)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if accountID := readCodexOAuthAccountIDFile(tokenPath); accountID != "acct_test" {
+		t.Fatalf("test auth account id = %q, want acct_test", accountID)
+	}
+
+	var gotPath string
+	var gotAuth string
+	var gotAccount string
+	var gotOrigin string
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		gotAccount = r.Header.Get("ChatGPT-Account-Id")
+		gotOrigin = r.Header.Get("Origin")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"resp_test","object":"response","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+	oldCodexBaseURL := openAICodexBackendBaseURL
+	openAICodexBackendBaseURL = server.URL + "/backend-api/codex"
+	t.Cleanup(func() {
+		openAICodexBackendBaseURL = oldCodexBaseURL
+	})
+
+	provider := "codex"
+	model := "gpt-5.5"
+	officialOpenAIBaseURL := "https://api.openai.com/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         &officialOpenAIBaseURL,
+			Auth:            "oauth",
+			OAuthProvider:   "codex",
+			OAuthTokenPath:  tokenPath,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.BaseURL() != server.URL+"/backend-api/codex" {
+		t.Fatalf("base URL = %q, want Codex backend", client.BaseURL())
+	}
+	text, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("hello"),
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("GenerateText error: %v", err)
+	}
+	if text != "ok" {
+		t.Fatalf("text = %q, want ok", text)
+	}
+	if gotPath != "/backend-api/codex/responses" {
+		t.Fatalf("request path = %q, want Codex backend responses path", gotPath)
+	}
+	if gotAuth != "Bearer "+token {
+		t.Fatalf("Authorization = %q, want Codex OAuth bearer", gotAuth)
+	}
+	if gotAccount != "acct_test" {
+		t.Fatalf("ChatGPT-Account-Id = %q, want acct_test", gotAccount)
+	}
+	if gotOrigin != "https://chatgpt.com" {
+		t.Fatalf("Origin = %q, want chatgpt origin", gotOrigin)
+	}
+	if gotBody["model"] != "gpt-5.5" {
+		t.Fatalf("request body = %#v, want model gpt-5.5", gotBody)
+	}
+	if gotBody["store"] != false {
+		t.Fatalf("Codex backend request store = %#v, want false", gotBody["store"])
+	}
+	if _, ok := gotBody["max_output_tokens"]; ok {
+		t.Fatalf("Codex backend request should omit max_output_tokens: %#v", gotBody)
+	}
+	if _, ok := gotBody["max_tokens"]; ok {
+		t.Fatalf("Codex backend request should omit max_tokens: %#v", gotBody)
+	}
+	if _, ok := gotBody["temperature"]; ok {
+		t.Fatalf("Codex backend request should omit temperature: %#v", gotBody)
+	}
+}
+
+func TestClientCodexDefaultProviderIgnoresStaleLocalOpenAIBaseURL(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:1234/v1")
+	oldCodexBaseURL := openAICodexBackendBaseURL
+	openAICodexBackendBaseURL = "https://chatgpt.com/backend-api/codex"
+	t.Cleanup(func() {
+		openAICodexBackendBaseURL = oldCodexBaseURL
+	})
+
+	provider := "codex"
+	model := "gpt-5.5"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Auth:            "oauth",
+			OAuthProvider:   "codex",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.BaseURL() != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("base URL = %q, want Codex backend despite stale local OPENAI_BASE_URL", client.BaseURL())
+	}
+}
+
+func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Working\"}\n\n")
+		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_read\",\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"README.md\\\"}\"}\n\n")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7,\"output_tokens\":3,\"total_tokens\":10}}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	desc := "Read a file"
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("read README"),
+	}, SendOptions{Tools: []ToolDef{{Name: "read_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)}}})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	var toolUse *types.AssistantEvent
+	var usage *types.TokenUsage
+	for evt := range eventsCh {
+		switch evt.Type {
+		case types.EventTextDelta:
+			text.WriteString(evt.TextDelta)
+		case types.EventToolUse:
+			copyEvt := evt
+			toolUse = &copyEvt
+		case types.EventUsage:
+			usage = evt.Usage
+		case "error":
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if gotPath != "/v1/responses" {
+		t.Fatalf("request path = %q, want /v1/responses", gotPath)
+	}
+	if text.String() != "Working" {
+		t.Fatalf("text = %q, want Working", text.String())
+	}
+	if toolUse == nil || toolUse.ToolUseID != "call_read" || toolUse.ToolName != "read_file" || toolUse.ToolInput != `{"path":"README.md"}` {
+		t.Fatalf("tool use = %#v, want read_file call", toolUse)
+	}
+	if usage == nil || usage.InputTokens != 7 || usage.OutputTokens != 3 {
+		t.Fatalf("usage = %#v, want 7/3", usage)
+	}
+}
+
+func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1,\"total_tokens\":4}}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if text.String() != "ok" {
+		t.Fatalf("text = %q, want ok", text.String())
+	}
+}
+
+func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
+		fmt.Fprint(w, "event: response.output_text.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if text.String() != "ok" {
+		t.Fatalf("text = %q, want one ok", text.String())
+	}
+}
+
+func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	temp := 0.2
+	desc := "Get current weather"
+	opts := SendOptions{
+		SystemPrompt: "You are helpful.",
+		MaxTokens:    64,
+		Temperature:  &temp,
+		ToolChoice:   &ToolChoice{Type: "auto"},
+		Tools: []ToolDef{{
+			Name:        "get_current_weather",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"properties":{
+					"location":{"type":"string"},
+					"unit":{"type":"string","enum":["celsius","fahrenheit"]}
+				},
+				"required":["location","unit"],
+				"additionalProperties":false
+			}`),
+		}},
+	}
+
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("What is the weather like in Boston today?"),
+	}, opts, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	if req["model"] != "gpt-4.1" || req["max_output_tokens"] != float64(64) || req["stream"] != true || req["store"] != true {
+		t.Fatalf("unexpected create response body: %#v", req)
+	}
+	if req["instructions"] != "You are helpful." || req["temperature"] != temp || req["tool_choice"] != "auto" {
+		t.Fatalf("unexpected optional fields in body: %#v", req)
+	}
+	if _, ok := req["input"].([]interface{}); !ok {
+		t.Fatalf("input = %#v, want Responses input array", req["input"])
+	}
+	tools := req["tools"].([]interface{})
+	tool := tools[0].(map[string]interface{})
+	if tool["type"] != "function" || tool["name"] != "get_current_weather" || tool["strict"] != true {
+		t.Fatalf("unexpected Responses function tool shape: %#v", tool)
+	}
+	params := tool["parameters"].(map[string]interface{})
+	requireStringSet(t, params["required"], []string{"location", "unit"})
+	if params["additionalProperties"] != false {
+		t.Fatalf("parameters.additionalProperties = %v, want false", params["additionalProperties"])
+	}
+}
+
+func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("Run ls"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewToolUseBlock("call_MAu7EurXbjyHjAD5podUo80v", "bash", `{"command":"ls"}`),
+		}),
+		types.NewToolResult("call_MAu7EurXbjyHjAD5podUo80v", "bash", "file1\nfile2", false),
+	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	input := req["input"].([]interface{})
+	functionCall := input[1].(map[string]interface{})
+	if functionCall["type"] != "function_call" || functionCall["call_id"] != "call_MAu7EurXbjyHjAD5podUo80v" {
+		t.Fatalf("unexpected function call input: %#v", functionCall)
+	}
+	if _, ok := functionCall["id"]; ok {
+		t.Fatalf("Responses function_call replay must omit id unless an fc_ item id is available: %#v", functionCall)
+	}
+	output := input[2].(map[string]interface{})
+	if output["type"] != "function_call_output" || output["call_id"] != "call_MAu7EurXbjyHjAD5podUo80v" {
+		t.Fatalf("unexpected function call output: %#v", output)
+	}
+}
+
+func TestBuildOpenAIResponsesRequestDropsFunctionCallsWithoutOutputs(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("Run search"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewTextBlock("I will search."),
+			types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+		}),
+		types.NewUserText("start a fresh question"),
+	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	input := req["input"].([]interface{})
+	for _, raw := range input {
+		item := raw.(map[string]interface{})
+		if item["type"] == "function_call" || item["type"] == "function_call_output" {
+			t.Fatalf("unpaired function call item should be dropped: %#v", input)
+		}
+	}
+	if len(input) != 3 {
+		t.Fatalf("input len = %d, want user + assistant text + user: %#v", len(input), input)
+	}
+}
+
+func TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas(t *testing.T) {
+	desc := "Execute a shell command"
+	tools := openAIResponsesTools([]ToolDef{{
+		Name:        "bash",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"required":["command"],
+			"properties":{
+				"command":{"type":"string"},
+				"timeout":{"type":"integer","minimum":1},
+				"filesystemMode":{"type":"string","enum":["off","workspace-only","allow-list"]},
+				"allowedMounts":{"type":"array","items":{"type":"string"}}
+			},
+			"additionalProperties":false
+		}`),
+	}})
+	if len(tools) != 1 {
+		t.Fatalf("tools len = %d, want 1", len(tools))
+	}
+	params := tools[0]["parameters"].(map[string]interface{})
+	requireStringSet(t, params["required"], []string{"allowedMounts", "command", "filesystemMode", "timeout"})
+	if params["additionalProperties"] != false {
+		t.Fatalf("additionalProperties = %v, want false", params["additionalProperties"])
+	}
+
+	props := params["properties"].(map[string]interface{})
+	command := props["command"].(map[string]interface{})
+	if command["type"] != "string" {
+		t.Fatalf("required command type = %v, want string", command["type"])
+	}
+	timeout := props["timeout"].(map[string]interface{})
+	if !schemaTypeContains(timeout, "integer") || !schemaTypeContains(timeout, "null") {
+		t.Fatalf("optional timeout type = %v, want integer|null", timeout["type"])
+	}
+	allowedMounts := props["allowedMounts"].(map[string]interface{})
+	if !schemaTypeContains(allowedMounts, "array") || !schemaTypeContains(allowedMounts, "null") {
+		t.Fatalf("optional allowedMounts type = %v, want array|null", allowedMounts["type"])
+	}
+	filesystemMode := props["filesystemMode"].(map[string]interface{})
+	if !schemaTypeContains(filesystemMode, "string") || !schemaTypeContains(filesystemMode, "null") {
+		t.Fatalf("optional filesystemMode type = %v, want string|null", filesystemMode["type"])
+	}
+	if !enumContainsNull(filesystemMode["enum"]) {
+		t.Fatalf("optional filesystemMode enum = %v, want null allowed", filesystemMode["enum"])
+	}
+}
+
+func TestOpenAIResponsesToolsStripUnsupportedFormatKeyword(t *testing.T) {
+	desc := "Fetch a URL"
+	tools := openAIResponsesTools([]ToolDef{{
+		Name:        "web_fetch",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"required":["url","prompt"],
+			"properties":{
+				"url":{"type":"string","format":"uri"},
+				"prompt":{"type":"string"}
+			},
+			"additionalProperties":false
+		}`),
+	}})
+	params := tools[0]["parameters"].(map[string]interface{})
+	props := params["properties"].(map[string]interface{})
+	urlSchema := props["url"].(map[string]interface{})
+	if _, ok := urlSchema["format"]; ok {
+		t.Fatalf("Responses tool schema must not include unsupported format keyword: %v", urlSchema)
+	}
+	requireStringSet(t, params["required"], []string{"prompt", "url"})
+}
+
+func TestClientCheckHealthReportsHTTPFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad auth", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	err := client.CheckHealth(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("CheckHealth error = %v, want HTTP 401", err)
+	}
+}
+
+func TestClientSendMessageInvalidModelShowsProviderModelList(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	var sawModelsRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":{"message":"The model bad-model does not exist or you do not have access to it.","code":"model_not_found","param":"model"}}`))
+		case "/v1/models":
+			sawModelsRequest = true
+			if got := r.Header.Get("Authorization"); got != "Bearer sk-test" {
+				t.Fatalf("models Authorization = %q, want bearer", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"data":[{"id":"gpt-5.5"},{"id":"gpt-5.4"},{"id":"gpt-4.1-mini"}]}`))
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClientWithModel(t, config.ProviderOpenAI, server.URL+"/v1", "bad-model")
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("hello"),
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var errText string
+	for event := range eventsCh {
+		if event.Type == "error" {
+			errText = event.TextDelta
+		}
+	}
+	if !sawModelsRequest {
+		t.Fatalf("expected client to fetch provider model list")
+	}
+	for _, want := range []string{`Model "bad-model" is not available`, "Available models", "gpt-5.5", "gpt-5.4", "gpt-4.1-mini", "--model"} {
+		if !strings.Contains(errText, want) {
+			t.Fatalf("error text missing %q:\n%s", want, errText)
+		}
+	}
+	if strings.Contains(errText, "HTTP 404") {
+		t.Fatalf("expected model guidance instead of raw HTTP error:\n%s", errText)
+	}
+}
+
+func TestClientGenerateTextInvalidModelShowsProviderModelList(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"unknown model local-bad","code":"invalid_model"}}`))
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"models":["local-good","local-fast"]}`))
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClientWithModel(t, config.ProviderOpenAI, server.URL+"/v1", "local-bad")
+	_, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("hello"),
+	}, SendOptions{MaxTokens: 16})
+	if err == nil {
+		t.Fatal("GenerateText error = nil, want model guidance")
+	}
+	for _, want := range []string{`Model "local-bad" is not available`, "local-good", "local-fast"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error missing %q:\n%s", want, err.Error())
+		}
 	}
 }
 
@@ -178,6 +1000,262 @@ func TestBuildRequestOpenAI(t *testing.T) {
 	userMsg := messages[1].(map[string]interface{})
 	if userMsg["role"] != "user" {
 		t.Errorf("user message role = %v, want user", userMsg["role"])
+	}
+	if userMsg["content"] != "Hello" {
+		t.Errorf("user message content = %v, want Hello", userMsg["content"])
+	}
+	if _, ok := userMsg["blocks"]; ok {
+		t.Fatalf("OpenAI wire message must not include internal blocks field: %+v", userMsg)
+	}
+}
+
+func TestBuildRequestAnthropicIncludesTools(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
+	desc := "Write a file"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "write_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}}}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "write a file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tools, ok := req["tools"].([]interface{})
+	if !ok || len(tools) != 1 {
+		t.Fatalf("expected one Anthropic tool definition, got: %s", body)
+	}
+	tool := tools[0].(map[string]interface{})
+	if tool["name"] != "write_file" {
+		t.Fatalf("tool name = %v; want write_file", tool["name"])
+	}
+	if _, ok := tool["input_schema"]; !ok {
+		t.Fatalf("tool missing input_schema: %v", tool)
+	}
+}
+
+func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Edit a file"
+	opts := SendOptions{
+		ToolChoice: &ToolChoice{Type: "auto"},
+		Tools: []ToolDef{{
+			Name:        "edit_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","required":["path","old_string","new_string"],"properties":{"path":{"type":"string"}}}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "edit a file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tools, ok := req["tools"].([]interface{})
+	if !ok || len(tools) != 1 {
+		t.Fatalf("expected one OpenAI tool definition, got: %s", body)
+	}
+	tool := tools[0].(map[string]interface{})
+	if tool["type"] != "function" {
+		t.Fatalf("tool type = %v; want function", tool["type"])
+	}
+	function := tool["function"].(map[string]interface{})
+	if function["name"] != "edit_file" {
+		t.Fatalf("function name = %v; want edit_file", function["name"])
+	}
+	if _, ok := function["parameters"]; !ok {
+		t.Fatalf("function missing parameters: %v", function)
+	}
+	if req["tool_choice"] != "auto" {
+		t.Fatalf("tool_choice = %v; want auto", req["tool_choice"])
+	}
+}
+
+func TestBuildRequestOpenAINormalizesToolParametersProperties(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Return structured output"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "structured_output",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "return json"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tool := req["tools"].([]interface{})[0].(map[string]interface{})
+	function := tool["function"].(map[string]interface{})
+	parameters := function["parameters"].(map[string]interface{})
+	if parameters["type"] != "object" {
+		t.Fatalf("parameters.type = %v; want object", parameters["type"])
+	}
+	if _, ok := parameters["properties"].(map[string]interface{}); !ok {
+		t.Fatalf("parameters.properties missing or wrong type: %v", parameters)
+	}
+}
+
+func TestBuildRequestOpenAINormalizesNestedObjectSchemas(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	desc := "Update todos"
+	opts := SendOptions{
+		Tools: []ToolDef{{
+			Name:        "todo_write",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"properties":{
+					"todos":{
+						"type":"array",
+						"items":{
+							"type":"object",
+							"properties":{"content":{"type":"string"}}
+						}
+					}
+				}
+			}`),
+		}},
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "update todos"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	tool := req["tools"].([]interface{})[0].(map[string]interface{})
+	function := tool["function"].(map[string]interface{})
+	parameters := function["parameters"].(map[string]interface{})
+	todos := parameters["properties"].(map[string]interface{})["todos"].(map[string]interface{})
+	itemSchema := todos["items"].(map[string]interface{})
+	if _, ok := itemSchema["properties"].(map[string]interface{}); !ok {
+		t.Fatalf("nested item properties missing: %v", itemSchema)
+	}
+	if itemSchema["additionalProperties"] != false {
+		t.Fatalf("nested item additionalProperties = %v; want false", itemSchema["additionalProperties"])
+	}
+}
+
+func TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	client := newTestClientWithModel(t, config.ProviderOpenAI, server.URL+"/v1/chat/completions", "gpt-4o")
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	for range eventsCh {
+	}
+
+	if gotPath != "/v1/chat/completions" {
+		t.Fatalf("request path = %q; want /v1/chat/completions", gotPath)
+	}
+}
+
+func TestBuildRequestDefaultsMaxTokensWhenUnset(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["max_tokens"] != float64(4096) {
+		t.Fatalf("max_tokens = %v, want 4096; body=%s", req["max_tokens"], body)
+	}
+}
+
+func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Run ls"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{
+			{Type: "tool_use", ToolUseID: "call_1", ToolName: "bash", ToolInput: `{"command":"ls"}`},
+		}},
+		types.NewToolResult("call_1", "bash", "file1\nfile2", false),
+	}, SendOptions{MaxTokens: 512})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	messages := req["messages"].([]interface{})
+	if len(messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %s", len(messages), body)
+	}
+
+	userMsg := messages[0].(map[string]interface{})
+	if userMsg["role"] != "user" || userMsg["content"] != "Run ls" {
+		t.Fatalf("bad user message: %+v", userMsg)
+	}
+	if _, ok := userMsg["blocks"]; ok {
+		t.Fatalf("user message leaked internal blocks: %+v", userMsg)
+	}
+
+	assistantMsg := messages[1].(map[string]interface{})
+	if assistantMsg["role"] != "assistant" {
+		t.Fatalf("assistant role = %v", assistantMsg["role"])
+	}
+	toolCalls, ok := assistantMsg["tool_calls"].([]interface{})
+	if !ok || len(toolCalls) != 1 {
+		t.Fatalf("assistant tool_calls = %#v, want one call", assistantMsg["tool_calls"])
+	}
+	if assistantMsg["content"] != "" {
+		t.Fatalf("assistant content = %#v, want empty string", assistantMsg["content"])
+	}
+
+	toolMsg := messages[2].(map[string]interface{})
+	if toolMsg["role"] != "tool" || toolMsg["tool_call_id"] != "call_1" || toolMsg["content"] != "file1\nfile2" {
+		t.Fatalf("bad tool message: %+v", toolMsg)
 	}
 }
 
@@ -329,6 +1407,440 @@ func TestClientStreamingOpenAI(t *testing.T) {
 	}
 }
 
+func TestClientGenerateTextOpenAICompatibleUsesNonStreamingAPI(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Which users should use the CLI first?"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":8}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should send stream=false")
+	}
+	if got != "Which users should use the CLI first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"Which workflow should v1 prove first?"}]},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Which workflow should v1 prove first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze\n2. Final Selection:\n\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "What single friction point should the CLI notes app remove first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Which users\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\" should v1 serve?\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"total_tokens\":11}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should request stream=false")
+	}
+	if got != "Which users should v1 serve?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Which workflow\"}\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" should GSD plan first?\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Which workflow should GSD plan first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProvider(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: message_start\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\"}\n\n")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Who should\"}}\n\n")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" use v1 first?\"}}\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if got != "Who should use v1 first?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientGenerateTextAnthropicUsesNonStreamingAPI(t *testing.T) {
+	var sawStream bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		sawStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"What should v1 prove?"}],"model":"claude-test","usage":{"input_tokens":5,"output_tokens":6}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderAnthropic, server.URL)
+	got, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		types.NewUserText("generate one question"),
+	}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if sawStream {
+		t.Fatal("GenerateText should send stream=false")
+	}
+	if got != "What should v1 prove?" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) {
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		var req map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		tools, _ := req["tools"].([]interface{})
+		stream, _ := req["stream"].(bool)
+		if requestCount == 1 {
+			if len(tools) <= 7 {
+				t.Fatalf("first request should contain the full tool list, got %d", len(tools))
+			}
+			if !stream {
+				t.Fatal("first request should be streamed")
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("<html>Internal Server Error</html>"))
+			return
+		}
+
+		if len(tools) != 1 {
+			t.Fatalf("adaptive fallback request should contain only inferred write_file tool, got %d", len(tools))
+		}
+		tool := tools[0].(map[string]interface{})
+		function := tool["function"].(map[string]interface{})
+		if function["name"] != "write_file" {
+			t.Fatalf("adaptive fallback tool = %v; want write_file", function["name"])
+		}
+		if requestCount == 2 {
+			if !stream {
+				t.Fatal("first fallback request should still be streamed")
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("<html>Internal Server Error</html>"))
+			return
+		}
+		if stream {
+			t.Fatal("second fallback request should disable streaming")
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"chatcmpl_retry","choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_write","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"readme.txt\",\"content\":\"hello\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	desc := "tool"
+	opts := SendOptions{
+		Tools: []ToolDef{
+			{Name: "bash", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}}}`)},
+			{Name: "read_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
+			{Name: "write_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}`)},
+			{Name: "edit_file", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"}}}`)},
+			{Name: "glob_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"}}}`)},
+			{Name: "grep_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"}}}`)},
+			{Name: "tool_search", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`)},
+			{Name: "structured_output", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`)},
+		},
+	}
+
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "create file"}}},
+	}, opts)
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if requestCount != 3 {
+		t.Fatalf("request count = %d; want streamed and non-stream fallback retries", requestCount)
+	}
+	if got.String() != "" {
+		t.Fatalf("streamed text = %q; want empty text for tool call response", got.String())
+	}
+}
+
+func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`data:{"choices":[{"delta":{"role":"assistant","content":"Hi"},"finish_reason":null}]}`,
+			`data:{"choices":[{"delta":{"content":" there"},"finish_reason":null}]}`,
+			`data:[DONE]`,
+		}
+		for _, event := range events {
+			w.Write([]byte(event + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+	}
+	if got.String() != "Hi there" {
+		t.Fatalf("streamed text = %q, want Hi there", got.String())
+	}
+}
+
+func TestClientStreamingOpenAIForwardsPromptProcessingEvents(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte("event: prompt_processing.start\n\n"))
+		w.Write([]byte("event: prompt_processing.progress\n"))
+		w.Write([]byte("data: {\"progress\":0.5}\n\n"))
+		w.Write([]byte("event: prompt_processing.end\n\n"))
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var eventTypes []types.EventType
+	for evt := range eventsCh {
+		eventTypes = append(eventTypes, evt.Type)
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+
+	wantOrder := []types.EventType{types.EventPromptProcessing, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventTextDelta}
+	if len(eventTypes) < len(wantOrder) {
+		t.Fatalf("events = %v, want at least %v", eventTypes, wantOrder)
+	}
+	for i, want := range wantOrder {
+		if eventTypes[i] != want {
+			t.Fatalf("event[%d] = %s, want %s; all events: %v", i, eventTypes[i], want, eventTypes)
+		}
+	}
+}
+
+func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":""}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\""}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"command"}}]},"finish_reason":null}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\":\"ls -la\"}"}}]},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		}
+		for _, event := range events {
+			w.Write([]byte(event + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "list files"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var toolEvents []types.AssistantEvent
+	for evt := range eventsCh {
+		if evt.Type == types.EventToolUse {
+			toolEvents = append(toolEvents, evt)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if len(toolEvents) != 1 {
+		t.Fatalf("tool events = %#v; want one accumulated tool call", toolEvents)
+	}
+	got := toolEvents[0]
+	if got.ToolUseID != "call_1" || got.ToolName != "bash" || got.ToolInput != `{"command":"ls -la"}` {
+		t.Fatalf("tool event = %+v; want accumulated bash call", got)
+	}
+}
+
+func TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "create file"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{
+			{Type: "tool_use", ToolUseID: "828590822", ToolName: "bash", ToolInput: ""},
+			{Type: "tool_use", ToolInput: `{"`},
+			{Type: "tool_use", ToolInput: `command`},
+		}},
+		types.NewToolResult("828590822", "bash", "Error: bash requires a command", true),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal request: %v", err)
+	}
+	messages := req["messages"].([]interface{})
+	assistant := messages[1].(map[string]interface{})
+	toolCalls := assistant["tool_calls"].([]interface{})
+	if len(toolCalls) != 1 {
+		t.Fatalf("tool_calls = %#v; want only valid original call", toolCalls)
+	}
+	call := toolCalls[0].(map[string]interface{})
+	function := call["function"].(map[string]interface{})
+	if call["id"] != "828590822" || function["name"] != "bash" || function["arguments"] != "{}" {
+		t.Fatalf("sanitized call = %#v", call)
+	}
+}
+
+func TestClientStreamingOpenAINonSSEJSONFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{
+			"id": "msg-123",
+			"model": "gpt-4",
+			"choices": [{"message": {"role": "assistant", "content": "fallback text"}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+		}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderOpenAI, server.URL)
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			got.WriteString(evt.TextDelta)
+		}
+	}
+	if got.String() != "fallback text" {
+		t.Fatalf("fallback text = %q, want fallback text", got.String())
+	}
+}
+
 func TestClientHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
@@ -375,6 +1887,77 @@ func TestClientBaseURLFromConfig(t *testing.T) {
 
 	if client.BaseURL() != customURL {
 		t.Errorf("base URL = %q, want %q", client.BaseURL(), customURL)
+	}
+}
+
+func TestClientCapabilitiesFromConfigOverride(t *testing.T) {
+	model := "local-multimodal"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			ModelCapabilities: map[string]config.ModelCapabilityOverride{
+				"local-multimodal": {
+					Provider:     "openai",
+					Capabilities: []string{"tool all", "reasoning", "text to image", "image to text", "text to audio"},
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	caps := client.Capabilities()
+	for _, cap := range []ModelCapability{CapabilityToolCall, CapabilityReasoning, CapabilityTextToImage, CapabilityImageOutput, CapabilityImageToText, CapabilityVision, CapabilityTextToAudio, CapabilityAudioOutput} {
+		if !caps.Has(cap) {
+			t.Fatalf("client capabilities missing %s: %+v", cap, caps.Capabilities)
+		}
+	}
+}
+
+func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
+	configURL := "https://settings.example.com/v1"
+	envURL := "http://localhost:12345/v1"
+	model := "gpt-4o"
+	t.Setenv("OPENAI_BASE_URL", envURL)
+
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			BaseURL:         &configURL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.BaseURL() != envURL {
+		t.Fatalf("base URL = %q, want OPENAI_BASE_URL %q", client.BaseURL(), envURL)
+	}
+}
+
+func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
+	model := "gpt-4o"
+	timeoutURL := "http://localhost:8080/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			BaseURL:         &timeoutURL,
+			HTTPClient:      config.HTTPClientConfig{TimeoutMS: 12_345},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.httpClient.Timeout != 12345*time.Millisecond {
+		t.Fatalf("http client timeout = %v, want 12345ms", client.httpClient.Timeout)
 	}
 }
 
@@ -442,5 +2025,87 @@ func TestNewMessageStopEvent(t *testing.T) {
 	evt := types.NewMessageStopEvent()
 	if evt.Type != "message_stop" {
 		t.Errorf("type = %q, want message_stop", evt.Type)
+	}
+}
+
+func boolPtr(value bool) *bool {
+	return &value
+}
+
+func requireStringSet(t *testing.T, value interface{}, want []string) {
+	t.Helper()
+	got := map[string]bool{}
+	switch values := value.(type) {
+	case []string:
+		for _, item := range values {
+			got[item] = true
+		}
+	case []interface{}:
+		for _, item := range values {
+			text, ok := item.(string)
+			if !ok {
+				t.Fatalf("required contains non-string item %T", item)
+			}
+			got[text] = true
+		}
+	default:
+		t.Fatalf("required type = %T, want string array", value)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("required = %v, want %v", value, want)
+	}
+	for _, item := range want {
+		if !got[item] {
+			t.Fatalf("required = %v, missing %q", value, item)
+		}
+	}
+}
+
+func schemaTypeContains(schema map[string]interface{}, want string) bool {
+	switch values := schema["type"].(type) {
+	case string:
+		return values == want
+	case []string:
+		for _, value := range values {
+			if value == want {
+				return true
+			}
+		}
+	case []interface{}:
+		for _, value := range values {
+			if text, ok := value.(string); ok && text == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func enumContainsNull(value interface{}) bool {
+	switch values := value.(type) {
+	case []interface{}:
+		for _, item := range values {
+			if item == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func testJWT(exp time.Time) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	claims, _ := json.Marshal(map[string]int64{"exp": exp.Unix()})
+	payload := base64.RawURLEncoding.EncodeToString(claims)
+	return header + "." + payload + ".sig"
+}
+
+func TestClientEstimateTokensIncludesToolResultOutput(t *testing.T) {
+	client := newTestClient(t, config.ProviderAnthropic, "")
+	messages := []types.ConversationMessage{
+		types.NewToolResult("toolu_1", "grep_search", strings.Repeat("x", 4000), false),
+	}
+	if got := client.EstimateTokens(messages); got < 900 {
+		t.Fatalf("EstimateTokens for tool output = %d, want to include tool_result output", got)
 	}
 }

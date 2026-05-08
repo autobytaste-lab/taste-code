@@ -1,3 +1,4 @@
+// Hardened lifecycle state machine for MCP server boot sequences with retry/timeout on each phase (ConfigLoad → SpawnConnect → InitializeHandshake → ToolDiscovery → Ready). Implements exponential backoff and phase-level error surfacing.
 package runtime
 
 import (
@@ -15,16 +16,16 @@ type McpLifecyclePhase int
 
 const (
 	McpConfigLoad          McpLifecyclePhase = iota // config_load
-	McpServerRegistration                            // server_registration
-	McpSpawnConnect                                  // spawn_connect
-	McpInitializeHandshake                           // initialize_handshake
-	McpToolDiscovery                                 // tool_discovery
-	McpResourceDiscovery                             // resource_discovery
-	McpReady                                         // ready
-	McpInvocation                                    // invocation
-	McpErrorSurfacing                                // error_surfacing
-	McpShutdown                                      // shutdown
-	Mcpcleanup                                       // cleanup
+	McpServerRegistration                           // server_registration
+	McpSpawnConnect                                 // spawn_connect
+	McpInitializeHandshake                          // initialize_handshake
+	McpToolDiscovery                                // tool_discovery
+	McpResourceDiscovery                            // resource_discovery
+	McpReady                                        // ready
+	McpInvocation                                   // invocation
+	McpErrorSurfacing                               // error_surfacing
+	McpShutdown                                     // shutdown
+	Mcpcleanup                                      // cleanup
 )
 
 func (p McpLifecyclePhase) String() string {

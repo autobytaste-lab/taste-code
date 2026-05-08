@@ -1,3 +1,4 @@
+// ThresholdConfig with small/medium/large token thresholds for dynamic compaction decisions. Supports env var overrides (TASTECODE_COMPACT_SMALL/MEDIUM/LARGE) and reads from .tastecode/settings.json.
 package compact
 
 import (

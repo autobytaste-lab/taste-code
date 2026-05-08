@@ -1,3 +1,4 @@
+// NormalizeNameForMcp, UnwrapCcrProxyURL, McpServerSignature: exported helpers for server name normalization, CCR proxy URL unwrapping, and signature generation for deduplication.
 package mcp
 
 import (
@@ -142,7 +143,12 @@ func renderConfigSignature(cfg config.ScopedMcpServerConfig) string {
 			timeout,
 		)
 	case config.McpRemoteServerConfig:
-		return fmt.Sprintf("sse|%s|%s|%s|%s",
+		transport := strings.TrimSpace(c.Transport)
+		if transport == "" {
+			transport = "http"
+		}
+		return fmt.Sprintf("%s|%s|%s|%s|%s",
+			transport,
 			c.URL,
 			renderEnvSignature(c.Headers),
 			optrString(c.HeadersHelper),

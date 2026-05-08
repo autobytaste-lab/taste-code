@@ -1,0 +1,645 @@
+// Extracted from main.dart to keep server runtime controls maintainable.
+part of '../../main.dart';
+
+class _ServerControlDialog extends StatefulWidget {
+  const _ServerControlDialog({
+    required this.api,
+    required this.workspacePath,
+    required this.onPairRuntime,
+  });
+
+  final TasteCodeApi api;
+  final String workspacePath;
+  final VoidCallback onPairRuntime;
+
+  @override
+  State<_ServerControlDialog> createState() => _ServerControlDialogState();
+}
+
+class _ServerControlDialogState extends State<_ServerControlDialog> {
+  RuntimeSession? _session;
+  RuntimePairing? _pairing;
+  String _status = 'checking runtime';
+  String _errorText = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshRuntime());
+  }
+
+  Future<void> _refreshRuntime() async {
+    setState(() {
+      _status = 'checking runtime';
+      _errorText = '';
+    });
+    try {
+      final results = await Future.wait<Object>([
+        widget.api.fetchSession(),
+        widget.api.fetchPairing(),
+      ]);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _session = results[0] as RuntimeSession;
+        _pairing = results[1] as RuntimePairing;
+        _status = 'runtime online';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'runtime offline';
+        _errorText = error.toString();
+      });
+    }
+  }
+
+  Future<void> _copy(String value) async {
+    final text = value.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Copied')),
+    );
+  }
+
+  Future<void> _open(String value) async {
+    final text = value.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    await io.Process.run('/usr/bin/open', [text]);
+  }
+
+  String get _serverScriptPath {
+    final workspace = widget.workspacePath.trim();
+    if (workspace.isEmpty) {
+      return './server.sh';
+    }
+    return '$workspace/server.sh';
+  }
+
+  String get _serverLogPath {
+    final workspace = widget.workspacePath.trim();
+    if (workspace.isEmpty) {
+      return '.tastecode/server-control.log';
+    }
+    return '$workspace/.tastecode/server-control.log';
+  }
+
+  String get _localCommand =>
+      'cd ${shellQuote(widget.workspacePath)} && ./server.sh';
+
+  String get _tunnelCommand =>
+      'cd ${shellQuote(widget.workspacePath)} && ./server.sh --tunnel';
+
+  String get _mobilePairingText {
+    final pairing = _pairing;
+    if (pairing == null) {
+      return '';
+    }
+    final publicUrl = pairing.publicUrl.trim();
+    final url = publicUrl.isNotEmpty ? publicUrl : widget.api.baseUrl;
+    return 'TasteCode runtime\nURL: $url\nPairing code: ${pairing.code}\nExpires: ${pairing.expiresAt}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pairing = _pairing;
+    final publicUrl = pairing?.publicUrl.trim() ?? '';
+    final urls = <String>[
+      if (publicUrl.isNotEmpty) publicUrl,
+      widget.api.baseUrl,
+      if (pairing != null) ...pairing.lanUrls,
+    ].where((url) => url.trim().isNotEmpty).toSet().toList();
+
+    return AlertDialog(
+      backgroundColor: _surface,
+      title: const Text('Server Control'),
+      content: SizedBox(
+        width: 760,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ServerStatusStrip(
+                status: _status,
+                online: _session != null,
+                tunnelOnline: publicUrl.isNotEmpty,
+                session: _session,
+                apiBaseUrl: widget.api.baseUrl,
+              ),
+              const SizedBox(height: 12),
+              _ServerMetricGrid(
+                session: _session,
+                pairing: pairing,
+                apiBaseUrl: widget.api.baseUrl,
+              ),
+              if (_errorText.trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(_errorText, style: const TextStyle(color: _red)),
+              ],
+              const SizedBox(height: 16),
+              _ServerSectionHeader(
+                icon: Icons.phone_iphone,
+                title: 'Mobile Pairing',
+                actionLabel: pairing == null ? null : 'Copy Invite',
+                onAction:
+                    pairing == null ? null : () => _copy(_mobilePairingText),
+              ),
+              const SizedBox(height: 8),
+              if (pairing == null)
+                const Text(
+                  'Runtime pairing is unavailable until the server is online.',
+                  style: TextStyle(color: _muted, fontSize: 13),
+                )
+              else
+                _MobilePairingPanel(
+                  pairing: pairing,
+                  publicUrl: publicUrl,
+                  fallbackUrl: widget.api.baseUrl,
+                  onCopy: _copy,
+                ),
+              const SizedBox(height: 18),
+              const _ServerSectionHeader(
+                icon: Icons.link,
+                title: 'Runtime URLs',
+              ),
+              const SizedBox(height: 8),
+              for (final url in urls)
+                _ServerUrlRow(
+                  url: url,
+                  primary: url == publicUrl,
+                  onCopy: () => _copy(url),
+                  onOpen: () => _open(url),
+                ),
+              const Divider(color: _line, height: 28),
+              const _ServerSectionHeader(
+                icon: Icons.terminal,
+                title: 'Terminal Control',
+              ),
+              const SizedBox(height: 8),
+              _ServerCommandRow(
+                icon: Icons.play_arrow,
+                label: 'Local server',
+                command: _localCommand,
+                onCopy: _copy,
+              ),
+              _ServerCommandRow(
+                icon: Icons.cloud_outlined,
+                label: 'Cloudflare tunnel',
+                command: _tunnelCommand,
+                onCopy: _copy,
+              ),
+              _ServerCommandRow(
+                icon: Icons.stop,
+                label: 'Stop server',
+                command: 'Press Ctrl-C in the Terminal running server.sh',
+                onCopy: _copy,
+              ),
+              const SizedBox(height: 10),
+              _ServerOpsBar(
+                onRefresh: _refreshRuntime,
+                onOpenScript: () => _open(_serverScriptPath),
+                onOpenLog: () => _open(_serverLogPath),
+                onCopyLogPath: () => _copy(_serverLogPath),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: widget.onPairRuntime,
+          child: const Text('Pair Device'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ServerSectionHeader extends StatelessWidget {
+  const _ServerSectionHeader({
+    required this.icon,
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: _muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(color: _muted, fontSize: 12),
+          ),
+        ),
+        if (actionLabel != null)
+          TextButton(
+            onPressed: onAction,
+            child: Text(actionLabel!),
+          ),
+      ],
+    );
+  }
+}
+
+class _ServerMetricGrid extends StatelessWidget {
+  const _ServerMetricGrid({
+    required this.session,
+    required this.pairing,
+    required this.apiBaseUrl,
+  });
+
+  final RuntimeSession? session;
+  final RuntimePairing? pairing;
+  final String apiBaseUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final publicUrl = pairing?.publicUrl.trim() ?? '';
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 640;
+        final cards = [
+          _ServerMetricCard(
+            icon: session == null ? Icons.error_outline : Icons.check_circle,
+            label: 'Runtime',
+            value: session == null ? 'Offline' : 'Online',
+            color: session == null ? _red : _green,
+          ),
+          _ServerMetricCard(
+            icon: publicUrl.isEmpty
+                ? Icons.cloud_off_outlined
+                : Icons.cloud_done_outlined,
+            label: 'Tunnel',
+            value: publicUrl.isEmpty ? 'Local only' : 'Public',
+            color: publicUrl.isEmpty ? _yellow : _green,
+          ),
+          _ServerMetricCard(
+            icon: pairing == null ? Icons.qr_code_2_outlined : Icons.key,
+            label: 'Pairing',
+            value: pairing?.code ?? 'Unavailable',
+            color: pairing == null ? _muted : _yellow,
+          ),
+          _ServerMetricCard(
+            icon: Icons.memory_outlined,
+            label: 'Model',
+            value: session?.model.trim().isNotEmpty == true
+                ? session!.model
+                : apiBaseUrl,
+            color: _blue,
+          ),
+        ];
+        return GridView.count(
+          crossAxisCount: compact ? 2 : 4,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
+          childAspectRatio: compact ? 2.9 : 2.25,
+          children: cards,
+        );
+      },
+    );
+  }
+}
+
+class _ServerMetricCard extends StatelessWidget {
+  const _ServerMetricCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _muted, fontSize: 11)),
+                const SizedBox(height: 3),
+                Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _text, fontSize: 12)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobilePairingPanel extends StatelessWidget {
+  const _MobilePairingPanel({
+    required this.pairing,
+    required this.publicUrl,
+    required this.fallbackUrl,
+    required this.onCopy,
+  });
+
+  final RuntimePairing pairing;
+  final String publicUrl;
+  final String fallbackUrl;
+  final ValueChanged<String> onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = publicUrl.trim().isNotEmpty ? publicUrl.trim() : fallbackUrl;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.qr_code_2_outlined, size: 22, color: _yellow),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(
+                  pairing.code,
+                  style: const TextStyle(
+                    color: _yellow,
+                    fontSize: 26,
+                    letterSpacing: 0,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                SelectableText(
+                  url,
+                  style: const TextStyle(color: _text, fontSize: 12),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  publicUrl.trim().isEmpty
+                      ? 'Local network pairing only. Start the tunnel command for mobile access outside LAN.'
+                      : 'Public mobile access is available through Cloudflare Tunnel.',
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copy pairing code',
+            onPressed: () => onCopy(pairing.code),
+            icon: const Icon(Icons.copy, size: 16, color: _muted),
+          ),
+          IconButton(
+            tooltip: 'Copy URL',
+            onPressed: () => onCopy(url),
+            icon: const Icon(Icons.link, size: 16, color: _muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServerOpsBar extends StatelessWidget {
+  const _ServerOpsBar({
+    required this.onRefresh,
+    required this.onOpenScript,
+    required this.onOpenLog,
+    required this.onCopyLogPath,
+  });
+
+  final Future<void> Function() onRefresh;
+  final VoidCallback onOpenScript;
+  final VoidCallback onOpenLog;
+  final VoidCallback onCopyLogPath;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        TextButton.icon(
+          onPressed: onRefresh,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Refresh'),
+        ),
+        TextButton.icon(
+          onPressed: onOpenScript,
+          icon: const Icon(Icons.description_outlined, size: 18),
+          label: const Text('Open Script'),
+        ),
+        TextButton.icon(
+          onPressed: onOpenLog,
+          icon: const Icon(Icons.article_outlined, size: 18),
+          label: const Text('Open Log'),
+        ),
+        TextButton.icon(
+          onPressed: onCopyLogPath,
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Copy Log Path'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ServerStatusStrip extends StatelessWidget {
+  const _ServerStatusStrip({
+    required this.status,
+    required this.online,
+    required this.tunnelOnline,
+    required this.session,
+    required this.apiBaseUrl,
+  });
+
+  final String status;
+  final bool online;
+  final bool tunnelOnline;
+  final RuntimeSession? session;
+  final String apiBaseUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            tunnelOnline
+                ? Icons.cloud_done_outlined
+                : online
+                    ? Icons.dns
+                    : Icons.dns_outlined,
+            color: tunnelOnline
+                ? _green
+                : online
+                    ? _yellow
+                    : _muted,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(status, style: const TextStyle(color: _text)),
+                const SizedBox(height: 3),
+                Text(
+                  '${session?.provider ?? 'runtime'} • $apiBaseUrl',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServerCommandRow extends StatelessWidget {
+  const _ServerCommandRow({
+    required this.icon,
+    required this.label,
+    required this.command,
+    required this.onCopy,
+  });
+
+  final IconData icon;
+  final String label;
+  final String command;
+  final ValueChanged<String> onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: _terminalBackground,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: _terminalAccent),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 130,
+            child: Text(label,
+                style: const TextStyle(color: _muted, fontSize: 12)),
+          ),
+          Expanded(
+            child: SelectableText(
+              command,
+              style: const TextStyle(color: _terminalText, fontSize: 12),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copy command',
+            onPressed: () => onCopy(command),
+            icon: const Icon(Icons.copy, size: 16, color: _muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServerUrlRow extends StatelessWidget {
+  const _ServerUrlRow({
+    required this.url,
+    required this.primary,
+    required this.onCopy,
+    required this.onOpen,
+  });
+
+  final String url;
+  final bool primary;
+  final VoidCallback onCopy;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(primary ? Icons.cloud_done_outlined : Icons.link,
+              size: 16, color: primary ? _green : _muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SelectableText(
+              url,
+              style: const TextStyle(color: _text, fontSize: 12),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copy URL',
+            onPressed: onCopy,
+            icon: const Icon(Icons.copy, size: 16, color: _muted),
+          ),
+          IconButton(
+            tooltip: 'Open URL',
+            onPressed: onOpen,
+            icon: const Icon(Icons.open_in_browser, size: 16, color: _muted),
+          ),
+        ],
+      ),
+    );
+  }
+}

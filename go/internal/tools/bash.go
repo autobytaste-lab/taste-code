@@ -1,6 +1,8 @@
+// BashCommandInput/BashCommandOutput executes shell commands via os/exec with background mode, sandbox flags (namespaceRestrictions, isolateNetwork), and filesystem isolation modes.
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -15,34 +18,56 @@ import (
 
 // BashCommandInput is the input schema for bash execution.
 type BashCommandInput struct {
-	Command                   string   `json:"command"`
+	Command string  `json:"command"`
+	Stdin   *string `json:"stdin,omitempty"`
+	Input   *string `json:"input,omitempty"`
+	// Timeout and IdleTimeoutMs are accepted for compatibility with older
+	// provider/tool schemas, but foreground execution intentionally ignores
+	// them. The caller's context is the only automatic cancellation mechanism.
 	Timeout                   *uint64  `json:"timeout,omitempty"`
 	IdleTimeoutMs             *uint64  `json:"idleTimeoutMs,omitempty"`
 	Description               *string  `json:"description,omitempty"`
 	RunInBackground           *bool    `json:"run_in_background,omitempty"`
-	DangerouslyDisableSandbox *bool    `json:"dangerously_disable_sandbox,omitempty"`
+	DangerouslyDisableSandbox *bool    `json:"dangerouslyDisableSandbox,omitempty"`
 	NamespaceRestrictions     *bool    `json:"namespaceRestrictions,omitempty"`
 	IsolateNetwork            *bool    `json:"isolateNetwork,omitempty"`
 	FilesystemMode            string   `json:"filesystemMode,omitempty"`
 	AllowedMounts             []string `json:"allowedMounts,omitempty"`
+	AutoInstallMissingTools   *bool    `json:"autoInstallMissingTools,omitempty"`
 }
 
 // BashCommandOutput is the output returned from a bash tool invocation.
 type BashCommandOutput struct {
-	Stdout                    string        `json:"stdout"`
-	Stderr                    string        `json:"stderr"`
-	RawOutputPath             *string       `json:"raw_output_path,omitempty"`
-	Interrupted               bool          `json:"interrupted"`
-	IsImage                   *bool         `json:"is_image,omitempty"`
-	BackgroundTaskID          *string       `json:"background_task_id,omitempty"`
-	BackgroundedByUser        *bool         `json:"backgrounded_by_user,omitempty"`
-	AssistantAutoBackgrounded *bool         `json:"assistant_auto_backgrounded,omitempty"`
-	DangerouslyDisableSandbox *bool         `json:"dangerously_disable_sandbox,omitempty"`
-	ReturnCodeInterpretation  *string       `json:"return_code_interpretation,omitempty"`
-	NoOutputExpected          *bool         `json:"no_output_expected,omitempty"`
-	StructuredContent         []interface{} `json:"structured_content,omitempty"`
-	PersistedOutputPath       *string       `json:"persisted_output_path,omitempty"`
-	PersistedOutputSize       *uint64       `json:"persisted_output_size,omitempty"`
+	Stdout                    string                 `json:"stdout"`
+	Stderr                    string                 `json:"stderr"`
+	RawOutputPath             *string                `json:"rawOutputPath,omitempty"`
+	Interrupted               bool                   `json:"interrupted"`
+	IsImage                   *bool                  `json:"isImage,omitempty"`
+	BackgroundTaskID          *string                `json:"backgroundTaskId,omitempty"`
+	BackgroundedByUser        *bool                  `json:"backgroundedByUser,omitempty"`
+	AssistantAutoBackgrounded *bool                  `json:"assistantAutoBackgrounded,omitempty"`
+	DangerouslyDisableSandbox *bool                  `json:"dangerouslyDisableSandbox,omitempty"`
+	ReturnCodeInterpretation  *string                `json:"returnCodeInterpretation,omitempty"`
+	NoOutputExpected          *bool                  `json:"noOutputExpected,omitempty"`
+	StructuredContent         []interface{}          `json:"structuredContent,omitempty"`
+	PersistedOutputPath       *string                `json:"persistedOutputPath,omitempty"`
+	PersistedOutputSize       *uint64                `json:"persistedOutputSize,omitempty"`
+	AutoInstall               *BashAutoInstallResult `json:"autoInstall,omitempty"`
+	RetriedAfterAutoInstall   bool                   `json:"retriedAfterAutoInstall,omitempty"`
+}
+
+// BashAutoInstallResult records an automatic missing-tool install attempt.
+type BashAutoInstallResult struct {
+	MissingCommand string `json:"missingCommand"`
+	Package        string `json:"package,omitempty"`
+	Manager        string `json:"manager,omitempty"`
+	Command        string `json:"command,omitempty"`
+	Attempted      bool   `json:"attempted"`
+	Succeeded      bool   `json:"succeeded"`
+	Stdout         string `json:"stdout,omitempty"`
+	Stderr         string `json:"stderr,omitempty"`
+	Error          string `json:"error,omitempty"`
+	SkippedReason  string `json:"skippedReason,omitempty"`
 }
 
 // maxOutputBytes is the maximum output bytes before truncation (16 KiB, matching upstream Rust).
@@ -70,8 +95,10 @@ func isCharBoundary(s string, i int) bool {
 	return (s[i] & 0xc0) != 0x80
 }
 
-// ExecuteBash runs a shell command with optional timeout and idle detection.
+// ExecuteBash runs a shell command until it exits or the parent context is cancelled.
 func ExecuteBash(ctx context.Context, input BashCommandInput) (BashCommandOutput, error) {
+	input.Timeout = nil
+	input.IdleTimeoutMs = nil
 	cwd, _ := os.Getwd()
 	sandboxStatus := resolveSandboxForInput(&input, cwd)
 
@@ -110,6 +137,7 @@ func resolveSandboxForInput(input *BashCommandInput, cwd string) SandboxStatus {
 // executeBackground runs a command in the background and returns immediately.
 func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
 	cmd := buildCmdForExecution(context.Background(), input.Command, cwd, &sandboxStatus)
+	attachCommandStdin(cmd, input.stdinText())
 
 	// Redirect output to temp files so the caller can inspect them later.
 	outPath := fmt.Sprintf("/tmp/bg_task_%d.stdout", os.Getpid())
@@ -124,7 +152,6 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 		errFile = os.Stderr
 	}
 
-	cmd.Stdin = nil
 	cmd.Stdout = outFile
 	cmd.Stderr = errFile
 
@@ -156,94 +183,367 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 	}, nil
 }
 
-// executeForeground runs a command with optional timeout and idle detection.
+// executeForeground runs a command until it exits or the parent context is cancelled.
 func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
-	// When no timeouts are set, run to natural completion (simple path).
-	if input.Timeout == nil && input.IdleTimeoutMs == nil {
-		cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
-		}
-		split := splitStdoutStderr(output)
-		stdout := truncateOutput(split.stdout)
-		stderr := truncateOutput(split.stderr)
-
-		var returnCodeInterp *string
-		exitErr, isExit := (err).(*exec.ExitError)
-		if isExit {
-			code := exitErr.ExitCode()
-			s := fmt.Sprintf("exit_code:%d", code)
-			returnCodeInterp = &s
-		}
-
-		noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
-
-		return BashCommandOutput{
-			Stdout:                    stdout,
-			Stderr:                    stderr,
-			Interrupted:               false,
-			ReturnCodeInterpretation:  returnCodeInterp,
-			NoOutputExpected:          &noOutputExpected,
-			DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
-		}, nil
+	output, err := executeForegroundOnce(ctx, input, sandboxStatus, cwd)
+	if err != nil || !shouldAutoInstallMissingTool(input, output) {
+		return output, err
 	}
-
-	deadline := time.Duration(0)
-	deadlineReason := "timeout"
-	if input.Timeout != nil && *input.Timeout > 0 {
-		deadline = time.Duration(*input.Timeout) * time.Millisecond
+	missing := DetectMissingCommandForAutoInstall(output.Stdout, output.Stderr, input.Command)
+	if missing == "" {
+		return output, err
 	}
-	if input.IdleTimeoutMs != nil && *input.IdleTimeoutMs > 0 {
-		idleDeadline := time.Duration(*input.IdleTimeoutMs) * time.Millisecond
-		if deadline == 0 || idleDeadline < deadline {
-			deadline = idleDeadline
-			deadlineReason = "idle_timeout"
-		}
+	install := InstallMissingCommandForBash(ctx, missing)
+	output.AutoInstall = &install
+	if !install.Succeeded {
+		return output, err
 	}
+	retry, retryErr := executeForegroundOnce(ctx, input, sandboxStatus, cwd)
+	retry.AutoInstall = &install
+	retry.RetriedAfterAutoInstall = true
+	return retry, retryErr
+}
 
-	runCtx := ctx
-	cancel := func() {}
-	if deadline > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, deadline)
-	}
-	defer cancel()
-
-	cmd := buildCmdForExecution(runCtx, input.Command, cwd, &sandboxStatus)
+func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
+	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
+	attachCommandStdin(cmd, input.stdinText())
 	output, err := cmd.CombinedOutput()
 
-	stdout := truncateOutput(string(output))
-	stderr := ""
+	split := splitStdoutStderr(output)
+	stdout := truncateOutput(split.stdout)
+	stderr := truncateOutput(split.stderr)
 	interrupted := false
-	var returnCodeInterp string
+	var returnCodeInterp *string
 
-	if runCtx.Err() == context.DeadlineExceeded {
+	if ctx.Err() != nil {
 		interrupted = true
-		returnCodeInterp = deadlineReason
-		stderr = fmt.Sprintf("Command interrupted: %s", deadlineReason)
+		reason := "cancelled"
+		returnCodeInterp = &reason
+		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
+			stderr += "\n"
+		}
+		stderr += "Command interrupted: cancelled"
 	} else if err != nil {
 		if exitErr, isExit := err.(*exec.ExitError); isExit {
-			returnCodeInterp = fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
+			reason := fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
+			returnCodeInterp = &reason
 		} else {
 			return BashCommandOutput{}, fmt.Errorf("command failed: %w", err)
 		}
 	}
 
-	noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
-
-	var returnCodeInterpPtr *string
-	if returnCodeInterp != "" {
-		returnCodeInterpPtr = &returnCodeInterp
+	stdout, stderr, suppressedExcluded := filterBashExcludedOutput(input.Command, stdout, stderr)
+	if suppressedExcluded > 0 {
+		stderr = appendSuppressedExcludedNotice(stderr, suppressedExcluded)
 	}
+	noOutputExpected := strings.TrimSpace(stdout) == "" && strings.TrimSpace(stderr) == ""
 
 	return BashCommandOutput{
 		Stdout:                    stdout,
 		Stderr:                    stderr,
 		Interrupted:               interrupted,
-		ReturnCodeInterpretation:  returnCodeInterpPtr,
+		ReturnCodeInterpretation:  returnCodeInterp,
 		NoOutputExpected:          &noOutputExpected,
 		DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
 	}, nil
+}
+
+func shouldAutoInstallMissingTool(input BashCommandInput, output BashCommandOutput) bool {
+	if input.AutoInstallMissingTools != nil && !*input.AutoInstallMissingTools {
+		return false
+	}
+	if strings.TrimSpace(os.Getenv("TASTECODE_AUTO_INSTALL_MISSING_TOOLS")) == "0" {
+		return false
+	}
+	if output.Interrupted || output.ReturnCodeInterpretation == nil {
+		return false
+	}
+	return strings.TrimSpace(*output.ReturnCodeInterpretation) == "exit_code:127"
+}
+
+var (
+	bashAutoInstallLookPath   = exec.LookPath
+	bashAutoInstallRunCommand = runBashAutoInstallCommand
+	bashAutoInstallGOOS       = func() string { return goruntime.GOOS }
+)
+
+var missingCommandPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(?:^|\s)(?:sh|bash|zsh|fish|dash|/bin/sh):\s+([^:\s]+):\s+command not found`),
+	regexp.MustCompile(`(?i)(?:^|\s)(?:sh|bash|zsh|fish|dash|/bin/sh):\s+([^:\s]+):\s+not found`),
+	regexp.MustCompile(`(?i)(?:^|\s)zsh:\s+command not found:\s+([^:\s]+)`),
+	regexp.MustCompile(`(?i)(?:^|\s)env:\s+([^:\s]+):\s+No such file or directory`),
+	regexp.MustCompile(`(?i)exec:\s+["']([^"']+)["']:\s+executable file not found`),
+	regexp.MustCompile(`(?i)executable file not found.*["']([^"']+)["']`),
+	regexp.MustCompile(`(?i)(?:^|\s)([^:\s]+):\s+command not found`),
+	regexp.MustCompile(`(?i)(?:^|\s)([^:\s]+):\s+not found$`),
+}
+
+var missingCommandPackageAliases = map[string]string{
+	"rg":         "ripgrep",
+	"fd":         "fd",
+	"fdfind":     "fd",
+	"jq":         "jq",
+	"yq":         "yq",
+	"ffmpeg":     "ffmpeg",
+	"yt-dlp":     "yt-dlp",
+	"gh":         "gh",
+	"git":        "git",
+	"go":         "go",
+	"gofmt":      "go",
+	"node":       "node",
+	"npm":        "node",
+	"npx":        "node",
+	"pnpm":       "pnpm",
+	"yarn":       "yarn",
+	"bun":        "bun",
+	"deno":       "deno",
+	"python":     "python",
+	"python3":    "python",
+	"pip":        "python",
+	"pip3":       "python",
+	"uv":         "uv",
+	"poetry":     "poetry",
+	"rustc":      "rust",
+	"cargo":      "rust",
+	"shellcheck": "shellcheck",
+	"hadolint":   "hadolint",
+	"sqlite3":    "sqlite",
+	"psql":       "libpq",
+	"convert":    "imagemagick",
+	"magick":     "imagemagick",
+	"redis-cli":  "redis",
+	"mysql":      "mysql-client",
+	"kubectl":    "kubectl",
+	"helm":       "helm",
+	"terraform":  "terraform",
+	"parallel":   "parallel",
+	"watchman":   "watchman",
+	"pkg-config": "pkg-config",
+	"cmake":      "cmake",
+	"ninja":      "ninja",
+	"protoc":     "protobuf",
+}
+
+var linuxPackageAliases = map[string]string{
+	"fd":         "fd-find",
+	"fdfind":     "fd-find",
+	"go":         "golang-go",
+	"gofmt":      "golang-go",
+	"node":       "nodejs",
+	"npm":        "npm",
+	"npx":        "npm",
+	"python":     "python3",
+	"python3":    "python3",
+	"pip":        "python3-pip",
+	"pip3":       "python3-pip",
+	"rustc":      "rustc",
+	"cargo":      "cargo",
+	"sqlite3":    "sqlite3",
+	"convert":    "imagemagick",
+	"magick":     "imagemagick",
+	"psql":       "postgresql-client",
+	"mysql":      "mysql-client",
+	"pkg-config": "pkg-config",
+}
+
+type bashAutoInstallPlan struct {
+	MissingCommand string
+	Package        string
+	Manager        string
+	Program        string
+	Args           []string
+	SkippedReason  string
+}
+
+// DetectMissingCommandForAutoInstall extracts a missing executable name from
+// shell error output. It intentionally accepts only exit-code-127 style shell
+// diagnostics supplied by the caller.
+func DetectMissingCommandForAutoInstall(stdout, stderr, command string) string {
+	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	if combined == "" {
+		return ""
+	}
+	for _, line := range strings.Split(combined, "\n") {
+		line = strings.TrimSpace(line)
+		for _, pattern := range missingCommandPatterns {
+			match := pattern.FindStringSubmatch(line)
+			if len(match) < 2 {
+				continue
+			}
+			if cmd := sanitizeMissingCommand(match[1]); cmd != "" {
+				return cmd
+			}
+		}
+	}
+	return ""
+}
+
+func sanitizeMissingCommand(candidate string) string {
+	value := strings.TrimSpace(candidate)
+	value = strings.Trim(value, "`'\"“”‘’.,;:()[]{}<>")
+	if value == "" || strings.ContainsAny(value, `/\`) || strings.HasPrefix(value, "-") {
+		return ""
+	}
+	if len(value) > 80 {
+		return ""
+	}
+	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]*$`).MatchString(value) {
+		return ""
+	}
+	switch value {
+	case "sh", "bash", "zsh", "fish", "dash", "cd", "source", "alias", "export":
+		return ""
+	}
+	return value
+}
+
+// InstallMissingCommandForBash attempts to install a missing executable using a
+// local package manager. The caller is responsible for deciding whether this
+// automatic mutation is allowed for the current permission mode.
+func InstallMissingCommandForBash(ctx context.Context, missing string) BashAutoInstallResult {
+	missing = sanitizeMissingCommand(missing)
+	result := BashAutoInstallResult{
+		MissingCommand: missing,
+		Attempted:      false,
+	}
+	if missing == "" {
+		result.SkippedReason = "missing command name could not be parsed safely"
+		return result
+	}
+	if _, err := bashAutoInstallLookPath(missing); err == nil {
+		result.SkippedReason = "command is already available"
+		return result
+	}
+	plan := buildBashAutoInstallPlan(missing)
+	result.Package = plan.Package
+	result.Manager = plan.Manager
+	result.Command = shellCommandForDisplay(plan.Program, plan.Args)
+	if plan.SkippedReason != "" {
+		result.SkippedReason = plan.SkippedReason
+		return result
+	}
+	result.Attempted = true
+	stdout, stderr, err := bashAutoInstallRunCommand(ctx, plan.Program, plan.Args)
+	result.Stdout = truncateOutput(stdout)
+	result.Stderr = truncateOutput(stderr)
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	if _, err := bashAutoInstallLookPath(missing); err != nil {
+		result.Error = fmt.Sprintf("install finished but %s is still not on PATH", missing)
+		return result
+	}
+	result.Succeeded = true
+	return result
+}
+
+func buildBashAutoInstallPlan(missing string) bashAutoInstallPlan {
+	pkg := bashPackageNameForCommand(missing, bashAutoInstallGOOS())
+	plan := bashAutoInstallPlan{MissingCommand: missing, Package: pkg}
+	switch bashAutoInstallGOOS() {
+	case "darwin":
+		brew, err := bashAutoInstallLookPath("brew")
+		if err != nil {
+			plan.SkippedReason = "Homebrew is not installed"
+			return plan
+		}
+		plan.Manager = "brew"
+		plan.Program = brew
+		plan.Args = []string{"install", pkg}
+	case "linux":
+		return buildLinuxAutoInstallPlan(plan)
+	default:
+		plan.SkippedReason = "automatic install is not supported on this OS"
+	}
+	return plan
+}
+
+func buildLinuxAutoInstallPlan(plan bashAutoInstallPlan) bashAutoInstallPlan {
+	if program, err := bashAutoInstallLookPath("apt-get"); err == nil {
+		plan.Manager = "apt-get"
+		plan.Program, plan.Args = privilegedInstallCommand(program, "apt-get", "install", "-y", plan.Package)
+		if plan.Program == "" {
+			plan.SkippedReason = "apt-get requires root or passwordless sudo"
+		}
+		return plan
+	}
+	if program, err := bashAutoInstallLookPath("dnf"); err == nil {
+		plan.Manager = "dnf"
+		plan.Program, plan.Args = privilegedInstallCommand(program, "dnf", "install", "-y", plan.Package)
+		if plan.Program == "" {
+			plan.SkippedReason = "dnf requires root or passwordless sudo"
+		}
+		return plan
+	}
+	if program, err := bashAutoInstallLookPath("yum"); err == nil {
+		plan.Manager = "yum"
+		plan.Program, plan.Args = privilegedInstallCommand(program, "yum", "install", "-y", plan.Package)
+		if plan.Program == "" {
+			plan.SkippedReason = "yum requires root or passwordless sudo"
+		}
+		return plan
+	}
+	if program, err := bashAutoInstallLookPath("pacman"); err == nil {
+		plan.Manager = "pacman"
+		plan.Program, plan.Args = privilegedInstallCommand(program, "pacman", "-S", "--noconfirm", plan.Package)
+		if plan.Program == "" {
+			plan.SkippedReason = "pacman requires root or passwordless sudo"
+		}
+		return plan
+	}
+	plan.SkippedReason = "no supported package manager found"
+	return plan
+}
+
+func privilegedInstallCommand(program string, args ...string) (string, []string) {
+	if os.Geteuid() == 0 {
+		return program, args
+	}
+	sudo, err := bashAutoInstallLookPath("sudo")
+	if err != nil {
+		return "", nil
+	}
+	return sudo, append([]string{"-n", program}, args...)
+}
+
+func bashPackageNameForCommand(command string, goos string) string {
+	command = sanitizeMissingCommand(command)
+	if command == "" {
+		return ""
+	}
+	if goos == "linux" {
+		if pkg, ok := linuxPackageAliases[command]; ok {
+			return pkg
+		}
+	}
+	if pkg, ok := missingCommandPackageAliases[command]; ok {
+		return pkg
+	}
+	return command
+}
+
+func runBashAutoInstallCommand(ctx context.Context, program string, args []string) (string, string, error) {
+	cmd := exec.CommandContext(ctx, program, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	hardenToolCommand(cmd)
+	err := cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+func shellCommandForDisplay(program string, args []string) string {
+	if strings.TrimSpace(program) == "" {
+		return ""
+	}
+	parts := append([]string{program}, args...)
+	for i, part := range parts {
+		if part == "" || strings.ContainsAny(part, " \t\n'\"\\$`") {
+			parts[i] = "'" + strings.ReplaceAll(part, "'", "'\"'\"'") + "'"
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // buildCmdForExecution builds an exec.Cmd with proper sandbox handling.
@@ -253,9 +553,11 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 		cmdArgs := append([]string{}, launcher.Args...)
 		cmd := exec.CommandContext(ctx, launcher.Program, cmdArgs...)
 		cmd.Dir = cwd
+		cmd.Env = cmd.Environ()
 		for _, kv := range launcher.Env {
-			cmd.Env = append(cmd.Environ(), fmt.Sprintf("%s=%s", kv.Key, kv.Value))
+			cmd.Env = upsertCommandEnv(cmd.Env, kv.Key, kv.Value)
 		}
+		hardenToolCommand(cmd)
 		return cmd
 	}
 
@@ -275,7 +577,115 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 			"TMPDIR="+filepath.Join(sandboxDir, "sandbox-tmp"))
 	}
 
+	hardenToolCommand(cmd)
 	return cmd
+}
+
+func hardenToolCommand(cmd *exec.Cmd) {
+	isolateCommandTerminal(cmd)
+	env := cmd.Environ()
+	env = upsertCommandEnv(env, "GIT_TERMINAL_PROMPT", "0")
+	env = upsertCommandEnv(env, "GCM_INTERACTIVE", "never")
+	env = upsertCommandEnv(env, "GIT_ASKPASS", "")
+	env = upsertCommandEnv(env, "SSH_ASKPASS", "")
+	env = upsertCommandEnv(env, "TASTECODE_RUNTIME", "1")
+	cmd.Env = env
+}
+
+func upsertCommandEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	entry := prefix + value
+	for i, existing := range env {
+		if strings.HasPrefix(existing, prefix) {
+			env[i] = entry
+			return env
+		}
+	}
+	return append(env, entry)
+}
+
+func (input BashCommandInput) stdinText() string {
+	if input.Stdin != nil {
+		return *input.Stdin
+	}
+	if input.Input != nil {
+		return *input.Input
+	}
+	return ""
+}
+
+func attachCommandStdin(cmd *exec.Cmd, stdin string) {
+	if stdin == "" {
+		cmd.Stdin = nil
+		return
+	}
+	cmd.Stdin = strings.NewReader(stdin)
+}
+
+var bashOutputExcludedPathFragments = []string{
+	"/.git/",
+	"./.git/",
+}
+
+func appendSuppressedExcludedNotice(stderr string, count int) string {
+	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
+		stderr += "\n"
+	}
+	return stderr + fmt.Sprintf("[tastecode] suppressed %d excluded-path output lines", count)
+}
+
+func filterBashExcludedOutput(command, stdout, stderr string) (string, string, int) {
+	if !shouldFilterExcludedOutput(command) {
+		return stdout, stderr, 0
+	}
+	filteredStdout, suppressedStdout := filterExcludedPathLines(stdout)
+	filteredStderr, suppressedStderr := filterExcludedPathLines(stderr)
+	return filteredStdout, filteredStderr, suppressedStdout + suppressedStderr
+}
+
+func shouldFilterExcludedOutput(command string) bool {
+	lower := strings.ToLower(command)
+	if strings.Contains(lower, ".git") {
+		return false
+	}
+	for _, field := range strings.Fields(lower) {
+		trimmed := strings.Trim(field, "'\"`();|&")
+		if trimmed == "find" || strings.HasSuffix(trimmed, "/find") {
+			return true
+		}
+	}
+	return false
+}
+
+func filterExcludedPathLines(output string) (string, int) {
+	if strings.TrimSpace(output) == "" {
+		return output, 0
+	}
+	parts := strings.SplitAfter(output, "\n")
+	filtered := make([]string, 0, len(parts))
+	suppressed := 0
+	for _, part := range parts {
+		line := strings.TrimSuffix(part, "\n")
+		if isExcludedPathOutputLine(line) {
+			suppressed++
+			continue
+		}
+		filtered = append(filtered, part)
+	}
+	return strings.Join(filtered, ""), suppressed
+}
+
+func isExcludedPathOutputLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == ".git" || trimmed == "./.git" || strings.HasPrefix(trimmed, ".git/") {
+		return true
+	}
+	for _, fragment := range bashOutputExcludedPathFragments {
+		if strings.Contains(trimmed, fragment) {
+			return true
+		}
+	}
+	return false
 }
 
 // splitStdoutStderr splits combined output into stdout and stderr portions.
@@ -413,6 +823,11 @@ func (e *BashExecutor) Execute(ctx context.Context, input string) (string, error
 	if err := parseJSON(input, &cmdInput); err != nil {
 		return "", fmt.Errorf("invalid bash input: %w", err)
 	}
+	// LLM tool calls may include tiny timeout values from provider-side schemas.
+	// The interactive runtime owns cancellation, so this wrapper should run
+	// until completion or until its parent context is explicitly cancelled.
+	cmdInput.Timeout = nil
+	cmdInput.IdleTimeoutMs = nil
 
 	if e.Cwd != "" {
 		cmdInput.Command = "cd " + e.Cwd + " && " + cmdInput.Command

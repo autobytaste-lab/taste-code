@@ -1,0 +1,4 @@
+- Implemented `prepareBubblePromptWithImageMarkers`, `extractBubbleImageMarkers`, and REPL submit/display integration in `go/internal/tui/bubble_repl.go`.
+- Added tests covering parser normalization and submit/display behavior in `go/internal/tui/bubble_repl_test.go`.
+- Ran `gofmt` on touched Go files.
+- Verified current Go build with `cd go && go test ./...` after fixing prompt-context-filter build/test issues.

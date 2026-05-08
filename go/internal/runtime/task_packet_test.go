@@ -62,7 +62,7 @@ func TestValidatePacket_AccumulatesErrors(t *testing.T) {
 		Scope:             TaskScopeWorkspace,
 		ScopePath:         nil,
 		Repo:              "",
-		BranchPolicy:      "\t", // tab only
+		BranchPolicy:      "\t",                // tab only
 		AcceptanceTests:   []string{"ok", " "}, // second is whitespace-only
 		CommitPolicy:      "",
 		ReportingContract: "",

@@ -1,3 +1,4 @@
+// SessionControl helpers for runtime-level session management including compaction trigger, message count queries, and autosave path resolution within the conversation loop.
 package runtime
 
 import (
@@ -20,25 +21,25 @@ import (
 //
 //	<tastecode_dir>/sessions/<workspace_hash>/<session_id>.jsonl
 type SessionStore struct {
-	sessionsRoot string // resolved sessions directory
+	sessionsRoot  string // resolved sessions directory
 	workspaceRoot string // canonical workspace path bound to this store
 }
 
 // SessionHandle identifies a persisted session on disk.
 type SessionHandle struct {
-	ID  string
+	ID   string
 	Path string
 }
 
 // ManagedSessionSummary is a lightweight snapshot of a managed session.
 type ManagedSessionSummary struct {
-	ID                  string    `json:"id"`
-	Path                string    `json:"path"`
-	UpdatedAtMS         uint64    `json:"updated_at_ms"`
-	ModifiedEpochMillis int64     `json:"modified_epoch_millis"`
-	MessageCount        int       `json:"message_count"`
-	ParentSessionID     *string   `json:"parent_session_id,omitempty"`
-	BranchName          *string   `json:"branch_name,omitempty"`
+	ID                  string  `json:"id"`
+	Path                string  `json:"path"`
+	UpdatedAtMS         uint64  `json:"updated_at_ms"`
+	ModifiedEpochMillis int64   `json:"modified_epoch_millis"`
+	MessageCount        int     `json:"message_count"`
+	ParentSessionID     *string `json:"parent_session_id,omitempty"`
+	BranchName          *string `json:"branch_name,omitempty"`
 }
 
 // LoadedManagedSession wraps a resolved handle with the loaded session data.
@@ -49,17 +50,17 @@ type LoadedManagedSession struct {
 
 // ForkedManagedSession represents a forked session with lineage metadata.
 type ForkedManagedSession struct {
-	ParentSessionID string              `json:"parent_session_id"`
-	Handle          SessionHandle       `json:"handle"`
-	Session         *session.Session    `json:"session"`
-	BranchName      *string             `json:"branch_name,omitempty"`
+	ParentSessionID string           `json:"parent_session_id"`
+	Handle          SessionHandle    `json:"handle"`
+	Session         *session.Session `json:"session"`
+	BranchName      *string          `json:"branch_name,omitempty"`
 }
 
 // SessionControlError classifies session control errors.
 type SessionControlError struct {
-	Kind  SessionErrorKind
-	Wrap  error
-	Msg   string
+	Kind SessionErrorKind
+	Wrap error
+	Msg  string
 	// WorkspaceMismatch fields are set when a legacy session references a different workspace.
 	ExpectedWorkspace string
 	ActualWorkspace   string
@@ -110,8 +111,8 @@ func FromCwd(cwd string) (*SessionStore, error) {
 		return nil, &SessionControlError{Kind: SessionControlErrorIO, Msg: "create sessions dir", Wrap: err}
 	}
 	return &SessionStore{
-		sessionsRoot:    sessionsRoot,
-		workspaceRoot:   abs,
+		sessionsRoot:  sessionsRoot,
+		workspaceRoot: abs,
 	}, nil
 }
 
@@ -127,8 +128,8 @@ func FromDataDir(dataDir, workspaceRoot string) (*SessionStore, error) {
 		return nil, &SessionControlError{Kind: SessionControlErrorIO, Msg: "create sessions dir", Wrap: err}
 	}
 	return &SessionStore{
-		sessionsRoot:    sessionsRoot,
-		workspaceRoot:   wrAbs,
+		sessionsRoot:  sessionsRoot,
+		workspaceRoot: wrAbs,
 	}, nil
 }
 
@@ -173,7 +174,7 @@ func (s *SessionStore) ResolveReference(reference string) (SessionHandle, error)
 
 	if _, err := os.Stat(candidate); err == nil {
 		return SessionHandle{
-			ID: sessionIDFromPath(candidate),
+			ID:   sessionIDFromPath(candidate),
 			Path: candidate,
 		}, nil
 	}
@@ -318,8 +319,8 @@ func (s *SessionStore) validateLoadedSession(sessionPath string, sess *session.S
 			return nil
 		}
 		return &SessionControlError{
-			Kind:  SessionControlErrorFormat,
-			Msg:   formatLegacySessionMissingWorkspaceRoot(sessionPath, s.workspaceRoot),
+			Kind: SessionControlErrorFormat,
+			Msg:  formatLegacySessionMissingWorkspaceRoot(sessionPath, s.workspaceRoot),
 		}
 	}
 	if workspaceRootsMatch(actualWS, s.workspaceRoot) {
@@ -598,13 +599,13 @@ func pathIsWithinWorkspace(path, workspaceRoot string) bool {
 
 // SessionData represents a single session's persisted data.
 type SessionData struct {
-	ID              string                  `json:"id"`
-	Title           string                  `json:"title"`
-	CreatedAt       string                  `json:"createdAt"`
-	UpdatedAt       string                  `json:"updatedAt"`
-	Messages        []SessionMessage        `json:"messages,omitempty"`
-	TokenUsage      *TokenUsage             `json:"tokenUsage,omitempty"`
-	CumulativeUsage *CumulativeUsage        `json:"cumulativeUsage,omitempty"`
+	ID              string           `json:"id"`
+	Title           string           `json:"title"`
+	CreatedAt       string           `json:"createdAt"`
+	UpdatedAt       string           `json:"updatedAt"`
+	Messages        []SessionMessage `json:"messages,omitempty"`
+	TokenUsage      *TokenUsage      `json:"tokenUsage,omitempty"`
+	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitempty"`
 }
 
 // SessionMessage represents a single message in a session.
@@ -622,11 +623,11 @@ type TokenUsage struct {
 
 // CumulativeUsage tracks cumulative token usage across multiple turns.
 type CumulativeUsage struct {
-	InputTokens      uint64 `json:"input_tokens"`
-	OutputTokens     uint64 `json:"output_tokens"`
-	CacheCreationInputTokens  uint64 `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens      uint64 `json:"cache_read_input_tokens,omitempty"`
-	TotalTokens            uint64 `json:"total_tokens"`
+	InputTokens              uint64 `json:"input_tokens"`
+	OutputTokens             uint64 `json:"output_tokens"`
+	CacheCreationInputTokens uint64 `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     uint64 `json:"cache_read_input_tokens,omitempty"`
+	TotalTokens              uint64 `json:"total_tokens"`
 }
 
 // SessionStoreLegacy manages persistent session storage (legacy API).

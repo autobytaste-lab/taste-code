@@ -1,3 +1,4 @@
+// FileOps provides read_file, write_file, edit_file, glob_search, grep_search with 10MB size caps, binary file detection, path safety (workspace root anchoring), and doublestar/glob pattern support.
 package tools
 
 import (
@@ -6,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -23,12 +25,40 @@ const MaxWriteSize = 10 * 1024 * 1024
 
 // FileOps handles file read, write, edit, glob, and grep operations.
 type FileOps struct {
-	baseDir string // workspace root for safety
+	baseDir           string // workspace root for safety
+	searchParallelism int
 }
 
 // NewFileOps creates a new FileOps with the given base directory.
 func NewFileOps(baseDir string) *FileOps {
-	return &FileOps{baseDir: filepath.Clean(baseDir)}
+	clean := filepath.Clean(baseDir)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = resolved
+	}
+	return &FileOps{baseDir: clean, searchParallelism: defaultSearchParallelism()}
+}
+
+// SetSearchParallelism sets the bounded worker count used by grep_search.
+func (f *FileOps) SetSearchParallelism(n int) {
+	if n <= 0 {
+		n = defaultSearchParallelism()
+	}
+	f.searchParallelism = n
+}
+
+func defaultSearchParallelism() int {
+	cpu := runtime.GOMAXPROCS(0)
+	if cpu <= 0 {
+		cpu = runtime.NumCPU()
+	}
+	if cpu <= 0 {
+		return 1
+	}
+	workers := cpu * 2
+	if workers > 32 {
+		return 32
+	}
+	return workers
 }
 
 // TextFilePayload is the text payload returned by file-reading operations.
@@ -57,24 +87,24 @@ type StructuredPatchHunk struct {
 
 // WriteFileOutput is the output envelope for full-file write operations.
 type WriteFileOutput struct {
-	Type            string               `json:"type"`
-	FilePath        string               `json:"filePath"`
-	Content         string               `json:"content"`
+	Type            string                `json:"type"`
+	FilePath        string                `json:"filePath"`
+	Content         string                `json:"content"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	OriginalFile    *string              `json:"originalFile,omitempty"`
-	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+	OriginalFile    *string               `json:"originalFile,omitempty"`
+	GitDiff         interface{}           `json:"gitDiff,omitempty"`
 }
 
 // EditFileOutput is the output envelope for targeted string-replacement edits.
 type EditFileOutput struct {
-	FilePath        string               `json:"filePath"`
-	OldString       string               `json:"oldString"`
-	NewString       string               `json:"newString"`
-	OriginalFile    string               `json:"originalFile"`
+	FilePath        string                `json:"filePath"`
+	OldString       string                `json:"oldString"`
+	NewString       string                `json:"newString"`
+	OriginalFile    string                `json:"originalFile"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	UserModified    bool                 `json:"userModified"`
-	ReplaceAll      bool                 `json:"replaceAll"`
-	GitDiff         interface{}          `json:"gitDiff,omitempty"`
+	UserModified    bool                  `json:"userModified"`
+	ReplaceAll      bool                  `json:"replaceAll"`
+	GitDiff         interface{}           `json:"gitDiff,omitempty"`
 }
 
 // GlobSearchOutput is the result of a glob-based filename search.
@@ -252,6 +282,9 @@ func (f *FileOps) EditFile(path string, oldStr string, newStr string, replaceAll
 	}
 
 	patch := makePatch(&content, newContent)
+	if err := os.WriteFile(absPath, []byte(newContent), 0o644); err != nil {
+		return nil, fmt.Errorf("write edited file: %w", err)
+	}
 
 	return &EditFileOutput{
 		FilePath:        absPath,
@@ -426,75 +459,93 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	var mu sync.Mutex
 	var results []fileResult
 
-	// Process files in parallel
+	// Process files in parallel with bounded worker fanout so large
+	// repositories do not create one goroutine per candidate file.
 	var wg sync.WaitGroup
-	for _, filePath := range filtered {
-		wg.Add(1)
-		go func(fp string) {
-			defer wg.Done()
-			data, err2 := os.ReadFile(fp)
-			if err2 != nil {
-				return
-			}
-
-			fileContent := string(data)
-			lines := strings.Split(fileContent, "\n")
-			if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
-				lines = lines[:len(lines)-1]
-			}
-
-			var matchedIndices []int
-			for i, line := range lines {
-				if re.MatchString(line) {
-					matchedIndices = append(matchedIndices, i)
-				}
-			}
-
-			if len(matchedIndices) == 0 {
-				return
-			}
-
-			var contentLines []string
-			if isContent {
-				for _, idx := range matchedIndices {
-					start := idx - int(beforeCtx)
-					if start < 0 {
-						start = 0
-					}
-					end := idx + int(afterCtx) + 1
-					if end > len(lines) {
-						end = len(lines)
-					}
-
-					for j := start; j < end; j++ {
-						prefix := ""
-						if lineNumbers {
-							prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
-						} else {
-							prefix = fmt.Sprintf("%s:", fp)
-						}
-
-						var marker string
-						if j == idx {
-							marker = ">>>"
-						} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
-							marker = "   "
-						}
-
-						contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
-					}
-				}
-			}
-
-			mu.Lock()
-			results = append(results, fileResult{
-				filename:     fp,
-				matchCount:   len(matchedIndices),
-				contentLines: contentLines,
-			})
-			mu.Unlock()
-		}(filePath)
+	workers := f.searchParallelism
+	if workers <= 0 {
+		workers = defaultSearchParallelism()
 	}
+	if workers > len(filtered) {
+		workers = len(filtered)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	jobs := make(chan string)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for fp := range jobs {
+				data, err2 := os.ReadFile(fp)
+				if err2 != nil {
+					continue
+				}
+
+				fileContent := string(data)
+				lines := strings.Split(fileContent, "\n")
+				if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
+					lines = lines[:len(lines)-1]
+				}
+
+				var matchedIndices []int
+				for i, line := range lines {
+					if re.MatchString(line) {
+						matchedIndices = append(matchedIndices, i)
+					}
+				}
+
+				if len(matchedIndices) == 0 {
+					continue
+				}
+
+				var contentLines []string
+				if isContent {
+					for _, idx := range matchedIndices {
+						start := idx - int(beforeCtx)
+						if start < 0 {
+							start = 0
+						}
+						end := idx + int(afterCtx) + 1
+						if end > len(lines) {
+							end = len(lines)
+						}
+
+						for j := start; j < end; j++ {
+							prefix := ""
+							if lineNumbers {
+								prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
+							} else {
+								prefix = fmt.Sprintf("%s:", fp)
+							}
+
+							var marker string
+							if j == idx {
+								marker = ">>>"
+							} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
+								marker = "   "
+							}
+
+							contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+						}
+					}
+				}
+
+				mu.Lock()
+				results = append(results, fileResult{
+					filename:     fp,
+					matchCount:   len(matchedIndices),
+					contentLines: contentLines,
+				})
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, filePath := range filtered {
+		jobs <- filePath
+	}
+	close(jobs)
 	wg.Wait()
 
 	var filenames []string
@@ -573,7 +624,7 @@ func (f *FileOps) isBinaryFile(path string) bool {
 // resolvePath resolves a relative path against the base directory with safety checks.
 func (f *FileOps) resolvePath(path string) (string, error) {
 	if filepath.IsAbs(path) {
-		abs := filepath.Clean(path)
+		abs := canonicalizePathForBoundary(filepath.Clean(path))
 		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
@@ -606,7 +657,7 @@ func (f *FileOps) resolvePath(path string) (string, error) {
 // resolvePathAllowMissing resolves a path that may not exist yet (for writes).
 func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	if filepath.IsAbs(path) {
-		abs := filepath.Clean(path)
+		abs := canonicalizePathForBoundary(filepath.Clean(path))
 		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
@@ -623,6 +674,17 @@ func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	}
 
 	return rel, nil
+}
+
+func canonicalizePathForBoundary(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	dir := filepath.Dir(path)
+	if resolvedDir, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Join(resolvedDir, filepath.Base(path))
+	}
+	return path
 }
 
 // collectSearchFiles walks the base directory and returns all file paths.
@@ -798,14 +860,23 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 	i, j := m, n
 	for i > 0 || j > 0 {
 		if i > 0 && j > 0 && orig[i-1] == new[j-1] {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignMatch, i - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignMatch, i - 1})
 			i--
 			j--
 		} else if j > 0 && (i == 0 || lcs[i][j-1] >= lcs[i-1][j]) {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignNewAdd, j - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignNewAdd, j - 1})
 			j--
 		} else {
-			alignment = append(alignment, struct{ typ alignType; idx int }{alignOrigDel, i - 1})
+			alignment = append(alignment, struct {
+				typ alignType
+				idx int
+			}{alignOrigDel, i - 1})
 			i--
 		}
 	}
@@ -855,7 +926,7 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 					newEnd:    endOffset,
 				}
 			} else {
-			_ = idx + 1 // end position in alignment array
+				_ = idx + 1 // end position in alignment array
 				if a.typ == alignOrigDel && a.idx+1 > curChange.origEnd {
 					curChange.origEnd = a.idx + 1
 				}
@@ -962,8 +1033,18 @@ func splitAlternatives(s string) []string {
 
 // --- Helper functions ---
 
-func ptrInt(v int) *int    { return &v }
-func ptrUint(v uint) *uint { return &v }
+func ptrInt(v int) *int          { return &v }
+func ptrUint(v uint) *uint       { return &v }
 func ptrString(v string) *string { return &v }
-func minInt(a, b int) int  { if a < b { return a }; return b }
-func maxInt(a, b int) int  { if a > b { return a }; return b }
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

@@ -1,7 +1,9 @@
+// SubagentToolExecutor: restricted allowlist executor that only permits a subset of tools (file read/write/edit, glob/grep) for spawned sub-agents, preventing privilege escalation beyond what the parent task grants.
 package runtime
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,6 +16,7 @@ import (
 type SubagentToolExecutor struct {
 	allowedTools map[string]struct{}
 	enforcer     *PermissionEnforcer
+	delegate     ToolExecutor
 }
 
 func NewSubagentToolExecutor(allowedTools []string) *SubagentToolExecutor {
@@ -24,6 +27,13 @@ func NewSubagentToolExecutor(allowedTools []string) *SubagentToolExecutor {
 	return &SubagentToolExecutor{allowedTools: m}
 }
 
+// NewSubagentToolExecutorForWorkspace restricts tools and delegates execution to a workspace-bound executor.
+func NewSubagentToolExecutorForWorkspace(baseDir string, allowedTools []string) *SubagentToolExecutor {
+	exec := NewSubagentToolExecutor(allowedTools)
+	exec.delegate = NewToolExecutor(baseDir)
+	return exec
+}
+
 // WithEnforcer attaches a permission enforcer.
 func (e *SubagentToolExecutor) WithEnforcer(enforcer *PermissionEnforcer) *SubagentToolExecutor {
 	e.enforcer = enforcer
@@ -31,8 +41,9 @@ func (e *SubagentToolExecutor) WithEnforcer(enforcer *PermissionEnforcer) *Subag
 }
 
 // Execute dispatches to executeBuiltinTool after checking the allowlist and enforcing permissions.
-func (e *SubagentToolExecutor) Execute(toolName string, input string) (string, error) {
-	if !hasKey(e.allowedTools, toolName) {
+func (e *SubagentToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	canonicalName := canonicalExecutorToolName(toolName)
+	if !hasKey(e.allowedTools, canonicalName) {
 		return "", fmt.Errorf("tool `%s` is not enabled for this sub-agent", toolName)
 	}
 	// Parse input JSON to validate it
@@ -40,7 +51,10 @@ func (e *SubagentToolExecutor) Execute(toolName string, input string) (string, e
 	if err := json.Unmarshal([]byte(input), &v); err != nil {
 		return "", fmt.Errorf("invalid tool input JSON: %w", err)
 	}
-	result, err := executeToolWithEnforcer(e.enforcer, toolName, input)
+	if e.delegate != nil {
+		return e.delegate.Execute(ctx, canonicalName, input)
+	}
+	result, err := executeToolWithEnforcer(e.enforcer, canonicalName, input)
 	if err != nil {
 		return "", err
 	}
@@ -98,7 +112,7 @@ func AllowedToolsForSubagent(subagentType string) []string {
 var readOnlyCommands = map[string]struct{}{
 	"cat": {}, "head": {}, "tail": {}, "less": {}, "more": {},
 	"ls": {}, "ll": {}, "dir": {}, "find": {}, "test": {},
-	"[":  {}, "[[": {},
+	"[": {}, "[[": {},
 	"grep": {}, "rg": {}, "awk": {}, "sed": {}, "file": {},
 	"stat": {}, "readlink": {}, "wc": {}, "sort": {}, "uniq": {},
 	"cut": {}, "tr": {},
@@ -237,17 +251,17 @@ func resolveMainRef(branch string) (string, bool) {
 
 // BashCommandOutput represents the output of a bash command execution.
 type BashCommandOutput struct {
-	Stdout                    string  `json:"stdout"`
-	Stderr                    string  `json:"stderr,omitempty"`
-	RawOutputPath             *string `json:"raw_output_path,omitempty"`
-	Interrupted               bool    `json:"interrupted"`
-	IsImage                   *bool   `json:"is_image,omitempty"`
-	BackgroundTaskID          *string `json:"background_task_id,omitempty"`
-	BackgroundedByUser        *bool   `json:"backgrounded_by_user,omitempty"`
-	AssistantAutoBackgrounded *bool   `json:"assistant_auto_backgrounded,omitempty"`
-	DangerouslyDisableSandbox *bool   `json:"dangerously_disable_sandbox,omitempty"`
-	ReturnCodeInterpretation  *string `json:"return_code_interpretation,omitempty"`
-	NoOutputExpected          *bool   `json:"no_output_expected,omitempty"`
+	Stdout                    string        `json:"stdout"`
+	Stderr                    string        `json:"stderr,omitempty"`
+	RawOutputPath             *string       `json:"raw_output_path,omitempty"`
+	Interrupted               bool          `json:"interrupted"`
+	IsImage                   *bool         `json:"is_image,omitempty"`
+	BackgroundTaskID          *string       `json:"background_task_id,omitempty"`
+	BackgroundedByUser        *bool         `json:"backgrounded_by_user,omitempty"`
+	AssistantAutoBackgrounded *bool         `json:"assistant_auto_backgrounded,omitempty"`
+	DangerouslyDisableSandbox *bool         `json:"dangerously_disable_sandbox,omitempty"`
+	ReturnCodeInterpretation  *string       `json:"return_code_interpretation,omitempty"`
+	NoOutputExpected          *bool         `json:"no_output_expected,omitempty"`
 	StructuredContent         []interface{} `json:"structured_content,omitempty"`
 }
 
@@ -273,14 +287,14 @@ func workspaceTestBranchPreflight(command string) *BashCommandOutput {
 		return nil // nothing to block on
 	case branchStale:
 		return &BashCommandOutput{
-			Stdout:               "",
-			Stderr:               fmt.Sprintf("branch divergence detected before workspace tests: `%s` is %d commit(s) behind `%s`. Missing commits: (none surfaced). Merge or rebase `%s` before re-running `%s`.", branch, f.commitsBehind, mainRef, mainRef, command),
+			Stdout:                   "",
+			Stderr:                   fmt.Sprintf("branch divergence detected before workspace tests: `%s` is %d commit(s) behind `%s`. Missing commits: (none surfaced). Merge or rebase `%s` before re-running `%s`.", branch, f.commitsBehind, mainRef, mainRef, command),
 			ReturnCodeInterpretation: strPtr("preflight_blocked:branch_divergence"),
 		}
 	case branchDiverged:
 		return &BashCommandOutput{
-			Stdout:               "",
-			Stderr:               fmt.Sprintf("branch divergence detected before workspace tests: `%s` has diverged (%d ahead, %d behind) `%s`. Missing commits: (none surfaced). Merge or rebase `%s` before re-running `%s`.", branch, f.ahead, f.behind, mainRef, mainRef, command),
+			Stdout:                   "",
+			Stderr:                   fmt.Sprintf("branch divergence detected before workspace tests: `%s` has diverged (%d ahead, %d behind) `%s`. Missing commits: (none surfaced). Merge or rebase `%s` before re-running `%s`.", branch, f.ahead, f.behind, mainRef, mainRef, command),
 			ReturnCodeInterpretation: strPtr("preflight_blocked:branch_divergence"),
 		}
 	}
@@ -297,12 +311,12 @@ type branchDiverged struct {
 	ahead, behind int
 }
 
-type branchFreshness interface{
+type branchFreshness interface {
 	branchFreshness()
 }
 
-func (branchFresh) branchFreshness() {}
-func (branchStale) branchFreshness()  {}
+func (branchFresh) branchFreshness()    {}
+func (branchStale) branchFreshness()    {}
 func (branchDiverged) branchFreshness() {}
 
 // checkFreshness checks if a branch is fresh, stale, or diverged relative to main.

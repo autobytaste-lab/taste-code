@@ -1,3 +1,4 @@
+// EnvLock / testCounter ensures parallel plugin tests don't clobber shared environment state by providing isolated environment contexts per test.
 package plugin
 
 import (

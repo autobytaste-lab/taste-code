@@ -1,3 +1,4 @@
+// BashValidationResult enum (Allow/Block/Warn) validates shell commands against permission mode before execution, checking for dangerous patterns and workspace boundaries.
 package runtime
 
 import (
@@ -50,13 +51,13 @@ type CommandIntent int
 
 const (
 	IntentReadOnly          CommandIntent = iota // Read-only operations
-	IntentWrite                                   // File system writes
-	IntentDestructive                             // Destructive operations
-	IntentNetwork                                 // Network operations
-	IntentProcessManagement                       // Process management
-	IntentPackageManagement                       // Package management
-	IntentSystemAdmin                             // System administration
-	IntentUnknown                                 // Unknown command
+	IntentWrite                                  // File system writes
+	IntentDestructive                            // Destructive operations
+	IntentNetwork                                // Network operations
+	IntentProcessManagement                      // Process management
+	IntentPackageManagement                      // Package management
+	IntentSystemAdmin                            // System administration
+	IntentUnknown                                // Unknown command
 )
 
 func (c CommandIntent) String() string {

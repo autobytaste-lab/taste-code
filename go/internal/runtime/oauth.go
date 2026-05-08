@@ -1,3 +1,4 @@
+// OAuthConfig and login flow helpers used at runtime bootstrap to initiate OAuth PKCE authentication with configured providers when API keys are not set via environment variables.
 package runtime
 
 import (
@@ -13,12 +14,12 @@ import (
 
 // OAuthConfig holds the configuration needed for an OAuth flow.
 type OAuthConfig struct {
-	ClientID           string   `json:"clientId"`
-	AuthorizeURL       string   `json:"authorizeUrl"`
-	TokenURL           string   `json:"tokenUrl"`
-	CallbackPort       *uint16  `json:"callbackPort,omitempty"`
-	ManualRedirectURL  *string  `json:"manualRedirectUrl,omitempty"`
-	Scopes             []string `json:"scopes"`
+	ClientID          string   `json:"clientId"`
+	AuthorizeURL      string   `json:"authorizeUrl"`
+	TokenURL          string   `json:"tokenUrl"`
+	CallbackPort      *uint16  `json:"callbackPort,omitempty"`
+	ManualRedirectURL *string  `json:"manualRedirectUrl,omitempty"`
+	Scopes            []string `json:"scopes"`
 }
 
 // OAuthTokenSet is a persisted OAuth access token bundle.
@@ -47,21 +48,21 @@ func (m PkceChallengeMethod) String() string {
 
 // PkceCodePair holds a PKCE verifier/challenge pair.
 type PkceCodePair struct {
-	Verifier          string              `json:"verifier"`
-	Challenge         string              `json:"challenge"`
-	ChallengeMethod   PkceChallengeMethod `json:"challengeMethod"`
+	Verifier        string              `json:"verifier"`
+	Challenge       string              `json:"challenge"`
+	ChallengeMethod PkceChallengeMethod `json:"challengeMethod"`
 }
 
 // OAuthAuthorizationRequest holds parameters for building an authorization URL.
 type OAuthAuthorizationRequest struct {
-	AuthorizeURL        string                        `json:"authorizeUrl"`
-	ClientID            string                        `json:"clientId"`
-	RedirectURI         string                        `json:"redirectUri"`
-	Scopes              []string                      `json:"scopes"`
-	State               string                        `json:"state"`
-	CodeChallenge       string                        `json:"codeChallenge"`
-	CodeChallengeMethod PkceChallengeMethod           `json:"codeChallengeMethod"`
-	ExtraParams         map[string]string             `json:"extraParams,omitempty"`
+	AuthorizeURL        string              `json:"authorizeUrl"`
+	ClientID            string              `json:"clientId"`
+	RedirectURI         string              `json:"redirectUri"`
+	Scopes              []string            `json:"scopes"`
+	State               string              `json:"state"`
+	CodeChallenge       string              `json:"codeChallenge"`
+	CodeChallengeMethod PkceChallengeMethod `json:"codeChallengeMethod"`
+	ExtraParams         map[string]string   `json:"extraParams,omitempty"`
 }
 
 // OAuthTokenExchangeRequest holds the body for exchanging an authorization code.

@@ -1,0 +1,63 @@
+package runtime
+
+import (
+	"encoding/json"
+
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+)
+
+type pluginToolAdapter struct {
+	tool      *pluginpkg.PluginTool
+	workspace string
+}
+
+// PluginToolsFromManifests adapts discovered manifest tools for runtime advertisement and execution.
+func PluginToolsFromManifests(tools []*pluginpkg.PluginTool) []PluginTool {
+	return PluginToolsFromManifestsForWorkspace(tools, "")
+}
+
+// PluginToolsFromManifestsForWorkspace adapts discovered manifest tools and passes the active workspace to plugin execution.
+func PluginToolsFromManifestsForWorkspace(tools []*pluginpkg.PluginTool, workspace string) []PluginTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	builtinNames := mvpToolSpecsByName()
+	result := make([]PluginTool, 0, len(tools))
+	for _, tool := range tools {
+		if tool == nil {
+			continue
+		}
+		if _, conflicts := builtinNames[tool.Name]; conflicts {
+			continue
+		}
+		result = append(result, pluginToolAdapter{tool: tool, workspace: workspace})
+	}
+	return result
+}
+
+func (t pluginToolAdapter) Definition() ToolDefinition {
+	schema := map[string]interface{}{"type": "object"}
+	if len(t.tool.InputSchema) > 0 && json.Valid(t.tool.InputSchema) {
+		var decoded map[string]interface{}
+		if err := json.Unmarshal(t.tool.InputSchema, &decoded); err == nil && len(decoded) > 0 {
+			schema = decoded
+		}
+	}
+	desc := t.tool.Description
+	return ToolDefinition{
+		Name:        t.tool.Name,
+		Description: &desc,
+		InputSchema: schema,
+	}
+}
+
+func (t pluginToolAdapter) Execute(input string) (string, error) {
+	return t.tool.ExecuteJSONWithWorkspace(input, t.workspace)
+}
+
+func (t pluginToolAdapter) RequiredPermission() string {
+	if t.tool.Permission == "" {
+		return "danger-full-access"
+	}
+	return t.tool.Permission.String()
+}

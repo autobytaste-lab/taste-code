@@ -215,6 +215,129 @@ func TestSuggestSlashCommandsWithLeadingSlash(t *testing.T) {
 	}
 }
 
+func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
+	suggestions := SuggestSlashCommands("/gs", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/gsd" {
+		t.Fatalf("suggestions = %v, want /gsd first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandsIncludesSuperpower(t *testing.T) {
+	suggestions := SuggestSlashCommands("/super", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/superpower" {
+		t.Fatalf("suggestions = %v, want /superpower first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandsIncludesVideo(t *testing.T) {
+	suggestions := SuggestSlashCommands("/vide", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/video" {
+		t.Fatalf("suggestions = %v, want /video first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/gsd ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
+		t.Fatalf("suggestions = %#v, want /gsd new first", suggestions)
+	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/gsd explore" || suggestions[2].Command != "/gsd map" {
+		t.Fatalf("suggestions = %#v, want /gsd explore and /gsd map in guide suggestions", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd exp", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd explore" || suggestions[0].Hint != "[focus]" {
+		t.Fatalf("suggestions = %#v, want /gsd explore [focus]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd com", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd complete" || suggestions[0].Hint != "<phase>" {
+		t.Fatalf("suggestions = %#v, want /gsd complete <phase>", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd deb", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd debug" || suggestions[0].Hint != "\"<issue>\"" {
+		t.Fatalf("suggestions = %#v, want /gsd debug \"<issue>\"", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd imp", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd improve" || suggestions[0].Hint != "[objective]" {
+		t.Fatalf("suggestions = %#v, want /gsd improve [objective]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd cop", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd copy" || suggestions[0].Hint != "<url> [feature|style|fidelity]" {
+		t.Fatalf("suggestions = %#v, want /gsd copy <url> [feature|style|fidelity]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd col", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd collaborate" || suggestions[0].Hint != "[setup|status|sync|pr] [workstream]" {
+		t.Fatalf("suggestions = %#v, want /gsd collaborate [setup|status|sync|pr] [workstream]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/gsd works", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/gsd workstreams" {
+		t.Fatalf("suggestions = %#v, want /gsd workstreams", suggestions)
+	}
+	if suggestions := SuggestSlashCommandArguments("/plugin ", 5); len(suggestions) != 0 {
+		t.Fatalf("plugin argument suggestions = %#v, want none", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsSuperpower(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/superpower ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/superpower guide" {
+		t.Fatalf("suggestions = %#v, want /superpower guide first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/superpower debug", 5)
+	if len(suggestions) != 1 || suggestions[0].Hint != "systematic-debugging \"<issue>\"" {
+		t.Fatalf("suggestions = %#v, want systematic-debugging suggestion", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsVideo(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/video ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/video new" {
+		t.Fatalf("suggestions = %#v, want /video new first", suggestions)
+	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/video ugc" || suggestions[2].Command != "/video clip" {
+		t.Fatalf("suggestions = %#v, want /video ugc and /video clip", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video ren", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video render-plan" || suggestions[0].Hint != "[objective]" {
+		t.Fatalf("suggestions = %#v, want /video render-plan [objective]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video ref", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video reframe" || suggestions[0].Hint != "input_path=<video> [output_path=<mp4>]" {
+		t.Fatalf("suggestions = %#v, want /video reframe input_path=<video> [output_path=<mp4>]", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/video work", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/video workflow" {
+		t.Fatalf("suggestions = %#v, want /video workflow", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsModels(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/models ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/models status" {
+		t.Fatalf("suggestions = %#v, want /models status first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/models rou", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/models route" || suggestions[0].Hint != "<responsibility> [task]" {
+		t.Fatalf("suggestions = %#v, want /models route hint", suggestions)
+	}
+	if err := ValidateSlashCommandInput("/models route implement fix"); err != nil {
+		t.Fatalf("/models should validate: %v", err)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsProvider(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/provider ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/provider list" {
+		t.Fatalf("suggestions = %#v, want /provider list first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/provider use co", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/provider use codex" || suggestions[0].Hint != "[model]" {
+		t.Fatalf("suggestions = %#v, want /provider use codex hint", suggestions)
+	}
+	if err := ValidateSlashCommandInput("/provider use local qwopus"); err != nil {
+		t.Fatalf("/provider should validate: %v", err)
+	}
+}
+
 // --- RenderSlashCommandHelp ---
 
 func TestRenderSlashCommandHelpNonEmpty(t *testing.T) {
@@ -274,6 +397,22 @@ func TestRenderSlashCommandHelpFiltered(t *testing.T) {
 	// Other commands should still be present
 	if !strings.Contains(output, "/compact") && !strings.Contains(output, "/model") {
 		t.Error("expected other commands still in filtered output")
+	}
+}
+
+func TestDefaultSlashCommandSuggestionsIncludeWorkflowGuides(t *testing.T) {
+	suggestions := DefaultSlashCommandSuggestions(6)
+	for _, want := range []string{"/help", "/status", "/gsd", "/video"} {
+		found := false
+		for _, got := range suggestions {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("default suggestions = %v, missing %s", suggestions, want)
+		}
 	}
 }
 
@@ -443,6 +582,46 @@ func TestParseMcpCommandShowMissingServer(t *testing.T) {
 	}
 }
 
+func TestParseMcpCommandStatusToolsResources(t *testing.T) {
+	cases := []struct {
+		input  string
+		action string
+		target string
+	}{
+		{"status", "status", ""},
+		{"status github", "status", "github"},
+		{"tools", "tools", ""},
+		{"tools github", "tools", "github"},
+		{"resources", "resources", ""},
+		{"resources github", "resources", "github"},
+	}
+	for _, tc := range cases {
+		res, err := ParseMcpCommand(tc.input)
+		if err != nil || res == nil || res.Action == nil || *res.Action != tc.action {
+			t.Fatalf("ParseMcpCommand(%q): res=%v err=%v", tc.input, res, err)
+		}
+		if tc.target == "" {
+			if res.Target != nil {
+				t.Fatalf("ParseMcpCommand(%q) target = %v, want nil", tc.input, res.Target)
+			}
+			continue
+		}
+		if res.Target == nil || *res.Target != tc.target {
+			t.Fatalf("ParseMcpCommand(%q) target = %v, want %s", tc.input, res.Target, tc.target)
+		}
+	}
+}
+
+func TestParseMcpCommandRestart(t *testing.T) {
+	res, err := ParseMcpCommand("restart github")
+	if err != nil || res == nil || res.Action == nil || *res.Action != "restart" || res.Target == nil || *res.Target != "github" {
+		t.Errorf("unexpected result: res=%v err=%v", res, err)
+	}
+	if _, err := ParseMcpCommand("restart"); err == nil {
+		t.Error("expected error for restart without server")
+	}
+}
+
 func TestParseMcpCommandHelp(t *testing.T) {
 	for _, arg := range []string{"help", "-h", "--help"} {
 		res, err := ParseMcpCommand(arg)
@@ -474,9 +653,44 @@ func TestParsePluginCommandInstall(t *testing.T) {
 	}
 }
 
+func TestParsePluginCommandStatus(t *testing.T) {
+	res, err := ParsePluginCommand("status")
+	if err != nil || res == nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Action == nil || *res.Action != "status" {
+		t.Errorf("expected action 'status', got %v", res.Action)
+	}
+}
+
 func TestParsePluginCommandEnableMissingName(t *testing.T) {
 	_, err := ParsePluginCommand("enable")
 	if err == nil {
 		t.Error("expected error for enable without name")
+	}
+}
+
+func TestSuggestSlashCommandsIncludesVoice(t *testing.T) {
+	suggestions := SuggestSlashCommands("/voi", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/voice" {
+		t.Fatalf("suggestions = %v, want /voice first", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsVoice(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/voice ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/voice plan" {
+		t.Fatalf("suggestions = %#v, want /voice plan first", suggestions)
+	}
+	if len(suggestions) < 3 || suggestions[1].Command != "/voice build" || suggestions[2].Command != "/voice status" {
+		t.Fatalf("suggestions = %#v, want /voice build and /voice status", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/voice bu", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/voice build" || !strings.Contains(suggestions[0].Hint, "profile=") {
+		t.Fatalf("suggestions = %#v, want /voice build profile hint", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/voice wor", 5)
+	if len(suggestions) != 1 || suggestions[0].Command != "/voice workflow" {
+		t.Fatalf("suggestions = %#v, want /voice workflow", suggestions)
 	}
 }

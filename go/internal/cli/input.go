@@ -1,3 +1,4 @@
+// ParseInput: classifies raw user strings as slash-commands (compact, session new/list, help, quit/exit) vs regular messages. Defines SlashCommand enum for known commands.
 package cli
 
 import (

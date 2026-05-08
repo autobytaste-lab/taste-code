@@ -1,3 +1,4 @@
+// ExtractText / LooksLikePDFPath extracts readable text from PDF files by parsing stream objects (FlateDecode/inflate decompression) and extracting ASCII text between BT/ET markers.
 package tools
 
 import (

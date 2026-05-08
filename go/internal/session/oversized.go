@@ -1,3 +1,4 @@
+// TruncateTextBlock with AggressiveCompactionConfig truncates single oversized text blocks by keeping start/end portions with ellipsis in middle, using rune counting (not bytes) to match Rust behavior.
 package session
 
 import (

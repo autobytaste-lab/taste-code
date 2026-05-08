@@ -1,3 +1,4 @@
+// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
 package types
 
 // AssistantEvent represents a streamed event emitted while processing a single assistant turn.
@@ -6,35 +7,40 @@ type AssistantEvent struct {
 	// For TextDelta events
 	TextDelta string `json:"text_delta,omitempty"`
 	// For ToolUse events
-	ToolUseID   string `json:"tool_use_id,omitempty"`
-	ToolName    string `json:"tool_name,omitempty"`
-	ToolInput   string `json:"tool_input,omitempty"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	ToolName  string `json:"tool_name,omitempty"`
+	ToolInput string `json:"tool_input,omitempty"`
+	// For ToolResult events
+	ToolOutput string `json:"tool_output,omitempty"`
+	IsError    bool   `json:"is_error,omitempty"`
 	// For Usage events
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
 	PromptCacheEvent *PromptCacheEvent `json:"prompt_cache_event,omitempty"`
 	// Additional fields used by OpenAI-compatible provider
-	RequestID  *string           `json:"request_id,omitempty"`
-	StopReason string            `json:"stop_reason,omitempty"`
-	TokenUsage TokenUsage        `json:"token_usage,omitempty"`
+	RequestID  *string    `json:"request_id,omitempty"`
+	StopReason string     `json:"stop_reason,omitempty"`
+	TokenUsage TokenUsage `json:"token_usage,omitempty"`
 }
 
 // EventType identifies the kind of assistant event.
 type EventType string
 
 const (
-	EventTextDelta             EventType = "text_delta"
-	EventToolUse               EventType = "tool_use"
-	EventUsage                 EventType = "usage"
-	EventPromptCache           EventType = "prompt_cache"
-	EventMessageStop           EventType = "message_stop"
-	EventPromptProcessingDone  EventType = "prompt_processing_done"
-	EventMessageStart          EventType = "message_start"
-	EventMessageDelta          EventType = "message_delta"
-	EventContentBlockStart     EventType = "content_block_start"
-	EventContentBlockDelta     EventType = "content_block_delta"
-	EventContentBlockStop      EventType = "content_block_stop"
-	EventToolUseStop           EventType = "tool_use_stop"
+	EventTextDelta            EventType = "text_delta"
+	EventToolUse              EventType = "tool_use"
+	EventToolResult           EventType = "tool_result"
+	EventUsage                EventType = "usage"
+	EventPromptCache          EventType = "prompt_cache"
+	EventMessageStop          EventType = "message_stop"
+	EventPromptProcessingDone EventType = "prompt_processing_done"
+	EventMessageStart         EventType = "message_start"
+	EventMessageDelta         EventType = "message_delta"
+	EventContentBlockStart    EventType = "content_block_start"
+	EventContentBlockDelta    EventType = "content_block_delta"
+	EventContentBlockStop     EventType = "content_block_stop"
+	EventPromptProcessing     EventType = "prompt_processing"
+	EventToolUseStop          EventType = "tool_use_stop"
 )
 
 // NewTextDeltaEvent creates a text delta event.
@@ -45,6 +51,11 @@ func NewTextDeltaEvent(text string) AssistantEvent {
 // NewToolUseEvent creates a tool use event.
 func NewToolUseEvent(id, name, input string) AssistantEvent {
 	return AssistantEvent{Type: EventToolUse, ToolUseID: id, ToolName: name, ToolInput: input}
+}
+
+// NewToolResultEvent creates a tool result event.
+func NewToolResultEvent(id, name, output string, isError bool) AssistantEvent {
+	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError}
 }
 
 // NewUsageEvent creates a usage event.
@@ -89,16 +100,24 @@ func (e AssistantEvent) IsStop() bool { return e.Type == EventMessageStop }
 
 // PromptCacheEvent holds prompt-cache telemetry captured from the provider response stream.
 type PromptCacheEvent struct {
-	Unexpected                  bool  `json:"unexpected"`
-	Reason                      string `json:"reason"`
-	PreviousCacheReadTokens     uint32 `json:"previous_cache_read_input_tokens"`
-	CurrentCacheReadTokens      uint32 `json:"current_cache_read_input_tokens"`
-	TokenDrop                   uint32 `json:"token_drop"`
+	Unexpected              bool   `json:"unexpected"`
+	Reason                  string `json:"reason"`
+	PreviousCacheReadTokens uint32 `json:"previous_cache_read_input_tokens"`
+	CurrentCacheReadTokens  uint32 `json:"current_cache_read_input_tokens"`
+	TokenDrop               uint32 `json:"token_drop"`
 }
 
 // AutoCompactionEvent holds details about automatic session compaction applied during a turn.
 type AutoCompactionEvent struct {
-	RemovedMessageCount int `json:"removed_message_count"`
+	RemovedMessageCount int     `json:"removed_message_count"`
+	Reason              string  `json:"reason,omitempty"`
+	TaskKind            string  `json:"task_kind,omitempty"`
+	BackupPath          string  `json:"backup_path,omitempty"`
+	BeforeTokens        int     `json:"before_tokens,omitempty"`
+	AfterTokens         int     `json:"after_tokens,omitempty"`
+	RequiredFreeTokens  int     `json:"required_free_tokens,omitempty"`
+	AvailableFreeTokens int     `json:"available_free_tokens,omitempty"`
+	Pressure            float64 `json:"pressure,omitempty"`
 }
 
 // TurnSummary summarizes one completed runtime turn.

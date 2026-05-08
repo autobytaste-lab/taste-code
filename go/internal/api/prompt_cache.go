@@ -1,3 +1,4 @@
+// Request fingerprinting (FNV-1a hash) and cache hit/miss logic for Anthropic prompt caching. Manages in-memory LRU of sanitized fingerprints mapped to original text.
 package api
 
 import (

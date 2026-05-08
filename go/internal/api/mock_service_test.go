@@ -2,8 +2,11 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -112,6 +115,44 @@ func TestMockService_NonStreaming(t *testing.T) {
 	}
 }
 
+func TestMockServiceScenarioManifestAlignment(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get cwd: %v", err)
+	}
+	manifestPath := filepath.Clean(filepath.Join(cwd, "..", "..", "..", "rust", "mock_parity_scenarios.json"))
+	data, err := os.ReadFile(manifestPath)
+	if os.IsNotExist(err) {
+		// Some Go-only checkouts do not include the historical Rust parity
+		// manifest. Keep this test meaningful by validating the built-in Go
+		// scenario manifest instead of failing on a missing external fixture.
+		for i, scenario := range AllMockParityScenarios() {
+			if strings.TrimSpace(string(scenario)) == "" {
+				t.Fatalf("scenario[%d] is empty", i)
+			}
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("read Rust parity manifest %s: %v", manifestPath, err)
+	}
+	var manifest []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("parse Rust parity manifest: %v", err)
+	}
+	gotScenarios := AllMockParityScenarios()
+	if len(gotScenarios) != len(manifest) {
+		t.Fatalf("Go mock scenarios = %d, Rust manifest = %d", len(gotScenarios), len(manifest))
+	}
+	for i, entry := range manifest {
+		if string(gotScenarios[i]) != entry.Name {
+			t.Fatalf("scenario[%d] = %q, want Rust manifest %q", i, gotScenarios[i], entry.Name)
+		}
+	}
+}
+
 // TestMockService_MissingScenario tests that requests without scenario prefix return 400.
 func TestMockService_MissingScenario(t *testing.T) {
 	svc, err := NewMockAnthropicService()
@@ -192,13 +233,13 @@ func TestMockService_DetectScenario_FromBody(t *testing.T) {
 		expected Scenario
 	}{
 		{
-			name: "inline scenario",
-			body: `{"messages":[{"role":"user","content":"PARITY_SCENARIO:streaming_text"}]}`,
+			name:     "inline scenario",
+			body:     `{"messages":[{"role":"user","content":"PARITY_SCENARIO:streaming_text"}]}`,
 			expected: ScenarioStreamingText,
 		},
 		{
-			name: "scenario in text content",
-			body: `{"messages":[{"role":"user","content":"PARITY_SCENARIO:read_file_roundtrip"}]}`,
+			name:     "scenario in text content",
+			body:     `{"messages":[{"role":"user","content":"PARITY_SCENARIO:read_file_roundtrip"}]}`,
 			expected: ScenarioReadFileRoundtrip,
 		},
 		{

@@ -1,3 +1,4 @@
+// GitContext gathers branch, upstream branch, recent commits (last 5), and staged files from the current working directory for injection into system prompts. Returns nil when not in a git repo.
 package runtime
 
 import (
@@ -14,10 +15,10 @@ type GitCommitEntry struct {
 
 // GitContext holds git-aware context gathered at startup for injection into the system prompt.
 type GitContext struct {
-	Branch         *string            `json:"branch,omitempty"`
-	UpstreamBranch *string            `json:"upstream_branch,omitempty"`
-	RecentCommits  []GitCommitEntry   `json:"recent_commits,omitempty"`
-	StagedFiles    []string           `json:"staged_files,omitempty"`
+	Branch         *string          `json:"branch,omitempty"`
+	UpstreamBranch *string          `json:"upstream_branch,omitempty"`
+	RecentCommits  []GitCommitEntry `json:"recent_commits,omitempty"`
+	StagedFiles    []string         `json:"staged_files,omitempty"`
 }
 
 const maxRecentCommits = 5

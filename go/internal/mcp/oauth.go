@@ -1,0 +1,559 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+)
+
+const defaultMcpOAuthCallbackPort = uint16(8765)
+
+type McpOAuthRequest struct {
+	Server      string `json:"server"`
+	Action      string `json:"action,omitempty"`
+	Code        string `json:"code,omitempty"`
+	RedirectURI string `json:"redirect_uri,omitempty"`
+}
+
+type mcpOAuthMetadata struct {
+	AuthorizationEndpoint string   `json:"authorization_endpoint"`
+	TokenEndpoint         string   `json:"token_endpoint"`
+	RegistrationEndpoint  string   `json:"registration_endpoint,omitempty"`
+	ScopesSupported       []string `json:"scopes_supported,omitempty"`
+}
+
+type mcpOAuthClientRegistration struct {
+	ClientID string `json:"client_id"`
+}
+
+type mcpOAuthTokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	ExpiresIn    int64  `json:"expires_in,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+}
+
+type mcpOAuthStoredToken struct {
+	Server       string   `json:"server"`
+	ServerURL    string   `json:"server_url"`
+	ClientID     string   `json:"client_id"`
+	AccessToken  string   `json:"access_token"`
+	RefreshToken string   `json:"refresh_token,omitempty"`
+	ExpiresAt    int64    `json:"expires_at,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+	UpdatedAt    string   `json:"updated_at"`
+}
+
+type mcpOAuthPendingAuth struct {
+	Server        string   `json:"server"`
+	ServerURL     string   `json:"server_url"`
+	ClientID      string   `json:"client_id"`
+	RedirectURI   string   `json:"redirect_uri"`
+	State         string   `json:"state"`
+	CodeVerifier  string   `json:"code_verifier"`
+	TokenEndpoint string   `json:"token_endpoint"`
+	Scopes        []string `json:"scopes,omitempty"`
+	CreatedAt     string   `json:"created_at"`
+}
+
+func (sm *McpServerManager) Auth(ctx context.Context, req McpOAuthRequest) (map[string]interface{}, error) {
+	serverName := strings.TrimSpace(req.Server)
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
+	if serverName == "" {
+		return nil, fmt.Errorf("mcp auth requires server")
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action == "" {
+		action = "status"
+	}
+	cfg, ok := sm.serverConfigForAuth(serverName)
+	if !ok {
+		return map[string]interface{}{
+			"server":  serverName,
+			"status":  "disconnected",
+			"message": "server not registered",
+		}, nil
+	}
+	if !isHTTPMcpTransport(nonEmpty(cfg.Transport, "http")) && !isSSEMcpTransport(cfg.Transport) {
+		return map[string]interface{}{
+			"server":    serverName,
+			"status":    "not_required",
+			"transport": nonEmpty(cfg.Transport, "stdio"),
+			"message":   "MCP OAuth login is only used for remote HTTP/SSE servers",
+		}, nil
+	}
+	switch action {
+	case "status":
+		return sm.mcpOAuthStatus(serverName, cfg), nil
+	case "begin", "login":
+		return sm.beginMcpOAuth(ctx, serverName, cfg, strings.TrimSpace(req.RedirectURI))
+	case "exchange":
+		return sm.exchangeMcpOAuth(ctx, serverName, cfg, strings.TrimSpace(req.Code))
+	case "clear", "logout":
+		if err := deleteMcpOAuthFiles(serverName); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"server": serverName, "status": "cleared"}, nil
+	default:
+		return nil, fmt.Errorf("unsupported mcp_auth action %q", req.Action)
+	}
+}
+
+func (sm *McpServerManager) serverConfigForAuth(serverName string) (ServerConfig, bool) {
+	sm.mu.RLock()
+	if server, ok := sm.servers[serverName]; ok {
+		cfg := server.config
+		sm.mu.RUnlock()
+		return cfg, true
+	}
+	sm.mu.RUnlock()
+	if unsupported, ok := sm.UnsupportedServer(serverName); ok {
+		return ServerConfig{
+			Name:      unsupported.ServerName,
+			Transport: unsupported.Transport,
+			URL:       "",
+			OAuth:     unsupported.OAuth,
+		}, true
+	}
+	return ServerConfig{}, false
+}
+
+func (sm *McpServerManager) mcpOAuthStatus(serverName string, cfg ServerConfig) map[string]interface{} {
+	token, _ := loadMcpOAuthToken(serverName)
+	out := map[string]interface{}{
+		"server":        serverName,
+		"transport":     nonEmpty(cfg.Transport, "http"),
+		"status":        "configured",
+		"auth_required": cfg.OAuth != nil,
+	}
+	if cfg.OAuth == nil {
+		out["message"] = "remote MCP server has no OAuth config"
+		return out
+	}
+	if token == nil || strings.TrimSpace(token.AccessToken) == "" {
+		out["status"] = "auth_required"
+		out["message"] = "OAuth required; run mcp_auth with action=begin"
+		out["oauth"] = mcpOAuthConfigSummary(cfg)
+		return out
+	}
+	out["status"] = "authenticated"
+	out["token_path"] = mcpOAuthTokenPath(serverName)
+	out["expires_at"] = token.ExpiresAt
+	out["scopes"] = token.Scopes
+	return out
+}
+
+func (sm *McpServerManager) beginMcpOAuth(ctx context.Context, serverName string, cfg ServerConfig, redirectURI string) (map[string]interface{}, error) {
+	if cfg.OAuth == nil {
+		return map[string]interface{}{"server": serverName, "status": "not_required"}, nil
+	}
+	metadata, err := discoverMcpOAuthMetadata(ctx, cfg.URL, cfg.OAuth)
+	if err != nil {
+		return nil, err
+	}
+	if redirectURI == "" {
+		redirectURI = defaultMcpOAuthRedirectURI(cfg.OAuth)
+	}
+	clientID := optString(cfg.OAuth.ClientID)
+	if clientID == "" {
+		clientID, err = registerMcpOAuthClient(ctx, metadata, redirectURI)
+		if err != nil {
+			return nil, err
+		}
+	}
+	state, err := randomMcpOAuthToken(32)
+	if err != nil {
+		return nil, err
+	}
+	verifier, err := randomMcpOAuthToken(48)
+	if err != nil {
+		return nil, err
+	}
+	scopes := preferredMcpOAuthScopes(metadata.ScopesSupported)
+	authURL, err := buildMcpOAuthAuthorizeURL(metadata.AuthorizationEndpoint, clientID, redirectURI, state, verifier, scopes)
+	if err != nil {
+		return nil, err
+	}
+	pending := mcpOAuthPendingAuth{
+		Server:        serverName,
+		ServerURL:     cfg.URL,
+		ClientID:      clientID,
+		RedirectURI:   redirectURI,
+		State:         state,
+		CodeVerifier:  verifier,
+		TokenEndpoint: metadata.TokenEndpoint,
+		Scopes:        scopes,
+		CreatedAt:     time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if err := saveMcpOAuthPending(serverName, pending); err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"server":            serverName,
+		"status":            "authorization_required",
+		"authorization_url": authURL,
+		"redirect_uri":      redirectURI,
+		"state":             state,
+		"client_id":         clientID,
+		"scopes":            scopes,
+		"message":           "Open authorization_url, approve access, then call mcp_auth with action=exchange and the returned code.",
+	}, nil
+}
+
+func (sm *McpServerManager) exchangeMcpOAuth(ctx context.Context, serverName string, cfg ServerConfig, code string) (map[string]interface{}, error) {
+	if code == "" {
+		return nil, fmt.Errorf("mcp_auth exchange requires code")
+	}
+	pending, err := loadMcpOAuthPending(serverName)
+	if err != nil {
+		return nil, err
+	}
+	if pending == nil {
+		return nil, fmt.Errorf("no pending OAuth login for MCP server %q; run action=begin first", serverName)
+	}
+	form := url.Values{}
+	form.Set("grant_type", "authorization_code")
+	form.Set("code", code)
+	form.Set("client_id", pending.ClientID)
+	form.Set("redirect_uri", pending.RedirectURI)
+	form.Set("code_verifier", pending.CodeVerifier)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, pending.TokenEndpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	httpReq.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("exchange MCP OAuth token: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("exchange MCP OAuth token: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var tokenResp mcpOAuthTokenResponse
+	if err := json.Unmarshal(body, &tokenResp); err != nil {
+		return nil, fmt.Errorf("parse MCP OAuth token response: %w", err)
+	}
+	if strings.TrimSpace(tokenResp.AccessToken) == "" {
+		return nil, fmt.Errorf("MCP OAuth token response missing access_token")
+	}
+	expiresAt := int64(0)
+	if tokenResp.ExpiresIn > 0 {
+		expiresAt = time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second).Unix()
+	}
+	scopes := pending.Scopes
+	if tokenResp.Scope != "" {
+		scopes = strings.Fields(tokenResp.Scope)
+	}
+	token := mcpOAuthStoredToken{
+		Server:       serverName,
+		ServerURL:    firstNonEmptyString(pending.ServerURL, cfg.URL),
+		ClientID:     pending.ClientID,
+		AccessToken:  tokenResp.AccessToken,
+		RefreshToken: tokenResp.RefreshToken,
+		ExpiresAt:    expiresAt,
+		Scopes:       scopes,
+		UpdatedAt:    time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if err := saveMcpOAuthToken(serverName, token); err != nil {
+		return nil, err
+	}
+	_ = deleteMcpOAuthPending(serverName)
+	return map[string]interface{}{
+		"server":     serverName,
+		"status":     "authenticated",
+		"token_path": mcpOAuthTokenPath(serverName),
+		"expires_at": expiresAt,
+		"scopes":     scopes,
+		"message":    "OAuth token saved; restart or reconnect MCP servers to use it.",
+	}, nil
+}
+
+func discoverMcpOAuthMetadata(ctx context.Context, serverURL string, oauth *config.McpOAuthConfig) (*mcpOAuthMetadata, error) {
+	metadataURL := optString(oauth.AuthServerMetadataURL)
+	if metadataURL == "" {
+		metadataURL = defaultMcpOAuthMetadataURL(serverURL)
+	}
+	if metadataURL == "" {
+		return nil, fmt.Errorf("MCP OAuth metadata URL is required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch MCP OAuth metadata: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("fetch MCP OAuth metadata: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var metadata mcpOAuthMetadata
+	if err := json.Unmarshal(body, &metadata); err != nil {
+		return nil, fmt.Errorf("parse MCP OAuth metadata: %w", err)
+	}
+	if metadata.AuthorizationEndpoint == "" || metadata.TokenEndpoint == "" {
+		return nil, fmt.Errorf("MCP OAuth metadata missing authorization_endpoint or token_endpoint")
+	}
+	return &metadata, nil
+}
+
+func registerMcpOAuthClient(ctx context.Context, metadata *mcpOAuthMetadata, redirectURI string) (string, error) {
+	if strings.TrimSpace(metadata.RegistrationEndpoint) == "" {
+		return "", fmt.Errorf("MCP OAuth client_id missing and authorization server has no registration_endpoint")
+	}
+	payload := map[string]interface{}{
+		"client_name":                "TasteCode",
+		"redirect_uris":              []string{redirectURI},
+		"grant_types":                []string{"authorization_code", "refresh_token"},
+		"response_types":             []string{"code"},
+		"token_endpoint_auth_method": "none",
+		"application_type":           "native",
+	}
+	data, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, metadata.RegistrationEndpoint, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("register MCP OAuth client: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("register MCP OAuth client: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var registration mcpOAuthClientRegistration
+	if err := json.Unmarshal(body, &registration); err != nil {
+		return "", fmt.Errorf("parse MCP OAuth client registration: %w", err)
+	}
+	if strings.TrimSpace(registration.ClientID) == "" {
+		return "", fmt.Errorf("MCP OAuth registration response missing client_id")
+	}
+	return registration.ClientID, nil
+}
+
+func OAuthHeadersForServer(serverName string) map[string]string {
+	token, err := loadMcpOAuthToken(serverName)
+	if err != nil || token == nil || strings.TrimSpace(token.AccessToken) == "" {
+		return nil
+	}
+	if token.ExpiresAt > 0 && time.Now().Unix() >= token.ExpiresAt {
+		return nil
+	}
+	return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(token.AccessToken)}
+}
+
+func buildMcpOAuthAuthorizeURL(endpoint, clientID, redirectURI, state, verifier string, scopes []string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	query := parsed.Query()
+	query.Set("response_type", "code")
+	query.Set("client_id", clientID)
+	query.Set("redirect_uri", redirectURI)
+	query.Set("state", state)
+	query.Set("code_challenge", mcpOAuthCodeChallenge(verifier))
+	query.Set("code_challenge_method", "S256")
+	if len(scopes) > 0 {
+		query.Set("scope", strings.Join(scopes, " "))
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
+}
+
+func defaultMcpOAuthRedirectURI(oauth *config.McpOAuthConfig) string {
+	port := defaultMcpOAuthCallbackPort
+	if oauth != nil && oauth.CallbackPort != nil && *oauth.CallbackPort > 0 {
+		port = *oauth.CallbackPort
+	}
+	return fmt.Sprintf("http://localhost:%d/callback", port)
+}
+
+func defaultMcpOAuthMetadataURL(serverURL string) string {
+	parsed, err := url.Parse(serverURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	return parsed.Scheme + "://" + parsed.Host + "/.well-known/oauth-authorization-server"
+}
+
+func preferredMcpOAuthScopes(supported []string) []string {
+	if len(supported) == 0 {
+		return nil
+	}
+	preferred := []string{}
+	for _, scope := range supported {
+		scope = strings.TrimSpace(scope)
+		if scope == "openid" || scope == "profile" || scope == "email" || scope == "offline_access" {
+			preferred = append(preferred, scope)
+		}
+	}
+	if len(preferred) > 0 {
+		return preferred
+	}
+	return []string{supported[0]}
+}
+
+func mcpOAuthConfigSummary(cfg ServerConfig) map[string]interface{} {
+	out := map[string]interface{}{}
+	if cfg.OAuth == nil {
+		return out
+	}
+	if cfg.OAuth.ClientID != nil {
+		out["client_id"] = *cfg.OAuth.ClientID
+	}
+	out["redirect_uri"] = defaultMcpOAuthRedirectURI(cfg.OAuth)
+	if cfg.OAuth.AuthServerMetadataURL != nil {
+		out["auth_server_metadata_url"] = *cfg.OAuth.AuthServerMetadataURL
+	} else if inferred := defaultMcpOAuthMetadataURL(cfg.URL); inferred != "" {
+		out["auth_server_metadata_url"] = inferred
+	}
+	return out
+}
+
+func saveMcpOAuthToken(serverName string, token mcpOAuthStoredToken) error {
+	return writeMcpOAuthJSON(mcpOAuthTokenPath(serverName), token)
+}
+
+func loadMcpOAuthToken(serverName string) (*mcpOAuthStoredToken, error) {
+	var token mcpOAuthStoredToken
+	if ok, err := readMcpOAuthJSON(mcpOAuthTokenPath(serverName), &token); err != nil || !ok {
+		return nil, err
+	}
+	return &token, nil
+}
+
+func saveMcpOAuthPending(serverName string, pending mcpOAuthPendingAuth) error {
+	return writeMcpOAuthJSON(mcpOAuthPendingPath(serverName), pending)
+}
+
+func loadMcpOAuthPending(serverName string) (*mcpOAuthPendingAuth, error) {
+	var pending mcpOAuthPendingAuth
+	if ok, err := readMcpOAuthJSON(mcpOAuthPendingPath(serverName), &pending); err != nil || !ok {
+		return nil, err
+	}
+	return &pending, nil
+}
+
+func deleteMcpOAuthFiles(serverName string) error {
+	if err := deleteMcpOAuthPending(serverName); err != nil {
+		return err
+	}
+	if err := os.Remove(mcpOAuthTokenPath(serverName)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func deleteMcpOAuthPending(serverName string) error {
+	if err := os.Remove(mcpOAuthPendingPath(serverName)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func readMcpOAuthJSON(path string, out interface{}) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func writeMcpOAuthJSON(path string, value interface{}) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+func mcpOAuthTokenPath(serverName string) string {
+	return filepath.Join(mcpOAuthDir(), safeMcpOAuthName(serverName)+".json")
+}
+
+func mcpOAuthPendingPath(serverName string) string {
+	return filepath.Join(mcpOAuthDir(), safeMcpOAuthName(serverName)+".pending.json")
+}
+
+func mcpOAuthDir() string {
+	if home := strings.TrimSpace(os.Getenv("TASTECODE_HOME")); home != "" {
+		return filepath.Join(home, "mcp_oauth")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".tastecode", "mcp_oauth")
+	}
+	return filepath.Join(".tastecode", "mcp_oauth")
+}
+
+func safeMcpOAuthName(name string) string {
+	normalized := normalizeNameForMCP(name)
+	if normalized == "" {
+		return "server"
+	}
+	return normalized
+}
+
+func mcpOAuthCodeChallenge(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return strings.TrimRight(base64.URLEncoding.EncodeToString(sum[:]), "=")
+}
+
+func randomMcpOAuthToken(n int) (string, error) {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return strings.TrimRight(base64.URLEncoding.EncodeToString(buf), "="), nil
+}
+
+func optString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}

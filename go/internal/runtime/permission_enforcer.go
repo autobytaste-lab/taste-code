@@ -1,3 +1,4 @@
+// PermissionEnforcer gates tool execution against active policy and per-tool requirements. EnforcementResult captures allow/deny outcomes with human-readable reasons formatted by the PermissionPrompter.
 package runtime
 
 import (
@@ -35,9 +36,9 @@ func NewPermissionEnforcer(policy PermissionPolicy) *PermissionEnforcer {
 func (e *PermissionEnforcer) Check(toolName, input string) EnforcementResult {
 	if e.policy == nil {
 		return EnforcementResult{
-			Allowed:  false,
-			Tool:     toolName,
-			Reason:   "no permission policy configured",
+			Allowed: false,
+			Tool:    toolName,
+			Reason:  "no permission policy configured",
 		}
 	}
 
@@ -74,9 +75,9 @@ func (e *PermissionEnforcer) IsAllowed(toolName, input string) bool {
 func (e *PermissionEnforcer) CheckWithRequiredMode(toolName, input string, requiredMode PermissionMode) EnforcementResult {
 	if e.policy == nil {
 		return EnforcementResult{
-			Allowed:  false,
-			Tool:     toolName,
-			Reason:   "no permission policy configured",
+			Allowed: false,
+			Tool:    toolName,
+			Reason:  "no permission policy configured",
 		}
 	}
 
@@ -98,7 +99,7 @@ func (e *PermissionEnforcer) CheckWithRequiredMode(toolName, input string, requi
 		Tool:         toolName,
 		ActiveMode:   activeModeStr(activeMode),
 		RequiredMode: requiredModeStr(requiredMode),
-		Reason:       fmt.Sprintf("'%s' with input '%s' requires '%s' permission, but current mode is '%s'",
+		Reason: fmt.Sprintf("'%s' with input '%s' requires '%s' permission, but current mode is '%s'",
 			toolName, input, requiredModeStr(requiredMode), activeModeStr(activeMode)),
 	}
 }

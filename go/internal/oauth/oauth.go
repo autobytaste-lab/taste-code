@@ -1,3 +1,4 @@
+// Provider and Token structs with Initiate / ExchangeToken / VerifyCode implementing the full OAuth 2.0 PKCE flow for LLM provider authentication (Anthropic). Handles code challenge generation, state parameter, callback server lifecycle.
 package oauth
 
 import (

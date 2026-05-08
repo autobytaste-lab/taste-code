@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -62,10 +64,10 @@ func TestOpenAiCompatConfig(t *testing.T) {
 
 func TestNewOpenAiCompatClient(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:     "test-provider",
-		DefaultBaseURL:   "https://test.api.com/v1",
-		APIKeyEnv:        "TEST_API_KEY",
-		BaseURLEnv:       "TEST_BASE_URL",
+		ProviderName:   "test-provider",
+		DefaultBaseURL: "https://test.api.com/v1",
+		APIKeyEnv:      "TEST_API_KEY",
+		BaseURLEnv:     "TEST_BASE_URL",
 	}
 
 	client := NewOpenAiCompatClient("test-api-key", config)
@@ -94,10 +96,10 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	defer os.Unsetenv("TEST_API_KEY")
 
 	config := OpenAiCompatConfig{
-		ProviderName:     "test-provider",
-		DefaultBaseURL:   "https://test.api.com/v1",
-		APIKeyEnv:        "TEST_API_KEY",
-		BaseURLEnv:       "TEST_BASE_URL",
+		ProviderName:   "test-provider",
+		DefaultBaseURL: "https://test.api.com/v1",
+		APIKeyEnv:      "TEST_API_KEY",
+		BaseURLEnv:     "TEST_BASE_URL",
 	}
 
 	client, err := NewOpenAiCompatClientFromEnv(config)
@@ -116,6 +118,59 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	}
 }
 
+func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "openai/gpt-4o", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["model"] != "gpt-4o" {
+		t.Fatalf("model = %v, want gpt-4o; body=%s", req["model"], body)
+	}
+	messages := req["messages"].([]interface{})
+	userMsg := messages[0].(map[string]interface{})
+	if userMsg["content"] != "Hello" {
+		t.Fatalf("user content = %v, want Hello", userMsg["content"])
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["max_tokens"] != float64(4096) {
+		t.Fatalf("max_tokens = %v, want 4096; body=%s", req["max_tokens"], body)
+	}
+}
+
 func TestChatCompletionsEndpoint(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -131,6 +186,26 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 			got := chatCompletionsEndpoint(tt.input)
 			if got != tt.output {
 				t.Errorf("chatCompletionsEndpoint(%q) = %q, want %q", tt.input, got, tt.output)
+			}
+		})
+	}
+}
+
+func TestOpenAIResponsesEndpoint(t *testing.T) {
+	tests := []struct {
+		input  string
+		output string
+	}{
+		{"https://api.openai.com/v1", "https://api.openai.com/v1/responses"},
+		{"https://api.openai.com/v1/", "https://api.openai.com/v1/responses"},
+		{"https://api.openai.com/v1/responses", "https://api.openai.com/v1/responses"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := openAIResponsesEndpoint(tt.input)
+			if got != tt.output {
+				t.Errorf("openAIResponsesEndpoint(%q) = %q, want %q", tt.input, got, tt.output)
 			}
 		})
 	}
@@ -158,7 +233,7 @@ func TestTranslateMessage(t *testing.T) {
 
 	t.Run("assistant with tool calls", func(t *testing.T) {
 		msg := types.ConversationMessage{
-			Role:   types.MessageRoleAssistant,
+			Role: types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
 				{Type: "text", Text: "Let me check"},
 				{Type: "tool_use", ToolName: "bash", ToolInput: `{"command":"ls"}`, ToolUseID: "tool-123"},
@@ -384,8 +459,8 @@ func TestReadBaseURLOrDefault(t *testing.T) {
 	defer os.Unsetenv("TEST_BASE_URL")
 
 	config := OpenAiCompatConfig{
-		BaseURLEnv:       "TEST_BASE_URL",
-		DefaultBaseURL:   "https://default.api.com/v1",
+		BaseURLEnv:     "TEST_BASE_URL",
+		DefaultBaseURL: "https://default.api.com/v1",
 	}
 
 	got := readBaseURLOrDefault(config)
@@ -459,15 +534,15 @@ func TestParseErrorResponse(t *testing.T) {
 		expected string
 	}{
 		{
-			name: "structured error",
-			status: 400,
-			body: `{"error": {"message": "bad request"}}`,
+			name:     "structured error",
+			status:   400,
+			body:     `{"error": {"message": "bad request"}}`,
 			expected: "bad request",
 		},
 		{
-			name: "unstructured error",
-			status: 500,
-			body: `Internal Server Error`,
+			name:     "unstructured error",
+			status:   500,
+			body:     `Internal Server Error`,
 			expected: "Internal Server Error",
 		},
 	}
@@ -641,6 +716,43 @@ data: [DONE]
 	}
 }
 
+func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "test-provider",
+		DefaultBaseURL:      server.URL,
+		APIKeyEnv:           "TEST_API_KEY",
+		BaseURLEnv:          "TEST_BASE_URL",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error: %s", event.TextDelta)
+		}
+	}
+	if got.String() != "Hello" {
+		t.Fatalf("streamed text = %q, want Hello", got.String())
+	}
+}
+
 func TestOpenAISSEMParserWithToolCalls(t *testing.T) {
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}
 
@@ -671,6 +783,40 @@ data: [DONE]
 
 	if !foundToolUse {
 		t.Error("expected tool_use event")
+	}
+}
+
+func TestOpenAISSEMParserPromptProcessingDone(t *testing.T) {
+	sseData := `event: prompt_processing.start
+
+event: prompt_processing.progress
+data: {"progress":0.5}
+
+event: prompt_processing.end
+
+data: [DONE]
+`
+
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-123")
+	err := parser.parseStream(body, events)
+	close(events)
+
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	foundDone := false
+	for e := range events {
+		if e.Type == types.EventPromptProcessingDone {
+			foundDone = true
+			break
+		}
+	}
+	if !foundDone {
+		t.Error("expected prompt_processing_done event")
 	}
 }
 

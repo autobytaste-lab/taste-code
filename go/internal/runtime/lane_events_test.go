@@ -132,8 +132,8 @@ func TestCommitEventsCanCarryWorktreeAndSupersessionMetadata(t *testing.T) {
 	detail := "feat: add lane event deduplication"
 
 	event := EventCommitCreated(emittedAt, &detail, LaneCommitProvenance{
-		Commit:  "abc123",
-		Branch:  "claude/runtime/lane-events",
+		Commit: "abc123",
+		Branch: "claude/runtime/lane-events",
 	}).WithData(map[string]interface{}{
 		"worktree":     "/tmp/worktree-001",
 		"supersededBy": nil,
@@ -420,5 +420,3 @@ func TestLaneEventMetadataRoundTripsThroughSerialization(t *testing.T) {
 		t.Error("session identity lost in round-trip")
 	}
 }
-
-

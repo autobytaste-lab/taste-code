@@ -1,0 +1,358 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+)
+
+const providerModelListLimit = 40
+
+func (c *Client) providerModelSelectionError(ctx context.Context, status int, body []byte, requestedModel string) string {
+	bodyText := strings.TrimSpace(string(body))
+	if !looksLikeProviderModelSelectionError(status, bodyText, requestedModel) {
+		return fmt.Sprintf("HTTP %d: %s", status, bodyText)
+	}
+
+	message := providerErrorMessageFromBody(body)
+	if message == "" {
+		message = bodyText
+	}
+	if strings.TrimSpace(requestedModel) == "" {
+		requestedModel = c.model
+	}
+
+	models, listErr := c.fetchProviderModels(ctx)
+	var out strings.Builder
+	fmt.Fprintf(&out, "Model %q is not available from %s.\n", requestedModel, c.providerDisplayName())
+	if message != "" {
+		fmt.Fprintf(&out, "Provider message: %s\n", message)
+	}
+	if listErr != nil {
+		fmt.Fprintf(&out, "Could not fetch provider model list: %v", listErr)
+		return strings.TrimSpace(out.String())
+	}
+	if len(models) == 0 {
+		out.WriteString("Provider model list was empty.")
+		return strings.TrimSpace(out.String())
+	}
+
+	display := bestProviderModelChoices(requestedModel, models, providerModelListLimit)
+	fmt.Fprintf(&out, "Available models from %s", c.providerDisplayName())
+	if len(display) < len(models) {
+		fmt.Fprintf(&out, " (showing %d of %d)", len(display), len(models))
+	}
+	out.WriteString(":\n")
+	for _, model := range display {
+		fmt.Fprintf(&out, "  - %s\n", model)
+	}
+	out.WriteString("Update `model` in settings.json or run with `--model <one-of-these>`.")
+	return strings.TrimRight(out.String(), "\n")
+}
+
+func looksLikeProviderModelSelectionError(status int, bodyText string, requestedModel string) bool {
+	if status != http.StatusBadRequest && status != http.StatusNotFound && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	lower := strings.ToLower(bodyText)
+	if !strings.Contains(lower, "model") {
+		return false
+	}
+	for _, marker := range []string{
+		"model_not_found",
+		"model not found",
+		"not found",
+		"does not exist",
+		"do not have access",
+		"not available",
+		"unknown model",
+		"invalid model",
+		"no such model",
+		"unsupported model",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	if requested := strings.ToLower(strings.TrimSpace(requestedModel)); requested != "" {
+		return strings.Contains(lower, requested)
+	}
+	return false
+}
+
+func (c *Client) fetchProviderModels(ctx context.Context) ([]string, error) {
+	if c == nil {
+		return nil, fmt.Errorf("api client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.providerModelsEndpoint(), nil)
+	if err != nil {
+		return nil, err
+	}
+	c.applyProviderModelListHeaders(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if readErr != nil {
+		return nil, readErr
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		detail := strings.TrimSpace(string(body))
+		if detail != "" {
+			return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, detail)
+		}
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	models := parseProviderModelIDs(body)
+	sort.Strings(models)
+	return models, nil
+}
+
+// ProviderModels returns model IDs advertised by the active provider's models endpoint.
+func (c *Client) ProviderModels(ctx context.Context) ([]string, error) {
+	return c.fetchProviderModels(ctx)
+}
+
+func (c *Client) providerModelsEndpoint() string {
+	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
+	if c.provider == config.ProviderAnthropic {
+		if strings.HasSuffix(base, "/v1") {
+			return base + "/models"
+		}
+		return base + "/v1/models"
+	}
+	return base + "/models"
+}
+
+func (c *Client) applyProviderModelListHeaders(req *http.Request) {
+	switch c.provider {
+	case config.ProviderAnthropic:
+		req.Header.Set("anthropic-version", "2023-06-01")
+		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+			auth.ApplyHeaders(req)
+		} else if c.apiKey != "" {
+			req.Header.Set("x-api-key", c.apiKey)
+		}
+	default:
+		if bearer := c.providerBearerToken(); bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+	}
+}
+
+func parseProviderModelIDs(body []byte) []string {
+	var raw interface{}
+	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			return
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	var walk func(interface{})
+	walk = func(value interface{}) {
+		switch v := value.(type) {
+		case []interface{}:
+			for _, item := range v {
+				walk(item)
+			}
+		case map[string]interface{}:
+			for _, key := range []string{"id", "name", "model"} {
+				if text, ok := v[key].(string); ok {
+					add(text)
+					return
+				}
+			}
+			for _, key := range []string{"data", "models"} {
+				if nested, ok := v[key]; ok {
+					walk(nested)
+				}
+			}
+		case string:
+			add(v)
+		}
+	}
+	walk(raw)
+	sort.Strings(out)
+	return out
+}
+
+func bestProviderModelChoices(requested string, models []string, limit int) []string {
+	models = uniqueSortedModels(models)
+	if limit <= 0 || len(models) <= limit {
+		return models
+	}
+	requested = strings.ToLower(strings.TrimSpace(requested))
+	if requested == "" {
+		return append([]string(nil), models[:limit]...)
+	}
+	type scoredModel struct {
+		model string
+		score int
+	}
+	scored := make([]scoredModel, 0, len(models))
+	for _, model := range models {
+		scored = append(scored, scoredModel{model: model, score: modelChoiceScore(requested, strings.ToLower(model))})
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		if scored[i].score != scored[j].score {
+			return scored[i].score < scored[j].score
+		}
+		return scored[i].model < scored[j].model
+	})
+	out := make([]string, 0, limit)
+	for i := 0; i < len(scored) && len(out) < limit; i++ {
+		out = append(out, scored[i].model)
+	}
+	return out
+}
+
+func uniqueSortedModels(models []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(models))
+	for _, model := range models {
+		model = strings.TrimSpace(model)
+		if model == "" || seen[model] {
+			continue
+		}
+		seen[model] = true
+		out = append(out, model)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func modelChoiceScore(requested, candidate string) int {
+	if candidate == requested {
+		return 0
+	}
+	if strings.Contains(candidate, requested) || strings.Contains(requested, candidate) {
+		return 1
+	}
+	requestFamily := modelFamily(requested)
+	candidateFamily := modelFamily(candidate)
+	if requestFamily != "" && requestFamily == candidateFamily {
+		return 2
+	}
+	return 10 + levenshteinDistanceBounded(requested, candidate, 64)
+}
+
+func modelFamily(model string) string {
+	model = strings.TrimLeft(strings.ToLower(strings.TrimSpace(model)), "-_/ ")
+	if model == "" {
+		return ""
+	}
+	for _, sep := range []string{"-", "_", "/", ":"} {
+		if idx := strings.Index(model, sep); idx > 0 {
+			return model[:idx]
+		}
+	}
+	return model
+}
+
+func levenshteinDistanceBounded(a, b string, maxLen int) int {
+	ar := []rune(a)
+	br := []rune(b)
+	if maxLen > 0 {
+		if len(ar) > maxLen {
+			ar = ar[:maxLen]
+		}
+		if len(br) > maxLen {
+			br = br[:maxLen]
+		}
+	}
+	if len(ar) == 0 {
+		return len(br)
+	}
+	if len(br) == 0 {
+		return len(ar)
+	}
+	prev := make([]int, len(br)+1)
+	curr := make([]int, len(br)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ar); i++ {
+		curr[0] = i
+		for j := 1; j <= len(br); j++ {
+			cost := 0
+			if ar[i-1] != br[j-1] {
+				cost = 1
+			}
+			curr[j] = minInt(prev[j]+1, curr[j-1]+1, prev[j-1]+cost)
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(br)]
+}
+
+func minInt(first int, rest ...int) int {
+	min := first
+	for _, value := range rest {
+		if value < min {
+			min = value
+		}
+	}
+	return min
+}
+
+func (c *Client) providerDisplayName() string {
+	if c == nil {
+		return "provider"
+	}
+	switch c.provider {
+	case config.ProviderAnthropic:
+		return "Anthropic"
+	case config.ProviderOpenAI:
+		if strings.TrimSpace(c.oauthProvider) != "" {
+			return "OpenAI/" + strings.TrimSpace(c.oauthProvider)
+		}
+		return "OpenAI-compatible provider"
+	case config.ProviderXAI:
+		return "xAI"
+	case config.ProviderDashScope:
+		return "DashScope"
+	default:
+		return c.provider.String()
+	}
+}
+
+func providerErrorMessageFromBody(body []byte) string {
+	var root map[string]interface{}
+	if err := json.Unmarshal(body, &root); err != nil {
+		return ""
+	}
+	if message := providerErrorMessage(root["error"]); message != "" {
+		return message
+	}
+	for _, key := range []string{"message", "detail"} {
+		if message := textFromUntypedProviderContent(root[key]); message != "" {
+			return message
+		}
+	}
+	return ""
+}

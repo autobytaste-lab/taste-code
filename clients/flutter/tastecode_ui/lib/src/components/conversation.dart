@@ -1,0 +1,3776 @@
+// Extracted from main.dart to keep UI components and runtime models maintainable.
+part of '../../main.dart';
+
+class _ConversationEntrance extends StatefulWidget {
+  const _ConversationEntrance({
+    super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  State<_ConversationEntrance> createState() => _ConversationEntranceState();
+}
+
+class _ConversationEntranceState extends State<_ConversationEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _offset;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    );
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _opacity = Tween<double>(begin: 0, end: 1).animate(curve);
+    _offset = Tween<Offset>(
+      begin: const Offset(0, 0.025),
+      end: Offset.zero,
+    ).animate(curve);
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(
+        position: _offset,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+double _sidebarMaxWidth(double viewportWidth, {required bool showRight}) {
+  final reservedForMain = showRight ? 860.0 : 360.0;
+  final available = viewportWidth - reservedForMain;
+  if (available < _minLeftSidebarWidth) {
+    return _minLeftSidebarWidth;
+  }
+  return available.clamp(_minLeftSidebarWidth, _maxLeftSidebarWidth).toDouble();
+}
+
+double _rightPanelMaxWidth(
+  double viewportWidth, {
+  required bool showLeft,
+  required double leftSidebarWidth,
+}) {
+  final leftFootprint = showLeft ? leftSidebarWidth + 8.0 : 0.0;
+  final available = viewportWidth - leftFootprint - 8.0 - 320.0;
+  if (available < _minRightPanelWidth) {
+    return _minRightPanelWidth;
+  }
+  return available.clamp(_minRightPanelWidth, _maxRightPanelWidth).toDouble();
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.session,
+    required this.title,
+    required this.projectName,
+    required this.diff,
+    required this.status,
+    required this.superpower,
+    required this.apiBaseUrl,
+    required this.leftSidebarVisible,
+    required this.rightPanelVisible,
+    required this.terminalVisible,
+    required this.developerLogsVisible,
+    required this.uiMode,
+    required this.mobileLayout,
+    required this.onToggleMode,
+    required this.onToggleLeftSidebar,
+    required this.onToggleReviewPanel,
+    required this.onNewChat,
+    required this.onRefreshWorkspace,
+    required this.onPrepareCommit,
+    required this.onCopyConversation,
+    required this.onOpenWorkspaceFolder,
+    required this.onToggleTerminal,
+    required this.onToggleDeveloperLogs,
+    required this.onOpenServerControl,
+    required this.onPairRuntime,
+  });
+
+  final RuntimeSession? session;
+  final String title;
+  final String projectName;
+  final RuntimeDiff? diff;
+  final String status;
+  final RuntimeSuperpowerStatus? superpower;
+  final String apiBaseUrl;
+  final bool leftSidebarVisible;
+  final bool rightPanelVisible;
+  final bool terminalVisible;
+  final bool developerLogsVisible;
+  final TasteCodeUIMode uiMode;
+  final bool mobileLayout;
+  final VoidCallback onToggleMode;
+  final VoidCallback onToggleLeftSidebar;
+  final VoidCallback onToggleReviewPanel;
+  final VoidCallback onNewChat;
+  final Future<void> Function() onRefreshWorkspace;
+  final VoidCallback onPrepareCommit;
+  final VoidCallback onCopyConversation;
+  final VoidCallback onOpenWorkspaceFolder;
+  final VoidCallback onToggleTerminal;
+  final VoidCallback onToggleDeveloperLogs;
+  final VoidCallback onOpenServerControl;
+  final VoidCallback onPairRuntime;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = _diffTotals(diff);
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = mobileLayout || width < _tabletBreakpoint;
+    final narrow = mobileLayout || width < _mobileBreakpoint;
+    return Container(
+      height: mobileLayout ? 54 : 50,
+      padding: EdgeInsets.symmetric(horizontal: mobileLayout ? 10 : 14),
+      decoration: const BoxDecoration(
+        color: _surface,
+        border: Border(bottom: BorderSide(color: _line)),
+      ),
+      child: Row(
+        children: [
+          _HeaderIconButton(
+            tooltip: mobileLayout ? 'Open projects' : 'Toggle sidebar',
+            icon: mobileLayout
+                ? Icons.menu
+                : (leftSidebarVisible
+                    ? Icons.view_sidebar
+                    : Icons.view_sidebar_outlined),
+            selected: !mobileLayout && leftSidebarVisible,
+            onPressed: onToggleLeftSidebar,
+          ),
+          if (!narrow) ...[
+            const SizedBox(width: 10),
+            const Icon(Icons.arrow_back, size: 18, color: _muted),
+            const SizedBox(width: 10),
+            const Icon(Icons.arrow_forward, size: 18, color: Color(0xff6f7787)),
+            const SizedBox(width: 16),
+            Container(
+              decoration: const BoxDecoration(),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onRefreshWorkspace,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _yellow,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Text(
+                    'Update',
+                    style: TextStyle(
+                      color: Color(0xff171c28),
+                      fontWeight: FontWeight.w400,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 18),
+          ] else
+            const SizedBox(width: 10),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (!narrow) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      projectName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.more_horiz, size: 18, color: _muted),
+                ],
+              ],
+            ),
+          ),
+          if (!compact) ...[
+            _HeaderIconButton(
+              tooltip: 'New chat',
+              icon: Icons.play_arrow_outlined,
+              onPressed: onNewChat,
+            ),
+            const SizedBox(width: 8),
+            _ModelMenu(model: session?.model ?? 'model'),
+            const SizedBox(width: 8),
+            _CommitButton(onPressed: onPrepareCommit),
+            const SizedBox(width: 8),
+          ],
+          if (!narrow && (superpower?.active ?? false)) ...[
+            _SuperpowerGateBadge(status: superpower!),
+            const SizedBox(width: 8),
+          ],
+          _HeaderIconButton(
+            tooltip: tasteCodeUIModeTooltip(uiMode),
+            icon: switch (uiMode) {
+              TasteCodeUIMode.gsd => Icons.route_outlined,
+              TasteCodeUIMode.superpower => Icons.bolt_outlined,
+              TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+            },
+            selected: uiMode != TasteCodeUIMode.defaultMode,
+            onPressed: onToggleMode,
+          ),
+          if (!narrow) ...[
+            const SizedBox(width: 8),
+            _ModeBadge(mode: uiMode, onPressed: onToggleMode),
+            const SizedBox(width: 8),
+          ] else
+            const SizedBox(width: 6),
+          if (!narrow)
+            _HeaderIconButton(
+              tooltip: 'Copy chat',
+              icon: Icons.copy_all_outlined,
+              onPressed: onCopyConversation,
+            ),
+          _HeaderIconButton(
+            tooltip: 'Server control',
+            icon: Icons.dns_outlined,
+            onPressed: onOpenServerControl,
+          ),
+          _HeaderIconButton(
+            tooltip: 'Pair mobile device',
+            icon: Icons.qr_code_2_outlined,
+            onPressed: onPairRuntime,
+          ),
+          if (!narrow) const _TerminalSplitDivider(axis: Axis.vertical),
+          _HeaderIconButton(
+            tooltip: terminalVisible ? 'Hide terminal' : 'Show terminal',
+            icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
+            onPressed: onToggleTerminal,
+          ),
+          const _TerminalSplitDivider(axis: Axis.vertical),
+          _HeaderIconButton(
+            tooltip:
+                developerLogsVisible ? 'Hide developer logs' : 'Developer logs',
+            icon: Icons.bug_report_outlined,
+            selected: developerLogsVisible,
+            onPressed: onToggleDeveloperLogs,
+          ),
+          if (mobileLayout) ...[
+            const _TerminalSplitDivider(axis: Axis.vertical),
+            _HeaderIconButton(
+              tooltip: 'Open review panel',
+              icon: Icons.fact_check_outlined,
+              onPressed: onToggleReviewPanel,
+            ),
+          ],
+          if (!compact) ...[
+            const SizedBox(width: 8),
+            _HeaderIconButton(
+              tooltip: 'Open project folder • $apiBaseUrl',
+              icon: Icons.folder_open_outlined,
+              onPressed: onOpenWorkspaceFolder,
+            ),
+            const SizedBox(width: 8),
+            _DiffBadge(totals: totals),
+            const SizedBox(width: 8),
+            _HeaderIconButton(
+              tooltip: 'Toggle review panel',
+              icon: rightPanelVisible
+                  ? Icons.vertical_split
+                  : Icons.vertical_split_outlined,
+              selected: rightPanelVisible,
+              onPressed: onToggleReviewPanel,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SuperpowerGateBadge extends StatelessWidget {
+  const _SuperpowerGateBadge({required this.status});
+
+  final RuntimeSuperpowerStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: status.nextRequired.trim().isEmpty
+          ? status.label
+          : '${status.label}\nNext: ${status.nextRequired}',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0x1ff0d35a),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0x55f0d35a)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              status.blocked ? Icons.lock_outline : Icons.bolt_outlined,
+              size: 14,
+              color: _yellow,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              status.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: _yellow,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderIconButton extends StatelessWidget {
+  const _HeaderIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.selected = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onPressed,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: selected ? const Color(0x1ff0d35a) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 18, color: selected ? _yellow : _muted),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeBadge extends StatelessWidget {
+  const _ModeBadge({required this.mode, required this.onPressed});
+
+  final TasteCodeUIMode mode;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = mode != TasteCodeUIMode.defaultMode;
+    final icon = switch (mode) {
+      TasteCodeUIMode.gsd => Icons.route_outlined,
+      TasteCodeUIMode.superpower => Icons.bolt_outlined,
+      TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+    };
+    return Tooltip(
+      message: tasteCodeUIModeTooltip(mode),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onPressed,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0x1ff0d35a) : const Color(0x0fffffff),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color:
+                  selected ? const Color(0x66f0d35a) : const Color(0x223b4352),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? _yellow : _muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                tasteCodeUIModeLabel(mode),
+                style: TextStyle(
+                  color: selected ? _yellow : _muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelMenu extends StatelessWidget {
+  const _ModelMenu({required this.model});
+
+  final String model;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: _surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.code, size: 15, color: _yellow),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 84),
+            child: Text(
+              model,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _text, fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.expand_more, size: 15, color: _muted),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommitButton extends StatelessWidget {
+  const _CommitButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onPressed,
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: _surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _line),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.tune, size: 16, color: _text),
+            SizedBox(width: 7),
+            Text(
+              'Commit',
+              style: TextStyle(color: _text, fontWeight: FontWeight.w400),
+            ),
+            SizedBox(width: 4),
+            Icon(Icons.expand_more, size: 15, color: _muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DiffBadge extends StatelessWidget {
+  const _DiffBadge({required this.totals});
+
+  final _DiffTotals totals;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '+${totals.added}',
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '-${totals.removed}',
+            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
+          ),
+          const SizedBox(width: 7),
+          const Icon(Icons.vertical_split_outlined, size: 16, color: _muted),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView({
+    required this.message,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ChatMessage message;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final isUser = message.role == MessageRole.user;
+    final now = DateTime.now();
+    final turnSummary = message.turnDone && message.tools.isNotEmpty
+        ? buildTurnToolSummary(message.tools.values.toList())
+        : null;
+    final copyText = formatChatMessageCopyText(message);
+    if (isUser) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
+            final maxBubbleWidth = math.min(
+              620.0,
+              math.max(180.0, constraints.maxWidth - copyButtonWidth),
+            );
+            return Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (copyText.trim().isNotEmpty) ...[
+                    _MessageCopyButton(
+                      tooltip: 'Copy prompt',
+                      onPressed: () => copyChatMessageText(context, message),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _softGrey,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: SelectableText(
+                        message.text,
+                        style: const TextStyle(color: _text, height: 1.35),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    }
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _AssistantTurnStatusLine(message: message, now: now),
+                ),
+                if (copyText.trim().isNotEmpty)
+                  _MessageCopyButton(
+                    tooltip: 'Copy response',
+                    onPressed: () => copyChatMessageText(context, message),
+                  ),
+              ],
+            ),
+            if (message.displayElements.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ..._buildConversationElementWidgets(
+                message.displayElements,
+                onAnswerAsk: onAnswerAsk,
+                onStopTurn: onStopTurn,
+                selectableText: message.turnDone,
+                workspacePath: workspacePath,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenArtifact: onOpenArtifact,
+              ),
+            ] else if (!message.turnDone) ...[
+              const SizedBox(height: 12),
+              const _AssistantThinkingLine(),
+            ],
+            if (!message.turnDone && message.displayElements.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const _StreamingCursorLine(),
+            ],
+            if (message.workforce != null && !message.workforce!.isEmpty) ...[
+              const SizedBox(height: 12),
+              _WorkforceProgressBlock(workforce: message.workforce!),
+            ],
+            if (turnSummary != null && turnSummary.hasChanges) ...[
+              const SizedBox(height: 12),
+              _TurnSummaryCard(
+                summary: turnSummary,
+                workspacePath: workspacePath,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenArtifact: onOpenArtifact,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageCopyButton extends StatelessWidget {
+  const _MessageCopyButton({
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onPressed,
+        child: Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: const Icon(
+            Icons.content_copy,
+            size: 14,
+            color: _muted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AssistantTurnStatusLine extends StatelessWidget {
+  const _AssistantTurnStatusLine({
+    required this.message,
+    required this.now,
+  });
+
+  final ChatMessage message;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = assistantTurnStatusLabel(message, now);
+    final active = !message.turnDone;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      child: Row(
+        key: ValueKey(active),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (active) ...[
+            const _WorkingPulse(size: 13, color: _blue),
+            const SizedBox(width: 8),
+          ] else ...[
+            const Icon(Icons.check_circle_outline, size: 14, color: _muted),
+            const SizedBox(width: 7),
+          ],
+          Text(
+            label,
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssistantThinkingLine extends StatelessWidget {
+  const _AssistantThinkingLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _AnimatedDots(color: _muted),
+        SizedBox(width: 8),
+        Text(
+          'Preparing response',
+          style: TextStyle(
+            color: _muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StreamingCursorLine extends StatelessWidget {
+  const _StreamingCursorLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _WorkingPulse(size: 7, color: _yellow),
+        SizedBox(width: 7),
+        _AnimatedDots(color: _muted),
+      ],
+    );
+  }
+}
+
+class _WorkforceProgressBlock extends StatefulWidget {
+  const _WorkforceProgressBlock({required this.workforce});
+
+  final RuntimeWorkforce workforce;
+
+  @override
+  State<_WorkforceProgressBlock> createState() =>
+      _WorkforceProgressBlockState();
+}
+
+class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final agents = _workforceAgentLines(widget.workforce);
+    final counts = _WorkforceCounts.fromWorkforce(widget.workforce);
+    final runningAgents = agents
+        .where((agent) => isActiveWorkforceStatus(agent.agent.status))
+        .toList(growable: false);
+    final failed = counts.failed > 0;
+    final running =
+        runningAgents.isNotEmpty || widget.workforce.hasActiveAgents;
+    final titleColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : _toolDoneText;
+    final statusColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : _green;
+    final headline = runningAgents.isNotEmpty
+        ? '${runningAgents.first.agent.displayName} running'
+        : failed
+            ? '${counts.failed} failed'
+            : '${counts.done}/${math.max(1, counts.total)} done';
+    final meta = _workforceProgressMeta(widget.workforce, agents, counts);
+    final hasDetails = agents.isNotEmpty || widget.workforce.teams.isNotEmpty;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: const BoxDecoration(color: Colors.transparent),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: hasDetails
+                ? () {
+                    setState(() {
+                      _expanded = !_expanded;
+                    });
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.groups_2_outlined,
+                  size: 16,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: running
+                      ? _RunningToolRevealText(
+                          headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        )
+                      : Text(
+                          headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                ),
+                if (meta.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: _responsiveToolCallFontSize(context),
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasDetails) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: _muted,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _ToolStatusIndicator(
+                  text: failed
+                      ? 'failed'
+                      : running
+                          ? 'running'
+                          : 'done',
+                  success: !failed && !running,
+                  color: statusColor,
+                ),
+              ],
+            ),
+          ),
+          if (_expanded) ...[
+            const SizedBox(height: 8),
+            for (final team in widget.workforce.teams)
+              _WorkforceTeamLine(team: team),
+            for (final agent in agents)
+              _WorkforceAgentLineView(
+                key: ValueKey(
+                    '${agent.teamName}:${agent.agent.agentId}:${agent.agent.conversation.length}'),
+                line: agent,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkforceTeamLine extends StatelessWidget {
+  const _WorkforceTeamLine({required this.team});
+
+  final RuntimeWorkforceTeam team;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = math.max(1, team.totalAgents);
+    final completed = team.summary.completed.clamp(0, total);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          const SizedBox(width: 24),
+          const Icon(Icons.account_tree_outlined, size: 13, color: _muted),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              team.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ),
+          _WorkforceStatusPill(status: team.status),
+          const SizedBox(width: 8),
+          Text(
+            '$completed/$total done',
+            style: const TextStyle(color: _muted, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkforceAgentLine {
+  const _WorkforceAgentLine({
+    required this.agent,
+    required this.teamName,
+  });
+
+  final RuntimeWorkforceAgent agent;
+  final String teamName;
+}
+
+class _WorkforceAgentLineView extends StatefulWidget {
+  const _WorkforceAgentLineView({super.key, required this.line});
+
+  final _WorkforceAgentLine line;
+
+  @override
+  State<_WorkforceAgentLineView> createState() =>
+      _WorkforceAgentLineViewState();
+}
+
+class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
+  bool _conversationExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = widget.line;
+    final agent = line.agent;
+    final color = workforceStatusColor(agent.status);
+    final detail = _agentDetailText(line);
+    final issue = _agentIssueText(agent);
+    final latest = agent.conversation.isEmpty
+        ? ''
+        : agent.conversation.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final hasConversation = agent.conversation.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: hasConversation
+                ? () {
+                    setState(() {
+                      _conversationExpanded = !_conversationExpanded;
+                    });
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Row(
+              children: [
+                const SizedBox(width: 24),
+                _AgentStatusDot(status: agent.status),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    agent.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isActiveWorkforceStatus(agent.status)
+                          ? _toolRunningText
+                          : color,
+                      fontSize: _responsiveToolCallFontSize(context),
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (agent.activity.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      agent.activity.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: _responsiveToolCallFontSize(context),
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasConversation) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _conversationExpanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 15,
+                    color: _muted,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _WorkforceStatusPill(status: agent.status),
+              ],
+            ),
+          ),
+          if (issue.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 47, top: 2),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, size: 12, color: _red),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      issue,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _red, fontSize: 10),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_conversationExpanded && hasConversation) ...[
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 47),
+              child: _AgentConversationTrace(lines: agent.conversation),
+            ),
+          ],
+          if (detail.isNotEmpty || latest.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 47, top: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (detail.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ),
+                  if (detail.isNotEmpty && latest.isNotEmpty)
+                    const Text(
+                      ' · ',
+                      style: TextStyle(color: _muted, fontSize: 10),
+                    ),
+                  if (latest.isNotEmpty)
+                    Expanded(
+                      child: Text(
+                        latest,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AgentConversationTrace extends StatelessWidget {
+  const _AgentConversationTrace({required this.lines});
+
+  final List<RuntimeWorkforceConversationLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = math.max(0, lines.length - 8);
+    final visible = lines.skip(hidden).toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in visible)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 42,
+                  child: Text(
+                    compactWorkforceRole(line.role),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _workforceConversationRoleColor(line.role),
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SelectableText(
+                    line.text.trim().replaceAll(RegExp(r'\s+'), ' '),
+                    style: TextStyle(
+                      color: _workforceConversationTextColor(line.role),
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (hidden > 0)
+          Text(
+            '$hidden older messages hidden',
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 10,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Color _workforceConversationRoleColor(String role) {
+  switch (compactWorkforceRole(role)) {
+    case 'err':
+      return _red;
+    case 'tool':
+      return _yellow;
+    default:
+      return _blue;
+  }
+}
+
+Color _workforceConversationTextColor(String role) {
+  switch (compactWorkforceRole(role)) {
+    case 'err':
+      return _red;
+    default:
+      return _terminalText;
+  }
+}
+
+List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {
+  return [
+    for (final team in workforce.teams)
+      for (final agent in team.agents)
+        _WorkforceAgentLine(agent: agent, teamName: team.displayName),
+    for (final agent in workforce.agents)
+      _WorkforceAgentLine(agent: agent, teamName: ''),
+  ];
+}
+
+String _workforceProgressMeta(
+  RuntimeWorkforce workforce,
+  List<_WorkforceAgentLine> agents,
+  _WorkforceCounts counts,
+) {
+  final activeNames = agents
+      .where((line) => isActiveWorkforceStatus(line.agent.status))
+      .map((line) => line.agent.displayName)
+      .where((name) => name.trim().isNotEmpty)
+      .take(2)
+      .join(', ');
+  final behavior = workforceBehaviorSnapshot(workforce);
+  final parts = <String>[
+    '${counts.total} agents',
+    if (counts.running > 0) '${counts.running} running',
+    if (counts.failed > 0) '${counts.failed} failed',
+    if (behavior.isNotEmpty) behavior,
+    if (activeNames.isNotEmpty && behavior.isEmpty) activeNames,
+  ];
+  return parts.join(' · ');
+}
+
+String _agentDetailText(_WorkforceAgentLine line) {
+  final agent = line.agent;
+  return [
+    if (line.teamName.trim().isNotEmpty) line.teamName,
+    agent.responsibility,
+    if (agent.derivedState.trim().isNotEmpty &&
+        normalizeWorkforceStatus(agent.derivedState) !=
+            normalizeWorkforceStatus(agent.status))
+      agent.derivedState,
+    agent.model,
+    agent.provider,
+  ].where((value) => value.trim().isNotEmpty).join(' · ');
+}
+
+String _agentIssueText(RuntimeWorkforceAgent agent) {
+  if (agent.error.trim().isNotEmpty) {
+    return agent.error.trim();
+  }
+  if (agent.blocker.trim().isNotEmpty) {
+    return agent.blocker.trim();
+  }
+  return '';
+}
+
+class _WorkforceCounts {
+  const _WorkforceCounts({
+    required this.total,
+    required this.running,
+    required this.done,
+    required this.failed,
+  });
+
+  final int total;
+  final int running;
+  final int done;
+  final int failed;
+
+  factory _WorkforceCounts.fromWorkforce(RuntimeWorkforce workforce) {
+    final agents = _workforceAgentLines(workforce);
+    var running = 0;
+    var done = 0;
+    var failed = 0;
+    for (final line in agents) {
+      final status = normalizeWorkforceStatus(line.agent.status);
+      if (_agentIssueText(line.agent).isNotEmpty) {
+        failed++;
+      } else if (isActiveWorkforceStatus(status)) {
+        running++;
+      } else if (status == 'failed' || status == 'error') {
+        failed++;
+      } else if (status == 'completed' ||
+          status == 'complete' ||
+          status == 'done') {
+        done++;
+      }
+    }
+    if (agents.isEmpty) {
+      for (final team in workforce.teams) {
+        running += team.summary.running;
+        done += team.summary.completed;
+        failed += team.summary.failed;
+      }
+    }
+    return _WorkforceCounts(
+      total: math.max(workforce.totalAgents, agents.length),
+      running: running,
+      done: done,
+      failed: failed,
+    );
+  }
+}
+
+class _WorkforceStatusPill extends StatelessWidget {
+  const _WorkforceStatusPill({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = normalizeWorkforceStatus(status);
+    final color = workforceStatusColor(normalized);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        normalized.isEmpty ? 'unknown' : normalized,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: color, fontSize: 10),
+      ),
+    );
+  }
+}
+
+class _AgentStatusDot extends StatelessWidget {
+  const _AgentStatusDot({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    return isActiveWorkforceStatus(status)
+        ? const _WorkingPulse(size: 12, color: _blue)
+        : Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: workforceStatusColor(status),
+              shape: BoxShape.circle,
+            ),
+          );
+  }
+}
+
+Color workforceStatusColor(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'completed':
+    case 'complete':
+    case 'done':
+      return _green;
+    case 'failed':
+    case 'error':
+      return _red;
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+      return _blue;
+    case 'queued':
+    case 'pending':
+    case 'waiting':
+    case 'created':
+      return _yellow;
+    default:
+      return _muted;
+  }
+}
+
+String compactWorkforceRole(String role) {
+  switch (role.trim().toLowerCase()) {
+    case 'assistant':
+      return 'asst';
+    case 'user':
+    case 'tool':
+    case 'system':
+      return role.trim().toLowerCase();
+    case 'error':
+      return 'err';
+    case '':
+      return 'msg';
+    default:
+      return previewText(role.trim().toLowerCase(), max: 6);
+  }
+}
+
+class _ArtifactLinkWrap extends StatelessWidget {
+  const _ArtifactLinkWrap({
+    required this.links,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final List<ArtifactFileLink> links;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (links.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final link in links.take(10))
+          _ArtifactLinkChip(
+            link: link,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenArtifact: onOpenArtifact,
+          ),
+      ],
+    );
+  }
+}
+
+class _ArtifactLinkChip extends StatelessWidget {
+  const _ArtifactLinkChip({
+    required this.link,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ArtifactFileLink link;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Tooltip(
+          message: 'Left click to review, right click for actions',
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.insert_drive_file_outlined,
+                    size: 13,
+                    color: _blue,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      link.displayPath,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _blue,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        decoration: TextDecoration.underline,
+                        decorationColor: _blue,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineArtifactFileLink extends StatelessWidget {
+  const _InlineArtifactFileLink({
+    required this.link,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+    this.color = _blue,
+    this.fontSize = 12,
+  });
+
+  final ArtifactFileLink link;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final Color color;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Text(
+          link.displayPath,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w400,
+            decoration: TextDecoration.underline,
+            decorationColor: color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnimatedDots extends StatefulWidget {
+  const _AnimatedDots({required this.color});
+
+  final Color color;
+
+  @override
+  State<_AnimatedDots> createState() => _AnimatedDotsState();
+}
+
+class _AnimatedDotsState extends State<_AnimatedDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < 3; index++)
+              Opacity(
+                opacity: _dotOpacity(index),
+                child: Container(
+                  width: 4,
+                  height: 4,
+                  margin: EdgeInsets.only(right: index == 2 ? 0 : 4),
+                  decoration: BoxDecoration(
+                    color: widget.color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  double _dotOpacity(int index) {
+    final shifted = (_controller.value + (index * 0.18)) % 1.0;
+    if (shifted < 0.5) {
+      return 0.3 + shifted * 1.4;
+    }
+    return 1.0 - ((shifted - 0.5) * 1.2).clamp(0.0, 0.7);
+  }
+}
+
+class _WorkingPulse extends StatefulWidget {
+  const _WorkingPulse({
+    required this.size,
+    required this.color,
+  });
+
+  final double size;
+  final Color color;
+
+  @override
+  State<_WorkingPulse> createState() => _WorkingPulseState();
+}
+
+class _WorkingPulseState extends State<_WorkingPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final scale = 0.72 + (_controller.value * 0.28);
+        final haloOpacity = 0.08 + (_controller.value * 0.22);
+        return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Transform.scale(
+                scale: scale,
+                child: Container(
+                  width: widget.size,
+                  height: widget.size,
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(alpha: haloOpacity),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Container(
+                width: widget.size * 0.48,
+                height: widget.size * 0.48,
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+List<Widget> _buildConversationElementWidgets(
+  List<ConversationElement> elements, {
+  required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
+  required VoidCallback onStopTurn,
+  required bool selectableText,
+  required String workspacePath,
+  required ValueChanged<String> onShowArtifactInReview,
+  required Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact,
+}) {
+  final widgets = <Widget>[];
+  final toolBuffer = <RuntimeTool>[];
+  var blockIndex = 0;
+
+  void addGap() {
+    if (widgets.isNotEmpty) {
+      widgets.add(const SizedBox(height: 12));
+    }
+  }
+
+  void addAnimatedBlock(Widget child, String keySuffix) {
+    widgets.add(_ConversationEntrance(
+      key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
+      child: child,
+    ));
+  }
+
+  void flushTools() {
+    if (toolBuffer.isEmpty) {
+      return;
+    }
+    addGap();
+    addAnimatedBlock(
+      _ToolCallSection(
+        tools: List<RuntimeTool>.unmodifiable(toolBuffer),
+        showHeader: false,
+        onStopRunningTool: onStopTurn,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenArtifact: onOpenArtifact,
+      ),
+      'tools',
+    );
+    toolBuffer.clear();
+  }
+
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        flushTools();
+        final text = element.text;
+        if (text.trim().isEmpty) {
+          continue;
+        }
+        addGap();
+        addAnimatedBlock(
+          _AssistantTextBlock(
+            text: text,
+            selectable: selectableText,
+            workspacePath: workspacePath,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenArtifact: onOpenArtifact,
+          ),
+          'text',
+        );
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          toolBuffer.add(tool);
+        }
+        break;
+      case ConversationElementKind.ask:
+        flushTools();
+        final ask = element.ask;
+        if (ask != null) {
+          addGap();
+          addAnimatedBlock(
+            _AskPromptView(ask: ask, onAnswer: onAnswerAsk),
+            'ask-${ask.id}',
+          );
+        }
+        break;
+    }
+  }
+  flushTools();
+  return widgets;
+}
+
+class _AssistantTextBlock extends StatelessWidget {
+  const _AssistantTextBlock({
+    required this.text,
+    required this.selectable,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final String text;
+  final bool selectable;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  static const _style = TextStyle(
+    color: _text,
+    height: 1.55,
+    fontSize: _assistantBodyFontSize,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final artifactLinks = extractArtifactFileLinks(text, workspacePath);
+    Widget body;
+    if (selectable) {
+      body = _AssistantMarkdownBlock(
+        text: text,
+        selectable: true,
+        baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+      );
+    } else if (_assistantTextLooksMarkdown(text)) {
+      body = _StreamingAssistantMarkdownBlock(
+        text: text,
+        baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+      );
+    } else {
+      body = _StreamingAssistantText(text: text, style: _style);
+    }
+    if (artifactLinks.isEmpty) {
+      return body;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        body,
+        const SizedBox(height: 8),
+        _ArtifactLinkWrap(
+          links: artifactLinks,
+          onShowArtifactInReview: onShowArtifactInReview,
+          onOpenArtifact: onOpenArtifact,
+        ),
+      ],
+    );
+  }
+}
+
+class _AssistantMarkdownBlock extends StatelessWidget {
+  const _AssistantMarkdownBlock({
+    required this.text,
+    required this.selectable,
+    required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+  });
+
+  final String text;
+  final bool selectable;
+  final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: text,
+      selectable: selectable,
+      softLineBreak: true,
+      fitContent: false,
+      styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
+      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+      onTapLink: (_, href, __) => _handleMarkdownHref(
+        href,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+      ),
+    );
+  }
+}
+
+class _StreamingAssistantMarkdownBlock extends StatefulWidget {
+  const _StreamingAssistantMarkdownBlock({
+    required this.text,
+    required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+  });
+
+  final String text;
+  final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+
+  @override
+  State<_StreamingAssistantMarkdownBlock> createState() =>
+      _StreamingAssistantMarkdownBlockState();
+}
+
+class _StreamingAssistantMarkdownBlockState
+    extends State<_StreamingAssistantMarkdownBlock> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantMarkdownBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-md-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: MarkdownBody(
+              data: sections[index],
+              selectable: false,
+              softLineBreak: true,
+              fitContent: false,
+              styleSheet: styleSheet,
+              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              onTapLink: (_, href, __) => _handleMarkdownHref(
+                href,
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+void _handleMarkdownHref(
+  String? href, {
+  required String workspacePath,
+  required ValueChanged<String> onShowArtifactInReview,
+}) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  final artifactPath = markdownArtifactPath(value, workspacePath);
+  if (artifactPath.isNotEmpty) {
+    onShowArtifactInReview(artifactPath);
+    return;
+  }
+  _copyMarkdownHref(value);
+}
+
+void _copyMarkdownHref(String? href) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  Clipboard.setData(ClipboardData(text: value));
+}
+
+MarkdownStyleSheet _assistantMarkdownStyleSheet(
+  BuildContext context,
+  TextStyle baseStyle,
+) {
+  final body = baseStyle.copyWith(
+    color: _text,
+    fontWeight: FontWeight.w400,
+    fontSize: _assistantBodyFontSize,
+  );
+  final compact = body.copyWith(fontSize: 13);
+  final code = body.copyWith(
+    color: const Color(0xfff7f2d4),
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    backgroundColor: const Color(0x00000000),
+  );
+
+  return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+    p: body,
+    pPadding: const EdgeInsets.only(bottom: 7),
+    a: body.copyWith(color: _blue, decoration: TextDecoration.underline),
+    em: body.copyWith(color: _muted, fontStyle: FontStyle.italic),
+    strong: body.copyWith(fontWeight: FontWeight.w400, color: _text),
+    del: body.copyWith(
+      color: _muted,
+      decoration: TextDecoration.lineThrough,
+    ),
+    h1: body.copyWith(fontSize: 14, color: _yellow),
+    h2: body.copyWith(fontSize: 14, color: _yellow),
+    h3: body.copyWith(fontSize: 13, color: _text),
+    h4: body.copyWith(fontSize: 13, color: _text),
+    h5: compact,
+    h6: compact.copyWith(color: _muted),
+    h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
+    h2Padding: const EdgeInsets.only(top: 4, bottom: 7),
+    h3Padding: const EdgeInsets.only(top: 2, bottom: 6),
+    h4Padding: const EdgeInsets.only(top: 2, bottom: 5),
+    h5Padding: const EdgeInsets.only(bottom: 5),
+    h6Padding: const EdgeInsets.only(bottom: 5),
+    code: code,
+    codeblockPadding: const EdgeInsets.all(10),
+    codeblockDecoration: BoxDecoration(
+      color: const Color(0xff11151d),
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: const Color(0x553b4352)),
+    ),
+    blockquote: body.copyWith(color: _muted),
+    blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+    blockquoteDecoration: BoxDecoration(
+      color: const Color(0x12ffffff),
+      border: const Border(left: BorderSide(color: _yellow, width: 2)),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    listBullet: body.copyWith(color: _yellow),
+    listIndent: 20,
+    listBulletPadding: const EdgeInsets.only(right: 6),
+    checkbox: body.copyWith(color: _yellow),
+    tableHead: compact.copyWith(color: _yellow),
+    tableBody: compact,
+    tableBorder: TableBorder.all(color: const Color(0x553b4352)),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableHeadCellsPadding:
+        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableCellsDecoration: const BoxDecoration(color: Color(0x0cffffff)),
+    tableHeadCellsDecoration: const BoxDecoration(color: Color(0x18f0d35a)),
+    horizontalRuleDecoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: _line)),
+    ),
+    blockSpacing: 7,
+  );
+}
+
+class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
+  static const _base = TextStyle(
+    color: Color(0xfff2f4f8),
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    fontWeight: FontWeight.w400,
+  );
+
+  @override
+  TextSpan format(String source) {
+    return TextSpan(
+      style: _base,
+      children: _diffCodeSpans(source),
+    );
+  }
+}
+
+bool _assistantTextLooksMarkdown(String text) {
+  final value = text.trim();
+  if (value.isEmpty) {
+    return false;
+  }
+  if (value.contains('```') || value.contains('\n    ')) {
+    return true;
+  }
+  final patterns = [
+    RegExp(r'(^|\n)#{1,6}\s+\S'),
+    RegExp(r'(^|\n)\s*[-*+]\s+\S'),
+    RegExp(r'(^|\n)\s*\d+\.\s+\S'),
+    RegExp(r'(^|\n)>\s+\S'),
+    RegExp(r'\[[^\]]+\]\([^)]+\)'),
+    RegExp(r'`[^`\n]+`'),
+    RegExp(r'\*\*[^*\n]+\*\*|__[^_\n]+__'),
+    RegExp(r'(^|\n)\|.+\|'),
+  ];
+  return patterns.any((pattern) => pattern.hasMatch(value));
+}
+
+class _StreamingAssistantText extends StatefulWidget {
+  const _StreamingAssistantText({
+    required this.text,
+    required this.style,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_StreamingAssistantText> createState() =>
+      _StreamingAssistantTextState();
+}
+
+class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-text-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: Text(
+              sections[index],
+              style: widget.style,
+              softWrap: true,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StreamingRevealSection extends StatefulWidget {
+  const _StreamingRevealSection({
+    super.key,
+    required this.child,
+    required this.delay,
+  });
+
+  final Widget child;
+  final Duration delay;
+
+  @override
+  State<_StreamingRevealSection> createState() =>
+      _StreamingRevealSectionState();
+}
+
+class _StreamingRevealSectionState extends State<_StreamingRevealSection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(widget.delay, () {
+        if (mounted) {
+          _controller.forward();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(_controller.value);
+        final blur = (1 - value) * 2.2;
+        return Transform.translate(
+          offset: Offset(0, (1 - value) * 8),
+          child: Opacity(
+            opacity: value.clamp(0.0, 1.0),
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+List<String> _streamingTextSections(String text) {
+  if (text.isEmpty) {
+    return const [];
+  }
+  final sections = <String>[];
+  final buffer = StringBuffer();
+  var insideCodeFence = false;
+
+  for (final match in RegExp(r'[^\n]*(?:\n|$)').allMatches(text)) {
+    final line = match.group(0) ?? '';
+    if (line.isEmpty) {
+      continue;
+    }
+    buffer.write(line);
+    final content =
+        line.endsWith('\n') ? line.substring(0, line.length - 1) : line;
+    final trimmed = content.trimLeft();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      insideCodeFence = !insideCodeFence;
+    }
+    if (!insideCodeFence && content.trim().isEmpty && buffer.isNotEmpty) {
+      sections.add(buffer.toString());
+      buffer.clear();
+    }
+  }
+
+  if (buffer.isNotEmpty) {
+    sections.add(buffer.toString());
+  }
+  return sections;
+}
+
+Duration _streamingSectionDelay(int index) {
+  return Duration(milliseconds: math.min(index * 45, 140));
+}
+
+class _TurnSummaryCard extends StatelessWidget {
+  const _TurnSummaryCard({
+    required this.summary,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final TurnToolSummary summary;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0x18f0d35a),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x33f0d35a)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.difference_outlined, size: 14, color: _yellow),
+                  SizedBox(width: 6),
+                  Text(
+                    'Files changed',
+                    style: TextStyle(
+                      color: _yellow,
+                      fontWeight: FontWeight.w400,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+              _InlineSummaryStat(
+                label: 'files',
+                value: '${summary.changedFiles.length}',
+                color: _yellow,
+              ),
+              if (summary.added > 0)
+                _InlineSummaryStat(
+                  label: 'added',
+                  value: '+${summary.added}',
+                  color: _green,
+                ),
+              if (summary.removed > 0)
+                _InlineSummaryStat(
+                  label: 'removed',
+                  value: '-${summary.removed}',
+                  color: _red,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Column(
+            children: [
+              for (final file in summary.changedFiles.take(8))
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _InlineArtifactFileLink(
+                          link: ArtifactFileLink.fromPath(
+                            file.path,
+                            workspacePath,
+                          ),
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '+${file.added}',
+                        style: const TextStyle(
+                          color: _green,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '-${file.removed}',
+                        style: const TextStyle(
+                          color: _red,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineSummaryStat extends StatelessWidget {
+  const _InlineSummaryStat({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '$label $value',
+      style: TextStyle(
+        color: color,
+        fontSize: 11,
+        fontWeight: FontWeight.w400,
+      ),
+    );
+  }
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '$label $value',
+      style: TextStyle(
+        color: color,
+        fontSize: 11,
+        fontWeight: FontWeight.w400,
+      ),
+    );
+  }
+}
+
+class _ToolCallSection extends StatelessWidget {
+  const _ToolCallSection({
+    required this.tools,
+    this.showHeader = true,
+    this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final List<RuntimeTool> tools;
+  final bool showHeader;
+  final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = groupToolDisplayItems(tools);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showHeader)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Tools',
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: _responsiveToolCallFontSize(context),
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${groups.length} steps',
+                  style: TextStyle(
+                    color: _muted,
+                    fontSize: _responsiveToolCallFontSize(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        for (final group in groups)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: group.exploring
+                  ? _ToolActivityBlock(
+                      tools: group.tools,
+                      title: 'Exploring',
+                      onStopRunningTool: onStopRunningTool,
+                      workspacePath: workspacePath,
+                      onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenArtifact: onOpenArtifact,
+                    )
+                  : group.activity
+                      ? _ToolActivityBlock(
+                          tools: group.tools,
+                          title: 'Activity',
+                          onStopRunningTool: onStopRunningTool,
+                          workspacePath: workspacePath,
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
+                        )
+                      : _ToolRow(
+                          tool: group.tools.first,
+                          onStopRunningTool: onStopRunningTool,
+                          workspacePath: workspacePath,
+                          onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenArtifact: onOpenArtifact,
+                        ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ToolActivityBlock extends StatefulWidget {
+  const _ToolActivityBlock({
+    required this.tools,
+    required this.title,
+    this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final List<RuntimeTool> tools;
+  final String title;
+  final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_ToolActivityBlock> createState() => _ToolActivityBlockState();
+}
+
+class _ToolActivityBlockState extends State<_ToolActivityBlock> {
+  static const _rowHeight = 30.0;
+  static const _collapsedHeight = 114.0;
+
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tools = widget.tools;
+    final running = tools.where((tool) => tool.running).length;
+    final failed = tools.where(toolLineFailed).length;
+    final success = tools.isNotEmpty && running == 0 && failed == 0;
+    final statusColor = failed > 0
+        ? _red
+        : running > 0
+            ? _toolRunningText
+            : _green;
+    final titleColor = failed > 0
+        ? _red
+        : running > 0
+            ? _text
+            : _toolDoneText;
+    final labels = tools.map(activityToolLabel).where((label) {
+      return label.trim().isNotEmpty;
+    }).toList();
+    final naturalHeight = tools.length * _rowHeight;
+    final overflows = naturalHeight > _collapsedHeight;
+    final visibleFactor =
+        !_expanded && overflows ? _collapsedHeight / naturalHeight : 1.0;
+    final metaParts = <String>[
+      '${tools.length} tools',
+      if (labels.isNotEmpty) labels.take(3).join(' · '),
+    ];
+    if (labels.length > 3) {
+      metaParts.add('+${labels.length - 3}');
+    }
+    final statusText = failed > 0
+        ? 'failed'
+        : running > 0
+            ? 'running'
+            : success
+                ? 'success'
+                : '';
+    return InkWell(
+      onTap: () {
+        if (!overflows) {
+          return;
+        }
+        setState(() {
+          _expanded = !_expanded;
+        });
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: running > 0
+              ? const Color(0x08f0d35a)
+              : failed > 0
+                  ? const Color(0x0fff6b8a)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _ToolGroupIcon(
+                  tools: tools,
+                  title: widget.title,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 7),
+                running > 0
+                    ? _RunningToolRevealText(
+                        widget.title,
+                        style: TextStyle(
+                          fontSize: _responsiveToolCallFontSize(context),
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                        ),
+                      )
+                    : Text(
+                        widget.title,
+                        style: TextStyle(
+                          color: titleColor,
+                          fontSize: _responsiveToolCallFontSize(context),
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    metaParts.join(' · '),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: _responsiveToolCallFontSize(context),
+                    ),
+                  ),
+                ),
+                if (overflows) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: _muted,
+                  ),
+                ],
+                if (statusText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  _ToolStatusIndicator(
+                    text: statusText,
+                    success: success,
+                    color: statusColor,
+                  ),
+                ],
+                if (running > 0 && widget.onStopRunningTool != null) ...[
+                  const SizedBox(width: 6),
+                  _ToolStopButton(onStop: widget.onStopRunningTool!),
+                ],
+              ],
+            ),
+            if (tools.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) {
+                    if (_expanded || !overflows) {
+                      return const LinearGradient(
+                        colors: [Colors.white, Colors.white],
+                      ).createShader(bounds);
+                    }
+                    return const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [0, 0.72, 1],
+                    ).createShader(bounds);
+                  },
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: visibleFactor,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final tool in tools)
+                            SizedBox(
+                              height: _rowHeight,
+                              child: _ActivityToolLine(
+                                tool: tool,
+                                workspacePath: widget.workspacePath,
+                                onShowArtifactInReview:
+                                    widget.onShowArtifactInReview,
+                                onOpenArtifact: widget.onOpenArtifact,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActivityToolLine extends StatelessWidget {
+  const _ActivityToolLine({
+    required this.tool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final RuntimeTool tool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = toolLineFailed(tool);
+    final statusColor = failed
+        ? _red
+        : tool.running
+            ? _toolRunningText
+            : _green;
+    final statusText = toolLineStatusText(tool);
+    final success = toolLineSucceeded(tool);
+    final titleColor = failed
+        ? _red
+        : tool.running
+            ? _muted
+            : _toolDoneText;
+    final summary = buildToolLineSummary(tool);
+    final artifactLink = summary.filePath.trim().isEmpty
+        ? null
+        : ArtifactFileLink.fromPath(summary.filePath, workspacePath);
+    return Row(
+      children: [
+        _ToolIcon(
+          tool: tool,
+          color: titleColor,
+          size: 15,
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: artifactLink != null && !tool.running
+              ? _InlineArtifactFileLink(
+                  link: artifactLink,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenArtifact: onOpenArtifact,
+                  color: titleColor,
+                  fontSize: _responsiveToolCallFontSize(context),
+                )
+              : tool.running
+                  ? _RunningToolRevealText(
+                      activityToolLabel(tool),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: _responsiveToolCallFontSize(context),
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: 0,
+                      ),
+                    )
+                  : Text(
+                      activityToolLabel(tool),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: titleColor,
+                        fontSize: _responsiveToolCallFontSize(context),
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: 0,
+                      ),
+                    ),
+        ),
+        if (statusText.isNotEmpty || success) ...[
+          const SizedBox(width: 8),
+          _ToolStatusIndicator(
+            text: statusText,
+            success: success,
+            color: statusColor,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _RunningToolRevealText extends StatefulWidget {
+  const _RunningToolRevealText(
+    this.text, {
+    required this.style,
+    this.maxLines,
+    this.overflow,
+  });
+
+  final String text;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
+}
+
+class _RunningToolRevealTextState extends State<_RunningToolRevealText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyle = widget.style.copyWith(
+      color: Colors.white,
+      fontWeight: widget.style.fontWeight ?? FontWeight.w400,
+      letterSpacing: widget.style.letterSpacing ?? 0,
+    );
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1);
+            final left = -width + (width * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xff999999),
+                Colors.white,
+                Color(0xff999999),
+              ],
+              stops: [0.2, 0.5, 0.8],
+            ).createShader(Rect.fromLTWH(left, 0, width * 2, bounds.height));
+          },
+          child: child,
+        );
+      },
+      child: Text(
+        widget.text,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow,
+        style: effectiveStyle,
+      ),
+    );
+  }
+}
+
+class _ToolRow extends StatefulWidget {
+  const _ToolRow({
+    required this.tool,
+    this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final RuntimeTool tool;
+  final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_ToolRow> createState() => _ToolRowState();
+}
+
+class _ToolRowState extends State<_ToolRow> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tool = widget.tool;
+    final summary = buildToolLineSummary(tool);
+    final statusText = toolLineStatusText(tool);
+    final secondaryMeta = toolLineSecondaryMeta(tool, summary);
+    final failed = toolLineFailed(tool);
+    final statusColor = failed
+        ? _red
+        : tool.running
+            ? _toolRunningText
+            : _green;
+    final titleColor = failed
+        ? _red
+        : tool.running
+            ? _toolRunningText
+            : _toolDoneText;
+    final success = toolLineSucceeded(tool);
+    final hasDetails =
+        tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
+    return InkWell(
+      onTap: !hasDetails
+          ? null
+          : () {
+              setState(() {
+                _expanded = !_expanded;
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: tool.running
+              ? const Color(0x0cf0d35a)
+              : failed
+                  ? const Color(0x10ff6b8a)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _ToolIcon(
+                  tool: tool,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: tool.running
+                      ? _RunningToolRevealText(
+                          summary.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        )
+                      : Text(
+                          summary.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                ),
+                if (secondaryMeta.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      secondaryMeta,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: _responsiveToolCallFontSize(context),
+                      ),
+                    ),
+                  ),
+                ],
+                if (summary.added > 0) ...[
+                  const SizedBox(width: 6),
+                  _ToolDeltaChip(
+                    value: '+${summary.added}',
+                    color: _green,
+                  ),
+                ],
+                if (summary.removed > 0) ...[
+                  const SizedBox(width: 4),
+                  _ToolDeltaChip(
+                    value: '-${summary.removed}',
+                    color: _red,
+                  ),
+                ],
+                if (hasDetails) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: _muted,
+                  ),
+                ],
+                if (statusText.isNotEmpty || success) ...[
+                  const SizedBox(width: 8),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 160),
+                    child: _ToolStatusIndicator(
+                      key: ValueKey('$success:$statusText'),
+                      text: statusText,
+                      success: success,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+                if (tool.running && widget.onStopRunningTool != null) ...[
+                  const SizedBox(width: 6),
+                  _ToolStopButton(onStop: widget.onStopRunningTool!),
+                ],
+              ],
+            ),
+            if (_expanded) ...[
+              const SizedBox(height: 8),
+              _CompactToolDetail(
+                tool: tool,
+                summary: summary,
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+                onOpenArtifact: widget.onOpenArtifact,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolGroupIcon extends StatelessWidget {
+  const _ToolGroupIcon({
+    required this.tools,
+    required this.title,
+    required this.color,
+  });
+
+  final List<RuntimeTool> tools;
+  final String title;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = title.toLowerCase() == 'exploring'
+        ? Icons.manage_search_outlined
+        : tools.length == 1
+            ? toolIcon(tools.first.name, tools.first.input)
+            : Icons.auto_awesome_motion_outlined;
+    return Tooltip(
+      message: title,
+      child: Icon(
+        icon,
+        size: 15,
+        color: color,
+      ),
+    );
+  }
+}
+
+class _ToolIcon extends StatelessWidget {
+  const _ToolIcon({
+    required this.tool,
+    required this.color,
+    this.size = 16,
+  });
+
+  final RuntimeTool tool;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = simplifyToolName(tool.name);
+    return Tooltip(
+      message: label,
+      child: Icon(
+        toolIcon(tool.name, tool.input),
+        size: size,
+        color: color,
+      ),
+    );
+  }
+}
+
+class _ToolStopButton extends StatelessWidget {
+  const _ToolStopButton({required this.onStop});
+
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Stop current turn',
+      child: InkResponse(
+        onTap: onStop,
+        radius: 13,
+        borderRadius: BorderRadius.circular(999),
+        child: const SizedBox(
+          width: 22,
+          height: 22,
+          child: Icon(
+            Icons.stop_rounded,
+            size: 14,
+            color: _red,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolStatusIndicator extends StatelessWidget {
+  const _ToolStatusIndicator({
+    super.key,
+    required this.text,
+    required this.success,
+    required this.color,
+  });
+
+  final String text;
+  final bool success;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = success ? _successStatusMeta(text) : text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (success)
+          const Tooltip(
+            message: 'success',
+            child: Icon(
+              Icons.check_rounded,
+              size: 15,
+              color: _green,
+            ),
+          ),
+        if (label.isNotEmpty) ...[
+          if (success) const SizedBox(width: 4),
+          !success && label == 'running'
+              ? _RunningToolRevealText(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: _responsiveToolCallFontSize(context),
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                )
+              : Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: success ? _muted : color,
+                    fontSize: _responsiveToolCallFontSize(context),
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0,
+                  ),
+                ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ToolDeltaChip extends StatelessWidget {
+  const _ToolDeltaChip({required this.value, required this.color});
+
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      value,
+      style: TextStyle(
+        color: color,
+        fontSize: _responsiveToolCallFontSize(context),
+        fontWeight: FontWeight.w400,
+      ),
+    );
+  }
+}
+
+class _CompactToolDetail extends StatelessWidget {
+  const _CompactToolDetail({
+    required this.tool,
+    required this.summary,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final RuntimeTool tool;
+  final ToolLineSummary summary;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = buildToolFriendlyDetails(tool)
+        .map((detail) => ToolFriendlyDetail(
+              label: detail.label,
+              value: previewText(detail.value, max: 260),
+              isError: detail.isError,
+            ))
+        .where((detail) => detail.value.trim().isNotEmpty)
+        .take(6)
+        .toList();
+    final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (patchLines.isNotEmpty) ...[
+            for (final line in patchLines) _PatchPreviewLine(line: line),
+            const SizedBox(height: 8),
+          ],
+          for (final detail in details)
+            _ShortDetailLine(
+              label: detail.label,
+              value: detail.value,
+              color: detail.isError ? _red : _muted,
+            ),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () => showToolFullDetailDialog(context, tool),
+                icon: const Icon(Icons.open_in_full, size: 14),
+                label: Text(
+                  'Full detail',
+                  style:
+                      TextStyle(fontSize: _responsiveToolCallFontSize(context)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: () => copyToolFullData(context, tool),
+                icon: const Icon(Icons.copy, size: 14),
+                label: Text(
+                  'Copy details',
+                  style:
+                      TextStyle(fontSize: _responsiveToolCallFontSize(context)),
+                ),
+              ),
+              const Spacer(),
+              if (summary.filePath.isNotEmpty)
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _InlineArtifactFileLink(
+                      link: ArtifactFileLink.fromPath(
+                        summary.filePath,
+                        workspacePath,
+                      ),
+                      onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenArtifact: onOpenArtifact,
+                      fontSize: _responsiveToolCallFontSize(context),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PatchPreviewLine extends StatelessWidget {
+  const _PatchPreviewLine({required this.line});
+
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    final added = line.startsWith('+');
+    final removed = line.startsWith('-');
+    final color = added
+        ? _green
+        : removed
+            ? _red
+            : _muted;
+    final background = added
+        ? const Color(0x1c83d982)
+        : removed
+            ? const Color(0x22ff6b8a)
+            : Colors.transparent;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: added || removed
+          ? BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(5),
+            )
+          : null,
+      child: Text(
+        line,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: color,
+          fontSize: _responsiveToolCallDetailFontSize(context),
+          height: 1.25,
+          fontFamily: 'monospace',
+          fontWeight: added || removed ? FontWeight.w400 : FontWeight.w400,
+        ),
+      ),
+    );
+  }
+}
+
+class _ShortDetailLine extends StatelessWidget {
+  const _ShortDetailLine({
+    required this.label,
+    required this.value,
+    this.color = _muted,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 64,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _muted,
+                fontSize: _responsiveToolCallFontSize(context),
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SelectableText(
+              value,
+              maxLines: 3,
+              style: TextStyle(
+                color: color,
+                fontSize: _responsiveToolCallDetailFontSize(context),
+                height: 1.35,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AskPromptView extends StatefulWidget {
+  const _AskPromptView({
+    required this.ask,
+    required this.onAnswer,
+  });
+
+  final RuntimeAsk ask;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswer;
+
+  @override
+  State<_AskPromptView> createState() => _AskPromptViewState();
+}
+
+class _AskPromptViewState extends State<_AskPromptView> {
+  final _controller = TextEditingController();
+  final _focusNode = FocusNode(debugLabel: 'ask prompt options');
+  final _selected = <String>{};
+  int _highlightedOption = 0;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+    _requestOptionFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AskPromptView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ask.id != widget.ask.id ||
+        oldWidget.ask.question != widget.ask.question) {
+      _selected.clear();
+      _highlightedOption = 0;
+    }
+    if (_highlightedOption >= widget.ask.options.length) {
+      _highlightedOption = math.max(0, widget.ask.options.length - 1);
+    }
+    _requestOptionFocus();
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ask = widget.ask;
+    final answered = ask.answered;
+    return KeyboardListener(
+      focusNode: _focusNode,
+      onKeyEvent: _handleKeyEvent,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: answered ? const Color(0x10191923) : _softBlue,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: answered ? const Color(0x333b4352) : const Color(0x667dd3fc),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  answered
+                      ? Icons.check_circle_outline
+                      : Icons.help_outline_rounded,
+                  size: 17,
+                  color: answered ? _green : _blue,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    answered ? 'Answered: ${ask.answer}' : ask.question,
+                    style: const TextStyle(
+                      color: _text,
+                      fontWeight: FontWeight.w400,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (ask.error != null) ...[
+              const SizedBox(height: 6),
+              Text(ask.error!, style: const TextStyle(color: _red)),
+            ],
+            if (!answered) ...[
+              if (ask.options.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in ask.options)
+                      _AskOptionButton(
+                        label: option,
+                        index: ask.options.indexOf(option) + 1,
+                        selected: _selected.contains(option),
+                        highlighted: _focusNode.hasFocus &&
+                            _highlightedOption == ask.options.indexOf(option),
+                        disabled: _submitting,
+                        onTap: () {
+                          _chooseOption(ask.options.indexOf(option));
+                        },
+                      ),
+                    if (ask.multiple && _selected.isNotEmpty)
+                      FilledButton.icon(
+                        onPressed: _submitting
+                            ? null
+                            : () => _submit(_selected.join(', ')),
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.check),
+                        label: const Text('Submit selected'),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText: 'Type an answer',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      enabled: !_submitting,
+                      onSubmitted: _submit,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Submit answer',
+                    onPressed:
+                        _submitting ? null : () => _submit(_controller.text),
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _requestOptionFocus() {
+    if (widget.ask.answered || widget.ask.options.isEmpty) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.ask.answered || widget.ask.options.isEmpty) {
+        return;
+      }
+      if (!_focusNode.hasFocus) {
+        _focusNode.requestFocus();
+      }
+    });
+  }
+
+  void _handleFocusChange() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        widget.ask.answered ||
+        _submitting ||
+        widget.ask.options.isEmpty) {
+      return;
+    }
+    final optionIndex = _optionIndexForKey(event.logicalKey);
+    if (optionIndex != null) {
+      _chooseOption(optionIndex);
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
+        event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() {
+        _highlightedOption =
+            (_highlightedOption + 1) % widget.ask.options.length;
+      });
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(() {
+        _highlightedOption =
+            (_highlightedOption - 1 + widget.ask.options.length) %
+                widget.ask.options.length;
+      });
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      if (widget.ask.multiple && _selected.isNotEmpty) {
+        _submit(_selected.join(', '));
+        return;
+      }
+      _chooseOption(_highlightedOption);
+      return;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.space) {
+      _chooseOption(_highlightedOption);
+    }
+  }
+
+  int? _optionIndexForKey(LogicalKeyboardKey key) {
+    const digitKeys = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit9,
+    ];
+    const numpadKeys = [
+      LogicalKeyboardKey.numpad1,
+      LogicalKeyboardKey.numpad2,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad4,
+      LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6,
+      LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad8,
+      LogicalKeyboardKey.numpad9,
+    ];
+    var index = digitKeys.indexOf(key);
+    if (index < 0) {
+      index = numpadKeys.indexOf(key);
+    }
+    if (index < 0 || index >= widget.ask.options.length) {
+      return null;
+    }
+    return index;
+  }
+
+  void _chooseOption(int index) {
+    if (index < 0 ||
+        index >= widget.ask.options.length ||
+        widget.ask.answered ||
+        _submitting) {
+      return;
+    }
+    final option = widget.ask.options[index];
+    setState(() {
+      _highlightedOption = index;
+    });
+    if (widget.ask.multiple) {
+      setState(() {
+        if (_selected.contains(option)) {
+          _selected.remove(option);
+        } else {
+          _selected.add(option);
+        }
+      });
+      return;
+    }
+    _submit(option);
+  }
+
+  Future<void> _submit(String answer) async {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty || widget.ask.answered || _submitting) {
+      return;
+    }
+    setState(() {
+      _submitting = true;
+    });
+    await widget.onAnswer(widget.ask, trimmed);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _submitting = false;
+    });
+  }
+}
+
+class _AskOptionButton extends StatelessWidget {
+  const _AskOptionButton({
+    required this.label,
+    required this.index,
+    required this.selected,
+    required this.highlighted,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final int index;
+  final bool selected;
+  final bool highlighted;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: disabled ? 'Submitting answer' : 'Answer with this option',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: disabled ? null : onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? const Color(0x2427d17f)
+                : highlighted
+                    ? const Color(0x187dd3fc)
+                    : const Color(0x14191923),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? const Color(0x8827d17f)
+                  : highlighted
+                      ? const Color(0x887dd3fc)
+                      : const Color(0x333b4352),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0x3327d17f)
+                      : const Color(0x18111117),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$index',
+                  style: TextStyle(
+                    color: selected
+                        ? _green
+                        : highlighted
+                            ? _blue
+                            : _muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: disabled ? _muted : _text,
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

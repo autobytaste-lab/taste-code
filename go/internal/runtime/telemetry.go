@@ -1,13 +1,19 @@
+// SessionTracer / JsonlTelemetrySink writes per-session JSONL trace of tool calls, LLM usage, compaction events, and errors for debugging. Traces are scoped to session IDs with configurable flush intervals.
 package runtime
 
 import (
-	"fmt"
+	"sync"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 // SessionTracer records telemetry events during conversation turns.
 type SessionTracer struct {
 	sessionID string
 	sink      TelemetrySink
+	sequence  uint64
+	mu        sync.Mutex
 }
 
 // NewSessionTracer creates a new session tracer.
@@ -40,8 +46,8 @@ func (t *SessionTracer) RecordAssistantIteration(iteration int, blockCount int, 
 		return
 	}
 	attrs := map[string]interface{}{
-		"iteration":            iteration,
-		"assistant_blocks":     blockCount,
+		"iteration":              iteration,
+		"assistant_blocks":       blockCount,
 		"pending_tool_use_count": pendingToolUseCount,
 	}
 	t.record("assistant_iteration_completed", attrs)
@@ -78,10 +84,10 @@ func (t *SessionTracer) RecordTurnCompleted(iterations int, assistantMsgCount in
 		return
 	}
 	attrs := map[string]interface{}{
-		"iterations":            iterations,
-		"assistant_messages":    assistantMsgCount,
-		"tool_results":          toolResultCount,
-		"prompt_cache_events":   promptCacheEventCount,
+		"iterations":          iterations,
+		"assistant_messages":  assistantMsgCount,
+		"tool_results":        toolResultCount,
+		"prompt_cache_events": promptCacheEventCount,
 	}
 	t.record("turn_completed", attrs)
 }
@@ -98,21 +104,78 @@ func (t *SessionTracer) RecordTurnFailed(iteration int, errMsg string) {
 	t.record("turn_failed", attrs)
 }
 
+// RecordContextCompaction records a session compaction decision that changed
+// the active conversation context or wrote a backup for later recovery.
+func (t *SessionTracer) RecordContextCompaction(stage string, event *types.AutoCompactionEvent) {
+	if t.sink == nil || event == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"stage":                 stage,
+		"removed_message_count": event.RemovedMessageCount,
+		"reason":                event.Reason,
+		"task_kind":             event.TaskKind,
+		"before_tokens":         event.BeforeTokens,
+		"after_tokens":          event.AfterTokens,
+		"required_free_tokens":  event.RequiredFreeTokens,
+		"available_free_tokens": event.AvailableFreeTokens,
+		"pressure":              event.Pressure,
+	}
+	if event.BackupPath != "" {
+		attrs["backup_path"] = event.BackupPath
+	}
+	if event.BeforeTokens > 0 && event.AfterTokens > 0 {
+		attrs["saved_tokens"] = max(0, event.BeforeTokens-event.AfterTokens)
+	}
+	t.record("context_compaction", attrs)
+}
+
+// RecordProviderContextProjection records provider-facing transcript projection,
+// where large local messages stay in the session but are shortened before send.
+func (t *SessionTracer) RecordProviderContextProjection(originalTokens, projectedTokens, originalMessages, projectedMessages int) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"original_tokens":    originalTokens,
+		"projected_tokens":   projectedTokens,
+		"saved_tokens":       max(0, originalTokens-projectedTokens),
+		"original_messages":  originalMessages,
+		"projected_messages": projectedMessages,
+	}
+	t.record("provider_context_projection", attrs)
+}
+
 // record is an internal helper that records a session trace event.
 func (t *SessionTracer) record(name string, attributes map[string]interface{}) {
 	if t.sink == nil {
 		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	record := SessionTraceRecord{
 		SessionID:   t.sessionID,
+		Sequence:    t.sequence,
 		Name:        name,
 		TimestampMs: currentTimestampMs(),
-		Attributes:  attributes,
+		Attributes:  cloneTraceAttributes(attributes),
 	}
+	t.sequence++
 	event := NewSessionTraceTelemetryEvent(record)
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record event %s: %v\n", name, err)
+		logger.Default().Error("telemetry.record_failed", err, "event_name", name, "session_id", t.sessionID)
 	}
+}
+
+func cloneTraceAttributes(attrs map[string]interface{}) map[string]interface{} {
+	if attrs == nil {
+		return nil
+	}
+	cloned := make(map[string]interface{}, len(attrs))
+	for k, v := range attrs {
+		cloned[k] = v
+	}
+	return cloned
 }
 
 // RecordHTTPRequestStarted records an HTTP request that has begun.
@@ -123,7 +186,7 @@ func (t *SessionTracer) RecordHTTPRequestStarted(attempt uint32, method, path st
 	event := NewHTTPRequestStartedEvent(t.sessionID, attempt, method, path, attributes)
 	t.record("http_request_started", mergeTraceFields(method, path, attempt, attributes))
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request started: %v\n", err)
+		logger.Default().Error("telemetry.http_request_started_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -142,7 +205,7 @@ func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method, path 
 	t.record("http_request_succeeded", traceAttrs)
 
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request succeeded: %v\n", err)
+		logger.Default().Error("telemetry.http_request_succeeded_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -159,7 +222,7 @@ func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method, path, er
 	t.record("http_request_failed", traceAttrs)
 
 	if err := t.sink.Record(event); err != nil {
-		fmt.Printf("[telemetry] failed to record http request failed: %v\n", err)
+		logger.Default().Error("telemetry.http_request_failed_failed", err, "session_id", t.sessionID)
 	}
 }
 
@@ -183,7 +246,7 @@ func (t *SessionTracer) RecordAnalytics(namespace, action string, properties map
 	t.record("analytics", attrs)
 
 	if err := t.sink.Record(NewAnalyticsTelemetryEvent(event)); err != nil {
-		fmt.Printf("[telemetry] failed to record analytics: %v\n", err)
+		logger.Default().Error("telemetry.analytics_failed", err, "session_id", t.sessionID)
 	}
 }
 

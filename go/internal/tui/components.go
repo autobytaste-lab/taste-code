@@ -1,3 +1,4 @@
+// Reusable Lip Gloss styled component builders (badges, labels, dividers) for consistent visual elements across the REPL interface including session metadata display and tool block borders.
 package tui
 
 import (
@@ -239,11 +240,11 @@ func (p *Pager) PageUp() bool {
 
 // Search highlights matches in the content.
 type Search struct {
-	content string
-	query   string
+	content       string
+	query         string
 	caseSensitive bool
-	matches []int // start positions of matches
-	currentMatch int
+	matches       []int // start positions of matches
+	currentMatch  int
 }
 
 // NewSearch creates a search over the given content.

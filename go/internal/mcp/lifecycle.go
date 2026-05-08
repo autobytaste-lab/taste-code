@@ -1,3 +1,4 @@
+// McpLifecyclePhase enum (ConfigLoad → ServerRegistration → SpawnConnect → InitializeHandshake → ToolDiscovery → ResourceDiscovery → Ready → Invocation → ErrorSurfacing → Shutdown → Cleanup) tracks MCP boot sequence progression.
 package mcp
 
 import (

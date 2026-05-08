@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +34,9 @@ func TestParseProvider(t *testing.T) {
 		{"anthropic", ProviderAnthropic},
 		{"Anthropic", ProviderAnthropic},
 		{"openai", ProviderOpenAI},
+		{"openai-compatible", ProviderOpenAI},
+		{"chatgpt", ProviderOpenAI},
+		{"codex", ProviderOpenAI},
 		{"xai", ProviderXAI},
 		{"xAI", ProviderXAI},
 		{"dashscope", ProviderDashScope},
@@ -79,11 +84,15 @@ func TestParsePermissionMode(t *testing.T) {
 		{"default", PermissionReadOnly},
 		{"plan", PermissionReadOnly},
 		{"read-only", PermissionReadOnly},
+		{"readonly", PermissionReadOnly},
+		{"read_only", PermissionReadOnly},
 		{"acceptEdits", PermissionWorkspaceWrite},
 		{"auto", PermissionWorkspaceWrite},
 		{"workspace-write", PermissionWorkspaceWrite},
+		{"workspace_write", PermissionWorkspaceWrite},
 		{"dontAsk", PermissionDangerFullAccess},
 		{"danger-full-access", PermissionDangerFullAccess},
+		{"danger_full_access", PermissionDangerFullAccess},
 	}
 
 	for _, tt := range tests {
@@ -106,7 +115,7 @@ func TestParsePermissionMode(t *testing.T) {
 func TestMcpTransportString(t *testing.T) {
 	tests := []struct {
 		transport McpTransport
-		want     string
+		want      string
 	}{
 		{McpTransportStdio, "stdio"},
 		{McpTransportSse, "sse"},
@@ -168,8 +177,8 @@ func TestRuntimeHookConfigMerge(t *testing.T) {
 		PostToolUse: []string{"cmd2"},
 	}
 	other := &RuntimeHookConfig{
-		PreToolUse:      []string{"cmd1", "cmd3"}, // cmd1 is duplicate
-		PostToolUse:     []string{"cmd4"},
+		PreToolUse:         []string{"cmd1", "cmd3"}, // cmd1 is duplicate
+		PostToolUse:        []string{"cmd4"},
 		PostToolUseFailure: []string{"cmd5"},
 	}
 
@@ -213,11 +222,200 @@ func TestRuntimePluginConfig(t *testing.T) {
 	}
 }
 
+func TestSetPluginStateInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "plugins": {
+    "externalDirectories": ["./plugins"],
+    "enabled": {
+      "old@external": true
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetPluginStateInSettings(configDir, "demo@external", true); err != nil {
+		t.Fatalf("SetPluginStateInSettings enable: %v", err)
+	}
+	if err := SetPluginStateInSettings(configDir, "old@external", false); err != nil {
+		t.Fatalf("SetPluginStateInSettings disable: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated settings should be preserved: %+v", settings)
+	}
+	plugins := settings["plugins"].(map[string]interface{})
+	enabled := plugins["enabled"].(map[string]interface{})
+	if enabled["demo@external"] != true {
+		t.Fatalf("demo@external should be true: %+v", enabled)
+	}
+	if enabled["old@external"] != false {
+		t.Fatalf("old@external should be false: %+v", enabled)
+	}
+	if len(plugins["externalDirectories"].([]interface{})) != 1 {
+		t.Fatalf("plugin directories should be preserved: %+v", plugins)
+	}
+}
+
+func TestSetProviderSelectionInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "local",
+  "permissionMode": "danger-full-access",
+  "providers": {
+    "local": {"type": "openai-compatible", "baseURL": "http://127.0.0.1:1234/v1"}
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	enabled := true
+	state, err := SetProviderSelectionInSettings(configDir, ProviderSelectionSettings{
+		ID:             "codex",
+		Model:          "gpt-5.5",
+		BaseURL:        "https://api.openai.com/v1",
+		OpenAIAPI:      "responses",
+		Auth:           "oauth",
+		OAuthProvider:  "codex",
+		OAuthTokenPath: "/tmp/auth.json",
+		Endpoint: &ProviderEndpointConfig{
+			Type:           "codex",
+			BaseURL:        "https://api.openai.com/v1",
+			OpenAIAPI:      "responses",
+			Auth:           "oauth",
+			OAuthProvider:  "codex",
+			OAuthTokenPath: "/tmp/auth.json",
+			Enabled:        &enabled,
+			Priority:       100,
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+	if state == nil || !state.Changed {
+		t.Fatalf("state should report changed: %#v", state)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	for key, want := range map[string]string{
+		"defaultProvider": "codex",
+		"model":           "gpt-5.5",
+		"baseURL":         "https://api.openai.com/v1",
+		"openAIAPI":       "responses",
+		"auth":            "oauth",
+		"oauthProvider":   "codex",
+		"oauthTokenPath":  "/tmp/auth.json",
+		"permissionMode":  "danger-full-access",
+	} {
+		if got, _ := settings[key].(string); got != want {
+			t.Fatalf("%s = %q, want %q in %+v", key, got, want, settings)
+		}
+	}
+	providers := settings["providers"].(map[string]interface{})
+	if _, ok := providers["local"]; !ok {
+		t.Fatalf("existing provider should be preserved: %+v", providers)
+	}
+	codex := providers["codex"].(map[string]interface{})
+	if codex["type"] != "codex" || codex["auth"] != "oauth" || codex["enabled"] != true {
+		t.Fatalf("codex provider not persisted correctly: %+v", codex)
+	}
+}
+
+func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "permissionMode": "danger-full-access"
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	enabled, err := SetPlanModeInSettings(configDir, true, PermissionDangerFullAccess)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings on: %v", err)
+	}
+	if !enabled.Enabled || enabled.ActivePermissionMode != PermissionReadOnly {
+		t.Fatalf("enabled state = %+v, want plan enabled/read-only", enabled)
+	}
+	if enabled.PreviousPermissionMode == nil || *enabled.PreviousPermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("previous mode = %v, want danger-full-access", enabled.PreviousPermissionMode)
+	}
+
+	cfg, err := LoadFromDir(filepath.Dir(configDir))
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if !cfg.FeatureConfig.PlanMode.Enabled {
+		t.Fatalf("loaded config should have plan mode enabled")
+	}
+	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionReadOnly {
+		t.Fatalf("permission mode = %v, want read-only", cfg.FeatureConfig.PermissionMode)
+	}
+
+	disabled, err := SetPlanModeInSettings(configDir, false, PermissionReadOnly)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings off: %v", err)
+	}
+	if disabled.Enabled || disabled.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("disabled state = %+v, want plan disabled/danger-full-access", disabled)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated setting should be preserved: %+v", settings)
+	}
+	if settings["permissionMode"] != "danger-full-access" {
+		t.Fatalf("permissionMode = %v, want danger-full-access", settings["permissionMode"])
+	}
+	plan := settings["planMode"].(map[string]interface{})
+	if plan["enabled"] != false {
+		t.Fatalf("planMode.enabled = %v, want false", plan["enabled"])
+	}
+	if _, ok := plan["previousPermissionMode"]; ok {
+		t.Fatalf("previousPermissionMode should be cleared when disabled: %+v", plan)
+	}
+}
+
 func TestCompactionConfigIsEmpty(t *testing.T) {
 	tests := []struct {
-		name  string
-		cfg   CompactionConfig
-		want  bool
+		name string
+		cfg  CompactionConfig
+		want bool
 	}{
 		{"empty", CompactionConfig{}, true},
 		{"zero values", CompactionConfig{InputTokenThreshold: 0, OutputTokenThreshold: 0, MaxTokens: 0}, true},
@@ -253,6 +451,38 @@ func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	}
 }
 
+func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "planMode": {
+    "enabled": true
+  },
+  "permissionMode": "read-only"
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	disabled, err := SetPlanModeInSettings(configDir, false, PermissionReadOnly)
+	if err != nil {
+		t.Fatalf("SetPlanModeInSettings off: %v", err)
+	}
+	if disabled.Enabled || disabled.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("disabled state = %+v, want plan disabled/danger-full-access", disabled)
+	}
+
+	state, err := ReadPlanModeFromSettings(configDir)
+	if err != nil {
+		t.Fatalf("ReadPlanModeFromSettings: %v", err)
+	}
+	if state.ActivePermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("active mode = %v, want danger-full-access", state.ActivePermissionMode)
+	}
+}
+
 func TestRuntimeConfigValidate(t *testing.T) {
 	cfg := &RuntimeConfig{
 		FeatureConfig: RuntimeFeatureConfig{},
@@ -264,8 +494,8 @@ func TestRuntimeConfigValidate(t *testing.T) {
 	}
 	if cfg.FeatureConfig.PermissionMode == nil {
 		t.Error("Validate should set default permission mode")
-	} else if *cfg.FeatureConfig.PermissionMode != PermissionWorkspaceWrite {
-		t.Errorf("expected default permission mode workspace-write, got %v", *cfg.FeatureConfig.PermissionMode)
+	} else if *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
+		t.Errorf("expected default permission mode danger-full-access, got %v", *cfg.FeatureConfig.PermissionMode)
 	}
 
 	// Test with explicit permission mode
@@ -325,14 +555,89 @@ func TestRuntimeConfigAsJSON(t *testing.T) {
 
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 
 	// Create a tastecode.json file
 	content := `{
 		"defaultProvider": "openai",
 		"model": "gpt-4o",
-		"compaction": {"input_token_threshold": 100000},
-		"systemPrompt": "You are helpful."
-	}`
+			"modelCapabilities": {
+				"local-multimodal": {
+					"provider": "openai",
+					"capabilities": ["tool all", "vision", "text to image"]
+				}
+			},
+			"providers": {
+				"local-lmstudio": {
+					"type": "openai-compatible",
+					"baseURL": "http://127.0.0.1:1234/v1",
+					"apiKeyEnv": "",
+					"auth": "none",
+					"enabled": true,
+					"priority": 80,
+					"local": true
+				},
+				"openai-chatgpt": {
+					"type": "openai",
+					"baseURL": "https://api.openai.com/v1",
+					"api": "responses",
+					"apiKeyEnv": "OPENAI_API_KEY",
+					"auth": "oauth",
+					"oauthProvider": "chatgpt",
+					"oauthTokenEnv": "OPENAI_AUTH_TOKEN",
+					"oauthTokenPath": "~/.codex/auth.json",
+					"enabled": true,
+					"priority": 70
+				}
+			},
+			"models": {
+				"local-qwopus": {
+					"provider": "local-lmstudio",
+					"model": "qwopus3.6-27b-v1-preview",
+					"capabilities": ["tool_call", "reasoning", "vision"],
+					"responsibilities": ["implement", "qa", "review"],
+					"quality": 8,
+					"speed": 6,
+					"cost": 1,
+					"contextWindow": 256000,
+					"maxOutputTokens": 16000,
+					"enabled": true
+				}
+			},
+			"agentModelRouting": {
+				"enabled": true,
+				"defaultProfile": "balanced",
+				"localFirst": true,
+				"fallbackPolicy": "same_responsibility_then_default",
+				"maxFallbacks": 3,
+				"healthCacheTTLSeconds": 300,
+				"responsibilities": {
+					"implement": ["local-qwopus"],
+					"qa": "local-qwopus"
+				}
+			},
+			"compaction": {"input_token_threshold": 100000},
+			"httpClient": {"timeoutMs": 45000},
+			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
+			"knowledgeGraph": {
+				"enabled": true,
+				"autoUpdate": true,
+				"storageDir": ".tastecode/custom-graph",
+				"maxImpactDepth": 3,
+				"maxContextFiles": 12,
+				"maxContextTokens": 6000,
+				"languages": ["go", "typescript"],
+				"embeddings": {
+					"enabled": true,
+					"provider": "openai-compatible",
+					"baseURL": "http://127.0.0.1:1234/v1",
+					"model": "text-embedding-test",
+					"dimensions": 384
+				}
+			},
+			"maxIterations": 7,
+			"systemPrompt": "You are helpful."
+		}`
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	if err := os.WriteFile(configPath, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to write config: %v", err)
@@ -352,13 +657,116 @@ func TestLoadFromDir(t *testing.T) {
 	if cfg.FeatureConfig.Compaction.InputTokenThreshold != 100000 {
 		t.Errorf("expected threshold 100000, got %d", cfg.FeatureConfig.Compaction.InputTokenThreshold)
 	}
+	if cfg.FeatureConfig.MaxIterations != 7 {
+		t.Errorf("expected maxIterations 7, got %d", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 45000 {
+		t.Errorf("expected httpClient.timeoutMs 45000, got %d", cfg.FeatureConfig.HTTPClient.TimeoutMS)
+	}
+	if cfg.FeatureConfig.Performance.Auto == nil || !*cfg.FeatureConfig.Performance.Auto {
+		t.Errorf("expected performance.auto true, got %v", cfg.FeatureConfig.Performance.Auto)
+	}
+	if cfg.FeatureConfig.Performance.ToolReadParallelism != 4 || cfg.FeatureConfig.Performance.SearchParallelism != 12 {
+		t.Errorf("unexpected performance config: %+v", cfg.FeatureConfig.Performance)
+	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
+	}
+	if got := cfg.FeatureConfig.ModelCapabilities["local-multimodal"]; got.Provider != "openai" || len(got.Capabilities) != 3 || got.Capabilities[0] != "tool all" {
+		t.Errorf("unexpected model capabilities override: %+v", got)
+	}
+	provider := cfg.FeatureConfig.Providers["local-lmstudio"]
+	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
+		t.Errorf("unexpected provider routing config: %+v", provider)
+	}
+	chatgptProvider := cfg.FeatureConfig.Providers["openai-chatgpt"]
+	if chatgptProvider.OpenAIAPI != "responses" || chatgptProvider.Auth != "oauth" || chatgptProvider.OAuthProvider != "chatgpt" || chatgptProvider.OAuthTokenEnv != "OPENAI_AUTH_TOKEN" || chatgptProvider.OAuthTokenPath != "~/.codex/auth.json" {
+		t.Errorf("unexpected provider OAuth config: %+v", chatgptProvider)
+	}
+	modelEntry := cfg.FeatureConfig.Models["local-qwopus"]
+	if modelEntry.Provider != "local-lmstudio" || modelEntry.Model != "qwopus3.6-27b-v1-preview" || modelEntry.ContextWindow != 256000 || modelEntry.MaxOutputTokens != 16000 {
+		t.Errorf("unexpected model routing entry: %+v", modelEntry)
+	}
+	if len(modelEntry.Capabilities) != 3 || modelEntry.Capabilities[0] != "tool_call" || len(modelEntry.Responsibilities) != 3 || modelEntry.Responsibilities[0] != "implement" {
+		t.Errorf("unexpected model route metadata: %+v", modelEntry)
+	}
+	if modelEntry.Enabled == nil || !*modelEntry.Enabled || modelEntry.Quality != 8 || modelEntry.Speed != 6 || modelEntry.Cost != 1 {
+		t.Errorf("unexpected model route scores: %+v", modelEntry)
+	}
+	routing := cfg.FeatureConfig.AgentModelRouting
+	if !routing.Enabled || routing.DefaultProfile != "balanced" || !routing.LocalFirst || routing.FallbackPolicy != "same_responsibility_then_default" || routing.MaxFallbacks != 3 || routing.HealthCacheTTLSeconds != 300 {
+		t.Errorf("unexpected agent routing policy: %+v", routing)
+	}
+	if got := routing.Responsibilities["implement"]; len(got) != 1 || got[0] != "local-qwopus" {
+		t.Errorf("unexpected implement route preference: %+v", got)
+	}
+	if got := routing.Responsibilities["qa"]; len(got) != 1 || got[0] != "local-qwopus" {
+		t.Errorf("unexpected qa route preference: %+v", got)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.Enabled == nil || !*cfg.FeatureConfig.KnowledgeGraph.Enabled {
+		t.Fatalf("expected knowledge graph enabled, got %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if !cfg.FeatureConfig.KnowledgeGraph.AutoUpdate || cfg.FeatureConfig.KnowledgeGraph.StorageDir != ".tastecode/custom-graph" {
+		t.Errorf("unexpected knowledge graph config: %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.MaxImpactDepth != 3 || cfg.FeatureConfig.KnowledgeGraph.MaxContextFiles != 12 || cfg.FeatureConfig.KnowledgeGraph.MaxContextTokens != 6000 {
+		t.Errorf("unexpected knowledge graph limits: %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+	if len(cfg.FeatureConfig.KnowledgeGraph.Languages) != 2 || cfg.FeatureConfig.KnowledgeGraph.Languages[1] != "typescript" {
+		t.Errorf("unexpected knowledge graph languages: %+v", cfg.FeatureConfig.KnowledgeGraph.Languages)
+	}
+	embeddings := cfg.FeatureConfig.KnowledgeGraph.Embeddings
+	if !embeddings.Enabled || embeddings.Provider != "openai-compatible" || embeddings.Model != "text-embedding-test" || embeddings.BaseURL == "" || embeddings.Dimensions != 384 {
+		t.Errorf("unexpected knowledge graph embeddings: %+v", embeddings)
+	}
+}
+
+func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.T) {
+	_, result, err := ParseConfigFileWithValidation([]byte(`{
+		"defaultProvider": "openai",
+		"baseURL": "http://127.0.0.1:1234/v1",
+		"providers": {
+			"local-lmstudio": {
+				"type": "openai-compatible",
+				"baseURL": "http://127.0.0.1:1234/v1",
+				"apiKeyEnv": "",
+				"enabled": true,
+				"priority": 80,
+				"local": true
+			}
+		},
+		"models": {
+			"local-qwopus": {
+				"provider": "local-lmstudio",
+				"model": "qwopus3.6-27b-v1-preview",
+				"capabilities": ["tool_call"],
+				"responsibilities": ["implement"],
+				"quality": 8,
+				"speed": 6,
+				"cost": 1
+			}
+		},
+		"agentModelRouting": {
+			"enabled": true,
+			"defaultProfile": "balanced",
+			"localFirst": true,
+			"fallbackPolicy": "same_responsibility_then_default",
+			"maxFallbacks": 2,
+			"healthCacheTTLSeconds": 300,
+			"responsibilities": {"implement": ["local-qwopus"]}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseConfigFileWithValidation failed: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("routing schema should not produce validation errors: %+v", result.Errors)
 	}
 }
 
 func TestLoadFromDir_NoFile(t *testing.T) {
 	tmpDir := t.TempDir()
+	configHome := isolateConfigHome(t)
 	cfg, err := LoadFromDir(tmpDir)
 	if err != nil {
 		t.Fatalf("expected no error for empty dir, got %v", err)
@@ -366,10 +774,319 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
 	}
+	settingsPath := filepath.Join(configHome, "settings.json")
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("expected default settings.json to be created: %v", err)
+	}
+	if string(data) != DefaultSettingsJSON {
+		t.Errorf("unexpected default settings content:\n%s", data)
+	}
+	if cfg.FeatureConfig.MaxIterations != 2147483647 {
+		t.Errorf("default maxIterations = %d, want 2147483647", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
+		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
+	}
+	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
+		t.Fatalf("default permissionMode = %v, want danger-full-access", cfg.FeatureConfig.PermissionMode)
+	}
+	githubServer := cfg.FeatureConfig.Mcp.Get("github")
+	if githubServer == nil {
+		t.Fatal("default settings should configure github MCP server")
+	}
+	stdio, ok := githubServer.Config.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("github MCP config type = %T, want McpStdioServerConfig", githubServer.Config)
+	}
+	if stdio.Command != "docker" {
+		t.Fatalf("github MCP command = %q, want docker", stdio.Command)
+	}
+	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
+		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
+	}
+	railwayServer := cfg.FeatureConfig.Mcp.Get("railway-mcp-server")
+	if railwayServer == nil {
+		t.Fatal("default settings should configure railway MCP server")
+	}
+	railwayStdio, ok := railwayServer.Config.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("railway MCP config type = %T, want McpStdioServerConfig", railwayServer.Config)
+	}
+	if railwayStdio.Command != "npx" {
+		t.Fatalf("railway MCP command = %q, want npx", railwayStdio.Command)
+	}
+	if len(railwayStdio.Args) != 2 || railwayStdio.Args[0] != "-y" || railwayStdio.Args[1] != "@railway/mcp-server" {
+		t.Fatalf("railway MCP args = %v, want [-y @railway/mcp-server]", railwayStdio.Args)
+	}
+	cloudflareDocs := cfg.FeatureConfig.Mcp.Get("cloudflare-docs")
+	if cloudflareDocs == nil {
+		t.Fatal("default settings should configure Cloudflare docs MCP server")
+	}
+	docsRemote, ok := cloudflareDocs.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-docs MCP config type = %T, want McpRemoteServerConfig", cloudflareDocs.Config)
+	}
+	if docsRemote.Transport != "http" || docsRemote.URL != "https://docs.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-docs MCP = transport %q URL %q, want http docs endpoint", docsRemote.Transport, docsRemote.URL)
+	}
+	cloudflareBindings := cfg.FeatureConfig.Mcp.Get("cloudflare-bindings")
+	if cloudflareBindings == nil {
+		t.Fatal("default settings should configure Cloudflare bindings MCP server")
+	}
+	bindingsRemote, ok := cloudflareBindings.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-bindings MCP config type = %T, want McpRemoteServerConfig", cloudflareBindings.Config)
+	}
+	if bindingsRemote.Transport != "http" || bindingsRemote.URL != "https://bindings.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-bindings MCP = transport %q URL %q, want http bindings endpoint", bindingsRemote.Transport, bindingsRemote.URL)
+	}
+	if bindingsRemote.HeadersHelper == nil || !strings.Contains(*bindingsRemote.HeadersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("cloudflare-bindings headers helper = %#v, want CLOUDFLARE_API_TOKEN helper", bindingsRemote.HeadersHelper)
+	}
+	cloudflareObservability := cfg.FeatureConfig.Mcp.Get("cloudflare-observability")
+	if cloudflareObservability == nil {
+		t.Fatal("default settings should configure Cloudflare observability MCP server")
+	}
+	observabilityRemote, ok := cloudflareObservability.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("cloudflare-observability MCP config type = %T, want McpRemoteServerConfig", cloudflareObservability.Config)
+	}
+	if observabilityRemote.Transport != "http" || observabilityRemote.URL != "https://observability.mcp.cloudflare.com/mcp" {
+		t.Fatalf("cloudflare-observability MCP = transport %q URL %q, want http observability endpoint", observabilityRemote.Transport, observabilityRemote.URL)
+	}
+	if observabilityRemote.HeadersHelper == nil || !strings.Contains(*observabilityRemote.HeadersHelper, "CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("cloudflare-observability headers helper = %#v, want CLOUDFLARE_API_TOKEN helper", observabilityRemote.HeadersHelper)
+	}
+}
+
+func TestLoadFromDirParsesLspServers(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"lspServers": {
+			"go": {
+				"command": "gopls",
+				"args": ["serve"],
+				"rootPath": ".",
+				"capabilities": ["hover", "definition"]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+
+	server, ok := cfg.FeatureConfig.Lsp.Servers["go"]
+	if !ok {
+		t.Fatal("expected go LSP server")
+	}
+	if server.Command != "gopls" {
+		t.Errorf("Command = %q, want gopls", server.Command)
+	}
+	if len(server.Args) != 1 || server.Args[0] != "serve" {
+		t.Errorf("Args = %v, want [serve]", server.Args)
+	}
+	if server.RootPath != "." {
+		t.Errorf("RootPath = %q, want .", server.RootPath)
+	}
+	if len(server.Capabilities) != 2 {
+		t.Errorf("Capabilities len = %d, want 2", len(server.Capabilities))
+	}
+}
+
+func TestLoadFromDirParsesWebUISettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"webUI": {
+			"host": "0.0.0.0",
+			"port": 9191,
+			"readHeaderTimeoutMs": 31000,
+			"fileTreeDefaultDepth": 3,
+			"fileTreeMaxDepth": 8,
+			"chatHistoryLimit": 25
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	web := cfg.FeatureConfig.WebUI
+	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 {
+		t.Fatalf("webUI = %+v", web)
+	}
+}
+
+func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
+	tmpDir := t.TempDir()
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settingsPath := filepath.Join(settingsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(`{"defaultProvider":"openai","custom":true}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	if err := SetWebUIInSettings(tmpDir, WebUIConfig{
+		Host:                 " localhost ",
+		Port:                 9000,
+		ReadHeaderTimeoutMS:  20000,
+		FileTreeDefaultDepth: 4,
+		FileTreeMaxDepth:     2,
+		ChatHistoryLimit:     12,
+	}); err != nil {
+		t.Fatalf("SetWebUIInSettings: %v", err)
+	}
+
+	var saved map[string]interface{}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if saved["defaultProvider"] != "openai" || saved["custom"] != true {
+		t.Fatalf("unrelated settings not preserved: %+v", saved)
+	}
+	web, ok := saved["webUI"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("webUI missing or wrong type: %+v", saved["webUI"])
+	}
+	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) {
+		t.Fatalf("webUI settings = %+v", web)
+	}
+}
+
+func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
+	tmpDir := t.TempDir()
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settingsPath := filepath.Join(settingsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(`{"defaultProvider":"openai","custom":true}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	if err := SetPermissionModeInSettings(tmpDir, PermissionWorkspaceWrite); err != nil {
+		t.Fatalf("SetPermissionModeInSettings: %v", err)
+	}
+
+	var saved map[string]interface{}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if saved["defaultProvider"] != "openai" || saved["custom"] != true {
+		t.Fatalf("unrelated settings not preserved: %+v", saved)
+	}
+	if saved["permissionMode"] != "workspace-write" {
+		t.Fatalf("permissionMode = %v, want workspace-write", saved["permissionMode"])
+	}
+}
+
+func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := isolateConfigHome(t)
+	settingsPath := filepath.Join(configHome, "settings.json")
+	custom := `{"defaultProvider":"openai","model":"gpt-4.1-mini"}`
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(settingsPath, []byte(custom), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "gpt-4.1-mini" {
+		t.Errorf("model = %v, want gpt-4.1-mini", cfg.FeatureConfig.Model)
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if string(data) != custom {
+		t.Errorf("settings.json was overwritten: %s", data)
+	}
+}
+
+func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:12345/v1")
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "openai",
+		"baseURL": "https://settings.example.com/v1"
+	}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "http://localhost:12345/v1" {
+		t.Fatalf("baseURL = %v, want OPENAI_BASE_URL override", cfg.FeatureConfig.BaseURL)
+	}
+}
+
+func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:12345/v1")
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "codex",
+		"baseURL": "https://chatgpt.com/backend-api/codex"
+	}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL = %v, want codex settings baseURL", cfg.FeatureConfig.BaseURL)
+	}
 }
 
 func TestLoadFromDir_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	os.WriteFile(configPath, []byte(""), 0644)
 
@@ -384,6 +1101,7 @@ func TestLoadFromDir_EmptyFile(t *testing.T) {
 
 func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	tmpDir := t.TempDir()
+	isolateConfigHome(t)
 	configPath := filepath.Join(tmpDir, ".tastecode.json")
 	os.WriteFile(configPath, []byte("{invalid json"), 0644)
 
@@ -413,6 +1131,44 @@ func TestConfigLoaderDiscover(t *testing.T) {
 		if entries[i].Source > entries[i+1].Source {
 			t.Errorf("entries not in precedence order: %s before %s", entries[i].Path, entries[i+1].Path)
 		}
+	}
+}
+
+func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "openai",
+		"model": "gpt-4.1-mini",
+		"systemPrompt": "Loaded from user config"
+	}`), 0644); err != nil {
+		t.Fatalf("write user settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	if len(cfg.LoadedEntries) != 1 {
+		t.Fatalf("expected 1 loaded entry, got %d: %+v", len(cfg.LoadedEntries), cfg.LoadedEntries)
+	}
+	if cfg.LoadedEntries[0].Path != filepath.Join(configHome, "settings.json") {
+		t.Errorf("loaded path = %q, want user settings", cfg.LoadedEntries[0].Path)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "gpt-4.1-mini" {
+		t.Errorf("model = %v, want gpt-4.1-mini", cfg.FeatureConfig.Model)
+	}
+	if cfg.FeatureConfig.DefaultProvider == nil || *cfg.FeatureConfig.DefaultProvider != "openai" {
+		t.Errorf("default provider = %v, want openai", cfg.FeatureConfig.DefaultProvider)
+	}
+	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "Loaded from user config" {
+		t.Errorf("system prompt = %v, want user config value", cfg.FeatureConfig.SystemPrompt)
 	}
 }
 
@@ -487,10 +1243,16 @@ func TestParseMcpServerConfig_Stdio(t *testing.T) {
 }
 
 func TestParseMcpServerConfig_HTTP(t *testing.T) {
+	clientID := "client-123"
 	obj := map[string]interface{}{
-		"url":  "http://localhost:3000",
-		"type": "sse",
+		"url":     "http://localhost:3000",
+		"type":    "sse",
 		"headers": map[string]interface{}{"Authorization": "Bearer token"},
+		"oauth": map[string]interface{}{
+			"client_id":                clientID,
+			"callback_port":            float64(8787),
+			"auth_server_metadata_url": "https://auth.example.test/.well-known/oauth-authorization-server",
+		},
 	}
 
 	cfg := parseMcpServerConfig("test", obj, "/path")
@@ -501,8 +1263,17 @@ func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	if httpCfg.URL != "http://localhost:3000" {
 		t.Errorf("unexpected URL: %s", httpCfg.URL)
 	}
+	if httpCfg.Transport != "sse" {
+		t.Errorf("transport = %q, want sse", httpCfg.Transport)
+	}
 	if httpCfg.Headers["Authorization"] != "Bearer token" {
 		t.Errorf("unexpected headers: %v", httpCfg.Headers)
+	}
+	if httpCfg.OAuth == nil || httpCfg.OAuth.ClientID == nil || *httpCfg.OAuth.ClientID != clientID {
+		t.Fatalf("OAuth config not parsed: %+v", httpCfg.OAuth)
+	}
+	if httpCfg.OAuth.CallbackPort == nil || *httpCfg.OAuth.CallbackPort != 8787 {
+		t.Fatalf("OAuth callback port not parsed: %+v", httpCfg.OAuth)
 	}
 }
 
@@ -561,8 +1332,8 @@ func TestParseMcpServerConfig_Invalid(t *testing.T) {
 
 func TestParseHooks(t *testing.T) {
 	hooks := map[string]interface{}{
-		"pre_tool_use":        []interface{}{"cmd1", "cmd2"},
-		"post_tool_use":       []interface{}{"cmd3"},
+		"pre_tool_use":          []interface{}{"cmd1", "cmd2"},
+		"post_tool_use":         []interface{}{"cmd3"},
 		"post_tool_use_failure": []interface{}{"cmd4"},
 	}
 
@@ -645,6 +1416,37 @@ func TestParsePluginConfig(t *testing.T) {
 	}
 }
 
+func TestParsePluginConfigRustStyleKeys(t *testing.T) {
+	cfg := parsePluginConfig(map[string]interface{}{
+		"enabled": map[string]interface{}{
+			"demo@external": true,
+		},
+		"externalDirectories": []interface{}{"./external-plugins"},
+		"installRoot":         "plugins/installed",
+		"registryPath":        "plugins/registry.json",
+		"bundledRoot":         "plugins/bundled",
+		"maxOutputTokens":     float64(1234),
+	})
+	if !cfg.EnabledPlugins["demo@external"] {
+		t.Fatalf("enabled plugin state was not parsed")
+	}
+	if len(cfg.ExternalDirectories) != 1 || cfg.ExternalDirectories[0] != "./external-plugins" {
+		t.Fatalf("externalDirectories = %#v", cfg.ExternalDirectories)
+	}
+	if cfg.InstallRoot == nil || *cfg.InstallRoot != "plugins/installed" {
+		t.Fatalf("installRoot = %#v", cfg.InstallRoot)
+	}
+	if cfg.RegistryPath == nil || *cfg.RegistryPath != "plugins/registry.json" {
+		t.Fatalf("registryPath = %#v", cfg.RegistryPath)
+	}
+	if cfg.BundledRoot == nil || *cfg.BundledRoot != "plugins/bundled" {
+		t.Fatalf("bundledRoot = %#v", cfg.BundledRoot)
+	}
+	if cfg.MaxOutputTokens == nil || *cfg.MaxOutputTokens != 1234 {
+		t.Fatalf("maxOutputTokens = %#v", cfg.MaxOutputTokens)
+	}
+}
+
 func TestParseSandboxConfig(t *testing.T) {
 	sb := map[string]interface{}{
 		"enabled":                true,
@@ -675,6 +1477,33 @@ func TestParseSandboxConfig(t *testing.T) {
 	cfg2 := parseSandboxConfig(map[string]interface{}{})
 	if cfg2.Enabled != nil || cfg2.NamespaceRestrictions != nil {
 		t.Error("expected all nil for empty input")
+	}
+}
+
+func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
+	sb := map[string]interface{}{
+		"enabled":               true,
+		"namespaceRestrictions": true,
+		"networkIsolation":      true,
+		"filesystemMode":        "allow-list",
+		"allowedMounts":         []interface{}{"logs", "/tmp/cache"},
+	}
+
+	cfg := parseSandboxConfig(sb)
+	if cfg.Enabled == nil || !*cfg.Enabled {
+		t.Fatal("expected enabled=true")
+	}
+	if cfg.NamespaceRestrictions == nil || !*cfg.NamespaceRestrictions {
+		t.Fatal("expected namespaceRestrictions=true")
+	}
+	if cfg.NetworkIsolation == nil || !*cfg.NetworkIsolation {
+		t.Fatal("expected networkIsolation=true")
+	}
+	if cfg.FilesystemMode == nil || *cfg.FilesystemMode != "allow-list" {
+		t.Fatalf("filesystemMode = %#v, want allow-list", cfg.FilesystemMode)
+	}
+	if len(cfg.AllowedMounts) != 2 || cfg.AllowedMounts[0] != "logs" || cfg.AllowedMounts[1] != "/tmp/cache" {
+		t.Fatalf("allowedMounts = %#v", cfg.AllowedMounts)
 	}
 }
 
@@ -730,5 +1559,12 @@ func TestDefaultConfigHome(t *testing.T) {
 }
 
 // Helper functions
-func strPtr(s string) *string  { return &s }
+func isolateConfigHome(t *testing.T) string {
+	t.Helper()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	return configHome
+}
+
+func strPtr(s string) *string                  { return &s }
 func ptrPerm(p PermissionMode) *PermissionMode { return &p }

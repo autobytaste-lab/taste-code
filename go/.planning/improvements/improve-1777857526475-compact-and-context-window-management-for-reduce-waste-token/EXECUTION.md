@@ -1,0 +1,4 @@
+- Implemented request-local provider projection and text block compaction.
+- Wired projection into `ConversationRuntime.sendStreamMessage`.
+- Fixed API token estimation to include tool-result output and tool-use input.
+- Added focused runtime/API tests and ran affected package tests.

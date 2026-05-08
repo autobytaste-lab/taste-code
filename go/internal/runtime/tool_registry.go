@@ -1,8 +1,12 @@
+// GlobalToolRegistry with SearchableToolSpec and ToolManifestEntry: declarative tool catalog supporting search indexing by name/alias/description for dynamic tool discovery and /tools help output.
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 )
 
 // SearchableToolSpec is a lightweight spec for tool search indexing.
@@ -13,7 +17,7 @@ type SearchableToolSpec struct {
 
 // ToolManifestEntry describes a single tool in the registry manifest.
 type ToolManifestEntry struct {
-	Name   string    `json:"name"`
+	Name   string     `json:"name"`
 	Source ToolSource `json:"source"`
 }
 
@@ -250,6 +254,22 @@ func (r *GlobalToolRegistry) Definitions(allowedTools *map[string]struct{}) []To
 	return result
 }
 
+func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
+	result := make([]api.ToolDef, 0, len(defs))
+	for _, def := range defs {
+		schema, err := json.Marshal(def.InputSchema)
+		if err != nil {
+			continue
+		}
+		result = append(result, api.ToolDef{
+			Name:        def.Name,
+			Description: def.Description,
+			InputSchema: json.RawMessage(schema),
+		})
+	}
+	return result
+}
+
 // PermissionSpecs returns (name, required_permission) pairs for all tools.
 func (r *GlobalToolRegistry) PermissionSpecs(allowedTools *map[string]struct{}) ([]struct {
 	Name string         `json:"name"`
@@ -446,8 +466,48 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleSkillBuiltin(input)
 	case "agent":
 		return handleAgentBuiltin(input)
+	case "autonomous":
+		return handleAutonomousBuiltin(input)
+	case "automation":
+		return handleAutomationBuiltin(input)
+	case "railway":
+		return handleRailwayBuiltin(input)
+	case "video":
+		return handleVideoBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "model_registry_status":
+		return handleModelRegistryStatusBuiltin(input)
+	case "model_route_preview":
+		return handleModelRoutePreviewBuiltin(input)
+	case "knowledge_graph_build":
+		return handleKnowledgeGraphBuildBuiltin(input)
+	case "knowledge_graph_update":
+		return handleKnowledgeGraphUpdateBuiltin(input)
+	case "knowledge_graph_status":
+		return handleKnowledgeGraphStatusBuiltin(input)
+	case "knowledge_graph_search":
+		return handleKnowledgeGraphSearchBuiltin(input)
+	case "knowledge_graph_query":
+		return handleKnowledgeGraphQueryBuiltin(input)
+	case "knowledge_graph_impact":
+		return handleKnowledgeGraphImpactBuiltin(input)
+	case "knowledge_graph_review_context":
+		return handleKnowledgeGraphReviewContextBuiltin(input)
+	case "knowledge_graph_related_context":
+		return handleKnowledgeGraphRelatedContextBuiltin(input)
+	case "knowledge_graph_architecture":
+		return handleKnowledgeGraphArchitectureBuiltin(input)
+	case "knowledge_graph_embed":
+		return handleKnowledgeGraphEmbedBuiltin(input)
+	case "knowledge_graph_semantic_search":
+		return handleKnowledgeGraphSemanticSearchBuiltin(input)
+	case "knowledge_graph_export":
+		return handleKnowledgeGraphExportBuiltin(input)
+	case "knowledge_graph_multi_search":
+		return handleKnowledgeGraphMultiSearchBuiltin(input)
+	case "knowledge_graph_mcp_manifest":
+		return handleKnowledgeGraphMCPManifestBuiltin(input)
 	case "notebook_edit":
 		return handleNotebookEditBuiltin(input)
 	case "sleep":
@@ -470,6 +530,16 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleReplBuiltin(input)
 	case "powershell":
 		return handlePowershellBuiltin(input)
+	case "macos_system_profiler":
+		return handleMacOSSystemProfilerBuiltin(input)
+	case "macos_spotlight_search":
+		return handleMacOSSpotlightSearchBuiltin(input)
+	case "macos_app_list":
+		return handleMacOSAppListBuiltin(input)
+	case "macos_open":
+		return handleMacOSOpenBuiltin(input)
+	case "macos_screen_record":
+		return handleMacOSScreenRecordBuiltin(input)
 
 	// User interaction
 	case "ask_user_question":
@@ -514,6 +584,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 	// Teams
 	case "team_create":
 		return handleTeamCreateBuiltin(input)
+	case "team_list":
+		return handleTeamListBuiltin()
+	case "team_get":
+		return handleTeamGetBuiltin(input)
 	case "team_delete":
 		return handleTeamDeleteBuiltin(input)
 
@@ -560,4 +634,3 @@ func executeToolWithEnforcer(enforcer *PermissionEnforcer, name string, input st
 	}
 	return executeBuiltinTool(name, input)
 }
-

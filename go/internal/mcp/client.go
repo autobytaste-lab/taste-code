@@ -1,3 +1,4 @@
+// ToolDefinition, ResourceDefinition, CallToolResult: high-level MCP client protocol types for representing callable tools and readable resources on remote servers.
 package mcp
 
 import (

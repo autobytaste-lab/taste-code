@@ -1,57 +1,105 @@
+// AgentInput/AgentOutput: spawns sub-agents with manifest tracking (outputFile, manifestFile) and status polling. Supports optional model override and named agents for task delegation.
 package tools
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
 // AgentInput is the input payload for the Agent tool.
 type AgentInput struct {
-	Description  string `json:"description"`
-	Prompt       string `json:"prompt"`
-	SubagentType *string `json:"subagent_type,omitempty"`
-	Name         *string `json:"name,omitempty"`
-	Model        *string `json:"model,omitempty"`
+	Description           string                 `json:"description"`
+	Prompt                string                 `json:"prompt"`
+	SubagentType          *string                `json:"subagent_type,omitempty"`
+	Name                  *string                `json:"name,omitempty"`
+	Model                 *string                `json:"model,omitempty"`
+	Provider              *string                `json:"provider,omitempty"`
+	BaseURL               *string                `json:"base_url,omitempty"`
+	BaseURLCamel          *string                `json:"baseURL,omitempty"`
+	Responsibility        *string                `json:"responsibility,omitempty"`
+	Privacy               *string                `json:"privacy,omitempty"`
+	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
+	SelectedBy            *string                `json:"selected_by,omitempty"`
+	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
+	Capabilities          []string               `json:"capabilities,omitempty"`
+	FallbackChain         []string               `json:"fallback_chain,omitempty"`
+	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	IsolateWorkspace      *bool                  `json:"isolate_workspace,omitempty"`
+	WorkspaceDir          *string                `json:"workspace_dir,omitempty"`
 }
 
 // AgentOutput is the manifest written for each spawned agent.
 type AgentOutput struct {
-	AgentID       string          `json:"agentId"`
-	Name          string          `json:"name"`
-	Description   string          `json:"description"`
-	SubagentType  *string         `json:"subagent_type,omitempty"`
-	Model         *string         `json:"model,omitempty"`
-	Status        string          `json:"status"`
-	OutputFile    string          `json:"outputFile"`
-	ManifestFile  string          `json:"manifestFile"`
-	CreatedAt     string          `json:"createdAt"`
-	StartedAt     *string         `json:"startedAt,omitempty"`
-	CompletedAt   *string         `json:"completedAt,omitempty"`
-	LaneEvents    []LaneEvent     `json:"lane_events,omitempty"`
-	CurrentBlocker *LaneEventBlocker `json:"current_blocker,omitempty"`
-	DerivedState  string          `json:"derivedState"`
-	Error         *string         `json:"error,omitempty"`
+	AgentID               string                 `json:"agentId"`
+	Name                  string                 `json:"name"`
+	Description           string                 `json:"description"`
+	SubagentType          *string                `json:"subagent_type,omitempty"`
+	Model                 *string                `json:"model,omitempty"`
+	Provider              *string                `json:"provider,omitempty"`
+	BaseURL               *string                `json:"base_url,omitempty"`
+	Responsibility        *string                `json:"responsibility,omitempty"`
+	Privacy               *string                `json:"privacy,omitempty"`
+	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
+	SelectedBy            *string                `json:"selected_by,omitempty"`
+	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
+	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
+	Capabilities          []string               `json:"capabilities,omitempty"`
+	FallbackChain         []string               `json:"fallback_chain,omitempty"`
+	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	WorkspaceDir          string                 `json:"workspace_dir,omitempty"`
+	WorkspaceMode         string                 `json:"workspace_mode,omitempty"`
+	WorkspaceRepo         string                 `json:"workspace_repo,omitempty"`
+	WorkspaceBranch       string                 `json:"workspace_branch,omitempty"`
+	WorkspaceManaged      bool                   `json:"workspace_managed,omitempty"`
+	WorkspaceNote         *string                `json:"workspace_note,omitempty"`
+	Status                string                 `json:"status"`
+	OutputFile            string                 `json:"outputFile"`
+	ManifestFile          string                 `json:"manifestFile"`
+	CreatedAt             string                 `json:"createdAt"`
+	StartedAt             *string                `json:"startedAt,omitempty"`
+	CompletedAt           *string                `json:"completedAt,omitempty"`
+	CurrentActivity       string                 `json:"current_activity,omitempty"`
+	LaneEvents            []LaneEvent            `json:"lane_events,omitempty"`
+	CurrentBlocker        *LaneEventBlocker      `json:"current_blocker,omitempty"`
+	DerivedState          string                 `json:"derivedState"`
+	Error                 *string                `json:"error,omitempty"`
+}
+
+// AgentFallbackAttempt records a safe pre-work model fallback attempt.
+type AgentFallbackAttempt struct {
+	ModelEntryID string `json:"model_entry_id,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	BaseURL      string `json:"base_url,omitempty"`
+	Reason       string `json:"reason"`
+	At           string `json:"at"`
 }
 
 // LaneEvent represents a lifecycle event on an agent lane.
 type LaneEvent struct {
-	Name     string                 `json:"name"`
-	At       string                 `json:"at"`
-	Detail   *string                `json:"detail,omitempty"`
-	Data     map[string]interface{} `json:"data,omitempty"`
+	Name   string                 `json:"name"`
+	At     string                 `json:"at"`
+	Detail *string                `json:"detail,omitempty"`
+	Data   map[string]interface{} `json:"data,omitempty"`
 }
 
 // LaneEventBlocker classifies a lane-blocking condition.
 type LaneEventBlocker struct {
-	Class    string `json:"class"`
-	Message  string `json:"message"`
+	Class   string `json:"class"`
+	Message string `json:"message"`
 }
 
 // AgentJob is the internal job descriptor for spawning an agent goroutine.
@@ -60,10 +108,45 @@ type AgentJob struct {
 	Prompt       string
 	SystemPrompt []string
 	AllowedTools map[string]struct{}
+	WorkspaceDir string
+	Result       string
+}
+
+// AgentJobRunner performs the work for a spawned agent lane.
+type AgentJobRunner func(*AgentStore, *AgentJob) error
+
+var agentRunnerMu sync.RWMutex
+var agentJobRunner AgentJobRunner = runAgentStore
+
+func currentAgentJobRunner() AgentJobRunner {
+	agentRunnerMu.RLock()
+	defer agentRunnerMu.RUnlock()
+	return agentJobRunner
+}
+
+func setAgentJobRunnerForTest(runner AgentJobRunner) func() {
+	return InstallAgentJobRunner(runner)
+}
+
+// InstallAgentJobRunner replaces the process-wide agent runner and returns a restore function.
+func InstallAgentJobRunner(runner AgentJobRunner) func() {
+	if runner == nil {
+		runner = runAgentStore
+	}
+	agentRunnerMu.Lock()
+	previous := agentJobRunner
+	agentJobRunner = runner
+	agentRunnerMu.Unlock()
+
+	return func() {
+		agentRunnerMu.Lock()
+		agentJobRunner = previous
+		agentRunnerMu.Unlock()
+	}
 }
 
 const (
-	defaultAgentModel = "claude-sonnet-4-20250514"
+	defaultAgentModel = "gpt-5.5"
 )
 
 var reNonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
@@ -226,18 +309,94 @@ func writeAgentManifest(manifest *AgentOutput) error {
 	if err != nil {
 		return fmt.Errorf("marshal agent manifest: %w", err)
 	}
-	os.WriteFile(manifest.ManifestFile, data, 0644)
+	dir := filepath.Dir(manifest.ManifestFile)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create agent manifest dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(manifest.ManifestFile)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp agent manifest: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp agent manifest: %w", err)
+	}
+	if err := tmp.Chmod(0644); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod temp agent manifest: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp agent manifest: %w", err)
+	}
+	if err := os.Rename(tmpName, manifest.ManifestFile); err != nil {
+		return fmt.Errorf("replace agent manifest: %w", err)
+	}
 	return nil
+}
+
+// SaveAgentManifest persists a manifest after runtime-owned metadata changes.
+func SaveAgentManifest(manifest *AgentOutput) error {
+	return writeAgentManifest(manifest)
+}
+
+// AgentManifestPath returns the default manifest path for an agent ID.
+func AgentManifestPath(agentID string) (string, error) {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return "", fmt.Errorf("agent ID must not be empty")
+	}
+	dir, err := agentStoreDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s.json", agentID)), nil
+}
+
+// LoadAgentManifest loads an agent manifest from the default agent store.
+func LoadAgentManifest(agentID string) (*AgentOutput, error) {
+	path, err := AgentManifestPath(agentID)
+	if err != nil {
+		return nil, err
+	}
+	return LoadAgentManifestFile(path)
+}
+
+// LoadAgentManifestFile loads an agent manifest from a specific path.
+func LoadAgentManifestFile(path string) (*AgentOutput, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("manifest path must not be empty")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read agent manifest: %w", err)
+	}
+	var manifest AgentOutput
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("decode agent manifest: %w", err)
+	}
+	return &manifest, nil
 }
 
 // persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
 func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
 	now := iso8601Now()
+	if errMsg != nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
+		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
+			output.CompletedAt = &now
+		}
+		if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentActivity) == "" {
+			output.CurrentActivity = "failed: " + output.CurrentBlocker.Class
+		}
+		return writeAgentManifest(output)
+	}
 	output.Status = status
 	output.CompletedAt = &now
 
 	if errMsg != nil {
 		blocker := classifyLaneBlocker(*errMsg)
+		output.CurrentActivity = "failed: " + blocker.Class
 		output.CurrentBlocker = &blocker
 		output.LaneEvents = append(output.LaneEvents,
 			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
@@ -245,6 +404,7 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 		)
 		output.Error = errMsg
 	} else {
+		output.CurrentActivity = "completed"
 		output.CurrentBlocker = nil
 		finishedSummary := buildLaneFinishedSummary(output, result)
 		summaryData := map[string]interface{}{
@@ -262,7 +422,23 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 
 // classifyLaneBlocker classifies an error message into a blocker category.
 func classifyLaneBlocker(errMsg string) LaneEventBlocker {
+	return ClassifyLaneBlockerForRuntime(errMsg)
+}
+
+// ClassifyLaneBlockerForRuntime exposes lane blocker classification to runtime
+// code that needs to persist an agent failure before the runner goroutine exits.
+func ClassifyLaneBlockerForRuntime(errMsg string) LaneEventBlocker {
 	lower := strings.ToLower(errMsg)
+	switch {
+	case strings.Contains(lower, "oauth") || strings.Contains(lower, "unauthorized") || strings.Contains(lower, "authentication") || strings.Contains(lower, "auth") || strings.Contains(lower, "api key") || strings.Contains(lower, "401"):
+		return LaneEventBlocker{Class: "auth", Message: errMsg}
+	case strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests") || strings.Contains(lower, "429"):
+		return LaneEventBlocker{Class: "rate_limit", Message: errMsg}
+	case strings.Contains(lower, "model") || strings.Contains(lower, "provider") || strings.Contains(lower, "base_url") || strings.Contains(lower, "base url") || strings.Contains(lower, "not found") || strings.Contains(lower, "404"):
+		return LaneEventBlocker{Class: "provider", Message: errMsg}
+	case strings.Contains(lower, "context") && (strings.Contains(lower, "window") || strings.Contains(lower, "length") || strings.Contains(lower, "tokens")):
+		return LaneEventBlocker{Class: "context_window", Message: errMsg}
+	}
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "access denied") {
 		return LaneEventBlocker{Class: "permission", Message: errMsg}
 	}
@@ -321,10 +497,156 @@ func laneEventStarted() LaneEvent {
 	return LaneEvent{Name: "started", At: iso8601Now()}
 }
 
+func laneEventRouteSelected(input AgentInput) *LaneEvent {
+	if input.ModelEntryID == nil && input.SelectedBy == nil && input.SelectionReason == nil {
+		return nil
+	}
+	data := map[string]interface{}{}
+	addString := func(key string, value *string) {
+		if value != nil && strings.TrimSpace(*value) != "" {
+			data[key] = strings.TrimSpace(*value)
+		}
+	}
+	addString("responsibility", input.Responsibility)
+	addString("privacy", input.Privacy)
+	addString("model_entry_id", input.ModelEntryID)
+	addString("selected_by", input.SelectedBy)
+	addString("selection_reason", input.SelectionReason)
+	addString("model", input.Model)
+	addString("provider", input.Provider)
+	addString("base_url", normalizeAgentBaseURL(input))
+	if len(input.FallbackChain) > 0 {
+		data["fallback_chain"] = append([]string(nil), input.FallbackChain...)
+	}
+	return &LaneEvent{Name: "route_selected", At: iso8601Now(), Data: data}
+}
+
+// agentLaneTrace logs and records a durable lane lifecycle event for debugging agent teams.
+func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[string]interface{}) {
+	if output == nil {
+		return
+	}
+	event := LaneEvent{Name: name, At: iso8601Now(), Detail: detail, Data: data}
+	output.LaneEvents = append(output.LaneEvents, event)
+	_ = writeAgentManifest(output)
+	args := []any{"agent_id", output.AgentID, "name", output.Name, "event", name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile}
+	if detail != nil {
+		args = append(args, "detail", *detail)
+	}
+	if data != nil {
+		args = append(args, "data", data)
+	}
+	logger.Default().Debug("agent lane event", args...)
+}
+
+func agentLaneLog(output *AgentOutput, msg string, args ...any) {
+	if output == nil {
+		logger.Default().Debug(msg, args...)
+		return
+	}
+	base := []any{"agent_id", output.AgentID, "name", output.Name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile, "output_file", output.OutputFile}
+	base = append(base, args...)
+	logger.Default().Debug(msg, base...)
+}
+
+func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspaceDir string, mode string, repo string, branch string, managed bool, note *string) {
+	isolate := input.IsolateWorkspace != nil && *input.IsolateWorkspace
+	providedWorkspace := ""
+	if input.WorkspaceDir != nil && strings.TrimSpace(*input.WorkspaceDir) != "" {
+		abs, err := filepath.Abs(strings.TrimSpace(*input.WorkspaceDir))
+		if err != nil {
+			msg := fmt.Sprintf("workspace_dir could not be resolved: %v", err)
+			return strings.TrimSpace(*input.WorkspaceDir), "provided", "", "", false, &msg
+		}
+		providedWorkspace = abs
+		if !isolate {
+			return abs, "provided", "", "", false, nil
+		}
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		msg := fmt.Sprintf("current workspace could not be resolved: %v", err)
+		if providedWorkspace != "" {
+			return providedWorkspace, "provided", "", "", false, &msg
+		}
+		return ".", "shared", "", "", false, &msg
+	}
+	workspaceSource := cwd
+	fallbackMode := "shared"
+	if providedWorkspace != "" {
+		workspaceSource = providedWorkspace
+		fallbackMode = "provided"
+	}
+	if !isolate {
+		return cwd, "shared", "", "", false, nil
+	}
+	if strings.EqualFold(os.Getenv("TASTECODE_AGENT_WORKTREE"), "off") {
+		msg := "workspace isolation disabled: TASTECODE_AGENT_WORKTREE=off"
+		return workspaceSource, fallbackMode, "", "", false, &msg
+	}
+
+	repoRoot, err := gitTopLevel(workspaceSource)
+	if err != nil {
+		msg := fmt.Sprintf("workspace isolation disabled: %v", err)
+		return workspaceSource, fallbackMode, "", "", false, &msg
+	}
+	if providedWorkspace != "" && pathsResolveSame(repoRoot, providedWorkspace) {
+		repoRoot = providedWorkspace
+	}
+	parent := filepath.Join(filepath.Dir(outputDir), "worktrees")
+	worktreeDir := filepath.Join(parent, agentID)
+	if err := os.MkdirAll(parent, 0755); err != nil {
+		msg := fmt.Sprintf("workspace isolation disabled: create worktree parent: %v", err)
+		return workspaceSource, fallbackMode, repoRoot, "", false, &msg
+	}
+	branch = "tastecode/agent-" + agentID
+	cmd := exec.Command("git", "worktree", "add", "-b", branch, worktreeDir, "HEAD")
+	cmd.Dir = repoRoot
+	if output, err := cmd.CombinedOutput(); err != nil {
+		msg := fmt.Sprintf("workspace isolation disabled: git worktree add failed: %v: %s", err, strings.TrimSpace(string(output)))
+		return workspaceSource, fallbackMode, repoRoot, branch, false, &msg
+	}
+	return worktreeDir, "git_worktree", repoRoot, branch, true, nil
+}
+
+func gitTopLevel(cwd string) (string, error) {
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = cwd
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("not a git repository")
+	}
+	root := strings.TrimSpace(string(output))
+	if root == "" {
+		return "", fmt.Errorf("git repository root is empty")
+	}
+	return root, nil
+}
+
+func pathsResolveSame(left, right string) bool {
+	left = strings.TrimSpace(left)
+	right = strings.TrimSpace(right)
+	if left == "" || right == "" {
+		return false
+	}
+	leftAbs, leftErr := filepath.Abs(left)
+	rightAbs, rightErr := filepath.Abs(right)
+	if leftErr != nil || rightErr != nil {
+		return false
+	}
+	if leftAbs == rightAbs {
+		return true
+	}
+	leftResolved, leftErr := filepath.EvalSymlinks(leftAbs)
+	rightResolved, rightErr := filepath.EvalSymlinks(rightAbs)
+	return leftErr == nil && rightErr == nil && leftResolved == rightResolved
+}
+
 // agentStore manages in-memory state of spawned agents.
 type AgentStore struct {
-	mu      sync.RWMutex
-	agents  map[string]*AgentOutput
+	mu       sync.RWMutex
+	agents   map[string]*AgentOutput
 	storeDir string
 }
 
@@ -346,17 +668,36 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	}
 
 	agentID := makeAgentID()
-	outputDir, err := agentStoreDir()
-	if err != nil {
-		return nil, fmt.Errorf("get agent store dir: %w", err)
+	outputDir := strings.TrimSpace(s.storeDir)
+	if outputDir == "" {
+		var err error
+		outputDir, err = agentStoreDir()
+		if err != nil {
+			return nil, fmt.Errorf("get agent store dir: %w", err)
+		}
 	}
-	os.MkdirAll(outputDir, 0755)
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		return nil, fmt.Errorf("create agent store dir: %w", err)
+	}
 
 	outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.md", agentID))
 	manifestFile := filepath.Join(outputDir, fmt.Sprintf("%s.json", agentID))
+	workspaceDir, workspaceMode, workspaceRepo, workspaceBranch, workspaceManaged, workspaceNote := prepareAgentWorkspace(agentID, outputDir, input)
+	logger.Default().Debug("agent workspace prepared",
+		"agent_id", agentID,
+		"workspace_dir", workspaceDir,
+		"workspace_mode", workspaceMode,
+		"workspace_repo", workspaceRepo,
+		"workspace_branch", workspaceBranch,
+		"workspace_managed", workspaceManaged,
+		"workspace_note", agentInputString(workspaceNote),
+		"store_dir", outputDir,
+	)
 
 	normalizedSubagentType := normalizeSubagentType(input.SubagentType)
 	model := resolveAgentModel(input.Model)
+	provider := normalizeOptionalString(input.Provider)
+	baseURL := normalizeAgentBaseURL(input)
 
 	agentName := ""
 	if input.Name != nil {
@@ -378,8 +719,8 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Write output file.
 	outputContents := fmt.Sprintf(
-		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
-		agentID, agentName, input.Description, normalizedSubagentType, createdAt, input.Prompt,
+		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- responsibility: %s\n- privacy: %s\n- model_entry_id: %s\n- selected_by: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
+		agentID, agentName, input.Description, normalizedSubagentType, agentInputString(input.Responsibility), agentInputString(input.Privacy), agentInputString(input.ModelEntryID), agentInputString(input.SelectedBy), createdAt, input.Prompt,
 	)
 	if err := os.WriteFile(outputFile, []byte(outputContents), 0644); err != nil {
 		return nil, fmt.Errorf("write output file: %w", err)
@@ -387,26 +728,58 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Build and persist initial manifest.
 	createdAtStr := createdAt
+	laneEvents := []LaneEvent{laneEventStarted()}
+	if routeEvent := laneEventRouteSelected(input); routeEvent != nil {
+		laneEvents = append(laneEvents, *routeEvent)
+	}
 	output := AgentOutput{
-		AgentID:       agentID,
-		Name:          agentName,
-		Description:   input.Description,
-		SubagentType:  &normalizedSubagentType,
-		Model:         &model,
-		Status:        "running",
-		OutputFile:    outputFile,
-		ManifestFile:  manifestFile,
-		CreatedAt:     createdAtStr,
-		StartedAt:     &createdAtStr,
-		CompletedAt:   nil,
-		LaneEvents:    []LaneEvent{laneEventStarted()},
-		CurrentBlocker: nil,
-		DerivedState:  "working",
-		Error:         nil,
+		AgentID:               agentID,
+		Name:                  agentName,
+		Description:           input.Description,
+		SubagentType:          &normalizedSubagentType,
+		Model:                 &model,
+		Provider:              provider,
+		BaseURL:               baseURL,
+		Responsibility:        normalizeOptionalString(input.Responsibility),
+		Privacy:               normalizeOptionalString(input.Privacy),
+		ModelEntryID:          normalizeOptionalString(input.ModelEntryID),
+		SelectedBy:            normalizeOptionalString(input.SelectedBy),
+		SelectionReason:       normalizeOptionalString(input.SelectionReason),
+		RequiredCapabilities:  append([]string(nil), input.RequiredCapabilities...),
+		PreferredCapabilities: append([]string(nil), input.PreferredCapabilities...),
+		Capabilities:          append([]string(nil), input.Capabilities...),
+		FallbackChain:         append([]string(nil), input.FallbackChain...),
+		FallbackAttempts:      append([]AgentFallbackAttempt(nil), input.FallbackAttempts...),
+		WorkspaceDir:          workspaceDir,
+		WorkspaceMode:         workspaceMode,
+		WorkspaceRepo:         workspaceRepo,
+		WorkspaceBranch:       workspaceBranch,
+		WorkspaceManaged:      workspaceManaged,
+		WorkspaceNote:         workspaceNote,
+		Status:                "running",
+		OutputFile:            outputFile,
+		ManifestFile:          manifestFile,
+		CreatedAt:             createdAtStr,
+		StartedAt:             &createdAtStr,
+		CompletedAt:           nil,
+		CurrentActivity:       "starting",
+		LaneEvents:            laneEvents,
+		CurrentBlocker:        nil,
+		DerivedState:          "working",
+		Error:                 nil,
 	}
 	if err := writeAgentManifest(&output); err != nil {
 		return nil, fmt.Errorf("write initial manifest: %w", err)
 	}
+	agentLaneLog(&output, "agent manifest created",
+		"subagent_type", normalizedSubagentType,
+		"model", model,
+		"provider", agentInputString(provider),
+		"base_url", agentInputString(baseURL),
+		"responsibility", agentInputString(input.Responsibility),
+		"privacy", agentInputString(input.Privacy),
+		"allowed_tool_count", len(allowedTools),
+	)
 
 	// Store in-memory.
 	s.mu.Lock()
@@ -418,21 +791,57 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		Prompt:       input.Prompt,
 		SystemPrompt: sysPrompt,
 		AllowedTools: allowedTools,
+		WorkspaceDir: workspaceDir,
 	}
 
 	// Spawn agent in a goroutine.
 	go func() {
+		agentLaneTrace(&job.Manifest, "runner_started", nil, map[string]interface{}{
+			"workspace_dir":       job.WorkspaceDir,
+			"allowed_tool_count":  len(job.AllowedTools),
+			"system_prompt_count": len(job.SystemPrompt),
+		})
 		result := runAgentJob(s, &job)
 		if result != nil {
 			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
+			agentLaneLog(&job.Manifest, "agent runner failed", "error", errMsg)
 			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
 		} else {
-			summary := fmt.Sprintf("Completed task: %s", input.Description)
+			summary := strings.TrimSpace(job.Result)
+			if summary == "" {
+				summary = fmt.Sprintf("Completed task: %s", input.Description)
+			}
+			agentLaneLog(&job.Manifest, "agent runner completed", "result_chars", len(summary))
 			persistAgentTerminalStatus(&job.Manifest, "completed", &summary, nil)
 		}
 	}()
 
 	return &output, nil
+}
+
+func normalizeOptionalString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+func agentInputString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
+func normalizeAgentBaseURL(input AgentInput) *string {
+	if normalized := normalizeOptionalString(input.BaseURL); normalized != nil {
+		return normalized
+	}
+	return normalizeOptionalString(input.BaseURLCamel)
 }
 
 // GetAgent retrieves an agent by ID.
@@ -484,11 +893,16 @@ func runAgentJob(s *AgentStore, job *AgentJob) error {
 	defer func() {
 		if r := recover(); r != nil {
 			errMsg := fmt.Sprintf("sub-agent panicked: %v", r)
+			agentLaneLog(&job.Manifest, "agent runner panicked", "panic", fmt.Sprintf("%v", r))
 			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
 		}
 	}()
 
-	return runAgentStore(s, job)
+	err := currentAgentJobRunner()(s, job)
+	if err != nil {
+		agentLaneLog(&job.Manifest, "agent runner returned error", "error", err.Error())
+	}
+	return err
 }
 
 // AgentRegistry provides global access to agent operations.
@@ -498,11 +912,14 @@ type AgentRegistry struct {
 
 // NewAgentRegistry creates a new AgentRegistry with the given store directory.
 func NewAgentRegistry(storeDir string) *AgentRegistry {
-	dir, err := agentStoreDir()
-	if err != nil {
-		return &AgentRegistry{store: NewAgentStore(storeDir)}
+	dir := strings.TrimSpace(storeDir)
+	if dir == "" {
+		var err error
+		dir, err = agentStoreDir()
+		if err != nil {
+			return &AgentRegistry{store: NewAgentStore(storeDir)}
+		}
 	}
-	_ = dir
 	return &AgentRegistry{store: NewAgentStore(dir)}
 }
 
@@ -512,7 +929,6 @@ func ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	reg := NewAgentRegistry("")
 	return reg.Execute(input)
 }
-
 
 // Execute runs an agent and returns the manifest.
 func (r *AgentRegistry) Execute(input AgentInput) (*AgentOutput, error) {

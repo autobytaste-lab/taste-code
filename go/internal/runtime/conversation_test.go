@@ -2,11 +2,17 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	goruntime "runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -48,6 +54,14 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 
 func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		wantMaxTokens := float64(api.MaxTokensForModel("claude-sonnet-4-20250514"))
+		if body["max_tokens"] != wantMaxTokens {
+			t.Fatalf("max_tokens = %v, want %.0f", body["max_tokens"], wantMaxTokens)
+		}
 		writeSSE(t, w,
 			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
 			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
@@ -82,6 +96,218 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
+func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" live"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL))
+	var streamed string
+	var eventTypes []types.EventType
+	summary, err := rt.RunTurn(context.Background(), "say hello", WithStreamCallback(func(event types.AssistantEvent) {
+		eventTypes = append(eventTypes, event.Type)
+		if event.IsText() {
+			streamed += event.TextDelta
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if streamed != "Hello live" {
+		t.Fatalf("streamed = %q, want Hello live", streamed)
+	}
+	if got := summary.AssistantMessages[0].TextContent(); got != streamed {
+		t.Fatalf("summary text = %q, streamed = %q", got, streamed)
+	}
+	if len(eventTypes) == 0 || eventTypes[0] != types.EventMessageStart {
+		t.Fatalf("first stream event = %v, want message_start before text", eventTypes)
+	}
+}
+
+func TestConversationRuntimeRepairsDanglingToolUseBeforeProviderReplay(t *testing.T) {
+	sess := session.New()
+	sess.Messages = append(sess.Messages, types.NewUserText("first"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
+		types.NewTextBlock("I will inspect that."),
+		types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+	}))
+	sess.Messages = append(sess.Messages, types.NewUserText("fresh prompt"))
+	rt := &ConversationRuntime{session: sess}
+
+	rt.repairSessionMessagesForProviderReplay()
+
+	if len(sess.Messages) != 3 {
+		t.Fatalf("message count = %d, want 3: %#v", len(sess.Messages), sess.Messages)
+	}
+	if got := sess.Messages[1].TextContent(); got != "I will inspect that." {
+		t.Fatalf("assistant text = %q, want preserved text", got)
+	}
+	if uses := sess.Messages[1].ToolUses(); len(uses) != 0 {
+		t.Fatalf("tool uses = %#v, want repaired away", uses)
+	}
+	if got := sess.Messages[2].TextContent(); got != "fresh prompt" {
+		t.Fatalf("last user text = %q, want fresh prompt", got)
+	}
+}
+
+func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
+	var systemPrompt string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		systemPrompt, _ = body["system"].(string)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	provider := staticPromptContextProvider{
+		branch: "feature/context",
+		status: " M internal/runtime/conversation.go",
+		info:   "Root directory: /repo\nPath guidance: Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path.\nRecent commits:\nabc123 initial",
+	}
+	rt := New(session.New(), newConversationTestClient(t, server.URL), WithPromptContextProvider(provider))
+	if _, err := rt.RunTurn(context.Background(), "hello", WithSystemPrompt("base instructions")); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	for _, want := range []string{
+		"base instructions",
+		"## Context",
+		"Current git branch: feature/context",
+		"Working directory status:",
+		"Workspace context:",
+		"Recent commits:",
+		"Every tool-call argument",
+		"read_file.path",
+		"## Assistant Visibility",
+		"Before calling one or more tools",
+		"## Host Environment",
+		"Operating system:",
+		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, systemPrompt)
+		}
+	}
+}
+
+func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *testing.T) {
+	rt := New(session.New(), nil)
+	got := rt.enrichedSystemPrompt("base instructions", "")
+	for _, want := range []string{
+		"base instructions",
+		"## Assistant Visibility",
+		"Before calling one or more tools",
+		"## Host Environment",
+		"Operating system: " + hostOSDisplayName(goruntime.GOOS) + " (" + goruntime.GOOS + ")",
+		"Default shell:",
+		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
+	provider := staticPromptContextProvider{
+		info:        "Root directory: /repo",
+		taskContext: "Knowledge graph task context for: update Run\nGraph suggested reads:\n- main.go",
+	}
+	rt := New(session.New(), nil, WithPromptContextProvider(provider))
+	got := rt.enrichedSystemPrompt("base instructions", "update Run")
+	for _, want := range []string{"## Task Context", "Knowledge graph task context for: update Run", "Graph suggested reads:", "main.go"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("system prompt missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		tools, ok := body["tools"].([]interface{})
+		if !ok || len(tools) != 1 {
+			t.Fatalf("tools = %#v; want one allowed tool", body["tools"])
+		}
+		tool := tools[0].(map[string]interface{})
+		if tool["name"] != "write_file" {
+			t.Fatalf("tool name = %v; want write_file", tool["name"])
+		}
+		choice := body["tool_choice"].(map[string]interface{})
+		if choice["type"] != "auto" {
+			t.Fatalf("tool_choice = %#v; want auto", choice)
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithAllowedTools([]string{"write_file"}))
+
+	if _, err := rt.RunTurn(context.Background(), "create a file"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+}
+
+func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		tools, ok := body["tools"].([]interface{})
+		if !ok {
+			t.Fatalf("tools = %#v; want advertised tools", body["tools"])
+		}
+		names := make(map[string]bool)
+		for _, raw := range tools {
+			tool := raw.(map[string]interface{})
+			names[tool["name"].(string)] = true
+		}
+		if !names["bash"] {
+			t.Fatalf("tools = %#v; want bash advertised", body["tools"])
+		}
+		if goruntime.GOOS == "windows" {
+			if !names["powershell"] {
+				t.Fatalf("tools = %#v; want powershell advertised on Windows", body["tools"])
+			}
+		} else if names["powershell"] {
+			t.Fatalf("tools = %#v; powershell must not be advertised on %s", body["tools"], goruntime.GOOS)
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	rt := New(session.New(), newConversationTestClient(t, server.URL), WithAllowedTools([]string{"bash", "powershell"}))
+	if _, err := rt.RunTurn(context.Background(), "run the right shell"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+}
+
 func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,8 +332,13 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 
 	sess := session.New()
 	rt := New(sess, newConversationTestClient(t, server.URL), WithMaxIterations(3))
+	var streamedToolResults []types.AssistantEvent
 
-	summary, err := rt.RunTurn(context.Background(), "use a tool")
+	summary, err := rt.RunTurn(context.Background(), "use a tool", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolResults = append(streamedToolResults, event)
+		}
+	}))
 	if err != nil {
 		t.Fatalf("RunTurn: %v", err)
 	}
@@ -138,6 +369,15 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	if resultBlocks[0].IsError {
 		t.Fatalf("tool result unexpectedly marked error: %+v", resultBlocks[0])
 	}
+	if len(streamedToolResults) != 1 {
+		t.Fatalf("streamed tool results = %d; want 1", len(streamedToolResults))
+	}
+	if streamedToolResults[0].ToolUseID != "toolu_1" || streamedToolResults[0].ToolName != "StructuredOutput" || streamedToolResults[0].IsError {
+		t.Fatalf("unexpected streamed tool result: %+v", streamedToolResults[0])
+	}
+	if strings.TrimSpace(streamedToolResults[0].ToolOutput) == "" {
+		t.Fatalf("streamed tool result output should not be empty: %+v", streamedToolResults[0])
+	}
 	if got := summary.AssistantMessages[1].TextContent(); got != "done" {
 		t.Fatalf("final assistant text = %q; want done", got)
 	}
@@ -157,5 +397,927 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 			sess.Messages[2].Role,
 			sess.Messages[3].Role,
 		})
+	}
+}
+
+func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\\n'; printf 'stderr-line\\n' >&2; exit 7"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read second request body: %v", err)
+			}
+			secondRequestBody = string(data)
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I saw the failure and fixed the command."}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	rt := New(sess, newConversationTestClient(t, server.URL), WithToolExecutor(NewToolExecutor(sess.WorkspaceRoot())), WithMaxIterations(3))
+
+	summary, err := rt.RunTurn(context.Background(), "run the command")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d; want 2", got)
+	}
+	if summary.Iterations != 2 {
+		t.Fatalf("iterations = %d; want failed tool iteration + repair assistant iteration", summary.Iterations)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d; want 1", len(summary.ToolResults))
+	}
+	resultBlocks := summary.ToolResults[0].ToolResults()
+	if len(resultBlocks) != 1 || !resultBlocks[0].IsError {
+		t.Fatalf("tool result should be marked error: %+v", resultBlocks)
+	}
+	for _, want := range []string{
+		"Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.",
+		"stdout-line",
+		"stderr-line",
+		"exit_code:7",
+		"bash command failed with exit_code:7",
+	} {
+		if !strings.Contains(resultBlocks[0].Output, want) {
+			t.Fatalf("tool result output missing %q:\n%s", want, resultBlocks[0].Output)
+		}
+		if !strings.Contains(secondRequestBody, want) {
+			t.Fatalf("second provider request missing %q:\n%s", want, secondRequestBody)
+		}
+	}
+	if !strings.Contains(secondRequestBody, `"is_error":true`) {
+		t.Fatalf("second provider request should mark failed tool result as is_error:\n%s", secondRequestBody)
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); !strings.Contains(got, "fixed") {
+		t.Fatalf("final assistant text = %q; want repair response", got)
+	}
+}
+
+func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
+	largeOutput := strings.Repeat("head-", 18000) + "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT" + strings.Repeat("tail-", 18000)
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_large","name":"read_file","input":{"path":"big.txt"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read second request body: %v", err)
+			}
+			secondRequestBody = string(data)
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(fakeToolExecutor{output: largeOutput}),
+		WithAllowedTools([]string{"read_file"}),
+		WithMaxIterations(3),
+	)
+	var streamedToolOutput string
+	summary, err := rt.RunTurn(context.Background(), "read big file", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolOutput = event.ToolOutput
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if !strings.Contains(streamedToolOutput, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("streamed tool output should remain full for the TUI")
+	}
+	if !strings.Contains(summary.ToolResults[0].ToolResults()[0].Output, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("turn summary should keep the full tool result")
+	}
+	if strings.Contains(secondRequestBody, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("second provider request repeated omitted middle of oversized tool output")
+	}
+	if !strings.Contains(secondRequestBody, "tool output compacted for provider context") {
+		t.Fatalf("second provider request missing compaction marker: %s", secondRequestBody)
+	}
+	if strings.Contains(sess.Messages[2].ToolResults()[0].Output, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
+		t.Fatal("persisted session should store compacted provider-facing tool output")
+	}
+}
+
+func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_todo","name":"todo_write","input":{"todos":[{"content":"Display todos in TUI","activeForm":"Displaying todos in TUI","status":"in_progress"},{"content":"Persist todo store","active_form":"Persisting todo store","status":"pending"}]}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	baseDir := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(baseDir)
+	rt := New(sess, newConversationTestClient(t, server.URL), WithToolExecutor(NewToolExecutor(baseDir)), WithMaxIterations(3))
+	var streamedToolResults []types.AssistantEvent
+
+	summary, err := rt.RunTurn(context.Background(), "update todos", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolResult {
+			streamedToolResults = append(streamedToolResults, event)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d, want 1", len(summary.ToolResults))
+	}
+	if len(streamedToolResults) != 1 || !strings.Contains(streamedToolResults[0].ToolOutput, `"newTodos"`) {
+		t.Fatalf("streamed todo result missing formatted output: %+v", streamedToolResults)
+	}
+
+	storePath, err := session.TodoStorePath(baseDir, sess.SessionID, sess.PersistencePath())
+	if err != nil {
+		t.Fatalf("todo store path: %v", err)
+	}
+	data, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatalf("expected persisted todo store: %v", err)
+	}
+	if !strings.Contains(string(data), "Display todos in TUI") || !strings.Contains(string(data), "Persist todo store") {
+		t.Fatalf("persisted todo store missing expected todos: %s", data)
+	}
+}
+
+func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+	if rt.maxIterations != DefaultMaxIterations() {
+		t.Fatalf("maxIterations = %d, want %d", rt.maxIterations, DefaultMaxIterations())
+	}
+
+	rt = New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithMaxIterations(0))
+	if rt.maxIterations != DefaultMaxIterations() {
+		t.Fatalf("zero maxIterations = %d, want %d", rt.maxIterations, DefaultMaxIterations())
+	}
+}
+
+func TestConversationRuntimeAutoCompactionThresholdOption(t *testing.T) {
+	rt := New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(42))
+	if rt.autoCompactionThreshold != 42 {
+		t.Fatalf("autoCompactionThreshold = %d, want 42", rt.autoCompactionThreshold)
+	}
+
+	rt = New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(0))
+	if rt.autoCompactionThreshold != DefaultAutoCompactionThreshold() {
+		t.Fatalf("zero autoCompactionThreshold = %d, want %d", rt.autoCompactionThreshold, DefaultAutoCompactionThreshold())
+	}
+
+	rt.SetAutoCompactionThreshold(UnlimitedAutoCompactionThreshold)
+	if got := rt.AutoCompactionThreshold(); got != UnlimitedAutoCompactionThreshold {
+		t.Fatalf("AutoCompactionThreshold = %d, want %d", got, UnlimitedAutoCompactionThreshold)
+	}
+
+	rt.SetAutoCompactionThreshold(0)
+	if got := rt.AutoCompactionThreshold(); got != DefaultAutoCompactionThreshold() {
+		t.Fatalf("zero SetAutoCompactionThreshold = %d, want %d", got, DefaultAutoCompactionThreshold())
+	}
+}
+
+func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(50))
+	if shouldBreak := rt.maybePreflightCompaction(context.Background()); shouldBreak {
+		t.Fatal("maybePreflightCompaction returned break=true for compactable session")
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("session compaction metadata missing after preflight compaction: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited(t *testing.T) {
+	sess := session.New()
+	body := strings.Repeat("provider window pressure compactable history ", 8000)
+	for i := 0; i < 8; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old context %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, body))}))
+	}
+	before := len(sess.Messages)
+
+	model := "qwopus3.6-27b-v1-preview"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	rt := New(sess, client, WithAutoCompactionThreshold(UnlimitedAutoCompactionThreshold))
+	if threshold := rt.effectiveAutoCompactionThreshold(); threshold <= 0 || rt.EstimatedTokens() < threshold {
+		t.Fatalf("test setup did not exceed provider safety threshold: estimated=%d threshold=%d", rt.EstimatedTokens(), threshold)
+	}
+
+	if shouldBreak := rt.maybePreflightCompaction(context.Background()); shouldBreak {
+		t.Fatal("maybePreflightCompaction returned break=true for provider-window compaction")
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after provider-window compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("session compaction metadata missing after provider-window compaction: %#v", sess.Compaction)
+	}
+}
+
+func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
+	sess := session.New()
+	largeOutput := strings.Repeat("large tool output line\n", 80_000)
+	_ = sess.PushMessage(types.NewToolResult("toolu_big", "grep_search", largeOutput, false))
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	stored := rt.EstimatedTokens()
+	projected := rt.ProviderContextEstimatedTokens()
+	if projected <= 0 {
+		t.Fatalf("projected tokens = %d, want > 0", projected)
+	}
+	if projected >= stored {
+		t.Fatalf("provider context estimate should use compacted projection, stored=%d projected=%d", stored, projected)
+	}
+}
+
+func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":0,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"continuing task"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	appendCompactableConversation(sess, 6)
+	result, err := session.CompactSession(sess, session.CompactionConfig{
+		PreserveRecentMessages: 3,
+		MaxEstimatedTokens:     0,
+		Reason:                 string(ContextCompactionRelevance),
+		CurrentTask:            "continue compacted task",
+	})
+	if err != nil {
+		t.Fatalf("CompactSession: %v", err)
+	}
+	if result.RemovedMessageCount == 0 || sess.Compaction == nil {
+		t.Fatalf("expected prepared compacted session, result=%+v compaction=%+v", result, sess.Compaction)
+	}
+
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(sess.WorkspaceRoot())),
+		WithAutoCompactionThreshold(1),
+	)
+	summary, err := rt.RunTurn(context.Background(), "continue the compacted task")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1; relevance-compacted context must not stop the turn", requests.Load())
+	}
+	if len(summary.AssistantMessages) != 1 || summary.AssistantMessages[0].TextContent() != "continuing task" {
+		t.Fatalf("assistant messages = %+v, want continuing task", summary.AssistantMessages)
+	}
+}
+
+func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(50))
+	rt.cumulativeUsage = types.CumulativeUsage{InputTokens: 50, TotalTokens: 50, TurnCount: 1}
+
+	event := rt.maybePostTurnCompaction()
+	if event == nil {
+		t.Fatal("maybePostTurnCompaction returned nil, want auto compaction event")
+	}
+	if event.RemovedMessageCount == 0 {
+		t.Fatalf("removed message count = %d, want > 0", event.RemovedMessageCount)
+	}
+	if len(sess.Messages) >= before {
+		t.Fatalf("message count = %d, want fewer than %d after compaction", len(sess.Messages), before)
+	}
+	if sess.Compaction == nil {
+		t.Fatal("session compaction metadata missing")
+	}
+	if sess.Compaction.Count != 1 {
+		t.Fatalf("compaction count = %d, want exactly 1 record", sess.Compaction.Count)
+	}
+	if sess.Compaction.RemovedMessageCount != event.RemovedMessageCount {
+		t.Fatalf("metadata removed = %d, event removed = %d", sess.Compaction.RemovedMessageCount, event.RemovedMessageCount)
+	}
+}
+
+func TestMaybePostTurnCompactionBelowThresholdNoops(t *testing.T) {
+	sess := session.New()
+	appendCompactableConversation(sess, 10)
+	before := len(sess.Messages)
+
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(1_000))
+	rt.cumulativeUsage = types.CumulativeUsage{InputTokens: 999, TotalTokens: 999, TurnCount: 1}
+
+	if event := rt.maybePostTurnCompaction(); event != nil {
+		t.Fatalf("maybePostTurnCompaction event = %#v, want nil below threshold", event)
+	}
+	if len(sess.Messages) != before {
+		t.Fatalf("message count changed below threshold: got %d, want %d", len(sess.Messages), before)
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata below threshold: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionCompactsUnrelatedOldContext(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("stripe checkout payment webhook invoice subscription billing ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("payment task %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("payment answer %d %s", i, oldBody))}))
+	}
+	recentBody := strings.Repeat("lsp typescript diagnostics language server hover symbols ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("typescript recent %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("typescript response %d %s", i, recentBody))}))
+	}
+	before := sess.MessageCount()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	if !rt.maybeRelevanceCompaction("continue the TypeScript LSP diagnostics and hover symbol work") {
+		t.Fatal("expected relevance compaction for unrelated old payment context")
+	}
+	if sess.MessageCount() >= before {
+		t.Fatalf("message count = %d, want less than %d", sess.MessageCount(), before)
+	}
+	if sess.Compaction == nil || sess.Compaction.RemovedMessageCount == 0 {
+		t.Fatalf("missing compaction metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionKeepsRelatedOldContext(t *testing.T) {
+	sess := session.New()
+	body := strings.Repeat("typescript lsp diagnostics language server hover symbols ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("lsp task %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("lsp answer %d %s", i, body))}))
+	}
+	recentBody := strings.Repeat("typescript diagnostics hover ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("recent lsp %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
+
+	if rt.maybeRelevanceCompaction("continue TypeScript LSP diagnostics hover symbol implementation") {
+		t.Fatal("did not expect relevance compaction for related old context")
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionUsesGraphTaskContext(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("service run main go handler orchestration graph symbol ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old implementation %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, oldBody))}))
+	}
+	recentBody := strings.Repeat("unrelated checkout payment webhook billing ", 4)
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("recent unrelated %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithPromptContextProvider(staticPromptContextProvider{
+		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
+	}))
+
+	if rt.maybeRelevanceCompaction("update Run behavior") {
+		t.Fatal("graph task context should keep older related implementation context")
+	}
+	if sess.Compaction != nil {
+		t.Fatalf("unexpected compaction metadata: %#v", sess.Compaction)
+	}
+}
+
+func TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold(t *testing.T) {
+	sess := session.New()
+	oldBody := strings.Repeat("legacy payment checkout billing ", 18)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, oldBody))}))
+	}
+	for i := 0; i < relevanceCompactionPreserveRecentMessages/2; i++ {
+		_ = sess.PushUserText("recent lsp diagnostics")
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent lsp diagnostics")}))
+	}
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(UnlimitedAutoCompactionThreshold))
+
+	if rt.maybeRelevanceCompaction("new task: improve TypeScript LSP diagnostics") {
+		t.Fatal("relevance compaction should be disabled for unlimited threshold")
+	}
+}
+
+func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
+	qwopus := "qwopus3.6-27b-v1-preview"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &qwopus,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != 16_000 {
+		t.Fatalf("maxTokens = %d, want 16000 for qwopus", rt.maxTokens)
+	}
+}
+
+func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != int(api.MaxTokensForModel(model)) {
+		t.Fatalf("maxTokens = %d, want provider fallback %d", rt.maxTokens, api.MaxTokensForModel(model))
+	}
+}
+
+func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T) {
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("first"),
+		types.NewAssistantWithUsage(
+			[]types.ContentBlock{types.NewTextBlock("first response")},
+			&types.TokenUsage{InputTokens: 100, OutputTokens: 40, TotalTokens: 140},
+		),
+		types.NewUserText("second"),
+		types.NewAssistantWithUsage(
+			[]types.ContentBlock{types.NewTextBlock("second response")},
+			&types.TokenUsage{InputTokens: 50, OutputTokens: 25},
+		),
+	}
+
+	rt := New(sess, nil)
+	cumulative := rt.CumulativeUsage()
+	if cumulative.InputTokens != 150 {
+		t.Fatalf("input tokens = %d, want 150", cumulative.InputTokens)
+	}
+	if cumulative.OutputTokens != 65 {
+		t.Fatalf("output tokens = %d, want 65", cumulative.OutputTokens)
+	}
+	if cumulative.TotalTokens != 215 {
+		t.Fatalf("total tokens = %d, want 215", cumulative.TotalTokens)
+	}
+	if cumulative.TurnCount != 2 {
+		t.Fatalf("turn count = %d, want 2", cumulative.TurnCount)
+	}
+	if rt.UsageTracker().Turns() != 2 {
+		t.Fatalf("tracker turns = %d, want 2", rt.UsageTracker().Turns())
+	}
+}
+
+func appendCompactableConversation(sess *session.Session, pairs int) {
+	body := strings.Repeat("compactable conversation history ", 20)
+	for i := 0; i < pairs; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("user %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("assistant %d %s", i, body))}))
+	}
+}
+
+type staticPromptContextProvider struct {
+	branch      string
+	status      string
+	info        string
+	taskContext string
+}
+
+func (p staticPromptContextProvider) GetGitBranch() (string, error) {
+	return p.branch, nil
+}
+
+func (p staticPromptContextProvider) GetGitStatus() (string, error) {
+	return p.status, nil
+}
+
+func (p staticPromptContextProvider) GetFileTree(root string) (string, error) {
+	return "", nil
+}
+
+func (p staticPromptContextProvider) GetRecentFiles(limit int) ([]string, error) {
+	return nil, nil
+}
+
+func (p staticPromptContextProvider) GetWorkspaceInfo() (string, error) {
+	return p.info, nil
+}
+
+func (p staticPromptContextProvider) GetTaskContext(query string) (string, error) {
+	return p.taskContext, nil
+}
+
+type invalidatingPromptContextProvider struct {
+	staticPromptContextProvider
+	invalidations int32
+}
+
+func (p *invalidatingPromptContextProvider) Invalidate() {
+	atomic.AddInt32(&p.invalidations, 1)
+}
+
+type fakeToolExecutor struct {
+	output string
+	err    error
+}
+
+func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	return e.output, e.err
+}
+
+type blockingToolExecutor struct {
+	started chan<- string
+	release <-chan struct{}
+}
+
+func (e blockingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	select {
+	case e.started <- toolName:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	select {
+	case <-e.release:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	return "ok " + toolName, nil
+}
+
+type releaseByToolExecutor struct {
+	started  chan<- string
+	releases map[string]<-chan struct{}
+}
+
+func (e releaseByToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	select {
+	case e.started <- toolName:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	if release := e.releases[toolName]; release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return "ok " + toolName, nil
+}
+
+func waitForToolStart(t *testing.T, started <-chan string) {
+	t.Helper()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for parallel tool start")
+	}
+}
+
+func waitForToolResult(t *testing.T, results <-chan string) string {
+	t.Helper()
+	select {
+	case result := <-results:
+		return result
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for streamed tool result")
+		return ""
+	}
+}
+
+func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
+	provider := &invalidatingPromptContextProvider{}
+	rt := New(session.New(), nil,
+		WithPromptContextProvider(provider),
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+	)
+	_, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"a.txt","content":"x"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if got := atomic.LoadInt32(&provider.invalidations); got != 1 {
+		t.Fatalf("expected one invalidation, got %d", got)
+	}
+}
+
+func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T) {
+	provider := &invalidatingPromptContextProvider{}
+	rt := New(session.New(), nil,
+		WithPromptContextProvider(provider),
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+	)
+	_, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "read_file",
+		ToolInput: `{"path":"a.txt"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if got := atomic.LoadInt32(&provider.invalidations); got != 0 {
+		t.Fatalf("expected no invalidation, got %d", got)
+	}
+}
+
+func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	rt := New(session.New(), nil,
+		WithToolExecutor(blockingToolExecutor{started: started, release: release}),
+		WithParallelismConfig(ParallelismConfig{Enabled: true, ToolReadParallelism: 2}),
+	)
+
+	done := make(chan []types.ConversationMessage, 1)
+	errs := make(chan error, 1)
+	go func() {
+		results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+			{Type: types.EventToolUse, ToolUseID: "tool-1", ToolName: "read_file", ToolInput: `{"path":"a.txt"}`},
+			{Type: types.EventToolUse, ToolUseID: "tool-2", ToolName: "grep_search", ToolInput: `{"pattern":"x"}`},
+		}, NewHookAbortSignal(), nil)
+		if err != nil {
+			errs <- err
+			return
+		}
+		done <- results
+	}()
+
+	waitForToolStart(t, started)
+	waitForToolStart(t, started)
+	close(release)
+
+	select {
+	case err := <-errs:
+		t.Fatalf("executeToolUses: %v", err)
+	case results := <-done:
+		if len(results) != 2 {
+			t.Fatalf("results = %d, want 2", len(results))
+		}
+		if got := results[0].ToolResults()[0].ToolUseID; got != "tool-1" {
+			t.Fatalf("first result ID = %q, want original order tool-1", got)
+		}
+		if got := results[1].ToolResults()[0].ToolUseID; got != "tool-2" {
+			t.Fatalf("second result ID = %q, want original order tool-2", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("executeToolUses did not finish after release")
+	}
+}
+
+func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
+	started := make(chan string, 2)
+	readRelease := make(chan struct{})
+	grepRelease := make(chan struct{})
+	rt := New(session.New(), nil,
+		WithToolExecutor(releaseByToolExecutor{
+			started: started,
+			releases: map[string]<-chan struct{}{
+				"read_file":   readRelease,
+				"grep_search": grepRelease,
+			},
+		}),
+		WithParallelismConfig(ParallelismConfig{Enabled: true, ToolReadParallelism: 2}),
+	)
+
+	streamed := make(chan string, 2)
+	done := make(chan []types.ConversationMessage, 1)
+	errs := make(chan error, 1)
+	go func() {
+		results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+			{Type: types.EventToolUse, ToolUseID: "tool-1", ToolName: "read_file", ToolInput: `{"path":"a.txt"}`},
+			{Type: types.EventToolUse, ToolUseID: "tool-2", ToolName: "grep_search", ToolInput: `{"pattern":"x"}`},
+		}, NewHookAbortSignal(), func(event types.AssistantEvent) {
+			if event.Type == types.EventToolResult {
+				streamed <- event.ToolUseID
+			}
+		})
+		if err != nil {
+			errs <- err
+			return
+		}
+		done <- results
+	}()
+
+	waitForToolStart(t, started)
+	waitForToolStart(t, started)
+	close(grepRelease)
+	if got := waitForToolResult(t, streamed); got != "tool-2" {
+		t.Fatalf("first streamed result = %q, want completed grep result tool-2", got)
+	}
+
+	select {
+	case <-done:
+		t.Fatal("executeToolUses finished before slower parallel tool completed")
+	default:
+	}
+
+	close(readRelease)
+	if got := waitForToolResult(t, streamed); got != "tool-1" {
+		t.Fatalf("second streamed result = %q, want slower read result tool-1", got)
+	}
+
+	select {
+	case err := <-errs:
+		t.Fatalf("executeToolUses: %v", err)
+	case results := <-done:
+		if len(results) != 2 {
+			t.Fatalf("results = %d, want 2", len(results))
+		}
+		if got := results[0].ToolResults()[0].ToolUseID; got != "tool-1" {
+			t.Fatalf("first result ID = %q, want original order tool-1", got)
+		}
+		if got := results[1].ToolResults()[0].ToolUseID; got != "tool-2" {
+			t.Fatalf("second result ID = %q, want original order tool-2", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("executeToolUses did not finish after all releases")
+	}
+}
+
+func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *testing.T) {
+	longToolOutput := strings.Repeat("tool-line\n", defaultToolResultContextBudgetTokens*5)
+	longUserText := "USER-HEAD\n" + strings.Repeat("user-middle\n", defaultTextContextBudgetTokens*5) + "\nUSER-TAIL"
+	messages := []types.ConversationMessage{
+		types.NewUserText(longUserText),
+		types.NewToolResult("toolu_1", "grep_search", longToolOutput, false),
+	}
+
+	projected, changed := messagesForProviderContext(messages)
+	if !changed {
+		t.Fatal("messagesForProviderContext changed = false, want true")
+	}
+	if len(projected) != len(messages) {
+		t.Fatalf("projected messages = %d, want %d", len(projected), len(messages))
+	}
+	if got := messages[0].Blocks[0].Text; got != longUserText {
+		t.Fatal("original user text was mutated")
+	}
+	if got := messages[1].Blocks[0].Output; got != longToolOutput {
+		t.Fatal("original tool output was mutated")
+	}
+	if got := projected[0].Blocks[0].Text; !strings.Contains(got, "[message text compacted for provider context]") || !strings.Contains(got, "USER-HEAD") || !strings.Contains(got, "USER-TAIL") {
+		t.Fatalf("projected user text missing compaction markers/head/tail: %q", got[:min(len(got), 500)])
+	}
+	if got := projected[1].Blocks[0].Output; !strings.Contains(got, "[tool output compacted for provider context]") || !strings.Contains(got, "grep_search") {
+		t.Fatalf("projected tool output missing compaction marker/tool: %q", got[:min(len(got), 500)])
+	}
+	if len(projected[0].Blocks[0].Text) >= len(longUserText) {
+		t.Fatalf("projected user text length = %d, want less than %d", len(projected[0].Blocks[0].Text), len(longUserText))
+	}
+	if len(projected[1].Blocks[0].Output) >= len(longToolOutput) {
+		t.Fatalf("projected tool output length = %d, want less than %d", len(projected[1].Blocks[0].Output), len(longToolOutput))
+	}
+}
+
+func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("small request"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("small answer")}),
+	}
+	projected, changed := messagesForProviderContext(messages)
+	if changed {
+		t.Fatal("messagesForProviderContext changed = true, want false")
+	}
+	if len(projected) != len(messages) || projected[0].TextContent() != "small request" || projected[1].TextContent() != "small answer" {
+		t.Fatalf("unexpected projected messages: %#v", projected)
+	}
+}
+
+func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	blocked := state.CheckAssistantText("I will implement this by editing the runtime now.")
+	if !blocked.Blocked {
+		t.Fatalf("assistant implementation text should be blocked")
+	}
+}
+
+func TestRuntimeInfersSuperpowerSpecFromToolResult(t *testing.T) {
+	sess := session.New()
+	r := New(sess, newConversationTestClient(t, "http://127.0.0.1:9"))
+	r.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+
+	state := r.InferSuperpowerFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "wrote file")
+	if !state.MilestoneComplete(MilestoneSpecWritten) {
+		t.Fatalf("spec_written not inferred")
+	}
+	if got := r.SuperpowerState().SpecPath; got != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+		t.Fatalf("persisted spec path = %q", got)
+	}
+}
+
+func TestRuntimeInfersSuperpowerApprovalFromUserTurn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Ready for writing-plans."}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	r := New(sess, newConversationTestClient(t, server.URL))
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.MarkMilestone(MilestoneSpecCommitted)
+	state.MarkMilestone(MilestoneSpecSelfReviewed)
+	r.SetSuperpowerState(state)
+
+	if _, err := r.RunTurn(context.Background(), "approved, proceed"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	got := r.SuperpowerState()
+	if got.Status != SuperpowerStatusCleared || got.Blocked {
+		t.Fatalf("state not cleared: status=%q blocked=%v", got.Status, got.Blocked)
+	}
+	if !got.MilestoneComplete(MilestoneWritingPlansReady) {
+		t.Fatalf("writing_plans_ready not inferred")
 	}
 }

@@ -1,3 +1,4 @@
+// IncrementalSseParser re-exports the API-layer SSE parser for runtime use during LLM response streaming. Buffers bytes and splits frames into typed StreamEvents.
 package runtime
 
 import (
@@ -14,11 +15,11 @@ type SseEvent struct {
 
 // IncrementalSseParser parses Server-Sent Events incrementally from chunks.
 type IncrementalSseParser struct {
-	buffer     string
-	eventName  *string
-	dataLines  []string
-	id         *string
-	retry      *uint64
+	buffer    string
+	eventName *string
+	dataLines []string
+	id        *string
+	retry     *uint64
 }
 
 func NewIncrementalSseParser() *IncrementalSseParser {

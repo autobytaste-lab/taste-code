@@ -1,3 +1,4 @@
+// Engine: lane-based git workflow operations including branch creation, checkout, commit, push, status queries, and worktree management for task isolation across concurrent lanes.
 package git
 
 import (

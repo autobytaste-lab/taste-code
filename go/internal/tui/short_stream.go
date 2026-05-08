@@ -1,3 +1,4 @@
+// ShortStream renderer for single-turn non-interactive prompts with streaming output — renders text deltas inline without full REPL frame overhead.
 package tui
 
 import (
@@ -98,28 +99,7 @@ func BuildShortToolSummary(name string, input string) ShortToolSummary {
 
 // mapToolName maps tool names to display-friendly short names.
 func mapToolName(name string) string {
-	switch name {
-	case "bash", "Bash", "run_shell_command":
-		return "Bash"
-	case "read_file", "Read":
-		return "Read"
-	case "write_file", "Write":
-		return "Write"
-	case "edit_file", "Edit":
-		return "Update"
-	case "glob_search", "Glob":
-		return "Glob"
-	case "grep_search", "Grep":
-		return "Grep"
-	case "web_search", "WebSearch":
-		return "WebSearch"
-	case "web_fetch", "fetch_url", "WebFetch":
-		return "WebFetch"
-	case "TodoWrite":
-		return "Todos"
-	default:
-		return name
-	}
+	return displayToolName(name)
 }
 
 // parseToolSummary extracts a human-readable summary from tool input JSON.
@@ -187,7 +167,7 @@ func truncateForSummary(value string, limit int) string {
 
 // ShortAssistantStream manages cursor position and incremental output for short display mode.
 type ShortAssistantStream struct {
-	saved        bool
+	saved         bool
 	renderedLines uint16
 }
 
@@ -235,7 +215,7 @@ func visualLineCount(block string, cols uint16) uint16 {
 
 	for _, line := range strings.Split(block, "\n") {
 		w := ansiStrippedWidth(line)
-		rows := uint16((w+colWidth-1)/colWidth) // ceiling division, but at least 1 for blank lines
+		rows := uint16((w + colWidth - 1) / colWidth) // ceiling division, but at least 1 for blank lines
 		if rows < 1 {
 			rows = 1
 		}

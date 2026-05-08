@@ -118,7 +118,7 @@ func TestRenderHelp(t *testing.T) {
 }
 
 func TestRenderHelpTopic(t *testing.T) {
-	topics := []string{"status", "sandbox", "doctor", "acp"}
+	topics := []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"}
 	for _, topic := range topics {
 		help := RenderHelpTopic(topic)
 		if help == "" {
@@ -137,7 +137,7 @@ func TestRenderHelpTopic(t *testing.T) {
 }
 
 func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
-	for _, topic := range []string{"status", "sandbox", "doctor", "acp"} {
+	for _, topic := range []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"} {
 		help := RenderHelpTopic(topic)
 		if !strings.Contains(help, "Usage") {
 			t.Errorf("help topic %q should contain 'Usage'", topic)
@@ -549,6 +549,110 @@ func TestParseArgs_ReplWithAllowedTools(t *testing.T) {
 	}
 }
 
+func TestParseArgs_WebDefault(t *testing.T) {
+	action, err := ParseArgs([]string{"web"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	w, ok := action.(*Web)
+	if !ok {
+		t.Fatalf("expected *Web, got %T", action)
+	}
+	if w.Host != "127.0.0.1" || w.Port != 8765 {
+		t.Fatalf("host/port = %s/%d, want 127.0.0.1/8765", w.Host, w.Port)
+	}
+	if w.PermissionMode != config.PermissionDangerFullAccess {
+		t.Fatalf("permission mode = %v", w.PermissionMode)
+	}
+}
+
+func TestParseArgs_WebWithOptions(t *testing.T) {
+	action, err := ParseArgs([]string{
+		"--model", "sonnet",
+		"--allowed-tools", "read_file",
+		"web",
+		"--host", "0.0.0.0",
+		"--port", "9000",
+		"--open",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	w, ok := action.(*Web)
+	if !ok {
+		t.Fatalf("expected *Web, got %T", action)
+	}
+	if w.Model != "claude-sonnet-4-6" {
+		t.Fatalf("model = %q", w.Model)
+	}
+	if w.Host != "0.0.0.0" || w.Port != 9000 || !w.Open {
+		t.Fatalf("unexpected web options: %+v", w)
+	}
+	if len(w.AllowedTools) != 1 || w.AllowedTools[0] != "read_file" {
+		t.Fatalf("allowed tools = %#v", w.AllowedTools)
+	}
+}
+
+func TestParseArgs_WebRejectsInvalidPort(t *testing.T) {
+	_, err := ParseArgs([]string{"web", "--port", "70000"})
+	if err == nil {
+		t.Fatal("expected invalid port error")
+	}
+}
+
+func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want func(*Web) bool
+	}{
+		{
+			name: "gateway opens with public url",
+			args: []string{"gateway", "--open", "--public-url", "https://tastecode.example.com"},
+			want: func(w *Web) bool {
+				return w.Open && w.PublicURL == "https://tastecode.example.com" && !w.CloudflareTunnel
+			},
+		},
+		{
+			name: "desktop starts cloudflare tunnel",
+			args: []string{"desktop", "--cloudflare-tunnel", "--host", "0.0.0.0"},
+			want: func(w *Web) bool { return w.CloudflareTunnel && w.Host == "0.0.0.0" },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action, err := ParseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			w, ok := action.(*Web)
+			if !ok {
+				t.Fatalf("expected *Web, got %T", action)
+			}
+			if !tc.want(w) {
+				t.Fatalf("unexpected web action: %+v", w)
+			}
+		})
+	}
+}
+
+func TestParseArgs_GatewayAndDesktopHelpUseWebTopic(t *testing.T) {
+	for _, alias := range []string{"gateway", "desktop"} {
+		t.Run(alias, func(t *testing.T) {
+			action, err := ParseArgs([]string{alias, "--help"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			help, ok := action.(*HelpTopic)
+			if !ok {
+				t.Fatalf("expected *HelpTopic, got %T", action)
+			}
+			if help.Topic != "web" {
+				t.Fatalf("help topic = %q, want web", help.Topic)
+			}
+		})
+	}
+}
+
 // ─── Argument Parsing — Status, Sandbox, Doctor, ACP, State ───────────────────
 
 func TestParseArgs_Status(t *testing.T) {
@@ -596,6 +700,20 @@ func TestParseArgs_Doctor(t *testing.T) {
 	}
 }
 
+func TestParseArgs_Auth(t *testing.T) {
+	action, err := ParseArgs([]string{"auth", "login", "--manual", "--token-path", "/tmp/auth.json"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	auth, ok := action.(*Auth)
+	if !ok {
+		t.Fatalf("expected *Auth, got %T", action)
+	}
+	if auth.Args != "login --manual --token-path /tmp/auth.json" {
+		t.Fatalf("auth args = %q", auth.Args)
+	}
+}
+
 func TestParseArgs_Acp(t *testing.T) {
 	for _, args := range [][]string{
 		{"acp"},
@@ -609,6 +727,34 @@ func TestParseArgs_Acp(t *testing.T) {
 		}
 		if _, ok := action.(*Acp); !ok {
 			t.Errorf("expected *Acp for args %v, got %T", args, action)
+		}
+	}
+}
+
+func TestParseArgs_Acpx(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"acpx"}, want: nil},
+		{args: []string{"--acpx"}, want: nil},
+		{args: []string{"acpx", "doctor"}, want: []string{"doctor"}},
+		{args: []string{"acpx", "repl", "claude", "-s", "frontend"}, want: []string{"repl", "claude", "-s", "frontend"}},
+		{args: []string{"acpx", "repl", "--help"}, want: []string{"repl", "--help"}},
+		{args: []string{"acpx", "codex", "-s", "backend", "fix tests"}, want: []string{"codex", "-s", "backend", "fix tests"}},
+		{args: []string{"acpx", "--format", "json", "codex", "exec", "review"}, want: []string{"--format", "json", "codex", "exec", "review"}},
+		{args: []string{"acpx", "--version"}, want: []string{"--version"}},
+	} {
+		action, err := ParseArgs(tc.args)
+		if err != nil {
+			t.Fatalf("ParseArgs(%v) error: %v", tc.args, err)
+		}
+		acpx, ok := action.(*Acpx)
+		if !ok {
+			t.Fatalf("expected *Acpx for args %v, got %T", tc.args, action)
+		}
+		if strings.Join(acpx.Args, "\x00") != strings.Join(tc.want, "\x00") {
+			t.Fatalf("acpx args = %#v want %#v", acpx.Args, tc.want)
 		}
 	}
 }
@@ -1521,6 +1667,7 @@ func TestCliAction_Interface(t *testing.T) {
 	var _ CliAction = (*Sandbox)(nil)
 	var _ CliAction = (*Doctor)(nil)
 	var _ CliAction = (*Acp)(nil)
+	var _ CliAction = (*Acpx)(nil)
 	var _ CliAction = (*State)(nil)
 	var _ CliAction = (*Init)(nil)
 	var _ CliAction = (*Repl)(nil)
@@ -1620,8 +1767,8 @@ func TestGetDefaultModel(t *testing.T) {
 
 func TestLevenshteinDistance(t *testing.T) {
 	tests := []struct {
-		a, b    string
-		want    int
+		a, b string
+		want int
 	}{
 		{"", "", 0},
 		{"abc", "", 3},
@@ -2194,7 +2341,7 @@ func TestCommandRegistry_Help(t *testing.T) {
 func TestCommandRegistry_CaseInsensitive(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
-		Name:  "MYCMD",
+		Name:    "MYCMD",
 		Handler: func(args string) string { return "ok" },
 	})
 

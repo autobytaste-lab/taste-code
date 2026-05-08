@@ -1,3 +1,4 @@
+// Schedule struct with cron expression, prompt text, and next-run tracking. CronRegistry provides ticker-driven scheduling with handler dispatch for timed prompts without user interaction.
 package cron
 
 import (
@@ -9,14 +10,14 @@ import (
 
 // Schedule represents a recurring task schedule.
 type Schedule struct {
-	ID          string    `json:"id"`
-	Description string    `json:"description"`
-	CronExpr    string    `json:"cron_expr"`   // standard cron expression
-	Prompt      string    `json:"prompt"`
-	NextRun     time.Time `json:"next_run"`
+	ID          string     `json:"id"`
+	Description string     `json:"description"`
+	CronExpr    string     `json:"cron_expr"` // standard cron expression
+	Prompt      string     `json:"prompt"`
+	NextRun     time.Time  `json:"next_run"`
 	LastRun     *time.Time `json:"last_run,omitempty"`
-	Enabled     bool      `json:"enabled"`
-	CreatedAt   time.Time `json:"created_at"`
+	Enabled     bool       `json:"enabled"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // CronRegistry manages scheduled recurring tasks.
@@ -25,6 +26,7 @@ type CronRegistry struct {
 	schedules map[string]*Schedule
 	ticker    *time.Ticker
 	stopCh    chan struct{}
+	stopOnce  sync.Once
 	handlers  map[string]func(prompt string) error
 }
 
@@ -128,8 +130,10 @@ func (r *CronRegistry) RegisterHandler(handler func(prompt string) error) {
 
 // Stop stops the cron registry ticker.
 func (r *CronRegistry) Stop() {
-	r.ticker.Stop()
-	close(r.stopCh)
+	r.stopOnce.Do(func() {
+		r.ticker.Stop()
+		close(r.stopCh)
+	})
 }
 
 // run is the main loop that checks schedules on each tick.

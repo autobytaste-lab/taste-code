@@ -1,3 +1,4 @@
+// Error classification helpers: detects context-window-exceeded errors and generic fatal provider errors by matching response text markers.
 package api
 
 import (

@@ -1,0 +1,665 @@
+package modelrouting
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+)
+
+func TestLoadRegistryIncludesImplicitAndConfiguredModels(t *testing.T) {
+	cfg := routingTestConfig()
+	reg, diagnostics := LoadRegistry(cfg)
+	if diagnostics.HasErrors() {
+		t.Fatalf("LoadRegistry diagnostics = %+v", diagnostics)
+	}
+	if _, ok := reg.Providers["default"]; !ok {
+		t.Fatal("expected implicit default provider")
+	}
+	if _, ok := reg.Models["default"]; !ok {
+		t.Fatal("expected implicit default model")
+	}
+	local := reg.Models["local-qwopus"]
+	if local.ProviderID != "local-lmstudio" || local.Model != "qwopus3.6-27b-v1-preview" {
+		t.Fatalf("unexpected local model entry: %+v", local)
+	}
+	for _, want := range []api.ModelCapability{api.CapabilityTextInput, api.CapabilityTextOutput, api.CapabilityToolCall, api.CapabilityReasoning, api.CapabilityVision, api.CapabilityImageInput, api.CapabilityImageToText} {
+		if !hasCapability(local.Capabilities, want) {
+			t.Fatalf("local-qwopus missing capability %s: %+v", want, local.Capabilities)
+		}
+	}
+	if reg.Policy.Responsibilities[ResponsibilityImplement][0] != "local-qwopus" {
+		t.Fatalf("unexpected implement policy: %+v", reg.Policy.Responsibilities[ResponsibilityImplement])
+	}
+}
+
+func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {
+	cfg := routingTestConfig()
+	tests := []struct {
+		name           string
+		req            RouteRequest
+		wantModelEntry string
+	}{
+		{
+			name:           "planning uses high quality reasoning model",
+			req:            RouteRequest{Responsibility: ResponsibilityPlan, ToolUsing: true, Prompt: "plan the migration"},
+			wantModelEntry: "planner-opus",
+		},
+		{
+			name:           "architecture uses configured architecture order",
+			req:            RouteRequest{Responsibility: ResponsibilityArchitecture, ToolUsing: true, Prompt: "design the system architecture"},
+			wantModelEntry: "planner-opus",
+		},
+		{
+			name:           "implementation uses local coding model",
+			req:            RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "implement the parser"},
+			wantModelEntry: "local-qwopus",
+		},
+		{
+			name:           "qa uses local verifier model",
+			req:            RouteRequest{Responsibility: ResponsibilityQA, ToolUsing: true, Prompt: "run focused tests"},
+			wantModelEntry: "local-qwopus",
+		},
+		{
+			name:           "review uses reviewer preference",
+			req:            RouteRequest{Responsibility: ResponsibilityReview, ToolUsing: true, Prompt: "review the diff"},
+			wantModelEntry: "planner-opus",
+		},
+		{
+			name:           "debug uses local debugger model",
+			req:            RouteRequest{Responsibility: ResponsibilityDebug, ToolUsing: true, Prompt: "find root cause"},
+			wantModelEntry: "local-qwopus",
+		},
+		{
+			name:           "summary uses fast cheap model",
+			req:            RouteRequest{Responsibility: ResponsibilitySummary, Prompt: "summarize this session"},
+			wantModelEntry: "summary-fast",
+		},
+		{
+			name:           "docs uses summary lane",
+			req:            RouteRequest{Responsibility: ResponsibilityDocs, ToolUsing: true, Prompt: "update README"},
+			wantModelEntry: "summary-fast",
+		},
+		{
+			name:           "image generation requires image model",
+			req:            RouteRequest{Responsibility: ResponsibilityMultimodal, OutputKind: "image", Prompt: "generate image"},
+			wantModelEntry: "image-gen",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			decision, err := Resolve(cfg, tt.req)
+			if err != nil {
+				t.Fatalf("Resolve failed: %v", err)
+			}
+			if decision.ModelEntryID != tt.wantModelEntry {
+				t.Fatalf("ModelEntryID = %q, want %q; decision=%+v", decision.ModelEntryID, tt.wantModelEntry, decision)
+			}
+			if decision.SelectedBy != "model_router" {
+				t.Fatalf("SelectedBy = %q, want model_router", decision.SelectedBy)
+			}
+		})
+	}
+}
+
+func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.T) {
+	cfg := routingTestConfig()
+	defaultProvider := "codex"
+	defaultModel := "gpt-5.5"
+	defaultBaseURL := "https://chatgpt.com/backend-api/codex"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
+	cfg.FeatureConfig.DefaultProvider = &defaultProvider
+	cfg.FeatureConfig.Model = &defaultModel
+	cfg.FeatureConfig.BaseURL = &defaultBaseURL
+	cfg.FeatureConfig.OpenAIAPI = openAIAPI
+	cfg.FeatureConfig.Auth = auth
+	cfg.FeatureConfig.OAuthProvider = oauthProvider
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		"codex": {
+			Type:          "codex",
+			BaseURL:       defaultBaseURL,
+			OpenAIAPI:     openAIAPI,
+			Auth:          auth,
+			OAuthProvider: oauthProvider,
+		},
+	}
+	cfg.FeatureConfig.Models = nil
+	cfg.FeatureConfig.AgentModelRouting.Enabled = false
+
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityImplement,
+		ToolUsing:      true,
+		Explicit: ExplicitModelOverride{
+			Model: "claude-sonnet-4-20250514",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.Model != "gpt-5.5" || decision.Provider != "openai" || decision.BaseURL != defaultBaseURL || decision.OpenAIAPI != "responses" || decision.Auth != "oauth" || decision.OAuthProvider != "codex" {
+		t.Fatalf("explicit Claude should be replaced with Codex default: %+v", decision)
+	}
+	if decision.SelectedBy != "default" || !strings.Contains(decision.SelectionReason, "Explicit model") {
+		t.Fatalf("decision should explain replacement: %+v", decision)
+	}
+	if len(decision.Warnings) == 0 || !strings.Contains(decision.Warnings[0], "replaced") {
+		t.Fatalf("decision should warn about replacement: %+v", decision.Warnings)
+	}
+}
+
+func TestResolveSkipsModelsMissingRequiredToolCapability(t *testing.T) {
+	cfg := routingTestConfig()
+	enabled := true
+	cfg.FeatureConfig.Models["no-tools"] = config.ModelRegistryEntryConfig{
+		Provider:         "openai-main",
+		Model:            "plain-chat",
+		Capabilities:     []string{"text_input", "text_output"},
+		Responsibilities: []string{"implement"},
+		Quality:          10,
+		Speed:            10,
+		Cost:             1,
+		Enabled:          &enabled,
+	}
+	cfg.FeatureConfig.AgentModelRouting.Responsibilities["implement"] = []string{"no-tools", "local-qwopus"}
+
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "edit files"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" {
+		t.Fatalf("ModelEntryID = %q, want local-qwopus; decision=%+v", decision.ModelEntryID, decision)
+	}
+}
+
+func TestResolveSkipsDisabledProvider(t *testing.T) {
+	cfg := routingTestConfig()
+	disabled := false
+	local := cfg.FeatureConfig.Providers["local-lmstudio"]
+	local.Enabled = &disabled
+	cfg.FeatureConfig.Providers["local-lmstudio"] = local
+
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "edit files"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "planner-opus" {
+		t.Fatalf("ModelEntryID = %q, want planner-opus when local provider is disabled; decision=%+v", decision.ModelEntryID, decision)
+	}
+}
+
+func TestResolveExplicitOverrideBypassesRouter(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityImplement,
+		ToolUsing:      true,
+		Explicit: ExplicitModelOverride{
+			Provider: "local-lmstudio",
+			Model:    "manual-model",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.SelectedBy != "explicit" || decision.Model != "manual-model" || decision.Provider != "openai" || decision.BaseURL != "http://127.0.0.1:1234/v1" {
+		t.Fatalf("unexpected explicit decision: %+v", decision)
+	}
+}
+
+func TestNormalizeResponsibilityIncludesGSDProductionRoles(t *testing.T) {
+	tests := map[string]AgentResponsibility{
+		"gsd-qa-engineer":     ResponsibilityQA,
+		"gsd-code-reviewer":   ResponsibilityReview,
+		"gsd-code-fixer":      ResponsibilityImplement,
+		"gsd-system-engineer": ResponsibilityArchitecture,
+	}
+	for input, want := range tests {
+		if got := NormalizeResponsibility(input); got != want {
+			t.Fatalf("NormalizeResponsibility(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestResolveLocalFirstPrefersLocalCloseCandidate(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.AgentModelRouting.LocalFirst = true
+	cfg.FeatureConfig.AgentModelRouting.Responsibilities["implement"] = []string{"planner-opus", "local-qwopus"}
+
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "implement local code change"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" {
+		t.Fatalf("ModelEntryID = %q, want local-qwopus with localFirst; decision=%+v", decision.ModelEntryID, decision)
+	}
+}
+
+func TestResolveConcurrentDeterministic(t *testing.T) {
+	cfg := routingTestConfig()
+	const workers = 32
+	results := make(chan string, workers)
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityReview, ToolUsing: true, Prompt: "review provider routing"})
+			if err != nil {
+				errs <- err
+				return
+			}
+			results <- decision.ModelEntryID
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		select {
+		case err := <-errs:
+			t.Fatalf("Resolve failed: %v", err)
+		case got := <-results:
+			if got != "planner-opus" {
+				t.Fatalf("ModelEntryID = %q, want planner-opus", got)
+			}
+		}
+	}
+}
+
+func TestResolveRoutingDisabledUsesDefaultModel(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.AgentModelRouting.Enabled = false
+
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.SelectedBy != "default" || decision.ModelEntryID != "default" || decision.Model != "gpt-4o" {
+		t.Fatalf("unexpected disabled routing decision: %+v", decision)
+	}
+	if !strings.Contains(decision.SelectionReason, "routing disabled") {
+		t.Fatalf("expected routing disabled reason, got %q", decision.SelectionReason)
+	}
+}
+
+func TestResolvePrivacyLocalOnlyFiltersCloudModels(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityPlan,
+		Privacy:        PrivacyLocalOnly,
+		ToolUsing:      true,
+		Prompt:         "plan private customer credential migration",
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" || decision.Privacy != PrivacyLocalOnly {
+		t.Fatalf("local_only should route to local model, got %+v", decision)
+	}
+	if containsModelID(decision.FallbackChain, "default") {
+		t.Fatalf("local_only route should not include cloud default fallback: %+v", decision.FallbackChain)
+	}
+}
+
+func TestResolveInfersPrivacyLocalOnlyFromSensitivePrompt(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityReview,
+		ToolUsing:      true,
+		Prompt:         "review .env API key handling",
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" || decision.Privacy != PrivacyLocalOnly {
+		t.Fatalf("sensitive prompt should infer local_only route, got %+v", decision)
+	}
+	if containsModelID(decision.FallbackChain, "default") {
+		t.Fatalf("sensitive local_only route should not include cloud default fallback: %+v", decision.FallbackChain)
+	}
+}
+
+func TestResolveCloudPreferredCanOverrideLocalResponsibilityOrder(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityImplement,
+		Privacy:        PrivacyCloudPreferred,
+		ToolUsing:      true,
+		Prompt:         "implement non-sensitive formatting cleanup",
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "planner-opus" || decision.Privacy != PrivacyCloudPreferred {
+		t.Fatalf("cloud_preferred should prefer cloud planner, got %+v", decision)
+	}
+}
+
+func TestResolveFallbackPolicyNone(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "none"
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "edit files"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if len(decision.FallbackChain) != 0 {
+		t.Fatalf("fallback policy none should produce no fallbacks, got %+v", decision.FallbackChain)
+	}
+}
+
+func TestResolveFallbackPolicyConfiguredOnly(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "configured_only"
+	cfg.FeatureConfig.AgentModelRouting.Responsibilities["implement"] = []string{"local-qwopus"}
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "edit files"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if len(decision.FallbackChain) != 0 {
+		t.Fatalf("configured_only should not append unconfigured defaults, got %+v", decision.FallbackChain)
+	}
+}
+
+func TestResolveFallbackPolicyLocalThenCloud(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "local_then_cloud"
+	cfg.FeatureConfig.AgentModelRouting.Responsibilities["plan"] = []string{"planner-opus", "local-qwopus"}
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityPlan, ToolUsing: true, Prompt: "plan the build"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" {
+		t.Fatalf("local_then_cloud should prefer local first, got %+v", decision)
+	}
+}
+
+func TestResolveLargeConfigStress(t *testing.T) {
+	cfg := largeRoutingTestConfig(48, 384)
+	reg, diagnostics := LoadRegistry(cfg)
+	if diagnostics.HasErrors() {
+		t.Fatalf("large registry diagnostics = %+v", diagnostics)
+	}
+	if got := len(reg.Providers); got < 49 {
+		t.Fatalf("providers = %d, want implicit default plus configured providers", got)
+	}
+	if got := len(reg.Models); got < 385 {
+		t.Fatalf("models = %d, want implicit default plus configured models", got)
+	}
+
+	for i := 0; i < 80; i++ {
+		decision, err := ResolveWithRegistry(reg, reg.Policy, RouteRequest{
+			Responsibility: ResponsibilityImplement,
+			ToolUsing:      true,
+			Complexity:     "high",
+			Prompt:         fmt.Sprintf("implement route stress task %d", i),
+		})
+		if err != nil {
+			t.Fatalf("large config resolve failed at %d: %v", i, err)
+		}
+		if decision.ModelEntryID != "large-best-local" {
+			t.Fatalf("large config selected %q, want large-best-local; decision=%+v", decision.ModelEntryID, decision)
+		}
+	}
+}
+
+func TestResolveLargeConfigConcurrentStress(t *testing.T) {
+	cfg := largeRoutingTestConfig(24, 240)
+	reg, diagnostics := LoadRegistry(cfg)
+	if diagnostics.HasErrors() {
+		t.Fatalf("large registry diagnostics = %+v", diagnostics)
+	}
+
+	const workers = 32
+	const iterations = 20
+	var wg sync.WaitGroup
+	errs := make(chan error, workers*iterations)
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				decision, err := ResolveWithRegistry(reg, reg.Policy, RouteRequest{
+					Responsibility: ResponsibilityImplement,
+					ToolUsing:      true,
+					Prompt:         fmt.Sprintf("worker %d iteration %d", worker, i),
+				})
+				if err != nil {
+					errs <- err
+					return
+				}
+				if decision.ModelEntryID != "large-best-local" {
+					errs <- fmt.Errorf("selected %q, want large-best-local", decision.ModelEntryID)
+					return
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func routingTestConfig() *config.RuntimeConfig {
+	defaultProvider := "openai"
+	defaultModel := "gpt-4o"
+	defaultBaseURL := "https://api.openai.com/v1"
+	enabled := true
+	return &config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &defaultProvider,
+			Model:           &defaultModel,
+			BaseURL:         &defaultBaseURL,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"local-lmstudio": {
+					Type:     "openai-compatible",
+					BaseURL:  "http://127.0.0.1:1234/v1",
+					Enabled:  &enabled,
+					Priority: 80,
+					Local:    true,
+				},
+				"openai-main": {
+					Type:     "openai",
+					BaseURL:  "https://api.openai.com/v1",
+					Enabled:  &enabled,
+					Priority: 60,
+				},
+				"anthropic-main": {
+					Type:     "anthropic",
+					BaseURL:  "https://api.anthropic.com",
+					Enabled:  &enabled,
+					Priority: 50,
+				},
+			},
+			Models: map[string]config.ModelRegistryEntryConfig{
+				"local-qwopus": {
+					Provider:         "local-lmstudio",
+					Model:            "qwopus3.6-27b-v1-preview",
+					Capabilities:     []string{"tool_call", "reasoning", "vision"},
+					Responsibilities: []string{"implement", "qa", "debug", "architecture"},
+					Quality:          8,
+					Speed:            6,
+					Cost:             1,
+					ContextWindow:    256000,
+					MaxOutputTokens:  16000,
+					Enabled:          &enabled,
+				},
+				"planner-opus": {
+					Provider:         "anthropic-main",
+					Model:            "claude-opus-4-6",
+					Capabilities:     []string{"tool_call", "reasoning", "vision"},
+					Responsibilities: []string{"research", "business_analysis", "plan", "architecture", "review"},
+					Quality:          10,
+					Speed:            4,
+					Cost:             9,
+					ContextWindow:    200000,
+					MaxOutputTokens:  32000,
+					Enabled:          &enabled,
+				},
+				"summary-fast": {
+					Provider:         "openai-main",
+					Model:            "gpt-4.1-mini",
+					Capabilities:     []string{"tool_call"},
+					Responsibilities: []string{"summary", "docs", "classification"},
+					Quality:          6,
+					Speed:            9,
+					Cost:             2,
+					ContextWindow:    128000,
+					MaxOutputTokens:  16000,
+					Enabled:          &enabled,
+				},
+				"image-gen": {
+					Provider:         "openai-main",
+					Model:            "gpt-image-1",
+					Capabilities:     []string{"text_to_image"},
+					Responsibilities: []string{"multimodal"},
+					Quality:          7,
+					Speed:            5,
+					Cost:             5,
+					ContextWindow:    32000,
+					MaxOutputTokens:  4096,
+					Enabled:          &enabled,
+				},
+			},
+			AgentModelRouting: config.AgentModelRoutingConfig{
+				Enabled:        true,
+				DefaultProfile: "balanced",
+				MaxFallbacks:   2,
+				Responsibilities: map[string][]string{
+					"research":       {"planner-opus", "local-qwopus", "summary-fast"},
+					"business":       {"planner-opus", "local-qwopus"},
+					"plan":           {"planner-opus", "local-qwopus"},
+					"architecture":   {"planner-opus", "local-qwopus"},
+					"implement":      {"local-qwopus", "planner-opus"},
+					"qa":             {"local-qwopus", "planner-opus"},
+					"review":         {"planner-opus", "local-qwopus"},
+					"debug":          {"local-qwopus", "planner-opus"},
+					"summary":        {"summary-fast", "local-qwopus"},
+					"docs":           {"summary-fast", "local-qwopus"},
+					"classification": {"summary-fast", "local-qwopus"},
+					"multimodal":     {"image-gen", "local-qwopus"},
+				},
+			},
+		},
+	}
+}
+
+func largeRoutingTestConfig(providerCount, modelCount int) *config.RuntimeConfig {
+	defaultProvider := "openai"
+	defaultModel := "gpt-4o"
+	defaultBaseURL := "https://api.openai.com/v1"
+	enabled := true
+	cfg := &config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &defaultProvider,
+			Model:           &defaultModel,
+			BaseURL:         &defaultBaseURL,
+			Providers:       map[string]config.ProviderEndpointConfig{},
+			Models:          map[string]config.ModelRegistryEntryConfig{},
+			AgentModelRouting: config.AgentModelRoutingConfig{
+				Enabled:        true,
+				LocalFirst:     true,
+				FallbackPolicy: "configured_only",
+				MaxFallbacks:   3,
+				Responsibilities: map[string][]string{
+					"implement": {"large-best-local", "large-cloud-000", "large-local-001"},
+					"review":    {"large-review-cloud", "large-best-local"},
+				},
+			},
+		},
+	}
+	for i := 0; i < providerCount; i++ {
+		id := fmt.Sprintf("large-provider-%03d", i)
+		cfg.FeatureConfig.Providers[id] = config.ProviderEndpointConfig{
+			Type:     "openai-compatible",
+			BaseURL:  fmt.Sprintf("http://127.0.0.1:%d/v1", 12000+i),
+			Enabled:  &enabled,
+			Priority: 40 + i%30,
+			Local:    i%2 == 1,
+		}
+	}
+	cfg.FeatureConfig.Providers["large-provider-best"] = config.ProviderEndpointConfig{
+		Type:     "openai-compatible",
+		BaseURL:  "http://127.0.0.1:1234/v1",
+		Enabled:  &enabled,
+		Priority: 95,
+		Local:    true,
+	}
+	cfg.FeatureConfig.Providers["large-provider-review"] = config.ProviderEndpointConfig{
+		Type:     "anthropic",
+		BaseURL:  "https://api.anthropic.com",
+		Enabled:  &enabled,
+		Priority: 80,
+	}
+	for i := 0; i < modelCount; i++ {
+		providerID := fmt.Sprintf("large-provider-%03d", i%providerCount)
+		id := fmt.Sprintf("large-model-%03d", i)
+		responsibility := "implement"
+		if i%5 == 0 {
+			responsibility = "review"
+		}
+		cfg.FeatureConfig.Models[id] = config.ModelRegistryEntryConfig{
+			Provider:         providerID,
+			Model:            fmt.Sprintf("large-model-%03d", i),
+			Capabilities:     []string{"tool_call", "reasoning"},
+			Responsibilities: []string{responsibility},
+			Quality:          4 + i%5,
+			Speed:            4 + i%4,
+			Cost:             2 + i%5,
+			ContextWindow:    uint32(64000 + (i%8)*16000),
+			MaxOutputTokens:  4096 + uint32(i%4)*1024,
+			Enabled:          &enabled,
+		}
+	}
+	cfg.FeatureConfig.Models["large-best-local"] = config.ModelRegistryEntryConfig{
+		Provider:         "large-provider-best",
+		Model:            "qwopus3.6-27b-v1-preview",
+		Capabilities:     []string{"tool_call", "reasoning", "vision"},
+		Responsibilities: []string{"implement", "qa", "debug"},
+		Quality:          10,
+		Speed:            8,
+		Cost:             1,
+		ContextWindow:    256000,
+		MaxOutputTokens:  16000,
+		Enabled:          &enabled,
+	}
+	cfg.FeatureConfig.Models["large-cloud-000"] = config.ModelRegistryEntryConfig{
+		Provider:         "large-provider-review",
+		Model:            "claude-opus-4-6",
+		Capabilities:     []string{"tool_call", "reasoning"},
+		Responsibilities: []string{"implement", "review"},
+		Quality:          8,
+		Speed:            4,
+		Cost:             9,
+		ContextWindow:    200000,
+		MaxOutputTokens:  32000,
+		Enabled:          &enabled,
+	}
+	cfg.FeatureConfig.Models["large-local-001"] = config.ModelRegistryEntryConfig{
+		Provider:         "large-provider-best",
+		Model:            "local-fallback",
+		Capabilities:     []string{"tool_call", "reasoning"},
+		Responsibilities: []string{"implement"},
+		Quality:          7,
+		Speed:            7,
+		Cost:             1,
+		ContextWindow:    128000,
+		MaxOutputTokens:  12000,
+		Enabled:          &enabled,
+	}
+	cfg.FeatureConfig.Models["large-review-cloud"] = config.ModelRegistryEntryConfig{
+		Provider:         "large-provider-review",
+		Model:            "review-cloud",
+		Capabilities:     []string{"tool_call", "reasoning"},
+		Responsibilities: []string{"review"},
+		Quality:          10,
+		Speed:            4,
+		Cost:             8,
+		ContextWindow:    200000,
+		MaxOutputTokens:  32000,
+		Enabled:          &enabled,
+	}
+	return cfg
+}

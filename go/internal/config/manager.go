@@ -1,3 +1,4 @@
+// Config struct: loads settings from disk (.tastecode/settings.json, .tastecode.json), merges layers (global → project-local → local overrides), applies env var overrides, and produces the final RuntimeConfig used by all downstream packages.
 package config
 
 import (

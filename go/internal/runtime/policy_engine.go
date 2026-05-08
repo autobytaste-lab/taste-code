@@ -1,3 +1,4 @@
+// Policy integration point wrapping internal/policy Engine for runtime-level action authorization with enforce/audit/off modes and per-action allow/deny decisions.
 package runtime
 
 import (
@@ -10,14 +11,14 @@ import (
 type Permission string
 
 const (
-	PermRead        Permission = "read"
-	PermWrite       Permission = "write"
-	PermExecute     Permission = "execute"
-	PermDelete      Permission = "delete"
-	PermNetwork     Permission = "network"
-	PermShell       Permission = "shell"
-	PermGit         Permission = "git"
-	PermConfig      Permission = "config"
+	PermRead    Permission = "read"
+	PermWrite   Permission = "write"
+	PermExecute Permission = "execute"
+	PermDelete  Permission = "delete"
+	PermNetwork Permission = "network"
+	PermShell   Permission = "shell"
+	PermGit     Permission = "git"
+	PermConfig  Permission = "config"
 )
 
 // Policy defines access control rules.
@@ -37,12 +38,12 @@ type Rule struct {
 
 // LanePolicy governs lane-level access control.
 type LanePolicy struct {
-	LaneName      string
-	AllowedTools  []string
-	DeniedTools   []string
-	AutoCommit    bool
-	BranchPrefix  string
-	BaseRef       string
+	LaneName     string
+	AllowedTools []string
+	DeniedTools  []string
+	AutoCommit   bool
+	BranchPrefix string
+	BaseRef      string
 }
 
 // PolicyEngine manages policy evaluation and enforcement.
@@ -56,9 +57,9 @@ type PolicyEngine struct {
 // NewPolicyEngine creates a new policy engine.
 func NewPolicyEngine(defaultDeny bool) *PolicyEngine {
 	return &PolicyEngine{
-		policies:    make(map[string]*Policy),
+		policies:     make(map[string]*Policy),
 		lanePolicies: make(map[string]*LanePolicy),
-		defaultDeny: defaultDeny,
+		defaultDeny:  defaultDeny,
 	}
 }
 
@@ -94,9 +95,9 @@ func (pe *PolicyEngine) Evaluate(tool string, resource string, lane string) (*Ev
 	defer pe.mu.RUnlock()
 
 	result := &EvaluationResult{
-		Tool:    tool,
+		Tool:     tool,
 		Resource: resource,
-		Lane:    lane,
+		Lane:     lane,
 	}
 
 	// Check lane-specific policy first

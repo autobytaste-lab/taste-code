@@ -1,3 +1,4 @@
+// EvictionPolicy defines how entries are evicted from registries (max entries cap, stale TTL in seconds, auto-remove terminal states). DefaultEvictionPolicy matches Rust defaults with 30-minute stale TTL.
 package runtime
 
 import "time"
