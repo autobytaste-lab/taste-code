@@ -41,6 +41,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, s.handleWriteProjectFile)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/sessions"):
 		s.withAuth(w, r, s.handleCreateRuntimeSession)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/tools"):
+		s.withAuth(w, r, s.handleRuntimeTool)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):
 		s.withAuth(w, r, s.handleRuntimeMessage)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/events"):
@@ -214,6 +216,33 @@ func (s *Server) handleCreateRuntimeSession(w http.ResponseWriter, r *http.Reque
 	}
 	_, _ = s.cfg.Audit.Record(r.Context(), AuditEvent{Type: AuditWorkerStarted, ActorID: device.OwnerID, DeviceID: device.ID, ProjectID: projectID, SessionID: session.ID, Target: "runtime_session", Result: "success", RequestID: requestID(r)})
 	writeJSON(w, http.StatusCreated, session)
+}
+
+func (s *Server) handleRuntimeTool(w http.ResponseWriter, r *http.Request, device PairedDevice) {
+	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/tools")
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "runtime_unavailable", Message: "runtime bridge is not configured", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		ToolName string `json:"tool_name"`
+		Input    string `json:"input"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || strings.TrimSpace(input.ToolName) == "" {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_tool_request", Message: "tool_name is required", RequestID: requestID(r)})
+		return
+	}
+	result, err := s.cfg.Runtime.ExecuteTool(r.Context(), sessionID, input.ToolName, input.Input)
+	if err != nil {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "tool_execution_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	_, _ = s.cfg.Audit.Record(r.Context(), AuditEvent{Type: AuditToolOperation, ActorID: device.OwnerID, DeviceID: device.ID, SessionID: sessionID, Target: input.ToolName, Result: "success", RequestID: requestID(r), Details: map[string]any{"tool_id": result.ID}})
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleRuntimeMessage(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
