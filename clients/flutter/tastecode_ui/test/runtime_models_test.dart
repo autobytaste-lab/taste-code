@@ -226,6 +226,64 @@ void main() {
     expect(state.lastError!.missingPrerequisites, ['context_explored']);
   });
 
+  test('ProjectSuperpowerState.withError preserves active workflow fields', () {
+    final active = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'active',
+      'blocked': true,
+      'next_required': 'context_explored',
+      'milestones': {'context_explored': false},
+      'available_actions': [
+        {
+          'id': 'start_brainstorming',
+          'label': 'Start brainstorming',
+          'skill': 'brainstorming'
+        }
+      ],
+    });
+
+    final failed = active.withError(
+      const SuperpowerValidationError(
+        code: 'superpower_refresh_failed',
+        message: 'Superpower refresh failed',
+      ),
+    );
+
+    expect(failed.active, isTrue);
+    expect(failed.skill, 'brainstorming');
+    expect(failed.status, 'active');
+    expect(failed.nextRequired, 'context_explored');
+    expect(failed.milestones['context_explored'], isFalse);
+    expect(failed.availableActions, hasLength(1));
+    expect(failed.lastError?.code, 'superpower_refresh_failed');
+    expect(failed.lastError?.message, 'Superpower refresh failed');
+  });
+
+  test('ProjectSuperpowerState.withoutError clears stale errors', () {
+    const errored = ProjectSuperpowerState(
+      projectId: 'proj-1',
+      active: true,
+      skill: 'brainstorming',
+      status: 'active',
+      blocked: true,
+      nextRequired: 'context_explored',
+      milestones: {'context_explored': false},
+      availableActions: [],
+      lastError: SuperpowerValidationError(
+        code: 'superpower_start_failed',
+        message: 'Superpower start failed',
+      ),
+    );
+
+    final cleared = errored.withoutError();
+
+    expect(cleared.active, isTrue);
+    expect(cleared.skill, 'brainstorming');
+    expect(cleared.lastError, isNull);
+  });
+
   test('ProjectSuperpowerState helpers expose badges and enabled milestones',
       () {
     final state = ProjectSuperpowerState.fromJson({
