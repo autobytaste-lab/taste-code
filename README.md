@@ -16,239 +16,200 @@
   <img src="assets/tastecode-hero.jpeg" alt="TasteCode" width="300" />
 </p>
 
-**TasteCode is a CLI agent harness for autonomous coding workflows.** It provides an interactive REPL, one-shot prompts, session persistence, multi-provider support (Anthropic, OpenAI-compatible, xAI, DashScope), and a rich tool system — all designed to be both human-friendly and machine-consumable.
+TasteCode is an AI coding assistant workspace built around a Go runtime and a
+Flutter desktop/mobile client. The Go runtime provides the command-line REPL,
+one-shot prompt execution, session persistence, provider routing, tool execution,
+local runtime APIs, and project-scoped gateway APIs. The Flutter client connects
+to the same runtime API to provide a graphical chat, project sidebar, review
+panel, terminal panel, and Superpower workflow controls.
 
-The active implementation in this workspace is the **Go runtime** plus the
-**Flutter desktop/mobile client**.
+This repository contains the active implementation for:
 
-> [!TIP]
-> Run `make check` from the repository root before shipping changes. Run
-> `tastecode doctor` as the first runtime health check after building.
+- `go/` — the TasteCode Go CLI, TUI, web runtime API, gateway, tools, plugins,
+  sessions, provider clients, and tests.
+- `clients/flutter/tastecode_ui/` — the Flutter client for macOS, web, and other
+  Flutter-supported platforms.
+- `USAGE.md`, `go/docs/`, and `clients/flutter/tastecode_ui/README.md` — usage,
+  architecture, and client setup documentation.
 
-## What it does
+## What TasteCode does
 
-- **Interactive REPL and desktop UI** — full TUI plus a Flutter client backed by the same streamed runtime API
-- **One-shot prompts** — run `tastecode prompt "explain this"` without entering the REPL
-- **Session persistence** — resume conversations across restarts via `.tastecode/sessions/`
-- **Multi-provider support** — Anthropic (direct), OpenAI-compatible, xAI, DashScope, Ollama, and any OpenAI wire-format endpoint
-- **Rich tool system** — bash, file read/write/edit, grep, glob, web search/fetch, agents, todo tracking, notebook editing, MCP, skills, plugins, PDF extraction, LSP queries
-- **Structured output** — `--output-format json` for scripting and automation across all CLI surfaces
-- **Slash commands** — `/status`, `/cost`, `/compact`, `/commit`, `/mcp`, `/skills`, `/agents`, `/doctor`, `/plugin`, `/cron`, and more
-- **Worker lifecycle management** — explicit state machine (`Spawning → TrustRequired → ReadyForPrompt → Running → Finished/Failed`) with auto-recovery
-- **Lane events & task packets** — typed structured events for autonomous orchestration (clawhip integration)
-- **Codebase scanning** — intelligent context building from project structure
-- **Git-aware workflows** — automatic git context injection, commit helpers, and stale branch detection
-- **Context compaction** — smart conversation summarization with configurable thresholds
-- **Policy engine** — permission modes (safe/allow/deny) for tool execution control
-- **Telemetry & tracing** — usage tracking, prompt cache telemetry, distributed tracing support
-- **Cron scheduling** — recurring background tasks
-- **Remote triggers** — webhook integration and remote action dispatching
-- **OAuth authentication** — bearer token support alongside API keys
+- **Interactive coding REPL** — start a terminal UI with streamed assistant
+  responses, tool events, status, and session state.
+- **One-shot prompts** — run a single prompt from the CLI for scripting or quick
+  questions.
+- **Browser and Flutter clients** — run `tastecode web` for the local runtime API
+  and connect the Flutter UI to it.
+- **Session persistence** — save and resume conversations from `.tastecode/`
+  session data.
+- **Provider routing** — use Anthropic, OpenAI-compatible endpoints, xAI, or
+  DashScope through the Go provider layer.
+- **Built-in tools** — shell commands, file read/write/edit, glob/grep search,
+  web fetch/search, notebook editing, LSP queries, MCP, plugins, skills, agents,
+  todos, cron tasks, remote triggers, and Railway helpers.
+- **Project-aware workflows** — git context, workspace files, review panels,
+  markdown artifact tabs, local gateway project APIs, and project-scoped
+  Superpower workflow state.
+- **Safety controls** — permission modes, policy checks, gateway authentication,
+  audit events, and tool execution boundaries.
 
-## Quick Start
+## Quick start
 
 ```bash
-# 1. Clone and build
+# Clone and enter the Go runtime
 git clone https://github.com/autobytaste-lab/taste-code
 cd taste-code/go
+
+# Build the CLI
 go build ./cmd/tastecode
 
-# 2. Set your API key
+# Configure at least one provider key, for example Anthropic
 export ANTHROPIC_API_KEY="sk-ant-..."
 
-# 3. Run a health check and a prompt
+# Run diagnostics
 ./tastecode doctor
-./tastecode prompt "say hello"
-```
 
-### Root Verification
-
-```bash
-make check
-make build
-```
-
-### Interactive REPL
-
-```bash
-cd go
+# Start the interactive REPL
 ./tastecode
-# then type commands like: /status, /cost, /compact, /doctor
+
+# Or run a one-shot prompt
+./tastecode prompt "summarize this repository"
 ```
 
-### Flutter macOS App
+## Run the Flutter UI
+
+Start the local Go runtime API:
 
 ```bash
-./server.sh
-```
-
-For Cloudflare Tunnel pairing:
-
-```bash
-./server.sh --tunnel
-```
-
-### Go CLI commands
-
-| Command | Description |
-|---|---|
-| `help` / `--help` | Show available commands and options |
-| `version` | Print the current version (`0.1.0`) |
-| `status [model] [mode]` | Display model, permission mode, provider status |
-| `sandbox` | Show sandbox availability |
-| `doctor` | Run diagnostics and health checks |
-| `acp` | ACP/Zed integration discoverability status |
-| `state` | Read `.tastecode/worker-state.json` |
-| `init [path]` | Initialize a new config directory |
-| `repl [model] [theme]` | Start the interactive REPL with optional model and theme overrides |
-| `web [--host HOST] [--port PORT] [--open]` | Start the local runtime API and browser UI used by the Flutter client |
-| `prompt "message"` | Run a single-prompt turn (non-interactive) |
-| `resume <session-path>` | Resume an existing session from `.tastecode/sessions/` |
-| `export <ref> [output]` | Export a conversation to JSON or text |
-| `help <topic>` | Show detailed help for a specific topic (e.g. `config`, `sessions`) |
-
-### Go architecture
-
-The Go implementation is organized into focused internal packages:
-
-```
-go/
-├── cmd/tastecode/          # CLI entry point, arg parsing, dispatch
-├── internal/
-│   ├── api/                # LLM provider clients (Anthropic, OpenAI-compatible)
-│   ├── cli/                # Argument parsing and help rendering
-│   ├── commands/           # Slash-command handlers (/status, /cost, etc.)
-│   ├── compact/            # Context compaction with threshold-based summarization
-│   ├── config/             # Configuration loading, validation, JSON utilities
-│   ├── cron/               # Recurring scheduled tasks
-│   ├── git/                # Git context injection and commit helpers
-│   ├── lsp/                # Language Server Protocol integration
-│   ├── mcp/                # Model Context Protocol client lifecycle
-│   ├── oauth/              # OAuth/bearer token authentication
-│   ├── plugin/ & plugins/  # Plugin system with registry
-│   ├── policy/             # Permission mode enforcement (safe/allow/deny)
-│   ├── prompt/             # Prompt building and template management
-│   ├── recovery/           # Error recipes and auto-recovery strategies
-│   ├── registry/           # Centralized component registration
-│   ├── remote/             # Remote triggers and webhook dispatching
-│   ├── runtime/            # Conversation orchestration, tool execution, trust gates
-│   ├── session/            # Session persistence and resumption
-│   ├── telemetry/          # Usage tracking and metrics collection
-│   ├── tools/              # Built-in tool implementations (bash, file ops, web search/fetch,
-│   │                        # agents, skills, LSP, notebook editing, PDF extraction)
-│   ├── tracing/            # Distributed tracing support
-│   ├── tui/                # Terminal UI — REPL, streaming renderer, diff viewer,
-│   │                        # session picker, status bar, theme system
-│   ├── webui/              # Local HTTP runtime API and browser UI bridge
-│   └── types/              # Core type definitions (events, messages, usage, cache)
-└── go.mod
-```
-
-### Go TUI features
-
-The Go REPL includes a full terminal UI built with [Bubble Tea](https://github.com/charmbracelet/bubbletea):
-
-- **Streaming text output** — real-time token-by-token display with animated bullet indicators
-- **Tool call rendering** — collapsible tool blocks showing name, input, and output
-- **Diff viewer** — side-by-side diff visualization for file edits
-- **Session picker** — navigate between active sessions in the REPL
-- **Status bar** — persistent footer with model info, token usage, and permission mode
-- **Gradient header** — branded header with configurable themes
-- **Search & pager** — full-screen text search with scrollable results
-- **Thinking indicator** — visual feedback during tool execution delays
-- **Short stream mode** — optimized rendering for brief responses
-
-### Flutter desktop UI
-
-The Flutter client lives in `clients/flutter/tastecode_ui` and connects to the
-Go runtime started by `tastecode web`.
-
-```bash
-# terminal 1
 cd go
 go run ./cmd/tastecode web --host 127.0.0.1 --port 8765
+```
 
-# terminal 2
+In another terminal, run the Flutter client:
+
+```bash
 cd clients/flutter/tastecode_ui
 flutter pub get
 flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
-The same client source can target macOS, Windows, Linux, Chrome, Android, and
-iOS once Flutter platform folders are generated.
+The Flutter UI includes a central chat, project/session sidebar, right-side
+review and Superpower panels, and a bottom terminal panel.
 
-## Authentication
+## Common CLI commands
 
-TasteCode uses API keys — no subscription login required.
-
-| Credential | Env var | Provider |
-|---|---|---|
-| Anthropic API key (`sk-ant-*`) | `ANTHROPIC_API_KEY` | Anthropic (direct) |
-| OAuth bearer token | `ANTHROPIC_AUTH_TOKEN` | Anthropic (bearer) |
-| OpenAI / OpenRouter key | `OPENAI_API_KEY` + `OPENAI_BASE_URL` | OpenAI-compatible |
-| xAI key | `XAI_API_KEY` | xAI |
-| DashScope key | `DASHSCOPE_API_KEY` | Alibaba DashScope |
-
-**Model-name prefix routing:** Prefix your model name with the provider to select it regardless of which env vars are set:
-- `--model openai/gpt-4.1-mini` → OpenAI-compatible (OpenRouter, Ollama, etc.)
-- `--model grok-3` → xAI
-- `--model qwen-plus` → DashScope
-
-## Providers & Models
-
-| Provider | Protocol | Auth env var(s) | Default base URL |
-|---|---|---|---|
-| **Anthropic** | Messages API | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` | `https://api.anthropic.com` |
-| **xAI** | OpenAI-compatible | `XAI_API_KEY` | `https://api.x.ai/v1` |
-| **OpenAI-compatible** | Chat Completions | `OPENAI_API_KEY` | `https://api.openai.com/v1` |
-| **DashScope** (Alibaba) | OpenAI-compatible | `DASHSCOPE_API_KEY` | `dashscope.aliyuncs.com/compatible-mode/v1` |
-
-### Built-in model aliases
-
-| Alias | Resolves to | Provider |
-|---|---|---|
-| `opus` | `claude-opus-4-6` | Anthropic |
-| `sonnet` | `claude-sonnet-4-6` | Anthropic |
-| `haiku` | `claude-haiku-4-5-20251213` | Anthropic |
-| `grok` / `grok-3` | `grok-3` | xAI |
-| `grok-mini` / `grok-3-mini` | `grok-3-mini` | xAI |
-
-Any model name not matching an alias is passed through verbatim — use this for OpenRouter slugs (`openai/gpt-4.1-mini`), Ollama tags (`llama3.2`), or full Anthropic IDs (`claude-sonnet-4-20250514`).
-
-## Documentation
-
-| File | Purpose |
+| Command | Description |
 |---|---|
-| [`Makefile`](./Makefile) | Root production checks and build entry points |
-| [`go/README.md`](./go/README.md) | Go runtime package map and operational notes |
-| [`go/cmd/tastecode/doc.go`](./go/cmd/tastecode/doc.go) | Go implementation entry point documentation |
-| [`go/docs/architecture.md`](./go/docs/architecture.md) | Go runtime system architecture |
-| [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter macOS/mobile and Go runtime communication architecture |
-| [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter client setup |
+| `help` / `--help` | Show command help |
+| `version` | Print the current CLI version |
+| `doctor` | Run runtime diagnostics and health checks |
+| `repl [model] [theme]` | Start the interactive REPL |
+| `web [--host HOST] [--port PORT] [--open]` | Start the local web/runtime API |
+| `prompt "message"` | Run a single non-interactive prompt |
+| `resume <session-path>` | Resume a saved session |
+| `export <ref> [output]` | Export a conversation |
+| `status [model] [mode]` | Display model, provider, permission, and runtime status |
+| `sandbox` | Show sandbox availability |
+| `init [path]` | Initialize configuration |
+| `state` | Read `.tastecode/worker-state.json` |
 
-## Ecosystem
+## Repository layout
 
-TasteCode is part of the UltraWorkers toolchain:
+```text
+.
+├── README.md                         # Project overview
+├── USAGE.md                          # User-facing usage guide
+├── Makefile                          # Root verification/build helpers
+├── server.sh                         # Convenience launcher for the Flutter runtime setup
+├── go/                               # Go runtime, CLI, TUI, gateway, web API, tools, tests
+│   ├── cmd/tastecode/                # CLI entry point
+│   ├── internal/                     # Runtime packages
+│   ├── plugins/                      # Bundled project plugins
+│   └── docs/                         # Runtime and architecture docs
+└── clients/flutter/tastecode_ui/     # Flutter client source and tests
+```
 
-- **[clawhip](https://github.com/Yeachan-Heo/clawhip)** — event and notification router for agent coordination
-- **[oh-my-codex (OmX)](https://github.com/Yeachan-Heo/oh-my-codex)** — workflow layer: planning modes, parallel multi-agent execution, verification loops
-- **[oh-my-openagent (OmO)](https://github.com/code-yeongyu/oh-my-openagent)** — multi-agent coordination: planning, handoffs, disagreement resolution
+## Go runtime overview
+
+The Go implementation is organized around these main packages:
+
+- `cmd/tastecode` — CLI entry point, command dispatch, REPL and web startup.
+- `internal/runtime` — conversation turns, tool execution, permissions, and
+  runtime state.
+- `internal/api` — LLM provider clients and streaming response parsing.
+- `internal/tui` — terminal UI rendering and interaction.
+- `internal/webui` — local browser/runtime API bridge.
+- `internal/gateway` — project-scoped local gateway APIs, authentication,
+  repository storage, audit events, and Superpower workflow endpoints.
+- `internal/session` — session persistence and resume flows.
+- `internal/tools` — built-in tool implementations.
+- `internal/mcp`, `internal/plugin`, `internal/skills`, and `plugins/` —
+  extension and workflow surfaces.
+
+For a fuller package map, see [`go/README.md`](./go/README.md).
+
+## Flutter client overview
+
+The Flutter client lives in `clients/flutter/tastecode_ui`. It talks to the Go
+runtime started by `tastecode web` and provides:
+
+- streamed chat with tool/event rendering,
+- project and saved-session sidebar,
+- diff/todo/markdown review panel,
+- terminal sessions,
+- provider and model controls,
+- Superpower mode with project-scoped workflow state and live gateway updates.
+
+See [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md)
+for client-specific setup.
+
+## Authentication and providers
+
+TasteCode reads provider credentials from environment variables or configured
+runtime settings.
+
+| Provider | Env var(s) |
+|---|---|
+| Anthropic | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` |
+| OpenAI-compatible | `OPENAI_API_KEY`, optionally `OPENAI_BASE_URL` |
+| xAI | `XAI_API_KEY` |
+| DashScope | `DASHSCOPE_API_KEY` |
+
+Model aliases and provider routing are implemented in the Go runtime. Any model
+name that is not an alias is passed through to the selected provider.
 
 ## Verification
+
+Run the repository checks before shipping changes:
 
 ```bash
 make check
 make build
 ```
 
+Runtime-specific checks:
+
+```bash
+cd go
+go test ./...
+
+cd ../clients/flutter/tastecode_ui
+flutter test
+```
+
+## Documentation
+
+| File | Purpose |
+|---|---|
+| [`USAGE.md`](./USAGE.md) | CLI and workflow usage |
+| [`go/README.md`](./go/README.md) | Go runtime architecture and operational notes |
+| [`go/docs/architecture.md`](./go/docs/architecture.md) | Go system architecture |
+| [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter/runtime communication architecture |
+| [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter client setup |
+
 ## Versions
 
 | Implementation | Version | Status |
 |---|---|---|
-| **Go runtime** | `v0.1.0` | Active runtime |
-| **Flutter UI** | `0.1.0` | Active macOS/mobile client |
-
-## Ownership / affiliation disclaimer
-
-- This repository does **not** claim ownership of the original Claude Code source material.
-- This repository is **not affiliated with, endorsed by, or maintained by Anthropic**.
+| Go runtime | `v0.1.0` | Active |
+| Flutter UI | `0.1.0` | Active |
