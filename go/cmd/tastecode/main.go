@@ -2726,13 +2726,19 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				ContextUsed:     uiConfig.ContextUsed,
 				ContextMax:      uiConfig.ContextMax,
 				WorkforceStatus: uiConfig.WorkforceStatus,
-				Addr:            addr,
-				Stdout:          os.Stdout,
-				OpenURL:         openURL,
-				Settings:        webSettings,
-				PluginConfig:    cfg.FeatureConfig.Plugins,
-				ConfigHome:      findConfigDir(),
-				TodoStorePath:   webTodoStorePath,
+				SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+					if rt == nil {
+						return runtimepkg.SuperpowerState{}.PublicStatus()
+					}
+					return rt.SuperpowerState().PublicStatus()
+				},
+				Addr:          addr,
+				Stdout:        os.Stdout,
+				OpenURL:       openURL,
+				Settings:      webSettings,
+				PluginConfig:  cfg.FeatureConfig.Plugins,
+				ConfigHome:    findConfigDir(),
+				TodoStorePath: webTodoStorePath,
 				ProviderChoices: func() []webui.ProviderChoice {
 					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
 					out := make([]webui.ProviderChoice, 0, len(choices))

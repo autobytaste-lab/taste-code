@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/gorilla/websocket"
@@ -51,6 +52,37 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 	if body.ContextUsed != 12 || body.ContextMax != 256 {
 		t.Fatalf("unexpected context payload: %+v", body)
+	}
+}
+
+func TestSessionIncludesSuperpowerStatus(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(runtimepkg.MilestoneContextExplored)
+	handler := NewHandler(Config{
+		Submit:    noopSubmit,
+		SessionID: "session-superpower",
+		CWD:       t.TempDir(),
+		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+			return state.PublicStatus()
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	var body sessionResponse
+	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&body); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	if !body.Superpower.Active || body.Superpower.Skill != "brainstorming" || body.Superpower.NextRequired == "" {
+		t.Fatalf("unexpected superpower status: %+v", body.Superpower)
+	}
+	if !strings.Contains(raw, `"superpower"`) {
+		t.Fatalf("response missing superpower key: %s", raw)
 	}
 }
 
@@ -1616,6 +1648,42 @@ func TestChatTurnKeepsRunningWhenClientStreamCloses(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for released turn")
+	}
+}
+
+func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{Superpower: &state})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", strings.NewReader(`{"input":"status"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan events: %v", err)
+	}
+	found := false
+	for _, event := range events {
+		if event.Type == "superpower_state_changed" {
+			found = true
+			if event.Superpower == nil || !event.Superpower.Active || event.Superpower.Skill != "brainstorming" {
+				t.Fatalf("unexpected superpower stream event: %+v", event.Superpower)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing superpower_state_changed event: %#v", events)
 	}
 }
 

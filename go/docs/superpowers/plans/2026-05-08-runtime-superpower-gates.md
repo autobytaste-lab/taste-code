@@ -1033,7 +1033,7 @@ git commit -m "feat: infer superpower gate milestones"
 - Modify: `internal/webui/server_test.go`
 - Modify: `internal/types/stream_event.go` or existing event file if stream event kinds live elsewhere
 
-- [ ] **Step 1: Write failing Web API test**
+- [x] **Step 1: Write failing Web API test**
 
 Add to `internal/webui/server_test.go`:
 
@@ -1062,7 +1062,7 @@ func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 
 Adapt to the existing `server_test.go` helpers if they already build a configured runtime-backed handler.
 
-- [ ] **Step 2: Run Web test and verify failure**
+- [x] **Step 2: Run Web test and verify failure**
 
 Run:
 
@@ -1073,7 +1073,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/webui -run TestSessionIncl
 
 Expected: FAIL because `/api/session` lacks `superpower`.
 
-- [ ] **Step 3: Add Superpower status provider to Web config**
+- [x] **Step 3: Add Superpower status provider to Web config**
 
 In `internal/webui/server.go`, add to `Config`:
 
@@ -1097,7 +1097,7 @@ if s.cfg.SuperpowerStatus != nil {
 }
 ```
 
-- [ ] **Step 4: Wire config from CLI runtime setup**
+- [x] **Step 4: Wire config from CLI runtime setup**
 
 In `cmd/tastecode/main.go`, where `webui.Config` is constructed, set:
 
@@ -1112,11 +1112,11 @@ SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
 
 Use the actual active runtime variable names in that function.
 
-- [ ] **Step 5: Add stream event kind**
+- [x] **Step 5: Add stream event kind**
 
 If stream events use typed constants, add `superpower_state_changed` and include the public status payload when gates activate, milestones change, block, or clear. If the stream already supports generic status events, use that existing event envelope with `kind: "superpower_state_changed"`.
 
-- [ ] **Step 6: Run Web tests**
+- [x] **Step 6: Run Web tests**
 
 Run:
 
@@ -1127,7 +1127,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/webui /Users/dev/autobytas
 
 Expected: PASS for targeted tests.
 
-- [ ] **Step 7: Commit Web API integration**
+- [x] **Step 7: Commit Web API integration**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
