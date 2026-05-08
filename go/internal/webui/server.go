@@ -228,6 +228,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/pairing", server.handlePairing)
 	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
 	mux.HandleFunc("/api/settings", server.handleSettings)
+	mux.HandleFunc("/api/workspaces", server.handleWorkspaces)
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
 	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
@@ -393,6 +394,16 @@ type uiErrorRequest struct {
 
 type askRequest struct {
 	Answer string `json:"answer"`
+}
+
+type workspacesResponse struct {
+	Workspace  WorkspaceEntry   `json:"workspace,omitempty"`
+	Workspaces []WorkspaceEntry `json:"workspaces"`
+}
+
+type workspaceRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
 type settingsResponse struct {
@@ -900,6 +911,33 @@ func (s *Server) validPairingToken(token string) bool {
 		}
 	}
 	return token == s.pairingToken && now.Before(s.pairingExpires)
+}
+
+func (s *Server) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
+	registry := newWorkspaceRegistry(s.userSettingsDir())
+	switch r.Method {
+	case http.MethodGet:
+		workspaces, err := registry.List()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, workspacesResponse{Workspaces: workspaces})
+	case http.MethodPost:
+		var req workspaceRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		entry, workspaces, err := registry.Upsert(req.Name, req.Path)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, workspacesResponse{Workspace: entry, Workspaces: workspaces})
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+	}
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
