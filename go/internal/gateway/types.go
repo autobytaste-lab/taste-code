@@ -114,10 +114,21 @@ const (
 	SuperpowerStatusCleared  SuperpowerStatus = "cleared"
 )
 
+type SuperpowerSourceType string
+
+type SuperpowerGate string
+
+const (
+	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
+
+	SuperpowerGateBrainstorming SuperpowerGate = "brainstorming_hard_gate"
+)
+
 type SuperpowerAction struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Skill string `json:"skill"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Skill       string `json:"skill"`
+	Description string `json:"description,omitempty"`
 }
 
 type SuperpowerValidationError struct {
