@@ -945,7 +945,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<RuntimeLogEntry> _developerLogs = const [];
   ProjectSuperpowerState _projectSuperpower =
       const ProjectSuperpowerState.inactive();
-  StreamSubscription<ProjectSuperpowerState>? _superpowerSubscription;
+  StreamSubscription<ProjectSuperpowerStreamEvent>? _superpowerSubscription;
   bool _superpowerConnected = false;
   bool _superpowerBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];
@@ -1748,15 +1748,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return normalizeWorkspacePath(workspace).hashCode.toString();
   }
 
-  void _appendSystemMessage(String text) {
-    if (text.trim().isEmpty) {
-      return;
-    }
-    setState(() {
-      _messages.add(ChatMessage.assistant(text.trim()));
-    });
-  }
-
   Future<void> _loadProjectSuperpower() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
@@ -1773,20 +1764,32 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _superpowerConnected = false);
+      setState(() {
+        _superpowerConnected = false;
+        _projectSuperpower = preserveSuperpowerStateOnFailure(
+          _projectSuperpower,
+          code: 'superpower_refresh_failed',
+          message: 'Superpower refresh failed',
+        );
+      });
     }
   }
 
   void _subscribeProjectSuperpower(String projectID) {
     unawaited(_superpowerSubscription?.cancel());
-    _superpowerSubscription = _api.streamProjectSuperpower(projectID).listen(
-      (state) {
+    _superpowerSubscription = _api.streamProjectSuperpowerEvents(projectID).listen(
+      (event) {
         if (!mounted) {
           return;
         }
         setState(() {
-          _applyProjectSuperpowerState(state);
-          _superpowerConnected = true;
+          if (event.connected) {
+            _superpowerConnected = true;
+          }
+          final state = event.state;
+          if (state != null) {
+            _applyProjectSuperpowerState(state);
+          }
         });
       },
       onError: (_) {
@@ -1815,7 +1818,24 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _applyProjectSuperpowerState(state));
+      setState(() {
+        _rightPanelVisible = true;
+        _superpowerTabOpen = true;
+        _reviewMode = ReviewPanelMode.superpower;
+        _applyProjectSuperpowerState(state);
+      });
+      _subscribeProjectSuperpower(projectID);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _projectSuperpower = preserveSuperpowerStateOnFailure(
+          _projectSuperpower,
+          code: 'superpower_start_failed',
+          message: 'Superpower start failed',
+        );
+      });
     } finally {
       if (mounted) {
         setState(() => _superpowerBusy = false);
@@ -1836,10 +1856,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       setState(() => _applyProjectSuperpowerState(state));
-    } catch (error) {
-      if (mounted) {
-        _appendSystemMessage('Superpower milestone was rejected: $error');
+      _subscribeProjectSuperpower(projectID);
+    } catch (_) {
+      if (!mounted) {
+        return;
       }
+      setState(() {
+        _projectSuperpower = preserveSuperpowerStateOnFailure(
+          _projectSuperpower,
+          code: 'superpower_milestone_failed',
+          message: 'Superpower milestone update failed',
+        );
+      });
     } finally {
       if (mounted) {
         setState(() => _superpowerBusy = false);
@@ -1859,6 +1887,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       setState(() => _applyProjectSuperpowerState(state));
+      _subscribeProjectSuperpower(projectID);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _projectSuperpower = preserveSuperpowerStateOnFailure(
+          _projectSuperpower,
+          code: 'superpower_approval_failed',
+          message: 'Superpower approval failed',
+        );
+      });
     } finally {
       if (mounted) {
         setState(() => _superpowerBusy = false);
@@ -2818,8 +2858,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
 
   void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
-    _projectSuperpower = state;
-    if (state.active) {
+    _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
+    if (shouldOpenSuperpowerTabForState(state)) {
       _superpowerTabOpen = true;
       if (_uiMode == TasteCodeUIMode.superpower) {
         _reviewMode = ReviewPanelMode.superpower;
