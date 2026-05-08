@@ -2174,6 +2174,7 @@ String _fileChangeToolOutputPreview(
   if (totals.added > 0 || totals.removed > 0) {
     parts.add('+${totals.added} -${totals.removed}');
   }
+  parts.add('review changes');
   return parts.join(' · ');
 }
 

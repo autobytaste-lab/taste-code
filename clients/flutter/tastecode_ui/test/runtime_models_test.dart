@@ -2464,6 +2464,41 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.meta, contains('80ms'));
   });
 
+  test('write file output displays review-friendly result instead of JSON', () {
+    final tool = RuntimeTool(
+      id: 'write-review-1',
+      name: 'write_file',
+      input: jsonEncode({'path': 'lib/review.dart'}),
+      output: jsonEncode({
+        'type': 'text',
+        'filePath': 'lib/review.dart',
+        'content': 'class Review {}\n',
+        'structuredPatch': [
+          {
+            'oldStart': 1,
+            'oldLines': 0,
+            'newStart': 1,
+            'newLines': 1,
+            'lines': ['+class Review {}'],
+          }
+        ],
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(preview, 'lib/review.dart · written · +1 -0 · review changes');
+    expect(details, contains('wrote review.dart'));
+    expect(details, contains('result: lib/review.dart · written'));
+    expect(details, contains('review changes'));
+    expect(details, isNot(contains('structuredPatch')));
+    expect(details, isNot(contains('"filePath"')));
+    expect(details, isNot(contains('{')));
+  });
+
   test('edit result file payloads resolve to reviewable file changes', () {
     final tool = RuntimeTool(
       id: 'edit-result-1',
