@@ -177,6 +177,48 @@ func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 	return SuperpowerBlockResult{}
 }
 
+func (s SuperpowerState) CheckToolAllowed(toolName, input string) SuperpowerBlockResult {
+	if !s.IsActive() || !s.Blocked {
+		return SuperpowerBlockResult{}
+	}
+	name := strings.ToLower(strings.TrimSpace(toolName))
+	if isAllowedBrainstormingTool(name, input) {
+		return SuperpowerBlockResult{}
+	}
+	if isImplementationTool(name) {
+		return SuperpowerBlockResult{
+			Blocked:      true,
+			Reason:       "superpower_gate_active",
+			Message:      "Tool execution is blocked by the active brainstorming Superpower gate.",
+			NextRequired: s.NextRequired,
+		}
+	}
+	return SuperpowerBlockResult{}
+}
+
+func isImplementationTool(name string) bool {
+	switch name {
+	case "write_file", "edit_file", "notebook_edit", "bash", "agent", "team_create", "autonomous", "automation", "task_create", "run_task_packet", "worker_create":
+		return true
+	default:
+		return false
+	}
+}
+
+func isAllowedBrainstormingTool(name, input string) bool {
+	switch name {
+	case "todo_write", "read_file", "grep_search", "glob_search", "web_fetch", "web_search":
+		return true
+	case "write_file", "edit_file":
+		return strings.Contains(input, "docs/superpowers/specs/") && strings.Contains(input, "-design.md")
+	case "bash":
+		lower := strings.ToLower(input)
+		return strings.Contains(lower, "git commit") && strings.Contains(lower, "docs/superpowers/specs/")
+	default:
+		return false
+	}
+}
+
 func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
 	milestones := map[string]bool{}
 	for key, value := range s.Milestones {

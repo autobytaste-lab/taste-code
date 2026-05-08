@@ -217,6 +217,9 @@ func (r *CommandRegistry) Execute(input string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown command: /%s", name)
 	}
+	if message, blocked := commandBlockedBySuperpowerGate(name, r.ctx); blocked {
+		return message, nil
+	}
 
 	r.history = append(r.history, input)
 	if len(r.history) > r.maxHistory {
@@ -225,6 +228,36 @@ func (r *CommandRegistry) Execute(input string) (string, error) {
 
 	result, err := cmd.Handler(args, r.ctx)
 	return result, err
+}
+
+func commandBlockedBySuperpowerGate(commandName string, ctx *CommandContext) (string, bool) {
+	if ctx == nil || ctx.ActiveRuntime == nil {
+		return "", false
+	}
+	rt := ctx.ActiveRuntime()
+	if rt == nil {
+		return "", false
+	}
+	result := rt.SuperpowerState().CheckToolAllowed(commandNameToGateTool(commandName), "")
+	if !result.Blocked {
+		return "", false
+	}
+	return fmt.Sprintf("Superpower gate blocked /%s: %s Next required: %s", commandName, result.Message, result.NextRequired), true
+}
+
+func commandNameToGateTool(name string) string {
+	switch strings.ToLower(name) {
+	case "agent", "agents":
+		return "agent"
+	case "team":
+		return "team_create"
+	case "autonomous", "auto":
+		return "autonomous"
+	case "automation", "automate":
+		return "automation"
+	default:
+		return name
+	}
 }
 
 // List returns all registered commands.

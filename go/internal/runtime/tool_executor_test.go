@@ -1239,3 +1239,19 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 		t.Fatalf("expected auth guidance and next steps: %#v", got)
 	}
 }
+
+func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`)
+	if !result.Blocked {
+		t.Fatalf("write_file should be blocked")
+	}
+}
+
+func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
+	if result.Blocked {
+		t.Fatalf("spec write should be allowed: %+v", result)
+	}
+}

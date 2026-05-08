@@ -1101,6 +1101,11 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		}
 	}
 
+	if result := r.SuperpowerState().CheckToolAllowed(tu.ToolName, effectiveInput); result.Blocked {
+		data, _ := json.Marshal(result)
+		return types.NewToolResult(tu.ToolUseID, tu.ToolName, string(data), true), nil
+	}
+
 	// Execute the tool via the tool executor
 	output, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
 	r.invalidatePromptContextIfMutating(tu.ToolName)

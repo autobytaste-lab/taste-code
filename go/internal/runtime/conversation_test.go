@@ -1269,3 +1269,11 @@ func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T)
 		t.Fatalf("unexpected projected messages: %#v", projected)
 	}
 }
+
+func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	blocked := state.CheckAssistantText("I will implement this by editing the runtime now.")
+	if !blocked.Blocked {
+		t.Fatalf("assistant implementation text should be blocked")
+	}
+}
