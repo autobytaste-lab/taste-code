@@ -71,3 +71,16 @@ func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
 		t.Fatalf("block result should explain next step: %+v", result)
 	}
 }
+
+func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneContextExplored)
+	persisted := state.ToSessionState()
+	loaded := SuperpowerStateFromSession(persisted)
+	if loaded.Skill != state.Skill || loaded.Gate != state.Gate {
+		t.Fatalf("round trip mismatch: %+v vs %+v", loaded, state)
+	}
+	if !loaded.MilestoneComplete(MilestoneContextExplored) {
+		t.Fatalf("milestone did not round trip")
+	}
+}
