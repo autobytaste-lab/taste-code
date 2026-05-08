@@ -92,6 +92,7 @@ double _responsiveToolCallDetailFontSize(BuildContext context) {
 enum TasteCodeUIMode {
   defaultMode,
   gsd,
+  superpower,
 }
 
 enum GsdProductBuilderMode {
@@ -162,6 +163,8 @@ class GsdPlanningFileStatus {
 
 String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.superpower:
+      return 'Superpower';
     case TasteCodeUIMode.gsd:
       return 'GSD';
     case TasteCodeUIMode.defaultMode:
@@ -171,8 +174,10 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
 
 String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
   switch (mode) {
-    case TasteCodeUIMode.gsd:
+    case TasteCodeUIMode.superpower:
       return 'Switch to default chat mode';
+    case TasteCodeUIMode.gsd:
+      return 'Switch to Superpower workflow mode';
     case TasteCodeUIMode.defaultMode:
       return 'Switch to GSD Product Builder mode';
   }
@@ -180,10 +185,87 @@ String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
 
 TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
   switch (mode) {
-    case TasteCodeUIMode.gsd:
+    case TasteCodeUIMode.superpower:
       return TasteCodeUIMode.defaultMode;
+    case TasteCodeUIMode.gsd:
+      return TasteCodeUIMode.superpower;
     case TasteCodeUIMode.defaultMode:
       return TasteCodeUIMode.gsd;
+  }
+}
+
+String superpowerBootstrapPrompt([String context = '']) {
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return '/superpower bootstrap';
+  }
+  return '/superpower bootstrap "${gsdEscapeQuotedArgument(trimmed)}"';
+}
+
+String superpowerRunPrompt(String skill, [String context = '']) {
+  final normalizedSkill =
+      skill.trim().isEmpty ? 'using-superpowers' : skill.trim();
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return '/superpower run $normalizedSkill';
+  }
+  return '/superpower run $normalizedSkill "${gsdEscapeQuotedArgument(trimmed)}"';
+}
+
+bool isSuperpowerSlashPrompt(String input) {
+  final trimmed = input.trim().toLowerCase();
+  return trimmed == '/superpower' ||
+      trimmed.startsWith('/superpower ') ||
+      trimmed == '/superpowers' ||
+      trimmed.startsWith('/superpowers ');
+}
+
+bool shouldInjectSuperpowerBootstrap({
+  required TasteCodeUIMode mode,
+  required bool alreadyBootstrapped,
+  required String input,
+}) {
+  if (mode != TasteCodeUIMode.superpower || alreadyBootstrapped) {
+    return false;
+  }
+  final trimmed = input.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  return !isSuperpowerSlashPrompt(trimmed);
+}
+
+String superpowerWorkflowPrompt(String action) {
+  switch (action) {
+    case 'brainstorm':
+      return superpowerRunPrompt(
+        'brainstorming',
+        'Refine this idea into an approved design before implementation.',
+      );
+    case 'plan':
+      return superpowerRunPrompt(
+        'writing-plans',
+        'Create a detailed implementation plan for the current approved design or requirements.',
+      );
+    case 'tdd':
+      return superpowerRunPrompt(
+        'test-driven-development',
+        'Implement the next feature or bugfix with a red-green-refactor cycle.',
+      );
+    case 'debug':
+      return superpowerRunPrompt(
+        'systematic-debugging',
+        'Investigate the issue from symptoms and find the root cause before proposing fixes.',
+      );
+    case 'review':
+      return superpowerRunPrompt(
+        'requesting-code-review',
+        'Review the current implementation against requirements and changed files.',
+      );
+    case 'finish':
+      return superpowerRunPrompt('finishing-a-development-branch');
+    default:
+      return superpowerBootstrapPrompt();
   }
 }
 
@@ -460,17 +542,71 @@ const _tasteCodeTerminalTheme = TerminalTheme(
 const _pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const _pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 
+TasteCodeApi? _uiErrorReportingApi;
+
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final preferences = await SharedPreferences.getInstance();
-  final pairedUrl = preferences.getString(_pairedRuntimeUrlKey) ?? '';
-  final pairedToken = preferences.getString(_pairedRuntimeTokenKey) ?? '';
-  final baseUrl = pairedUrl.trim().isEmpty ? _defaultApiBaseUrl : pairedUrl;
-  runApp(TasteCodeApp(
-    api: TasteCodeApi(
+  await runZonedGuarded<Future<void>>(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    final preferences = await SharedPreferences.getInstance();
+    final pairedUrl = preferences.getString(_pairedRuntimeUrlKey) ?? '';
+    final pairedToken = preferences.getString(_pairedRuntimeTokenKey) ?? '';
+    final baseUrl = pairedUrl.trim().isEmpty ? _defaultApiBaseUrl : pairedUrl;
+    final api = TasteCodeApi(
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,
-    ),
+    );
+    _installTasteCodeUIErrorTracking(api);
+    runApp(TasteCodeApp(api: api));
+  }, (error, stackTrace) {
+    _reportTasteCodeUIError(
+      kind: 'zone',
+      message: error.toString(),
+      stack: stackTrace.toString(),
+    );
+  });
+}
+
+void _installTasteCodeUIErrorTracking(TasteCodeApi api) {
+  _uiErrorReportingApi = api;
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    _reportTasteCodeUIError(
+      kind: 'flutter',
+      message: details.exceptionAsString(),
+      stack: details.stack?.toString() ?? '',
+      library: details.library ?? '',
+      context: details.context?.toDescription() ?? '',
+    );
+  };
+  ui.PlatformDispatcher.instance.onError = (error, stackTrace) {
+    _reportTasteCodeUIError(
+      kind: 'platform',
+      message: error.toString(),
+      stack: stackTrace.toString(),
+    );
+    return true;
+  };
+}
+
+void _reportTasteCodeUIError({
+  required String kind,
+  required String message,
+  String stack = '',
+  String library = '',
+  String context = '',
+  String chatId = '',
+}) {
+  final api = _uiErrorReportingApi;
+  if (api == null || message.trim().isEmpty) {
+    return;
+  }
+  unawaited(api.reportUIError(
+    kind: kind,
+    message: message,
+    stack: stack,
+    library: library,
+    context: context,
+    chatId: chatId,
   ));
 }
 
@@ -804,6 +940,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
   List<RuntimeLogSource> _developerLogSources = const [];
+  RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
   String _activeChatId = '';
   String _activeWorkspacePath = '';
@@ -833,6 +970,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
+  Timer? _workforcePollTimer;
+  final _workforcePollStartedAt = <String, DateTime>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
   bool _scrollToBottomScheduled = false;
@@ -945,6 +1084,93 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     });
   }
 
+  void _startWorkforcePolling(ChatConversation chat) {
+    _workforcePollStartedAt[chat.id] = DateTime.now();
+    if (_workforcePollTimer != null) {
+      return;
+    }
+    _workforcePollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      unawaited(_refreshPolledWorkforce());
+    });
+    unawaited(_refreshPolledWorkforce());
+  }
+
+  void _syncWorkforcePolling() {
+    final now = DateTime.now();
+    _workforcePollStartedAt.removeWhere((chatId, startedAt) {
+      final chat = _findChat(chatId);
+      if (chat == null) {
+        return true;
+      }
+      final workforce = chat.activeAssistant?.workforce;
+      if (!chatHasWorkforceTracking(chat)) {
+        return true;
+      }
+      if (chat.busy) {
+        return false;
+      }
+      if (workforce != null && !workforce.hasActiveAgents) {
+        return now.difference(startedAt) > const Duration(minutes: 2);
+      }
+      return now.difference(startedAt) > const Duration(minutes: 10);
+    });
+    if (_workforcePollStartedAt.isEmpty) {
+      _workforcePollTimer?.cancel();
+      _workforcePollTimer = null;
+    }
+  }
+
+  Future<void> _refreshPolledWorkforce() async {
+    if (!mounted || _workforcePollStartedAt.isEmpty) {
+      _syncWorkforcePolling();
+      return;
+    }
+    final snapshots = <String, RuntimeWorkforce>{};
+    for (final chatId in _workforcePollStartedAt.keys.toList()) {
+      final chat = _findChat(chatId);
+      if (chat == null || !chatHasWorkforceTracking(chat)) {
+        continue;
+      }
+      try {
+        snapshots[chatId] = await _api.fetchWorkforce(cwd: chat.workspacePath);
+      } catch (_) {
+        continue;
+      }
+    }
+    if (!mounted || snapshots.isEmpty) {
+      _syncWorkforcePolling();
+      return;
+    }
+    setState(() {
+      snapshots.forEach((chatId, workforce) {
+        final chat = _findChat(chatId);
+        if (chat == null) {
+          return;
+        }
+        if (!shouldApplyPolledWorkforceToChat(
+          chat: chat,
+          workforce: workforce,
+        )) {
+          return;
+        }
+        final assistant = _ensureAssistantForChat(chat);
+        assistant.workforce = workforce;
+        _updateChatWorkforceStatus(chat, workforce);
+      });
+    });
+    _syncWorkforcePolling();
+    _scrollToBottomIfActive(_activeChat);
+  }
+
+  ChatConversation? _findChat(String id) {
+    for (final chat in _chats) {
+      if (chat.id == id) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
   @override
   void dispose() {
     _inputController.dispose();
@@ -955,6 +1181,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
+    _workforcePollTimer?.cancel();
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
     }
@@ -1590,13 +1817,19 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
     }
     try {
-      final snapshot = await _api.fetchLogs(limit: 2000);
+      final chat = _activeChat;
+      final snapshot = await _api.fetchLogs(
+        limit: 600,
+        chatId: chat.id,
+        cwd: chat.workspacePath,
+      );
       if (!mounted) {
         return;
       }
       setState(() {
         _developerLogSources = snapshot.sources;
         _developerLogs = snapshot.lines;
+        _developerLogScope = snapshot.scope;
         _developerLogsError = snapshot.error;
         _developerLogsLoading = false;
       });
@@ -1665,9 +1898,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _focusNode.requestFocus();
   }
 
-  Future<void> _submitPrompt(String prompt) async {
+  Future<void> _submitPrompt(String prompt, {String? displayText}) async {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty) {
+      return;
+    }
+    final display = displayText?.trim();
+    if (display != null) {
+      if (isSuperpowerSlashPrompt(trimmed)) {
+        _activeChat.superpowerBootstrapped = true;
+      }
+      await _queueInputForActiveChat(
+        input: trimmed,
+        displayText: display.isEmpty ? 'Start Superpower workflow' : display,
+        attachments: const [],
+      );
       return;
     }
     _inputController.text = trimmed;
@@ -2454,11 +2699,36 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
-    final input = composePromptWithAttachments(typedInput, attachments);
+    final rawInput = composePromptWithAttachments(typedInput, attachments);
+    var input = rawInput;
+    var displayText = rawInput;
+    if (shouldInjectSuperpowerBootstrap(
+      mode: _uiMode,
+      alreadyBootstrapped: chat.superpowerBootstrapped,
+      input: rawInput,
+    )) {
+      input = superpowerBootstrapPrompt(rawInput);
+      chat.superpowerBootstrapped = true;
+    } else if (isSuperpowerSlashPrompt(rawInput)) {
+      chat.superpowerBootstrapped = true;
+    }
+    await _queueInputForActiveChat(
+      input: input,
+      displayText: displayText,
+      attachments: attachments,
+    );
+  }
+
+  Future<void> _queueInputForActiveChat({
+    required String input,
+    required String displayText,
+    required List<ChatAttachment> attachments,
+  }) async {
+    final chat = _activeChat;
     final queued = QueuedChatInput(
       id: _nextQueuedInputId++,
       input: input,
-      displayText: typedInput.isEmpty ? input : typedInput,
+      displayText: displayText,
       attachments: attachments,
     );
     _inputController.clear();
@@ -2488,7 +2758,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       return;
     }
-    final user = ChatMessage.user(queued.input);
+    final user = ChatMessage.user(visibleQueuedInputText(queued));
     final assistant = ChatMessage.assistant('', turnDone: false);
     setState(() {
       chat.busy = true;
@@ -2496,6 +2766,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       chat.stopRequested = false;
       chat.activeTurnSubscription = null;
       chat.activeTurnDone = null;
+      chat.activeInput = queued.input;
       chat.messages.add(user);
       chat.messages.add(assistant);
       chat.activeAssistant = assistant;
@@ -2550,6 +2821,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (chat.stopRequested) {
         return;
       }
+      _reportTasteCodeUIError(
+        kind: 'turn_stream',
+        message: error.toString(),
+        chatId: chat.id,
+        context: 'streamTurn',
+      );
       _flushPendingAssistantText(chat: chat);
       setState(() {
         final assistant = _ensureAssistantForChat(chat);
@@ -2567,6 +2844,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           final stopped = chat.stopRequested;
           chat.activeTurnSubscription = null;
           chat.activeTurnDone = null;
+          chat.activeInput = '';
           chat.stopRequested = false;
           chat.busy = false;
           if (stopped) {
@@ -2682,18 +2960,28 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
         case 'workforce':
           final workforce = event.workforce;
-          if (workforce != null) {
+          if (workforce != null &&
+              shouldApplyStreamedWorkforceToChat(
+                chat: chat,
+                workforce: workforce,
+              )) {
             final assistant = _ensureAssistantForChat(chat);
             assistant.workforce = workforce;
-            final count = workforce.totalAgents;
-            if (count > 0) {
-              chat.status = 'workforce $count active';
-            }
+            _startWorkforcePolling(chat);
+            _updateChatWorkforceStatus(chat, workforce);
           }
           break;
         case 'heartbeat':
           if (chat.status.trim().isEmpty) {
             chat.status = 'running';
+          }
+          break;
+        case 'ui_error_summary':
+          final summary = event.uiErrors;
+          if (summary != null) {
+            final assistant = _ensureAssistantForChat(chat);
+            assistant.appendText(formatRuntimeUIErrorSummary(summary));
+            chat.status = 'ui errors captured';
           }
           break;
         case 'error':
@@ -2714,7 +3002,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           if (result != null) {
             if (assistant.text.trim().isEmpty &&
                 result.output.trim().isNotEmpty) {
-              assistant.insertTextBeforeToolsWhenEmpty(result.output);
+              final output = isUnknownSuperpowerCommandOutput(
+                activeInput: chat.activeInput,
+                output: result.output,
+              )
+                  ? superpowerBackendCompatibilityMessage()
+                  : result.output;
+              assistant.insertTextBeforeToolsWhenEmpty(output);
             }
             for (final tool in result.tools) {
               assistant.upsertTool(tool);
@@ -2850,6 +3144,26 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     chat.activeAssistant = assistant;
     chat.messages.add(assistant);
     return assistant;
+  }
+
+  void _updateChatWorkforceStatus(
+    ChatConversation chat,
+    RuntimeWorkforce workforce,
+  ) {
+    if (chat.status == 'error' || chat.status == 'stopped') {
+      return;
+    }
+    final count = workforce.totalAgents;
+    if (count <= 0) {
+      return;
+    }
+    if (workforce.failedAgents > 0) {
+      chat.status = 'workforce ${workforce.failedAgents}/$count failed';
+      return;
+    }
+    chat.status = workforce.hasActiveAgents
+        ? 'workforce $count active'
+        : 'workforce $count done';
   }
 
   void _upsertToolFeedForChat(ChatConversation chat, RuntimeTool tool) {
@@ -3001,9 +3315,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               onToggleMode: () {
                 setState(() {
                   _uiMode = toggledTasteCodeUIMode(_uiMode);
-                  _status = _uiMode == TasteCodeUIMode.gsd
-                      ? 'gsd mode'
-                      : 'default mode';
+                  _status = switch (_uiMode) {
+                    TasteCodeUIMode.gsd => 'gsd mode',
+                    TasteCodeUIMode.superpower => 'superpower mode',
+                    TasteCodeUIMode.defaultMode => 'default mode',
+                  };
                 });
               },
               onToggleLeftSidebar: () {
@@ -3202,6 +3518,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                 child: _DeveloperLogsPanel(
                                   logs: _developerLogs,
                                   sources: _developerLogSources,
+                                  scope: _developerLogScope,
                                   error: _developerLogsError,
                                   loading: _developerLogsLoading,
                                   onRefresh: () => _refreshDeveloperLogs(),
@@ -3375,6 +3692,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         });
       },
       onRefresh: _refreshDiff,
+      onReadMarkdownArtifact: (tab) {
+        return _api.fetchFileContent(
+          tab.absolutePath,
+          cwd: _workspacePath,
+        );
+      },
     );
   }
 
@@ -3441,28 +3764,53 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (!mounted) {
       return;
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final size = MediaQuery.sizeOf(context);
-        return SafeArea(
-          top: false,
-          child: SizedBox(
-            height: size.height * 0.72,
-            child: _DeveloperLogsPanel(
-              logs: _developerLogs,
-              sources: _developerLogSources,
-              error: _developerLogsError,
-              loading: _developerLogsLoading,
-              onRefresh: () => _refreshDeveloperLogs(),
-              onClose: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-        );
-      },
-    );
+    Timer? mobileLogsTimer;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) {
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              mobileLogsTimer ??=
+                  Timer.periodic(const Duration(seconds: 2), (_) async {
+                if (!mounted || !context.mounted) {
+                  return;
+                }
+                await _refreshDeveloperLogs(quiet: true);
+                if (context.mounted) {
+                  setSheetState(() {});
+                }
+              });
+              final size = MediaQuery.sizeOf(context);
+              return SafeArea(
+                top: false,
+                child: SizedBox(
+                  height: size.height * 0.72,
+                  child: _DeveloperLogsPanel(
+                    logs: _developerLogs,
+                    sources: _developerLogSources,
+                    scope: _developerLogScope,
+                    error: _developerLogsError,
+                    loading: _developerLogsLoading,
+                    onRefresh: () async {
+                      await _refreshDeveloperLogs();
+                      if (context.mounted) {
+                        setSheetState(() {});
+                      }
+                    },
+                    onClose: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      mobileLogsTimer?.cancel();
+    }
   }
 
   Widget _buildComposer({
@@ -3529,16 +3877,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (_uiMode == TasteCodeUIMode.gsd)
-                        _GSDProductBuilderLanding(
-                          projectName: _projectName,
-                          workspacePath: _workspacePath,
-                          projectRoot: _projectRoot,
-                          onInsertPrompt: _insertPrompt,
-                          onRunPrompt: _submitPrompt,
-                        )
-                      else
-                        _NewChatWelcomeBanner(projectName: _projectName),
+                      switch (_uiMode) {
+                        TasteCodeUIMode.gsd => _GSDProductBuilderLanding(
+                            projectName: _projectName,
+                            workspacePath: _workspacePath,
+                            projectRoot: _projectRoot,
+                            onInsertPrompt: _insertPrompt,
+                            onRunPrompt: _submitPrompt,
+                          ),
+                        TasteCodeUIMode.superpower =>
+                          _SuperpowerWorkflowLanding(
+                            projectName: _projectName,
+                            bootstrapped: _activeChat.superpowerBootstrapped,
+                            onRunPrompt: _submitPrompt,
+                          ),
+                        TasteCodeUIMode.defaultMode =>
+                          _NewChatWelcomeBanner(projectName: _projectName),
+                      },
                       const SizedBox(height: 24),
                       _buildComposer(
                         padding: EdgeInsets.zero,
@@ -3589,13 +3944,25 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 850),
-                child: _MessageView(
-                  message: message,
-                  onAnswerAsk: _answerAsk,
-                  onStopTurn: _stopActiveChatTurn,
-                  workspacePath: _workspacePath,
-                  onShowArtifactInReview: _showArtifactInReview,
-                  onOpenArtifact: _openArtifact,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _MessageView(
+                      message: message,
+                      onAnswerAsk: _answerAsk,
+                      onStopTurn: _stopActiveChatTurn,
+                      workspacePath: _workspacePath,
+                      onShowArtifactInReview: _showArtifactInReview,
+                      onOpenArtifact: _openArtifact,
+                    ),
+                    if (_shouldShowSuperpowerTurnGuide(index, message)) ...[
+                      const SizedBox(height: 12),
+                      _SuperpowerTurnGuide(
+                        assistantText: message.text,
+                        onRunPrompt: _submitPrompt,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -3603,6 +3970,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         },
       ),
     );
+  }
+
+  bool _shouldShowSuperpowerTurnGuide(int index, ChatMessage message) {
+    if (_uiMode != TasteCodeUIMode.superpower ||
+        message.role != MessageRole.assistant ||
+        !message.turnDone ||
+        _activeChat.busy ||
+        index != _messages.length - 1) {
+      return false;
+    }
+    for (final ask in message.asks) {
+      if (!ask.answered) {
+        return false;
+      }
+    }
+    return message.text.trim().isNotEmpty || message.tools.isNotEmpty;
   }
 
   void _showArtifactInReview(String path) {

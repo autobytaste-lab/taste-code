@@ -134,6 +134,44 @@ func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
 	}
 }
 
+func TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-live-chat"
+	writeAgentManifestForTeamTest(t, agentID, "running", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := []teamAgentConversationLine{
+		{Role: "user", Text: "inspect the team progress"},
+		{Role: "assistant", Text: "I am checking the agent status files now."},
+	}
+	data, err := json.Marshal(preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(manifestPath), agentID+".conversation.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	team := defaultTeamRegistry.Create("live chat", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 || len(got.Agents[0].Conversation) != 2 {
+		t.Fatalf("team_get should include live conversation preview: %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Conversation[1].Role != "assistant" || !strings.Contains(got.Agents[0].Conversation[1].Text, "status files") {
+		t.Fatalf("unexpected live conversation preview: %+v", got.Agents[0].Conversation)
+	}
+}
+
 func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -151,6 +189,81 @@ func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	}
 	if got.Status != "failed" || got.Summary.Failed != 1 || got.Summary.Unknown != 1 || len(got.Warnings) != 1 {
 		t.Fatalf("unexpected failed aggregate: %+v output=%s", got, raw)
+	}
+}
+
+func TestRuntimeAgentFailureImmediatelyMarksManifestFailed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-provider-failed"
+	writeAgentManifestForTeamTest(t, agentID, "running", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := tools.LoadAgentManifestFile(manifestPath)
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	markRuntimeAgentFailed(manifest, fmt.Errorf("send stream message: stream error: API error: Post %q: dial tcp [::1]:1234: connect: connection refused", "http://localhost:1234/v1/responses"))
+	team := defaultTeamRegistry.Create("provider failure", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "failed" || got.Summary.Failed != 1 {
+		t.Fatalf("team_get should reflect immediate agent failure: %+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 1 || got.Agents[0].Status != "failed" || got.Agents[0].Error == nil {
+		t.Fatalf("agent snapshot should expose failed status and error: %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].CurrentBlocker == nil || got.Agents[0].CurrentBlocker.Class != "network" {
+		t.Fatalf("provider connection refused should classify as network blocker: %+v", got.Agents[0].CurrentBlocker)
+	}
+}
+
+func TestRuntimeAgentFailureWritesConversationPreview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-failure-preview"
+	writeAgentManifestForTeamTest(t, agentID, "running", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := tools.LoadAgentManifestFile(manifestPath)
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	job := &tools.AgentJob{
+		Manifest: *manifest,
+		Prompt:   "inspect the provider setup",
+	}
+	writeAgentFailureConversationPreview(job, fmt.Errorf("stream error: API error: connect: connection refused"))
+	markRuntimeAgentFailed(&job.Manifest, fmt.Errorf("stream error: API error: connect: connection refused"))
+	team := defaultTeamRegistry.Create("provider failure preview", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 || len(got.Agents[0].Conversation) != 2 {
+		t.Fatalf("team_get should include failure conversation preview: %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Conversation[0].Role != "user" || !strings.Contains(got.Agents[0].Conversation[0].Text, "provider setup") {
+		t.Fatalf("conversation should include user prompt: %+v", got.Agents[0].Conversation)
+	}
+	if got.Agents[0].Conversation[1].Role != "error" || !strings.Contains(got.Agents[0].Conversation[1].Text, "connection refused") {
+		t.Fatalf("conversation should include provider failure: %+v", got.Agents[0].Conversation)
 	}
 }
 
@@ -379,4 +492,96 @@ func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
 	if strings.TrimSpace(branches) != "" {
 		t.Fatalf("managed branch should be deleted, got %q", branches)
 	}
+}
+
+func TestTeamCreateBuildsAgentsFromPlanningRoadmap(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error { return nil })
+	defer restore()
+
+	workspace := t.TempDir()
+	planningDir := filepath.Join(workspace, ".planning")
+	if err := os.MkdirAll(planningDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	roadmap := `# Roadmap
+
+## Phase 1: First task
+
+- Implement the first workflow.
+- Verify it works.
+
+## Phase 2: Second task
+
+- Harden the behavior.
+`
+	if err := os.WriteFile(filepath.Join(planningDir, "ROADMAP.md"), []byte(roadmap), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{"name":"planning","cwd":%q,"tasks":[]}`, workspace))
+	if err != nil {
+		t.Fatalf("team_create planning failed: %v", err)
+	}
+	var got struct {
+		TaskCount int `json:"task_count"`
+		Agents    []struct {
+			Name         string  `json:"name"`
+			WorkspaceDir string  `json:"workspace_dir"`
+			Description  *string `json:"description"`
+			ManifestFile string  `json:"manifest_file"`
+		} `json:"agents"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	if got.TaskCount != 2 || len(got.Agents) != 2 {
+		t.Fatalf("expected two planning agents, got %+v output=%s", got, raw)
+	}
+	if got.Agents[0].WorkspaceDir != workspace || !strings.Contains(got.Agents[0].Name, "phase-1") {
+		t.Fatalf("planning agent should use workspace and phase name: %+v output=%s", got.Agents[0], raw)
+	}
+	for _, agent := range got.Agents {
+		waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+	}
+}
+
+func TestTeamCreatePlanningPhaseFilter(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error { return nil })
+	defer restore()
+
+	workspace := t.TempDir()
+	planningDir := filepath.Join(workspace, ".planning")
+	if err := os.MkdirAll(planningDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	roadmap := "# Roadmap\n\n## Phase 1: Baseline\n\n- Map the code.\n\n## Phase 2: Implementation\n\n- Build the workflow.\n"
+	if err := os.WriteFile(filepath.Join(planningDir, "ROADMAP.md"), []byte(roadmap), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{"cwd":%q,"phase":"2"}`, workspace))
+	if err != nil {
+		t.Fatalf("team_create planning phase failed: %v", err)
+	}
+	var got struct {
+		TaskCount int `json:"task_count"`
+		Agents    []struct {
+			Name         string `json:"name"`
+			ManifestFile string `json:"manifest_file"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	if got.TaskCount != 1 || len(got.Agents) != 1 || !strings.Contains(got.Agents[0].Name, "phase-2") {
+		t.Fatalf("expected only phase 2 agent, got %+v output=%s", got, raw)
+	}
+	waitForRuntimeAgentManifestStatus(t, got.Agents[0].ManifestFile, "completed")
 }

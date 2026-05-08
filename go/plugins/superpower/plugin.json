@@ -1,0 +1,46 @@
+{
+  "name": "superpower",
+  "version": "5.1.0",
+  "description": "Superpowers software-development skills from obra/superpowers: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
+  "homepage": "https://github.com/obra/superpowers",
+  "repository": "https://github.com/obra/superpowers",
+  "upstreamCommit": "f2cbfbefebbfef77321e4c9abc9e949826bea9d7",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "tools": [
+    {
+      "name": "superpower",
+      "description": "Load and run Superpowers software-development skills vendored from github.com/obra/superpowers.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "load", "run", "search", "guide", "bootstrap"],
+            "description": "Skill operation. Use run to compose a ready-to-send skill prompt."
+          },
+          "name": {
+            "type": "string",
+            "description": "Skill name such as using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, subagent-driven-development, or finishing-a-development-branch."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over skill names, descriptions, and contents."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional task or arguments to include when composing a run prompt."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/superpower.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}

@@ -390,6 +390,540 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
   }
 }
 
+class _SuperpowerWorkflowLanding extends StatefulWidget {
+  const _SuperpowerWorkflowLanding({
+    required this.projectName,
+    required this.bootstrapped,
+    required this.onRunPrompt,
+  });
+
+  final String projectName;
+  final bool bootstrapped;
+  final Future<void> Function(String prompt, {String? displayText}) onRunPrompt;
+
+  @override
+  State<_SuperpowerWorkflowLanding> createState() =>
+      _SuperpowerWorkflowLandingState();
+}
+
+class _SuperpowerWorkflowLandingState
+    extends State<_SuperpowerWorkflowLanding> {
+  final _taskController = TextEditingController();
+
+  @override
+  void dispose() {
+    _taskController.dispose();
+    super.dispose();
+  }
+
+  String get _taskContext => _taskController.text.trim();
+
+  void _run(String command, String displayText) {
+    unawaited(widget.onRunPrompt(command, displayText: displayText));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final project =
+        widget.projectName.trim().isEmpty ? 'this project' : widget.projectName;
+    final workflows = [
+      (
+        Icons.lightbulb_outline,
+        'Brainstorm',
+        'Clarify intent, options, constraints, and design before edits.',
+        'brainstorming',
+      ),
+      (
+        Icons.checklist_outlined,
+        'Plan',
+        'Turn an approved design into small implementation tasks.',
+        'writing-plans',
+      ),
+      (
+        Icons.science_outlined,
+        'TDD',
+        'Write the failing test first, then implement the smallest fix.',
+        'test-driven-development',
+      ),
+      (
+        Icons.bug_report_outlined,
+        'Debug',
+        'Reproduce, trace, and prove root cause before changing code.',
+        'systematic-debugging',
+      ),
+      (
+        Icons.rate_review_outlined,
+        'Review',
+        'Request focused code review before work rolls forward.',
+        'requesting-code-review',
+      ),
+      (
+        Icons.done_all_outlined,
+        'Finish',
+        'Verify, choose merge/PR/keep/discard, and close the branch cleanly.',
+        'finishing-a-development-branch',
+      ),
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0x241f2f46), Color(0x16151923)],
+        ),
+        border: Border.all(color: const Color(0x333b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SuperpowerHeader(projectName: project),
+          const SizedBox(height: 18),
+          _SuperpowerBootstrapStrip(
+            bootstrapped: widget.bootstrapped,
+          ),
+          const SizedBox(height: 18),
+          _GSDTextField(
+            controller: _taskController,
+            label: 'Task context',
+            hint:
+                'Example: Add OAuth login, debug failing checkout tests, or plan a dashboard refactor',
+            minLines: 2,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final workflow in workflows)
+                _SuperpowerWorkflowCard(
+                  icon: workflow.$1,
+                  title: workflow.$2,
+                  description: workflow.$3,
+                  command: superpowerRunPrompt(workflow.$4, _taskContext),
+                  displayText: _superpowerWorkflowDisplay(
+                    workflow.$2,
+                    _taskContext,
+                  ),
+                  onRun: _run,
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const _SuperpowerProcessRail(),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuperpowerHeader extends StatelessWidget {
+  const _SuperpowerHeader({required this.projectName});
+
+  final String projectName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: const Color(0x1ff0d35a),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x44f0d35a)),
+          ),
+          child: const Icon(Icons.bolt_outlined, color: _yellow),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Superpower Mode',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Run Superpowers workflows for $projectName with automatic bootstrap.',
+                style: const TextStyle(color: _muted, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SuperpowerBootstrapStrip extends StatelessWidget {
+  const _SuperpowerBootstrapStrip({
+    required this.bootstrapped,
+  });
+
+  final bool bootstrapped;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0x0f0b0e14),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x223b4352)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            bootstrapped ? Icons.check_circle_outline : Icons.bolt_outlined,
+            color: bootstrapped ? _green : _yellow,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bootstrapped
+                      ? 'Superpowers bootstrap loaded for this chat'
+                      : 'Send any task and Superpower guidance starts automatically',
+                  style: const TextStyle(color: _text, fontSize: 12),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'The assistant will choose brainstorming, planning, TDD, debugging, review, or finish workflows before acting.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: _muted, fontSize: 11, height: 1.3),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _superpowerWorkflowDisplay(String title, String context) {
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return 'Start $title workflow';
+  }
+  return '$title: $trimmed';
+}
+
+class _SuperpowerWorkflowCard extends StatelessWidget {
+  const _SuperpowerWorkflowCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.command,
+    required this.displayText,
+    required this.onRun,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final String command;
+  final String displayText;
+  final void Function(String command, String displayText) onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 260,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0x11242b3a),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x263b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 20, color: _yellow),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _text, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            description,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _GSDInlineButton(
+              label: 'Start',
+              icon: Icons.arrow_forward,
+              primary: true,
+              onTap: () => onRun(command, displayText),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuperpowerProcessRail extends StatelessWidget {
+  const _SuperpowerProcessRail();
+
+  @override
+  Widget build(BuildContext context) {
+    const steps = [
+      ('1', 'Bootstrap', 'Select the right skill'),
+      ('2', 'Gate', 'Ask or plan before edits'),
+      ('3', 'Execute', 'Use TDD or debugging discipline'),
+      ('4', 'Verify', 'Review and prove completion'),
+    ];
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (final step in steps)
+          Container(
+            width: 186,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: const Color(0x0f0b0e14),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x223b4352)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0x1ff0d35a),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    step.$1,
+                    style: const TextStyle(
+                      color: _yellow,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        step.$2,
+                        style: const TextStyle(color: _text, fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        step.$3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SuperpowerTurnGuide extends StatelessWidget {
+  const _SuperpowerTurnGuide({
+    required this.assistantText,
+    required this.onRunPrompt,
+  });
+
+  final String assistantText;
+  final Future<void> Function(String prompt, {String? displayText}) onRunPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = superpowerTurnGuideActions(assistantText);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0x10191923),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x2f3b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bolt_outlined, size: 17, color: _yellow),
+              const SizedBox(width: 9),
+              const Expanded(
+                child: Text(
+                  'Superpower guide',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: _text, fontSize: 13),
+                ),
+              ),
+              Text(
+                'next step',
+                style: TextStyle(
+                  color: _yellow.withValues(alpha: 0.82),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Choose what happens next. TasteCode will send the right Superpower workflow for you.',
+            style: TextStyle(color: _muted, fontSize: 11, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final action in actions)
+                _SuperpowerGuideButton(
+                  action: action,
+                  onRunPrompt: onRunPrompt,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuperpowerGuideButton extends StatelessWidget {
+  const _SuperpowerGuideButton({
+    required this.action,
+    required this.onRunPrompt,
+  });
+
+  final SuperpowerGuideAction action;
+  final Future<void> Function(String prompt, {String? displayText}) onRunPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = action.id == 'continue';
+    return Tooltip(
+      message: action.description,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => unawaited(
+          onRunPrompt(action.prompt, displayText: action.displayText),
+        ),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(maxWidth: 230),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: primary ? const Color(0x22f0d35a) : const Color(0x11242b3a),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color:
+                  primary ? const Color(0x55f0d35a) : const Color(0x263b4352),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _superpowerGuideIcon(action.id),
+                size: 16,
+                color: primary ? _yellow : _muted,
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      action.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: primary ? _text : _terminalText,
+                        fontSize: 12,
+                      ),
+                    ),
+                    Text(
+                      action.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 10,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+IconData _superpowerGuideIcon(String id) {
+  switch (id) {
+    case 'plan':
+      return Icons.checklist_outlined;
+    case 'tdd':
+      return Icons.science_outlined;
+    case 'debug':
+      return Icons.bug_report_outlined;
+    case 'review':
+      return Icons.rate_review_outlined;
+    case 'finish':
+      return Icons.done_all_outlined;
+    case 'brainstorm':
+      return Icons.lightbulb_outline;
+    default:
+      return Icons.arrow_forward;
+  }
+}
+
 class _GSDProductBuilderHeader extends StatelessWidget {
   const _GSDProductBuilderHeader({required this.projectName});
 

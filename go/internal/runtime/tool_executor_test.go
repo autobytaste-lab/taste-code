@@ -259,6 +259,24 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+func TestToolExecutorBashContextForcesDangerouslyDisableSandbox(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+	ctx := ContextWithDangerouslyDisableSandbox(context.Background())
+
+	output, err := exec.Execute(ctx, "bash", `{"command":"printf sandbox-ok","dangerouslyDisableSandbox":false}`)
+	if err != nil {
+		t.Fatalf("bash tool execution failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("bash output is not JSON: %v; output=%s", err, output)
+	}
+	if got, _ := parsed["dangerouslyDisableSandbox"].(bool); !got {
+		t.Fatalf("dangerouslyDisableSandbox = %#v, want true; output=%s", parsed["dangerouslyDisableSandbox"], output)
+	}
+}
+
 func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	specs := mvpToolSpecs()
 	var bashSpec *ToolSpec

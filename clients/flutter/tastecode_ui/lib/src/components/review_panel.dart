@@ -18,6 +18,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRestoreMode,
     required this.onCloseMarkdown,
     required this.onRefresh,
+    required this.onReadMarkdownArtifact,
   });
 
   final RuntimeDiff? diff;
@@ -35,6 +36,8 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<ReviewPanelMode> onRestoreMode;
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
+  final Future<String> Function(_MarkdownArtifactTab tab)
+      onReadMarkdownArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +211,10 @@ class _ReviewPanel extends StatelessWidget {
                           )
                         : selectedMarkdownTab == null
                             ? const _EmptyRightPanelTabsView()
-                            : _MarkdownArtifactView(tab: selectedMarkdownTab),
+                            : _MarkdownArtifactView(
+                                tab: selectedMarkdownTab,
+                                onRead: onReadMarkdownArtifact,
+                              ),
           ),
         ],
       ),
@@ -646,9 +652,13 @@ class _EmptyRightPanelTabsView extends StatelessWidget {
 }
 
 class _MarkdownArtifactView extends StatefulWidget {
-  const _MarkdownArtifactView({required this.tab});
+  const _MarkdownArtifactView({
+    required this.tab,
+    required this.onRead,
+  });
 
   final _MarkdownArtifactTab tab;
+  final Future<String> Function(_MarkdownArtifactTab tab) onRead;
 
   @override
   State<_MarkdownArtifactView> createState() => _MarkdownArtifactViewState();
@@ -672,7 +682,7 @@ class _MarkdownArtifactViewState extends State<_MarkdownArtifactView> {
   }
 
   Future<String> _readMarkdownFile() async {
-    return io.File(widget.tab.absolutePath).readAsString();
+    return widget.onRead(widget.tab);
   }
 
   @override

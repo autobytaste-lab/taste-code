@@ -1,10 +1,13 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
@@ -72,6 +75,13 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	agents := make([]teamAgentSnapshot, 0, len(team.AgentIDs))
 	warnings := []string{}
 	summary := teamStatusSummary{Total: len(team.AgentIDs)}
+	logger.Default().Debug("team_status snapshot building",
+		"team_id", team.TeamID,
+		"name", team.Name,
+		"stored_status", team.Status.String(),
+		"task_count", len(team.TaskIDs),
+		"agent_count", len(team.AgentIDs),
+	)
 
 	for _, agentID := range team.AgentIDs {
 		agent, err := tools.LoadAgentManifest(agentID)
@@ -83,6 +93,11 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 				Error:   strPtr(fmt.Sprintf("%v", err)),
 			})
 			warnings = append(warnings, fmt.Sprintf("agent %s manifest unavailable: %v", agentID, err))
+			logger.Default().Debug("team_status agent manifest unavailable",
+				"team_id", team.TeamID,
+				"agent_id", agentID,
+				"error", err.Error(),
+			)
 			continue
 		}
 		status := normalizeTeamAgentStatus(agent.Status)
@@ -99,6 +114,23 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 		default:
 			summary.Unknown++
 		}
+		conversation := loadAgentConversationPreview(agent)
+		logger.Default().Debug("team_status agent snapshot",
+			"team_id", team.TeamID,
+			"agent_id", agent.AgentID,
+			"name", agent.Name,
+			"raw_status", agent.Status,
+			"normalized_status", status,
+			"derived_state", agent.DerivedState,
+			"current_activity", agent.CurrentActivity,
+			"manifest_file", agent.ManifestFile,
+			"output_file", agent.OutputFile,
+			"workspace_dir", agent.WorkspaceDir,
+			"workspace_mode", agent.WorkspaceMode,
+			"conversation_lines", len(conversation),
+			"has_error", agent.Error != nil && strings.TrimSpace(*agent.Error) != "",
+			"has_blocker", agent.CurrentBlocker != nil,
+		)
 		agents = append(agents, teamAgentSnapshot{
 			AgentID:          agent.AgentID,
 			Name:             agent.Name,
@@ -127,11 +159,22 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			DerivedState:     agent.DerivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,
-			Conversation:     loadAgentConversationPreview(agent),
+			Conversation:     conversation,
 		})
 	}
 
 	status := aggregateTeamStatus(team.Status, summary)
+	logger.Default().Debug("team_status snapshot built",
+		"team_id", team.TeamID,
+		"stored_status", team.Status.String(),
+		"aggregate_status", status.String(),
+		"total", summary.Total,
+		"running", summary.Running,
+		"completed", summary.Completed,
+		"failed", summary.Failed,
+		"unknown", summary.Unknown,
+		"warning_count", len(warnings),
+	)
 	return teamStatusSnapshot{
 		TeamID:     team.TeamID,
 		Name:       team.Name,
@@ -150,12 +193,22 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 
 func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
 	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
+		logger.Default().Debug("team_status conversation preview skipped",
+			"agent_nil", agent == nil,
+		)
 		return nil
 	}
 	sessionPath := filepath.Join(filepath.Dir(agent.ManifestFile), agent.AgentID+".session.jsonl")
 	agentSession, err := session.LoadFromPath(sessionPath)
 	if err != nil || agentSession == nil {
-		return nil
+		if err != nil {
+			logger.Default().Debug("team_status conversation session unavailable",
+				"agent_id", agent.AgentID,
+				"session_path", sessionPath,
+				"error", err.Error(),
+			)
+		}
+		return loadAgentLiveConversationPreview(agent)
 	}
 	const maxLines = 6
 	lines := make([]teamAgentConversationLine, 0, maxLines)
@@ -177,6 +230,69 @@ func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversat
 	for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
 		lines[left], lines[right] = lines[right], lines[left]
 	}
+	if len(lines) == 0 {
+		logger.Default().Debug("team_status conversation session empty",
+			"agent_id", agent.AgentID,
+			"session_path", sessionPath,
+			"message_count", len(agentSession.Messages),
+		)
+		return loadAgentLiveConversationPreview(agent)
+	}
+	logger.Default().Debug("team_status conversation loaded from session",
+		"agent_id", agent.AgentID,
+		"session_path", sessionPath,
+		"message_count", len(agentSession.Messages),
+		"preview_lines", len(lines),
+	)
+	return lines
+}
+
+func loadAgentLiveConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
+	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(agent.ManifestFile), agent.AgentID+".conversation.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		logger.Default().Debug("team_status live conversation unavailable",
+			"agent_id", agent.AgentID,
+			"path", path,
+			"error", err.Error(),
+		)
+		return nil
+	}
+	var raw []teamAgentConversationLine
+	if err := json.Unmarshal(data, &raw); err != nil {
+		logger.Default().Debug("team_status live conversation parse failed",
+			"agent_id", agent.AgentID,
+			"path", path,
+			"error", err.Error(),
+		)
+		return nil
+	}
+	lines := make([]teamAgentConversationLine, 0, len(raw))
+	const maxLines = 6
+	start := 0
+	if len(raw) > maxLines {
+		start = len(raw) - maxLines
+	}
+	for _, line := range raw[start:] {
+		role := strings.TrimSpace(line.Role)
+		text := strings.TrimSpace(line.Text)
+		if text == "" {
+			continue
+		}
+		if role == "" {
+			role = "message"
+		}
+		lines = append(lines, teamAgentConversationLine{Role: role, Text: compactAgentConversationText(text)})
+	}
+	logger.Default().Debug("team_status conversation loaded from live preview",
+		"agent_id", agent.AgentID,
+		"path", path,
+		"raw_lines", len(raw),
+		"preview_lines", len(lines),
+	)
 	return lines
 }
 

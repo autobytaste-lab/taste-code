@@ -503,10 +503,11 @@ class _TerminalToolbarButton extends StatelessWidget {
   }
 }
 
-class _DeveloperLogsPanel extends StatelessWidget {
+class _DeveloperLogsPanel extends StatefulWidget {
   const _DeveloperLogsPanel({
     required this.logs,
     required this.sources,
+    required this.scope,
     required this.error,
     required this.loading,
     required this.onRefresh,
@@ -515,13 +516,32 @@ class _DeveloperLogsPanel extends StatelessWidget {
 
   final List<RuntimeLogEntry> logs;
   final List<RuntimeLogSource> sources;
+  final RuntimeLogScope scope;
   final String error;
   final bool loading;
   final Future<void> Function() onRefresh;
   final VoidCallback onClose;
 
   @override
+  State<_DeveloperLogsPanel> createState() => _DeveloperLogsPanelState();
+}
+
+class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
+  final Set<String> _levelFilters = <String>{};
+
+  void _toggleLevelFilter(String level) {
+    setState(() {
+      if (!_levelFilters.add(level)) {
+        _levelFilters.remove(level);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final visibleLogs = widget.logs
+        .where((entry) => developerLogMatchesLevelFilter(entry, _levelFilters))
+        .toList(growable: false);
     return Material(
       color: Colors.transparent,
       elevation: 28,
@@ -542,41 +562,52 @@ class _DeveloperLogsPanel extends StatelessWidget {
         child: Column(
           children: [
             _DeveloperLogsTopBar(
-              loading: loading,
-              sourceCount: sources.where((source) => source.exists).length,
-              logCount: logs.length,
-              onCopyAll:
-                  logs.isEmpty ? null : () => copyDeveloperLogs(context, logs),
-              onRefresh: onRefresh,
-              onClose: onClose,
+              loading: widget.loading,
+              sourceCount:
+                  widget.sources.where((source) => source.exists).length,
+              visibleLogCount: visibleLogs.length,
+              totalLogCount: widget.logs.length,
+              scope: widget.scope,
+              selectedLevels: _levelFilters,
+              onToggleLevel: _toggleLevelFilter,
+              onCopyAll: visibleLogs.isEmpty
+                  ? null
+                  : () => copyDeveloperLogs(context, visibleLogs),
+              onRefresh: widget.onRefresh,
+              onClose: widget.onClose,
             ),
             const Divider(height: 1, color: _line),
-            if (error.trim().isNotEmpty)
+            if (widget.error.trim().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    error,
+                    widget.error,
                     style: const TextStyle(color: _red, fontSize: 12),
                   ),
                 ),
               ),
             Expanded(
-              child: logs.isEmpty
-                  ? _DeveloperLogsEmptyState(sources: sources, error: error)
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      itemCount: logs.length,
-                      itemBuilder: (context, index) {
-                        return _DeveloperLogLineView(
-                          entry: logs[index],
-                          onCopy: () =>
-                              copyDeveloperLogEntry(context, logs[index]),
-                        );
-                      },
-                    ),
+              child: widget.logs.isEmpty
+                  ? _DeveloperLogsEmptyState(
+                      sources: widget.sources,
+                      error: widget.error,
+                    )
+                  : visibleLogs.isEmpty
+                      ? const _DeveloperLogsFilteredEmptyState()
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          itemCount: visibleLogs.length,
+                          itemBuilder: (context, index) {
+                            return _DeveloperLogLineView(
+                              entry: visibleLogs[index],
+                              onCopy: () => copyDeveloperLogEntry(
+                                  context, visibleLogs[index]),
+                            );
+                          },
+                        ),
             ),
           ],
         ),
@@ -589,7 +620,11 @@ class _DeveloperLogsTopBar extends StatelessWidget {
   const _DeveloperLogsTopBar({
     required this.loading,
     required this.sourceCount,
-    required this.logCount,
+    required this.visibleLogCount,
+    required this.totalLogCount,
+    required this.scope,
+    required this.selectedLevels,
+    required this.onToggleLevel,
     required this.onCopyAll,
     required this.onRefresh,
     required this.onClose,
@@ -597,7 +632,11 @@ class _DeveloperLogsTopBar extends StatelessWidget {
 
   final bool loading;
   final int sourceCount;
-  final int logCount;
+  final int visibleLogCount;
+  final int totalLogCount;
+  final RuntimeLogScope scope;
+  final Set<String> selectedLevels;
+  final ValueChanged<String> onToggleLevel;
   final VoidCallback? onCopyAll;
   final Future<void> Function() onRefresh;
   final VoidCallback onClose;
@@ -605,51 +644,133 @@ class _DeveloperLogsTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 42,
+      height: 74,
       color: const Color(0xff151923),
-      child: Row(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const SizedBox(width: 10),
-          const Icon(Icons.bug_report_outlined, size: 17, color: _yellow),
-          const SizedBox(width: 8),
-          const Text(
-            'Developer logs',
-            style: TextStyle(
-              color: _text,
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
+          Row(
+            children: [
+              const SizedBox(width: 10),
+              const Icon(Icons.bug_report_outlined, size: 17, color: _yellow),
+              const SizedBox(width: 8),
+              const Text(
+                'Developer logs',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                developerLogScopeLabel(
+                    scope, sourceCount, visibleLogCount, totalLogCount),
+                style: const TextStyle(color: _muted, fontSize: 11),
+              ),
+              const Spacer(),
+              if (loading)
+                const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              if (onCopyAll != null)
+                _TerminalToolbarButton(
+                  tooltip: 'Copy visible logs',
+                  icon: Icons.copy_all_outlined,
+                  onPressed: onCopyAll!,
+                ),
+              _TerminalToolbarButton(
+                tooltip: 'Refresh logs',
+                icon: Icons.refresh,
+                onPressed: () => unawaited(onRefresh()),
+              ),
+              _TerminalToolbarButton(
+                tooltip: 'Close developer logs',
+                icon: Icons.close,
+                onPressed: onClose,
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
+          SizedBox(
+            height: 28,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                _DeveloperLogFilterButton(
+                  label: 'Error',
+                  level: 'error',
+                  selected: selectedLevels.contains('error'),
+                  onToggle: onToggleLevel,
+                ),
+                const SizedBox(width: 6),
+                _DeveloperLogFilterButton(
+                  label: 'Info',
+                  level: 'info',
+                  selected: selectedLevels.contains('info'),
+                  onToggle: onToggleLevel,
+                ),
+                const SizedBox(width: 6),
+                _DeveloperLogFilterButton(
+                  label: 'Warning',
+                  level: 'warning',
+                  selected: selectedLevels.contains('warning'),
+                  onToggle: onToggleLevel,
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
-          Text(
-            '$sourceCount sources · $logCount lines',
-            style: const TextStyle(color: _muted, fontSize: 11),
-          ),
-          const Spacer(),
-          if (loading)
-            const SizedBox(
-              width: 13,
-              height: 13,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          if (onCopyAll != null)
-            _TerminalToolbarButton(
-              tooltip: 'Copy visible logs',
-              icon: Icons.copy_all_outlined,
-              onPressed: onCopyAll!,
-            ),
-          _TerminalToolbarButton(
-            tooltip: 'Refresh logs',
-            icon: Icons.refresh,
-            onPressed: () => unawaited(onRefresh()),
-          ),
-          _TerminalToolbarButton(
-            tooltip: 'Close developer logs',
-            icon: Icons.close,
-            onPressed: onClose,
-          ),
-          const SizedBox(width: 6),
         ],
+      ),
+    );
+  }
+}
+
+class _DeveloperLogFilterButton extends StatelessWidget {
+  const _DeveloperLogFilterButton({
+    required this.label,
+    required this.level,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  final String label;
+  final String level;
+  final bool selected;
+  final ValueChanged<String> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      showCheckmark: false,
+      backgroundColor: _terminalBackground,
+      selectedColor: _softBlue,
+      side: BorderSide(color: selected ? _blue : _line),
+      labelStyle: TextStyle(
+        color: selected ? _blue : _muted,
+        fontSize: 11,
+      ),
+      onSelected: (_) => onToggle(level),
+    );
+  }
+}
+
+class _DeveloperLogsFilteredEmptyState extends StatelessWidget {
+  const _DeveloperLogsFilteredEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Text(
+        'No logs match the selected levels.',
+        style: TextStyle(color: _muted, fontSize: 13),
       ),
     );
   }
@@ -716,8 +837,16 @@ class _DeveloperLogLineView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final levelColor = logLevelColor(entry.level);
+    final issue = developerLogIssueSummary(entry);
+    final contextLine = developerLogContextSummary(entry);
     return Container(
-      padding: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xff111620),
+        border: Border.all(color: _line),
+        borderRadius: BorderRadius.circular(6),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -732,8 +861,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                   children: [
                     Text(
                       entry.timestamp.isEmpty
-                          ? 'no timestamp'
-                          : entry.timestamp,
+                          ? 'time unavailable'
+                          : compactLogTimestamp(entry.timestamp),
                       style: const TextStyle(
                         color: _muted,
                         fontSize: 11,
@@ -750,15 +879,7 @@ class _DeveloperLogLineView extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      entry.kind,
-                      style: const TextStyle(
-                        color: _muted,
-                        fontSize: 11,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                    Text(
-                      entry.source,
+                      formatDeveloperLogKind(entry.kind),
                       style: const TextStyle(
                         color: _muted,
                         fontSize: 11,
@@ -767,27 +888,57 @@ class _DeveloperLogLineView extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (entry.message.trim().isNotEmpty) ...[
+                if (issue.trim().isNotEmpty) ...[
                   const SizedBox(height: 4),
                   SelectableText(
-                    entry.message,
+                    issue,
                     style: const TextStyle(
                       color: _terminalText,
-                      fontSize: 12,
+                      fontSize: 13,
                       height: 1.35,
-                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+                if (contextLine.trim().isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  SelectableText(
+                    contextLine,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 11,
+                      height: 1.35,
                     ),
                   ),
                 ],
                 if (entry.line.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  SelectableText(
-                    entry.line,
-                    style: const TextStyle(
-                      color: Color(0xffc7ccd8),
-                      fontSize: 11,
-                      height: 1.35,
-                      fontFamily: 'monospace',
+                  const SizedBox(height: 6),
+                  Theme(
+                    data: Theme.of(context).copyWith(
+                      dividerColor: Colors.transparent,
+                    ),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      dense: true,
+                      title: const Text(
+                        'Raw log line',
+                        style: TextStyle(color: _muted, fontSize: 11),
+                      ),
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: SelectableText(
+                            entry.line,
+                            style: const TextStyle(
+                              color: Color(0xffc7ccd8),
+                              fontSize: 11,
+                              height: 1.35,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

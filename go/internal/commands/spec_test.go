@@ -222,6 +222,13 @@ func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
 	}
 }
 
+func TestSuggestSlashCommandsIncludesSuperpower(t *testing.T) {
+	suggestions := SuggestSlashCommands("/super", 5)
+	if len(suggestions) == 0 || suggestions[0] != "/superpower" {
+		t.Fatalf("suggestions = %v, want /superpower first", suggestions)
+	}
+}
+
 func TestSuggestSlashCommandsIncludesVideo(t *testing.T) {
 	suggestions := SuggestSlashCommands("/vide", 5)
 	if len(suggestions) == 0 || suggestions[0] != "/video" {
@@ -267,6 +274,17 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	}
 	if suggestions := SuggestSlashCommandArguments("/plugin ", 5); len(suggestions) != 0 {
 		t.Fatalf("plugin argument suggestions = %#v, want none", suggestions)
+	}
+}
+
+func TestSuggestSlashCommandArgumentsSuperpower(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/superpower ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/superpower guide" {
+		t.Fatalf("suggestions = %#v, want /superpower guide first", suggestions)
+	}
+	suggestions = SuggestSlashCommandArguments("/superpower debug", 5)
+	if len(suggestions) != 1 || suggestions[0].Hint != "systematic-debugging \"<issue>\"" {
+		t.Fatalf("suggestions = %#v, want systematic-debugging suggestion", suggestions)
 	}
 }
 

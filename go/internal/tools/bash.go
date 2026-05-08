@@ -588,6 +588,7 @@ func hardenToolCommand(cmd *exec.Cmd) {
 	env = upsertCommandEnv(env, "GCM_INTERACTIVE", "never")
 	env = upsertCommandEnv(env, "GIT_ASKPASS", "")
 	env = upsertCommandEnv(env, "SSH_ASKPASS", "")
+	env = upsertCommandEnv(env, "TASTECODE_RUNTIME", "1")
 	cmd.Env = env
 }
 

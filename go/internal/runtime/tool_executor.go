@@ -511,6 +511,10 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 		return "", fmt.Errorf("bash requires a command")
 	}
 	bashInput = disableModelBashTimeouts(bashInput)
+	if DangerouslyDisableSandboxFromContext(ctx) {
+		disable := true
+		bashInput.DangerouslyDisableSandbox = &disable
+	}
 	if strings.TrimSpace(t.baseDir) != "" {
 		bashInput.Command = normalizeAssistantBashPathOperands(bashInput.Command, t.baseDir)
 		bashInput.Command = "cd " + shellQuote(t.baseDir) + " && " + bashInput.Command

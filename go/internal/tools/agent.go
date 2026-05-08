@@ -382,6 +382,15 @@ func LoadAgentManifestFile(path string) (*AgentOutput, error) {
 // persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
 func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
 	now := iso8601Now()
+	if errMsg != nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
+		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
+			output.CompletedAt = &now
+		}
+		if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentActivity) == "" {
+			output.CurrentActivity = "failed: " + output.CurrentBlocker.Class
+		}
+		return writeAgentManifest(output)
+	}
 	output.Status = status
 	output.CompletedAt = &now
 
@@ -413,6 +422,12 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 
 // classifyLaneBlocker classifies an error message into a blocker category.
 func classifyLaneBlocker(errMsg string) LaneEventBlocker {
+	return ClassifyLaneBlockerForRuntime(errMsg)
+}
+
+// ClassifyLaneBlockerForRuntime exposes lane blocker classification to runtime
+// code that needs to persist an agent failure before the runner goroutine exits.
+func ClassifyLaneBlockerForRuntime(errMsg string) LaneEventBlocker {
 	lower := strings.ToLower(errMsg)
 	switch {
 	case strings.Contains(lower, "oauth") || strings.Contains(lower, "unauthorized") || strings.Contains(lower, "authentication") || strings.Contains(lower, "auth") || strings.Contains(lower, "api key") || strings.Contains(lower, "401"):

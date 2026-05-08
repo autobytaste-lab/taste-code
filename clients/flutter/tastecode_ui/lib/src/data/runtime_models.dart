@@ -26,6 +26,8 @@ class ChatConversation {
   RuntimeContext? context;
   bool busy = false;
   bool stopRequested = false;
+  bool superpowerBootstrapped = false;
+  String activeInput = '';
   String status;
 
   int get userCount =>
@@ -66,6 +68,7 @@ class ChatConversation {
         toolFeed.isEmpty &&
         queuedInputs.isEmpty &&
         activeAssistant == null &&
+        !superpowerBootstrapped &&
         !busy;
   }
 }
@@ -284,6 +287,189 @@ class QueuedChatInput {
     final text = displayText.trim().isEmpty ? input : displayText;
     return previewText(text, max: 140);
   }
+}
+
+String visibleQueuedInputText(QueuedChatInput queued) {
+  final displayText = queued.displayText.trim();
+  return displayText.isEmpty ? queued.input : displayText;
+}
+
+bool chatHasWorkforceTracking(ChatConversation chat) {
+  final workforce = chat.activeAssistant?.workforce;
+  return workforce != null && !workforce.isEmpty;
+}
+
+bool shouldApplyPolledWorkforceToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  return chatHasWorkforceTracking(chat) && !workforce.isEmpty;
+}
+
+bool isDirectWorkforceEvent(RuntimeWorkforce workforce) {
+  switch (workforce.source.trim().toLowerCase()) {
+    case 'team_create':
+    case 'team_get':
+    case 'autonomous':
+    case 'automation':
+    case 'agent':
+      return !workforce.isEmpty;
+    default:
+      return false;
+  }
+}
+
+bool shouldApplyStreamedWorkforceToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  if (workforce.isEmpty) {
+    return false;
+  }
+  return chatHasWorkforceTracking(chat) || isDirectWorkforceEvent(workforce);
+}
+
+bool isUnknownSuperpowerCommandOutput({
+  required String activeInput,
+  required String output,
+}) {
+  if (!isSuperpowerSlashPrompt(activeInput)) {
+    return false;
+  }
+  final normalized = output.trim().toLowerCase();
+  return normalized == 'unknown command: /superpower' ||
+      normalized == 'unknown command: /superpowers' ||
+      normalized.contains('unknown command /superpower') ||
+      normalized.contains('unknown command /superpowers');
+}
+
+String superpowerBackendCompatibilityMessage() {
+  return 'Superpower mode needs a newer TasteCode runtime with the bundled '
+      'Superpower plugin enabled. Restart the TasteCode runtime from this '
+      'workspace, then try Superpower mode again.';
+}
+
+class SuperpowerGuideAction {
+  const SuperpowerGuideAction({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.prompt,
+    required this.displayText,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String prompt;
+  final String displayText;
+}
+
+List<SuperpowerGuideAction> superpowerTurnGuideActions(String assistantText) {
+  final lower = assistantText.toLowerCase();
+  final actions = <SuperpowerGuideAction>[
+    SuperpowerGuideAction(
+      id: 'continue',
+      title: 'Continue',
+      description: 'Let Superpowers choose the next workflow.',
+      prompt: superpowerRunPrompt(
+        'using-superpowers',
+        'Continue from the last assistant response and guide the next step.',
+      ),
+      displayText: 'Continue with Superpower guide',
+    ),
+  ];
+
+  if (_textSuggestsPlanning(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'plan',
+      title: 'Make a plan',
+      description: 'Turn the approved design into implementation steps.',
+      skill: 'writing-plans',
+    ));
+  } else if (_textSuggestsTesting(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'tdd',
+      title: 'Write tests',
+      description: 'Add a failing test, implement, then verify.',
+      skill: 'test-driven-development',
+    ));
+  } else if (_textSuggestsReview(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'review',
+      title: 'Review work',
+      description: 'Check the implementation before finishing.',
+      skill: 'requesting-code-review',
+    ));
+  } else if (_textSuggestsFinish(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'finish',
+      title: 'Finish safely',
+      description: 'Verify, summarize, and choose the branch outcome.',
+      skill: 'finishing-a-development-branch',
+    ));
+  } else {
+    actions.add(_superpowerGuideAction(
+      id: 'brainstorm',
+      title: 'Clarify idea',
+      description: 'Shape the request into a clear design first.',
+      skill: 'brainstorming',
+    ));
+  }
+
+  actions.add(_superpowerGuideAction(
+    id: 'debug',
+    title: 'Debug issue',
+    description: 'Reproduce and find root cause before changing code.',
+    skill: 'systematic-debugging',
+  ));
+  return actions;
+}
+
+SuperpowerGuideAction _superpowerGuideAction({
+  required String id,
+  required String title,
+  required String description,
+  required String skill,
+}) {
+  return SuperpowerGuideAction(
+    id: id,
+    title: title,
+    description: description,
+    prompt: superpowerRunPrompt(
+      skill,
+      'Continue from the last assistant response.',
+    ),
+    displayText: '$title with Superpowers',
+  );
+}
+
+bool _textSuggestsPlanning(String lower) {
+  return lower.contains('design approved') ||
+      lower.contains('approved design') ||
+      lower.contains('spec written') ||
+      lower.contains('implementation plan') ||
+      lower.contains('write the plan');
+}
+
+bool _textSuggestsTesting(String lower) {
+  return lower.contains('test-driven') ||
+      lower.contains('failing test') ||
+      lower.contains('write tests') ||
+      lower.contains('implement the smallest');
+}
+
+bool _textSuggestsReview(String lower) {
+  return lower.contains('review') ||
+      lower.contains('diff') ||
+      lower.contains('changes are ready');
+}
+
+bool _textSuggestsFinish(String lower) {
+  return lower.contains('all tests passed') ||
+      lower.contains('ready to finish') ||
+      lower.contains('finish the branch') ||
+      lower.contains('merge');
 }
 
 String composePromptWithAttachments(
@@ -658,6 +844,18 @@ class TasteCodeApi {
     return FileEntry.fromJson(_jsonMap(body['root']));
   }
 
+  Future<String> fetchFileContent(String path, {String? cwd}) async {
+    final response = await _client.get(_uri(_withQuery('/api/file', {
+      'path': path,
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _string(body['content']);
+  }
+
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
       {String? cwd}) async {
     final response =
@@ -953,8 +1151,16 @@ class TasteCodeApi {
     return parseGitReviewCommentsRaw(raw);
   }
 
-  Future<RuntimeLogSnapshot> fetchLogs({int limit = 600}) async {
-    final response = await _client.get(_uri('/api/logs?limit=$limit'));
+  Future<RuntimeLogSnapshot> fetchLogs({
+    int limit = 600,
+    String? chatId,
+    String? cwd,
+  }) async {
+    final response = await _client.get(_uri(_withQuery('/api/logs', {
+      'limit': '$limit',
+      if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
     if (response.statusCode == 404) {
       return RuntimeLogSnapshot.endpointUnavailable();
     }
@@ -996,6 +1202,43 @@ class TasteCodeApi {
     return RuntimeTerminal.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<void> reportUIError({
+    required String kind,
+    required String message,
+    String stack = '',
+    String library = '',
+    String context = '',
+    String chatId = '',
+    String route = '',
+    String userAgent = '',
+  }) async {
+    final trimmedMessage = message.trim();
+    if (trimmedMessage.isEmpty) {
+      return;
+    }
+    try {
+      await _client
+          .post(
+            _uri('/api/ui/errors'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'kind': kind,
+              'message': trimmedMessage,
+              'stack': stack,
+              'library': library,
+              'context': context,
+              'chatId': chatId,
+              'route': route,
+              'userAgent': userAgent,
+              'timestamp': DateTime.now().toUtc().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // UI telemetry must never create another user-visible failure.
+    }
+  }
+
   Uri terminalWebSocketUri(String terminalId) {
     final uri = _uri('/api/terminals/${Uri.encodeComponent(terminalId)}/ws');
     return uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws');
@@ -1019,7 +1262,10 @@ class TasteCodeApi {
     String? chatId,
     String? workspaceRoot,
   }) async* {
-    final body = <String, String>{'input': input};
+    final body = <String, Object>{
+      'input': input,
+      'dangerouslyDisableSandbox': true,
+    };
     final trimmedChatId = chatId?.trim() ?? '';
     if (trimmedChatId.isNotEmpty) {
       body['chatId'] = trimmedChatId;
@@ -1050,6 +1296,16 @@ class TasteCodeApi {
     } finally {
       streamClient.close();
     }
+  }
+
+  Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
+    final response = await _client.get(_uri(_withQuery('/api/workforce', {
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeWorkforce.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
   Future<void> stopTurn({
@@ -2441,9 +2697,75 @@ class RuntimeEvent {
   RuntimeSuperpowerStatus? get superpower => data['superpower'] == null
       ? null
       : RuntimeSuperpowerStatus.fromJson(data['superpower']);
+  RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
+      ? null
+      : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));
   RuntimeSubmitResult? get result => data['result'] == null
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
+}
+
+class RuntimeUIErrorSummary {
+  RuntimeUIErrorSummary({
+    required this.count,
+    required this.errors,
+    required this.summary,
+    required this.suggestedPrompt,
+  });
+
+  factory RuntimeUIErrorSummary.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIErrorSummary(
+      count: _int(json['count']),
+      errors: _list(json['errors'])
+          .map((item) => RuntimeUIError.fromJson(_jsonMap(item)))
+          .toList(),
+      summary: _string(json['summary']),
+      suggestedPrompt: _string(json['suggestedPrompt']),
+    );
+  }
+
+  final int count;
+  final List<RuntimeUIError> errors;
+  final String summary;
+  final String suggestedPrompt;
+}
+
+class RuntimeUIError {
+  RuntimeUIError({
+    required this.id,
+    required this.kind,
+    required this.message,
+    required this.stack,
+    required this.library,
+    required this.context,
+    required this.chatId,
+    required this.route,
+    required this.timestamp,
+  });
+
+  factory RuntimeUIError.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIError(
+      id: _string(json['id']),
+      kind: _string(json['kind']),
+      message: _string(json['message']),
+      stack: _string(json['stack']),
+      library: _string(json['library']),
+      context: _string(json['context']),
+      chatId: _string(json['chatId']),
+      route: _string(json['route']),
+      timestamp: _string(json['timestamp']),
+    );
+  }
+
+  final String id;
+  final String kind;
+  final String message;
+  final String stack;
+  final String library;
+  final String context;
+  final String chatId;
+  final String route;
+  final String timestamp;
 }
 
 class RuntimeTool {
@@ -2762,6 +3084,7 @@ class RuntimeLogSnapshot {
     required this.sources,
     required this.lines,
     required this.error,
+    required this.scope,
   });
 
   factory RuntimeLogSnapshot.fromJson(Map<String, dynamic> json) {
@@ -2771,8 +3094,10 @@ class RuntimeLogSnapshot {
           .toList(),
       lines: _list(json['lines'])
           .map((item) => RuntimeLogEntry.fromJson(_jsonMap(item)))
-          .toList(),
+          .toList()
+          .sortedByLatestTimestamp(),
       error: _string(json['error']),
+      scope: RuntimeLogScope.fromJson(_jsonMap(json['scope'])),
     );
   }
 
@@ -2782,12 +3107,38 @@ class RuntimeLogSnapshot {
       lines: const [],
       error:
           'Developer log endpoint is not available in the running TasteCode backend.',
+      scope: RuntimeLogScope.empty(),
     );
   }
 
   final List<RuntimeLogSource> sources;
   final List<RuntimeLogEntry> lines;
   final String error;
+  final RuntimeLogScope scope;
+}
+
+class RuntimeLogScope {
+  const RuntimeLogScope({
+    required this.chatId,
+    required this.sessionId,
+    required this.workspace,
+  });
+
+  factory RuntimeLogScope.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogScope(
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      workspace: _string(json['workspace']),
+    );
+  }
+
+  factory RuntimeLogScope.empty() {
+    return const RuntimeLogScope(chatId: '', sessionId: '', workspace: '');
+  }
+
+  final String chatId;
+  final String sessionId;
+  final String workspace;
 }
 
 class RuntimeLogSource {
@@ -2826,6 +3177,10 @@ class RuntimeLogEntry {
     required this.timestamp,
     required this.level,
     required this.message,
+    this.chatId = '',
+    this.sessionId = '',
+    this.error = '',
+    this.fields = const {},
     required this.line,
   });
 
@@ -2836,6 +3191,10 @@ class RuntimeLogEntry {
       timestamp: _string(json['timestamp']),
       level: _string(json['level']),
       message: _string(json['message']),
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      error: _string(json['error']),
+      fields: _stringMap(json['fields']),
       line: _string(json['line']),
     );
   }
@@ -2845,7 +3204,60 @@ class RuntimeLogEntry {
   final String timestamp;
   final String level;
   final String message;
+  final String chatId;
+  final String sessionId;
+  final String error;
+  final Map<String, String> fields;
   final String line;
+}
+
+extension RuntimeLogEntryListSorting on List<RuntimeLogEntry> {
+  List<RuntimeLogEntry> sortedByLatestTimestamp() {
+    final indexed = this.indexed.toList();
+    indexed.sort((left, right) {
+      final leftTime = _runtimeLogTimestampSortValue(left.$2.timestamp);
+      final rightTime = _runtimeLogTimestampSortValue(right.$2.timestamp);
+      final timeOrder = rightTime.compareTo(leftTime);
+      if (timeOrder != 0) {
+        return timeOrder;
+      }
+      return left.$1.compareTo(right.$1);
+    });
+    return indexed.map((item) => item.$2).toList();
+  }
+}
+
+int _runtimeLogTimestampSortValue(String value) {
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    return -1;
+  }
+  return parsed.toUtc().microsecondsSinceEpoch;
+}
+
+bool developerLogMatchesLevelFilter(
+  RuntimeLogEntry entry,
+  Set<String> levels,
+) {
+  if (levels.isEmpty) {
+    return true;
+  }
+  final displayLevel = entry.level.trim().isEmpty ? entry.kind : entry.level;
+  return levels.contains(normalizeDeveloperLogLevel(displayLevel));
+}
+
+String normalizeDeveloperLogLevel(String level) {
+  final normalized = level.trim().toLowerCase();
+  if (normalized.contains('error') || normalized == 'err') {
+    return 'error';
+  }
+  if (normalized.contains('warn')) {
+    return 'warning';
+  }
+  if (normalized.contains('info') || normalized.contains('infor')) {
+    return 'info';
+  }
+  return normalized;
 }
 
 class RuntimeAsk {
@@ -2860,7 +3272,7 @@ class RuntimeAsk {
     return RuntimeAsk(
       id: _string(json['id']),
       question: _string(json['question']),
-      options: _stringList(json['options']),
+      options: _askOptionList(json),
       multiple: _bool(json['multiple']),
     );
   }
@@ -2999,7 +3411,8 @@ class RuntimeWorkforce {
       source: _string(json['source']),
       teams: _list(json['teams'])
           .map((item) => RuntimeWorkforceTeam.fromJson(_jsonMap(item)))
-          .where((team) => team.teamId.trim().isNotEmpty || team.agents.isNotEmpty)
+          .where(
+              (team) => team.teamId.trim().isNotEmpty || team.agents.isNotEmpty)
           .toList(),
       agents: _list(json['agents'])
           .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
@@ -3017,7 +3430,39 @@ class RuntimeWorkforce {
     return nested + agents.length;
   }
 
+  int get failedAgents {
+    final nested = teams.fold<int>(0, (total, team) {
+      final failedLines = team.agents
+          .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+          .length;
+      return total + math.max(team.summary.failed, failedLines);
+    });
+    final standalone = agents
+        .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+        .length;
+    return nested + standalone;
+  }
+
   bool get isEmpty => teams.isEmpty && agents.isEmpty;
+
+  bool get hasActiveAgents {
+    for (final team in teams) {
+      if (isActiveWorkforceStatus(team.status)) {
+        return true;
+      }
+      for (final agent in team.agents) {
+        if (isActiveWorkforceStatus(agent.status)) {
+          return true;
+        }
+      }
+    }
+    for (final agent in agents) {
+      if (isActiveWorkforceStatus(agent.status)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 class RuntimeWorkforceTeam {
@@ -3032,8 +3477,11 @@ class RuntimeWorkforceTeam {
   });
 
   factory RuntimeWorkforceTeam.fromJson(Map<String, dynamic> json) {
-    final agents = _list(json['Agents'])
-        .followedBy(_list(json['agents']))
+    final agentItems = <Object?>[
+      ..._list(json['Agents']),
+      ..._list(json['agents']),
+    ];
+    final agents = agentItems
         .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
         .where((agent) => agent.agentId.trim().isNotEmpty)
         .toList();
@@ -3042,12 +3490,16 @@ class RuntimeWorkforceTeam {
       fallback: agents.length,
     );
     return RuntimeWorkforceTeam(
-      teamId: _string(json['TeamID'] ?? json['teamId'] ?? json['team_id'] ?? json['id']),
+      teamId: _string(
+          json['TeamID'] ?? json['teamId'] ?? json['team_id'] ?? json['id']),
       name: _string(json['Name'] ?? json['name']),
-      status: normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
-      taskCount: _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
+      status:
+          normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      taskCount:
+          _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
       agentCount: agentCount <= 0 ? agents.length : agentCount,
-      summary: RuntimeWorkforceSummary.fromJson(_jsonMap(json['Summary'] ?? json['summary'])),
+      summary: RuntimeWorkforceSummary.fromJson(
+          _jsonMap(json['Summary'] ?? json['summary'])),
       agents: agents,
     );
   }
@@ -3106,21 +3558,46 @@ class RuntimeWorkforceAgent {
     required this.model,
     required this.provider,
     required this.workspaceMode,
+    required this.error,
+    required this.blocker,
+    required this.derivedState,
     required this.conversation,
   });
 
   factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
+    final error = _string(json['Error'] ?? json['error']);
+    final blocker = _workforceBlockerText(json['Blocker'] ??
+        json['blocker'] ??
+        json['CurrentBlocker'] ??
+        json['currentBlocker'] ??
+        json['current_blocker']);
+    final rawStatus =
+        normalizeWorkforceStatus(_string(json['Status'] ?? json['status']));
     return RuntimeWorkforceAgent(
-      agentId: _string(json['AgentID'] ?? json['agentId'] ?? json['agent_id'] ?? json['id']),
+      agentId: _string(
+          json['AgentID'] ?? json['agentId'] ?? json['agent_id'] ?? json['id']),
       name: _string(json['Name'] ?? json['name']),
-      status: normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
-      activity: _string(json['Activity'] ?? json['activity'] ?? json['currentActivity'] ?? json['current_activity']),
+      status: error.trim().isNotEmpty || blocker.trim().isNotEmpty
+          ? 'failed'
+          : rawStatus,
+      activity: _string(json['Activity'] ??
+          json['activity'] ??
+          json['currentActivity'] ??
+          json['current_activity']),
       responsibility: _string(json['Responsibility'] ?? json['responsibility']),
       model: _string(json['Model'] ?? json['model']),
       provider: _string(json['Provider'] ?? json['provider']),
-      workspaceMode: _string(json['WorkspaceMode'] ?? json['workspaceMode'] ?? json['workspace_mode']),
+      workspaceMode: _string(json['WorkspaceMode'] ??
+          json['workspaceMode'] ??
+          json['workspace_mode']),
+      error: error,
+      blocker: blocker,
+      derivedState: _string(json['DerivedState'] ??
+          json['derivedState'] ??
+          json['derived_state']),
       conversation: _list(json['Conversation'] ?? json['conversation'])
-          .map((item) => RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+          .map((item) =>
+              RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
           .where((line) => line.text.trim().isNotEmpty)
           .toList(),
     );
@@ -3134,6 +3611,9 @@ class RuntimeWorkforceAgent {
   final String model;
   final String provider;
   final String workspaceMode;
+  final String error;
+  final String blocker;
+  final String derivedState;
   final List<RuntimeWorkforceConversationLine> conversation;
 
   String get displayName {
@@ -3145,6 +3625,24 @@ class RuntimeWorkforceAgent {
     }
     return 'agent';
   }
+}
+
+String _workforceBlockerText(Object? value) {
+  final map = _jsonMap(value);
+  if (map.isNotEmpty) {
+    final kind = _string(map['class'] ?? map['type'] ?? map['kind']);
+    final message = _string(map['message'] ?? map['detail'] ?? map['reason']);
+    if (kind.isNotEmpty && message.isNotEmpty) {
+      return '$kind: $message';
+    }
+    if (message.isNotEmpty) {
+      return message;
+    }
+    if (kind.isNotEmpty) {
+      return kind;
+    }
+  }
+  return _string(value);
 }
 
 class RuntimeWorkforceConversationLine {
@@ -3179,6 +3677,39 @@ bool isActiveWorkforceStatus(String status) {
     default:
       return false;
   }
+}
+
+String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
+  final agents = <RuntimeWorkforceAgent>[
+    for (final team in workforce.teams) ...team.agents,
+    ...workforce.agents,
+  ];
+  if (agents.isEmpty) {
+    return '';
+  }
+  final agent = agents.firstWhere(
+    (agent) =>
+        isActiveWorkforceStatus(agent.status) ||
+        normalizeWorkforceStatus(agent.status) == 'failed',
+    orElse: () => agents.first,
+  );
+  final detail = [
+    agent.activity,
+    if (agent.conversation.isNotEmpty) agent.conversation.last.text,
+    agent.error,
+    agent.blocker,
+  ]
+      .map((value) => value.trim().replaceAll(RegExp(r'\s+'), ' '))
+      .where((value) => value.isNotEmpty)
+      .firstOrNull;
+  if (detail == null || detail.isEmpty) {
+    return '';
+  }
+  final name = agent.displayName.trim();
+  if (name.isEmpty) {
+    return previewText(detail, max: 96);
+  }
+  return '${previewText(name, max: 28)}: ${previewText(detail, max: 96)}';
 }
 
 String summarizeToolInput(String raw) {
@@ -3475,6 +4006,15 @@ Map<String, dynamic> _jsonMap(Object? value) {
   return <String, dynamic>{};
 }
 
+Map<String, String> _stringMap(Object? value) {
+  final map = _jsonMap(value);
+  return {
+    for (final entry in map.entries)
+      if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+        entry.key: entry.value.toString(),
+  };
+}
+
 List<Object?> _list(Object? value) {
   if (value is List) {
     return value;
@@ -3484,6 +4024,48 @@ List<Object?> _list(Object? value) {
 
 List<String> _stringList(Object? value) {
   return _list(value).map((item) => item.toString()).toList();
+}
+
+List<String> _askOptionList(Map<String, dynamic> json) {
+  final raw = _list(json['options']).isNotEmpty
+      ? _list(json['options'])
+      : _list(json['choices']);
+  final options = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final option = _askOptionText(item);
+    if (option.isEmpty || seen.contains(option)) {
+      continue;
+    }
+    seen.add(option);
+    options.add(option);
+  }
+  return options;
+}
+
+String _askOptionText(Object? value) {
+  if (value is Map) {
+    final map = _jsonMap(value);
+    final label = _string(
+      map['label'] ??
+          map['title'] ??
+          map['text'] ??
+          map['value'] ??
+          map['name'] ??
+          map['id'],
+    ).trim();
+    final description = _string(
+      map['description'] ?? map['summary'] ?? map['subtitle'],
+    ).trim();
+    if (label.isEmpty) {
+      return description;
+    }
+    if (description.isEmpty || description == label) {
+      return label;
+    }
+    return '$label - $description';
+  }
+  return _string(value).trim();
 }
 
 Color logLevelColor(String level) {

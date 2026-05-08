@@ -257,6 +257,39 @@ func TestPersistAgentTerminalStatus_Error(t *testing.T) {
 	}
 }
 
+func TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent(t *testing.T) {
+	tmpDir := t.TempDir()
+	manifestFile := filepath.Join(tmpDir, "test.json")
+	originalErr := "dial tcp [::1]:1234: connect: connection refused"
+	wrappedErr := "sub-agent failed: dial tcp [::1]:1234: connect: connection refused"
+	blocker := ClassifyLaneBlockerForRuntime(originalErr)
+	completedAt := "2026-05-07T00:00:00Z"
+
+	output := &AgentOutput{
+		ManifestFile:    manifestFile,
+		Status:          "failed",
+		CompletedAt:     &completedAt,
+		CurrentActivity: "failed: network",
+		CurrentBlocker:  &blocker,
+		Error:           &originalErr,
+		LaneEvents:      []LaneEvent{{Name: "blocked", At: completedAt, Detail: &blocker.Message}, {Name: "failed", At: completedAt, Detail: &blocker.Message}},
+	}
+
+	if err := persistAgentTerminalStatus(output, "failed", nil, &wrappedErr); err != nil {
+		t.Fatalf("persist error: %v", err)
+	}
+
+	if output.Error == nil || *output.Error != originalErr {
+		t.Fatalf("already persisted runtime error should be preserved, got %v", output.Error)
+	}
+	if len(output.LaneEvents) != 2 {
+		t.Fatalf("failed lane events should not be duplicated, got %+v", output.LaneEvents)
+	}
+	if output.CompletedAt == nil || *output.CompletedAt != completedAt {
+		t.Fatalf("completed_at should be preserved, got %v", output.CompletedAt)
+	}
+}
+
 func TestClassifyLaneBlockerProviderFailures(t *testing.T) {
 	cases := []struct {
 		name string

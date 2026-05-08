@@ -699,7 +699,14 @@ automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
 `REQUIREMENTS.md`, `ROADMAP.md`, and `STATE.md` before starting the first
 phase. Runtime plugin execution passes the active workspace through
 `TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
-at the plugin directory so bundled assets remain stable.
+at the plugin directory so bundled assets remain stable. The bundled
+`plugins/superpower` plugin vendors the Superpowers skill library from
+`obra/superpowers` and exposes `/superpower` (`/superpowers`) for full
+software-development workflows such as brainstorming, writing plans, TDD,
+systematic debugging, subagent-driven development, code review, verification,
+and finishing a branch. `/superpower run ...` and direct skill-name shortcuts
+load the selected skill and hand the resulting workflow prompt back into the
+assistant turn so the skill is applied live instead of shown as raw JSON.
 
 ### Superpower workflow gates
 
@@ -731,6 +738,8 @@ GSD shortcut:
 ```text
 /plugin run gsd autonomous_start
 /gsd new_project
+/superpower guide
+/superpower run systematic-debugging "login fails after release"
 /video new "Launch short for our product"
 /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4
 /gsd run autonomous

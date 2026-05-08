@@ -40,3 +40,7 @@ coverage/
 **/DerivedData/
 **/*.xcuserstate
 **/*.xcscmblueprint
+# Local runtime/session artifacts
+.DS_Store
+.superpowers/
+go/.superpowers/

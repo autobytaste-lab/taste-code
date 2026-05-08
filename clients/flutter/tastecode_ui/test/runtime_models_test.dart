@@ -148,6 +148,7 @@ void main() {
   test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
       'Switch to GSD Product Builder mode',
@@ -158,6 +159,10 @@ void main() {
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.gsd),
+      TasteCodeUIMode.superpower,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
       TasteCodeUIMode.defaultMode,
     );
 
@@ -186,6 +191,76 @@ void main() {
     expect(gsdProductBuilderPrompt('continue'), '/automation continue');
     expect(gsdProductBuilderPrompt('complete'), '/gsd complete 1');
     expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
+  });
+
+  test('Superpower mode helpers build bootstrap and workflow prompts', () {
+    expect(superpowerBootstrapPrompt(), '/superpower bootstrap');
+    expect(
+      superpowerBootstrapPrompt(r'Build a "quote" \ test'),
+      r'/superpower bootstrap "Build a \"quote\" \\ test"',
+    );
+    expect(
+      superpowerRunPrompt('systematic-debugging', 'login fails'),
+      '/superpower run systematic-debugging "login fails"',
+    );
+    expect(isSuperpowerSlashPrompt('/superpowers bootstrap'), isTrue);
+    expect(isSuperpowerSlashPrompt('/gsd next'), isFalse);
+    expect(
+      shouldInjectSuperpowerBootstrap(
+        mode: TasteCodeUIMode.superpower,
+        alreadyBootstrapped: false,
+        input: 'Build a todo app',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldInjectSuperpowerBootstrap(
+        mode: TasteCodeUIMode.superpower,
+        alreadyBootstrapped: false,
+        input: '/superpower run brainstorming',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldInjectSuperpowerBootstrap(
+        mode: TasteCodeUIMode.gsd,
+        alreadyBootstrapped: false,
+        input: 'Build a todo app',
+      ),
+      isFalse,
+    );
+    expect(
+      superpowerWorkflowPrompt('debug'),
+      contains('/superpower run systematic-debugging'),
+    );
+    expect(
+      isUnknownSuperpowerCommandOutput(
+        activeInput: '/superpower bootstrap "Build a todo app"',
+        output: 'unknown command: /superpower',
+      ),
+      isTrue,
+    );
+    expect(
+      isUnknownSuperpowerCommandOutput(
+        activeInput: 'Build a todo app',
+        output: 'unknown command: /superpower',
+      ),
+      isFalse,
+    );
+    expect(
+      superpowerBackendCompatibilityMessage(),
+      contains('newer TasteCode runtime'),
+    );
+    final guide = superpowerTurnGuideActions(
+        'Spec written. Next write the implementation plan.');
+    expect(guide.first.id, 'continue');
+    expect(guide.first.prompt, contains('/superpower run using-superpowers'));
+    expect(guide.map((action) => action.id), contains('plan'));
+    expect(
+      superpowerTurnGuideActions('We need a failing test first.')
+          .map((action) => action.id),
+      contains('tdd'),
+    );
   });
 
   test('GSD builder helpers create guided command payloads', () {
@@ -874,6 +949,62 @@ void main() {
     expect(event.text, 'hello');
   });
 
+  test('RuntimeEvent parses UI error summary events', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'ui_error_summary',
+      'uiErrors': {
+        'count': 1,
+        'summary': '1 TasteCode UI error captured after this turn.',
+        'suggestedPrompt':
+            'Investigate the captured TasteCode UI error telemetry.',
+        'errors': [
+          {
+            'id': 'ui-error-1',
+            'kind': 'flutter',
+            'message': 'RenderFlex overflowed',
+            'context': 'conversation',
+            'timestamp': '2026-05-08T00:00:00Z',
+          }
+        ],
+      },
+    });
+
+    expect(event.type, 'ui_error_summary');
+    expect(event.uiErrors?.count, 1);
+    expect(event.uiErrors?.errors.single.message, 'RenderFlex overflowed');
+    expect(
+      formatRuntimeUIErrorSummary(event.uiErrors!),
+      contains('Improvement prompt'),
+    );
+  });
+
+  test('RuntimeAsk parses options and choices for selectable answers', () {
+    final direct = RuntimeAsk.fromJson({
+      'id': 'ask-1',
+      'question': 'Pick target',
+      'options': ['web', 'desktop'],
+    });
+    expect(direct.options, ['web', 'desktop']);
+
+    final choices = RuntimeAsk.fromJson({
+      'id': 'ask-2',
+      'question': 'Pick plan',
+      'choices': [
+        {'label': 'Fast', 'description': 'Small patch'},
+        {'title': 'Full', 'summary': 'Production implementation'},
+        'Custom',
+        {'label': 'Fast', 'description': 'Small patch'},
+      ],
+      'multiple': true,
+    });
+    expect(choices.options, [
+      'Fast - Small patch',
+      'Full - Production implementation',
+      'Custom',
+    ]);
+    expect(choices.multiple, isTrue);
+  });
+
   test('RuntimeSettings parses and normalizes permission mode', () {
     final settings = RuntimeSettings.fromJson({
       'permissionMode': 'workspace_write',
@@ -1018,6 +1149,28 @@ void main() {
       client.close();
       await dir.delete(recursive: true);
     }
+  });
+
+  test('streamTurn requests disable sandbox for TasteCode UI runs', () async {
+    final client = _CaptureTurnStreamClient();
+    final api = TasteCodeApi(
+      baseUrl: 'http://127.0.0.1:1',
+      streamClientFactory: () => client,
+    );
+
+    final events = await api
+        .streamTurn(
+          'run tests',
+          chatId: 'chat-a',
+          workspaceRoot: '/repo',
+        )
+        .toList();
+
+    expect(events.map((event) => event.type), ['done']);
+    expect(client.requestBody['input'], 'run tests');
+    expect(client.requestBody['chatId'], 'chat-a');
+    expect(client.requestBody['workspaceRoot'], '/repo');
+    expect(client.requestBody['dangerouslyDisableSandbox'], isTrue);
   });
 
   test('archive fallback errors are detected for chat history fallback', () {
@@ -1220,6 +1373,195 @@ void main() {
     expect(visible.map((item) => item.chatId), ['chat-b']);
   });
 
+  test('workforce snapshot parses team agents and conversation lines', () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_status',
+      'teams': [
+        {
+          'TeamID': 'team-1',
+          'Name': 'Implementation team',
+          'Status': 'in-progress',
+          'TaskCount': 2,
+          'Summary': {
+            'Running': 1,
+            'Completed': 1,
+          },
+          'Agents': [
+            {
+              'AgentID': 'agent-1',
+              'Name': 'Builder',
+              'Status': 'Running',
+              'Activity': 'Editing files',
+              'Responsibility': 'implement',
+              'Model': 'gpt-5.5',
+              'Provider': 'codex',
+              'WorkspaceMode': 'isolated',
+              'DerivedState': 'blocked_background_job',
+              'Conversation': [
+                {'Role': 'assistant', 'Text': 'I am implementing the fix.'},
+                {'Role': 'assistant', 'Text': ''},
+              ],
+            },
+          ],
+        },
+      ],
+      'agents': [
+        {
+          'agent_id': 'agent-2',
+          'status': 'completed',
+          'responsibility': 'review',
+          'error': 'model route failed',
+          'current_blocker': {'class': 'provider', 'message': 'quota hit'},
+          'conversation': [
+            {'role': 'assistant', 'text': 'Review complete.'},
+          ],
+        },
+      ],
+    });
+
+    expect(workforce.source, 'team_status');
+    expect(workforce.totalAgents, 2);
+    expect(workforce.failedAgents, 1);
+    expect(workforce.hasActiveAgents, isTrue);
+    expect(workforce.teams.single.displayName, 'Implementation team');
+    expect(workforce.teams.single.status, 'in_progress');
+    expect(workforce.teams.single.summary.running, 1);
+    expect(workforce.teams.single.agents.single.displayName, 'Builder');
+    expect(workforce.teams.single.agents.single.derivedState,
+        'blocked_background_job');
+    expect(workforce.teams.single.agents.single.conversation.single.text,
+        'I am implementing the fix.');
+    expect(workforce.agents.single.displayName, 'review');
+    expect(workforce.agents.single.status, 'failed');
+    expect(workforce.agents.single.error, 'model route failed');
+    expect(workforce.agents.single.blocker, 'provider: quota hit');
+    expect(workforce.agents.single.conversation.single.role, 'assistant');
+    expect(workforceBehaviorSnapshot(workforce), 'Builder: Editing files');
+    expect(isActiveWorkforceStatus('waiting'), isTrue);
+    expect(isActiveWorkforceStatus('completed'), isFalse);
+  });
+
+  test('workforce behavior snapshot falls back to latest agent conversation',
+      () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'name': 'Builder',
+              'status': 'running',
+              'conversation': [
+                {'role': 'assistant', 'text': 'Reading files'},
+                {'role': 'assistant', 'text': 'Applying the UI patch now'},
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      workforceBehaviorSnapshot(workforce),
+      'Builder: Applying the UI patch now',
+    );
+  });
+
+  test('workforce polling only applies to chats already tracking a team', () {
+    final staleWorkspaceWorkforce = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-old',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-old',
+              'name': 'Old worker',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+    final freshChat = ChatConversation(id: 'local-new', title: 'New chat');
+
+    expect(chatHasWorkforceTracking(freshChat), isFalse);
+    expect(
+      shouldApplyPolledWorkforceToChat(
+        chat: freshChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: freshChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isFalse,
+    );
+
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = staleWorkspaceWorkforce;
+
+    expect(chatHasWorkforceTracking(trackedChat), isTrue);
+    expect(
+      shouldApplyPolledWorkforceToChat(
+        chat: trackedChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: trackedChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldApplyPolledWorkforceToChat(
+        chat: trackedChat,
+        workforce: RuntimeWorkforce.fromJson({}),
+      ),
+      isFalse,
+    );
+  });
+
+  test('direct workforce events can start team tracking for the active chat',
+      () {
+    final freshChat = ChatConversation(id: 'local-new', title: 'New chat');
+    final directWorkforce = RuntimeWorkforce.fromJson({
+      'source': 'team_create',
+      'teams': [
+        {
+          'team_id': 'team-new',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-new',
+              'name': 'Builder',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(isDirectWorkforceEvent(directWorkforce), isTrue);
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: freshChat,
+        workforce: directWorkforce,
+      ),
+      isTrue,
+    );
+  });
+
   test('RuntimeLogSnapshot parses developer log payload', () {
     final snapshot = RuntimeLogSnapshot.fromJson({
       'sources': [
@@ -1253,6 +1595,79 @@ void main() {
     expect(formatDeveloperLogEntry(snapshot.lines.single),
         contains('raw: {"msg":"tool.failed"}'));
     expect(formatDeveloperLogs(snapshot.lines), contains('tool.failed'));
+  });
+
+  test('RuntimeLogSnapshot sorts developer logs newest first', () {
+    final snapshot = RuntimeLogSnapshot.fromJson({
+      'lines': [
+        {
+          'timestamp': '2026-05-05T10:00:00Z',
+          'level': 'INFO',
+          'message': 'old',
+        },
+        {
+          'timestamp': '2026-05-05T10:02:00Z',
+          'level': 'ERROR',
+          'message': 'new',
+        },
+        {
+          'timestamp': '',
+          'level': 'WARNING',
+          'message': 'untimed',
+        },
+      ],
+    });
+
+    expect(snapshot.lines.map((line) => line.message), [
+      'new',
+      'old',
+      'untimed',
+    ]);
+  });
+
+  test('developer log level filters normalize error info and warning', () {
+    final logs = [
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'ERROR',
+        message: 'failed',
+        line: '',
+      ),
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'INFOR',
+        message: 'detail',
+        line: '',
+      ),
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'WARNING',
+        message: 'risky',
+        line: '',
+      ),
+    ];
+
+    expect(
+      logs
+          .where((entry) => developerLogMatchesLevelFilter(entry, {'info'}))
+          .map((entry) => entry.message),
+      ['detail'],
+    );
+    expect(
+      logs
+          .where((entry) => developerLogMatchesLevelFilter(entry, {
+                'error',
+                'warning',
+              }))
+          .map((entry) => entry.message),
+      ['failed', 'risky'],
+    );
   });
 
   test('RuntimeLogSnapshot handles unavailable developer log endpoint', () {
@@ -1996,6 +2411,7 @@ diff --git a/lib/main.dart b/lib/main.dart
     );
 
     expect(queued.preview, 'Review attached notes');
+    expect(visibleQueuedInputText(queued), 'Review attached notes');
     expect(queued.attachments, hasLength(1));
   });
 
@@ -2071,6 +2487,21 @@ class _MethodNotAllowedClient extends http.BaseClient {
       Stream.value(utf8.encode('{"error":"method not allowed"}')),
       405,
       headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _CaptureTurnStreamClient extends http.BaseClient {
+  Map<String, dynamic> requestBody = const {};
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requestBody = jsonDecode(await request.finalize().bytesToString())
+        as Map<String, dynamic>;
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('{"type":"done"}\n')),
+      200,
+      headers: const {'content-type': 'application/x-ndjson'},
     );
   }
 }

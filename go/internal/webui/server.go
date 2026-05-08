@@ -37,6 +37,19 @@ const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
 var turnStreamHeartbeatInterval = 10 * time.Second
 
+var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
+	executor := runtimepkg.NewToolExecutor(workspaceRoot)
+	raw, err := executor.Execute(ctx, "team_list", `{}`)
+	if err != nil {
+		return nil, err
+	}
+	event, ok := tui.WorkforceEventFromToolResult("team_list", raw)
+	if !ok || event == nil {
+		return nil, nil
+	}
+	return event, nil
+}
+
 var terminalWSUpgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
 		return true
@@ -75,6 +88,8 @@ type Config struct {
 	LogPaths          []string
 	SetPermissionMode func(config.PermissionMode) error
 	TodoStorePath     func(chatID string, workspaceRoot string) (string, error)
+	LogSessionForChat func(chatID string, workspaceRoot string) (string, error)
+	RuntimeStore      *runtimepkg.RuntimeSQLiteStore
 	ProviderChoices   func() []ProviderChoice
 	ProviderModels    func(context.Context) ([]string, error)
 	SwitchProvider    func(ProviderSwitchRequest) (ProviderSwitchResult, error)
@@ -99,6 +114,19 @@ func Serve(ctx context.Context, cfg Config) error {
 	defer listener.Close()
 
 	settings := normalizeWebUISettings(cfg.Settings)
+	var runtimeStoreToClose *runtimepkg.RuntimeSQLiteStore
+	if cfg.RuntimeStore == nil && strings.TrimSpace(cfg.CWD) != "" {
+		store, storeErr := runtimepkg.OpenRuntimeSQLiteStore(runtimepkg.DefaultRuntimeSQLitePath(cfg.CWD))
+		if storeErr != nil {
+			logger.Default().Error("webui.runtime_sqlite_open_failed", storeErr, "cwd", cfg.CWD)
+		} else {
+			cfg.RuntimeStore = store
+			runtimeStoreToClose = store
+		}
+	}
+	if runtimeStoreToClose != nil {
+		defer runtimeStoreToClose.Close()
+	}
 	server := &http.Server{
 		Handler:           NewHandler(cfg),
 		ReadHeaderTimeout: time.Duration(settings.ReadHeaderTimeoutMS) * time.Millisecond,
@@ -187,6 +215,7 @@ func NewHandler(cfg Config) http.Handler {
 		activeTurns:  make(map[string]activeTurn),
 		terminals:    make(map[string]*terminalSession),
 		pairedTokens: make(map[string]time.Time),
+		runtimeStore: cfg.RuntimeStore,
 	}
 	server.rotatePairingLocked(time.Now())
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
@@ -203,6 +232,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
 	mux.HandleFunc("/api/providers/codex/oauth/login", server.handleCodexOAuthLogin)
 	mux.HandleFunc("/api/files", server.handleFiles)
+	mux.HandleFunc("/api/file", server.handleFileContent)
 	mux.HandleFunc("/api/todos", server.handleTodos)
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
 	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
@@ -214,8 +244,10 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/git/checkout", server.handleGitCheckout)
 	mux.HandleFunc("/api/git/comments", server.handleGitComments)
 	mux.HandleFunc("/api/logs", server.handleLogs)
+	mux.HandleFunc("/api/ui/errors", server.handleUIErrors)
 	mux.HandleFunc("/api/turn", server.handleTurn)
 	mux.HandleFunc("/api/turn/stop", server.handleTurnStop)
+	mux.HandleFunc("/api/workforce", server.handleWorkforce)
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
 	mux.HandleFunc("/api/terminals/", server.handleTerminalAction)
@@ -242,6 +274,11 @@ type Server struct {
 	pairingToken   string
 	pairingExpires time.Time
 	pairedTokens   map[string]time.Time
+
+	runtimeStore  *runtimepkg.RuntimeSQLiteStore
+	uiErrorMu     sync.Mutex
+	nextUIErrorID uint64
+	uiErrors      []uiErrorDTO
 }
 
 type pendingAsk struct {
@@ -330,14 +367,27 @@ type pairingVerifyRequest struct {
 }
 
 type turnRequest struct {
-	Input         string `json:"input"`
-	ChatID        string `json:"chatId,omitempty"`
-	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+	Input                     string `json:"input"`
+	ChatID                    string `json:"chatId,omitempty"`
+	WorkspaceRoot             string `json:"workspaceRoot,omitempty"`
+	DangerouslyDisableSandbox bool   `json:"dangerouslyDisableSandbox,omitempty"`
 }
 
 type turnStopRequest struct {
 	ChatID        string `json:"chatId,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+}
+
+type uiErrorRequest struct {
+	Kind      string `json:"kind,omitempty"`
+	Message   string `json:"message"`
+	Stack     string `json:"stack,omitempty"`
+	Library   string `json:"library,omitempty"`
+	Context   string `json:"context,omitempty"`
+	ChatID    string `json:"chatId,omitempty"`
+	Route     string `json:"route,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
+	Timestamp string `json:"timestamp,omitempty"`
 }
 
 type askRequest struct {
@@ -415,6 +465,11 @@ type providerModelsResponse struct {
 type fileTreeResponse struct {
 	CWD  string       `json:"cwd"`
 	Root fileEntryDTO `json:"root"`
+}
+
+type fileContentResponse struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
 }
 
 type todosResponse struct {
@@ -578,6 +633,13 @@ type logsResponse struct {
 	Sources []logSourceDTO `json:"sources"`
 	Lines   []logLineDTO   `json:"lines"`
 	Error   string         `json:"error,omitempty"`
+	Scope   logScopeDTO    `json:"scope,omitempty"`
+}
+
+type logScopeDTO struct {
+	ChatID    string `json:"chatId,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
 }
 
 type logSourceDTO struct {
@@ -590,12 +652,16 @@ type logSourceDTO struct {
 }
 
 type logLineDTO struct {
-	Kind      string `json:"kind"`
-	Source    string `json:"source"`
-	Timestamp string `json:"timestamp,omitempty"`
-	Level     string `json:"level,omitempty"`
-	Message   string `json:"message,omitempty"`
-	Line      string `json:"line"`
+	Kind      string            `json:"kind"`
+	Source    string            `json:"source"`
+	Timestamp string            `json:"timestamp,omitempty"`
+	Level     string            `json:"level,omitempty"`
+	Message   string            `json:"message,omitempty"`
+	ChatID    string            `json:"chatId,omitempty"`
+	SessionID string            `json:"sessionId,omitempty"`
+	Error     string            `json:"error,omitempty"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	Line      string            `json:"line"`
 }
 
 type terminalListResponse struct {
@@ -650,6 +716,7 @@ type streamEvent struct {
 	Workforce    *workforceDTO                      `json:"workforce,omitempty"`
 	Provider     *providerDTO                       `json:"provider,omitempty"`
 	Superpower   *runtimepkg.SuperpowerPublicStatus `json:"superpower,omitempty"`
+	UIErrors     *uiErrorSummaryDTO                 `json:"uiErrors,omitempty"`
 	Result       *submitResultDTO                   `json:"result,omitempty"`
 	Error        string                             `json:"error,omitempty"`
 	DurationMS   int64                              `json:"durationMs,omitempty"`
@@ -707,6 +774,30 @@ type providerDTO struct {
 	ProviderHealth string `json:"providerHealth,omitempty"`
 	ProviderError  string `json:"providerError,omitempty"`
 	ContextMax     uint32 `json:"contextMax,omitempty"`
+}
+
+type uiErrorDTO struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind,omitempty"`
+	Message   string `json:"message"`
+	Stack     string `json:"stack,omitempty"`
+	Library   string `json:"library,omitempty"`
+	Context   string `json:"context,omitempty"`
+	ChatID    string `json:"chatId,omitempty"`
+	Route     string `json:"route,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
+	Timestamp string `json:"timestamp"`
+}
+
+type uiErrorSummaryDTO struct {
+	Count           int          `json:"count"`
+	Errors          []uiErrorDTO `json:"errors"`
+	Summary         string       `json:"summary"`
+	SuggestedPrompt string       `json:"suggestedPrompt"`
+}
+
+type uiErrorListResponse struct {
+	Errors []uiErrorDTO `json:"errors"`
 }
 
 type submitResultDTO struct {
@@ -1419,6 +1510,78 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fileTreeResponse{CWD: root, Root: entry})
 }
 
+func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	root := s.requestWorkspaceRoot(r)
+	if root == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "workspace cwd is not configured"})
+		return
+	}
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+	path := rawPath
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if !pathWithinRoot(path, root) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path is outside workspace root"})
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	if info.IsDir() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is a directory"})
+		return
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	if !pathWithinRoot(realPath, realRoot) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path is outside workspace root"})
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, fileContentResponse{
+		Path:    filepath.ToSlash(path),
+		Content: string(data),
+	})
+}
+
+func pathWithinRoot(path string, root string) bool {
+	path = filepath.Clean(path)
+	root = filepath.Clean(root)
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
 func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -1442,6 +1605,177 @@ func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 		resp.Error = err.Error()
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUIErrors(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, uiErrorListResponse{Errors: s.peekUIErrors()})
+	case http.MethodPost:
+		var req uiErrorRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		message := strings.TrimSpace(req.Message)
+		if message == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "message is required"})
+			return
+		}
+		entry, err := s.recordUIError(req)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusCreated, entry)
+	default:
+		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) recordUIError(req uiErrorRequest) (uiErrorDTO, error) {
+	timestamp := strings.TrimSpace(req.Timestamp)
+	if timestamp == "" {
+		timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	entry := uiErrorDTO{
+		Kind:      truncateUIErrorField(req.Kind, 80),
+		Message:   truncateUIErrorField(req.Message, 800),
+		Stack:     truncateUIErrorField(req.Stack, 4000),
+		Library:   truncateUIErrorField(req.Library, 160),
+		Context:   truncateUIErrorField(req.Context, 240),
+		ChatID:    truncateUIErrorField(req.ChatID, 120),
+		Route:     truncateUIErrorField(req.Route, 240),
+		UserAgent: truncateUIErrorField(req.UserAgent, 240),
+		Timestamp: timestamp,
+	}
+	if s.runtimeStore != nil {
+		persisted, err := s.runtimeStore.InsertUIError(runtimeUIErrorFromDTO(entry))
+		if err != nil {
+			return uiErrorDTO{}, err
+		}
+		entry = uiErrorDTOFromRuntime(persisted)
+	} else {
+		s.uiErrorMu.Lock()
+		s.nextUIErrorID++
+		entry.ID = fmt.Sprintf("ui-error-%d", s.nextUIErrorID)
+		s.uiErrors = append(s.uiErrors, entry)
+		if len(s.uiErrors) > 50 {
+			s.uiErrors = append([]uiErrorDTO(nil), s.uiErrors[len(s.uiErrors)-50:]...)
+		}
+		s.uiErrorMu.Unlock()
+	}
+	logger.Default().Info("webui client error reported",
+		"id", entry.ID,
+		"kind", entry.Kind,
+		"message", entry.Message,
+		"context", entry.Context,
+	)
+	return entry, nil
+}
+
+func (s *Server) peekUIErrors() []uiErrorDTO {
+	if s.runtimeStore != nil {
+		records, err := s.runtimeStore.ListUIErrors(50)
+		if err != nil {
+			logger.Default().Error("webui.ui_errors_list_failed", err)
+			return []uiErrorDTO{}
+		}
+		return uiErrorDTOsFromRuntime(records)
+	}
+	s.uiErrorMu.Lock()
+	defer s.uiErrorMu.Unlock()
+	return append([]uiErrorDTO(nil), s.uiErrors...)
+}
+
+func (s *Server) drainUIErrorSummary() *uiErrorSummaryDTO {
+	if s.runtimeStore != nil {
+		records, err := s.runtimeStore.DrainUIErrors(50)
+		if err != nil {
+			logger.Default().Error("webui.ui_errors_drain_failed", err)
+			return nil
+		}
+		errors := uiErrorDTOsFromRuntime(records)
+		if len(errors) == 0 {
+			return nil
+		}
+		return summarizeUIErrors(errors)
+	}
+	s.uiErrorMu.Lock()
+	errors := append([]uiErrorDTO(nil), s.uiErrors...)
+	s.uiErrors = nil
+	s.uiErrorMu.Unlock()
+	if len(errors) == 0 {
+		return nil
+	}
+	return summarizeUIErrors(errors)
+}
+
+func runtimeUIErrorFromDTO(entry uiErrorDTO) runtimepkg.RuntimeUIErrorRecord {
+	return runtimepkg.RuntimeUIErrorRecord{
+		ID:        entry.ID,
+		Kind:      entry.Kind,
+		Message:   entry.Message,
+		Stack:     entry.Stack,
+		Library:   entry.Library,
+		Context:   entry.Context,
+		ChatID:    entry.ChatID,
+		Route:     entry.Route,
+		UserAgent: entry.UserAgent,
+		Timestamp: entry.Timestamp,
+	}
+}
+
+func uiErrorDTOFromRuntime(record runtimepkg.RuntimeUIErrorRecord) uiErrorDTO {
+	return uiErrorDTO{
+		ID:        record.ID,
+		Kind:      record.Kind,
+		Message:   record.Message,
+		Stack:     record.Stack,
+		Library:   record.Library,
+		Context:   record.Context,
+		ChatID:    record.ChatID,
+		Route:     record.Route,
+		UserAgent: record.UserAgent,
+		Timestamp: record.Timestamp,
+	}
+}
+
+func uiErrorDTOsFromRuntime(records []runtimepkg.RuntimeUIErrorRecord) []uiErrorDTO {
+	errors := make([]uiErrorDTO, 0, len(records))
+	for _, record := range records {
+		errors = append(errors, uiErrorDTOFromRuntime(record))
+	}
+	return errors
+}
+
+func summarizeUIErrors(errors []uiErrorDTO) *uiErrorSummaryDTO {
+	count := len(errors)
+	first := errors[0]
+	summary := fmt.Sprintf("%d TasteCode UI error%s captured after this turn. First: %s", count, plural(count), first.Message)
+	prompt := fmt.Sprintf("Investigate the captured TasteCode UI error telemetry from the last conversation turn, then write a concrete plan to improve, fix, and optimize tastecode_ui. Include likely root cause, affected UI surface, files to inspect, tests to add, and implementation steps. First error: %s", first.Message)
+	return &uiErrorSummaryDTO{
+		Count:           count,
+		Errors:          errors,
+		Summary:         summary,
+		SuggestedPrompt: prompt,
+	}
+}
+
+func plural(count int) string {
+	if count == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func truncateUIErrorField(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	return value[:limit] + "..."
 }
 
 func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, error) {
@@ -1767,10 +2101,16 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = min(parsed, 2000)
 	}
-	sources := candidateLogSources(s.cfg)
+	scope := s.logRequestScope(r)
+	sources := candidateLogSources(s.cfg, scope.sessionIDs())
 	resp := logsResponse{
 		Sources: make([]logSourceDTO, 0, len(sources)),
 		Lines:   make([]logLineDTO, 0, limit),
+		Scope: logScopeDTO{
+			ChatID:    scope.chatID,
+			SessionID: scope.primarySessionID(),
+			Workspace: filepath.ToSlash(scope.workspaceRoot),
+		},
 	}
 	perSource := max(20, limit/max(1, len(sources)))
 	for _, source := range sources {
@@ -1802,7 +2142,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
-			resp.Lines = append(resp.Lines, parseLogLineDTO(source, line))
+			parsed := parseLogLineDTO(source, line)
+			if !scope.matches(parsed, source) {
+				continue
+			}
+			resp.Lines = append(resp.Lines, parsed)
 		}
 	}
 	sort.SliceStable(resp.Lines, func(i, j int) bool {
@@ -1819,15 +2163,95 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-type logSource struct {
-	Kind string
-	Path string
+type logRequestScope struct {
+	chatID        string
+	workspaceRoot string
+	sessionID     string
+	agentIDs      map[string]bool
 }
 
-func candidateLogSources(cfg Config) []logSource {
+func (s *Server) logRequestScope(r *http.Request) logRequestScope {
+	scope := logRequestScope{agentIDs: map[string]bool{}}
+	if r != nil {
+		scope.chatID = strings.TrimSpace(r.URL.Query().Get("chatId"))
+		scope.sessionID = strings.TrimSpace(firstNonEmpty(
+			r.URL.Query().Get("sessionId"),
+			r.URL.Query().Get("sessionID"),
+		))
+	}
+	scope.workspaceRoot = s.requestWorkspaceRoot(r)
+	if scope.sessionID == "" && scope.chatID != "" && s.cfg.LogSessionForChat != nil {
+		if sessionID, err := s.cfg.LogSessionForChat(scope.chatID, scope.workspaceRoot); err == nil {
+			scope.sessionID = strings.TrimSpace(sessionID)
+		}
+	}
+	if workforce := s.currentWorkforce(r); workforce != nil {
+		for _, team := range workforce.Teams {
+			for _, agent := range team.Agents {
+				if id := strings.TrimSpace(agent.AgentID); id != "" {
+					scope.agentIDs[id] = true
+				}
+			}
+		}
+		for _, agent := range workforce.Agents {
+			if id := strings.TrimSpace(agent.AgentID); id != "" {
+				scope.agentIDs[id] = true
+			}
+		}
+	}
+	return scope
+}
+
+func (s logRequestScope) active() bool {
+	return s.chatID != "" || s.sessionID != ""
+}
+
+func (s logRequestScope) primarySessionID() string {
+	return strings.TrimSpace(s.sessionID)
+}
+
+func (s logRequestScope) sessionIDs() []string {
+	if strings.TrimSpace(s.sessionID) == "" {
+		return nil
+	}
+	return []string{strings.TrimSpace(s.sessionID)}
+}
+
+func (s logRequestScope) matches(line logLineDTO, source logSource) bool {
+	if !s.active() {
+		return true
+	}
+	if s.chatID != "" && strings.TrimSpace(line.ChatID) == s.chatID {
+		return true
+	}
+	if s.sessionID != "" {
+		if strings.TrimSpace(line.SessionID) == s.sessionID {
+			return true
+		}
+		if strings.TrimSpace(source.SessionID) == s.sessionID {
+			return true
+		}
+	}
+	if len(s.agentIDs) > 0 {
+		for _, key := range []string{"agent_id", "agentId", "agent"} {
+			if s.agentIDs[strings.TrimSpace(line.Fields[key])] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type logSource struct {
+	Kind      string
+	Path      string
+	SessionID string
+}
+
+func candidateLogSources(cfg Config, scopedSessionIDs []string) []logSource {
 	seen := map[string]bool{}
 	sources := make([]logSource, 0, 6)
-	add := func(kind string, path string) {
+	add := func(kind string, path string, sessionID string) {
 		path = strings.TrimSpace(path)
 		if path == "" {
 			return
@@ -1840,19 +2264,23 @@ func candidateLogSources(cfg Config) []logSource {
 			return
 		}
 		seen[key] = true
-		sources = append(sources, logSource{Kind: kind, Path: key})
+		sources = append(sources, logSource{Kind: kind, Path: key, SessionID: strings.TrimSpace(sessionID)})
 	}
 	for _, path := range cfg.LogPaths {
-		add("custom", path)
+		add("custom", path, "")
 	}
 	active := logger.Default()
-	add("process", active.Path())
-	add("process", logger.DefaultLogPath())
-	if strings.TrimSpace(cfg.SessionID) != "" {
-		add("session", active.SessionLogPath(cfg.SessionID))
-		add("session", logger.DefaultSessionLogPath(cfg.SessionID))
-		add("trace", active.TracePath(cfg.SessionID))
-		add("trace", logger.DefaultTracePath(cfg.SessionID))
+	add("process", active.Path(), "")
+	add("process", logger.DefaultLogPath(), "")
+	sessionIDs := uniqueSortedStrings(scopedSessionIDs)
+	if len(sessionIDs) == 0 && strings.TrimSpace(cfg.SessionID) != "" {
+		sessionIDs = []string{strings.TrimSpace(cfg.SessionID)}
+	}
+	for _, sessionID := range sessionIDs {
+		add("session", active.SessionLogPath(sessionID), sessionID)
+		add("session", logger.DefaultSessionLogPath(sessionID), sessionID)
+		add("trace", active.TracePath(sessionID), sessionID)
+		add("trace", logger.DefaultTracePath(sessionID), sessionID)
 	}
 	return sources
 }
@@ -1902,9 +2330,10 @@ func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
 
 func parseLogLineDTO(source logSource, line string) logLineDTO {
 	dto := logLineDTO{
-		Kind:   source.Kind,
-		Source: filepath.ToSlash(source.Path),
-		Line:   line,
+		Kind:      source.Kind,
+		Source:    filepath.ToSlash(source.Path),
+		SessionID: strings.TrimSpace(source.SessionID),
+		Line:      line,
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(line), &parsed); err != nil {
@@ -1914,10 +2343,39 @@ func parseLogLineDTO(source logSource, line string) logLineDTO {
 	dto.Timestamp = firstLogString(parsed, "time", "timestamp", "ts")
 	dto.Level = strings.ToUpper(firstLogString(parsed, "level", "severity", "type"))
 	dto.Message = firstLogString(parsed, "msg", "message", "name", "event")
+	dto.ChatID = firstLogString(parsed, "chat_id", "chatId", "chat")
+	if sessionID := firstLogString(parsed, "session_id", "sessionId", "session"); sessionID != "" {
+		dto.SessionID = sessionID
+	}
+	dto.Error = firstLogString(parsed, "error", "err", "exception", "panic")
+	dto.Fields = compactLogFields(parsed)
 	if dto.Message == "" {
 		dto.Message = previewLogMessage(line)
 	}
 	return dto
+}
+
+func compactLogFields(parsed map[string]interface{}) map[string]string {
+	keys := []string{
+		"tool", "tool_name", "toolName", "command", "path", "file", "cwd",
+		"workspace", "workspaceRoot", "provider", "model", "status", "duration_ms",
+		"exit_code", "operation", "phase", "turn_id", "request_id",
+		"agent_id", "agentId", "agent", "name", "activity", "event", "derived_state",
+		"manifest_file", "output_file", "workspace_mode",
+	}
+	fields := map[string]string{}
+	for _, key := range keys {
+		if value, ok := parsed[key]; ok {
+			text := strings.TrimSpace(fmt.Sprint(value))
+			if text != "" && text != "<nil>" {
+				fields[key] = text
+			}
+		}
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return fields
 }
 
 func firstLogString(parsed map[string]interface{}, keys ...string) string {
@@ -1974,7 +2432,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	encoder := json.NewEncoder(w)
 	writer := &streamWriter{encoder: encoder, flusher: flusher}
 	writer.Write(streamEvent{Type: "start"})
-	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
+	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start, s.cfg.WorkforceStatus)
 	defer stopHeartbeat()
 
 	emit := func(event tui.BubbleREPLStreamEvent) {
@@ -1991,6 +2449,9 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		turnCtx, finishTurn := s.beginTurnContext(chatID)
 		defer finishTurn()
+		if req.DangerouslyDisableSandbox {
+			turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+		}
 		result, err = s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
 	} else {
 		if !s.turnMu.TryLock() {
@@ -1998,10 +2459,17 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 			s.turnMu.Lock()
 		}
 		defer s.turnMu.Unlock()
-		result, err = s.cfg.Submit(r.Context(), req.Input, emit)
+		turnCtx := r.Context()
+		if req.DangerouslyDisableSandbox {
+			turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+		}
+		result, err = s.cfg.Submit(turnCtx, req.Input, emit)
 	}
 	if err != nil {
 		stopHeartbeat()
+		if summary := s.drainUIErrorSummary(); summary != nil {
+			writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+		}
 		writer.Write(streamEvent{
 			Type:       "error",
 			Error:      err.Error(),
@@ -2011,11 +2479,54 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopHeartbeat()
+	if summary := s.drainUIErrorSummary(); summary != nil {
+		writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+	}
 	writer.Write(streamEvent{
 		Type:       "done",
 		Result:     submitResultFromTUI(result),
 		DurationMS: time.Since(start).Milliseconds(),
 	})
+}
+
+func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	workforce := s.currentWorkforce(r)
+	if workforce == nil {
+		writeJSON(w, http.StatusOK, workforceDTO{})
+		return
+	}
+	writeJSON(w, http.StatusOK, workforceFromTUI(*workforce))
+}
+
+func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent {
+	if s.cfg.WorkforceStatus != nil {
+		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
+			if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
+				return workforce
+			}
+		}
+	}
+	return s.workforceFromTeamList(r)
+}
+
+func (s *Server) workforceFromTeamList(r *http.Request) *tui.BubbleREPLWorkforceEvent {
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return nil
+	}
+	event, err := webUITeamListWorkforce(context.Background(), workspaceRoot)
+	if err != nil {
+		logger.Default().Debug("webui workforce team_list fallback failed",
+			"workspace_root", workspaceRoot,
+			"error", err.Error(),
+		)
+		return nil
+	}
+	return event
 }
 
 func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
@@ -2083,7 +2594,7 @@ func turnContextKey(chatID string) string {
 	return key
 }
 
-func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {
+func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time, workforceStatus func() *tui.BubbleREPLWorkforceEvent) func() {
 	interval := turnStreamHeartbeatInterval
 	if interval <= 0 {
 		return func() {}
@@ -2100,6 +2611,11 @@ func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started
 					Type:       "heartbeat",
 					DurationMS: time.Since(started).Milliseconds(),
 				})
+				if workforceStatus != nil {
+					if workforce := workforceStatus(); workforce != nil {
+						writer.Write(streamEvent{Type: "workforce", Workforce: workforceFromTUI(*workforce)})
+					}
+				}
 			case <-done:
 				return
 			case <-ctx.Done():

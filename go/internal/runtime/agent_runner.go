@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,7 +76,10 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
 				continue
 			}
-			return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+			writeAgentFailureConversationPreview(job, finalErr)
+			markRuntimeAgentFailed(&job.Manifest, finalErr)
+			return finalErr
 		}
 		if missing := missingAgentRequiredCapabilities(client, attempt); len(missing) > 0 {
 			lastErr = fmt.Errorf("model %s is missing required capabilities: %s", client.Model(), strings.Join(missing, ", "))
@@ -83,7 +87,10 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				recordAgentFallbackAttempt(&job.Manifest, attempt, lastErr)
 				continue
 			}
-			return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+			writeAgentFailureConversationPreview(job, finalErr)
+			markRuntimeAgentFailed(&job.Manifest, finalErr)
+			return finalErr
 		}
 		tracker := &agentRunTracker{}
 		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
@@ -97,12 +104,21 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 			recordAgentFallbackAttempt(&job.Manifest, attempt, err)
 			continue
 		}
-		return fmt.Errorf("%w%s", err, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+		finalErr := fmt.Errorf("%w%s", err, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+		writeAgentFailureConversationPreview(job, finalErr)
+		markRuntimeAgentFailed(&job.Manifest, finalErr)
+		return finalErr
 	}
 	if lastErr != nil {
-		return fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+		finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+		writeAgentFailureConversationPreview(job, finalErr)
+		markRuntimeAgentFailed(&job.Manifest, finalErr)
+		return finalErr
 	}
-	return fmt.Errorf("agent has no runnable model route%s", agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+	finalErr := fmt.Errorf("agent has no runnable model route%s", agentModelSwitchGuidance(cfg, job.Manifest, attempts))
+	writeAgentFailureConversationPreview(job, finalErr)
+	markRuntimeAgentFailed(&job.Manifest, finalErr)
+	return finalErr
 }
 
 func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
@@ -115,19 +131,39 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	)
 	agentSession := session.New()
 	agentSession.WithWorkspaceRoot(workspaceDir)
+	liveConversationPath := ""
 	if job.Manifest.ManifestFile != "" {
-		sessionPath := filepath.Join(filepath.Dir(job.Manifest.ManifestFile), job.Manifest.AgentID+".session.jsonl")
+		manifestDir := filepath.Dir(job.Manifest.ManifestFile)
+		sessionPath := filepath.Join(manifestDir, job.Manifest.AgentID+".session.jsonl")
 		agentSession.WithPersistencePath(sessionPath)
+		liveConversationPath = filepath.Join(manifestDir, job.Manifest.AgentID+".conversation.json")
+		logger.Default().Debug("runtime agent progress tracking initialized",
+			"agent_id", job.Manifest.AgentID,
+			"manifest_file", job.Manifest.ManifestFile,
+			"session_path", sessionPath,
+			"live_conversation_path", liveConversationPath,
+		)
+		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{{
+			Role: "user",
+			Text: compactAgentConversationText(job.Prompt),
+		}})
+	} else {
+		logger.Default().Debug("runtime agent progress tracking limited",
+			"agent_id", job.Manifest.AgentID,
+			"reason", "manifest_file_empty",
+		)
 	}
 
 	allowedTools := allowedToolNamesForAgentJob(job.AllowedTools)
 	subagentExecutor := NewSubagentToolExecutorForWorkspace(workspaceDir, allowedTools)
 	trackingExecutor := &mutationTrackingToolExecutor{inner: subagentExecutor, tracker: tracker}
+	profile := BuildTaskContextProfile(job.Prompt, stringPtrTrim(job.Manifest.SubagentType), stringPtrTrim(job.Manifest.Responsibility))
+	filteredContext := filteredProjectContextForAgent(workspaceDir, profile)
 	rt := New(agentSession, client,
 		WithAllowedTools(allowedTools),
 		WithToolExecutor(trackingExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
-		WithWorkspacePromptContext(workspaceDir),
+		WithProjectContext(filteredContext.Context),
 		WithMaxIterations(8),
 	)
 
@@ -139,12 +175,27 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			if tracker != nil {
 				tracker.observeEvent(event)
 			}
+			logRuntimeAgentProgressEvent(job.Manifest.AgentID, event, streamed.Len())
 			if event.IsText() {
 				streamed.WriteString(event.TextDelta)
+				writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
+					{Role: "user", Text: compactAgentConversationText(job.Prompt)},
+					{Role: "assistant", Text: compactAgentConversationText(streamed.String())},
+				})
 			}
 		}),
 	)
 	if err != nil {
+		logger.Default().Debug("runtime agent turn failed",
+			"agent_id", job.Manifest.AgentID,
+			"status", job.Manifest.Status,
+			"current_activity", job.Manifest.CurrentActivity,
+			"manifest_file", job.Manifest.ManifestFile,
+			"workspace_dir", workspaceDir,
+			"streamed_chars", streamed.Len(),
+			"error", err.Error(),
+		)
+		updateAgentCurrentActivity(&job.Manifest, "runtime error")
 		return err
 	}
 
@@ -157,6 +208,15 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	}
 	job.Result = result
 	updateAgentCurrentActivity(&job.Manifest, "writing result")
+	logger.Default().Debug("runtime agent turn completed",
+		"agent_id", job.Manifest.AgentID,
+		"status", job.Manifest.Status,
+		"current_activity", job.Manifest.CurrentActivity,
+		"manifest_file", job.Manifest.ManifestFile,
+		"workspace_dir", workspaceDir,
+		"streamed_chars", streamed.Len(),
+		"result_chars", len(result),
+	)
 
 	if job.Manifest.OutputFile != "" {
 		if err := appendAgentResult(job.Manifest.OutputFile, result); err != nil {
@@ -165,6 +225,108 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	}
 	logger.Default().Debug("runtime agent wrote result", "agent_id", job.Manifest.AgentID, "output_file", job.Manifest.OutputFile, "result_chars", len(result))
 	return nil
+}
+
+func writeAgentLiveConversationPreview(path string, lines []teamAgentConversationLine) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	cleaned := make([]teamAgentConversationLine, 0, len(lines))
+	for _, line := range lines {
+		role := strings.TrimSpace(line.Role)
+		text := strings.TrimSpace(line.Text)
+		if text == "" {
+			continue
+		}
+		if role == "" {
+			role = "message"
+		}
+		cleaned = append(cleaned, teamAgentConversationLine{Role: role, Text: compactAgentConversationText(text)})
+	}
+	if len(cleaned) == 0 {
+		logger.Default().Debug("runtime agent live conversation skipped",
+			"path", path,
+			"reason", "no_nonempty_lines",
+			"input_lines", len(lines),
+		)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		logger.Default().Debug("runtime agent live conversation mkdir failed",
+			"path", path,
+			"error", err.Error(),
+		)
+		return
+	}
+	data, err := json.Marshal(cleaned)
+	if err != nil {
+		logger.Default().Debug("runtime agent live conversation marshal failed",
+			"path", path,
+			"line_count", len(cleaned),
+			"error", err.Error(),
+		)
+		return
+	}
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		logger.Default().Debug("runtime agent live conversation write failed",
+			"path", path,
+			"line_count", len(cleaned),
+			"error", err.Error(),
+		)
+		return
+	}
+	logger.Default().Debug("runtime agent live conversation written",
+		"path", path,
+		"line_count", len(cleaned),
+		"bytes", len(data),
+	)
+}
+
+func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
+	if job == nil || strings.TrimSpace(job.Manifest.ManifestFile) == "" || strings.TrimSpace(job.Manifest.AgentID) == "" {
+		return
+	}
+	path := filepath.Join(filepath.Dir(job.Manifest.ManifestFile), job.Manifest.AgentID+".conversation.json")
+	lines := loadAgentLiveConversationPreview(&job.Manifest)
+	if len(lines) == 0 {
+		if prompt := strings.TrimSpace(job.Prompt); prompt != "" {
+			lines = append(lines, teamAgentConversationLine{Role: "user", Text: compactAgentConversationText(prompt)})
+		}
+	}
+	message := "Agent failed before finishing."
+	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
+		message = "Agent failed: " + cause.Error()
+	}
+	if len(lines) == 0 || strings.TrimSpace(lines[len(lines)-1].Text) != compactAgentConversationText(message) {
+		lines = append(lines, teamAgentConversationLine{Role: "error", Text: compactAgentConversationText(message)})
+	}
+	writeAgentLiveConversationPreview(path, lines)
+}
+
+func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, streamedChars int) {
+	switch event.Type {
+	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, "error":
+	default:
+		if !event.IsText() {
+			return
+		}
+	}
+	args := []any{
+		"agent_id", agentID,
+		"event_type", event.Type,
+		"streamed_chars", streamedChars,
+	}
+	if strings.TrimSpace(event.ToolName) != "" {
+		args = append(args, "tool_name", event.ToolName)
+	}
+	if event.IsError {
+		args = append(args, "is_error", true)
+	}
+	if event.IsText() {
+		args = append(args, "text_delta_chars", len(event.TextDelta))
+	}
+	logger.Default().Debug("runtime agent progress event", args...)
 }
 
 func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
@@ -211,8 +373,61 @@ func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	if activity == "" || manifest.CurrentActivity == activity {
 		return
 	}
+	previous := manifest.CurrentActivity
 	manifest.CurrentActivity = activity
-	_ = tools.SaveAgentManifest(manifest)
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		logger.Default().Debug("runtime agent activity save failed",
+			"agent_id", manifest.AgentID,
+			"previous_activity", previous,
+			"current_activity", activity,
+			"manifest_file", manifest.ManifestFile,
+			"error", err.Error(),
+		)
+		return
+	}
+	logger.Default().Debug("runtime agent activity updated",
+		"agent_id", manifest.AgentID,
+		"previous_activity", previous,
+		"current_activity", activity,
+		"manifest_file", manifest.ManifestFile,
+	)
+}
+
+func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
+	if manifest == nil {
+		return
+	}
+	message := "runtime error"
+	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
+		message = cause.Error()
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	blocker := tools.ClassifyLaneBlockerForRuntime(message)
+	manifest.Status = "failed"
+	manifest.DerivedState = "failed"
+	manifest.CompletedAt = &now
+	manifest.CurrentActivity = "failed: " + blocker.Class
+	manifest.CurrentBlocker = &blocker
+	manifest.Error = &message
+	manifest.LaneEvents = append(manifest.LaneEvents,
+		tools.LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
+		tools.LaneEvent{Name: "failed", At: now, Detail: &blocker.Message},
+	)
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		logger.Default().Debug("runtime agent failure save failed",
+			"agent_id", manifest.AgentID,
+			"manifest_file", manifest.ManifestFile,
+			"error", err.Error(),
+			"cause", message,
+		)
+		return
+	}
+	logger.Default().Debug("runtime agent marked failed",
+		"agent_id", manifest.AgentID,
+		"manifest_file", manifest.ManifestFile,
+		"blocker_class", blocker.Class,
+		"error", message,
+	)
 }
 
 type agentRunAttempt struct {

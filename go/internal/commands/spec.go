@@ -89,6 +89,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
 	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
 	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
+	{Name: "superpower", Aliases: []string{"superpowers"}, Summary: "Use bundled Superpowers software-development skills", ArgumentHint: strPtr("<guide|list|search|load|run> [skill] [args]"), ResumeSupported: true},
 	{Name: "video", Summary: "Plan or build short-form video workflows", ArgumentHint: strPtr("<new|ugc|clip|reframe|demo|youtube|storyboard|render-plan|status> [args]"), ResumeSupported: true},
 	{Name: "voice", Summary: "Plan or execute speech, TTS, dubbing, and audio workflows", ArgumentHint: strPtr("<plan|build|status|tts|stt|translate|dub|isolate|youtube> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
@@ -407,7 +408,7 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
-var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "voice", "provider", "models"}
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "superpower", "video", "voice", "provider", "models"}
 
 // DefaultSlashCommandSuggestions returns the curated command guide shown for an
 // empty slash prompt in the TUI.
@@ -554,6 +555,8 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	switch command {
 	case "gsd":
 		return suggestGSDArguments(remainder, limit)
+	case "superpower", "superpowers":
+		return suggestSuperpowerArguments(remainder, limit)
 	case "video":
 		return suggestVideoArguments(remainder, limit)
 	case "voice":
@@ -565,6 +568,35 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	default:
 		return nil
 	}
+}
+
+func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/superpower guide", Summary: "Show the full Superpowers software-development flow"},
+		{Command: "/superpower run", Hint: "using-superpowers", Summary: "Bootstrap Superpowers skill-selection rules"},
+		{Command: "/superpower run", Hint: "brainstorming \"<idea>\"", Summary: "Refine a rough feature idea into an approved design"},
+		{Command: "/superpower run", Hint: "writing-plans <spec>", Summary: "Create an implementation plan from a spec or requirements"},
+		{Command: "/superpower run", Hint: "test-driven-development \"<task>\"", Summary: "Use red-green-refactor for a feature or bugfix"},
+		{Command: "/superpower run", Hint: "systematic-debugging \"<issue>\"", Summary: "Investigate an issue through root-cause debugging"},
+		{Command: "/superpower run", Hint: "subagent-driven-development <plan>", Summary: "Execute an implementation plan with subagent review loops"},
+		{Command: "/superpower run", Hint: "finishing-a-development-branch", Summary: "Verify, integrate, and clean up completed work"},
+		{Command: "/superpower search", Hint: "<query>", Summary: "Search bundled Superpowers skills"},
+		{Command: "/superpower load", Hint: "<skill>", Summary: "Load a bundled Superpowers skill"},
+		{Command: "/superpower list", Summary: "List bundled Superpowers skills"},
+	}
+	remainder = strings.ToLower(strings.TrimSpace(remainder))
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		candidate := strings.TrimPrefix(item.Command, "/superpower ")
+		text := strings.ToLower(strings.TrimSpace(candidate + " " + item.Hint + " " + item.Summary))
+		if remainder == "" || strings.Contains(text, remainder) || strings.HasPrefix(candidate, remainder) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
