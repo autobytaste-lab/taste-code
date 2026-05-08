@@ -347,7 +347,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat: parse superpower strea
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
 - Create: `clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart`
 
-- [ ] **Step 1: Write failing lifecycle helper tests**
+- [x] **Step 1: Write failing lifecycle helper tests**
 
 Create `clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart` with:
 
@@ -403,7 +403,7 @@ void main() {
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -414,7 +414,7 @@ flutter test test/superpower_state_lifecycle_test.dart
 
 Expected: FAIL because the helper functions are not defined.
 
-- [ ] **Step 3: Add pure helper functions**
+- [x] **Step 3: Add pure helper functions**
 
 In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `ProjectSuperpowerStreamEvent`, add:
 
@@ -442,7 +442,7 @@ bool shouldOpenSuperpowerTabForState(ProjectSuperpowerState state) {
 }
 ```
 
-- [ ] **Step 4: Run lifecycle tests**
+- [x] **Step 4: Run lifecycle tests**
 
 Run:
 
@@ -453,7 +453,7 @@ flutter test test/superpower_state_lifecycle_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit Task 3**
+- [x] **Step 5: Commit Task 3**
 
 Run:
 
