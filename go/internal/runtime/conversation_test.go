@@ -1277,3 +1277,47 @@ func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
 		t.Fatalf("assistant implementation text should be blocked")
 	}
 }
+
+func TestRuntimeInfersSuperpowerSpecFromToolResult(t *testing.T) {
+	sess := session.New()
+	r := New(sess, newConversationTestClient(t, "http://127.0.0.1:9"))
+	r.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+
+	state := r.InferSuperpowerFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "wrote file")
+	if !state.MilestoneComplete(MilestoneSpecWritten) {
+		t.Fatalf("spec_written not inferred")
+	}
+	if got := r.SuperpowerState().SpecPath; got != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+		t.Fatalf("persisted spec path = %q", got)
+	}
+}
+
+func TestRuntimeInfersSuperpowerApprovalFromUserTurn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Ready for writing-plans."}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	r := New(sess, newConversationTestClient(t, server.URL))
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.MarkMilestone(MilestoneSpecCommitted)
+	state.MarkMilestone(MilestoneSpecSelfReviewed)
+	r.SetSuperpowerState(state)
+
+	if _, err := r.RunTurn(context.Background(), "approved, proceed"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	got := r.SuperpowerState()
+	if got.Status != SuperpowerStatusCleared || got.Blocked {
+		t.Fatalf("state not cleared: status=%q blocked=%v", got.Status, got.Blocked)
+	}
+	if !got.MilestoneComplete(MilestoneWritingPlansReady) {
+		t.Fatalf("writing_plans_ready not inferred")
+	}
+}

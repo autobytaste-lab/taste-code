@@ -162,6 +162,87 @@ func (s *SuperpowerState) recomputeBrainstormingGate() {
 
 var implementationIntentPattern = regexp.MustCompile("(?i)(i['’]?ll|i will|let me|now)\\s+(implement|edit|modify|create|write code|patch|scaffold|build)|```diff|git apply|cat >|apply_patch")
 
+var superpowerSpecPathPattern = regexp.MustCompile(`(?:^|[\"\s])((?:\.?/?[A-Za-z0-9._-]+/)*docs/superpowers/specs/[A-Za-z0-9._-]+-design\.md)`)
+var gitCommitHashPattern = regexp.MustCompile(`(?i)\[[^\]]*\s([0-9a-f]{7,40})\]|\b([0-9a-f]{7,40})\b`)
+var approvalTextPattern = regexp.MustCompile(`(?i)\b(approved|approve|looks good|lgtm|yes[,! ]+proceed|proceed|ship it)\b`)
+
+func (s *SuperpowerState) InferFromToolResult(toolName, input, output string) bool {
+	if s == nil || !s.IsActive() {
+		return false
+	}
+	changed := false
+	name := strings.ToLower(strings.TrimSpace(toolName))
+	combined := strings.Join([]string{input, output}, "\n")
+	if (name == "write_file" || name == "edit_file") && strings.Contains(combined, "docs/superpowers/specs/") {
+		if path := extractSuperpowerSpecPath(combined); path != "" {
+			s.SpecPath = path
+		}
+		if !s.MilestoneComplete(MilestoneSpecWritten) {
+			s.MarkMilestone(MilestoneSpecWritten)
+			changed = true
+		}
+	}
+	if name == "bash" {
+		lower := strings.ToLower(combined)
+		if strings.Contains(lower, "git commit") && strings.Contains(lower, "docs/superpowers/specs/") {
+			if path := extractSuperpowerSpecPath(combined); path != "" {
+				s.SpecPath = path
+			}
+			if hash := extractGitCommitHash(output); hash != "" {
+				s.SpecCommit = hash
+			}
+			if !s.MilestoneComplete(MilestoneSpecCommitted) {
+				s.MarkMilestone(MilestoneSpecCommitted)
+				changed = true
+			}
+		}
+		if strings.Contains(lower, "self-review") || strings.Contains(lower, "no placeholder issues found") || strings.Contains(lower, "completeness scan") {
+			if !s.MilestoneComplete(MilestoneSpecSelfReviewed) {
+				s.MarkMilestone(MilestoneSpecSelfReviewed)
+				changed = true
+			}
+		}
+	}
+	if changed {
+		s.UpdatedAtMS = uint64(time.Now().UnixMilli())
+	}
+	return changed
+}
+
+func (s *SuperpowerState) InferFromUserText(text string) bool {
+	if s == nil || !s.IsActive() || strings.TrimSpace(text) == "" {
+		return false
+	}
+	if !s.MilestoneComplete(MilestoneSpecWritten) || !s.MilestoneComplete(MilestoneSpecCommitted) || !s.MilestoneComplete(MilestoneSpecSelfReviewed) {
+		return false
+	}
+	if !approvalTextPattern.MatchString(text) {
+		return false
+	}
+	s.MarkMilestone(MilestoneUserReviewApproved)
+	return true
+}
+
+func extractSuperpowerSpecPath(text string) string {
+	match := superpowerSpecPathPattern.FindStringSubmatch(text)
+	if len(match) < 2 {
+		return ""
+	}
+	path := strings.Trim(match[1], "\"'`.,;:()[]{}")
+	path = strings.TrimPrefix(path, "./")
+	return path
+}
+
+func extractGitCommitHash(text string) string {
+	match := gitCommitHashPattern.FindStringSubmatch(text)
+	for i := 1; i < len(match); i++ {
+		if match[i] != "" {
+			return match[i]
+		}
+	}
+	return ""
+}
+
 func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 	if !s.IsActive() || !s.Blocked || strings.TrimSpace(text) == "" {
 		return SuperpowerBlockResult{}

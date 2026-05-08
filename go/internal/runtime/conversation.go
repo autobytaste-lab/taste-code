@@ -352,6 +352,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	}
 
 	if !sessionHasPendingWork {
+		r.InferSuperpowerFromUserText(userInput)
 		if err := r.session.PushUserText(userInput); err != nil {
 			return nil, fmt.Errorf("push user text: %w", err)
 		}
@@ -1142,6 +1143,8 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 	}
 
+	r.InferSuperpowerFromToolResult(tu.ToolName, effectiveInput, output)
+
 	// Post-tool hook (success path)
 	var postHookMessages []string
 	if r.hookRunner != nil {
@@ -1581,6 +1584,34 @@ func (r *ConversationRuntime) MarkSuperpowerMilestone(milestone SuperpowerMilest
 	state := SuperpowerStateFromSession(r.session.Superpower)
 	state.MarkMilestone(milestone)
 	r.session.Superpower = state.ToSessionState()
+	return state
+}
+
+// InferSuperpowerFromToolResult updates active Superpower gate state from a completed tool call.
+func (r *ConversationRuntime) InferSuperpowerFromToolResult(toolName, input, output string) SuperpowerState {
+	if r == nil || r.session == nil {
+		return SuperpowerState{Status: SuperpowerStatusInactive}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := SuperpowerStateFromSession(r.session.Superpower)
+	if state.InferFromToolResult(toolName, input, output) {
+		r.session.Superpower = state.ToSessionState()
+	}
+	return state
+}
+
+// InferSuperpowerFromUserText updates active Superpower gate state from explicit user approval text.
+func (r *ConversationRuntime) InferSuperpowerFromUserText(text string) SuperpowerState {
+	if r == nil || r.session == nil {
+		return SuperpowerState{Status: SuperpowerStatusInactive}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := SuperpowerStateFromSession(r.session.Superpower)
+	if state.InferFromUserText(text) {
+		r.session.Superpower = state.ToSessionState()
+	}
 	return state
 }
 
