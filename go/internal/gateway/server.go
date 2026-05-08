@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -33,6 +35,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, s.handleCreateProject)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/gateway/audit":
 		s.withAuth(w, r, s.handleAudit)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/files"):
+		s.withAuth(w, r, s.handleReadProjectFile)
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/files"):
+		s.withAuth(w, r, s.handleWriteProjectFile)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/sessions"):
 		s.withAuth(w, r, s.handleCreateRuntimeSession)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):
@@ -98,6 +104,67 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ PairedDev
 		return
 	}
 	writeJSON(w, http.StatusOK, events)
+}
+
+func projectIDFromFilesPath(path string) (ProjectID, bool) {
+	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "files" {
+		return "", false
+	}
+	return ProjectID(parts[0]), true
+}
+
+func (s *Server) handleReadProjectFile(w http.ResponseWriter, r *http.Request, device PairedDevice) {
+	projectID, ok := projectIDFromFilesPath(r.URL.Path)
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	relativePath := r.URL.Query().Get("path")
+	absolutePath, err := s.cfg.Projects.ResolveProjectPath(r.Context(), projectID, relativePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "file_path_invalid", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	data, err := os.ReadFile(absolutePath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "file_read_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	_, _ = s.cfg.Audit.Record(r.Context(), AuditEvent{Type: AuditFileOperation, ActorID: device.OwnerID, DeviceID: device.ID, ProjectID: projectID, Target: relativePath, Result: "read", RequestID: requestID(r)})
+	writeJSON(w, http.StatusOK, map[string]string{"path": relativePath, "content": string(data)})
+}
+
+func (s *Server) handleWriteProjectFile(w http.ResponseWriter, r *http.Request, device PairedDevice) {
+	projectID, ok := projectIDFromFilesPath(r.URL.Path)
+	if !ok {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	absolutePath, err := s.cfg.Projects.ResolveProjectPath(r.Context(), projectID, input.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "file_path_invalid", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o755); err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "file_write_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	if err := os.WriteFile(absolutePath, []byte(input.Content), 0o644); err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "file_write_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	_, _ = s.cfg.Audit.Record(r.Context(), AuditEvent{Type: AuditFileOperation, ActorID: device.OwnerID, DeviceID: device.ID, ProjectID: projectID, Target: input.Path, Result: "write", RequestID: requestID(r)})
+	writeJSON(w, http.StatusOK, map[string]string{"path": input.Path, "status": "written"})
 }
 
 func projectIDFromSessionPath(path string) (ProjectID, bool) {
