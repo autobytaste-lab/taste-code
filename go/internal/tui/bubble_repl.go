@@ -14,6 +14,7 @@ import (
 	"time"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
+	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -268,6 +269,7 @@ type bubbleResponseMsg struct {
 	Result   BubbleREPLSubmitResult
 	Err      error
 	Duration time.Duration
+	TurnDiff *gitpkg.DiffSummary
 }
 
 type bubbleStreamDeltaMsg struct {
@@ -322,6 +324,7 @@ type bubbleSubmitDoneMsg struct {
 	Result   BubbleREPLSubmitResult
 	Err      error
 	Duration time.Duration
+	TurnDiff *gitpkg.DiffSummary
 }
 
 type bubbleAnimationTickMsg time.Time
@@ -410,6 +413,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		}
+		m.applyTurnDiffSummary(msg.TurnDiff)
 		m.applyTurnChangedFilesToSummary()
 		m.scrollAfterHistoryChange()
 		return m, m.afterTurnCmd()
@@ -438,6 +442,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.streamingAssistantContentEmpty() {
 				m.removeEmptyStreamingAssistant()
 				m.appendToolEntries(msg.Result.Tools, msg.Duration)
+				m.applyTurnDiffSummary(msg.TurnDiff)
 				m.applyTurnChangedFilesToSummary()
 				m.finish = ""
 				m.scrollAfterHistoryChange()
@@ -454,6 +459,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errText = ""
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		}
+		m.applyTurnDiffSummary(msg.TurnDiff)
 		m.applyTurnChangedFilesToSummary()
 		m.finish = ""
 		m.llmOutputTokens = 0
@@ -770,7 +776,7 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	m.turnChangedStats = nil
 	m.turnSummaryIndex = len(m.history) - 1
 	m.scrollToBottom()
-	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
+	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.cfg.CWD, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
 }
 
 func (m *bubbleREPLModel) afterTurnCmd() tea.Cmd {
@@ -1031,18 +1037,21 @@ func runClipboardCommand(candidate clipboardCommand, text string) error {
 	return nil
 }
 
-func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string) tea.Cmd {
+func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
+		startRef, _ := gitpkg.HeadRef(ctx, cwd)
 		result, err := submit(ctx, input, func(BubbleREPLStreamEvent) {})
-		return bubbleResponseMsg{Input: input, Result: result, Err: err, Duration: time.Since(started)}
+		turnDiff := collectTurnDiff(ctx, cwd, startRef)
+		return bubbleResponseMsg{Input: input, Result: result, Err: err, Duration: time.Since(started), TurnDiff: turnDiff}
 	}
 }
 
-func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input string, streamCh chan tea.Msg) tea.Cmd {
+func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string, streamCh chan tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
 			started := time.Now()
+			startRef, _ := gitpkg.HeadRef(ctx, cwd)
 			output, err := submit(ctx, input, func(event BubbleREPLStreamEvent) {
 				if event.Text != "" {
 					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: event.Text}) {
@@ -1095,7 +1104,8 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 					}
 				}
 			})
-			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)})
+			turnDiff := collectTurnDiff(ctx, cwd, startRef)
+			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started), TurnDiff: turnDiff})
 			close(streamCh)
 		}()
 		return nil
@@ -1825,6 +1835,34 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 	m.history = append(m.history, entry)
 	m.recordChangedFilesFromToolEntry(entry)
 	m.markParallelRunningTools()
+}
+
+func collectTurnDiff(ctx context.Context, cwd string, startRef string) *gitpkg.DiffSummary {
+	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
+		return nil
+	}
+	endRef, err := gitpkg.HeadRef(ctx, cwd)
+	if err != nil {
+		return nil
+	}
+	summary, err := gitpkg.TurnDiffSummary(ctx, cwd, startRef, endRef)
+	if err != nil {
+		return nil
+	}
+	return &summary
+}
+
+func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
+	if summary == nil || len(summary.Files) == 0 {
+		return
+	}
+	stats := make([]changedFileSummary, 0, len(summary.Files))
+	for _, file := range summary.Files {
+		stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: file.Path, Added: file.Added, Removed: file.Removed})
+	}
+	m.turnChangedStats = stats
+	m.turnChangedFiles = changedFilePathsFromSummaries(stats)
+	m.applyTurnChangedFilesToSummary()
 }
 
 func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
