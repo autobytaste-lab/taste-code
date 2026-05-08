@@ -1,0 +1,78 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
+	t.Helper()
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	clock := func() time.Time { return now }
+	auth := NewAuthService(repo, clock)
+	owner, _ := auth.BootstrapOwner(ctx)
+	pairing, _ := auth.StartPairing(ctx, owner.ID, "test")
+	credential, _, _ := auth.CompletePairing(ctx, pairing.PairingID, pairing.Code)
+	projects := NewProjectService(repo, clock)
+	project, err := projects.OpenProject(ctx, t.TempDir(), "Demo")
+	if err != nil {
+		t.Fatalf("OpenProject: %v", err)
+	}
+	audit := NewAuditService(repo, clock, 0)
+	server := NewServer(ServerConfig{Repository: repo, Auth: auth, Audit: audit, Projects: projects, Workers: NewWorkerManager(repo, clock), Sandbox: NewDefaultSandboxAdapter(), Runtime: NewMemoryRuntimeBridge(clock), Superpower: NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), audit, clock)})
+	return server, credential, project
+}
+
+func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
+	server, credential, project := newSuperpowerServerFixture(t)
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
+	startReq.Header.Set("Authorization", "Bearer "+credential)
+	startRec := httptest.NewRecorder()
+	server.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+	var state SuperpowerProjectState
+	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
+		t.Fatalf("decode state: %v", err)
+	}
+	if state.Skill != "brainstorming" || state.NextRequired != "context_explored" {
+		t.Fatalf("unexpected state: %#v", state)
+	}
+
+	badReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/milestones", bytes.NewBufferString(`{"milestone":"design_approved"}`))
+	badReq.Header.Set("Authorization", "Bearer "+credential)
+	badRec := httptest.NewRecorder()
+	server.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusConflict {
+		t.Fatalf("bad milestone status = %d body=%s", badRec.Code, badRec.Body.String())
+	}
+	if !strings.Contains(badRec.Body.String(), "superpower_milestone_blocked") {
+		t.Fatalf("expected validation body, got %s", badRec.Body.String())
+	}
+}
+
+func TestServerSuperpowerEventsOnce(t *testing.T) {
+	server, credential, project := newSuperpowerServerFixture(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower/events?once=1", nil)
+	req.Header.Set("Authorization", "Bearer "+credential)
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("events status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("content-type = %q", ct)
+	}
+	if !strings.Contains(rec.Body.String(), "ready") {
+		t.Fatalf("expected ready event, got %s", rec.Body.String())
+	}
+}

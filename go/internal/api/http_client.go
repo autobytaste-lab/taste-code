@@ -1,12 +1,16 @@
+// HTTP transport layer with proxy config from environment variables (HTTP_PROXY/HTTPS_PROXY/NO_PROXY). Constructs *http.Client with proxy dialer and TLS settings.
 package api
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 )
+
+const providerResponseHeaderTimeout = 10 * time.Minute
 
 // ProxyConfig holds proxy-related environment variable settings.
 type ProxyConfig struct {
@@ -40,9 +44,15 @@ func (p *ProxyConfig) IsEmpty() bool {
 // BuildHTTPClient builds an http.Client that honours standard proxy env vars.
 func BuildHTTPClient(config ProxyConfig) (*http.Client, error) {
 	transport := &http.Transport{
-		MaxIdleConns:        10,
-		MaxIdleConnsPerHost: 5,
-		IdleConnTimeout:     90 * time.Second,
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		MaxIdleConnsPerHost:   5,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: providerResponseHeaderTimeout,
+		ExpectContinueTimeout: 1 * time.Second,
 	}
 
 	noProxyFilter := parseNoProxy(config.NoProxy)
@@ -69,10 +79,7 @@ func BuildHTTPClient(config ProxyConfig) (*http.Client, error) {
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
 
-	return &http.Client{
-		Timeout:   5 * time.Minute,
-		Transport: transport,
-	}, nil
+	return &http.Client{Transport: transport}, nil
 }
 
 // BuildHTTPClientOrDefault returns a client, falling back to default on error.
@@ -80,11 +87,16 @@ func BuildHTTPClientOrDefault() *http.Client {
 	client, err := BuildHTTPClient(ProxyConfigFromEnv())
 	if err != nil {
 		return &http.Client{
-			Timeout: 5 * time.Minute,
 			Transport: &http.Transport{
-				MaxIdleConns:        10,
-				MaxIdleConnsPerHost: 5,
-				IdleConnTimeout:     90 * time.Second,
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				ForceAttemptHTTP2:     true,
+				MaxIdleConns:          10,
+				MaxIdleConnsPerHost:   5,
+				IdleConnTimeout:       90 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: providerResponseHeaderTimeout,
+				ExpectContinueTimeout: 1 * time.Second,
 			},
 		}
 	}

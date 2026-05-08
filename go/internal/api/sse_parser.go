@@ -1,8 +1,10 @@
+// Incremental SSE parser: buffers incoming bytes, splits frames on double-newline boundaries, and parses each frame into typed StreamEvent values. Handles both text/event-stream and data: prefixes.
 package api
 
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -142,6 +144,10 @@ func parseFrameWithProvider(frame, provider, model string) (*types.StreamEvent, 
 		}
 	}
 
+	if event := parsePromptProcessingEvent(eventNames, dataLines); event != nil {
+		return event, nil
+	}
+
 	if len(dataLines) == 0 {
 		return nil, nil
 	}
@@ -156,6 +162,55 @@ func parseFrameWithProvider(frame, provider, model string) (*types.StreamEvent, 
 		return nil, fmt.Errorf("sse: failed to parse %s/%s event: %w", provider, model, err)
 	}
 	return event, nil
+}
+
+func parsePromptProcessingEvent(eventNames, dataLines []string) *types.StreamEvent {
+	if len(eventNames) == 0 {
+		return nil
+	}
+
+	var phase types.PromptProcessingPhase
+	switch eventNames[len(eventNames)-1] {
+	case "prompt_processing.start":
+		phase = types.PromptProcessingStart
+	case "prompt_processing.progress":
+		phase = types.PromptProcessingProgress
+	case "prompt_processing.end":
+		phase = types.PromptProcessingEnd
+	default:
+		return nil
+	}
+
+	event := &types.PromptProcessingEvent{Phase: phase}
+	if phase == types.PromptProcessingProgress {
+		event.Progress = parsePromptProcessingProgress(dataLines)
+	}
+	return &types.StreamEvent{
+		Type:             types.EventPromptProcessing,
+		PromptProcessing: event,
+	}
+}
+
+func parsePromptProcessingProgress(dataLines []string) *float32 {
+	if len(dataLines) == 0 {
+		return nil
+	}
+
+	payload := strings.Join(dataLines, "\n")
+	var raw struct {
+		Progress *float64 `json:"progress"`
+	}
+	if err := json.Unmarshal([]byte(payload), &raw); err == nil && raw.Progress != nil {
+		progress := float32(*raw.Progress)
+		return &progress
+	}
+
+	if f, err := strconv.ParseFloat(strings.TrimSpace(payload), 32); err == nil {
+		progress := float32(f)
+		return &progress
+	}
+
+	return nil
 }
 
 // parseEventJSON deserializes a JSON payload into the appropriate StreamEvent type.

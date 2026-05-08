@@ -1,3 +1,4 @@
+// Context / CommitEntry: gathers current branch name, last 5 commits, and staged files from git. Used for system-prompt injection so the LLM knows repository state at turn start.
 package git
 
 import (

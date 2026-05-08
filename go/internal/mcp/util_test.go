@@ -129,7 +129,7 @@ func TestScopedMcpConfigHash(t *testing.T) {
 
 	// Different config should produce different hash
 	changed := config.ScopedMcpServerConfig{
-		Scope:  config.ConfigSourceLocal,
+		Scope: config.ConfigSourceLocal,
 		Config: config.McpRemoteServerConfig{
 			URL:     "https://vendor.example/v2/mcp",
 			Headers: map[string]string{},
@@ -215,6 +215,24 @@ func TestCollapseUnderscores(t *testing.T) {
 		if result != tc.expected {
 			t.Errorf("collapseUnderscores(%q) = %q, want %q", tc.input, result, tc.expected)
 		}
+	}
+}
+
+func TestMcpClientTransportFromConfigPreservesRemoteTransport(t *testing.T) {
+	cfg := &config.McpRemoteServerConfig{
+		Transport: "sse",
+		URL:       "https://vendor.example/sse",
+	}
+	transport := McpClientTransportFromConfig(cfg)
+	if transport.Kind != "sse" {
+		t.Fatalf("transport.Kind = %q, want sse", transport.Kind)
+	}
+	remote, ok := transport.Payload.(RemoteTransport)
+	if !ok {
+		t.Fatalf("payload = %T, want RemoteTransport", transport.Payload)
+	}
+	if remote.URL != cfg.URL {
+		t.Fatalf("remote.URL = %q, want %q", remote.URL, cfg.URL)
 	}
 }
 

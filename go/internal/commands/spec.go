@@ -1,3 +1,4 @@
+// CommandSource enum (Builtin/InternalOnly/FeatureGated) and SlashCommandSpec: declarative command metadata including name, description, aliases, help text, and source classification.
 package commands
 
 import (
@@ -42,6 +43,12 @@ type SlashCommandSpec struct {
 	ResumeSupported bool
 }
 
+type SlashCommandArgumentSuggestion struct {
+	Command string
+	Summary string
+	Hint    string
+}
+
 // SkillSlashDispatch describes how a skill-based slash command is dispatched.
 type SkillSlashDispatch int
 
@@ -57,14 +64,16 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "help", Summary: "Show available slash commands", ResumeSupported: true},
 	{Name: "status", Summary: "Show current session status", ResumeSupported: true},
 	{Name: "sandbox", Summary: "Show sandbox isolation status", ResumeSupported: true},
-	{Name: "compact", Summary: "Compact local session history", ResumeSupported: true},
+	{Name: "compact", Summary: "Compact local session history", ArgumentHint: strPtr("[status|backups|restore <id>]"), ResumeSupported: true},
 	{Name: "model", Summary: "Show or switch the active model", ArgumentHint: strPtr("[model]")},
+	{Name: "models", Summary: "Inspect model routing and preview model assignment", ArgumentHint: strPtr("[status|health|route <responsibility> [task]]"), ResumeSupported: true},
+	{Name: "provider", Aliases: []string{"providers"}, Summary: "List or switch the active provider", ArgumentHint: strPtr("[list|use <codex|local|openai|configured-id>] [model]")},
 	{Name: "permissions", Summary: "Show or switch the active permission mode", ArgumentHint: strPtr("[read-only|workspace-write|danger-full-access]")},
 	{Name: "clear", Summary: "Start a fresh local session", ArgumentHint: strPtr("[--confirm]"), ResumeSupported: true},
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
 	{Name: "resume", Summary: "Load a saved session into the REPL", ArgumentHint: strPtr("<session-path>")},
 	{Name: "config", Summary: "Inspect Claude config files or merged sections", ArgumentHint: strPtr("[env|hooks|model|plugins]"), ResumeSupported: true},
-	{Name: "mcp", Summary: "Inspect configured MCP servers", ArgumentHint: strPtr("[list|show <server>|help]"), ResumeSupported: true},
+	{Name: "mcp", Summary: "Inspect and restart configured MCP servers", ArgumentHint: strPtr("[list|status|show <server>|tools|resources|restart <server|all>|help]"), ResumeSupported: true},
 	{Name: "memory", Summary: "Inspect loaded Claude instruction memory files", ResumeSupported: true},
 	{Name: "init", Summary: "Create a starter CLAUDE.md for this repo", ResumeSupported: true},
 	{Name: "diff", Summary: "Show git diff for current workspace changes", ResumeSupported: true},
@@ -76,10 +85,16 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "ultraplan", Summary: "Run a deep planning prompt with multi-step reasoning", ArgumentHint: strPtr("[task]")},
 	{Name: "teleport", Summary: "Jump to a file or symbol by searching the workspace", ArgumentHint: strPtr("<symbol-or-path>")},
 	{Name: "debug-tool-call", Summary: "Replay the last tool call with debug details"},
-	{Name: "export", Summary: "Export the current conversation to a file", ArgumentHint: strPtr("[file]"), ResumeSupported: true},
+	{Name: "export", Summary: "Export the current conversation to markdown, text, or JSON", ArgumentHint: strPtr("[--format markdown|text|json] [file|-]"), ResumeSupported: true},
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
-	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
+	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
+	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
+	{Name: "superpower", Aliases: []string{"superpowers"}, Summary: "Use bundled Superpowers software-development skills", ArgumentHint: strPtr("<guide|list|search|load|run> [skill] [args]"), ResumeSupported: true},
+	{Name: "video", Summary: "Plan or build short-form video workflows", ArgumentHint: strPtr("<new|ugc|clip|reframe|demo|youtube|storyboard|render-plan|status> [args]"), ResumeSupported: true},
+	{Name: "voice", Summary: "Plan or execute speech, TTS, dubbing, and audio workflows", ArgumentHint: strPtr("<plan|build|status|tts|stt|translate|dub|isolate|youtube> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
+	{Name: "autonomous", Aliases: []string{"auto"}, Summary: "Start or inspect autonomous multi-agent cowork mode", ArgumentHint: strPtr("[start <task>|status <team-id>]"), ResumeSupported: true},
+	{Name: "automation", Aliases: []string{"automate"}, Summary: "Run the next planned roadmap phase", ArgumentHint: strPtr("[status|continue]"), ResumeSupported: true},
 	{Name: "skills", Aliases: []string{"skill"}, Summary: "List, install, or invoke available skills", ArgumentHint: strPtr("[list|install <path>|help|<skill> [args]]"), ResumeSupported: true},
 	{Name: "doctor", Summary: "Diagnose setup issues and environment health", ResumeSupported: true},
 	{Name: "thinking", Summary: "Toggle showing full extended-thinking text after each thought block", ResumeSupported: true},
@@ -105,7 +120,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "fast", Summary: "Toggle fast/concise response mode", ResumeSupported: true},
 	{Name: "exit", Summary: "Exit the REPL session"},
 	{Name: "branch", Summary: "Create or switch git branches", ArgumentHint: strPtr("[name]")},
-	{Name: "rewind", Summary: "Rewind the conversation to a previous state", ArgumentHint: strPtr("[steps]")},
+	{Name: "rewind", Summary: "Rewind the conversation to a previous state", ArgumentHint: strPtr("<message-index>|--steps <count>|last-turn")},
 	{Name: "summary", Summary: "Generate a summary of the conversation", ResumeSupported: true},
 	{Name: "desktop", Summary: "Open or manage the desktop app integration"},
 	{Name: "ide", Summary: "Open or configure IDE integration", ArgumentHint: strPtr("[vscode|cursor]")},
@@ -125,9 +140,9 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "api-key", Summary: "Show or set the Anthropic API key", ArgumentHint: strPtr("[key]")},
 	{Name: "approve", Aliases: []string{"yes", "y"}, Summary: "Approve a pending tool execution"},
 	{Name: "deny", Aliases: []string{"no", "n"}, Summary: "Deny a pending tool execution"},
-	{Name: "undo", Summary: "Undo the last file write or edit"},
+	{Name: "undo", Summary: "Remove the last assistant response from session history"},
 	{Name: "stop", Summary: "Stop the current generation"},
-	{Name: "retry", Summary: "Retry the last failed message"},
+	{Name: "retry", Summary: "Prepare the last user prompt for retry"},
 	{Name: "paste", Summary: "Paste clipboard content as input"},
 	{Name: "screenshot", Summary: "Take a screenshot and add to conversation"},
 	{Name: "image", Summary: "Add an image file to the conversation", ArgumentHint: strPtr("<path>")},
@@ -183,6 +198,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "references", Summary: "Find all references to a symbol", ArgumentHint: strPtr("<symbol>")},
 	{Name: "definition", Summary: "Go to the definition of a symbol", ArgumentHint: strPtr("<symbol>")},
 	{Name: "hover", Summary: "Show hover information for a symbol", ArgumentHint: strPtr("<symbol>"), ResumeSupported: true},
+	{Name: "lsp", Summary: "Inspect and reset configured LSP servers", ArgumentHint: strPtr("[list|diagnostics|restart]"), ResumeSupported: true},
 	{Name: "diagnostics", Summary: "Show LSP diagnostics for a file", ArgumentHint: strPtr("[path]"), ResumeSupported: true},
 	{Name: "autofix", Summary: "Auto-fix all fixable diagnostics", ArgumentHint: strPtr("[path]")},
 	{Name: "multi", Summary: "Execute multiple slash commands in sequence", ArgumentHint: strPtr("<commands>")},
@@ -258,7 +274,7 @@ func slashCommandCategory(name string) string {
 		"tag", "thinkback", "copy", "share", "feedback", "rewind", "pin", "unpin",
 		"bookmarks", "context", "files", "focus", "unfocus", "retry", "stop", "undo":
 		return "Session"
-	case "model", "permissions", "config", "memory", "theme", "vim", "voice", "color",
+	case "model", "models", "permissions", "config", "memory", "theme", "vim", "voice", "color",
 		"effort", "fast", "brief", "output-style", "keybindings", "privacy-settings",
 		"stickers", "language", "profile", "max-tokens", "temperature", "system-prompt",
 		"api-key", "terminal-setup", "notifications", "telemetry", "providers", "env",
@@ -392,6 +408,32 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "superpower", "video", "voice", "provider", "models"}
+
+// DefaultSlashCommandSuggestions returns the curated command guide shown for an
+// empty slash prompt in the TUI.
+func DefaultSlashCommandSuggestions(limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	result := make([]string, 0, limit)
+	add := func(name string) {
+		if len(result) >= limit || seen[name] || FindSlashCommandSpec(name) == nil {
+			return
+		}
+		seen[name] = true
+		result = append(result, "/"+name)
+	}
+	for _, name := range defaultSlashCommandGuide {
+		add(name)
+	}
+	for _, spec := range slashCommandSpecs {
+		add(spec.Name)
+	}
+	return result
+}
+
 // LevenshteinDistance computes the Levenshtein edit distance between two strings.
 func LevenshteinDistance(left, right string) int {
 	if left == right {
@@ -495,6 +537,212 @@ func SuggestSlashCommands(input string, limit int) []string {
 			break
 		}
 		result = append(result, "/"+s.name)
+	}
+	return result
+}
+
+func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumentSuggestion {
+	if limit <= 0 {
+		return nil
+	}
+	trimmed := strings.TrimPrefix(strings.TrimLeft(input, " \t"), "/")
+	parts := strings.SplitN(trimmed, " ", 2)
+	if len(parts) < 2 {
+		return nil
+	}
+	command := strings.ToLower(strings.TrimSpace(parts[0]))
+	remainder := strings.TrimLeft(parts[1], " \t")
+	switch command {
+	case "gsd":
+		return suggestGSDArguments(remainder, limit)
+	case "superpower", "superpowers":
+		return suggestSuperpowerArguments(remainder, limit)
+	case "video":
+		return suggestVideoArguments(remainder, limit)
+	case "voice":
+		return suggestVoiceArguments(remainder, limit)
+	case "models":
+		return suggestModelsArguments(remainder, limit)
+	case "provider", "providers":
+		return suggestProviderArguments(remainder, limit)
+	default:
+		return nil
+	}
+}
+
+func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/superpower guide", Summary: "Show the full Superpowers software-development flow"},
+		{Command: "/superpower run", Hint: "using-superpowers", Summary: "Bootstrap Superpowers skill-selection rules"},
+		{Command: "/superpower run", Hint: "brainstorming \"<idea>\"", Summary: "Refine a rough feature idea into an approved design"},
+		{Command: "/superpower run", Hint: "writing-plans <spec>", Summary: "Create an implementation plan from a spec or requirements"},
+		{Command: "/superpower run", Hint: "test-driven-development \"<task>\"", Summary: "Use red-green-refactor for a feature or bugfix"},
+		{Command: "/superpower run", Hint: "systematic-debugging \"<issue>\"", Summary: "Investigate an issue through root-cause debugging"},
+		{Command: "/superpower run", Hint: "subagent-driven-development <plan>", Summary: "Execute an implementation plan with subagent review loops"},
+		{Command: "/superpower run", Hint: "finishing-a-development-branch", Summary: "Verify, integrate, and clean up completed work"},
+		{Command: "/superpower search", Hint: "<query>", Summary: "Search bundled Superpowers skills"},
+		{Command: "/superpower load", Hint: "<skill>", Summary: "Load a bundled Superpowers skill"},
+		{Command: "/superpower list", Summary: "List bundled Superpowers skills"},
+	}
+	remainder = strings.ToLower(strings.TrimSpace(remainder))
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		candidate := strings.TrimPrefix(item.Command, "/superpower ")
+		text := strings.ToLower(strings.TrimSpace(candidate + " " + item.Hint + " " + item.Summary))
+		if remainder == "" || strings.Contains(text, remainder) || strings.HasPrefix(candidate, remainder) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/video new", Hint: "\"<objective>\"", Summary: "Create a short-form video production session"},
+		{Command: "/video ugc", Hint: "product_url=<url> [objective]", Summary: "Plan an AI UGC product short"},
+		{Command: "/video clip", Hint: "<source-url-or-path> [focus]", Summary: "Plan long-video to short clip generation"},
+		{Command: "/video reframe", Hint: "input_path=<video> [output_path=<mp4>]", Summary: "Smart reframe a local video to 9:16"},
+		{Command: "/video demo", Hint: "input_path=<desktop-recording> [objective]", Summary: "Create a mobile 9:16 app demo with subtitles and narration"},
+		{Command: "/video youtube", Hint: "\"<topic>\"", Summary: "Plan title, thumbnail, description, and publishing metadata"},
+		{Command: "/video storyboard", Hint: "[objective]", Summary: "Create or update storyboard planning artifacts"},
+		{Command: "/video render-plan", Hint: "[objective]", Summary: "Create a Remotion/FFmpeg render plan"},
+		{Command: "/video status", Summary: "Show latest video planning session"},
+		{Command: "/video workflow", Hint: "<ai-shorts|clip-generator|desktop-demo|render-pipeline|youtube-studio>", Summary: "Load a bundled video workflow"},
+		{Command: "/video list", Summary: "List bundled video assets"},
+		{Command: "/video search", Hint: "<query>", Summary: "Search bundled video assets"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/video ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/voice plan", Hint: "\"<objective>\"", Summary: "Create a voice/audio planning session"},
+		{Command: "/voice build", Hint: "profile=<core|stt|isolation|clone|full> [install=true]", Summary: "Scaffold or build a local voice production runtime"},
+		{Command: "/voice status", Summary: "Show voice dependency and session status"},
+		{Command: "/voice tts", Hint: "text=\"<script>\" [engine=edge-tts] [voice=<id>]", Summary: "Generate or plan text-to-speech audio"},
+		{Command: "/voice stt", Hint: "input_path=<audio> [engine=faster-whisper]", Summary: "Transcribe speech to subtitles or text"},
+		{Command: "/voice translate", Hint: "text_path=<file> target_language=<lang>", Summary: "Translate text or subtitle artifacts"},
+		{Command: "/voice dub", Hint: "input_path=<video> target_language=<lang>", Summary: "Plan an end-to-end dubbed media pipeline"},
+		{Command: "/voice isolate", Hint: "input_path=<audio|video>", Summary: "Separate vocals and accompaniment stems"},
+		{Command: "/voice youtube", Hint: "url=<video-url> [format=mp3]", Summary: "Download or plan YouTube audio extraction"},
+		{Command: "/voice workflow", Hint: "<speech-to-text|tts|dub-video|voice-clone|batch-pipeline>", Summary: "Load a bundled voice workflow"},
+		{Command: "/voice list", Summary: "List bundled voice assets"},
+		{Command: "/voice search", Hint: "<query>", Summary: "Search bundled voice assets"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/voice ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/provider list", Summary: "Show selectable provider profiles"},
+		{Command: "/provider use codex", Hint: "[model]", Summary: "Switch live session to Codex/ChatGPT OAuth"},
+		{Command: "/provider use local", Hint: "[model] [--base-url URL]", Summary: "Switch live session to local OpenAI-compatible provider"},
+		{Command: "/provider use openai", Hint: "[model]", Summary: "Switch live session to OpenAI API-key provider"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/provider ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/models status", Summary: "List configured providers, models, policy, and diagnostics"},
+		{Command: "/models health", Summary: "Check provider endpoints with cached /models probes"},
+		{Command: "/models route", Hint: "<responsibility> [task]", Summary: "Preview the selected model for a task responsibility"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/models ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Start interactive project discovery before creating .planning files"},
+		{Command: "/gsd explore", Hint: "[focus]", Summary: "Explore a cloned codebase and initialize .planning/codebase metadata"},
+		{Command: "/gsd map", Hint: "[focus]", Summary: "Map codebase stack, structure, use cases, tests, and risks"},
+		{Command: "/gsd discovery status", Summary: "Show current GSD discovery progress and next question"},
+		{Command: "/gsd start", Hint: "[objective]", Summary: "Start autonomous GSD execution"},
+		{Command: "/gsd improve", Hint: "[objective]", Summary: "Autonomously discover and build the next project improvement"},
+		{Command: "/gsd copy", Hint: "<url> [feature|style|fidelity]", Summary: "Analyze a website reference and implement a high-fidelity original version in this project"},
+		{Command: "/gsd collaborate", Hint: "[setup|status|sync|pr] [workstream]", Summary: "Coordinate multi-developer GitHub work without conflicts"},
+		{Command: "/gsd workstreams", Hint: "[list|create|status|switch|github]", Summary: "Manage parallel GSD workstreams"},
+		{Command: "/gsd debug", Hint: "\"<issue>\"", Summary: "Debug an issue with persistent .planning/debug sessions"},
+		{Command: "/gsd status", Summary: "Show current GSD automation state"},
+		{Command: "/gsd next", Summary: "Advance to the next GSD phase"},
+		{Command: "/gsd complete", Hint: "<phase>", Summary: "Mark a phase complete"},
+		{Command: "/gsd begin", Hint: "<phase>", Summary: "Begin a specific phase"},
+		{Command: "/gsd roadmap", Summary: "Analyze .planning/ROADMAP.md"},
+		{Command: "/gsd workflow", Hint: "<name>", Summary: "Load a bundled GSD workflow"},
+		{Command: "/gsd list", Summary: "List bundled GSD assets"},
+		{Command: "/gsd state", Summary: "Show or create GSD state"},
+		{Command: "/gsd search", Hint: "<query>", Summary: "Search bundled GSD assets"},
+		{Command: "/gsd load", Hint: "<type> <name>", Summary: "Load a bundled asset"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/gsd ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
 	}
 	return result
 }
@@ -693,6 +941,14 @@ func ParseMcpCommand(args string) (*SlashCommandResult, error) {
 		return res, nil
 	case parts[0] == "list":
 		return nil, &SlashCommandParseError{Message: "usage: /mcp list"}
+	case parts[0] == "status" && len(parts) <= 2:
+		res.Action = optStr("status")
+		if len(parts) == 2 {
+			res.Target = optStr(parts[1])
+		}
+		return res, nil
+	case parts[0] == "status":
+		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp status"}
 	case parts[0] == "show" && len(parts) == 1:
 		return nil, &SlashCommandParseError{Message: "usage: /mcp show <server>"}
 	case parts[0] == "show" && len(parts) == 2:
@@ -700,12 +956,27 @@ func ParseMcpCommand(args string) (*SlashCommandResult, error) {
 		return res, nil
 	case parts[0] == "show":
 		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp show"}
+	case (parts[0] == "tools" || parts[0] == "resources") && len(parts) <= 2:
+		res.Action = optStr(parts[0])
+		if len(parts) == 2 {
+			res.Target = optStr(parts[1])
+		}
+		return res, nil
+	case parts[0] == "tools" || parts[0] == "resources":
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("unexpected arguments for /mcp %s", parts[0])}
+	case (parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect") && len(parts) == 1:
+		return nil, &SlashCommandParseError{Message: "usage: /mcp restart <server|all>"}
+	case (parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect") && len(parts) == 2:
+		res.Action, res.Target = optStr(parts[0]), optStr(parts[1])
+		return res, nil
+	case parts[0] == "restart" || parts[0] == "reset" || parts[0] == "reconnect":
+		return nil, &SlashCommandParseError{Message: "unexpected arguments for /mcp restart"}
 	case parts[0] == "help" || parts[0] == "-h" || parts[0] == "--help":
 		res.Action = optStr("help")
 		return res, nil
 	default:
 		return nil, &SlashCommandParseError{
-			Message: fmt.Sprintf("unknown /mcp action %q — use list, show <server>, or help", parts[0]),
+			Message: fmt.Sprintf("unknown /mcp action %q — use list, show <server>, restart <server|all>, or help", parts[0]),
 		}
 	}
 }
@@ -720,6 +991,19 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 	case parts[0] == "list" && len(parts) == 1:
 		res.Action = optStr("list")
 		return res, nil
+	case (parts[0] == "tools") && len(parts) == 1:
+		res.Action = optStr("tools")
+		return res, nil
+	case (parts[0] == "run" || parts[0] == "call" || parts[0] == "exec" || parts[0] == "tool") && len(parts) < 2:
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("usage: /plugin %s <tool> [json|action args]", parts[0])}
+	case parts[0] == "run" || parts[0] == "call" || parts[0] == "exec" || parts[0] == "tool":
+		res.Action, res.Target = optStr(parts[0]), optStr(parts[1])
+		return res, nil
+	case (parts[0] == "status" || parts[0] == "health") && len(parts) == 1:
+		res.Action = optStr(parts[0])
+		return res, nil
+	case parts[0] == "status" || parts[0] == "health":
+		return nil, &SlashCommandParseError{Message: fmt.Sprintf("usage: /plugin %s", parts[0])}
 	case parts[0] == "list":
 		return nil, &SlashCommandParseError{Message: "usage: /plugin list"}
 	case parts[0] == "install" && len(parts) == 1:
@@ -736,7 +1020,7 @@ func ParsePluginCommand(args string) (*SlashCommandResult, error) {
 		return nil, &SlashCommandParseError{Message: fmt.Sprintf("unexpected arguments for /plugin %s", parts[0])}
 	default:
 		return nil, &SlashCommandParseError{
-			Message: fmt.Sprintf("unknown /plugin action %q — use list, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
+			Message: fmt.Sprintf("unknown /plugin action %q — use list, status, tools, run <tool>, install <path>, enable <name>, disable <name>, uninstall <id>, or update <id>", parts[0]),
 		}
 	}
 }

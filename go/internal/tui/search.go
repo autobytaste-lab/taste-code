@@ -1,3 +1,4 @@
+// Full-text search within conversation history in the TUI using incremental query matching with result highlighting via Lip Gloss styling and navigation between matches.
 package tui
 
 import (
@@ -85,7 +86,7 @@ func RenderSearchResults(matches []SearchMatch, query string) string {
 	yellow := "\x1b[1;33m"
 	green := "\x1b[38;5;70m"
 	dim := "\x1b[2m"
-	bold := "\x1b[1m"
+	bold := ""
 	reset := "\x1b[0m"
 
 	out.WriteString(cyan)

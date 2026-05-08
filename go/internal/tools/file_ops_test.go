@@ -62,9 +62,13 @@ func TestEditsFileContents(t *testing.T) {
 	if !output.ReplaceAll {
 		t.Error("expected replace_all=true")
 	}
-
-	// NOTE: Go EditFile returns metadata but doesn't write to disk.
-	// Rust's edit_file writes the file. This is a known divergence.
+	edited, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read edited file: %v", err)
+	}
+	if string(edited) != "omega beta omega" {
+		t.Fatalf("edited file = %q; want %q", string(edited), "omega beta omega")
+	}
 }
 
 // ---------------------------------------------------------------------------

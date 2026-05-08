@@ -1,3 +1,4 @@
+// Internal string helpers for JSONL parsing: joinStrings, splitLines, trimSpace — thin wrappers around strings package used by the session loader.
 package session
 
 import (

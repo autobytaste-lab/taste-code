@@ -1,8 +1,10 @@
+// LifecycleHook enum (session_start/end, message_before/after, tool_call, compaction) and Manager discovers plugins from disk (.tastecode/plugins), fires hooks at lifecycle points with structured telemetry.
 package plugin
 
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,14 +16,14 @@ import (
 type LifecycleHook string
 
 const (
-	HookSessionStart   LifecycleHook = "session_start"
-	HookSessionEnd     LifecycleHook = "session_end"
-	HookMessageBefore  LifecycleHook = "message_before"
-	HookMessageAfter   LifecycleHook = "message_after"
-	HookToolCall       LifecycleHook = "tool_call"
-	HookToolResult     LifecycleHook = "tool_result"
-	HookError          LifecycleHook = "error"
-	HookConfigChange   LifecycleHook = "config_change"
+	HookSessionStart  LifecycleHook = "session_start"
+	HookSessionEnd    LifecycleHook = "session_end"
+	HookMessageBefore LifecycleHook = "message_before"
+	HookMessageAfter  LifecycleHook = "message_after"
+	HookToolCall      LifecycleHook = "tool_call"
+	HookToolResult    LifecycleHook = "tool_result"
+	HookError         LifecycleHook = "error"
+	HookConfigChange  LifecycleHook = "config_change"
 )
 
 // Plugin defines the interface that all plugins must implement.
@@ -47,10 +49,10 @@ type Plugin interface {
 
 // PluginManager manages the registration and execution of plugins.
 type PluginManager struct {
-	mu       sync.RWMutex
-	plugins  map[string]Plugin
-	hooks    map[LifecycleHook][]string // hook -> list of plugin names
-	config   *ManagerConfig
+	mu      sync.RWMutex
+	plugins map[string]Plugin
+	hooks   map[LifecycleHook][]string // hook -> list of plugin names
+	config  *ManagerConfig
 }
 
 // NewPluginManager creates a new plugin manager.
@@ -78,7 +80,10 @@ func NewPluginManagerWithConfig(cfg *ManagerConfig) *PluginManager {
 func (pm *PluginManager) Register(p Plugin) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
+	return pm.registerLocked(p)
+}
 
+func (pm *PluginManager) registerLocked(p Plugin) error {
 	if _, exists := pm.plugins[p.Name()]; exists {
 		return fmt.Errorf("plugin already registered: %s", p.Name())
 	}
@@ -158,6 +163,303 @@ func (pm *PluginManager) List() []Plugin {
 	return result
 }
 
+// DiscoverConfigured loads plugins from install, bundled, and external roots.
+func (pm *PluginManager) DiscoverConfigured() ([]*RegisteredPlugin, []PluginLoadFailure) {
+	if pm == nil || pm.config == nil {
+		return nil, nil
+	}
+	var plugins []*RegisteredPlugin
+	var failures []PluginLoadFailure
+	scan := func(dir string, kind PluginKind) {
+		if strings.TrimSpace(dir) == "" {
+			return
+		}
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return
+		}
+		discovered, failed := pm.discoverDirectory(dir, kind)
+		plugins = append(plugins, discovered...)
+		failures = append(failures, failed...)
+	}
+	scan(pm.config.InstallRoot, External)
+	scan(pm.config.BundledRoot, Bundled)
+	for _, dir := range pm.config.ExternalDirs {
+		scan(dir, External)
+	}
+	return plugins, failures
+}
+
+// Summaries returns installed plugin summaries.
+func (pm *PluginManager) Summaries() []PluginSummary {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	summaries := make([]PluginSummary, 0, len(pm.plugins))
+	for _, p := range pm.plugins {
+		if rp, ok := p.(*RegisteredPlugin); ok {
+			summaries = append(summaries, rp.Summary())
+		}
+	}
+	return summaries
+}
+
+// EnabledTools returns all tools from enabled registered plugins.
+func (pm *PluginManager) EnabledTools() []*PluginTool {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	var tools []*PluginTool
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok || !rp.Runnable() {
+			continue
+		}
+		tools = append(tools, rp.Tools...)
+	}
+	return tools
+}
+
+// AggregatedHooks returns hooks from enabled registered plugins.
+func (pm *PluginManager) AggregatedHooks() PluginHooks {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	var hooks PluginHooks
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok || !rp.Runnable() {
+			continue
+		}
+		hooks.PreToolUse = append(hooks.PreToolUse, rp.Hooks.PreToolUse...)
+		hooks.PostToolUse = append(hooks.PostToolUse, rp.Hooks.PostToolUse...)
+		hooks.PostToolUseFailure = append(hooks.PostToolUseFailure, rp.Hooks.PostToolUseFailure...)
+	}
+	return hooks
+}
+
+// Enable marks a discovered plugin active by id or display name.
+func (pm *PluginManager) Enable(target string) (*RegisteredPlugin, error) {
+	return pm.setEnabled(target, true)
+}
+
+// Disable marks a discovered plugin inactive by id or display name.
+func (pm *PluginManager) Disable(target string) (*RegisteredPlugin, error) {
+	return pm.setEnabled(target, false)
+}
+
+// InstallFromPath installs a local plugin directory into the configured install
+// root and registers it with the manager.
+func (pm *PluginManager) InstallFromPath(source string) (*RegisteredPlugin, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	return pm.installFromPathLocked(source, false)
+}
+
+func (pm *PluginManager) installFromPathLocked(source string, replace bool) (*RegisteredPlugin, error) {
+	if pm.config == nil {
+		return nil, fmt.Errorf("plugin manager config is required")
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return nil, fmt.Errorf("plugin path is required")
+	}
+	sourceAbs, err := filepath.Abs(source)
+	if err != nil {
+		return nil, fmt.Errorf("resolve plugin path: %w", err)
+	}
+	info, err := os.Stat(sourceAbs)
+	if err != nil {
+		return nil, fmt.Errorf("stat plugin path: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("plugin path must be a directory: %s", sourceAbs)
+	}
+	manifest, err := readPluginManifest(sourceAbs)
+	if err != nil {
+		return nil, err
+	}
+	if manifest.Name == "" {
+		return nil, fmt.Errorf("plugin name is required")
+	}
+	id := fmt.Sprintf("%s@%s", manifest.Name, External)
+	if _, exists := pm.plugins[id]; exists {
+		return nil, fmt.Errorf("plugin already installed or registered: %s", id)
+	}
+
+	installRoot := pm.config.InstallRoot
+	if strings.TrimSpace(installRoot) == "" {
+		installRoot = filepath.Join(pm.config.ConfigHome, "plugins", "installed")
+	}
+	target := filepath.Join(installRoot, safePluginDirName(manifest.Name))
+	if _, err := os.Stat(target); err == nil {
+		if !replace {
+			return nil, fmt.Errorf("plugin install target already exists: %s", target)
+		}
+		if err := os.RemoveAll(target); err != nil {
+			return nil, fmt.Errorf("replace plugin install target: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("stat plugin install target: %w", err)
+	}
+	if err := copyPluginDirectory(sourceAbs, target); err != nil {
+		return nil, err
+	}
+
+	plugin, failure := pm.loadPluginDirectoryLocked(target, External)
+	if failure != nil {
+		_ = os.RemoveAll(target)
+		return nil, failure.Err
+	}
+	if plugin == nil {
+		_ = os.RemoveAll(target)
+		return nil, fmt.Errorf("installed plugin could not be loaded")
+	}
+	return plugin, nil
+}
+
+// UpdateFromRegistry refreshes a plugin from the configured registry metadata.
+// The first production registry shape supports local path entries:
+// {"plugins":[{"id":"demo@external","path":"../plugins/demo"}]}.
+func (pm *PluginManager) UpdateFromRegistry(target string) (*RegisteredPlugin, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if pm.config == nil {
+		return nil, fmt.Errorf("plugin manager config is required")
+	}
+	if strings.TrimSpace(pm.config.RegistryPath) == "" {
+		return nil, fmt.Errorf("plugin registryPath is not configured")
+	}
+	entries, err := readPluginRegistry(pm.config.RegistryPath)
+	if err != nil {
+		return nil, err
+	}
+	entry, ok := findPluginRegistryEntry(entries, target)
+	if !ok {
+		return nil, fmt.Errorf("plugin %s not found in registry", target)
+	}
+	source := strings.TrimSpace(entry.Path)
+	if source == "" {
+		source = strings.TrimSpace(entry.Source)
+	}
+	if source == "" {
+		return nil, fmt.Errorf("registry entry %s does not include a local path", entry.DisplayName())
+	}
+	if !filepath.IsAbs(source) {
+		source = filepath.Join(filepath.Dir(pm.config.RegistryPath), source)
+	}
+	manifest, err := readPluginManifest(source)
+	if err != nil {
+		return nil, err
+	}
+	pluginID := fmt.Sprintf("%s@%s", manifest.Name, External)
+
+	enabled := false
+	if current, err := pm.findRegisteredPluginLocked(pluginID); err == nil {
+		installRoot := pm.config.InstallRoot
+		if strings.TrimSpace(installRoot) == "" {
+			installRoot = filepath.Join(pm.config.ConfigHome, "plugins", "installed")
+		}
+		if !pathWithin(installRoot, current.Metadata.Root) {
+			return nil, fmt.Errorf("plugin %s is not installed under %s", current.Metadata.ID, installRoot)
+		}
+		enabled = current.Active
+		if err := pm.removeInstalledPluginLocked(current); err != nil {
+			return nil, err
+		}
+	} else if pm.config.EnabledPlugins != nil {
+		if value, ok := pm.config.EnabledPlugins[pluginID]; ok {
+			enabled = value
+		}
+	}
+	if pm.config.EnabledPlugins == nil {
+		pm.config.EnabledPlugins = make(map[string]bool)
+	}
+	pm.config.EnabledPlugins[pluginID] = enabled
+
+	plugin, err := pm.installFromPathLocked(source, true)
+	if err != nil {
+		return nil, err
+	}
+	plugin.Active = enabled
+	pm.config.EnabledPlugins[plugin.Metadata.ID] = enabled
+	return plugin, nil
+}
+
+// Uninstall removes an installed plugin from the install root. External plugin
+// directories outside the install root must be removed by editing settings.
+func (pm *PluginManager) Uninstall(target string) (*RegisteredPlugin, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	rp, err := pm.findRegisteredPluginLocked(target)
+	if err != nil {
+		return nil, err
+	}
+	if pm.config == nil {
+		return nil, fmt.Errorf("plugin manager config is required")
+	}
+	installRoot := pm.config.InstallRoot
+	if strings.TrimSpace(installRoot) == "" {
+		installRoot = filepath.Join(pm.config.ConfigHome, "plugins", "installed")
+	}
+	if !pathWithin(installRoot, rp.Metadata.Root) {
+		return nil, fmt.Errorf("plugin %s is not installed under %s", rp.Metadata.ID, installRoot)
+	}
+	if err := pm.removeInstalledPluginLocked(rp); err != nil {
+		return nil, err
+	}
+	if pm.config.EnabledPlugins != nil {
+		delete(pm.config.EnabledPlugins, rp.Metadata.ID)
+	}
+	return rp, nil
+}
+
+func (pm *PluginManager) removeInstalledPluginLocked(rp *RegisteredPlugin) error {
+	if err := rp.Cleanup(); err != nil {
+		return err
+	}
+	delete(pm.plugins, rp.Metadata.ID)
+	for hook, plugins := range pm.hooks {
+		pm.hooks[hook] = removeString(plugins, rp.Metadata.ID)
+	}
+	if err := os.RemoveAll(rp.Metadata.Root); err != nil {
+		return fmt.Errorf("remove plugin directory: %w", err)
+	}
+	return nil
+}
+
+func (pm *PluginManager) setEnabled(target string, enabled bool) (*RegisteredPlugin, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	rp, err := pm.findRegisteredPluginLocked(target)
+	if err != nil {
+		return nil, err
+	}
+	rp.Active = enabled
+	if enabled {
+		rp.markState(PluginStateValidated, "")
+	} else {
+		rp.markState(PluginStateStopped, "")
+	}
+	if pm.config != nil {
+		if pm.config.EnabledPlugins == nil {
+			pm.config.EnabledPlugins = make(map[string]bool)
+		}
+		pm.config.EnabledPlugins[rp.Metadata.ID] = enabled
+	}
+	return rp, nil
+}
+
+func (pm *PluginManager) findRegisteredPluginLocked(target string) (*RegisteredPlugin, error) {
+	target = strings.TrimSpace(target)
+	for id, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok {
+			continue
+		}
+		if id == target || rp.Metadata.ID == target || rp.Metadata.Name == target {
+			return rp, nil
+		}
+	}
+	return nil, fmt.Errorf("plugin not found: %s", target)
+}
+
 // Get returns a plugin by name.
 func (pm *PluginManager) Get(name string) (Plugin, error) {
 	pm.mu.RLock()
@@ -173,8 +475,8 @@ func (pm *PluginManager) Get(name string) (Plugin, error) {
 
 // Cleanup calls Cleanup on all registered plugins.
 func (pm *PluginManager) Cleanup() error {
-	pm.mu.RLock()
-	defer pm.mu.RUnlock()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
 
 	var firstErr error
 	for _, p := range pm.plugins {
@@ -184,6 +486,31 @@ func (pm *PluginManager) Cleanup() error {
 	}
 
 	return firstErr
+}
+
+// Initialize runs init lifecycle commands for active registered plugins and
+// records per-plugin health. Failed plugins remain registered but no longer
+// expose tools/hooks until re-enabled or rediscovered.
+func (pm *PluginManager) Initialize() error {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	var firstErr error
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok {
+			continue
+		}
+		if err := rp.Initialize(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// Health returns runtime lifecycle summaries for all registered plugins.
+func (pm *PluginManager) Health() []PluginSummary {
+	return pm.Summaries()
 }
 
 // --- Built-in Plugins ---
@@ -209,10 +536,10 @@ func NewLogPlugin(logger Logger) *LogPlugin {
 	}
 }
 
-func (p *LogPlugin) Name() string          { return p.name }
-func (p *LogPlugin) Description() string   { return "Logs all lifecycle events" }
-func (p *LogPlugin) Version() string       { return "1.0.0" }
-func (p *LogPlugin) Enabled() bool         { return p.enabled }
+func (p *LogPlugin) Name() string        { return p.name }
+func (p *LogPlugin) Description() string { return "Logs all lifecycle events" }
+func (p *LogPlugin) Version() string     { return "1.0.0" }
+func (p *LogPlugin) Enabled() bool       { return p.enabled }
 
 func (p *LogPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
 	msg := fmt.Sprintf("[hook:%s] %v", hook, data)
@@ -241,10 +568,10 @@ func NewMetricsPlugin() *MetricsPlugin {
 	}
 }
 
-func (p *MetricsPlugin) Name() string          { return p.name }
-func (p *MetricsPlugin) Description() string   { return "Collects plugin activity metrics" }
-func (p *MetricsPlugin) Version() string       { return "1.0.0" }
-func (p *MetricsPlugin) Enabled() bool         { return p.enabled }
+func (p *MetricsPlugin) Name() string        { return p.name }
+func (p *MetricsPlugin) Description() string { return "Collects plugin activity metrics" }
+func (p *MetricsPlugin) Version() string     { return "1.0.0" }
+func (p *MetricsPlugin) Enabled() bool       { return p.enabled }
 
 func (p *MetricsPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
 	p.mu.Lock()
@@ -335,6 +662,216 @@ func resolveEntry(root, entry string) string {
 	return filepath.Join(root, entry)
 }
 
+func readPluginManifest(dir string) (PluginManifest, error) {
+	manifestPath := findManifestPath(dir)
+	if manifestPath == "" {
+		return PluginManifest{}, fmt.Errorf("plugin manifest not found in %s", dir)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return PluginManifest{}, err
+	}
+	var manifest PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return PluginManifest{}, fmt.Errorf("invalid JSON: %w", err)
+	}
+	if err := validatePluginManifest(dir, manifest); err != nil {
+		return PluginManifest{}, err
+	}
+	return manifest, nil
+}
+
+func validatePluginManifest(root string, manifest PluginManifest) error {
+	seenPermissions := make(map[string]struct{}, len(manifest.Permissions))
+	for _, permission := range manifest.Permissions {
+		permission = strings.TrimSpace(permission)
+		if permission == "" {
+			return fmt.Errorf("plugin manifest permission must not be empty")
+		}
+		if _, seen := seenPermissions[permission]; seen {
+			return fmt.Errorf("plugin manifest permission `%s` is duplicated", permission)
+		}
+		seenPermissions[permission] = struct{}{}
+		switch permission {
+		case "read", "write", "execute":
+		default:
+			return fmt.Errorf("plugin manifest permission `%s` must be one of read, write, or execute", permission)
+		}
+	}
+	for _, entry := range manifest.Hooks.PreToolUse {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Hooks.PostToolUse {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Hooks.PostToolUseFailure {
+		if err := validatePluginCommandEntry(root, entry, "hook"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Lifecycle.Init {
+		if err := validatePluginCommandEntry(root, entry, "lifecycle command"); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Lifecycle.Shutdown {
+		if err := validatePluginCommandEntry(root, entry, "lifecycle command"); err != nil {
+			return err
+		}
+	}
+	for _, tool := range manifest.Tools {
+		switch tool.RequiredPermission {
+		case ReadOnly, WorkspaceWrite, DangerFullAccess:
+		default:
+			return fmt.Errorf("plugin tool `%s` requiredPermission `%s` must be read-only, workspace-write, or danger-full-access", tool.Name, tool.RequiredPermission)
+		}
+		if err := validatePluginCommandEntry(root, tool.Command, "tool"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePluginCommandEntry(root, entry, kind string) error {
+	entry = strings.TrimSpace(entry)
+	if entry == "" {
+		return fmt.Errorf("%s command must not be empty", kind)
+	}
+	if isLiteralPluginCommand(entry) {
+		return nil
+	}
+	path := entry
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%s path `%s` does not exist", kind, path)
+		}
+		return fmt.Errorf("stat %s path `%s`: %w", kind, path, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s path `%s` must point to a file", kind, path)
+	}
+	return nil
+}
+
+func isLiteralPluginCommand(entry string) bool {
+	return !strings.HasPrefix(entry, "./") && !strings.HasPrefix(entry, "../") && !filepath.IsAbs(entry)
+}
+
+func safePluginDirName(name string) string {
+	name = filepath.Base(strings.TrimSpace(name))
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z':
+			b.WriteRune(r)
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r)
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	cleaned := strings.Trim(b.String(), ".-")
+	if cleaned == "" {
+		return "plugin"
+	}
+	return cleaned
+}
+
+func copyPluginDirectory(source, target string) error {
+	sourceInfo, err := os.Lstat(source)
+	if err != nil {
+		return fmt.Errorf("stat plugin source: %w", err)
+	}
+	if !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("plugin source must be a real directory: %s", source)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return fmt.Errorf("create plugin install root: %w", err)
+	}
+	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("plugin install does not copy symlinks: %s", path)
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(target, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(dest, info.Mode().Perm())
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		return copyRegularFile(path, dest, info.Mode().Perm())
+	})
+}
+
+func copyRegularFile(source, target string, perm os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return err
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func pathWithin(root, child string) bool {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	childAbs, err := filepath.Abs(child)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(rootAbs, childAbs)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+}
+
+func removeString(values []string, target string) []string {
+	filtered := values[:0]
+	for _, value := range values {
+		if value != target {
+			filtered = append(filtered, value)
+		}
+	}
+	return filtered
+}
+
 // PluginManagerConfig holds configuration for the plugin manager.
 type ManagerConfig struct {
 	ConfigHome     string
@@ -345,6 +882,26 @@ type ManagerConfig struct {
 	RegistryPath   string
 }
 
+type PluginRegistryEntry struct {
+	ID          string `json:"id,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Source      string `json:"source,omitempty"`
+}
+
+func (e PluginRegistryEntry) DisplayName() string {
+	if strings.TrimSpace(e.ID) != "" {
+		return e.ID
+	}
+	return e.Name
+}
+
+type pluginRegistryFile struct {
+	Plugins []PluginRegistryEntry `json:"plugins"`
+}
+
 func NewManagerConfig(configHome string) *ManagerConfig {
 	return &ManagerConfig{
 		ConfigHome:     configHome,
@@ -352,6 +909,48 @@ func NewManagerConfig(configHome string) *ManagerConfig {
 		InstallRoot:    filepath.Join(configHome, "plugins", "installed"),
 		BundledRoot:    "",
 	}
+}
+
+func readPluginRegistry(path string) ([]PluginRegistryEntry, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read plugin registry: %w", err)
+	}
+	var file pluginRegistryFile
+	if err := json.Unmarshal(data, &file); err == nil && len(file.Plugins) > 0 {
+		return file.Plugins, nil
+	}
+	var byName map[string]PluginRegistryEntry
+	if err := json.Unmarshal(data, &byName); err != nil {
+		return nil, fmt.Errorf("parse plugin registry: %w", err)
+	}
+	entries := make([]PluginRegistryEntry, 0, len(byName))
+	for name, entry := range byName {
+		if entry.Name == "" && entry.ID == "" {
+			entry.Name = name
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func findPluginRegistryEntry(entries []PluginRegistryEntry, target string) (PluginRegistryEntry, bool) {
+	target = strings.TrimSpace(target)
+	for _, entry := range entries {
+		if entry.ID == target || entry.Name == target {
+			return entry, true
+		}
+		if entry.ID != "" {
+			name, _, _ := strings.Cut(entry.ID, "@")
+			if name == target {
+				return entry, true
+			}
+		}
+		if entry.ID == "" && entry.Name != "" && fmt.Sprintf("%s@%s", entry.Name, External) == target {
+			return entry, true
+		}
+	}
+	return PluginRegistryEntry{}, false
 }
 
 // discoverDirectory scans a directory for plugins and returns loaded plugins and failures.
@@ -375,108 +974,107 @@ func (pm *PluginManager) discoverDirectory(dir string, kind PluginKind) ([]*Regi
 			continue
 		}
 		subdir := filepath.Join(dir, entry.Name())
-		manifestPath := findManifestPath(subdir)
-		if manifestPath == "" {
+		if findManifestPath(subdir) == "" {
 			continue
 		}
-
-		data, err := os.ReadFile(manifestPath)
-		if err != nil {
-			failures = append(failures, PluginLoadFailure{
-				PluginRoot: subdir,
-				Kind:       kind,
-				Source:     manifestPath,
-				Err:        err,
-			})
+		plugin, failed := pm.loadPluginDirectoryLocked(subdir, kind)
+		if failed != nil {
+			failures = append(failures, *failed)
 			continue
 		}
-
-		var manifest PluginManifest
-		if err := json.Unmarshal(data, &manifest); err != nil {
-			failures = append(failures, PluginLoadFailure{
-				PluginRoot: subdir,
-				Kind:       kind,
-				Source:     manifestPath,
-				Err:        fmt.Errorf("invalid JSON: %w", err),
-			})
-			continue
-		}
-
-		if manifest.Name == "" {
-			failures = append(failures, PluginLoadFailure{
-				PluginRoot: subdir,
-				Kind:       kind,
-				Source:     manifestPath,
-				Err:        fmt.Errorf("plugin name is required"),
-			})
-			continue
-		}
-
-		id := manifest.Name
-		if _, exists := pm.plugins[id]; exists {
-			failures = append(failures, PluginLoadFailure{
-				PluginRoot: subdir,
-				Kind:       kind,
-				Source:     manifestPath,
-				Err:        fmt.Errorf("plugin already registered: %s", id),
-			})
-			continue
-		}
-
-		enabled := true
-		if pm.config != nil {
-			if val, ok := pm.config.EnabledPlugins[id]; ok {
-				enabled = val
-			} else if manifest.DefaultEnabled {
-				enabled = true
-			}
-		}
-
-		tools := make([]*PluginTool, 0, len(manifest.Tools))
-		for _, tm := range manifest.Tools {
-			cmd := resolveEntry(subdir, tm.Command)
-			tools = append(tools, &PluginTool{
-				PluginID:   id,
-				PluginName: manifest.Name,
-				Name:       tm.Name,
-				Description: tm.Description,
-				InputSchema: tm.InputSchema,
-				Command:    cmd,
-				Args:       tm.Args,
-				Permission: tm.RequiredPermission,
-				Root:       subdir,
-			})
-		}
-
-		p := &RegisteredPlugin{
-			Metadata: PluginMetadata{
-				ID:             id,
-				Name:           manifest.Name,
-				Version:        manifest.Version,
-				Description:    manifest.Description,
-				Kind:           kind,
-				DefaultEnabled: manifest.DefaultEnabled,
-				Root:           subdir,
-			},
-			Hooks:     manifest.Hooks,
-			Lifecycle: manifest.Lifecycle,
-			Tools:     tools,
-			Active:    enabled,
-		}
-
-		if err := pm.Register(p); err != nil {
-			failures = append(failures, PluginLoadFailure{
-				PluginRoot: subdir,
-				Kind:       kind,
-				Source:     manifestPath,
-				Err:        err,
-			})
-			continue
-		}
-
-		plugins = append(plugins, p)
+		plugins = append(plugins, plugin)
 	}
 
 	return plugins, failures
 }
 
+func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) (*RegisteredPlugin, *PluginLoadFailure) {
+	manifestPath := findManifestPath(dir)
+	if manifestPath == "" {
+		return nil, &PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     dir,
+			Err:        fmt.Errorf("plugin manifest not found"),
+		}
+	}
+	manifest, err := readPluginManifest(dir)
+	if err != nil {
+		return nil, &PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     manifestPath,
+			Err:        err,
+		}
+	}
+	if manifest.Name == "" {
+		return nil, &PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     manifestPath,
+			Err:        fmt.Errorf("plugin name is required"),
+		}
+	}
+
+	id := fmt.Sprintf("%s@%s", manifest.Name, kind)
+	if _, exists := pm.plugins[id]; exists {
+		return nil, &PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     manifestPath,
+			Err:        fmt.Errorf("plugin already registered: %s", id),
+		}
+	}
+
+	enabled := kind != External && manifest.DefaultEnabled
+	if pm.config != nil {
+		if val, ok := pm.config.EnabledPlugins[id]; ok {
+			enabled = val
+		} else if val, ok := pm.config.EnabledPlugins[manifest.Name]; ok {
+			enabled = val
+		}
+	}
+
+	tools := make([]*PluginTool, 0, len(manifest.Tools))
+	for _, tm := range manifest.Tools {
+		cmd := resolveEntry(dir, tm.Command)
+		tools = append(tools, &PluginTool{
+			PluginID:    id,
+			PluginName:  manifest.Name,
+			Name:        tm.Name,
+			Description: tm.Description,
+			InputSchema: tm.InputSchema,
+			Command:     cmd,
+			Args:        tm.Args,
+			Permission:  tm.RequiredPermission,
+			Root:        dir,
+		})
+	}
+
+	p := &RegisteredPlugin{
+		Metadata: PluginMetadata{
+			ID:             id,
+			Name:           manifest.Name,
+			Version:        manifest.Version,
+			Description:    manifest.Description,
+			Kind:           kind,
+			DefaultEnabled: manifest.DefaultEnabled,
+			Root:           dir,
+		},
+		Hooks:     manifest.Hooks,
+		Lifecycle: manifest.Lifecycle,
+		Tools:     tools,
+		Active:    enabled,
+		State:     PluginStateValidated,
+	}
+
+	if err := pm.registerLocked(p); err != nil {
+		return nil, &PluginLoadFailure{
+			PluginRoot: dir,
+			Kind:       kind,
+			Source:     manifestPath,
+			Err:        err,
+		}
+	}
+	return p, nil
+}

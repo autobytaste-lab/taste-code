@@ -469,6 +469,44 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+func TestParsePromptProcessingLifecycleEvents(t *testing.T) {
+	parser := NewSseParser()
+	payload := `event: prompt_processing.start
+
+event: prompt_processing.progress
+data: {"progress":0.42}
+
+event: prompt_processing.end
+
+`
+
+	events, err := parser.Push([]byte(payload))
+	if err != nil {
+		t.Fatalf("parser should succeed: %v", err)
+	}
+	if len(events) != 3 {
+		t.Fatalf("expected 3 prompt-processing events, got %d", len(events))
+	}
+
+	if events[0].Type != types.EventPromptProcessing || events[0].PromptProcessing == nil {
+		t.Fatalf("start event should be typed prompt_processing: %+v", events[0])
+	}
+	if events[0].PromptProcessing.Phase != types.PromptProcessingStart {
+		t.Errorf("start phase = %s, want %s", events[0].PromptProcessing.Phase, types.PromptProcessingStart)
+	}
+
+	if events[1].PromptProcessing == nil || events[1].PromptProcessing.Phase != types.PromptProcessingProgress {
+		t.Fatalf("progress event mismatch: %+v", events[1])
+	}
+	if events[1].PromptProcessing.Progress == nil || *events[1].PromptProcessing.Progress != float32(0.42) {
+		t.Errorf("progress = %v, want 0.42", events[1].PromptProcessing.Progress)
+	}
+
+	if events[2].PromptProcessing == nil || events[2].PromptProcessing.Phase != types.PromptProcessingEnd {
+		t.Errorf("end event mismatch: %+v", events[2])
+	}
+}
+
 func TestParseInvalidJson(t *testing.T) {
 	frame := `event: content_block_delta
 data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"unclosed

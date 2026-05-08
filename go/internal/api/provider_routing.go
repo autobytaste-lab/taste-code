@@ -1,3 +1,4 @@
+// ProviderKind detection from model names (anthropic, xai, openai). Supports env-based overrides via TASTECODE_DEFAULT_PROVIDER and TASTECODE_FORCE_OPENAI_COMPAT.
 package api
 
 import (
@@ -9,6 +10,8 @@ import (
 
 // ProviderKind identifies the LLM provider backend.
 type ProviderKind int
+
+const ProviderUnknown ProviderKind = -1
 
 const (
 	ProviderAnthropic ProviderKind = iota
@@ -31,15 +34,15 @@ func (p ProviderKind) String() string {
 
 // ProviderMetadata holds routing information for a model.
 type ProviderMetadata struct {
-	Provider        ProviderKind
-	AuthEnv         string
-	BaseURLEnv      string
-	DefaultBaseURL  string
+	Provider       ProviderKind
+	AuthEnv        string
+	BaseURLEnv     string
+	DefaultBaseURL string
 }
 
 // ModelTokenLimit holds token limits for a specific model.
 type ModelTokenLimit struct {
-	MaxOutputTokens    uint32
+	MaxOutputTokens     uint32
 	ContextWindowTokens uint32
 }
 
@@ -48,15 +51,15 @@ var modelAliasRegistry = map[string]struct {
 	canonical string
 	provider  ProviderKind
 }{
-	"opus":     {"claude-opus-4-6", ProviderAnthropic},
-	"sonnet":   {"claude-sonnet-4-6", ProviderAnthropic},
-	"haiku":    {"claude-haiku-4-5-20251213", ProviderAnthropic},
-	"grok":     {"grok-3", ProviderXAI},
-	"grok-3":   {"grok-3", ProviderXAI},
-	"grok-mini":      {"grok-3-mini", ProviderXAI},
-	"grok-3-mini":    {"grok-3-mini", ProviderXAI},
-	"grok-2":     {"grok-2", ProviderXAI},
-	"kimi":       {"kimi-k2.5", ProviderOpenAI},
+	"opus":        {"claude-opus-4-6", ProviderAnthropic},
+	"sonnet":      {"claude-sonnet-4-6", ProviderAnthropic},
+	"haiku":       {"claude-haiku-4-5-20251213", ProviderAnthropic},
+	"grok":        {"grok-3", ProviderXAI},
+	"grok-3":      {"grok-3", ProviderXAI},
+	"grok-mini":   {"grok-3-mini", ProviderXAI},
+	"grok-3-mini": {"grok-3-mini", ProviderXAI},
+	"grok-2":      {"grok-2", ProviderXAI},
+	"kimi":        {"kimi-k2.5", ProviderOpenAI},
 }
 
 // resolveModelAlias resolves a short model alias to its canonical name.
@@ -190,7 +193,10 @@ func MaxTokensForModelWithOverride(model string, pluginOverride *uint32) uint32 
 
 // GetModelTokenLimit returns token limits for known models.
 func GetModelTokenLimit(model string) *ModelTokenLimit {
-	canonical := ResolveModelAlias(model)
+	canonical := strings.ToLower(ResolveModelAlias(model))
+	if idx := strings.LastIndex(canonical, "/"); idx >= 0 {
+		canonical = canonical[idx+1:]
+	}
 	switch canonical {
 	case "claude-opus-4-6":
 		return &ModelTokenLimit{MaxOutputTokens: 32000, ContextWindowTokens: 200000}
@@ -200,6 +206,12 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 131072}
 	case "kimi-k2.5", "kimi-k1.5":
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
+	case "qwopus3.6-27b-v1-preview":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case "google/gemma-4-31b":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case "google/gemma-4-26b-a4b":
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	default:
 		return nil
 	}
@@ -208,32 +220,7 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 // IsReasoningModel returns true for models that reject tuning parameters
 // like temperature, top_p, frequency_penalty, and presence_penalty.
 func IsReasoningModel(model string) bool {
-	lowered := strings.ToLower(model)
-	canonical := lowered
-	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
-		canonical = lowered[idx+1:]
-	}
-
-	// OpenAI reasoning models
-	if strings.HasPrefix(canonical, "o1") ||
-		strings.HasPrefix(canonical, "o3") ||
-		strings.HasPrefix(canonical, "o4") {
-		return true
-	}
-
-	// xAI reasoning: grok-3-mini always uses reasoning mode
-	if canonical == "grok-3-mini" {
-		return true
-	}
-
-	// Alibaba DashScope reasoning variants (QwQ + Qwen3-Thinking family)
-	if strings.HasPrefix(canonical, "qwen-qwq") ||
-		strings.HasPrefix(canonical, "qwq") ||
-		strings.Contains(canonical, "thinking") {
-		return true
-	}
-
-	return false
+	return CapabilitiesForModel(model).Has(CapabilityReasoning)
 }
 
 // ModelRejectsIsErrorField returns true for models that do NOT support the
@@ -244,7 +231,7 @@ func ModelRejectsIsErrorField(model string) bool {
 	if idx := strings.LastIndex(lowered, "/"); idx >= 0 {
 		canonical = lowered[idx+1:]
 	}
-	return strings.HasPrefix(canonical, "kimi")
+	return strings.HasPrefix(lowered, "kimi") || strings.HasPrefix(canonical, "kimi")
 }
 
 // stripRoutingPrefix removes provider prefix (e.g., "openai/gpt-4" → "gpt-4").
@@ -331,7 +318,7 @@ func estimateSerializedTokens(v any) uint32 {
 	if err != nil {
 		return 0
 	}
-	return uint32(len(bytes)/4+1)
+	return uint32(len(bytes)/4 + 1)
 }
 
 // --- Anthropic Credentials Hinting ---
@@ -339,9 +326,9 @@ func estimateSerializedTokens(v any) uint32 {
 // foreignProviderEnvVar describes a foreign provider's credential env var
 // and the hint to suggest when Anthropic auth fails but the foreign var is set.
 type foreignProviderEnvVar struct {
-	envVar       string
+	envVar        string
 	providerLabel string
-	fixHint      string
+	fixHint       string
 }
 
 // foreignProviderEnvVars lists env var names used by other provider backends.

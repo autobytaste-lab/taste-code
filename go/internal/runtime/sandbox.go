@@ -1,3 +1,4 @@
+// projectSandboxDir returns the per-project sandbox directory under the user config home, creating it if necessary. Used by bash tool when namespace restrictions are enabled.
 package runtime
 
 import (
@@ -41,9 +42,9 @@ func projectSandboxDir(cwd string) string {
 type FilesystemIsolationMode int
 
 const (
-	FilesystemOff       FilesystemIsolationMode = iota // Off
-	FilesystemWorkspaceOnly                            // WorkspaceOnly (default)
-	FilesystemAllowList                                // AllowList
+	FilesystemOff           FilesystemIsolationMode = iota // Off
+	FilesystemWorkspaceOnly                                // WorkspaceOnly (default)
+	FilesystemAllowList                                    // AllowList
 )
 
 func (m FilesystemIsolationMode) String() string {
@@ -61,20 +62,20 @@ func (m FilesystemIsolationMode) String() string {
 
 // SandboxConfig holds sandbox settings with optional overrides.
 type SandboxConfig struct {
-	Enabled              *bool                        `json:"enabled,omitempty"`
-	NamespaceRestrictions *bool                       `json:"namespace_restrictions,omitempty"`
-	NetworkIsolation     *bool                        `json:"network_isolation,omitempty"`
-	FilesystemMode       *FilesystemIsolationMode     `json:"filesystem_mode,omitempty"`
-	AllowedMounts        []string                     `json:"allowed_mounts,omitempty"`
+	Enabled               *bool                    `json:"enabled,omitempty"`
+	NamespaceRestrictions *bool                    `json:"namespace_restrictions,omitempty"`
+	NetworkIsolation      *bool                    `json:"network_isolation,omitempty"`
+	FilesystemMode        *FilesystemIsolationMode `json:"filesystem_mode,omitempty"`
+	AllowedMounts         []string                 `json:"allowed_mounts,omitempty"`
 }
 
 // SandboxRequest is the resolved request after applying overrides.
 type SandboxRequest struct {
-	Enabled              bool                       `json:"enabled"`
-	NamespaceRestrictions bool                      `json:"namespace_restrictions"`
-	NetworkIsolation     bool                       `json:"network_isolation"`
-	FilesystemMode       FilesystemIsolationMode    `json:"filesystem_mode"`
-	AllowedMounts        []string                   `json:"allowed_mounts"`
+	Enabled               bool                    `json:"enabled"`
+	NamespaceRestrictions bool                    `json:"namespace_restrictions"`
+	NetworkIsolation      bool                    `json:"network_isolation"`
+	FilesystemMode        FilesystemIsolationMode `json:"filesystem_mode"`
+	AllowedMounts         []string                `json:"allowed_mounts"`
 }
 
 // ContainerEnvironment describes whether the process is running inside a container.
@@ -85,34 +86,34 @@ type ContainerEnvironment struct {
 
 // SandboxStatus captures the resolved sandbox status after detection.
 type SandboxStatus struct {
-	Enabled              bool                       `json:"enabled"`
-	Requested            SandboxRequest             `json:"requested"`
-	Supported            bool                       `json:"supported"`
-	Active               bool                       `json:"active"`
-	NamespaceSupported   bool                       `json:"namespace_supported"`
-	NamespaceActive      bool                       `json:"namespace_active"`
-	NetworkSupported     bool                       `json:"network_supported"`
-	NetworkActive        bool                       `json:"network_active"`
-	FilesystemMode       FilesystemIsolationMode    `json:"filesystem_mode"`
-	FilesystemActive     bool                       `json:"filesystem_active"`
-	AllowedMounts        []string                   `json:"allowed_mounts"`
-	InContainer          bool                       `json:"in_container"`
-	ContainerMarkers     []string                   `json:"container_markers"`
-	FallbackReason       *string                    `json:"fallback_reason,omitempty"`
+	Enabled            bool                    `json:"enabled"`
+	Requested          SandboxRequest          `json:"requested"`
+	Supported          bool                    `json:"supported"`
+	Active             bool                    `json:"active"`
+	NamespaceSupported bool                    `json:"namespace_supported"`
+	NamespaceActive    bool                    `json:"namespace_active"`
+	NetworkSupported   bool                    `json:"network_supported"`
+	NetworkActive      bool                    `json:"network_active"`
+	FilesystemMode     FilesystemIsolationMode `json:"filesystem_mode"`
+	FilesystemActive   bool                    `json:"filesystem_active"`
+	AllowedMounts      []string                `json:"allowed_mounts"`
+	InContainer        bool                    `json:"in_container"`
+	ContainerMarkers   []string                `json:"container_markers"`
+	FallbackReason     *string                 `json:"fallback_reason,omitempty"`
 }
 
 // SandboxDetectionInputs provides inputs for container detection.
 type SandboxDetectionInputs struct {
-	EnvPairs          [][2]string
-	DockerenvExists   bool
+	EnvPairs           [][2]string
+	DockerenvExists    bool
 	ContainerenvExists bool
-	Proc1Cgroup       string
+	Proc1Cgroup        string
 }
 
 // LinuxSandboxCommand represents a command to be executed in a Linux sandbox.
 type LinuxSandboxCommand struct {
-	Program string     `json:"program"`
-	Args    []string   `json:"args"`
+	Program string      `json:"program"`
+	Args    []string    `json:"args"`
 	Env     [][2]string `json:"env"`
 }
 
@@ -125,9 +126,9 @@ func (c *SandboxConfig) ResolveRequest(
 	allowedMountsOverride []string,
 ) SandboxRequest {
 	request := SandboxRequest{
-		Enabled:              enabledOverride != nil && *enabledOverride || c.Enabled != nil && *c.Enabled,
+		Enabled:               enabledOverride != nil && *enabledOverride || c.Enabled != nil && *c.Enabled,
 		NamespaceRestrictions: namespaceOverride != nil && *namespaceOverride || c.NamespaceRestrictions != nil && *c.NamespaceRestrictions,
-		NetworkIsolation:     networkOverride != nil && *networkOverride || (c.NetworkIsolation != nil && *c.NetworkIsolation),
+		NetworkIsolation:      networkOverride != nil && *networkOverride || (c.NetworkIsolation != nil && *c.NetworkIsolation),
 	}
 
 	// Default enabled/namespace to true if not explicitly set.

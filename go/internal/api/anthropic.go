@@ -1,3 +1,4 @@
+// Anthropic Messages API adapter: handles auth headers, request construction, streaming SSE responses, exponential backoff retries, and token usage extraction.
 package api
 
 import (

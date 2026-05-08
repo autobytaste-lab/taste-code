@@ -1,0 +1,908 @@
+package runtime
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+const (
+	proactiveCompactionMinMessages          = 14
+	proactiveCompactionMinCompactableTokens = 1200
+	proactiveContextBackupRetention         = 5
+	defaultUnknownContextWindowTokens       = 256_000
+)
+
+type ContextTaskKind string
+
+const (
+	ContextTaskSummary      ContextTaskKind = "summary"
+	ContextTaskImplement    ContextTaskKind = "implement"
+	ContextTaskDebug        ContextTaskKind = "debug"
+	ContextTaskReview       ContextTaskKind = "review"
+	ContextTaskResearch     ContextTaskKind = "research"
+	ContextTaskArchitecture ContextTaskKind = "architecture"
+	ContextTaskAutomation   ContextTaskKind = "automation"
+	ContextTaskGeneral      ContextTaskKind = "general"
+)
+
+type ContextTaskComplexity string
+
+const (
+	ContextTaskComplexityLow    ContextTaskComplexity = "low"
+	ContextTaskComplexityMedium ContextTaskComplexity = "medium"
+	ContextTaskComplexityHigh   ContextTaskComplexity = "high"
+)
+
+type ContextTaskSignal struct {
+	Query      string
+	TaskKind   ContextTaskKind
+	Complexity ContextTaskComplexity
+	Mentions   []string
+	Files      []string
+	Symbols    []string
+	ToolLikely bool
+	GraphTerms map[string]struct{}
+}
+
+type ContextBudgetForecast struct {
+	ModelContextWindow   int
+	CurrentInputTokens   int
+	MaxOutputTokens      int
+	ReservedOutputTokens int
+	ReservedToolTokens   int
+	ReservedSafetyTokens int
+	RequiredFreeTokens   int
+	AvailableFreeTokens  int
+	Pressure             float64
+}
+
+type ContextCompactionDecisionKind string
+
+const (
+	ContextCompactionNoOp      ContextCompactionDecisionKind = "no_op"
+	ContextCompactionBackup    ContextCompactionDecisionKind = "backup_only"
+	ContextCompactionRelevance ContextCompactionDecisionKind = "relevance_compact"
+	ContextCompactionReserve   ContextCompactionDecisionKind = "reserve_compact"
+	ContextCompactionTaskShift ContextCompactionDecisionKind = "task_shift_compact"
+	ContextCompactionEmergency ContextCompactionDecisionKind = "emergency_threshold_compact"
+)
+
+type ContextCompactionDecision struct {
+	Kind                   ContextCompactionDecisionKind
+	Reason                 string
+	TaskKind               ContextTaskKind
+	Forecast               ContextBudgetForecast
+	ShouldBackup           bool
+	PreserveRecentMessages int
+}
+
+type ContextRangeScore struct {
+	Start             int
+	End               int
+	Tokens            int
+	LexicalScore      float64
+	GraphScore        float64
+	FileMentionScore  float64
+	RecencyScore      float64
+	ToolEvidenceScore float64
+	TotalScore        float64
+	Preserve          bool
+}
+
+func BuildContextTaskSignal(query string) ContextTaskSignal {
+	trimmed := strings.TrimSpace(query)
+	lower := strings.ToLower(trimmed)
+	taskKind := inferContextTaskKind(lower)
+	signal := ContextTaskSignal{
+		Query:      trimmed,
+		TaskKind:   taskKind,
+		Complexity: inferContextTaskComplexity(lower, taskKind),
+		Mentions:   extractContextMentions(trimmed),
+		Files:      extractContextFiles(trimmed),
+		Symbols:    extractContextSymbols(trimmed),
+	}
+	signal.ToolLikely = inferContextToolLikely(lower, taskKind)
+	return signal
+}
+
+func ForecastContextBudget(signal ContextTaskSignal, currentTokens, modelContextWindow, maxOutputTokens int) ContextBudgetForecast {
+	if modelContextWindow <= 0 {
+		modelContextWindow = defaultUnknownContextWindowTokens
+	}
+	if maxOutputTokens <= 0 {
+		maxOutputTokens = defaultMaxOutputTokens
+	}
+
+	toolReserve, outputReserve, safetyRatio := contextReservePolicy(signal.TaskKind)
+	if signal.Complexity == ContextTaskComplexityHigh {
+		toolReserve += 8_000
+		outputReserve += 4_000
+	} else if signal.Complexity == ContextTaskComplexityLow {
+		toolReserve = maxInt(toolReserve/2, 2_000)
+		outputReserve = maxInt(outputReserve/2, 2_000)
+	}
+	if signal.ToolLikely && toolReserve < 8_000 {
+		toolReserve = 8_000
+	}
+
+	outputReserve = minInt(outputReserve, maxOutputTokens)
+	safetyReserve := int(float64(modelContextWindow) * safetyRatio)
+	safetyReserve = maxInt(safetyReserve, 2_000)
+
+	requiredFree := outputReserve + toolReserve + safetyReserve
+	availableFree := modelContextWindow - currentTokens
+	pressureDenominator := availableFree
+	if pressureDenominator < 1 {
+		pressureDenominator = 1
+	}
+
+	return ContextBudgetForecast{
+		ModelContextWindow:   modelContextWindow,
+		CurrentInputTokens:   currentTokens,
+		MaxOutputTokens:      maxOutputTokens,
+		ReservedOutputTokens: outputReserve,
+		ReservedToolTokens:   toolReserve,
+		ReservedSafetyTokens: safetyReserve,
+		RequiredFreeTokens:   requiredFree,
+		AvailableFreeTokens:  availableFree,
+		Pressure:             float64(requiredFree) / float64(pressureDenominator),
+	}
+}
+
+func DecideProactiveCompaction(signal ContextTaskSignal, forecast ContextBudgetForecast, compactableTokens, totalTokens int, oldSimilarity, recentSimilarity float64, taskShift bool) ContextCompactionDecision {
+	decision := ContextCompactionDecision{
+		Kind:                   ContextCompactionNoOp,
+		Reason:                 "context has enough free budget for the next task",
+		TaskKind:               signal.TaskKind,
+		Forecast:               forecast,
+		PreserveRecentMessages: proactivePreserveRecentMessages(signal),
+	}
+	if totalTokens <= 0 || compactableTokens < proactiveCompactionMinCompactableTokens {
+		decision.Reason = "not enough compactable history"
+		return decision
+	}
+
+	oldShare := float64(compactableTokens) / float64(totalTokens)
+	weakOldContext := oldSimilarity <= relevanceCompactionMaxSimilarity
+	if recentSimilarity > 0 && oldSimilarity < recentSimilarity {
+		weakOldContext = true
+	}
+	highContextTask := contextTaskNeedsLargeReserve(signal.TaskKind)
+
+	if forecast.CurrentInputTokens >= forecast.ModelContextWindow {
+		decision.Kind = ContextCompactionEmergency
+		decision.Reason = "estimated prompt already exceeds the model context window"
+		decision.ShouldBackup = true
+		return decision
+	}
+	if forecast.Pressure >= 1.0 {
+		decision.Kind = ContextCompactionReserve
+		decision.Reason = "next task needs more free context than is currently available"
+		decision.ShouldBackup = true
+		return decision
+	}
+	if forecast.Pressure >= 0.65 && weakOldContext && oldShare >= 0.25 {
+		decision.Kind = ContextCompactionReserve
+		decision.Reason = "next task has high context pressure and older history is weakly related"
+		decision.ShouldBackup = true
+		return decision
+	}
+	if taskShift && weakOldContext && oldShare >= 0.25 {
+		decision.Kind = ContextCompactionTaskShift
+		decision.Reason = "user signaled a task shift and older history is weakly related"
+		decision.ShouldBackup = true
+		return decision
+	}
+	if highContextTask && oldShare >= 0.35 && weakOldContext {
+		decision.Kind = ContextCompactionRelevance
+		decision.Reason = "large-context task can drop unrelated earlier history before provider request"
+		decision.ShouldBackup = true
+		return decision
+	}
+	if forecast.Pressure >= 0.5 && oldShare >= 0.45 {
+		decision.Kind = ContextCompactionBackup
+		decision.Reason = "context pressure is rising; checkpoint current transcript for recovery"
+		decision.ShouldBackup = true
+	}
+	return decision
+}
+
+func ScoreContextRanges(messages []types.ConversationMessage, start, end int, signal ContextTaskSignal, taskTerms map[string]struct{}) []ContextRangeScore {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(messages) {
+		end = len(messages)
+	}
+	if end <= start {
+		return nil
+	}
+	var scores []ContextRangeScore
+	for i := start; i < end; {
+		j := contextRangeEnd(messages, i, end)
+		if j <= i {
+			j = i + 1
+		}
+		rangeMessages := messages[i:j]
+		text := messagesRelevanceText(rangeMessages)
+		terms := relevanceTerms(text)
+		score := ContextRangeScore{
+			Start:             i,
+			End:               j,
+			Tokens:            session.EstimateTokens(rangeMessages),
+			LexicalScore:      jaccardSimilarity(taskTerms, terms),
+			GraphScore:        graphRangeScore(terms, signal.GraphTerms),
+			FileMentionScore:  fileMentionRangeScore(strings.ToLower(text), signal),
+			RecencyScore:      recencyRangeScore(i, start, end),
+			ToolEvidenceScore: toolEvidenceRangeScore(rangeMessages, signal.TaskKind),
+		}
+		score.TotalScore = score.LexicalScore + score.GraphScore*2 + score.FileMentionScore*2 + score.RecencyScore + score.ToolEvidenceScore
+		score.Preserve = score.FileMentionScore > 0 ||
+			score.GraphScore >= 0.08 ||
+			score.LexicalScore >= 0.12 ||
+			(score.ToolEvidenceScore >= 0.2 && contextTaskNeedsLargeReserve(signal.TaskKind)) ||
+			score.TotalScore >= 0.35
+		scores = append(scores, score)
+		i = j
+	}
+	return scores
+}
+
+func contextRangeEnd(messages []types.ConversationMessage, start, end int) int {
+	if start >= end {
+		return end
+	}
+	if messages[start].Role == types.MessageRoleUser {
+		j := start + 1
+		for j < end && messages[j].Role != types.MessageRoleUser {
+			j++
+		}
+		return j
+	}
+	j := start + 1
+	if messageHasToolUse(messages[start]) && j < end && messages[j].HasToolResult() {
+		j++
+	}
+	return j
+}
+
+func graphRangeScore(terms map[string]struct{}, graphTerms map[string]struct{}) float64 {
+	if len(terms) == 0 || len(graphTerms) == 0 {
+		return 0
+	}
+	overlap := termIntersectionCount(terms, graphTerms)
+	if overlap == 0 {
+		return 0
+	}
+	return float64(overlap) / float64(len(graphTerms))
+}
+
+func fileMentionRangeScore(lowerText string, signal ContextTaskSignal) float64 {
+	var needles []string
+	needles = append(needles, signal.Files...)
+	needles = append(needles, signal.Symbols...)
+	needles = append(needles, signal.Mentions...)
+	if len(needles) == 0 {
+		return 0
+	}
+	matched := 0
+	seen := map[string]struct{}{}
+	for _, needle := range needles {
+		needle = strings.ToLower(strings.TrimSpace(needle))
+		if len(needle) < 3 {
+			continue
+		}
+		if _, ok := seen[needle]; ok {
+			continue
+		}
+		seen[needle] = struct{}{}
+		if strings.Contains(lowerText, needle) {
+			matched++
+		}
+	}
+	if matched == 0 || len(seen) == 0 {
+		return 0
+	}
+	return float64(matched) / float64(len(seen))
+}
+
+func recencyRangeScore(index, start, end int) float64 {
+	width := end - start
+	if width <= 1 {
+		return 0.1
+	}
+	position := index - start
+	if position < 0 {
+		position = 0
+	}
+	return (float64(position) / float64(width-1)) * 0.1
+}
+
+func toolEvidenceRangeScore(messages []types.ConversationMessage, kind ContextTaskKind) float64 {
+	score := 0.0
+	for _, msg := range messages {
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "tool_use", "tool_result":
+				score += 0.08
+				text := strings.ToLower(block.ToolName + " " + block.ToolInput + " " + block.Output)
+				if strings.Contains(text, "error") || strings.Contains(text, "failed") || strings.Contains(text, "panic") || strings.Contains(text, "traceback") {
+					score += 0.16
+				}
+			}
+		}
+	}
+	if kind == ContextTaskDebug || kind == ContextTaskReview {
+		score *= 1.4
+	}
+	if score > 0.4 {
+		return 0.4
+	}
+	return score
+}
+
+func selectContextPreserveRanges(scores []ContextRangeScore, compactableTokens int) []session.MessageRange {
+	var candidates []ContextRangeScore
+	for _, score := range scores {
+		if score.Preserve {
+			candidates = append(candidates, score)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].TotalScore == candidates[j].TotalScore {
+			return candidates[i].Start < candidates[j].Start
+		}
+		return candidates[i].TotalScore > candidates[j].TotalScore
+	})
+	maxPreservedTokens := minInt(32_000, maxInt(4_000, compactableTokens/2))
+	usedTokens := 0
+	selected := make([]session.MessageRange, 0, len(candidates))
+	for _, candidate := range candidates {
+		if usedTokens > 0 && usedTokens+candidate.Tokens > maxPreservedTokens {
+			continue
+		}
+		selected = append(selected, session.MessageRange{Start: candidate.Start, End: candidate.End})
+		usedTokens += candidate.Tokens
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		if selected[i].Start == selected[j].Start {
+			return selected[i].End < selected[j].End
+		}
+		return selected[i].Start < selected[j].Start
+	})
+	return selected
+}
+
+func messageHasToolUse(msg types.ConversationMessage) bool {
+	for _, block := range msg.Blocks {
+		if block.Type == "tool_use" {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) bool {
+	if r == nil || r.session == nil {
+		return false
+	}
+	if len(r.session.Messages) < proactiveCompactionMinMessages {
+		return false
+	}
+
+	signal := BuildContextTaskSignal(userInput)
+	signal.GraphTerms = r.taskGraphRelevanceTerms(userInput)
+	preserve := proactivePreserveRecentMessages(signal)
+	if len(r.session.Messages) <= preserve {
+		return false
+	}
+
+	compactableEnd := len(r.session.Messages) - preserve
+	start := relevanceCompactionStart(r.session.Messages)
+	if compactableEnd <= start {
+		return false
+	}
+	compactable := r.session.Messages[start:compactableEnd]
+	recent := r.session.Messages[compactableEnd:]
+	compactableTokens := session.EstimateTokens(compactable)
+	totalTokens := session.EstimateTokens(r.session.Messages)
+	if compactableTokens < proactiveCompactionMinCompactableTokens || totalTokens == 0 {
+		return false
+	}
+
+	currentTerms := relevanceTerms(userInput)
+	oldTerms := relevanceTerms(messagesRelevanceText(compactable))
+	recentTerms := relevanceTerms(messagesRelevanceText(recent))
+	if len(signal.GraphTerms) >= 2 {
+		oldGraphOverlap := termIntersectionCount(oldTerms, signal.GraphTerms)
+		recentGraphOverlap := termIntersectionCount(recentTerms, signal.GraphTerms)
+		if oldGraphOverlap >= 2 && oldGraphOverlap >= recentGraphOverlap {
+			forecast := ForecastContextBudget(signal, r.apiClient.EstimateTokens(r.session.Messages), modelContextWindowForClient(r.apiClient, r.autoCompactionThreshold), r.maxTokens)
+			if forecast.Pressure < 1.0 {
+				return false
+			}
+		}
+	}
+
+	oldSimilarity := jaccardSimilarity(currentTerms, oldTerms)
+	recentSimilarity := jaccardSimilarity(currentTerms, recentTerms)
+	taskShift := relevanceTaskShiftSignal(userInput)
+	currentTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	forecast := ForecastContextBudget(signal, currentTokens, modelContextWindowForClient(r.apiClient, r.autoCompactionThreshold), r.maxTokens)
+	decision := DecideProactiveCompaction(signal, forecast, compactableTokens, totalTokens, oldSimilarity, recentSimilarity, taskShift)
+
+	if decision.Kind == ContextCompactionNoOp {
+		r.logDebug("turn.proactive_compaction_noop",
+			"session_id", r.session.SessionID,
+			"reason", decision.Reason,
+			"task_kind", string(signal.TaskKind),
+			"pressure", forecast.Pressure,
+			"available_free_tokens", forecast.AvailableFreeTokens,
+			"required_free_tokens", forecast.RequiredFreeTokens,
+		)
+		return false
+	}
+	rangeScores := ScoreContextRanges(r.session.Messages, start, compactableEnd, signal, currentTerms)
+	preserveRanges := selectContextPreserveRanges(rangeScores, compactableTokens)
+
+	backupPath := ""
+	if decision.ShouldBackup {
+		path, err := writeContextBackup(r.session, decision)
+		if err != nil {
+			r.logError("turn.context_backup_failed", err,
+				"session_id", r.session.SessionID,
+				"reason", string(decision.Kind),
+			)
+		} else {
+			backupPath = path
+			r.logInfo("turn.context_backup_written",
+				"session_id", r.session.SessionID,
+				"path", backupPath,
+				"reason", string(decision.Kind),
+			)
+		}
+	}
+
+	if decision.Kind == ContextCompactionBackup {
+		r.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+			Reason:              string(decision.Kind),
+			TaskKind:            string(signal.TaskKind),
+			BackupPath:          backupPath,
+			BeforeTokens:        currentTokens,
+			AfterTokens:         currentTokens,
+			RequiredFreeTokens:  forecast.RequiredFreeTokens,
+			AvailableFreeTokens: forecast.AvailableFreeTokens,
+			Pressure:            forecast.Pressure,
+		})
+		return false
+	}
+
+	beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	result, err := session.CompactSessionWithPlan(r.session, session.CompactionPlan{
+		PreserveRecentMessages: preserve,
+		MaxEstimatedTokens:     0,
+		Reason:                 decision.Reason,
+		TaskKind:               string(signal.TaskKind),
+		CurrentTask:            signal.Query,
+		BackupPath:             backupPath,
+		CompactRanges:          []session.MessageRange{{Start: start, End: compactableEnd}},
+		PreserveRanges:         preserveRanges,
+	})
+	if err != nil || result.RemovedMessageCount == 0 {
+		if err != nil {
+			r.logError("turn.proactive_compaction_failed", err,
+				"session_id", r.session.SessionID,
+				"reason", decision.Reason,
+				"task_kind", string(signal.TaskKind),
+				"before_tokens", beforeTokens,
+			)
+		} else {
+			r.logDebug("turn.proactive_compaction_noop",
+				"session_id", r.session.SessionID,
+				"reason", "no_messages_removed",
+				"task_kind", string(signal.TaskKind),
+				"before_tokens", beforeTokens,
+			)
+		}
+		return false
+	}
+	afterTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	r.recordPreflightCompactionEvent(&types.AutoCompactionEvent{
+		RemovedMessageCount: result.RemovedMessageCount,
+		Reason:              string(decision.Kind),
+		TaskKind:            string(signal.TaskKind),
+		BackupPath:          backupPath,
+		BeforeTokens:        beforeTokens,
+		AfterTokens:         afterTokens,
+		RequiredFreeTokens:  forecast.RequiredFreeTokens,
+		AvailableFreeTokens: forecast.AvailableFreeTokens,
+		Pressure:            forecast.Pressure,
+	})
+	return true
+}
+
+func (r *ConversationRuntime) recordPreflightCompactionEvent(event *types.AutoCompactionEvent) {
+	if r == nil || event == nil {
+		return
+	}
+	r.traceContextCompaction("preflight", event)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.preflightAutoCompaction = mergeAutoCompactionEvents(r.preflightAutoCompaction, event)
+}
+
+func (r *ConversationRuntime) traceContextCompaction(stage string, event *types.AutoCompactionEvent) {
+	if r == nil || event == nil {
+		return
+	}
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordContextCompaction(stage, event)
+	}
+	sessionID := ""
+	messageCount := 0
+	if r.session != nil {
+		sessionID = r.session.SessionID
+		messageCount = r.session.MessageCount()
+	}
+	r.logDebug("turn.context_compaction_event",
+		"session_id", sessionID,
+		"stage", stage,
+		"reason", event.Reason,
+		"task_kind", event.TaskKind,
+		"removed_message_count", event.RemovedMessageCount,
+		"before_tokens", event.BeforeTokens,
+		"after_tokens", event.AfterTokens,
+		"saved_tokens", max(0, event.BeforeTokens-event.AfterTokens),
+		"required_free_tokens", event.RequiredFreeTokens,
+		"available_free_tokens", event.AvailableFreeTokens,
+		"pressure", event.Pressure,
+		"backup_path", event.BackupPath,
+		"message_count", messageCount,
+	)
+}
+
+func mergeAutoCompactionEvents(left, right *types.AutoCompactionEvent) *types.AutoCompactionEvent {
+	if left == nil {
+		return cloneAutoCompactionEvent(right)
+	}
+	if right == nil {
+		return cloneAutoCompactionEvent(left)
+	}
+	merged := *left
+	merged.RemovedMessageCount += right.RemovedMessageCount
+	merged.AfterTokens = right.AfterTokens
+	if merged.BeforeTokens == 0 {
+		merged.BeforeTokens = right.BeforeTokens
+	}
+	if merged.RequiredFreeTokens == 0 {
+		merged.RequiredFreeTokens = right.RequiredFreeTokens
+	}
+	if merged.AvailableFreeTokens == 0 {
+		merged.AvailableFreeTokens = right.AvailableFreeTokens
+	}
+	if right.Pressure > merged.Pressure {
+		merged.Pressure = right.Pressure
+	}
+	merged.Reason = joinEventField(merged.Reason, right.Reason)
+	merged.TaskKind = joinEventField(merged.TaskKind, right.TaskKind)
+	merged.BackupPath = joinEventField(merged.BackupPath, right.BackupPath)
+	return &merged
+}
+
+func cloneAutoCompactionEvent(event *types.AutoCompactionEvent) *types.AutoCompactionEvent {
+	if event == nil {
+		return nil
+	}
+	cloned := *event
+	return &cloned
+}
+
+func joinEventField(left, right string) string {
+	left = strings.TrimSpace(left)
+	right = strings.TrimSpace(right)
+	if left == "" {
+		return right
+	}
+	if right == "" || right == left || strings.Contains(left, right) {
+		return left
+	}
+	return left + "+" + right
+}
+
+func inferContextTaskKind(lower string) ContextTaskKind {
+	switch {
+	case contextContainsAny(lower, "/gsd", "autonomous", "team_create", "team create", "roadmap phase", "automation", "cron", "worker", "agent"):
+		return ContextTaskAutomation
+	case contextContainsAny(lower, "debug", "root cause", "stack trace", "panic:", "exception", "traceback", "404", "500", "error", "failed", "failing"):
+		return ContextTaskDebug
+	case contextContainsAny(lower, "review", "qa", "verify", "regression", "test output", "diff", "quality", "audit"):
+		return ContextTaskReview
+	case contextContainsAny(lower, "architecture", "architect", "system design", "tech stack", "design system"):
+		return ContextTaskArchitecture
+	case contextContainsAny(lower, "research", "compare", "analysis", "investigate", "study", "plan"):
+		return ContextTaskResearch
+	case contextContainsAny(lower, "summary", "summarize", "handoff", "compact", "document"):
+		return ContextTaskSummary
+	case contextContainsAny(lower, "implement", "build", "fix", "add", "update", "edit", "create", "refactor"):
+		return ContextTaskImplement
+	default:
+		return ContextTaskGeneral
+	}
+}
+
+func inferContextTaskComplexity(lower string, kind ContextTaskKind) ContextTaskComplexity {
+	if contextContainsAny(lower, "fully", "complete", "production", "all recommended", "deep research", "architecture", "autonomous", "large", "multi-provider", "knowledge graph") {
+		return ContextTaskComplexityHigh
+	}
+	if contextContainsAny(lower, "small", "minor", "typo", "quick", "one line") {
+		return ContextTaskComplexityLow
+	}
+	switch kind {
+	case ContextTaskAutomation, ContextTaskArchitecture, ContextTaskResearch:
+		return ContextTaskComplexityHigh
+	case ContextTaskDebug, ContextTaskReview, ContextTaskImplement:
+		return ContextTaskComplexityMedium
+	default:
+		return ContextTaskComplexityMedium
+	}
+}
+
+func inferContextToolLikely(lower string, kind ContextTaskKind) bool {
+	switch kind {
+	case ContextTaskAutomation, ContextTaskImplement, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
+		return true
+	}
+	return contextContainsAny(lower, "run", "test", "search", "read", "open", "write", "edit", "grep", "rg", "tool", "lsp")
+}
+
+func contextReservePolicy(kind ContextTaskKind) (toolReserve int, outputReserve int, safetyRatio float64) {
+	switch kind {
+	case ContextTaskSummary:
+		return 4_000, 6_000, 0.05
+	case ContextTaskImplement:
+		return 24_000, 12_000, 0.10
+	case ContextTaskDebug:
+		return 32_000, 12_000, 0.12
+	case ContextTaskReview:
+		return 36_000, 12_000, 0.12
+	case ContextTaskResearch, ContextTaskArchitecture:
+		return 40_000, 16_000, 0.15
+	case ContextTaskAutomation:
+		return 48_000, 16_000, 0.15
+	default:
+		return 12_000, 8_000, 0.08
+	}
+}
+
+func proactivePreserveRecentMessages(signal ContextTaskSignal) int {
+	switch signal.TaskKind {
+	case ContextTaskAutomation, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
+		return 10
+	case ContextTaskSummary:
+		return 6
+	default:
+		return relevanceCompactionPreserveRecentMessages
+	}
+}
+
+func contextTaskNeedsLargeReserve(kind ContextTaskKind) bool {
+	switch kind {
+	case ContextTaskAutomation, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
+		return true
+	default:
+		return false
+	}
+}
+
+func modelContextWindowForClient(client *api.Client, threshold uint32) int {
+	if client != nil {
+		if limit := api.GetModelTokenLimit(client.Model()); limit != nil && limit.ContextWindowTokens > 0 {
+			return int(limit.ContextWindowTokens)
+		}
+	}
+	if threshold != 0 && threshold != UnlimitedAutoCompactionThreshold {
+		return maxInt(int(threshold)*2, int(threshold)+defaultMaxOutputTokens)
+	}
+	return defaultUnknownContextWindowTokens
+}
+
+func writeContextBackup(sess *session.Session, decision ContextCompactionDecision) (string, error) {
+	if sess == nil {
+		return "", fmt.Errorf("session is nil")
+	}
+	root := sess.WorkspaceRoot()
+	if root == "" && sess.PersistencePath() != "" {
+		root = filepath.Dir(sess.PersistencePath())
+	}
+	if root == "" {
+		var err error
+		root, err = os.Getwd()
+		if err != nil {
+			return "", err
+		}
+	}
+
+	dir := filepath.Join(root, ".tastecode", "context-backups", "session-"+sanitizeBackupPathComponent(sess.SessionID))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	createdAt := time.Now().UTC()
+	reason := string(decision.Kind)
+	name := fmt.Sprintf("%s-%s.json", createdAt.Format("20060102T150405.000000000Z"), sanitizeBackupPathComponent(reason))
+	path := filepath.Join(dir, name)
+
+	messages := make([]types.ConversationMessage, len(sess.Messages))
+	copy(messages, sess.Messages)
+	snapshot := session.ContextBackupSnapshot{
+		SessionID:          sess.SessionID,
+		CreatedAt:          createdAt.Format(time.RFC3339Nano),
+		Reason:             reason,
+		TaskKind:           string(decision.TaskKind),
+		CurrentTokens:      decision.Forecast.CurrentInputTokens,
+		RequiredFreeTokens: decision.Forecast.RequiredFreeTokens,
+		MessageCount:       len(messages),
+		Messages:           messages,
+	}
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", err
+	}
+	cleanupContextBackups(dir, proactiveContextBackupRetention)
+	return path, nil
+}
+
+func cleanupContextBackups(dir string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var files []string
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json") {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
+	sort.Strings(files)
+	for len(files) > keep {
+		_ = os.Remove(files[0])
+		files = files[1:]
+	}
+}
+
+func sanitizeBackupPathComponent(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "unknown"
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(value) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func extractContextMentions(text string) []string {
+	seen := map[string]struct{}{}
+	var mentions []string
+	for _, raw := range strings.Fields(text) {
+		token := strings.Trim(raw, "`'\"()[]{}<>,;:")
+		if token == "" {
+			continue
+		}
+		if strings.HasPrefix(token, "@") || strings.HasPrefix(token, "#") || strings.HasPrefix(token, "/") || strings.Contains(token, ".") {
+			if _, ok := seen[token]; !ok {
+				seen[token] = struct{}{}
+				mentions = append(mentions, token)
+			}
+		}
+	}
+	sort.Strings(mentions)
+	return mentions
+}
+
+func extractContextFiles(text string) []string {
+	seen := map[string]struct{}{}
+	var files []string
+	for _, raw := range strings.Fields(text) {
+		token := strings.Trim(raw, "`'\"()[]{}<>,;:")
+		if !looksLikeFileMention(token) {
+			continue
+		}
+		if _, ok := seen[token]; !ok {
+			seen[token] = struct{}{}
+			files = append(files, token)
+		}
+	}
+	sort.Strings(files)
+	return files
+}
+
+func extractContextSymbols(text string) []string {
+	seen := map[string]struct{}{}
+	var symbols []string
+	for _, raw := range strings.Fields(text) {
+		token := strings.Trim(raw, "`'\"()[]{}<>,;:")
+		if len(token) < 3 || looksLikeFileMention(token) {
+			continue
+		}
+		if strings.Contains(token, "::") || strings.Contains(token, ".") || hasMixedCase(token) {
+			if _, ok := seen[token]; !ok {
+				seen[token] = struct{}{}
+				symbols = append(symbols, token)
+			}
+		}
+	}
+	sort.Strings(symbols)
+	return symbols
+}
+
+func looksLikeFileMention(token string) bool {
+	if token == "" {
+		return false
+	}
+	lower := strings.ToLower(token)
+	if strings.Contains(token, "/") {
+		return true
+	}
+	for _, suffix := range []string{".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".md", ".json", ".yaml", ".yml", ".toml", ".sql", ".css", ".html"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasMixedCase(token string) bool {
+	hasLower := false
+	hasUpper := false
+	for _, r := range token {
+		if r >= 'a' && r <= 'z' {
+			hasLower = true
+		}
+		if r >= 'A' && r <= 'Z' {
+			hasUpper = true
+		}
+	}
+	return hasLower && hasUpper
+}
+
+func contextContainsAny(text string, needles ...string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

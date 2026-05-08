@@ -1,3 +1,4 @@
+// TeamStatus / MemberStatus enums and TeamManager: lifecycle of coordinated sub-agent teams including creation, member status tracking, pause/resume, completion, failure handling, and disk persistence.
 package registry
 
 import (
@@ -97,7 +98,7 @@ func (m *Manager) CreateTeam(name string, memberNames []string) (*Team, error) {
 
 	team := NewTeam(name, memberNames)
 	m.teams[team.ID] = team
-	return team, m.save()
+	return cloneTeam(team), m.saveLocked()
 }
 
 // GetTeam retrieves a team by ID.
@@ -109,7 +110,7 @@ func (m *Manager) GetTeam(id string) (*Team, error) {
 	if !ok {
 		return nil, fmt.Errorf("team %s not found", id)
 	}
-	return team, nil
+	return cloneTeam(team), nil
 }
 
 // UpdateMemberStatus updates the status of a team member.
@@ -126,7 +127,7 @@ func (m *Manager) UpdateMemberStatus(teamID, memberID string, status MemberStatu
 		if mem.ID == memberID {
 			team.Members[i].Status = status
 			team.UpdatedAt = time.Now()
-			return m.save()
+			return m.saveLocked()
 		}
 	}
 	return fmt.Errorf("member %s not found in team %s", memberID, teamID)
@@ -147,7 +148,7 @@ func (m *Manager) AssignTaskToMember(teamID, memberID, taskID string) error {
 			team.Members[i].TaskID = taskID
 			team.Members[i].Status = MemberRunning
 			team.UpdatedAt = time.Now()
-			return m.save()
+			return m.saveLocked()
 		}
 	}
 	return fmt.Errorf("member %s not found in team %s", memberID, teamID)
@@ -160,7 +161,7 @@ func (m *Manager) ListTeams() ([]*Team, error) {
 
 	result := make([]*Team, 0, len(m.teams))
 	for _, team := range m.teams {
-		result = append(result, team)
+		result = append(result, cloneTeam(team))
 	}
 	return result, nil
 }
@@ -175,11 +176,14 @@ func (m *Manager) DeleteTeam(id string) error {
 	}
 
 	delete(m.teams, id)
-	return m.save()
+	return m.saveLocked()
 }
 
 // LoadTeams loads persisted teams from disk.
 func (m *Manager) LoadTeams() error {
+	if m.storePath == "" {
+		return nil
+	}
 	data, err := os.ReadFile(m.storePath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -196,9 +200,14 @@ func (m *Manager) LoadTeams() error {
 		return fmt.Errorf("parse team store: %w", err)
 	}
 
+	loaded := make(map[string]*Team, len(teams))
 	for _, t := range teams {
-		m.teams[t.ID] = t
+		if t == nil || t.ID == "" {
+			continue
+		}
+		loaded[t.ID] = cloneTeam(t)
 	}
+	m.teams = loaded
 	return nil
 }
 
@@ -216,9 +225,22 @@ func (m *Manager) save() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.saveLocked()
+}
+
+func (m *Manager) saveLocked() error {
+	if m.storePath == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(m.storePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create store dir: %w", err)
+	}
+
 	teams := make([]*Team, 0, len(m.teams))
 	for _, t := range m.teams {
-		teams = append(teams, t)
+		teams = append(teams, cloneTeam(t))
 	}
 
 	data, err := json.MarshalIndent(teams, "", "  ")
@@ -227,6 +249,15 @@ func (m *Manager) save() error {
 	}
 
 	return os.WriteFile(m.storePath, data, 0644)
+}
+
+func cloneTeam(team *Team) *Team {
+	if team == nil {
+		return nil
+	}
+	cp := *team
+	cp.Members = append([]TeamMember(nil), team.Members...)
+	return &cp
 }
 
 // generateTeamID creates a unique team ID.

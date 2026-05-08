@@ -40,11 +40,11 @@ func TestHandleLSPDispatchesDiagnostics(t *testing.T) {
 	reg.Register("rust", lsp.LspServerStatusConnected, nil, nil)
 	reg.AddDiagnostics("rust", []lsp.LspDiagnostic{
 		{
-			Path:     "src/lib.rs",
-			Line:     1,
+			Path:      "src/lib.rs",
+			Line:      1,
 			Character: 0,
-			Severity: "warning",
-			Message:  "unused import",
+			Severity:  "warning",
+			Message:   "unused import",
 		},
 	})
 
@@ -491,12 +491,12 @@ func TestHandleLSPDispatchesDiagnosticsWithSource(t *testing.T) {
 	source := "rust-analyzer"
 	reg.AddDiagnostics("rust", []lsp.LspDiagnostic{
 		{
-			Path:     "src/main.rs",
-			Line:     10,
+			Path:      "src/main.rs",
+			Line:      10,
 			Character: 5,
-			Severity: "error",
-			Message:  "mismatched types",
-			Source:   &source,
+			Severity:  "error",
+			Message:   "mismatched types",
+			Source:    &source,
 		},
 	})
 

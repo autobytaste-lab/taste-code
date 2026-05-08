@@ -1,3 +1,4 @@
+// McpToolBridge bridges the McpBridge state registry with ServerManager to invoke tools on remote MCP servers asynchronously via goroutine dispatch.
 package mcp
 
 import (

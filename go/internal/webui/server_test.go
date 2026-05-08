@@ -1,0 +1,2453 @@
+package webui
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/gorilla/websocket"
+)
+
+func TestSessionEndpoint(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:          noopSubmit,
+		Model:           "gpt-test",
+		Provider:        "local",
+		SessionID:       "session-123",
+		CWD:             "/tmp/project",
+		ContextUsed:     12,
+		ContextMax:      256,
+		PermissionMode:  "workspace-write",
+		ReasoningEffort: "medium",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body sessionResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	if body.Model != "gpt-test" || body.Provider != "local" || body.SessionID != "session-123" {
+		t.Fatalf("unexpected session payload: %+v", body)
+	}
+	if body.ContextUsed != 12 || body.ContextMax != 256 {
+		t.Fatalf("unexpected context payload: %+v", body)
+	}
+}
+
+func TestSessionIncludesSuperpowerStatus(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(runtimepkg.MilestoneContextExplored)
+	handler := NewHandler(Config{
+		Submit:    noopSubmit,
+		SessionID: "session-superpower",
+		CWD:       t.TempDir(),
+		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+			return state.PublicStatus()
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	var body sessionResponse
+	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&body); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	if !body.Superpower.Active || body.Superpower.Skill != "brainstorming" || body.Superpower.NextRequired == "" {
+		t.Fatalf("unexpected superpower status: %+v", body.Superpower)
+	}
+	if !strings.Contains(raw, `"superpower"`) {
+		t.Fatalf("response missing superpower key: %s", raw)
+	}
+}
+
+func TestHealthEndpointIsUnauthenticatedPreflight(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		Provider:       "local",
+		ProviderHealth: "ok",
+		SessionID:      "session-health",
+		CWD:            t.TempDir(),
+		PermissionMode: "workspace-write",
+		PublicBaseURL:  "https://tastecode.example.com",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Host = "tastecode.example.com"
+	req.Header.Set("CF-Ray", "abc-SJC")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body healthResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	if !body.OK || !body.RuntimeReady || body.SessionID != "session-health" || body.Provider != "local" {
+		t.Fatalf("unexpected health body: %+v", body)
+	}
+}
+
+func TestGatewayStatusEndpointReportsPairingAndTunnel(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		SessionID:      "session-gateway",
+		CWD:            t.TempDir(),
+		PermissionMode: "danger-full-access",
+		PublicBaseURL:  "https://tastecode.example.com",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/gateway/status", nil)
+	req.Host = "tastecode.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("CF-Ray", "abc-SJC")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body gatewayStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode gateway status: %v", err)
+	}
+	if !body.OK || !body.RuntimeReady || !body.PairingAvailable || !body.PairingAuthRequired || !body.CloudflareRequest {
+		t.Fatalf("unexpected status booleans: %+v", body)
+	}
+	if body.SessionID != "session-gateway" || body.PublicURL != "https://tastecode.example.com" || !body.TunnelConfigured {
+		t.Fatalf("unexpected gateway identity/tunnel: %+v", body)
+	}
+	if body.PermissionMode != "danger-full-access" || body.BaseURL != "https://tastecode.example.com" {
+		t.Fatalf("unexpected gateway mode/base URL: %+v", body)
+	}
+}
+
+func TestPairingEndpointVerifiesCode(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	getReq.Host = "192.168.1.10:8765"
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var pairing pairingResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&pairing); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+	if len(pairing.Code) != 6 || pairing.BaseURL != "http://192.168.1.10:8765" {
+		t.Fatalf("unexpected pairing response: %+v", pairing)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pairing.Code+`"}`))
+	verifyReq.Host = getReq.Host
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verified pairing: %v", err)
+	}
+	if verified.Token == "" || verified.Code != pairing.Code {
+		t.Fatalf("verified response missing token/code: %+v", verified)
+	}
+}
+
+func TestPairingEndpointAdvertisesCloudflarePublicURL(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.workers.dev",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	req.Host = "127.0.0.1:8765"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body pairingResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+	if body.PublicURL != "https://tastecode.example.workers.dev" {
+		t.Fatalf("publicUrl = %q", body.PublicURL)
+	}
+	if body.BaseURL != "http://127.0.0.1:8765" {
+		t.Fatalf("baseUrl = %q", body.BaseURL)
+	}
+}
+
+func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.com",
+	})
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionReq.Host = "tastecode.example.com"
+	sessionReq.Header.Set("CF-Ray", "abc-SJC")
+	sessionRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusUnauthorized {
+		t.Fatalf("session without token status = %d, want 401", sessionRec.Code)
+	}
+
+	pairReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	pairReq.Host = "tastecode.example.com"
+	pairReq.Header.Set("X-Forwarded-Proto", "https")
+	pairRec := httptest.NewRecorder()
+	handler.ServeHTTP(pairRec, pairReq)
+	if pairRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", pairRec.Code, pairRec.Body.String())
+	}
+	var pairing pairingResponse
+	if err := json.NewDecoder(pairRec.Body).Decode(&pairing); err != nil {
+		t.Fatalf("decode pairing: %v", err)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pairing.Code+`"}`))
+	verifyReq.Host = "tastecode.example.com"
+	verifyReq.Header.Set("X-Forwarded-Proto", "https")
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verified pairing: %v", err)
+	}
+
+	authorizedReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	authorizedReq.Host = "tastecode.example.com"
+	authorizedReq.Header.Set("CF-Ray", "abc-SJC")
+	authorizedReq.Header.Set("Authorization", "Bearer "+verified.Token)
+	authorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(authorizedRec, authorizedReq)
+	if authorizedRec.Code != http.StatusOK {
+		t.Fatalf("session with token status = %d body=%s", authorizedRec.Code, authorizedRec.Body.String())
+	}
+}
+
+func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit})
+	req := httptest.NewRequest(http.MethodOptions, "/api/turn", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("allow origin = %q", got)
+	}
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "POST") {
+		t.Fatalf("allow methods = %q", rec.Header().Get("Access-Control-Allow-Methods"))
+	}
+}
+
+func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	initial := config.WebUIConfig{
+		Host:                 "0.0.0.0",
+		Port:                 9090,
+		ReadHeaderTimeoutMS:  22000,
+		FileTreeDefaultDepth: 3,
+		FileTreeMaxDepth:     7,
+		ChatHistoryLimit:     11,
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome, Settings: initial, PermissionMode: "workspace_write"})
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var getBody settingsResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&getBody); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if getBody.WebUI.Port != 9090 || getBody.WebUI.FileTreeMaxDepth != 7 {
+		t.Fatalf("unexpected GET settings: %+v", getBody.WebUI)
+	}
+	if getBody.PermissionMode != "workspace-write" {
+		t.Fatalf("permissionMode = %q, want workspace-write", getBody.PermissionMode)
+	}
+	if getBody.SettingsPath == "" || !strings.Contains(getBody.RawJSON, `"webUI"`) || getBody.UserSettingsPath == "" || !strings.Contains(getBody.UserRawJSON, `"defaultProvider"`) {
+		t.Fatalf("expected full settings metadata in GET response: %+v", getBody)
+	}
+
+	postBody := `{"webUI":{"host":"127.0.0.1","port":9091,"readHeaderTimeoutMs":23000,"fileTreeDefaultDepth":4,"fileTreeMaxDepth":2,"chatHistoryLimit":9}}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(postBody))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var postResponse settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&postResponse); err != nil {
+		t.Fatalf("decode post settings: %v", err)
+	}
+	if postResponse.WebUI.Port != 9091 || postResponse.WebUI.FileTreeDefaultDepth != 4 || postResponse.WebUI.FileTreeMaxDepth != 4 || postResponse.WebUI.ChatHistoryLimit != 9 {
+		t.Fatalf("unexpected POST settings: %+v", postResponse.WebUI)
+	}
+	if postResponse.PermissionMode != "workspace-write" {
+		t.Fatalf("permissionMode changed unexpectedly: %+v", postResponse)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read saved settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"webUI"`) || !strings.Contains(string(data), `"port": 9091`) {
+		t.Fatalf("settings.json missing persisted webUI: %s", data)
+	}
+}
+
+func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	var applied config.PermissionMode
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            dir,
+		ConfigHome:     configHome,
+		PermissionMode: "read-only",
+		SetPermissionMode: func(mode config.PermissionMode) error {
+			applied = mode
+			return nil
+		},
+	})
+
+	raw := `{
+	  "defaultProvider": "local",
+	  "model": "gpt-test",
+	  "permissionMode": "workspace-write",
+	  "webUI": {
+	    "host": "127.0.0.1",
+	    "port": 9191,
+	    "readHeaderTimeoutMs": 22000,
+	    "fileTreeDefaultDepth": 4,
+	    "fileTreeMaxDepth": 6,
+	    "chatHistoryLimit": 22
+	  },
+	  "knowledgeGraph": {"enabled": true}
+	}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"rawJson":`+strconv.Quote(raw)+`}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode raw settings response: %v", err)
+	}
+	if body.WebUI.Port != 9191 || body.WebUI.FileTreeMaxDepth != 6 {
+		t.Fatalf("webUI not updated from raw settings: %+v", body.WebUI)
+	}
+	if body.PermissionMode != "workspace-write" || applied != config.PermissionWorkspaceWrite {
+		t.Fatalf("permission mode not applied: body=%q applied=%v", body.PermissionMode, applied)
+	}
+	if !strings.Contains(body.RawJSON, `"knowledgeGraph"`) || !strings.Contains(body.RawJSON, `"model": "gpt-test"`) {
+		t.Fatalf("raw settings missing saved content: %s", body.RawJSON)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read saved raw settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"defaultProvider": "local"`) {
+		t.Fatalf("settings.json missing raw content: %s", data)
+	}
+}
+
+func TestSettingsEndpointPersistsUserSettingsJSON(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: configHome,
+	})
+
+	raw := `{
+	  "defaultProvider": "openai",
+	  "model": "qwopus3.6-27b-v1-preview",
+	  "baseURL": "http://localhost:1234/v1",
+	  "knowledgeGraph": {
+	    "enabled": true,
+	    "embeddings": {
+	      "enabled": true,
+	      "model": "text-embedding-embeddinggemma-300m"
+	    }
+	  }
+	}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"settingsScope":"user","rawJson":`+strconv.Quote(raw)+`}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode user settings response: %v", err)
+	}
+	if body.UserSettingsPath == "" || !strings.Contains(body.UserRawJSON, `"text-embedding-embeddinggemma-300m"`) {
+		t.Fatalf("user settings missing saved content: %+v", body)
+	}
+	data, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
+	if err != nil {
+		t.Fatalf("read user settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"defaultProvider": "openai"`) || !strings.Contains(string(data), `"baseURL": "http://localhost:1234/v1"`) {
+		t.Fatalf("user settings missing raw content: %s", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tastecode", "settings.json")); err != nil {
+		t.Fatalf("project settings should still exist from response generation: %v", err)
+	}
+}
+
+func TestSettingsEndpointRejectsInvalidRawSettingsJSON(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"rawJson":"[]"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tastecode", "settings.json")); err == nil {
+		t.Fatalf("invalid raw settings should not create settings.json")
+	}
+}
+
+func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	var applied config.PermissionMode
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            dir,
+		ConfigHome:     configHome,
+		PermissionMode: "read-only",
+		SetPermissionMode: func(mode config.PermissionMode) error {
+			applied = mode
+			return nil
+		},
+	})
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"permissionMode":"danger_full_access"}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode post settings: %v", err)
+	}
+	if body.PermissionMode != "danger-full-access" {
+		t.Fatalf("permissionMode = %q, want danger-full-access", body.PermissionMode)
+	}
+	if applied != config.PermissionDangerFullAccess {
+		t.Fatalf("applied mode = %v, want danger-full-access", applied)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"permissionMode": "danger-full-access"`) {
+		t.Fatalf("settings.json missing persisted permissionMode: %s", data)
+	}
+}
+
+func TestSettingsEndpointRejectsInvalidPermissionMode(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"permissionMode":"root-everywhere"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
+	active := "local"
+	handler := NewHandler(Config{
+		Submit:   noopSubmit,
+		Model:    "qwopus",
+		Provider: "local",
+		ProviderChoices: func() []ProviderChoice {
+			return []ProviderChoice{
+				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus", Available: true, Active: active == "local"},
+				{ID: "codex", Label: "codex", Provider: "openai", Model: "gpt-5.5", Auth: "oauth", Available: true, Active: active == "codex"},
+			}
+		},
+		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
+			if req.ID != "codex" {
+				t.Fatalf("provider id = %q, want codex", req.ID)
+			}
+			active = "codex"
+			return ProviderSwitchResult{
+				ID:         "codex",
+				Label:      "codex",
+				Provider:   "codex",
+				Model:      "gpt-5.5",
+				Auth:       "oauth",
+				ContextMax: 256000,
+			}, nil
+		},
+		ProviderModels: func(ctx context.Context) ([]string, error) {
+			return []string{"zeta", "gpt-5.5", "gpt-5.5"}, nil
+		},
+	})
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/providers", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var listed providersResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&listed); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(listed.Providers) != 2 || listed.Active.ID != "local" {
+		t.Fatalf("unexpected providers response: %+v", listed)
+	}
+
+	modelReq := httptest.NewRequest(http.MethodGet, "/api/providers/models", nil)
+	modelRec := httptest.NewRecorder()
+	handler.ServeHTTP(modelRec, modelReq)
+	if modelRec.Code != http.StatusOK {
+		t.Fatalf("models status = %d, want 200: %s", modelRec.Code, modelRec.Body.String())
+	}
+	var models providerModelsResponse
+	if err := json.NewDecoder(modelRec.Body).Decode(&models); err != nil {
+		t.Fatalf("decode models: %v", err)
+	}
+	if strings.Join(models.Models, ",") != "gpt-5.5,zeta" {
+		t.Fatalf("models = %v, want sorted unique list", models.Models)
+	}
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/providers/switch", strings.NewReader(`{"id":"codex"}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var switched ProviderSwitchResult
+	if err := json.NewDecoder(postRec.Body).Decode(&switched); err != nil {
+		t.Fatalf("decode switch result: %v", err)
+	}
+	if switched.ID != "codex" || switched.Model != "gpt-5.5" || switched.ContextMax != 256000 {
+		t.Fatalf("unexpected switch result: %+v", switched)
+	}
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	var session sessionResponse
+	if err := json.NewDecoder(sessionRec.Body).Decode(&session); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	if session.Provider != "codex" || session.Model != "gpt-5.5" || session.ContextMax != 256000 {
+		t.Fatalf("session not updated after provider switch: %+v", session)
+	}
+}
+
+func TestCodexOAuthLoginEndpoint(t *testing.T) {
+	called := false
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    t.TempDir(),
+		CodexOAuthLogin: func(ctx context.Context) (ProviderAuthResult, error) {
+			called = true
+			return ProviderAuthResult{
+				Provider:  "codex",
+				Status:    "ok",
+				Path:      "/tmp/auth.json",
+				AccountID: "acct_test",
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/providers/codex/oauth/login", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !called {
+		t.Fatalf("CodexOAuthLogin was not called")
+	}
+	var result ProviderAuthResult
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.Provider != "codex" || result.Status != "ok" || result.AccountID != "acct_test" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+func TestFilesEndpointReturnsProjectTree(t *testing.T) {
+	dir := t.TempDir()
+	otherDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(otherDir, "other.go"), []byte("package other\n"), 0o644); err != nil {
+		t.Fatalf("write other file: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "internal"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/files?depth=2", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body fileTreeResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode files: %v", err)
+	}
+	if body.CWD != dir || len(body.Root.Children) == 0 {
+		t.Fatalf("unexpected file tree: %+v", body)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/files?depth=1&workspaceRoot="+url.QueryEscape(otherDir), nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("workspace status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode workspace files: %v", err)
+	}
+	if body.CWD != otherDir {
+		t.Fatalf("workspace CWD = %q, want %q", body.CWD, otherDir)
+	}
+}
+
+func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".planning"), 0o755); err != nil {
+		t.Fatalf("mkdir planning: %v", err)
+	}
+	path := filepath.Join(dir, ".planning", "ROADMAP.md")
+	if err := os.WriteFile(path, []byte("# Roadmap\n"), 0o644); err != nil {
+		t.Fatalf("write roadmap: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape(".planning/ROADMAP.md"), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body fileContentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode file content: %v", err)
+	}
+	if body.Content != "# Roadmap\n" {
+		t.Fatalf("content = %q, want roadmap", body.Content)
+	}
+	if body.Path != filepath.ToSlash(path) {
+		t.Fatalf("path = %q, want %q", body.Path, filepath.ToSlash(path))
+	}
+}
+
+func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape(outside), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	link := filepath.Join(dir, "linked.md")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/file?path="+url.QueryEscape("linked.md"), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
+	dir := t.TempDir()
+	raw := `[
+  {"content":"Read workspace","activeForm":"Reading workspace","status":"completed"},
+  {"content":"Wire todo sidebar","active_form":"Wiring todo sidebar","status":"in-progress"},
+  {"content":"Run tests","status":"pending"}
+]`
+	if err := os.WriteFile(filepath.Join(dir, ".tastecode-todos.json"), []byte(raw), 0o644); err != nil {
+		t.Fatalf("write todo store: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 3 {
+		t.Fatalf("todos len = %d, want 3: %+v", len(body.Todos), body)
+	}
+	if body.Todos[0].Content != "Read workspace" || body.Todos[0].Status != "completed" {
+		t.Fatalf("unexpected first todo: %+v", body.Todos[0])
+	}
+	if body.Todos[1].ActiveForm != "Wiring todo sidebar" || body.Todos[1].Status != "in_progress" {
+		t.Fatalf("expected normalized active todo: %+v", body.Todos[1])
+	}
+	if body.Source == "" || body.Updated == "" {
+		t.Fatalf("expected source and updated metadata: %+v", body)
+	}
+}
+
+func TestTodosEndpointCanResolveChatScopedTodoStore(t *testing.T) {
+	dir := t.TempDir()
+	chatPath, err := sessionpkg.TodoStorePath(dir, "session-chat-a", "")
+	if err != nil {
+		t.Fatalf("todo store path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(chatPath), 0o755); err != nil {
+		t.Fatalf("mkdir todo dir: %v", err)
+	}
+	if err := os.WriteFile(chatPath, []byte(`[{"content":"Chat scoped task","activeForm":"Doing chat task","status":"in_progress"}]`), 0o644); err != nil {
+		t.Fatalf("write todo store: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    dir,
+		TodoStorePath: func(chatID string, workspaceRoot string) (string, error) {
+			if chatID != "chat-a" {
+				t.Fatalf("chatID = %q, want chat-a", chatID)
+			}
+			if workspaceRoot != dir {
+				t.Fatalf("workspaceRoot = %q, want %q", workspaceRoot, dir)
+			}
+			return chatPath, nil
+		},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos?chatId=chat-a", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 1 || body.Todos[0].Content != "Chat scoped task" {
+		t.Fatalf("unexpected todos: %+v", body)
+	}
+	if body.Source != filepath.ToSlash(chatPath) {
+		t.Fatalf("source = %q, want %q", body.Source, filepath.ToSlash(chatPath))
+	}
+}
+
+func TestTodosEndpointReturnsEmptyWhenStoreMissing(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 0 || body.Error != "" {
+		t.Fatalf("expected empty todos without error: %+v", body)
+	}
+}
+
+func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "tastecode.jsonl")
+	raw := strings.Join([]string{
+		`{"time":"2099-05-05T10:00:00Z","level":"INFO","msg":"turn.started","session_id":"session-1"}`,
+		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"tool.failed","error":"boom"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(logPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write log: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, LogPaths: []string{logPath}})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?limit=1", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	foundSource := false
+	for _, source := range body.Sources {
+		if filepath.Clean(source.Path) == filepath.Clean(logPath) && source.Exists {
+			foundSource = true
+		}
+	}
+	if !foundSource {
+		t.Fatalf("unexpected sources: %+v", body.Sources)
+	}
+	if len(body.Lines) != 1 {
+		t.Fatalf("lines len = %d, want 1: %+v", len(body.Lines), body.Lines)
+	}
+	if body.Lines[0].Level != "ERROR" || body.Lines[0].Message != "tool.failed" {
+		t.Fatalf("unexpected log line: %+v", body.Lines[0])
+	}
+}
+
+func TestLogsEndpointScopesLinesToActiveChat(t *testing.T) {
+	dir := t.TempDir()
+	processLog := filepath.Join(dir, "tastecode.jsonl")
+	processRaw := strings.Join([]string{
+		`{"time":"2099-05-05T10:00:00Z","level":"INFO","msg":"other chat","chat_id":"chat-1","session_id":"session-1"}`,
+		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"active failed","chat_id":"chat-2","session_id":"session-2","error":"boom","tool":"read_file","path":".planning/ROADMAP.md"}`,
+		`{"time":"2099-05-05T10:00:01.5Z","level":"DEBUG","msg":"agent lane event","agent_id":"agent-active","status":"running","activity":"provider processing prompt"}`,
+		`{"time":"2099-05-05T10:00:02Z","level":"INFO","msg":"unscoped runtime line"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(processLog, []byte(processRaw), 0o644); err != nil {
+		t.Fatalf("write process log: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:   noopSubmit,
+		CWD:      dir,
+		LogPaths: []string{processLog},
+		LogSessionForChat: func(chatID string, workspaceRoot string) (string, error) {
+			if chatID == "chat-2" {
+				return "session-2", nil
+			}
+			return "", nil
+		},
+		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
+			return &tui.BubbleREPLWorkforceEvent{
+				Teams: []tui.BubbleREPLTeamStatus{{
+					TeamID: "team-active",
+					Agents: []tui.BubbleREPLAgentStatus{{
+						AgentID: "agent-active",
+					}},
+				}},
+			}
+		},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?chatId=chat-2&limit=20", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	if body.Scope.ChatID != "chat-2" || body.Scope.SessionID != "session-2" {
+		t.Fatalf("unexpected scope: %+v", body.Scope)
+	}
+	if len(body.Lines) != 2 {
+		t.Fatalf("lines len = %d, want 2: %+v", len(body.Lines), body.Lines)
+	}
+	if body.Lines[0].Message != "active failed" || body.Lines[0].Error != "boom" || body.Lines[0].Fields["tool"] != "read_file" {
+		t.Fatalf("unexpected active log: %+v", body.Lines[0])
+	}
+	if body.Lines[1].Message != "agent lane event" || body.Lines[1].Fields["agent_id"] != "agent-active" || body.Lines[1].Fields["activity"] != "provider processing prompt" {
+		t.Fatalf("unexpected agent log: %+v", body.Lines[1])
+	}
+}
+
+func TestLogsEndpointReturnsOKWhenLogFileMissing(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "missing.jsonl")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, LogPaths: []string{logPath}})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs?limit=5", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body logsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	foundMissingSource := false
+	for _, source := range body.Sources {
+		if filepath.Clean(source.Path) == filepath.Clean(logPath) && !source.Exists {
+			foundMissingSource = true
+		}
+	}
+	if !foundMissingSource {
+		t.Fatalf("missing source was not reported: %+v", body.Sources)
+	}
+}
+
+func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{"name":"demo","version":"1.0.0","description":"demo plugin","defaultEnabled":true}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/plugins", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode plugins: %v", err)
+	}
+	if len(body.Plugins) != 1 || body.Plugins[0].ID != "demo@bundled" || !body.Plugins[0].Enabled {
+		t.Fatalf("unexpected plugins response: %+v", body)
+	}
+
+	toggleReq := httptest.NewRequest(http.MethodPost, "/api/plugins/demo%40bundled/enabled", strings.NewReader(`{"enabled":false}`))
+	toggleRec := httptest.NewRecorder()
+	handler.ServeHTTP(toggleRec, toggleReq)
+	if toggleRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", toggleRec.Code, toggleRec.Body.String())
+	}
+	var toggleBody pluginsResponse
+	if err := json.NewDecoder(toggleRec.Body).Decode(&toggleBody); err != nil {
+		t.Fatalf("decode toggle plugins: %v", err)
+	}
+	if len(toggleBody.Plugins) != 1 || toggleBody.Plugins[0].Enabled {
+		t.Fatalf("expected disabled plugin after toggle: %+v", toggleBody)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"demo@bundled": false`) {
+		t.Fatalf("settings missing disabled plugin state: %s", data)
+	}
+}
+
+func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"session_meta","session_id":"session-secret"}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Build a project dashboard"}]}}`,
+		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"ok"}]}}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, AutosavePath: sessionPath})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat history: %v", err)
+	}
+	if len(body.History) != 1 {
+		t.Fatalf("history len = %d, want 1: %+v", len(body.History), body)
+	}
+	item := body.History[0]
+	if item.ChatID != "chat" || item.Title != "Build a project dashboard" || item.Preview != "Add a review panel" || item.TurnCount != 2 || item.UserCount != 2 || item.AssistantCount != 1 || item.MessageCount != 3 || !item.Active {
+		t.Fatalf("unexpected chat history item: %+v", item)
+	}
+	if strings.Contains(rec.Body.String(), "session-secret") || strings.Contains(rec.Body.String(), "chat.jsonl") {
+		t.Fatalf("chat history should not expose session internals: %s", rec.Body.String())
+	}
+}
+
+func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"session_meta","session_id":"session-secret"}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Build a project dashboard"}]}}`,
+		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"ok"}]}}`,
+		`{"type":"message","message":{"role":"tool","blocks":[{"type":"tool_result","tool_use_id":"t1","tool_name":"bash","output":"hidden"}]}}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history/chat", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat conversation: %v", err)
+	}
+	if body.ChatID != "chat" || body.Title != "Build a project dashboard" {
+		t.Fatalf("unexpected conversation metadata: %+v", body)
+	}
+	if len(body.Messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %+v", len(body.Messages), body.Messages)
+	}
+	if body.Messages[0].Role != "user" || body.Messages[0].Text != "Build a project dashboard" {
+		t.Fatalf("unexpected first message: %+v", body.Messages[0])
+	}
+	if body.Messages[1].Role != "assistant" || body.Messages[1].Text != "ok" {
+		t.Fatalf("unexpected second message: %+v", body.Messages[1])
+	}
+	if body.Messages[2].Text != "Add a review panel" {
+		t.Fatalf("unexpected third message: %+v", body.Messages[2])
+	}
+}
+
+func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	todoPath, err := sessionpkg.TodoStorePath(dir, "chat", "")
+	if err != nil {
+		t.Fatalf("todo path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(todoPath), 0o755); err != nil {
+		t.Fatalf("mkdir todos: %v", err)
+	}
+	if err := os.WriteFile(todoPath, []byte(`[]`), 0o644); err != nil {
+		t.Fatalf("write todo store: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodDelete, "/api/chat-history/chat", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if body.Removed != 1 {
+		t.Fatalf("removed = %d, want 1", body.Removed)
+	}
+	if body.Archived != 1 {
+		t.Fatalf("archived = %d, want 1", body.Archived)
+	}
+	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
+		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
+	}
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Fatalf("archived session file should exist, stat err=%v", err)
+	}
+	if _, err := os.Stat(todoPath); err != nil {
+		t.Fatalf("todo store should stay available, stat err=%v", err)
+	}
+}
+
+func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}` + "\n"
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history/chat", strings.NewReader(`{"action":"archive"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if body.Removed != 1 {
+		t.Fatalf("removed = %d, want 1", body.Removed)
+	}
+	if body.Archived != 1 {
+		t.Fatalf("archived = %d, want 1", body.Archived)
+	}
+	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
+		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
+	}
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Fatalf("archived session file should exist, stat err=%v", err)
+	}
+}
+
+func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	todoPaths := make(map[string]string)
+	for _, id := range []string{"chat-a", "chat-b"} {
+		path := filepath.Join(sessionDir, id+".jsonl")
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatalf("write session %s: %v", id, err)
+		}
+		todoPath, err := sessionpkg.TodoStorePath(dir, id, "")
+		if err != nil {
+			t.Fatalf("todo path %s: %v", id, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(todoPath), 0o755); err != nil {
+			t.Fatalf("mkdir todos %s: %v", id, err)
+		}
+		if err := os.WriteFile(todoPath, []byte(`[]`), 0o644); err != nil {
+			t.Fatalf("write todo store %s: %v", id, err)
+		}
+		todoPaths[id] = todoPath
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodDelete, "/api/chat-history", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode clear response: %v", err)
+	}
+	if body.Removed != 2 {
+		t.Fatalf("removed = %d, want 2", body.Removed)
+	}
+	if body.Archived != 2 {
+		t.Fatalf("archived = %d, want 2", body.Archived)
+	}
+	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
+	if err != nil {
+		t.Fatalf("glob sessions: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("session files should be hidden from active history: %v", matches)
+	}
+	for id, todoPath := range todoPaths {
+		if _, err := os.Stat(todoPath); err != nil {
+			t.Fatalf("todo store %s should stay available, stat err=%v", id, err)
+		}
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		if _, err := os.Stat(archivePath); err != nil {
+			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
+		}
+	}
+}
+
+func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	for _, id := range []string{"chat-a", "chat-b"} {
+		path := filepath.Join(sessionDir, id+".jsonl")
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatalf("write session %s: %v", id, err)
+		}
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history", strings.NewReader(`{"action":"archive"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode clear response: %v", err)
+	}
+	if body.Removed != 2 {
+		t.Fatalf("removed = %d, want 2", body.Removed)
+	}
+	if body.Archived != 2 {
+		t.Fatalf("archived = %d, want 2", body.Archived)
+	}
+	matches, err := filepath.Glob(filepath.Join(sessionDir, "*.jsonl"))
+	if err != nil {
+		t.Fatalf("glob sessions: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("session files should be hidden from active history: %v", matches)
+	}
+	for _, id := range []string{"chat-a", "chat-b"} {
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		if _, err := os.Stat(archivePath); err != nil {
+			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
+		}
+	}
+}
+
+func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	dir := t.TempDir()
+	runTestGit(t, dir, "init", "-b", "main")
+	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
+	runTestGit(t, dir, "config", "user.name", "TasteCode")
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runTestGit(t, dir, "add", "main.txt")
+	runTestGit(t, dir, "commit", "-m", "initial")
+	runTestGit(t, dir, "switch", "-c", "feature/git-ui")
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\nworld\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/git/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status code = %d: %s", rec.Code, rec.Body.String())
+	}
+	var status gitStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode git status: %v", err)
+	}
+	if status.CurrentBranch != "feature/git-ui" || !status.Dirty || status.ChangedFiles != 1 || status.Added != 1 {
+		t.Fatalf("unexpected git status: %+v", status)
+	}
+	if len(status.Branches) < 2 {
+		t.Fatalf("expected main and feature branches: %+v", status.Branches)
+	}
+
+	commentReq := httptest.NewRequest(http.MethodPost, "/api/git/comments", strings.NewReader(`{"file":"main.txt","line":2,"body":"Check this change","author":"reviewer"}`))
+	commentRec := httptest.NewRecorder()
+	handler.ServeHTTP(commentRec, commentReq)
+	if commentRec.Code != http.StatusCreated {
+		t.Fatalf("comment status = %d: %s", commentRec.Code, commentRec.Body.String())
+	}
+	var commentBody struct {
+		Comments []gitReviewComment `json:"comments"`
+	}
+	if err := json.NewDecoder(commentRec.Body).Decode(&commentBody); err != nil {
+		t.Fatalf("decode comment response: %v", err)
+	}
+	if len(commentBody.Comments) != 1 || commentBody.Comments[0].File != "main.txt" || commentBody.Comments[0].Line != 2 {
+		t.Fatalf("unexpected comments: %+v", commentBody.Comments)
+	}
+
+	checkoutReq := httptest.NewRequest(http.MethodPost, "/api/git/checkout", strings.NewReader(`{"branch":"main"}`))
+	checkoutRec := httptest.NewRecorder()
+	handler.ServeHTTP(checkoutRec, checkoutReq)
+	if checkoutRec.Code != http.StatusOK {
+		t.Fatalf("checkout status = %d: %s", checkoutRec.Code, checkoutRec.Body.String())
+	}
+	var checkoutStatus gitStatusResponse
+	if err := json.NewDecoder(checkoutRec.Body).Decode(&checkoutStatus); err != nil {
+		t.Fatalf("decode checkout status: %v", err)
+	}
+	if checkoutStatus.CurrentBranch != "main" {
+		t.Fatalf("current branch = %q, want main: %+v", checkoutStatus.CurrentBranch, checkoutStatus)
+	}
+	if len(checkoutStatus.ReviewComments) != 1 {
+		t.Fatalf("review comments should persist: %+v", checkoutStatus.ReviewComments)
+	}
+}
+
+func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	dir := t.TempDir()
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	runTestGit(t, dir, "init", "-b", "main")
+	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
+	runTestGit(t, dir, "config", "user.name", "TasteCode")
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runTestGit(t, dir, "add", "main.txt")
+	runTestGit(t, dir, "commit", "-m", "initial")
+	runTestGit(t, filepath.Dir(remote), "init", "--bare", filepath.Base(remote))
+	runTestGit(t, dir, "remote", "add", "origin", remote)
+	runTestGit(t, dir, "push", "-u", "origin", "main")
+	runTestGit(t, dir, "switch", "-c", "github")
+	if err := os.WriteFile(filepath.Join(dir, "github.txt"), []byte("branch\n"), 0o644); err != nil {
+		t.Fatalf("write branch file: %v", err)
+	}
+	runTestGit(t, dir, "add", "github.txt")
+	runTestGit(t, dir, "commit", "-m", "github branch")
+	runTestGit(t, dir, "push", "-u", "origin", "github")
+	runTestGit(t, dir, "switch", "main")
+	runTestGit(t, dir, "branch", "-D", "github")
+	runTestGit(t, dir, "fetch", "origin")
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodPost, "/api/git/checkout", strings.NewReader(`{"branch":"origin/github"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("checkout status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var status gitStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode checkout status: %v", err)
+	}
+	if status.CurrentBranch != "github" || status.Upstream != "origin/github" {
+		t.Fatalf("unexpected remote checkout status: %+v", status)
+	}
+}
+
+func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/terminals", strings.NewReader(`{"name":"Build"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, createReq)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var terminal terminalDTO
+	if err := json.NewDecoder(rec.Body).Decode(&terminal); err != nil {
+		t.Fatalf("decode terminal: %v", err)
+	}
+	runReq := httptest.NewRequest(http.MethodPost, "/api/terminals/"+terminal.ID+"/run", strings.NewReader(`{"command":"printf hello"}`))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, runReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("run status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var event terminalEventDTO
+	if err := json.NewDecoder(rec.Body).Decode(&event); err != nil {
+		t.Fatalf("decode terminal event: %v", err)
+	}
+	if event.ExitCode != 0 || event.Output != "hello" {
+		t.Fatalf("unexpected terminal event: %+v", event)
+	}
+}
+
+func TestRunTerminalCommandWaitsForCompletionUnlessContextCancelled(t *testing.T) {
+	ctx := context.Background()
+	started := time.Now()
+	event := runTerminalCommand(ctx, t.TempDir(), `python3 -c 'import time; time.sleep(0.05); print("build-complete", end="")'`)
+	if event.ExitCode != 0 || event.Output != "build-complete" || event.Error != "" {
+		t.Fatalf("terminal command should complete naturally, got %+v", event)
+	}
+	if time.Since(started) < 40*time.Millisecond {
+		t.Fatalf("terminal command returned before process completed: %s", time.Since(started))
+	}
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled := runTerminalCommand(cancelCtx, t.TempDir(), `python3 -c 'import time; time.sleep(5)'`)
+	if cancelled.ExitCode != 130 || !strings.Contains(cancelled.Error, "cancelled") {
+		t.Fatalf("cancelled terminal command = %+v, want exit 130 cancellation", cancelled)
+	}
+}
+
+func TestTerminalWebSocketStreamsPTY(t *testing.T) {
+	shell := "/bin/bash"
+	if _, err := os.Stat(shell); err != nil {
+		shell = "/bin/zsh"
+		if _, err := os.Stat(shell); err != nil {
+			t.Skip("no supported shell available for PTY test")
+		}
+	}
+	t.Setenv("SHELL", shell)
+
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/terminals", strings.NewReader(`{"name":"PTY"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, createReq)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var terminal terminalDTO
+	if err := json.NewDecoder(rec.Body).Decode(&terminal); err != nil {
+		t.Fatalf("decode terminal: %v", err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/terminals/" + terminal.ID + "/ws"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial terminal websocket: %v", err)
+	}
+	defer conn.Close()
+
+	if err := conn.WriteJSON(terminalWSMessage{Type: "input", Data: "printf tc-ws-ok\\nexit\\n"}); err != nil {
+		t.Fatalf("write terminal input: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		var msg terminalWSMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			lastErr = err
+			continue
+		}
+		if msg.Type == "output" && strings.Contains(msg.Data, "tc-ws-ok") {
+			return
+		}
+	}
+	t.Fatalf("terminal websocket did not stream command output, last error: %v", lastErr)
+}
+
+func TestTerminalEnvironmentForcesColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("TERM", "dumb")
+	t.Setenv("COLORTERM", "")
+	t.Setenv("CLICOLOR", "0")
+
+	env := terminalEnvMap(terminalEnvironment("/tmp/project"))
+	if _, ok := env["NO_COLOR"]; ok {
+		t.Fatalf("terminal environment should strip NO_COLOR: %+v", env)
+	}
+	for key, want := range map[string]string{
+		"TERM":            "xterm-256color",
+		"COLORTERM":       "truecolor",
+		"CLICOLOR":        "1",
+		"CLICOLOR_FORCE":  "1",
+		"FORCE_COLOR":     "1",
+		"TASTECODE_COLOR": "1",
+		"PWD":             "/tmp/project",
+	} {
+		if got := env[key]; got != want {
+			t.Fatalf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func terminalEnvMap(env []string) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, item := range env {
+		key, value, ok := strings.Cut(item, "=")
+		if ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func runTestGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, output)
+	}
+}
+
+func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if input != "hello" {
+				t.Fatalf("input = %q, want hello", input)
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: "hi"})
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID: "tool-1",
+				Name:      "read_file",
+				Input:     `{"path":"main.go"}`,
+				Running:   true,
+			}})
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID: "tool-1",
+				Name:      "read_file",
+				Output:    "package main",
+			}})
+			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{Used: 10, Max: 100}})
+			return tui.BubbleREPLSubmitResult{
+				ContextWindow: tui.BubbleREPLContextWindow{Used: 12, Max: 100},
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if len(events) < 5 {
+		t.Fatalf("expected streamed events, got %d: %#v", len(events), events)
+	}
+	if events[0].Type != "start" {
+		t.Fatalf("first event = %q, want start", events[0].Type)
+	}
+	if !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
+		t.Fatalf("missing expected events: %#v", events)
+	}
+}
+
+func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"RenderFlex overflow","stack":"stack trace","context":"conversation"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	var created uiErrorDTO
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created error: %v", err)
+	}
+	if created.ID == "" || created.Message != "RenderFlex overflow" || created.Kind != "flutter" {
+		t.Fatalf("unexpected created error: %+v", created)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode ui errors: %v", err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Message != "RenderFlex overflow" {
+		t.Fatalf("unexpected ui errors: %+v", body.Errors)
+	}
+}
+
+func TestTurnEndpointDrainsUIErrorsIntoSummaryEvent(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+	reportReq := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"setState called after dispose","context":"sidebar"}`))
+	reportRec := httptest.NewRecorder()
+	handler.ServeHTTP(reportRec, reportReq)
+	if reportRec.Code != http.StatusCreated {
+		t.Fatalf("report status = %d, want 201: %s", reportRec.Code, reportRec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	var summary *uiErrorSummaryDTO
+	for _, event := range events {
+		if event.Type == "ui_error_summary" {
+			summary = event.UIErrors
+			break
+		}
+	}
+	if summary == nil || summary.Count != 1 || !strings.Contains(summary.SuggestedPrompt, "improve, fix, and optimize") {
+		t.Fatalf("missing ui error summary event: %#v", events)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var remaining uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&remaining); err != nil {
+		t.Fatalf("decode remaining errors: %v", err)
+	}
+	if len(remaining.Errors) != 0 {
+		t.Fatalf("expected drained errors, got %+v", remaining.Errors)
+	}
+}
+
+func TestUIErrorsEndpointPersistsThroughRuntimeSQLiteStore(t *testing.T) {
+	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open runtime sqlite: %v", err)
+	}
+	defer store.Close()
+	handler := NewHandler(Config{
+		Submit:       noopSubmit,
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"Persistent UI error"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	reusedHandler := NewHandler(Config{
+		Submit:       noopSubmit,
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	reusedHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode ui errors: %v", err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Message != "Persistent UI error" {
+		t.Fatalf("unexpected persisted errors: %+v", body.Errors)
+	}
+}
+
+func TestTurnEndpointDrainsSQLiteUIErrorsIntoSummaryEvent(t *testing.T) {
+	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open runtime sqlite: %v", err)
+	}
+	defer store.Close()
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD:          t.TempDir(),
+		RuntimeStore: store,
+	})
+	for _, message := range []string{"SQLite-backed UI error one", "SQLite-backed UI error two"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"`+message+`"}`))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("report status = %d, want 201: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var summary *uiErrorSummaryDTO
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		if event.Type == "ui_error_summary" {
+			summary = event.UIErrors
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if summary == nil || summary.Count != 2 || summary.Errors[0].Message != "SQLite-backed UI error one" {
+		t.Fatalf("unexpected sqlite ui summary: %+v", summary)
+	}
+	remaining, err := store.ListUIErrors(10)
+	if err != nil {
+		t.Fatalf("list remaining sqlite ui errors: %v", err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("sqlite ui errors should be drained, got %+v", remaining)
+	}
+}
+
+func TestTurnEndpointMarksContextWindowOverLimit(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{Used: 300_000, Max: 256_000}})
+			return tui.BubbleREPLSubmitResult{
+				ContextWindow: tui.BubbleREPLContextWindow{Used: 310_000, Max: 256_000},
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var contextEvent *streamEvent
+	var doneEvent *streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		switch event.Type {
+		case "context":
+			contextEvent = &event
+		case "done":
+			doneEvent = &event
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if contextEvent == nil || contextEvent.Context == nil || !contextEvent.Context.OverLimit {
+		t.Fatalf("context event should mark over-limit estimates: %#v", contextEvent)
+	}
+	if contextEvent.Context.Used != 256_000 || contextEvent.Context.RawUsed != 300_000 {
+		t.Fatalf("context event used/rawUsed = %d/%d, want 256000/300000", contextEvent.Context.Used, contextEvent.Context.RawUsed)
+	}
+	if doneEvent == nil || doneEvent.Result == nil || !doneEvent.Result.Context.OverLimit {
+		t.Fatalf("done result should mark over-limit estimates: %#v", doneEvent)
+	}
+	if doneEvent.Result.Context.Used != 256_000 || doneEvent.Result.Context.RawUsed != 310_000 {
+		t.Fatalf("done result used/rawUsed = %d/%d, want 256000/310000", doneEvent.Result.Context.Used, doneEvent.Result.Context.RawUsed)
+	}
+}
+
+func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
+	oldHeartbeat := turnStreamHeartbeatInterval
+	turnStreamHeartbeatInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		turnStreamHeartbeatInterval = oldHeartbeat
+	})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			select {
+			case <-release:
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	events := make(chan streamEvent, 16)
+	scanErr := make(chan error, 1)
+	go func() {
+		defer close(events)
+		scanErr <- scanNDJSON(res.Body, func(event streamEvent) error {
+			events <- event
+			return nil
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn submit")
+	}
+
+	seenStart := false
+	seenHeartbeat := false
+	for !seenHeartbeat {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("stream closed before heartbeat event")
+			}
+			if event.Type == "start" {
+				seenStart = true
+			}
+			if event.Type == "heartbeat" {
+				seenHeartbeat = true
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for heartbeat event")
+		}
+	}
+	if !seenStart {
+		t.Fatal("heartbeat arrived before start event")
+	}
+
+	close(release)
+	seenDone := false
+	for event := range events {
+		if event.Type == "done" {
+			seenDone = true
+		}
+	}
+	if err := <-scanErr; err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if !seenDone {
+		t.Fatal("missing done event after release")
+	}
+}
+
+func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	old := webUITeamListWorkforce
+	webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
+		if workspaceRoot != dir {
+			t.Fatalf("workspaceRoot = %q, want %q", workspaceRoot, dir)
+		}
+		return &tui.BubbleREPLWorkforceEvent{
+			Source: "team_list",
+			Teams: []tui.BubbleREPLTeamStatus{{
+				TeamID:     "team-a",
+				Name:       "Implementation team",
+				Status:     "running",
+				AgentCount: 1,
+				Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID:        "agent-a",
+					Name:           "Builder",
+					Status:         "running",
+					Activity:       "using bash",
+					Responsibility: "implement",
+					Conversation: []tui.BubbleREPLAgentConversationLine{{
+						Role: "assistant",
+						Text: "I am editing the runtime files now.",
+					}},
+				}},
+			}},
+		}, nil
+	}
+	t.Cleanup(func() {
+		webUITeamListWorkforce = old
+	})
+
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    dir,
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/workforce?workspaceRoot="+url.QueryEscape(dir), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body workforceDTO
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode workforce: %v", err)
+	}
+	if body.Source != "team_list" || len(body.Teams) != 1 || len(body.Teams[0].Agents) != 1 {
+		t.Fatalf("unexpected workforce body: %+v", body)
+	}
+	agent := body.Teams[0].Agents[0]
+	if agent.Activity != "using bash" || len(agent.Conversation) != 1 || !strings.Contains(agent.Conversation[0].Text, "runtime files") {
+		t.Fatalf("agent behavior snapshot missing: %+v", agent)
+	}
+}
+
+func TestTurnEndpointPollsWorkforceStatusWhileRuntimeIsBusy(t *testing.T) {
+	oldHeartbeat := turnStreamHeartbeatInterval
+	turnStreamHeartbeatInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		turnStreamHeartbeatInterval = oldHeartbeat
+	})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	polls := 0
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			select {
+			case <-release:
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
+			polls++
+			return &tui.BubbleREPLWorkforceEvent{
+				Source: "team_list",
+				Teams: []tui.BubbleREPLTeamStatus{{
+					TeamID:     "team-a",
+					Name:       "team-a",
+					Status:     "running",
+					AgentCount: 1,
+					Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+					Agents: []tui.BubbleREPLAgentStatus{{
+						AgentID:  "agent-a",
+						Name:     "agent-a",
+						Status:   "running",
+						Activity: "writing response",
+						Conversation: []tui.BubbleREPLAgentConversationLine{{
+							Role: "assistant",
+							Text: "I am checking the code now.",
+						}},
+					}},
+				}},
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	events := make(chan streamEvent, 16)
+	scanErr := make(chan error, 1)
+	go func() {
+		defer close(events)
+		scanErr <- scanNDJSON(res.Body, func(event streamEvent) error {
+			events <- event
+			return nil
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn submit")
+	}
+
+	var workforce *workforceDTO
+	for workforce == nil {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("stream closed before workforce event")
+			}
+			if event.Type == "workforce" {
+				workforce = event.Workforce
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for workforce event")
+		}
+	}
+	if polls == 0 {
+		t.Fatal("workforce status provider was not polled")
+	}
+	if workforce.Source != "team_list" || len(workforce.Teams) != 1 || len(workforce.Teams[0].Agents) != 1 {
+		t.Fatalf("unexpected workforce payload: %#v", workforce)
+	}
+	conversation := workforce.Teams[0].Agents[0].Conversation
+	if len(conversation) != 1 || !strings.Contains(conversation[0].Text, "checking the code") {
+		t.Fatalf("workforce conversation not streamed: %#v", conversation)
+	}
+
+	close(release)
+	for range events {
+	}
+	if err := <-scanErr; err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+}
+
+func TestChatTurnKeepsRunningWhenClientStreamCloses(t *testing.T) {
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			entered <- ctx
+			select {
+			case <-release:
+				done <- nil
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				done <- ctx.Err()
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-a","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var turnCtx context.Context
+	select {
+	case turnCtx = <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+	_ = res.Body.Close()
+
+	select {
+	case <-turnCtx.Done():
+		t.Fatal("chat turn context should not be tied to the client stream")
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("turn ended with error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for released turn")
+	}
+}
+
+func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{Superpower: &state})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", strings.NewReader(`{"input":"status"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan events: %v", err)
+	}
+	found := false
+	for _, event := range events {
+		if event.Type == "superpower_state_changed" {
+			found = true
+			if event.Superpower == nil || !event.Superpower.Active || event.Superpower.Skill != "brainstorming" {
+				t.Fatalf("unexpected superpower stream event: %+v", event.Superpower)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing superpower_state_changed event: %#v", events)
+	}
+}
+
+func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
+	entered := make(chan struct{})
+	cancelled := make(chan error, 1)
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			<-ctx.Done()
+			cancelled <- ctx.Err()
+			return tui.BubbleREPLSubmitResult{}, ctx.Err()
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-stop","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+
+	stopRes, err := http.Post(server.URL+"/api/turn/stop", "application/json", strings.NewReader(`{"chatId":"chat-stop"}`))
+	if err != nil {
+		t.Fatalf("post stop: %v", err)
+	}
+	defer stopRes.Body.Close()
+	if stopRes.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(stopRes.Body)
+		t.Fatalf("stop status = %d, want 200: %s", stopRes.StatusCode, string(body))
+	}
+
+	select {
+	case err := <-cancelled:
+		if err != context.Canceled {
+			t.Fatalf("cancelled error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn cancellation")
+	}
+}
+
+func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if input == "first" {
+				close(firstEntered)
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return tui.BubbleREPLSubmitResult{}, ctx.Err()
+				}
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: input})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	firstDone := make(chan error, 1)
+	go func() {
+		res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"first"}`))
+		if err != nil {
+			firstDone <- err
+			return
+		}
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+		firstDone <- err
+	}()
+
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first turn")
+	}
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"second"}`))
+	if err != nil {
+		t.Fatalf("post second turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("second status = %d", res.StatusCode)
+	}
+	close(releaseFirst)
+
+	var events []streamEvent
+	if err := scanNDJSON(res.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan second stream: %v", err)
+	}
+	if len(events) < 3 || events[0].Type != "start" || !hasEvent(events, "queued") || !hasEvent(events, "done") {
+		t.Fatalf("second stream did not queue then run: %#v", events)
+	}
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatalf("first turn failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first stream completion")
+	}
+}
+
+func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
+	var gotWorkspaceRoot string
+	var gotDangerouslyDisableSandbox bool
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			gotWorkspaceRoot = workspaceRoot
+			gotDangerouslyDisableSandbox = runtimepkg.DangerouslyDisableSandboxFromContext(ctx)
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/turn",
+		strings.NewReader(`{"chatId":"chat-a","workspaceRoot":"/tmp/project-a","input":"hello","dangerouslyDisableSandbox":true}`),
+	)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if gotWorkspaceRoot != "/tmp/project-a" {
+		t.Fatalf("workspaceRoot = %q, want /tmp/project-a", gotWorkspaceRoot)
+	}
+	if !gotDangerouslyDisableSandbox {
+		t.Fatal("dangerouslyDisableSandbox context flag = false, want true")
+	}
+}
+
+func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if chatID == "chat-a" {
+				close(firstEntered)
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return tui.BubbleREPLSubmitResult{}, ctx.Err()
+				}
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: chatID + ":" + input})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	firstDone := make(chan error, 1)
+	go func() {
+		res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-a","input":"first"}`))
+		if err != nil {
+			firstDone <- err
+			return
+		}
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+		firstDone <- err
+	}()
+
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first chat")
+	}
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-b","input":"second"}`))
+	if err != nil {
+		t.Fatalf("post second chat: %v", err)
+	}
+	defer res.Body.Close()
+	var events []streamEvent
+	if err := scanNDJSON(res.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan second chat stream: %v", err)
+	}
+	if hasEvent(events, "queued") || !hasEvent(events, "text") || !hasEvent(events, "done") {
+		t.Fatalf("second chat should run independently without queued event: %#v", events)
+	}
+	close(releaseFirst)
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatalf("first chat failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first chat completion")
+	}
+}
+
+func TestAskPromptRoundTrip(t *testing.T) {
+	answerSeen := make(chan string, 1)
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			reply := make(chan string, 1)
+			emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
+				Question: "Pick one",
+				Options:  []string{"A", "B"},
+				Reply:    reply,
+			}})
+			select {
+			case answer := <-reply:
+				answerSeen <- answer
+				return tui.BubbleREPLSubmitResult{Output: "answered " + answer}, nil
+			case <-ctx.Done():
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"choose"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("turn status = %d", res.StatusCode)
+	}
+
+	var askID string
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = scanNDJSON(res.Body, func(event streamEvent) error {
+			if event.Type == "ask" && event.Ask != nil {
+				askID = event.Ask.ID
+				body := strings.NewReader(`{"answer":"B"}`)
+				replyRes, replyErr := http.Post(server.URL+"/api/ask/"+askID, "application/json", body)
+				if replyErr != nil {
+					t.Errorf("post ask: %v", replyErr)
+					return nil
+				}
+				replyRes.Body.Close()
+				if replyRes.StatusCode != http.StatusOK {
+					t.Errorf("ask status = %d", replyRes.StatusCode)
+				}
+			}
+			return nil
+		})
+	}()
+
+	select {
+	case answer := <-answerSeen:
+		if answer != "B" {
+			t.Fatalf("answer = %q, want B", answer)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ask answer")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for stream completion")
+	}
+	if askID == "" {
+		t.Fatal("ask id was not streamed")
+	}
+}
+
+func TestDisplayURLUsesLocalhostForWildcard(t *testing.T) {
+	got := DisplayURL("0.0.0.0:8123")
+	if got != "http://localhost:8123" {
+		t.Fatalf("DisplayURL = %q", got)
+	}
+}
+
+func noopSubmit(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+	return tui.BubbleREPLSubmitResult{}, nil
+}
+
+func hasEvent(events []streamEvent, kind string) bool {
+	for _, event := range events {
+		if event.Type == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func scanNDJSON(r io.Reader, handle func(streamEvent) error) error {
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var event streamEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			return err
+		}
+		if err := handle(event); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}

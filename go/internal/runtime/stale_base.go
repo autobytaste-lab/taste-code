@@ -1,3 +1,4 @@
+// BaseCommitState compares worktree HEAD against expected base commit to detect if a lane's working branch has diverged from its intended starting point, triggering stale-branch recovery.
 package runtime
 
 import (

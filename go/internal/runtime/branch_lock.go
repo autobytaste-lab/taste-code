@@ -1,3 +1,4 @@
+// BranchLockIntent / BranchLockCollision detect module-level collisions between lane intents on the same branch, preventing multiple lanes from modifying overlapping modules concurrently.
 package runtime
 
 import "sort"
@@ -10,9 +11,9 @@ type BranchLockIntent struct {
 }
 
 type BranchLockCollision struct {
-	Branch   string   `json:"branch"`
-	Module   string   `json:"module"`
-	LaneIDs  []string `json:"laneIds"`
+	Branch  string   `json:"branch"`
+	Module  string   `json:"module"`
+	LaneIDs []string `json:"laneIds"`
 }
 
 // DetectBranchLockCollisions finds module-level collisions between intents on the same branch.

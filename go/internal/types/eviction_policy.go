@@ -1,3 +1,4 @@
+// EvictionPolicy enum and constants shared between runtime and registry packages for controlling stale entry cleanup in MCP servers, task registries, and cron schedules.
 package types
 
 import "time"

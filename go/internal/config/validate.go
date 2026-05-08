@@ -1,3 +1,4 @@
+// DiagnosticKind enum (UnknownKey/WrongType/Deprecated) and Validate function: detects unknown keys, wrong types, and deprecated fields in settings.json with actionable suggestions.
 package config
 
 import (
@@ -31,14 +32,14 @@ func (k DiagnosticKind) String() string {
 
 // ConfigDiagnostic emitted when a config file contains a suspect field.
 type ConfigDiagnostic struct {
-	Path     string            // file path
-	Field    string            // dotted field path (e.g., "hooks.PreToolUse")
-	Line     int               // 1-based line number in the file (0 if unknown)
+	Path     string // file path
+	Field    string // dotted field path (e.g., "hooks.PreToolUse")
+	Line     int    // 1-based line number in the file (0 if unknown)
 	Kind     DiagnosticKind
-	Suggest  *string           // suggestion for unknown keys
-	Expected string            // expected type for wrong-type errors
-	Got      string            // actual type for wrong-type errors
-	Repl     string            // replacement for deprecated fields
+	Suggest  *string // suggestion for unknown keys
+	Expected string  // expected type for wrong-type errors
+	Got      string  // actual type for wrong-type errors
+	Repl     string  // replacement for deprecated fields
 }
 
 func (d ConfigDiagnostic) String() string {
@@ -158,17 +159,46 @@ type fieldSpec struct {
 }
 
 type deprecatedField struct {
-	name      string
+	name        string
 	replacement string
 }
 
 var topLevelFields = []fieldSpec{
 	{"$schema", FieldTypeString},
 	{"model", FieldTypeString},
+	{"defaultProvider", FieldTypeString},
+	{"baseURL", FieldTypeString},
+	{"api", FieldTypeString},
+	{"openAIAPI", FieldTypeString},
+	{"openaiAPI", FieldTypeString},
+	{"openai_api", FieldTypeString},
+	{"apiKeyEnv", FieldTypeString},
+	{"api_key_env", FieldTypeString},
+	{"auth", FieldTypeString},
+	{"authMode", FieldTypeString},
+	{"auth_mode", FieldTypeString},
+	{"oauthProvider", FieldTypeString},
+	{"oauth_provider", FieldTypeString},
+	{"oauthTokenEnv", FieldTypeString},
+	{"oauth_token_env", FieldTypeString},
+	{"oauthTokenPath", FieldTypeString},
+	{"oauth_token_path", FieldTypeString},
+	{"modelCapabilities", FieldTypeObject},
+	{"providers", FieldTypeObject},
+	{"models", FieldTypeObject},
+	{"agentModelRouting", FieldTypeObject},
+	{"systemPrompt", FieldTypeString},
+	{"temperature", FieldTypeNumber},
+	{"compaction", FieldTypeObject},
+	{"httpClient", FieldTypeObject},
+	{"performance", FieldTypeObject},
+	{"planMode", FieldTypeObject},
+	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
 	{"permissions", FieldTypeObject},
 	{"permissionMode", FieldTypeString},
 	{"mcpServers", FieldTypeObject},
+	{"lspServers", FieldTypeObject},
 	{"oauth", FieldTypeObject},
 	{"enabledPlugins", FieldTypeObject},
 	{"plugins", FieldTypeObject},
@@ -177,6 +207,7 @@ var topLevelFields = []fieldSpec{
 	{"aliases", FieldTypeObject},
 	{"providerFallbacks", FieldTypeObject},
 	{"trustedRoots", FieldTypeStringArray},
+	{"knowledgeGraph", FieldTypeObject},
 }
 
 var hooksFields = []fieldSpec{
@@ -192,6 +223,11 @@ var permissionsFields = []fieldSpec{
 	{"ask", FieldTypeStringArray},
 }
 
+var planModeFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"previousPermissionMode", FieldTypeString},
+}
+
 var pluginsFields = []fieldSpec{
 	{"enabled", FieldTypeObject},
 	{"externalDirectories", FieldTypeStringArray},
@@ -199,6 +235,58 @@ var pluginsFields = []fieldSpec{
 	{"registryPath", FieldTypeString},
 	{"bundledRoot", FieldTypeString},
 	{"maxOutputTokens", FieldTypeNumber},
+}
+
+var httpClientFields = []fieldSpec{
+	{"timeoutMs", FieldTypeNumber},
+	{"timeout_ms", FieldTypeNumber},
+}
+
+var performanceFields = []fieldSpec{
+	{"auto", FieldTypeBool},
+	{"toolReadParallelism", FieldTypeNumber},
+	{"toolWriteParallelism", FieldTypeNumber},
+	{"searchParallelism", FieldTypeNumber},
+	{"explorerParallelism", FieldTypeNumber},
+	{"agentLaneParallelism", FieldTypeNumber},
+	{"mcpParallelismPerServer", FieldTypeNumber},
+}
+
+var knowledgeGraphFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"autoBuild", FieldTypeBool},
+	{"autoUpdate", FieldTypeBool},
+	{"storageDir", FieldTypeString},
+	{"maxImpactDepth", FieldTypeNumber},
+	{"maxContextFiles", FieldTypeNumber},
+	{"maxContextTokens", FieldTypeNumber},
+	{"languages", FieldTypeStringArray},
+	{"embeddings", FieldTypeObject},
+}
+
+var knowledgeGraphEmbeddingFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"provider", FieldTypeString},
+	{"model", FieldTypeString},
+	{"base_url", FieldTypeString},
+	{"baseUrl", FieldTypeString},
+	{"baseURL", FieldTypeString},
+	{"dimensions", FieldTypeNumber},
+}
+
+var agentModelRoutingFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"defaultProfile", FieldTypeString},
+	{"default_profile", FieldTypeString},
+	{"localFirst", FieldTypeBool},
+	{"local_first", FieldTypeBool},
+	{"fallbackPolicy", FieldTypeString},
+	{"fallback_policy", FieldTypeString},
+	{"maxFallbacks", FieldTypeNumber},
+	{"max_fallbacks", FieldTypeNumber},
+	{"healthCacheTTLSeconds", FieldTypeNumber},
+	{"health_cache_ttl_seconds", FieldTypeNumber},
+	{"responsibilities", FieldTypeObject},
 }
 
 var sandboxFields = []fieldSpec{
@@ -388,11 +476,11 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	for _, dep := range deprecatedFields {
 		if val, ok := object[dep.name]; ok {
 			result.Warnings = append(result.Warnings, ConfigDiagnostic{
-				Path:     pathDisplay,
-				Field:    dep.name,
-				Line:     FindKeyLine(source, dep.name),
-				Kind:     DiagDeprecated,
-				Repl:     dep.replacement,
+				Path:  pathDisplay,
+				Field: dep.name,
+				Line:  FindKeyLine(source, dep.name),
+				Kind:  DiagDeprecated,
+				Repl:  dep.replacement,
 			})
 			_ = val // suppress unused
 		}
@@ -405,8 +493,27 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	if permsVal, ok := object["permissions"]; ok && permsVal.Type == JsonObject {
 		result.merge(validateObjectKeys(permsVal.AsObject(), permissionsFields, "permissions", source, pathDisplay))
 	}
+	if planModeVal, ok := object["planMode"]; ok && planModeVal.Type == JsonObject {
+		result.merge(validateObjectKeys(planModeVal.AsObject(), planModeFields, "planMode", source, pathDisplay))
+	}
 	if pluginsVal, ok := object["plugins"]; ok && pluginsVal.Type == JsonObject {
 		result.merge(validateObjectKeys(pluginsVal.AsObject(), pluginsFields, "plugins", source, pathDisplay))
+	}
+	if httpClientVal, ok := object["httpClient"]; ok && httpClientVal.Type == JsonObject {
+		result.merge(validateObjectKeys(httpClientVal.AsObject(), httpClientFields, "httpClient", source, pathDisplay))
+	}
+	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
+		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+	}
+	if routingVal, ok := object["agentModelRouting"]; ok && routingVal.Type == JsonObject {
+		result.merge(validateObjectKeys(routingVal.AsObject(), agentModelRoutingFields, "agentModelRouting", source, pathDisplay))
+	}
+	if kgVal, ok := object["knowledgeGraph"]; ok && kgVal.Type == JsonObject {
+		kgObject := kgVal.AsObject()
+		result.merge(validateObjectKeys(kgObject, knowledgeGraphFields, "knowledgeGraph", source, pathDisplay))
+		if embeddingsVal, ok := kgObject["embeddings"]; ok && embeddingsVal.Type == JsonObject {
+			result.merge(validateObjectKeys(embeddingsVal.AsObject(), knowledgeGraphEmbeddingFields, "knowledgeGraph.embeddings", source, pathDisplay))
+		}
 	}
 	if sandboxVal, ok := object["sandbox"]; ok && sandboxVal.Type == JsonObject {
 		result.merge(validateObjectKeys(sandboxVal.AsObject(), sandboxFields, "sandbox", source, pathDisplay))

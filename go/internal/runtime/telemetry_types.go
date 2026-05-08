@@ -1,3 +1,4 @@
+// Telemetry constants matching Rust defaults: flush interval (5s), max buffer size (1000 events), trace file rotation threshold (256KB). Configurable via TASTECODE_TELEMETRY_* env vars.
 package runtime
 
 import (
@@ -5,24 +6,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
 // Telemetry constants matching Rust defaults.
 const (
-	DefaultAnthropicVersion          = "2023-06-01"
-	DefaultAppName                   = "claude-code"
-	DefaultRuntime                   = "go"
-	DefaultAgenticBeta               = "claude-code-20250219"
-	DefaultPromptCachingScopeBeta    = "prompt-caching-scope-2026-01-05"
+	DefaultAnthropicVersion       = "2023-06-01"
+	DefaultAppName                = "claude-code"
+	DefaultRuntime                = "go"
+	DefaultAgenticBeta            = "claude-code-20250219"
+	DefaultPromptCachingScopeBeta = "prompt-caching-scope-2026-01-05"
 )
 
 // ClientIdentity identifies the client application making API requests.
 type ClientIdentity struct {
-	AppName     string `json:"app_name"`
-	AppVersion  string `json:"app_version"`
-	Runtime     string `json:"runtime"`
+	AppName    string `json:"app_name"`
+	AppVersion string `json:"app_version"`
+	Runtime    string `json:"runtime"`
 }
 
 // NewClientIdentity creates a new ClientIdentity with the given app name and version.
@@ -173,7 +175,7 @@ type SessionTraceRecord struct {
 
 // TelemetryEvent is a union type representing different kinds of telemetry events.
 type TelemetryEvent struct {
-	Type string                    `json:"type"` // "http_request_started", "http_request_succeeded", "http_request_failed", "analytics", "session_trace"
+	Type string `json:"type"` // "http_request_started", "http_request_succeeded", "http_request_failed", "analytics", "session_trace"
 	// HTTP request started fields
 	HTTPRequestStarted *HTTPRequestStarted `json:"-"`
 	// HTTP request succeeded fields
@@ -208,36 +210,36 @@ type HTTPRequestSucceeded struct {
 
 // HTTPRequestFailed represents a failed HTTP request.
 type HTTPRequestFailed struct {
-	SessionID string                 `json:"session_id"`
-	Attempt   uint32                 `json:"attempt"`
-	Method    string                 `json:"method"`
-	Path      string                 `json:"path"`
-	Error     string                 `json:"error"`
-	Retryable bool                   `json:"retryable"`
+	SessionID  string                 `json:"session_id"`
+	Attempt    uint32                 `json:"attempt"`
+	Method     string                 `json:"method"`
+	Path       string                 `json:"path"`
+	Error      string                 `json:"error"`
+	Retryable  bool                   `json:"retryable"`
 	Attributes map[string]interface{} `json:"attributes,omitempty"`
 }
 
 // NewHTTPRequestStartedEvent creates a TelemetryEvent for an HTTP request start.
 func NewHTTPRequestStartedEvent(sessionID string, attempt uint32, method, path string, attrs map[string]interface{}) TelemetryEvent {
 	return TelemetryEvent{
-		Type:                 "http_request_started",
-		HTTPRequestStarted:   &HTTPRequestStarted{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Attributes: attrs},
+		Type:               "http_request_started",
+		HTTPRequestStarted: &HTTPRequestStarted{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Attributes: attrs},
 	}
 }
 
 // NewHTTPRequestSucceededEvent creates a TelemetryEvent for a successful HTTP request.
 func NewHTTPRequestSucceededEvent(sessionID string, attempt uint32, method, path string, status uint16, requestID *string, attrs map[string]interface{}) TelemetryEvent {
 	return TelemetryEvent{
-		Type:                   "http_request_succeeded",
-		HTTPRequestSucceeded:   &HTTPRequestSucceeded{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Status: status, RequestID: requestID, Attributes: attrs},
+		Type:                 "http_request_succeeded",
+		HTTPRequestSucceeded: &HTTPRequestSucceeded{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Status: status, RequestID: requestID, Attributes: attrs},
 	}
 }
 
 // NewHTTPRequestFailedEvent creates a TelemetryEvent for a failed HTTP request.
 func NewHTTPRequestFailedEvent(sessionID string, attempt uint32, method, path, error string, retryable bool, attrs map[string]interface{}) TelemetryEvent {
 	return TelemetryEvent{
-		Type:                "http_request_failed",
-		HTTPRequestFailed:   &HTTPRequestFailed{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Error: error, Retryable: retryable, Attributes: attrs},
+		Type:              "http_request_failed",
+		HTTPRequestFailed: &HTTPRequestFailed{SessionID: sessionID, Attempt: attempt, Method: method, Path: path, Error: error, Retryable: retryable, Attributes: attrs},
 	}
 }
 
@@ -252,8 +254,8 @@ func NewAnalyticsTelemetryEvent(event AnalyticsEvent) TelemetryEvent {
 // NewSessionTraceTelemetryEvent creates a TelemetryEvent for a session trace record.
 func NewSessionTraceTelemetryEvent(record SessionTraceRecord) TelemetryEvent {
 	return TelemetryEvent{
-		Type:                 "session_trace",
-		SessionTraceRecord:   &record,
+		Type:               "session_trace",
+		SessionTraceRecord: &record,
 	}
 }
 
@@ -312,12 +314,12 @@ func (e TelemetryEvent) MarshalJSON() ([]byte, error) {
 	case "session_trace":
 		if e.SessionTraceRecord != nil {
 			return json.Marshal(map[string]interface{}{
-				"type":        "session_trace",
-				"session_id":  e.SessionTraceRecord.SessionID,
-				"sequence":    e.SessionTraceRecord.Sequence,
-				"name":        e.SessionTraceRecord.Name,
+				"type":         "session_trace",
+				"session_id":   e.SessionTraceRecord.SessionID,
+				"sequence":     e.SessionTraceRecord.Sequence,
+				"name":         e.SessionTraceRecord.Name,
 				"timestamp_ms": e.SessionTraceRecord.TimestampMs,
-				"attributes":  e.SessionTraceRecord.Attributes,
+				"attributes":   e.SessionTraceRecord.Attributes,
 			})
 		}
 	}
@@ -331,6 +333,7 @@ type TelemetrySink interface {
 
 // MemoryTelemetrySink stores all recorded events in memory (for testing).
 type MemoryTelemetrySink struct {
+	mu     sync.Mutex
 	events []TelemetryEvent
 	seq    atomic.Uint64
 }
@@ -344,12 +347,23 @@ func NewMemoryTelemetrySink() *MemoryTelemetrySink {
 
 // Record stores the event in memory and returns its sequence number.
 func (s *MemoryTelemetrySink) Record(event TelemetryEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	seq := s.seq.Add(1) - 1
-	event.SessionTraceRecord = &SessionTraceRecord{
-		SessionID:   "memory-sink",
-		Sequence:    seq,
-		Name:        event.Type,
-		TimestampMs: currentTimestampMs(),
+	if event.SessionTraceRecord != nil {
+		record := *event.SessionTraceRecord
+		if record.TimestampMs == 0 {
+			record.TimestampMs = currentTimestampMs()
+		}
+		event.SessionTraceRecord = &record
+	} else {
+		event.SessionTraceRecord = &SessionTraceRecord{
+			SessionID:   "memory-sink",
+			Sequence:    seq,
+			Name:        event.Type,
+			TimestampMs: currentTimestampMs(),
+		}
 	}
 	s.events = append(s.events, event)
 	return nil
@@ -357,6 +371,9 @@ func (s *MemoryTelemetrySink) Record(event TelemetryEvent) error {
 
 // Events returns all recorded events.
 func (s *MemoryTelemetrySink) Events() []TelemetryEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	result := make([]TelemetryEvent, len(s.events))
 	copy(result, s.events)
 	return result
@@ -364,6 +381,9 @@ func (s *MemoryTelemetrySink) Events() []TelemetryEvent {
 
 // EventTypes returns the types of all recorded events.
 func (s *MemoryTelemetrySink) EventTypes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	types := make([]string, len(s.events))
 	for i, e := range s.events {
 		types[i] = e.Type
@@ -373,12 +393,16 @@ func (s *MemoryTelemetrySink) EventTypes() []string {
 
 // Clear removes all recorded events.
 func (s *MemoryTelemetrySink) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.events = s.events[:0]
 	s.seq.Store(0)
 }
 
 // JsonlTelemetrySink writes telemetry events as JSON lines to a file.
 type JsonlTelemetrySink struct {
+	mu   sync.Mutex
 	path string
 	file *os.File
 }
@@ -413,6 +437,9 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 		return fmt.Errorf("jsonl sink: marshal event: %w", err)
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if _, err := s.file.Write(append(line, '\n')); err != nil {
 		return fmt.Errorf("jsonl sink: write line: %w", err)
 	}
@@ -426,6 +453,9 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 
 // Close flushes and closes the underlying file.
 func (s *JsonlTelemetrySink) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.file != nil {
 		return s.file.Close()
 	}

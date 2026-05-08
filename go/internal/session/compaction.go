@@ -1,3 +1,4 @@
+// CompactionConfig and CompactSession: LLM-driven summarization preserving recent messages (default 8) while compressing older turns to a summary within max_estimated_tokens budget. Generates continuation preamble for seamless resumption.
 package session
 
 import (
@@ -15,8 +16,12 @@ const compactDirectResumeInstruction = "Continue the conversation from where it 
 // CompactionConfig controls automatic session compaction behavior.
 // Matches Rust's CompactionConfig: preserve_recent_messages + max_estimated_tokens.
 type CompactionConfig struct {
-	PreserveRecentMessages int `json:"preserve_recent_messages"`
-	MaxEstimatedTokens     int `json:"max_estimated_tokens"`
+	PreserveRecentMessages int    `json:"preserve_recent_messages"`
+	MaxEstimatedTokens     int    `json:"max_estimated_tokens"`
+	Reason                 string `json:"reason,omitempty"`
+	TaskKind               string `json:"task_kind,omitempty"`
+	CurrentTask            string `json:"current_task,omitempty"`
+	BackupPath             string `json:"backup_path,omitempty"`
 }
 
 // DefaultCompactionConfig returns defaults matching Rust.
@@ -48,6 +53,26 @@ type CompactResult struct {
 	Summary             string `json:"summary"`
 	FormattedSummary    string `json:"formatted_summary"`
 	RemovedMessageCount int    `json:"removed_message_count"`
+}
+
+// MessageRange identifies an inclusive-exclusive message range.
+type MessageRange struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// CompactionPlan controls planned compaction where selected older ranges are
+// preserved while lower-value ranges are summarized.
+type CompactionPlan struct {
+	Reason                 string         `json:"reason,omitempty"`
+	TaskKind               string         `json:"task_kind,omitempty"`
+	CurrentTask            string         `json:"current_task,omitempty"`
+	BackupPath             string         `json:"backup_path,omitempty"`
+	PreserveRecentMessages int            `json:"preserve_recent_messages,omitempty"`
+	MaxEstimatedTokens     int            `json:"max_estimated_tokens,omitempty"`
+	TargetTokens           int            `json:"target_tokens,omitempty"`
+	PreserveRanges         []MessageRange `json:"preserve_ranges,omitempty"`
+	CompactRanges          []MessageRange `json:"compact_ranges,omitempty"`
 }
 
 // ShouldCompact determines whether the session should be compacted based on token count.
@@ -149,6 +174,7 @@ func CompactSession(session *Session, config CompactionConfig) (*CompactResult, 
 
 	// Generate summary from removed messages.
 	rawSummary := generateRichSummary(removed)
+	rawSummary = annotateCompactSummary(rawSummary, config)
 
 	// Merge with existing compacted summary if present.
 	existingSummary := extractExistingCompactedSummary(session)
@@ -175,6 +201,233 @@ func CompactSession(session *Session, config CompactionConfig) (*CompactResult, 
 	}, nil
 }
 
+// CompactSessionWithPlan summarizes planned compact ranges and preserves the
+// recent tail plus explicit high-relevance ranges. It keeps CompactSession's
+// summary format and tool-use/tool-result boundary protections.
+func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResult, error) {
+	if session == nil {
+		return nil, fmt.Errorf("session is nil")
+	}
+	if len(session.Messages) == 0 {
+		return &CompactResult{}, nil
+	}
+
+	config := CompactionConfig{
+		PreserveRecentMessages: plan.PreserveRecentMessages,
+		MaxEstimatedTokens:     plan.MaxEstimatedTokens,
+		Reason:                 plan.Reason,
+		TaskKind:               plan.TaskKind,
+		CurrentTask:            plan.CurrentTask,
+		BackupPath:             plan.BackupPath,
+	}
+	if config.PreserveRecentMessages <= 0 {
+		config.PreserveRecentMessages = DefaultCompactionConfig().PreserveRecentMessages
+	}
+
+	messages := session.Messages
+	compactedPrefixLen := compactedSummaryPrefixLen(session)
+	tailStart := compactTailStart(messages, compactedPrefixLen, config.PreserveRecentMessages)
+
+	compactMask := make([]bool, len(messages))
+	if len(plan.CompactRanges) == 0 {
+		for i := compactedPrefixLen; i < tailStart; i++ {
+			compactMask[i] = true
+		}
+	} else {
+		for _, r := range normalizeMessageRanges(plan.CompactRanges, compactedPrefixLen, len(messages)) {
+			r = expandRangeForToolPairs(messages, r)
+			for i := r.Start; i < r.End; i++ {
+				compactMask[i] = true
+			}
+		}
+	}
+
+	for i := 0; i < compactedPrefixLen; i++ {
+		compactMask[i] = false
+	}
+	for i := tailStart; i < len(messages); i++ {
+		compactMask[i] = false
+	}
+	for _, r := range normalizeMessageRanges(plan.PreserveRanges, compactedPrefixLen, len(messages)) {
+		r = expandRangeForToolPairs(messages, r)
+		for i := r.Start; i < r.End; i++ {
+			compactMask[i] = false
+		}
+	}
+
+	var removed []types.ConversationMessage
+	var preserved []types.ConversationMessage
+	for i := compactedPrefixLen; i < len(messages); i++ {
+		if compactMask[i] {
+			removed = append(removed, messages[i])
+			continue
+		}
+		preserved = append(preserved, messages[i])
+	}
+	if len(removed) == 0 {
+		return &CompactResult{}, nil
+	}
+
+	rawSummary := generateRichSummary(removed)
+	rawSummary = annotateCompactSummary(rawSummary, config)
+	existingSummary := extractExistingCompactedSummary(session)
+	summary := mergeCompactSummaries(existingSummary, rawSummary)
+	formattedSummary := formatCompactSummary(summary)
+	continuation := getCompactContinuationMessage(summary, true, len(preserved) > 0)
+
+	compactedMessages := []types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{{Type: "text", Text: continuation}}),
+	}
+	compactedMessages = append(compactedMessages, preserved...)
+	session.Messages = compactedMessages
+	session.RecordCompaction(summary, len(removed))
+
+	return &CompactResult{
+		Summary:             summary,
+		FormattedSummary:    formattedSummary,
+		RemovedMessageCount: len(removed),
+	}, nil
+}
+
+func compactTailStart(messages []types.ConversationMessage, compactedPrefixLen int, preserveRecentMessages int) int {
+	rawKeepFrom := len(messages) - preserveRecentMessages
+	if rawKeepFrom < 0 {
+		rawKeepFrom = 0
+	}
+	keepFrom := rawKeepFrom
+	for {
+		if keepFrom == 0 || keepFrom <= compactedPrefixLen {
+			break
+		}
+		firstPreserved := messages[keepFrom]
+		if !firstPreserved.HasToolResult() {
+			break
+		}
+		preceding := messages[keepFrom-1]
+		precedingHasToolUse := false
+		for _, block := range preceding.Blocks {
+			if block.Type == "tool_use" {
+				precedingHasToolUse = true
+				break
+			}
+		}
+		if precedingHasToolUse {
+			keepFrom--
+			break
+		}
+		keepFrom--
+	}
+	return keepFrom
+}
+
+func normalizeMessageRanges(ranges []MessageRange, minStart int, maxEnd int) []MessageRange {
+	if len(ranges) == 0 || maxEnd <= minStart {
+		return nil
+	}
+	normalized := make([]MessageRange, 0, len(ranges))
+	for _, r := range ranges {
+		if r.Start < minStart {
+			r.Start = minStart
+		}
+		if r.End > maxEnd {
+			r.End = maxEnd
+		}
+		if r.End <= r.Start {
+			continue
+		}
+		normalized = append(normalized, r)
+	}
+	if len(normalized) == 0 {
+		return nil
+	}
+	sortMessageRanges(normalized)
+	merged := normalized[:0]
+	for _, r := range normalized {
+		if len(merged) == 0 || r.Start > merged[len(merged)-1].End {
+			merged = append(merged, r)
+			continue
+		}
+		if r.End > merged[len(merged)-1].End {
+			merged[len(merged)-1].End = r.End
+		}
+	}
+	return merged
+}
+
+func sortMessageRanges(ranges []MessageRange) {
+	for i := 0; i < len(ranges); i++ {
+		for j := i + 1; j < len(ranges); j++ {
+			if ranges[j].Start < ranges[i].Start || (ranges[j].Start == ranges[i].Start && ranges[j].End < ranges[i].End) {
+				ranges[i], ranges[j] = ranges[j], ranges[i]
+			}
+		}
+	}
+}
+
+func expandRangeForToolPairs(messages []types.ConversationMessage, r MessageRange) MessageRange {
+	for r.Start > 0 && r.Start < len(messages) && messages[r.Start].HasToolResult() {
+		preceding := messages[r.Start-1]
+		hasToolUse := false
+		for _, block := range preceding.Blocks {
+			if block.Type == "tool_use" {
+				hasToolUse = true
+				break
+			}
+		}
+		if !hasToolUse {
+			break
+		}
+		r.Start--
+	}
+	for r.End > r.Start && r.End < len(messages) {
+		last := messages[r.End-1]
+		hasToolUse := false
+		for _, block := range last.Blocks {
+			if block.Type == "tool_use" {
+				hasToolUse = true
+				break
+			}
+		}
+		if !hasToolUse || !messages[r.End].HasToolResult() {
+			break
+		}
+		r.End++
+	}
+	return r
+}
+
+func annotateCompactSummary(summary string, config CompactionConfig) string {
+	reason := strings.TrimSpace(config.Reason)
+	taskKind := strings.TrimSpace(config.TaskKind)
+	currentTask := strings.TrimSpace(config.CurrentTask)
+	backupPath := strings.TrimSpace(config.BackupPath)
+	if reason == "" && taskKind == "" && currentTask == "" && backupPath == "" {
+		return summary
+	}
+
+	var lines []string
+	lines = append(lines, "Context capsule:")
+	if taskKind != "" {
+		lines = append(lines, fmt.Sprintf("- Task kind: %s.", taskKind))
+	}
+	if currentTask != "" {
+		lines = append(lines, fmt.Sprintf("- Active task: %s", truncateSummary(currentTask, 240)))
+	}
+	if reason != "" {
+		lines = append(lines, fmt.Sprintf("- Compaction reason: %s.", reason))
+	}
+	if backupPath != "" {
+		lines = append(lines, fmt.Sprintf("- Full pre-compaction checkpoint: %s", backupPath))
+	}
+	lines = append(lines, "- Use this capsule to resume the active task without asking the user to restate prior context.")
+
+	capsule := strings.Join(lines, "\n")
+	if strings.HasPrefix(summary, "<summary>") {
+		return "<summary>\n" + capsule + "\n\n" + strings.TrimPrefix(summary, "<summary>")
+	}
+	return "<summary>\n" + capsule + "\n\n" + strings.TrimSpace(summary) + "\n</summary>"
+}
+
 // EstimateTokens estimates the total token count for a set of messages.
 // Matches Rust: per-block heuristic (len/4 + 1 per block).
 func EstimateTokens(messages []types.ConversationMessage) int {
@@ -194,9 +447,9 @@ func estimateMessageTokens(msg types.ConversationMessage) int {
 		case "text":
 			total += len(block.Text)/4 + 1
 		case "tool_use":
-			total += (len(block.ToolName) + len(block.ToolInput))/4 + 1
+			total += (len(block.ToolName)+len(block.ToolInput))/4 + 1
 		case "tool_result":
-			total += (len(block.ToolName) + len(block.Output))/4 + 1
+			total += (len(block.ToolName)+len(block.Output))/4 + 1
 		}
 	}
 	return total

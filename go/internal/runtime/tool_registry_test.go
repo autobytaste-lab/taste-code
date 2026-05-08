@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -17,9 +18,33 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	for _, d := range defs {
 		nameSet[d.Name] = struct{}{}
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search"} {
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "video"} {
 		if _, ok := nameSet[expected]; !ok {
 			t.Errorf("missing expected tool: %s", expected)
+		}
+	}
+}
+
+func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
+	reg := NewGlobalToolRegistry()
+	defs := reg.Definitions(nil)
+	apiDefs := apiToolDefinitions(defs)
+
+	if len(apiDefs) != len(mvpToolSpecs()) {
+		t.Fatalf("API tool definition count = %d; want all %d built-ins", len(apiDefs), len(mvpToolSpecs()))
+	}
+
+	apiNames := make(map[string]struct{}, len(apiDefs))
+	for _, def := range apiDefs {
+		apiNames[def.Name] = struct{}{}
+		if len(def.InputSchema) == 0 {
+			t.Fatalf("API tool %q has empty input schema", def.Name)
+		}
+	}
+
+	for _, spec := range mvpToolSpecs() {
+		if _, ok := apiNames[spec.Name]; !ok {
+			t.Fatalf("built-in tool %q is missing from API tool definitions", spec.Name)
 		}
 	}
 }
@@ -285,12 +310,27 @@ func TestAllowedToolsForSubagentGeneralPurpose(t *testing.T) {
 
 func TestSubagentToolExecutorBlocksUnlisted(t *testing.T) {
 	exec := NewSubagentToolExecutor([]string{"read_file"})
-	_, err := exec.Execute("bash", `{"command":"echo hi"}`)
+	_, err := exec.Execute(context.Background(), "bash", `{"command":"echo hi"}`)
 	if err == nil {
 		t.Fatal("expected error for tool not in allowlist")
 	}
 	if !strings.Contains(err.Error(), "bash") {
 		t.Errorf("error should mention blocked tool, got: %v", err)
+	}
+}
+
+func TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewSubagentToolExecutorForWorkspace(baseDir, []string{"write_file", "read_file"})
+	if _, err := exec.Execute(context.Background(), "write_file", `{"path":"lane.txt","content":"isolated"}`); err != nil {
+		t.Fatalf("write_file failed: %v", err)
+	}
+	got, err := exec.Execute(context.Background(), "ReadFile", `{"path":"lane.txt"}`)
+	if err != nil {
+		t.Fatalf("ReadFile alias failed: %v", err)
+	}
+	if !strings.Contains(got, "isolated") {
+		t.Fatalf("workspace-bound read should see written file, got %s", got)
 	}
 }
 
@@ -304,4 +344,4 @@ func (f *fakePluginTool) Definition() ToolDefinition {
 	return ToolDefinition{Name: f.name, InputSchema: map[string]interface{}{"type": "object"}}
 }
 func (f *fakePluginTool) Execute(_ string) (string, error) { return "", nil }
-func (f *fakePluginTool) RequiredPermission() string        { return "read-only" }
+func (f *fakePluginTool) RequiredPermission() string       { return "read-only" }

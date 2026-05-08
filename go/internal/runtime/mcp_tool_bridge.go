@@ -1,8 +1,10 @@
+// Bridges the MCP tool bridge into the runtime's tool registry so MCP tools appear as first-class tools alongside built-in handlers, routing invocations to remote servers via the McpToolBridge.
 package runtime
 
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -11,11 +13,11 @@ import (
 type McpConnectionStatus int
 
 const (
-	McpDisconnected  McpConnectionStatus = iota // Disconnected
-	McpConnecting                                // Connecting
-	McpConnected                                 // Connected
-	McpAuthRequired                              // Auth required
-	McpError                                     // Error state
+	McpDisconnected McpConnectionStatus = iota // Disconnected
+	McpConnecting                              // Connecting
+	McpConnected                               // Connected
+	McpAuthRequired                            // Auth required
+	McpError                                   // Error state
 )
 
 func (s McpConnectionStatus) String() string {
@@ -45,20 +47,20 @@ type McpResourceInfo struct {
 
 // McpToolInfo is metadata about an MCP tool exposed by a server.
 type McpToolInfo struct {
-	Name         string          `json:"name"`
-	Description  *string         `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema,omitempty"`
+	Name        string          `json:"name"`
+	Description *string         `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 }
 
 // McpServerState is tracked state of an MCP server connection.
 type McpServerState struct {
-	ServerName    string                `json:"server_name"`
-	Status        McpConnectionStatus   `json:"status"`
-	Tools         []McpToolInfo         `json:"tools"`
-	Resources     []McpResourceInfo     `json:"resources"`
-	ServerInfo    *string               `json:"server_info,omitempty"`
-	ErrorMessage  *string               `json:"error_message,omitempty"`
-	RegisteredAt  uint64                `json:"registered_at"`
+	ServerName   string              `json:"server_name"`
+	Status       McpConnectionStatus `json:"status"`
+	Tools        []McpToolInfo       `json:"tools"`
+	Resources    []McpResourceInfo   `json:"resources"`
+	ServerInfo   *string             `json:"server_info,omitempty"`
+	ErrorMessage *string             `json:"error_message,omitempty"`
+	RegisteredAt uint64              `json:"registered_at"`
 }
 
 // Default stale MCP server TTL: 30 minutes.
@@ -80,6 +82,8 @@ func NewMcpToolRegistry() *McpToolRegistry {
 		servers: make(map[string]McpServerState),
 	}
 }
+
+var defaultMcpRegistry = NewMcpToolRegistry()
 
 // RegisterServer registers or upserts an MCP server state.
 func (r *McpToolRegistry) RegisterServer(
@@ -132,11 +136,68 @@ func (r *McpToolRegistry) GetServer(serverName string) (*McpServerState, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, false
 	}
 	return &s, true
+}
+
+// ResolveServerName maps model-facing aliases like "git" or "gh" to the
+// configured registry server name, usually "github".
+func (r *McpToolRegistry) ResolveServerName(serverName string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.resolveServerNameLocked(serverName)
+}
+
+func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bool) {
+	requested := strings.TrimSpace(serverName)
+	if requested == "" {
+		return "", false
+	}
+	if _, ok := r.servers[requested]; ok {
+		return requested, true
+	}
+
+	normalized := normalizeMcpRegistryServerKey(requested)
+	for name := range r.servers {
+		if normalizeMcpRegistryServerKey(name) == normalized {
+			return name, true
+		}
+	}
+
+	if isGitHubMcpRegistryAlias(normalized) {
+		if _, ok := r.servers["github"]; ok {
+			return "github", true
+		}
+		for name := range r.servers {
+			if strings.Contains(normalizeMcpRegistryServerKey(name), "github") {
+				return name, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+func normalizeMcpRegistryServerKey(name string) string {
+	key := strings.ToLower(strings.TrimSpace(name))
+	key = strings.ReplaceAll(key, "-", "_")
+	key = strings.ReplaceAll(key, " ", "_")
+	return key
+}
+
+func isGitHubMcpRegistryAlias(normalized string) bool {
+	switch normalized {
+	case "git", "gh", "github", "github_mcp", "github_mcp_server":
+		return true
+	default:
+		return false
+	}
 }
 
 // ListServers returns all registered server states.
@@ -156,6 +217,9 @@ func (r *McpToolRegistry) ListResources(serverName string) ([]McpResourceInfo, e
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -171,6 +235,9 @@ func (r *McpToolRegistry) ReadResource(serverName, uri string) (*McpResourceInfo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -193,6 +260,9 @@ func (r *McpToolRegistry) ListTools(serverName string) ([]McpToolInfo, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, fmt.Errorf("server '%s' not found", serverName)
@@ -208,6 +278,9 @@ func (r *McpToolRegistry) SetAuthStatus(serverName string, status McpConnectionS
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return fmt.Errorf("server '%s' not found", serverName)
@@ -222,6 +295,9 @@ func (r *McpToolRegistry) Disconnect(serverName string) (*McpServerState, bool) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if resolved, ok := r.resolveServerNameLocked(serverName); ok {
+		serverName = resolved
+	}
 	s, ok := r.servers[serverName]
 	if !ok {
 		return nil, false

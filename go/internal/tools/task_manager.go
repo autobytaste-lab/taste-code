@@ -1,3 +1,4 @@
+// TaskPacket / TaskStatus enums create, track, and persist structured background tasks with acceptance tests, branch/commit policies, scope definition, and reporting contract for worker dispatch.
 package tools
 
 import (
@@ -21,37 +22,44 @@ const (
 
 // TaskPacket defines a structured task specification.
 type TaskPacket struct {
-	AcceptanceTests []string          // Test cases the task must pass
-	BranchPolicy    string            // Branch naming/creation policy
-	CommitPolicy    string            // Commit message/formatting policy
-	EscalationPolicy string           // When/how to escalate issues
-	Objective       string            // High-level goal description
-	Repo            string            // Repository path or URL
-	Scope           string            // What the task should accomplish
+	AcceptanceTests   []string          // Test cases the task must pass
+	BranchPolicy      string            // Branch naming/creation policy
+	CommitPolicy      string            // Commit message/formatting policy
+	EscalationPolicy  string            // When/how to escalate issues
+	Objective         string            // High-level goal description
+	Repo              string            // Repository path or URL
+	Scope             string            // What the task should accomplish
 	ReportingContract map[string]string // Key-value reporting requirements
+	Responsibility    string            // Optional model routing responsibility
+	Privacy           string            // Optional model routing privacy hint
+	ModelEntryID      string            // Selected model registry entry
+	Provider          string            // Selected provider name
+	Model             string            // Selected model name
+	BaseURL           string            // Selected provider base URL
+	FallbackChain     []string          // Ordered fallback model entry IDs
 }
 
 // TaskInfo holds metadata about a managed task.
 type TaskInfo struct {
-	ID          string     `json:"id"`
-	Objective   string     `json:"objective"`
-	Status      TaskStatus `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	AcceptanceTests []string `json:"acceptance_tests,omitempty"`
+	ID              string     `json:"id"`
+	Objective       string     `json:"objective"`
+	Status          TaskStatus `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	AcceptanceTests []string   `json:"acceptance_tests,omitempty"`
 }
 
 // Manager handles task lifecycle and persistence.
 type Manager struct {
-	mu     sync.Mutex
-	tasks  map[string]*TaskInfo
+	mu        sync.Mutex
+	tasks     map[string]*TaskInfo
 	storePath string
 }
 
 // NewManager creates a new task manager with the given store path.
 func NewManager(storePath string) *Manager {
 	return &Manager{
-		tasks:   make(map[string]*TaskInfo),
+		tasks:     make(map[string]*TaskInfo),
 		storePath: storePath,
 	}
 }
@@ -67,16 +75,16 @@ func (m *Manager) CreateTask(packet TaskPacket) (string, error) {
 
 	id := generateID()
 	task := &TaskInfo{
-		ID:            id,
-		Objective:     packet.Objective,
-		Status:        TaskPending,
-		CreatedAt:     time.Now(),
-		UpdatedAt:     time.Now(),
+		ID:              id,
+		Objective:       packet.Objective,
+		Status:          TaskPending,
+		CreatedAt:       time.Now(),
+		UpdatedAt:       time.Now(),
 		AcceptanceTests: packet.AcceptanceTests,
 	}
 
 	m.tasks[id] = task
-	return id, m.save()
+	return id, m.saveLocked()
 }
 
 // GetTask retrieves a task by ID.
@@ -88,7 +96,7 @@ func (m *Manager) GetTask(id string) (*TaskInfo, error) {
 	if !ok {
 		return nil, fmt.Errorf("task %s not found", id)
 	}
-	return task, nil
+	return cloneTaskInfo(task), nil
 }
 
 // UpdateStatus updates the status of a task.
@@ -103,7 +111,7 @@ func (m *Manager) UpdateStatus(id string, status TaskStatus) error {
 
 	task.Status = status
 	task.UpdatedAt = time.Now()
-	return m.save()
+	return m.saveLocked()
 }
 
 // ListTasks returns all tasks.
@@ -113,7 +121,7 @@ func (m *Manager) ListTasks() ([]*TaskInfo, error) {
 
 	result := make([]*TaskInfo, 0, len(m.tasks))
 	for _, task := range m.tasks {
-		result = append(result, task)
+		result = append(result, cloneTaskInfo(task))
 	}
 	return result, nil
 }
@@ -128,11 +136,14 @@ func (m *Manager) DeleteTask(id string) error {
 	}
 
 	delete(m.tasks, id)
-	return m.save()
+	return m.saveLocked()
 }
 
 // LoadTasks loads persisted tasks from disk.
 func (m *Manager) LoadTasks() error {
+	if m.storePath == "" {
+		return nil
+	}
 	data, err := os.ReadFile(m.storePath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -149,9 +160,14 @@ func (m *Manager) LoadTasks() error {
 		return fmt.Errorf("parse task store: %w", err)
 	}
 
+	loaded := make(map[string]*TaskInfo, len(tasks))
 	for _, t := range tasks {
-		m.tasks[t.ID] = t
+		if t == nil || t.ID == "" {
+			continue
+		}
+		loaded[t.ID] = cloneTaskInfo(t)
 	}
+	m.tasks = loaded
 	return nil
 }
 
@@ -169,9 +185,22 @@ func (m *Manager) save() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.saveLocked()
+}
+
+func (m *Manager) saveLocked() error {
+	if m.storePath == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(m.storePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create store dir: %w", err)
+	}
+
 	tasks := make([]*TaskInfo, 0, len(m.tasks))
 	for _, t := range m.tasks {
-		tasks = append(tasks, t)
+		tasks = append(tasks, cloneTaskInfo(t))
 	}
 
 	data, err := json.MarshalIndent(tasks, "", "  ")
@@ -180,6 +209,15 @@ func (m *Manager) save() error {
 	}
 
 	return os.WriteFile(m.storePath, data, 0644)
+}
+
+func cloneTaskInfo(task *TaskInfo) *TaskInfo {
+	if task == nil {
+		return nil
+	}
+	cp := *task
+	cp.AcceptanceTests = append([]string(nil), task.AcceptanceTests...)
+	return &cp
 }
 
 // validatePacket checks that a TaskPacket has required fields.

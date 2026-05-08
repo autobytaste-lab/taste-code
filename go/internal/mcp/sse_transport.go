@@ -1,3 +1,4 @@
+// SSETransportConfig / SSETransport connects to remote MCP servers via Server-Sent Events over HTTP with configurable headers, message endpoint overrides, and shared HTTP client pool.
 package mcp
 
 import (
@@ -25,12 +26,12 @@ var sharedHTTPClient = &http.Client{
 
 // SSETransportConfig holds configuration for connecting to an MCP server via Server-Sent Events.
 type SSETransportConfig struct {
-	URL               string            // The SSE endpoint URL (e.g., http://localhost:3001/mcp/sse)
-	Headers           map[string]string // Optional HTTP headers for authentication, etc.
-	MessageEndpoint   string            // Optional message endpoint override (defaults to /mcp/message from base URL)
-	Timeout           time.Duration     // Request timeout (default 30s)
-	RetryInterval     time.Duration     // Retry interval for SSE reconnection (default 5s)
-	MaxRetries        int               // Max retry attempts for connection (default 3)
+	URL             string            // The SSE endpoint URL (e.g., http://localhost:3001/mcp/sse)
+	Headers         map[string]string // Optional HTTP headers for authentication, etc.
+	MessageEndpoint string            // Optional message endpoint override (defaults to /mcp/message from base URL)
+	Timeout         time.Duration     // Request timeout (default 30s)
+	RetryInterval   time.Duration     // Retry interval for SSE reconnection (default 5s)
+	MaxRetries      int               // Max retry attempts for connection (default 3)
 }
 
 // DefaultSSETransportConfig returns sensible defaults for SSE transport.
@@ -45,9 +46,9 @@ func DefaultSSETransportConfig() SSETransportConfig {
 
 // SSEClient implements MCP communication over Server-Sent Events.
 type SSEClient struct {
-	config    SSETransportConfig
+	config     SSETransportConfig
 	httpClient *http.Client
-	baseURL   string // Resolved base URL from initial connection
+	baseURL    string // Resolved base URL from initial connection
 
 	mu          sync.Mutex
 	state       State
@@ -244,7 +245,7 @@ func (c *SSEClient) Call(ctx context.Context, method string, params json.RawMess
 	c.mu.Lock()
 	c.messageID++
 	id := c.messageID
-	c.mu.Lock()
+	c.mu.Unlock()
 
 	requestBody := map[string]interface{}{
 		"jsonrpc": "2.0",
@@ -296,6 +297,47 @@ func (c *SSEClient) Call(ctx context.Context, method string, params json.RawMess
 	}
 
 	return &result, nil
+}
+
+// Notify sends a JSON-RPC notification to the server via the message endpoint.
+func (c *SSEClient) Notify(ctx context.Context, method string, params json.RawMessage) error {
+	c.mu.Lock()
+	state := c.state
+	c.mu.Unlock()
+
+	if state != StateRunning && state != StateDegraded {
+		return fmt.Errorf("server is not running (state: %s)", c.state.String())
+	}
+	requestBody := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"method":  method,
+		"params":  params,
+	}
+	msgBytes, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("marshal notification: %w", err)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.config.Timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, "POST", c.getMessageEndpoint(), bytes.NewReader(msgBytes))
+	if err != nil {
+		return fmt.Errorf("create request: %w", err)
+	}
+	for k, v := range c.config.Headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("HTTP notification failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 // getMessageEndpoint returns the full message endpoint URL.

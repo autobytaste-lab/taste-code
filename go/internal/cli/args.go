@@ -1,9 +1,11 @@
+// ParseArgs: converts os.Args into typed action structs (Help, Version, Status, Sandbox, Doctor, Acp, Acpx, State, Init, Repl, Prompt, ResumeSession, Export). Defines OutputFormat enum and all CLI flag parsing.
 package cli
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -47,8 +49,8 @@ type CliAction interface {
 
 // DumpManifests dumps tool/command manifests.
 type DumpManifests struct {
-	OutputFormat  OutputFormat
-	ManifestsDir  string
+	OutputFormat OutputFormat
+	ManifestsDir string
 }
 
 func (*DumpManifests) isCliAction() {}
@@ -83,6 +85,14 @@ type Skills struct {
 }
 
 func (*Skills) isCliAction() {}
+
+// Auth handles provider authentication commands.
+type Auth struct {
+	Args         string
+	OutputFormat OutputFormat
+}
+
+func (*Auth) isCliAction() {}
 
 // PrintSystemPrompt prints the system prompt.
 type PrintSystemPrompt struct {
@@ -127,16 +137,16 @@ func (*Sandbox) isCliAction() {}
 
 // Prompt sends a single prompt and exits (non-interactive).
 type Prompt struct {
-	Prompt         string
-	Model          string
-	BaseURL        string
-	OutputFormat   OutputFormat
-	AllowedTools   []string
-	PermissionMode config.PermissionMode
-	Compact        bool
-	BaseCommit     string
+	Prompt          string
+	Model           string
+	BaseURL         string
+	OutputFormat    OutputFormat
+	AllowedTools    []string
+	PermissionMode  config.PermissionMode
+	Compact         bool
+	BaseCommit      string
 	ReasoningEffort string
-	AllowBroadCwd  bool
+	AllowBroadCwd   bool
 }
 
 func (*Prompt) isCliAction() {}
@@ -154,6 +164,14 @@ type Acp struct {
 }
 
 func (*Acp) isCliAction() {}
+
+// Acpx runs or diagnoses the openclaw/acpx headless ACP client.
+type Acpx struct {
+	Args         []string
+	OutputFormat OutputFormat
+}
+
+func (*Acpx) isCliAction() {}
 
 // State reads and prints worker state file.
 type State struct {
@@ -180,20 +198,38 @@ func (*Export) isCliAction() {}
 
 // Repl starts the interactive REPL.
 type Repl struct {
-	Model          string
-	AllowedTools   []string
-	PermissionMode config.PermissionMode
-	BaseCommit     string
+	Model           string
+	AllowedTools    []string
+	PermissionMode  config.PermissionMode
+	BaseCommit      string
 	ReasoningEffort string
-	AllowBroadCwd  bool
-	Theme          string
+	AllowBroadCwd   bool
+	Theme           string
 }
 
 func (*Repl) isCliAction() {}
 
+// Web starts the browser UI backed by the interactive runtime.
+type Web struct {
+	Model            string
+	AllowedTools     []string
+	PermissionMode   config.PermissionMode
+	BaseCommit       string
+	ReasoningEffort  string
+	AllowBroadCwd    bool
+	Theme            string
+	Host             string
+	Port             int
+	Open             bool
+	PublicURL        string
+	CloudflareTunnel bool
+}
+
+func (*Web) isCliAction() {}
+
 // HelpTopic shows help for a specific topic.
 type HelpTopic struct {
-	Topic string // "status", "sandbox", "doctor", "acp"
+	Topic string
 }
 
 func (*HelpTopic) isCliAction() {}
@@ -235,6 +271,8 @@ func ParseArgs(args []string) (CliAction, error) {
 		case arg == "--help" || arg == "-h":
 			if len(rest) == 0 {
 				wantsHelp = true
+			} else if len(rest) > 0 && rest[0] == "acpx" {
+				rest = append(rest, arg)
 			} else if len(rest) > 0 && isLocalHelpSubcommand(rest[0]) {
 				// --help following a local subcommand shows that topic's help
 				return parseLocalHelpAction(rest, outputFormat)
@@ -246,7 +284,11 @@ func ParseArgs(args []string) (CliAction, error) {
 			index++
 
 		case arg == "--version" || arg == "-V":
-			wantsVersion = true
+			if len(rest) > 0 && rest[0] == "acpx" {
+				rest = append(rest, arg)
+			} else {
+				wantsVersion = true
+			}
 			index++
 
 		case arg == "--model":
@@ -376,16 +418,16 @@ func ParseArgs(args []string) (CliAction, error) {
 			}
 			prompt := strings.Join(args[index+1:], " ")
 			return &Prompt{
-				Prompt:         prompt,
-				Model:          resolveModelAliasWithConfig(model),
-				BaseURL:        baseURL,
-				OutputFormat:   outputFormat,
-				AllowedTools:   allowedToolValues,
-				PermissionMode: permissionModeOverrideOrDefault(permissionModeOverride),
-				Compact:        compact,
-				BaseCommit:     baseCommit,
+				Prompt:          prompt,
+				Model:           resolveModelAliasWithConfig(model),
+				BaseURL:         baseURL,
+				OutputFormat:    outputFormat,
+				AllowedTools:    allowedToolValues,
+				PermissionMode:  permissionModeOverrideOrDefault(permissionModeOverride),
+				Compact:         compact,
+				BaseCommit:      baseCommit,
 				ReasoningEffort: reasoningEffort,
-				AllowBroadCwd:  allowBroadCwd,
+				AllowBroadCwd:   allowBroadCwd,
 			}, nil
 
 		case arg == "--print":
@@ -402,6 +444,10 @@ func ParseArgs(args []string) (CliAction, error) {
 
 		case arg == "--acp" || arg == "-acp":
 			rest = append(rest, "acp")
+			index++
+
+		case arg == "--acpx":
+			rest = append(rest, "acpx")
 			index++
 
 		case arg == "--allowedTools" || arg == "--allowed-tools":
@@ -447,13 +493,13 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Default to REPL mode
 		mode := permissionModeOverrideOrDefault(permissionModeOverride)
 		return &Repl{
-			Model:          resolveModel(model),
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			BaseCommit:     baseCommit,
+			Model:           resolveModel(model),
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
-			Theme:          themeName,
+			AllowBroadCwd:   allowBroadCwd,
+			Theme:           themeName,
 		}, nil
 	}
 
@@ -466,7 +512,10 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "mcp", "agents", "skills":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "web", "gateway", "desktop":
+			if topic == "gateway" || topic == "desktop" {
+				topic = "web"
+			}
 			return &HelpTopic{Topic: topic}, nil
 		}
 	}
@@ -502,19 +551,22 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Check if this is a skill invocation (starts with $) or local command
 		if strings.HasPrefix(args, "$") {
 			return &Prompt{
-				Prompt:         args,
-				Model:          resolveModelAliasWithConfig(model),
-				BaseURL:        baseURL,
-				OutputFormat:   outputFormat,
-				AllowedTools:   allowedToolValues,
-				PermissionMode: mode,
-				Compact:        compact,
-				BaseCommit:     baseCommit,
+				Prompt:          args,
+				Model:           resolveModelAliasWithConfig(model),
+				BaseURL:         baseURL,
+				OutputFormat:    outputFormat,
+				AllowedTools:    allowedToolValues,
+				PermissionMode:  mode,
+				Compact:         compact,
+				BaseCommit:      baseCommit,
 				ReasoningEffort: reasoningEffort,
-				AllowBroadCwd:  allowBroadCwd,
+				AllowBroadCwd:   allowBroadCwd,
 			}, nil
 		}
 		return &Skills{Args: args, OutputFormat: outputFormat}, nil
+
+	case "auth":
+		return &Auth{Args: joinOptionalArgs(rest[1:]), OutputFormat: outputFormat}, nil
 
 	case "system-prompt":
 		return parseSystemPromptArgs(rest[1:], outputFormat)
@@ -525,11 +577,17 @@ func ParseArgs(args []string) (CliAction, error) {
 		}
 		return &Acp{OutputFormat: outputFormat}, nil
 
+	case "acpx":
+		return &Acpx{Args: append([]string(nil), rest[1:]...), OutputFormat: outputFormat}, nil
+
 	case "init":
 		return &Init{OutputFormat: outputFormat}, nil
 
 	case "export":
 		return parseExportArgs(rest[1:], outputFormat)
+
+	case "web", "gateway", "desktop":
+		return parseWebArgs(rest[1:], model, allowedToolValues, mode, baseCommit, reasoningEffort, allowBroadCwd, themeName)
 
 	case "prompt":
 		if len(rest) < 2 {
@@ -537,16 +595,16 @@ func ParseArgs(args []string) (CliAction, error) {
 		}
 		prompt := strings.Join(rest[1:], " ")
 		return &Prompt{
-			Prompt:         prompt,
-			Model:          resolveModelAliasWithConfig(model),
-			BaseURL:        baseURL,
-			OutputFormat:   outputFormat,
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			Compact:        compact,
-			BaseCommit:     baseCommit,
+			Prompt:          prompt,
+			Model:           resolveModelAliasWithConfig(model),
+			BaseURL:         baseURL,
+			OutputFormat:    outputFormat,
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			Compact:         compact,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
+			AllowBroadCwd:   allowBroadCwd,
 		}, nil
 
 	case "chat":
@@ -564,16 +622,16 @@ func ParseArgs(args []string) (CliAction, error) {
 		// Bare prompt shorthand: treat as a one-shot prompt
 		prompt := strings.Join(rest, " ")
 		return &Prompt{
-			Prompt:         prompt,
-			Model:          resolveModelAliasWithConfig(model),
-			BaseURL:        baseURL,
-			OutputFormat:   outputFormat,
-			AllowedTools:   allowedToolValues,
-			PermissionMode: mode,
-			Compact:        compact,
-			BaseCommit:     baseCommit,
+			Prompt:          prompt,
+			Model:           resolveModelAliasWithConfig(model),
+			BaseURL:         baseURL,
+			OutputFormat:    outputFormat,
+			AllowedTools:    allowedToolValues,
+			PermissionMode:  mode,
+			Compact:         compact,
+			BaseCommit:      baseCommit,
 			ReasoningEffort: reasoningEffort,
-			AllowBroadCwd:  allowBroadCwd,
+			AllowBroadCwd:   allowBroadCwd,
 		}, nil
 	}
 }
@@ -582,7 +640,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -592,7 +650,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"system-prompt", "acp", "init", "export", "prompt", "chat":
+		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -606,6 +664,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 
 	topic := rest[0]
 	switch topic {
+	case "gateway", "desktop":
+		return &HelpTopic{Topic: "web"}, nil
 	case "status":
 		return &HelpTopic{Topic: "status"}, nil
 	case "sandbox":
@@ -614,12 +674,18 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "doctor"}, nil
 	case "acp":
 		return &HelpTopic{Topic: "acp"}, nil
+	case "acpx":
+		return &HelpTopic{Topic: "acpx"}, nil
 	case "mcp":
 		return &HelpTopic{Topic: "mcp"}, nil
 	case "agents":
 		return &HelpTopic{Topic: "agents"}, nil
 	case "skills":
 		return &HelpTopic{Topic: "skills"}, nil
+	case "auth":
+		return &HelpTopic{Topic: "auth"}, nil
+	case "web":
+		return &HelpTopic{Topic: "web"}, nil
 	default:
 		return nil, fmt.Errorf("unknown help topic: %s", topic)
 	}
@@ -656,6 +722,88 @@ func parseSingleWordCommandAlias(
 	default:
 		return nil
 	}
+}
+
+func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {
+	host := config.DefaultWebUIHost
+	port := config.DefaultWebUIPort
+	open := false
+	publicURL := ""
+	cloudflareTunnel := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--host":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --host")
+			}
+			host = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--host="):
+			host = arg[7:]
+		case arg == "--port":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --port")
+			}
+			parsed, err := parseWebPort(args[i+1])
+			if err != nil {
+				return nil, err
+			}
+			port = parsed
+			i++
+		case strings.HasPrefix(arg, "--port="):
+			parsed, err := parseWebPort(arg[7:])
+			if err != nil {
+				return nil, err
+			}
+			port = parsed
+		case arg == "--open":
+			open = true
+		case arg == "--no-open":
+			open = false
+		case arg == "--public-url":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --public-url")
+			}
+			publicURL = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--public-url="):
+			publicURL = arg[len("--public-url="):]
+		case arg == "--cloudflare-tunnel":
+			cloudflareTunnel = true
+		default:
+			return nil, fmt.Errorf("unknown web option: %s", arg)
+		}
+	}
+	if strings.TrimSpace(host) == "" {
+		return nil, fmt.Errorf("--host cannot be empty")
+	}
+	return &Web{
+		Model:            resolveModel(model),
+		AllowedTools:     allowedTools,
+		PermissionMode:   mode,
+		BaseCommit:       baseCommit,
+		ReasoningEffort:  reasoningEffort,
+		AllowBroadCwd:    allowBroadCwd,
+		Theme:            theme,
+		Host:             host,
+		Port:             port,
+		Open:             open,
+		PublicURL:        publicURL,
+		CloudflareTunnel: cloudflareTunnel,
+	}, nil
+}
+
+func parseWebPort(value string) (int, error) {
+	port, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid value for --port: %s", value)
+	}
+	if port < 0 || port > 65535 {
+		return 0, fmt.Errorf("invalid value for --port: %d (expected 0-65535)", port)
+	}
+	return port, nil
 }
 
 func parseResumeArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
@@ -824,15 +972,15 @@ func parseDirectSlashCLIAction(
 			args := raw[8:]
 			if strings.HasPrefix(args, "$") {
 				return &Prompt{
-					Prompt:         args,
-					Model:          resolveModelAliasWithConfig(model),
-					OutputFormat:   outputFormat,
-					AllowedTools:   allowedTools,
-					PermissionMode: mode,
-					Compact:        compact,
-					BaseCommit:     baseCommit,
+					Prompt:          args,
+					Model:           resolveModelAliasWithConfig(model),
+					OutputFormat:    outputFormat,
+					AllowedTools:    allowedTools,
+					PermissionMode:  mode,
+					Compact:         compact,
+					BaseCommit:      baseCommit,
 					ReasoningEffort: reasoningEffort,
-					AllowBroadCwd:  allowBroadCwd,
+					AllowBroadCwd:   allowBroadCwd,
 				}, nil
 			}
 			return &Skills{Args: args, OutputFormat: outputFormat}, nil
@@ -937,7 +1085,7 @@ func fmtUnknownOption(option string) error {
 	suggestions := []string{
 		"--help", "-h", "--version", "-V", "--model",
 		"--output-format", "--permission-mode", "--dangerously-skip-permissions",
-		"--allowedTools", "--allowed-tools", "--resume", "--acp",
+		"--allowedTools", "--allowed-tools", "--resume", "--acp", "--acpx",
 		"--print", "--compact", "--base-commit", "--theme", "-p",
 	}
 
@@ -949,7 +1097,7 @@ func fmtUnknownOption(option string) error {
 	}
 
 	message += "\nRun `tastecode --help` for usage."
-	return fmt.Errorf(message)
+	return fmt.Errorf("%s", message)
 }
 
 func levenshteinDistance(a, b string) int {

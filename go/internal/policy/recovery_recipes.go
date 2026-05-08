@@ -1,22 +1,24 @@
+// FailureScenario, RecoveryStep, EscalationPolicy: declarative recovery procedures for known failure modes (network timeout, context window exceeded, auth failure) with max retries and notification channels.
 package policy
 
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // FailureScenario describes a known failure mode that can be recovered from.
 type FailureScenario struct {
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	Steps       []RecoveryStep   `json:"steps"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Steps       []RecoveryStep    `json:"steps"`
 	Escalation  *EscalationPolicy `json:"escalation,omitempty"`
 }
 
 // RecoveryStep is a single action in a recovery procedure.
 type RecoveryStep struct {
-	Action    string            `json:"action"`    // e.g., "restart", "rollback", "notify"
-	Target    string            `json:"target"`    // what to act on (server, session, lane)
+	Action    string            `json:"action"` // e.g., "restart", "rollback", "notify"
+	Target    string            `json:"target"` // what to act on (server, session, lane)
 	Payload   map[string]string `json:"payload,omitempty"`
 	Condition *string           `json:"condition,omitempty"` // optional condition to check before executing
 }
@@ -31,11 +33,11 @@ type EscalationPolicy struct {
 
 // RecoveryRecipe defines a complete recovery procedure for a specific failure.
 type RecoveryRecipe struct {
-	ID            string            `json:"id"`
-	FailureScenario FailureScenario  `json:"failure_scenario"`
-	CreatedAt     int64             `json:"created_at"`
-	LastExecuted  *int64            `json:"last_executed,omitempty"`
-	ExecutionCount int              `json:"execution_count"`
+	ID              string          `json:"id"`
+	FailureScenario FailureScenario `json:"failure_scenario"`
+	CreatedAt       int64           `json:"created_at"`
+	LastExecuted    *int64          `json:"last_executed,omitempty"`
+	ExecutionCount  int             `json:"execution_count"`
 }
 
 // RecipeManager manages recovery recipes and their execution.
@@ -86,11 +88,11 @@ func (m *RecipeManager) Execute(recipeID string, failureContext map[string]strin
 	}
 
 	result := &RecoveryResult{
-		RecipeID:    recipeID,
-		Status:      StatusRunning,
-		StartedAt:   nowUnix(),
+		RecipeID:      recipeID,
+		Status:        StatusRunning,
+		StartedAt:     nowUnix(),
 		StepsExecuted: make([]StepResult, 0),
-		Context:     failureContext,
+		Context:       failureContext,
 	}
 
 	for i, step := range recipe.FailureScenario.Steps {
@@ -182,23 +184,23 @@ func (m *RecipeManager) checkCondition(condition string, context map[string]stri
 
 // RecoveryResult holds the outcome of a recovery recipe execution.
 type RecoveryResult struct {
-	RecipeID      string            `json:"recipe_id"`
-	Status        RecoveryStatus    `json:"status"`
-	StartedAt     int64             `json:"started_at"`
-	EndedAt       *int64            `json:"ended_at,omitempty"`
-	StepsExecuted []StepResult      `json:"steps_executed"`
-	Context       map[string]string `json:"context"`
+	RecipeID         string            `json:"recipe_id"`
+	Status           RecoveryStatus    `json:"status"`
+	StartedAt        int64             `json:"started_at"`
+	EndedAt          *int64            `json:"ended_at,omitempty"`
+	StepsExecuted    []StepResult      `json:"steps_executed"`
+	Context          map[string]string `json:"context"`
 	EscalationPolicy *EscalationPolicy `json:"escalation_policy,omitempty"`
 }
 
 // StepResult holds the outcome of a single recovery step.
 type StepResult struct {
-	Action       string            `json:"action"`
-	Target       string            `json:"target"`
-	Success      bool              `json:"success"`
-	Retry        bool              `json:"retry,omitempty"`
-	Message      string            `json:"message,omitempty"`
-	ErrorMessage string            `json:"error_message,omitempty"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
+	Success      bool   `json:"success"`
+	Retry        bool   `json:"retry,omitempty"`
+	Message      string `json:"message,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
 }
 
 // RecoveryStatus indicates the outcome of a recovery execution.
@@ -212,5 +214,5 @@ const (
 )
 
 func nowUnix() int64 {
-	return 0 // placeholder - would use time.Now().Unix() in production
+	return time.Now().Unix()
 }

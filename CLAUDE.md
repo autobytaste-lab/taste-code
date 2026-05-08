@@ -56,7 +56,6 @@ cargo test --workspace             # All tests
 
 1. **Never push to `main` directly.** Every change goes through a feature branch and PR.
 2. **Branch from the latest `main`.** Never branch from another unmerged branch.
-3. **Follow the roadmap.** Before starting any feature work, check `.planning/roadmap.md` if it exists. Only build what is scoped in the roadmap. Do not skip phases or implement out-of-order.
 
 ## Branch Naming
 

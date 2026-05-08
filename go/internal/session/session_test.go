@@ -164,6 +164,45 @@ func TestPushPromptEntry(t *testing.T) {
 	}
 }
 
+func TestRenamePersistsInJSONLMeta(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "renamed.jsonl")
+
+	sess := New()
+	if err := sess.Rename("Sprint planning"); err != nil {
+		t.Fatalf("Rename error: %v", err)
+	}
+	if sess.Title != "Sprint planning" {
+		t.Fatalf("Title = %q, want Sprint planning", sess.Title)
+	}
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read saved file: %v", err)
+	}
+	if !strings.Contains(string(data), `"title":"Sprint planning"`) {
+		t.Fatalf("saved session missing title:\n%s", string(data))
+	}
+
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+	if loaded.Title != "Sprint planning" {
+		t.Errorf("loaded title = %q, want Sprint planning", loaded.Title)
+	}
+}
+
+func TestRenameRejectsEmptyTitle(t *testing.T) {
+	sess := New()
+	if err := sess.Rename("  "); err == nil {
+		t.Fatal("expected error for empty title")
+	}
+}
+
 func TestMessageCount(t *testing.T) {
 	sess := New()
 
@@ -230,6 +269,122 @@ func TestSaveAndLoadJSONL(t *testing.T) {
 		t.Error("compaction should be preserved")
 	} else if loaded.Compaction.Summary != "Test compaction" {
 		t.Errorf("compaction summary = %q, want 'Test compaction'", loaded.Compaction.Summary)
+	}
+}
+
+func TestLoadRepairsMalformedToolFragments(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "malformed-tool-fragments.jsonl")
+
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("create readme.md"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
+		{Type: "text", Text: "\n\n"},
+		types.NewToolUseBlock("call_ok", "bash", ""),
+		{Type: "tool_use", ToolInput: `{"`},
+		{Type: "tool_use", ToolInput: `command`},
+		{Type: "tool_use", ToolInput: `": "ls -la"}`},
+	}))
+	sess.Messages = append(sess.Messages, types.NewToolResult("call_ok", "bash", "Error: bash requires a command", true))
+	sess.Messages = append(sess.Messages, types.NewToolResult("call_missing", "bash", "orphan", true))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
+		{Type: "tool_use", ToolInput: `{"path":"readme.md"}`},
+	}))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
+		{Type: "text", Text: "done"},
+	}))
+
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("SaveToPath error: %v", err)
+	}
+
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("LoadFromPath error: %v", err)
+	}
+
+	if len(loaded.Messages) != 4 {
+		t.Fatalf("message count = %d, want 4: %#v", len(loaded.Messages), loaded.Messages)
+	}
+	if loaded.Messages[1].Role != types.MessageRoleAssistant {
+		t.Fatalf("message 1 role = %s, want assistant", loaded.Messages[1].Role)
+	}
+	toolUses := loaded.Messages[1].ToolUses()
+	if len(toolUses) != 1 {
+		t.Fatalf("tool use count = %d, want 1: %#v", len(toolUses), toolUses)
+	}
+	if toolUses[0].ToolUseID != "call_ok" || toolUses[0].ToolName != "bash" {
+		t.Fatalf("tool use = %#v, want call_ok/bash", toolUses[0])
+	}
+	toolResults := loaded.Messages[2].ToolResults()
+	if len(toolResults) != 1 {
+		t.Fatalf("tool result count = %d, want 1: %#v", len(toolResults), toolResults)
+	}
+	if toolResults[0].ToolUseID != "call_ok" {
+		t.Fatalf("tool result ID = %q, want call_ok", toolResults[0].ToolUseID)
+	}
+	if got := loaded.Messages[3].TextContent(); got != "done" {
+		t.Fatalf("final assistant text = %q, want done", got)
+	}
+}
+
+func TestRepairMalformedMessagesDropsUnpairedToolResultBlocks(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("hello"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewToolUseBlock("call_a", "read_file", `{"path":"README.md"}`),
+			{Type: "tool_use", ToolUseID: "", ToolName: "", ToolInput: "fragment"},
+			{Type: "tool_use", ToolUseID: "missing_name", ToolInput: "{}"},
+		}),
+		{
+			Role: types.MessageRoleTool,
+			Blocks: []types.ContentBlock{
+				types.NewToolResultBlock("call_a", "read_file", "ok", false),
+				types.NewToolResultBlock("call_b", "bash", "orphan", true),
+				{Type: "tool_result", ToolName: "bash", Output: "missing id"},
+			},
+		},
+		types.NewToolResult("call_c", "bash", "not preceded by assistant", true),
+	}
+
+	repaired := RepairMalformedMessages(messages)
+	if len(repaired) != 3 {
+		t.Fatalf("message count = %d, want 3: %#v", len(repaired), repaired)
+	}
+	if uses := repaired[1].ToolUses(); len(uses) != 1 || uses[0].ToolUseID != "call_a" {
+		t.Fatalf("tool uses = %#v, want only call_a", uses)
+	}
+	results := repaired[2].ToolResults()
+	if len(results) != 1 || results[0].ToolUseID != "call_a" {
+		t.Fatalf("tool results = %#v, want only call_a", results)
+	}
+}
+
+func TestRepairMalformedMessagesDropsToolUsesWithoutResults(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("hello"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewTextBlock("I will inspect that."),
+			types.NewToolUseBlock("call_missing", "bash", `{"command":"rg bug"}`),
+		}),
+		types.NewUserText("new prompt"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewToolUseBlock("call_only", "read_file", `{"path":"README.md"}`),
+		}),
+	}
+
+	repaired := RepairMalformedMessages(messages)
+	if len(repaired) != 3 {
+		t.Fatalf("message count = %d, want 3: %#v", len(repaired), repaired)
+	}
+	if got := repaired[1].TextContent(); got != "I will inspect that." {
+		t.Fatalf("assistant text = %q, want preserved text", got)
+	}
+	if uses := repaired[1].ToolUses(); len(uses) != 0 {
+		t.Fatalf("assistant tool uses = %#v, want none", uses)
+	}
+	if got := repaired[2].TextContent(); got != "new prompt" {
+		t.Fatalf("final message text = %q, want new prompt", got)
 	}
 }
 
@@ -509,5 +664,37 @@ func TestCurrentTimestampMonotonic(t *testing.T) {
 
 	if ts2 <= ts1 {
 		t.Errorf("timestamps should be monotonic: %d -> %d", ts1, ts2)
+	}
+}
+
+func TestSessionPersistsSuperpowerState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	sess := New()
+	sess.Superpower = &SuperpowerState{
+		Active:       true,
+		Skill:        "brainstorming",
+		SourceType:   "bundled",
+		SourcePath:   "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
+		Gate:         "brainstorming_hard_gate",
+		Status:       "active",
+		Blocked:      true,
+		NextRequired: "context_explored",
+		Milestones: map[string]bool{
+			"context_explored": false,
+		},
+	}
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if loaded.Superpower == nil || !loaded.Superpower.Active {
+		t.Fatalf("superpower state not loaded: %+v", loaded.Superpower)
+	}
+	if loaded.Superpower.Skill != "brainstorming" || !loaded.Superpower.Blocked {
+		t.Fatalf("unexpected state: %+v", loaded.Superpower)
 	}
 }

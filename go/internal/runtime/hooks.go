@@ -1,6 +1,8 @@
+// HookConfig / executeHooks: pre/post tool-use shell hooks with configurable timeout and abort-on-output matching (cancelOn string). HookAbortSignal provides atomic cancellation for hook execution.
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -61,9 +63,9 @@ type HookProgressReporter interface {
 
 // HookPermissionOverride represents a permission decision made by a hook.
 type HookPermissionOverride struct {
-	Allowed  bool   // whether to allow or deny
-	Reason   string // reason for the override
-	Source   string // which hook produced this override
+	Allowed bool   // whether to allow or deny
+	Reason  string // reason for the override
+	Source  string // which hook produced this override
 }
 
 // HookResult holds the outcome of a hook execution.
@@ -134,7 +136,7 @@ func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *Hoo
 			continue
 		}
 
-		hookResult, err := h.executeHook(hook, toolName, input, abortSignal)
+		hookResult, err := h.executeHook(hook, "PreToolUse", toolName, input, "", false, abortSignal)
 		if err != nil {
 			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
 			continue
@@ -168,7 +170,7 @@ func (h *shellHookRunner) RunPreToolUse(toolName, input string, abortSignal *Hoo
 
 		// Merge updated_input if provided
 		if len(hookResult.PermissionRaw) > 0 && hookResult.PermissionRaw["command"] != nil {
-			result.ModifyInput = func(s string) string { return s } // placeholder; actual input update handled by caller
+			result.ModifyInput = func(s string) string { return s } // command update is applied by the caller after hook evaluation
 		}
 
 		// Apply ModifyOutput if set (for informational messages to prepend)
@@ -190,7 +192,7 @@ func (h *shellHookRunner) RunPostToolUse(toolName, input, output string, abortSi
 			continue
 		}
 
-		hookResult, err := h.executeHook(hook, toolName, output, abortSignal)
+		hookResult, err := h.executeHook(hook, "PostToolUse", toolName, input, output, false, abortSignal)
 		if err != nil {
 			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
 			continue
@@ -224,7 +226,7 @@ func (h *shellHookRunner) RunPostToolUseFailure(toolName, input, errorOutput str
 			continue
 		}
 
-		hookResult, err := h.executeHook(hook, toolName, errorOutput, abortSignal)
+		hookResult, err := h.executeHook(hook, "PostToolUseFailure", toolName, input, errorOutput, true, abortSignal)
 		if err != nil {
 			result.Messages = append(result.Messages, fmt.Sprintf("hook error: %v", err))
 			continue
@@ -249,7 +251,7 @@ func (h *shellHookRunner) RunPostToolUseFailure(toolName, input, errorOutput str
 	return result
 }
 
-func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload string, abortSignal *HookAbortSignal) (*HookResult, error) {
+func (h *shellHookRunner) executeHook(hook HookConfig, event string, toolName string, toolInput string, toolOutput string, isError bool, abortSignal *HookAbortSignal) (*HookResult, error) {
 	timeout := hook.Timeout
 	if timeout <= 0 {
 		timeout = 5
@@ -258,13 +260,26 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
 	defer cancel()
 
+	payload := hookPayloadJSON(event, toolName, toolInput, toolOutput, isError)
 	cmd := exec.CommandContext(ctx, "sh", "-c", hook.Command)
 	cmd.Env = append(cmd.Environ(),
-		fmt.Sprintf("TOOL_NAME=%s", toolCtx),
+		fmt.Sprintf("TOOL_NAME=%s", toolName),
 		fmt.Sprintf("HOOK_PAYLOAD=%s", payload),
+		fmt.Sprintf("HOOK_EVENT=%s", event),
+		fmt.Sprintf("HOOK_TOOL_NAME=%s", toolName),
+		fmt.Sprintf("HOOK_TOOL_INPUT=%s", toolInput),
+		fmt.Sprintf("HOOK_TOOL_IS_ERROR=%s", hookErrorEnv(isError)),
 	)
+	if toolOutput != "" || event != "PreToolUse" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("HOOK_TOOL_OUTPUT=%s", toolOutput))
+	}
+	cmd.Stdin = strings.NewReader(payload)
 
-	output, err := cmd.CombinedOutput()
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
 	if err != nil {
 		exitErr, ok := err.(*exec.ExitError)
 		statusCode := -1
@@ -273,29 +288,29 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 		}
 
 		result := &HookResult{}
-		stderrStr := ""
-		if len(output) > 0 {
-			stderrStr = strings.TrimSpace(string(output))
-		}
+		stdoutStr := strings.TrimSpace(stdout.String())
+		stderrStr := strings.TrimSpace(stderr.String())
 
 		switch statusCode {
 		case 2:
 			// Exit code 2 means explicit deny
 			result.Deny = true
-			if stderrStr != "" {
-				result.Messages = append(result.Messages, stderrStr)
+			if stdoutStr != "" {
+				result.Messages = append(result.Messages, stdoutStr)
 			} else {
-				result.Messages = append(result.Messages, fmt.Sprintf("%s hook denied tool `%s`", "hook", toolCtx))
+				result.Messages = append(result.Messages, fmt.Sprintf("%s hook denied tool `%s`", event, toolName))
 			}
 		case -1:
 			// Process failed to start (e.g., command not found)
 			result.Fail = true
-			result.Messages = append(result.Messages, fmt.Sprintf("hook `%s` failed to start for `%s`: %v", hook.Command, toolCtx, err))
+			result.Messages = append(result.Messages, fmt.Sprintf("%s hook `%s` failed to start for `%s`: %v", event, hook.Command, toolName, err))
 		default:
 			// Other non-zero exit codes are failures
 			result.Fail = true
 			msg := fmt.Sprintf("Hook `%s` exited with status %d", hook.Command, statusCode)
-			if stderrStr != "" {
+			if stdoutStr != "" {
+				msg += ": " + stdoutStr
+			} else if stderrStr != "" {
 				msg += ": " + stderrStr
 			}
 			result.Messages = append(result.Messages, msg)
@@ -304,7 +319,7 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 		return result, nil
 	}
 
-	outputStr := strings.TrimSpace(string(output))
+	outputStr := strings.TrimSpace(stdout.String())
 
 	result := &HookResult{Messages: make([]string, 0)}
 
@@ -312,7 +327,7 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 	if len(outputStr) > 0 && outputStr[0] == '{' {
 		var parsed map[string]interface{}
 		if err := json.Unmarshal([]byte(outputStr), &parsed); err == nil {
-			return h.parseJSONHookOutput(parsed, toolCtx, hook.Command, result), nil
+			return h.parseJSONHookOutput(parsed, toolName, hook.Command, result), nil
 		}
 	}
 
@@ -349,6 +364,41 @@ func (h *shellHookRunner) executeHook(hook HookConfig, toolCtx string, payload s
 	}
 
 	return result, nil
+}
+
+func hookErrorEnv(isError bool) string {
+	if isError {
+		return "1"
+	}
+	return "0"
+}
+
+func hookPayloadJSON(event string, toolName string, toolInput string, toolOutput string, isError bool) string {
+	payload := map[string]interface{}{
+		"hook_event_name":      event,
+		"tool_name":            toolName,
+		"tool_input":           parseHookToolInput(toolInput),
+		"tool_input_json":      toolInput,
+		"tool_result_is_error": isError,
+	}
+	if event == "PostToolUseFailure" {
+		payload["tool_error"] = toolOutput
+	} else if event != "PreToolUse" || toolOutput != "" {
+		payload["tool_output"] = toolOutput
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "{}"
+	}
+	return string(data)
+}
+
+func parseHookToolInput(input string) interface{} {
+	var parsed interface{}
+	if err := json.Unmarshal([]byte(input), &parsed); err == nil {
+		return parsed
+	}
+	return map[string]interface{}{"raw": input}
 }
 
 // parseJSONHookOutput parses JSON hook output following the Rust format.

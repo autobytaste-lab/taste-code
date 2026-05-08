@@ -1,3 +1,4 @@
+// RenderHelp / RenderHelpTopic: generates user-facing help text matching Rust's output format. Includes usage examples, flags, sub-commands, and environment variable documentation.
 package cli
 
 import (
@@ -14,6 +15,8 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
+	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
+	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT\n")
@@ -30,8 +33,14 @@ func RenderHelp() string {
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
 	b.WriteString("  tastecode doctor\n")
 	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
+	b.WriteString("  tastecode auth [status|login|refresh]\n")
+	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
+	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
+	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
+	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open] [--public-url URL]\n")
+	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
 	b.WriteString("  --model MODEL              Override the active model\n")
@@ -63,6 +72,10 @@ func RenderHelp() string {
 	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
 	b.WriteString("  tastecode agents\n")
 	b.WriteString("  tastecode mcp show my-server\n")
+	b.WriteString("  tastecode acpx codex sessions new\n")
+	b.WriteString("  tastecode acpx codex \"fix the failing tests\"\n")
+	b.WriteString("  tastecode acpx repl claude -s frontend\n")
+	b.WriteString("  tastecode web --open\n")
 	b.WriteString("  tastecode doctor\n")
 
 	return b.String()
@@ -97,8 +110,45 @@ func RenderHelpTopic(topic string) string {
   Usage            tastecode acp [serve]
   Aliases          tastecode --acp · tastecode -acp
   Purpose          explain the current editor-facing ACP/Zed launch contract without starting the runtime
-  Status           discoverability only; serve is a status alias and does not launch a daemon yet
-  Related          Track ROADMAP for real ACP support`
+  Status           ACP client workflows are available through tastecode acpx
+  Related          tastecode acpx doctor · tastecode acpx codex sessions new`
+
+	case "acpx":
+		return `ACPX
+  Usage            tastecode acpx [doctor|install-skill|repl|run] [acpx args...]
+  Purpose          run coding agents through openclaw/acpx over Agent Client Protocol instead of PTY scraping
+  Doctor           tastecode acpx doctor
+  Skill            tastecode acpx install-skill
+  REPL             tastecode acpx repl codex · tastecode acpx repl claude -s frontend
+  Passthrough      tastecode acpx codex sessions new · tastecode acpx codex "fix tests"
+  Reference        https://github.com/openclaw/acpx`
+
+	case "auth":
+		return `Auth
+  Usage            tastecode auth [status|login|refresh] [--token-path PATH] [--manual]
+  Purpose          manage Codex/ChatGPT OAuth credentials for OpenAI Responses API providers
+  Login            opens OpenAI auth in a browser, listens on localhost:1455, and falls back to pasted redirect URLs
+  Storage          CODEX_HOME/auth.json or ~/.codex/auth.json
+  Related          providers with type chatgpt|codex and auth oauth`
+
+	case "skills":
+		return `Skills
+  Usage            tastecode skills [list|show <skill>|load <skill> [args]|install <path>|remove <skill> --confirm|doctor|help]
+  Purpose          manage project and user skills used by the Skill tool and /skills
+  Install root     .claude/skills/<skill>/SKILL.md
+  Lookup roots     project .claude/.tastecode/.codex/.agents/.omc, then user/global compatibility roots
+  Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
+  Related          /skills · Skill tool`
+
+	case "web":
+		return `Web UI / Gateway
+  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
+  Purpose          run the same interactive runtime used by the TUI from a local browser or desktop app
+  Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
+  Defaults         host 127.0.0.1 · port 8765
+  Desktop          gateway and desktop are friendly aliases for non-technical macOS app/server-control flows
+  Mobile           --cloudflare-tunnel starts a quick tunnel and advertises the public URL for iOS pairing
+  Examples         tastecode web · tastecode gateway --open · tastecode desktop --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)
@@ -128,7 +178,7 @@ func renderSlashCommandHelp() string {
 	b.WriteString("  /plugin [list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]\n")
 	b.WriteString("                       Manage plugins (aliases: /plugins, /marketplace)\n")
 	b.WriteString("  /agents              List or manage agent configurations\n")
-	b.WriteString("  /skills [help|list|install <path>]\n")
+	b.WriteString("  /skills [help|list|show <skill>|load <skill>|install <path>|remove <skill> --confirm|doctor]\n")
 	b.WriteString("                       Manage and invoke skills\n")
 	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
 	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")

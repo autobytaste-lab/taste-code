@@ -1,9 +1,23 @@
+// PromptBuilder assembles system prompts from a base template plus contextual information via ContextProvider interface (git branch, status, file tree, workspace info). Configurable max token budget for prompt length control.
 package prompt
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
+)
+
+const (
+	defaultGitContextCacheTTL = 5 * time.Second
+	defaultGitCommandTimeout  = 2 * time.Second
+	maxGitContextBytes        = 16 * 1024
+	maxFileTreeEntries        = 200
 )
 
 // PromptBuilder constructs system prompts for AI conversations.
@@ -122,44 +136,275 @@ type Message struct {
 
 // FileContextProvider provides file-based context for prompts.
 type FileContextProvider struct {
-	rootDir string
+	rootDir        string
+	cacheTTL       time.Duration
+	commandTimeout time.Duration
+	mu             sync.Mutex
+	cache          map[string]contextCacheEntry
+}
+
+type contextCacheEntry struct {
+	value     string
+	err       error
+	createdAt time.Time
 }
 
 // NewFileContextProvider creates a provider that reads workspace context from disk.
 func NewFileContextProvider(rootDir string) *FileContextProvider {
-	return &FileContextProvider{rootDir: rootDir}
+	if rootDir == "" {
+		rootDir = "."
+	}
+	if abs, err := filepath.Abs(rootDir); err == nil {
+		rootDir = abs
+	}
+	return &FileContextProvider{
+		rootDir:        rootDir,
+		cacheTTL:       defaultGitContextCacheTTL,
+		commandTimeout: defaultGitCommandTimeout,
+		cache:          make(map[string]contextCacheEntry),
+	}
 }
 
 // GetGitBranch returns the current git branch name.
 func (p *FileContextProvider) GetGitBranch() (string, error) {
-	// Implementation would call `git rev-parse --abbrev-ref HEAD`
-	return "main", nil // placeholder
+	branch, err := p.runGitCached("branch", maxGitContextBytes, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil || strings.TrimSpace(branch) == "" {
+		return "", err
+	}
+	branch = strings.TrimSpace(branch)
+	if branch != "HEAD" {
+		return branch, nil
+	}
+	commit, commitErr := p.runGitCached("detached-head", maxGitContextBytes, "rev-parse", "--short", "HEAD")
+	if commitErr != nil {
+		return "HEAD", nil
+	}
+	return "HEAD (" + strings.TrimSpace(commit) + ")", nil
 }
 
 // GetGitStatus returns the git status output.
 func (p *FileContextProvider) GetGitStatus() (string, error) {
-	// Implementation would call `git status --porcelain`
-	return "", nil // placeholder
+	status, err := p.runGitCached("status-short", maxGitContextBytes, "status", "--short", "--branch", "--untracked-files=normal")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(status), nil
 }
 
 // GetFileTree returns a simplified file tree for the workspace.
 func (p *FileContextProvider) GetFileTree(root string) (string, error) {
-	// Implementation would walk the directory tree
-	return "", nil // placeholder
+	if strings.TrimSpace(root) == "" {
+		root = p.rootDir
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	var entries []string
+	err = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if path == absRoot {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() && shouldSkipContextDir(name) {
+			return filepath.SkipDir
+		}
+		if shouldSkipContextFile(name) {
+			return nil
+		}
+		rel, relErr := filepath.Rel(absRoot, path)
+		if relErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			rel += string(filepath.Separator)
+		}
+		entries = append(entries, filepath.ToSlash(rel))
+		if len(entries) >= maxFileTreeEntries {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(entries, "\n"), nil
 }
 
 // GetRecentFiles returns recently modified files.
 func (p *FileContextProvider) GetRecentFiles(limit int) ([]string, error) {
-	// Implementation would use mtime-based sorting
-	return []string{}, nil // placeholder
+	if limit <= 0 {
+		limit = 20
+	}
+	type recentFile struct {
+		path    string
+		modTime time.Time
+	}
+	files := make([]recentFile, 0, limit)
+	err := filepath.WalkDir(p.rootDir, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if path == p.rootDir {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() && shouldSkipContextDir(name) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || shouldSkipContextFile(name) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(p.rootDir, path)
+		if err != nil {
+			return nil
+		}
+		files = append(files, recentFile{path: filepath.ToSlash(rel), modTime: info.ModTime()})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].modTime.After(files[j].modTime)
+	})
+	if len(files) > limit {
+		files = files[:limit]
+	}
+	result := make([]string, 0, len(files))
+	for _, file := range files {
+		result = append(result, file.path)
+	}
+	return result, nil
 }
 
 // GetWorkspaceInfo returns workspace metadata for context injection.
 func (p *FileContextProvider) GetWorkspaceInfo() (string, error) {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Root directory: %s\n", p.rootDir))
-	sb.WriteString(fmt.Sprintf("Scan time: %s\n", time.Now().Format(time.RFC3339)))
-	return sb.String(), nil
+	gitRoot := ""
+	if root, err := p.runGitCached("git-root", maxGitContextBytes, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(root) != "" {
+		gitRoot = strings.TrimSpace(root)
+	}
+	sb.WriteString(workspacePathGuidanceForRoots(p.rootDir, gitRoot))
+	if gitRoot != "" {
+		sb.WriteString(fmt.Sprintf("Git root: %s\n", gitRoot))
+	}
+	if commits, err := p.runGitCached("recent-commits", maxGitContextBytes, "log", "-5", "--oneline", "--decorate", "--no-color"); err == nil && strings.TrimSpace(commits) != "" {
+		sb.WriteString("Recent commits:\n")
+		sb.WriteString(strings.TrimSpace(commits) + "\n")
+	}
+	if diffStat, err := p.runGitCached("diff-stat", maxGitContextBytes, "diff", "--stat", "--no-color", "HEAD"); err == nil && strings.TrimSpace(diffStat) != "" {
+		sb.WriteString("Diff stat:\n")
+		sb.WriteString(strings.TrimSpace(diffStat) + "\n")
+	}
+	if recent, err := p.GetRecentFiles(10); err == nil && len(recent) > 0 {
+		sb.WriteString("Recently modified files:\n")
+		for _, file := range recent {
+			sb.WriteString("- " + file + "\n")
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func workspacePathGuidance(root string) string {
+	return workspacePathGuidanceForRoots(root, "")
+}
+
+func workspacePathGuidanceForRoots(root string, gitRoot string) string {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	gitRoot = strings.TrimSpace(gitRoot)
+	pathRoot := root
+	if gitRoot != "" {
+		pathRoot = gitRoot
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Absolute workspace root: %s\n", root))
+	if gitRoot != "" && gitRoot != root {
+		sb.WriteString(fmt.Sprintf("Absolute git root: %s\n", gitRoot))
+	}
+	sb.WriteString("Path guidance: before calling tools with file paths, convert workspace-relative or repo-relative paths to absolute paths. ")
+	sb.WriteString("Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path, write_file.path, edit_file.path, glob_search.path, grep_search.path, and shell commands such as find, rg, cat, sed, dart, flutter, go, or python. ")
+	sb.WriteString("Do not rely on the process current directory and do not pass repo-relative paths in tool-call JSON. ")
+	if gitRoot != "" && gitRoot != root {
+		sb.WriteString("When a user gives a repo-relative path, join it with the absolute git root. ")
+	} else {
+		sb.WriteString("When a user gives a repo-relative path, join it with the absolute workspace root. ")
+	}
+	sb.WriteString(fmt.Sprintf("For example, use %s/clients/flutter/tastecode_ui/lib/main.dart instead of clients/flutter/tastecode_ui/lib/main.dart, and use %s/clients/flutter/tastecode_ui/lib instead of clients/flutter/tastecode_ui/lib.\n", pathRoot, pathRoot))
+	return sb.String()
+}
+
+func (p *FileContextProvider) runGitCached(key string, maxBytes int, args ...string) (string, error) {
+	now := time.Now()
+	p.mu.Lock()
+	if entry, ok := p.cache[key]; ok && now.Sub(entry.createdAt) <= p.cacheTTL {
+		p.mu.Unlock()
+		return entry.value, entry.err
+	}
+	p.mu.Unlock()
+
+	value, err := p.runGit(maxBytes, args...)
+
+	p.mu.Lock()
+	p.cache[key] = contextCacheEntry{value: value, err: err, createdAt: now}
+	p.mu.Unlock()
+	return value, err
+}
+
+func (p *FileContextProvider) runGit(maxBytes int, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), p.commandTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", p.rootDir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	output, err := cmd.CombinedOutput()
+	if maxBytes > 0 && len(output) > maxBytes {
+		output = append(output[:maxBytes], []byte("\n... truncated ...")...)
+	}
+	text := string(output)
+	if err != nil {
+		if isNotGitRepositoryOutput(text) {
+			return "", nil
+		}
+		return strings.TrimSpace(text), err
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func isNotGitRepositoryOutput(output string) bool {
+	lower := strings.ToLower(output)
+	return strings.Contains(lower, "not a git repository") ||
+		strings.Contains(lower, "not a git repo") ||
+		strings.Contains(lower, "no such path")
+}
+
+func shouldSkipContextDir(name string) bool {
+	switch name {
+	case ".git", ".tastecode", ".cache", "node_modules", "vendor", "dist", "build", "target", ".next":
+		return true
+	default:
+		return strings.HasPrefix(name, ".") && strings.HasSuffix(name, "_cache")
+	}
+}
+
+func shouldSkipContextFile(name string) bool {
+	switch name {
+	case ".DS_Store":
+		return true
+	default:
+		return strings.HasSuffix(name, ".log") || strings.HasSuffix(name, ".tmp")
+	}
 }
 
 // TemplateContextProvider provides templated context for prompts.

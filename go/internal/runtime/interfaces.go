@@ -1,3 +1,4 @@
+// ToolExecutor / PermissionPolicy / SessionStore interfaces the runtime depends on, plus PermissionPrompter interface for structured permission decision-making during tool calls.
 package runtime
 
 import (

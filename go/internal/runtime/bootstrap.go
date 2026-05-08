@@ -1,3 +1,4 @@
+// BootstrapPhase enum (ConfigLoaded → SessionCreated → MCPInitialized → RuntimeReady) and BootstrapPlan / BootstrapResult track phased startup diagnostics with per-phase status reporting.
 package runtime
 
 import (
@@ -10,18 +11,18 @@ import (
 type BootstrapPhase string
 
 const (
-	PhaseConfigLoaded    BootstrapPhase = "config_loaded"
-	PhaseSessionCreated  BootstrapPhase = "session_created"
-	PhaseMCPInitialized  BootstrapPhase = "mcp_initialized"
-	PhaseRuntimeReady    BootstrapPhase = "runtime_ready"
+	PhaseConfigLoaded   BootstrapPhase = "config_loaded"
+	PhaseSessionCreated BootstrapPhase = "session_created"
+	PhaseMCPInitialized BootstrapPhase = "mcp_initialized"
+	PhaseRuntimeReady   BootstrapPhase = "runtime_ready"
 )
 
 // BootstrapPlan describes the initialization steps.
 type BootstrapPlan struct {
-	ConfigPath   string
-	SessionDir   string
-	MCPServers   []string // MCP server command paths or IDs
-	BaseDir      string
+	ConfigPath string
+	SessionDir string
+	MCPServers []string // MCP server command paths or IDs
+	BaseDir    string
 }
 
 // BootstrapResult holds the outcome of a bootstrap attempt.

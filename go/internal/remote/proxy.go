@@ -1,3 +1,4 @@
+// RemoteProxy forwards API requests to a remote TasteCode server with error tracking, status reporting (Connected/Disconnected/Error), configurable timeout, and retry logic.
 package remote
 
 import (

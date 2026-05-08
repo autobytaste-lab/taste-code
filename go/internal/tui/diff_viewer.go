@@ -1,3 +1,4 @@
+// Diff viewer for file edit previews within the TUI, rendering unified diff output with added/removed line highlighting using Lip Gloss styling.
 package tui
 
 import "strings"

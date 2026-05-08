@@ -7,9 +7,10 @@ import (
 
 func TestProviderKindString(t *testing.T) {
 	tests := []struct {
-		kind   ProviderKind
-		want   string
+		kind ProviderKind
+		want string
 	}{
+		{ProviderUnknown, "unknown"},
 		{ProviderAnthropic, "anthropic"},
 		{ProviderXAI, "xai"},
 		{ProviderOpenAI, "openai"},
@@ -161,6 +162,7 @@ func TestMaxTokensForModel(t *testing.T) {
 		{"claude-sonnet-4-6", 64000},
 		{"claude-haiku-4-5-20251213", 64000},
 		{"grok-3", 64000},
+		{"qwopus3.6-27B-v1-preview", 16000},
 		{"unknown-model", 64000}, // default
 	}
 
@@ -189,15 +191,17 @@ func TestMaxTokensForModelWithOverride(t *testing.T) {
 
 func TestGetModelTokenLimit(t *testing.T) {
 	tests := []struct {
-		model          string
-		expectOutput   uint32
-		expectContext  uint32
-		hasLimit       bool
+		model         string
+		expectOutput  uint32
+		expectContext uint32
+		hasLimit      bool
 	}{
 		{"claude-opus-4-6", 32000, 200000, true},
 		{"claude-sonnet-4-6", 64000, 200000, true},
 		{"grok-3", 64000, 131072, true},
 		{"kimi-k2.5", 16384, 256000, true},
+		{"qwopus3.6-27B-v1-preview", 16000, 256000, true},
+		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"unknown-model", 0, 0, false},
 	}
 
@@ -231,6 +235,7 @@ func TestIsReasoningModel(t *testing.T) {
 		{"o1-preview", true},
 		{"o3-mini", true},
 		{"o4-standard", true},
+		{"gpt-5", true},
 		{"grok-3-mini", true},
 		{"qwen-qwq-32b", true},
 		{"qwq-32b", true},
@@ -256,6 +261,57 @@ func TestIsReasoningModel(t *testing.T) {
 			t.Error("expected true for openai/o3-mini")
 		}
 	})
+}
+
+func TestModelCapabilitiesForKnownModels(t *testing.T) {
+	claude := CapabilitiesForModel("claude-sonnet-4-6")
+	for _, cap := range []ModelCapability{CapabilityTextInput, CapabilityTextOutput, CapabilityToolCall, CapabilityVision, CapabilityImageToText} {
+		if !claude.Has(cap) {
+			t.Fatalf("claude capabilities missing %s: %+v", cap, claude.Capabilities)
+		}
+	}
+	if claude.Provider != ProviderAnthropic {
+		t.Fatalf("claude provider = %s, want anthropic", claude.Provider)
+	}
+
+	reasoning := CapabilitiesForModel("openai/o3-mini")
+	if !reasoning.Has(CapabilityReasoning) || !reasoning.Has(CapabilityToolCall) {
+		t.Fatalf("reasoning model capabilities missing expected values: %+v", reasoning.Capabilities)
+	}
+
+	image := CapabilitiesForModel("gpt-image-1")
+	if !image.Has(CapabilityTextToImage) || !image.Has(CapabilityImageOutput) {
+		t.Fatalf("image model capabilities missing expected values: %+v", image.Capabilities)
+	}
+}
+
+func TestRegisterModelCapabilities(t *testing.T) {
+	restore := RegisterModelCapabilities("local-video-model", ProviderOpenAI, CapabilityTextToVideo, CapabilityToolCall)
+	defer restore()
+
+	caps := CapabilitiesForModel("local-video-model")
+	if caps.Provider != ProviderOpenAI {
+		t.Fatalf("provider = %s, want openai", caps.Provider)
+	}
+	if !caps.Has(CapabilityTextToVideo) || !caps.Has(CapabilityVideoOutput) || !caps.Has(CapabilityToolCall) {
+		t.Fatalf("registered capabilities missing expected values: %+v", caps.Capabilities)
+	}
+}
+
+func TestParseModelCapabilityAliases(t *testing.T) {
+	tests := map[string]ModelCapability{
+		"tool all":      CapabilityToolCall,
+		"tool_use":      CapabilityToolCall,
+		"image to text": CapabilityImageToText,
+		"text-to-audio": CapabilityTextToAudio,
+		"transcription": CapabilityAudioToText,
+	}
+	for input, want := range tests {
+		got, ok := ParseModelCapability(input)
+		if !ok || got != want {
+			t.Fatalf("ParseModelCapability(%q) = %q/%v, want %q/true", input, got, ok, want)
+		}
+	}
 }
 
 func TestProviderRouting_ModelRejectsIsErrorField(t *testing.T) {

@@ -1,0 +1,204 @@
+part of '../../main.dart';
+
+class SuperpowerPanel extends StatelessWidget {
+  const SuperpowerPanel({
+    super.key,
+    required this.state,
+    required this.connected,
+    required this.busy,
+    required this.onStart,
+    required this.onRequestMilestone,
+    required this.onApprove,
+    required this.onRefresh,
+  });
+
+  final ProjectSuperpowerState state;
+  final bool connected;
+  final bool busy;
+  final Future<void> Function() onStart;
+  final Future<void> Function(String milestone) onRequestMilestone;
+  final Future<void> Function() onApprove;
+  final Future<void> Function() onRefresh;
+
+  static const _milestoneLabels = <String, String>{
+    'context_explored': 'Context explored',
+    'visual_companion_decided': 'Visual companion decided',
+    'clarifying_questions_complete': 'Clarifying questions complete',
+    'approaches_proposed': 'Approaches proposed',
+    'design_approved': 'Design approved',
+    'spec_written': 'Spec written',
+    'spec_committed': 'Spec committed',
+    'spec_self_reviewed': 'Spec self-reviewed',
+    'user_review_approved': 'User review approved',
+    'writing_plans_ready': 'Writing plans ready',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final milestones = state.milestones.keys.isEmpty
+        ? _milestoneLabels.keys.toList()
+        : _milestoneLabels.keys
+            .where((key) => state.milestones.containsKey(key))
+            .toList();
+    return Container(
+      color: _surface,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bolt, color: _blue, size: 18),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Superpower',
+                  style: TextStyle(
+                    color: _text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: busy ? null : () => unawaited(onRefresh()),
+                icon: const Icon(Icons.refresh, color: _muted, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _statusCard(),
+          const SizedBox(height: 14),
+          if (!state.active) _startCard() else _activeActions(),
+          const SizedBox(height: 14),
+          for (final milestone in milestones) _milestoneTile(milestone),
+          if (state.specPath.trim().isNotEmpty ||
+              state.specCommit.trim().isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _evidenceCard(),
+          ],
+          if (state.lastError != null) ...[
+            const SizedBox(height: 14),
+            _warningCard(state.lastError!),
+          ],
+          if (!connected) ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Live updates disconnected. Use refresh to reload state.',
+              style: TextStyle(color: _yellow, fontSize: 12),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _statusCard() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            state.skill.isEmpty ? 'No active workflow' : state.skill,
+            style: const TextStyle(color: _text, fontSize: 14),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            superpowerStatusLabel(state.status),
+            style: TextStyle(
+              color: state.status == 'cleared' ? _green : _blue,
+              fontSize: 12,
+            ),
+          ),
+          if (state.nextRequired.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Next: ${_milestoneLabels[state.nextRequired] ?? state.nextRequired}',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _startCard() {
+    return ElevatedButton.icon(
+      onPressed: busy ? null : () => unawaited(onStart()),
+      icon: const Icon(Icons.play_arrow),
+      label: const Text('Start brainstorming'),
+    );
+  }
+
+  Widget _activeActions() {
+    final canApprove = state.nextRequired == 'user_review_approved';
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed:
+                canApprove && !busy ? () => unawaited(onApprove()) : null,
+            child: const Text('Approve review'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _milestoneTile(String milestone) {
+    final done = state.milestones[milestone] == true;
+    final enabled = canRequestSuperpowerMilestone(state, milestone) && !busy;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        done ? Icons.check_circle : Icons.radio_button_unchecked,
+        color: done ? _green : _muted,
+        size: 18,
+      ),
+      title: Text(
+        _milestoneLabels[milestone] ?? milestone,
+        style: const TextStyle(color: _text, fontSize: 13),
+      ),
+      trailing: done
+          ? null
+          : TextButton(
+              onPressed: enabled
+                  ? () => unawaited(onRequestMilestone(milestone))
+                  : null,
+              child: const Text('Mark complete'),
+            ),
+    );
+  }
+
+  Widget _evidenceCard() {
+    return Text(
+      [
+        if (state.specPath.isNotEmpty) 'Spec: ${state.specPath}',
+        if (state.specCommit.isNotEmpty) 'Commit: ${state.specCommit}',
+      ].join('\n'),
+      style: const TextStyle(color: _muted, fontSize: 12),
+    );
+  }
+
+  Widget _warningCard(SuperpowerValidationError error) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0x22ff6b8a),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _red),
+      ),
+      child: Text(
+        error.message,
+        style: const TextStyle(color: _red, fontSize: 12),
+      ),
+    );
+  }
+}

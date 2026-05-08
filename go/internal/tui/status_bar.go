@@ -1,3 +1,4 @@
+// StatusBar: bottom bar showing model, provider, permission mode, context window usage (used/max tokens), and session status using Lip Gloss styled segments.
 package tui
 
 import (
@@ -25,17 +26,17 @@ func (s LlmStatus) String() string {
 	case LlmIdle:
 		return "idle"
 	case LlmWaiting:
-		return "waiting…"
+		return "waiting"
 	case LlmPromptProcessing:
-		return "processing…"
+		return "processing"
 	case LlmThinking:
-		return "thinking…"
+		return "thinking"
 	case LlmStreaming:
-		return "streaming…"
+		return "streaming"
 	case LlmPlanning:
-		return "planning…"
+		return "planning"
 	case LlmExecutingTool:
-		return "executing…"
+		return "executing"
 	default:
 		return "unknown"
 	}
@@ -105,21 +106,23 @@ func TerminalSize() (int, int) {
 
 // StatusBar is a persistent one-line status bar rendered on the terminal's bottom row.
 type StatusBar struct {
-	Model              string
-	InputTokens        uint32
-	OutputTokens       uint32
-	TokenBudget        *uint32
-	CostUSD            float64
-	SessionID          string
-	GitBranch          *string
-	ContextWindowUsed  uint32
-	ContextWindowMax   *uint32
-	LlmStatus          LlmStatus
-	ToolName           string
-	ToolStep           uint32
-	ToolTotal          *uint32
-	RequestStartedAt   *time.Time
-	PromptProgress     *float32 // fractional [0,1] for prompt processing
+	Model             string
+	InputTokens       uint32
+	OutputTokens      uint32
+	TokenBudget       *uint32
+	CostUSD           float64
+	SessionID         string
+	GitBranch         *string
+	ContextWindowUsed uint32
+	ContextWindowMax  *uint32
+	LlmStatus         LlmStatus
+	TokensPerSecond   float64
+	ToolName          string
+	ToolStep          uint32
+	ToolTotal         *uint32
+	RequestStartedAt  *time.Time
+	PromptProgress    *float32 // fractional [0,1] for prompt processing
+	Superpower        string
 }
 
 // Default returns a zero-value StatusBar.
@@ -205,11 +208,14 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 	var parts []string
 	parts = append(parts, fmt.Sprintf("model:%s", s.Model))
 	parts = append(parts, fmt.Sprintf("tokens:%s", tokensBody))
+	if speed := formatStatusTokenSpeed(s.TokensPerSecond); speed != "" {
+		parts = append(parts, fmt.Sprintf("speed:%s", speed))
+	}
 
 	if includeIn {
 		var inBody string
 		if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-			inBody = fmt.Sprintf("%s/%s", formatNumber(s.ContextWindowUsed), formatBudget(*s.ContextWindowMax))
+			inBody = fmt.Sprintf("%s/%s", formatContextWindowNumberUsage(s.ContextWindowUsed, *s.ContextWindowMax), formatBudget(*s.ContextWindowMax))
 		} else {
 			inBody = formatNumber(s.ContextWindowUsed)
 		}
@@ -222,13 +228,16 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 	if includeBranch && s.GitBranch != nil && *s.GitBranch != "" {
 		parts = append(parts, fmt.Sprintf("branch:%s", *s.GitBranch))
 	}
+	if superpower := strings.TrimSpace(s.Superpower); superpower != "" {
+		parts = append(parts, "Superpower:"+superpower)
+	}
 
 	line := strings.Join(parts, "  ")
 
 	// Append high-utilization warning when context exceeds 80%.
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
 		max := *s.ContextWindowMax
-		if s.ContextWindowUsed > (max/5)*4 {
+		if contextWindowAbovePercent(s.ContextWindowUsed, max, 80) {
 			line += "  ⚠ /compact or /clear"
 		}
 	}
@@ -265,30 +274,24 @@ func (s *StatusBar) Render(out io.Writer) error {
 	return flushWriter(out)
 }
 
-// queueLlmStatusLine draws the animated footer during LLM activity.
+// queueLlmStatusLine draws the footer during LLM activity.
 func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
-	const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-
 	var elapsed time.Duration
 	if s.RequestStartedAt != nil {
 		elapsed = time.Since(*s.RequestStartedAt)
 	}
-	frameIdx := int(elapsed.Milliseconds()/120) % len(frames)
-	spinner := string([]rune(frames)[frameIdx])
 	timer := formatElapsed(elapsed)
 	status := s.LlmStatus.String()
 
 	inTok := formatNumber(s.InputTokens)
 	outTok := formatNumber(s.OutputTokens)
+	speedTok := formatStatusTokenSpeed(s.TokensPerSecond)
 	modelAbbrev := truncateRuneCount(s.Model, 24)
 
 	// Context percentage segment.
 	var ctxStr string
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-		pct := uint32(0)
-		if *s.ContextWindowMax > 0 {
-			pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-		}
+		pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 		ctxStr = fmt.Sprintf("  ctx:%d%%", pct)
 	}
 
@@ -302,12 +305,17 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 	var extraSegment string
 	if s.LlmStatus == LlmExecutingTool && s.ToolName != "" {
 		stepLabel := s.LlmStatus.StepLabel(s.ToolName, s.ToolStep, s.ToolTotal)
-		truncatedTool := truncateRuneCount(s.ToolName, 20)
+		truncatedTool := truncateRuneCount(displayToolName(s.ToolName), 20)
 		extraSegment = fmt.Sprintf("  %s · %s", stepLabel, truncatedTool)
 	}
 
-	content := fmt.Sprintf("  %s  %s%s%s   %s   ↑ %s   ↓ %s%s   %s",
-		spinner, status, progressSegment, extraSegment, timer, inTok, outTok, ctxStr, modelAbbrev)
+	speedSegment := ""
+	if speedTok != "" {
+		speedSegment = "   " + speedTok
+	}
+
+	content := fmt.Sprintf("  %s%s%s   %s   ↑ %s   ↓ %s%s%s   %s",
+		status, progressSegment, extraSegment, timer, inTok, outTok, speedSegment, ctxStr, modelAbbrev)
 
 	contentLen := len([]rune(content))
 	pad := cols - contentLen
@@ -317,10 +325,7 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 
 	ctxColor := "\x1b[32m" // Green default
 	if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-		pct := uint32(0)
-		if *s.ContextWindowMax > 0 {
-			pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-		}
+		pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 		switch {
 		case pct > 80:
 			ctxColor = "\x1b[31m" // Red
@@ -332,8 +337,7 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 	}
 
 	fmt.Fprintf(out, "\x1b[48;2;15;20;40m") // Dark background
-	fmt.Fprintf(out, "%s  %s  ", s.LlmStatus.SpinnerColor(), spinner)
-	fmt.Fprint(out, "\x1b[37m") // White
+	fmt.Fprintf(out, "%s", s.LlmStatus.SpinnerColor())
 	fmt.Fprint(out, status)
 
 	if progressSegment != "" {
@@ -354,6 +358,10 @@ func (s *StatusBar) queueLlmStatusLine(out io.Writer, cols int) {
 	fmt.Fprintf(out, "\x1b[38;2;150;200;255m%s", inTok)
 	fmt.Fprint(out, "\x1b[90m   ↓ ")
 	fmt.Fprintf(out, "\x1b[32m%s", outTok)
+	if speedTok != "" {
+		fmt.Fprint(out, "\x1b[90m   ")
+		fmt.Fprintf(out, "\x1b[38;2;125;211;252m%s", speedTok)
+	}
 
 	if ctxStr != "" {
 		fmt.Fprint(out, "\x1b[90m  ctx:")
@@ -383,6 +391,9 @@ func (s *StatusBar) queueColoredSpans(out io.Writer, plain string) {
 		case strings.HasPrefix(seg, "tokens:"):
 			rest := strings.TrimPrefix(seg, "tokens:")
 			fmt.Fprintf(out, "\x1b[90mtokens:\x1b[0m\x1b[33m%s\x1b[0m", rest)
+		case strings.HasPrefix(seg, "speed:"):
+			rest := strings.TrimPrefix(seg, "speed:")
+			fmt.Fprintf(out, "\x1b[90mspeed:\x1b[0m\x1b[36m%s\x1b[0m", rest)
 		case strings.HasPrefix(seg, "cost:"):
 			rest := strings.TrimPrefix(seg, "cost:")
 			fmt.Fprintf(out, "\x1b[90mcost:\x1b[0m\x1b[32m%s\x1b[0m", rest)
@@ -396,10 +407,7 @@ func (s *StatusBar) queueColoredSpans(out io.Writer, plain string) {
 			rest := strings.TrimPrefix(seg, "in:")
 			inColor := "\x1b[36m" // Cyan default
 			if s.ContextWindowMax != nil && *s.ContextWindowMax > 0 {
-				pct := uint32(0)
-				if *s.ContextWindowMax > 0 {
-					pct = s.ContextWindowUsed * 100 / *s.ContextWindowMax
-				}
+				pct := contextWindowPercent(s.ContextWindowUsed, *s.ContextWindowMax)
 				switch {
 				case pct > 80:
 					inColor = "\x1b[31m" // Red
@@ -425,6 +433,10 @@ func formatUSDShort(cost float64) string {
 		return "$0.00"
 	}
 	return fmt.Sprintf("$%.3f", cost)
+}
+
+func formatStatusTokenSpeed(tokensPerSecond float64) string {
+	return formatTokenSpeed(tokensPerSecond)
 }
 
 // truncateRuneCount truncates a string to at most max runes, appending '…' if truncated.

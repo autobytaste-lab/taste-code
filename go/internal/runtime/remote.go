@@ -1,3 +1,4 @@
+// Remote proxy integration wrapping internal/remote RemoteProxy for forwarding API requests to upstream servers with session token management and private-host bypass rules.
 package runtime
 
 import (
@@ -62,10 +63,10 @@ type UpstreamProxyBootstrap struct {
 
 // UpstreamProxyState represents the resolved upstream proxy state for a given port.
 type UpstreamProxyState struct {
-	Enabled       bool    `json:"enabled"`
-	ProxyURL      *string `json:"proxyUrl,omitempty"`
-	CABundlePath  *string `json:"caBundlePath,omitempty"`
-	NoProxy       string  `json:"noProxy"`
+	Enabled      bool    `json:"enabled"`
+	ProxyURL     *string `json:"proxyUrl,omitempty"`
+	CABundlePath *string `json:"caBundlePath,omitempty"`
+	NoProxy      string  `json:"noProxy"`
 }
 
 // FromEnvMap builds a RemoteSessionContext from an environment map.

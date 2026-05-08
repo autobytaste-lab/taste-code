@@ -1,3 +1,4 @@
+// ConfigDiagnostic detects unknown/wrong-type/deprecated fields in settings.json with actionable suggestions for each diagnostic kind.
 package runtime
 
 import (
@@ -8,14 +9,14 @@ import (
 
 // ConfigDiagnostic represents a diagnostic emitted when a config file contains a suspect field.
 type ConfigDiagnostic struct {
-	Path       string  `json:"path"`
-	Field      string  `json:"field"`
-	Line       *int    `json:"line,omitempty"`
-	Kind       int     `json:"kind"`
-	Suggestion *string `json:"suggestion,omitempty"`           // for UnknownKey
-	Expected   string  `json:"expected,omitempty"`             // for WrongType
-	Got        string  `json:"got,omitempty"`                  // for WrongType
-	Replacement string `json:"replacement,omitempty"`          // for Deprecated
+	Path        string  `json:"path"`
+	Field       string  `json:"field"`
+	Line        *int    `json:"line,omitempty"`
+	Kind        int     `json:"kind"`
+	Suggestion  *string `json:"suggestion,omitempty"`  // for UnknownKey
+	Expected    string  `json:"expected,omitempty"`    // for WrongType
+	Got         string  `json:"got,omitempty"`         // for WrongType
+	Replacement string  `json:"replacement,omitempty"` // for Deprecated
 }
 
 const (
@@ -142,10 +143,29 @@ type DeprecatedField struct {
 var topLevelFields = []FieldSpec{
 	{"$schema", FieldString},
 	{"model", FieldString},
+	{"defaultProvider", FieldString},
+	{"baseURL", FieldString},
+	{"api", FieldString},
+	{"openAIAPI", FieldString},
+	{"openaiAPI", FieldString},
+	{"openai_api", FieldString},
+	{"apiKeyEnv", FieldString},
+	{"api_key_env", FieldString},
+	{"auth", FieldString},
+	{"authMode", FieldString},
+	{"auth_mode", FieldString},
+	{"oauthProvider", FieldString},
+	{"oauth_provider", FieldString},
+	{"oauthTokenEnv", FieldString},
+	{"oauth_token_env", FieldString},
+	{"oauthTokenPath", FieldString},
+	{"oauth_token_path", FieldString},
 	{"hooks", FieldObject},
 	{"permissions", FieldObject},
 	{"permissionMode", FieldString},
+	{"planMode", FieldObject},
 	{"mcpServers", FieldObject},
+	{"lspServers", FieldObject},
 	{"oauth", FieldObject},
 	{"enabledPlugins", FieldObject},
 	{"plugins", FieldObject},
@@ -153,6 +173,11 @@ var topLevelFields = []FieldSpec{
 	{"env", FieldObject},
 	{"aliases", FieldObject},
 	{"providerFallbacks", FieldObject},
+	{"modelCapabilities", FieldObject},
+	{"providers", FieldObject},
+	{"models", FieldObject},
+	{"agentModelRouting", FieldObject},
+	{"httpClient", FieldObject},
 	{"trustedRoots", FieldStringArray},
 }
 
@@ -169,6 +194,11 @@ var permissionsFields = []FieldSpec{
 	{"ask", FieldStringArray},
 }
 
+var planModeFields = []FieldSpec{
+	{"enabled", FieldBool},
+	{"previousPermissionMode", FieldString},
+}
+
 var pluginsFields = []FieldSpec{
 	{"enabled", FieldObject},
 	{"externalDirectories", FieldStringArray},
@@ -178,11 +208,20 @@ var pluginsFields = []FieldSpec{
 	{"maxOutputTokens", FieldNumber},
 }
 
+var httpClientFields = []FieldSpec{
+	{"timeoutMs", FieldNumber},
+	{"timeout_ms", FieldNumber},
+}
+
 var sandboxFields = []FieldSpec{
 	{"enabled", FieldBool},
+	{"namespace_restrictions", FieldBool},
 	{"namespaceRestrictions", FieldBool},
+	{"network_isolation", FieldBool},
 	{"networkIsolation", FieldBool},
+	{"filesystem_mode", FieldString},
 	{"filesystemMode", FieldString},
+	{"allowed_mounts", FieldStringArray},
 	{"allowedMounts", FieldStringArray},
 }
 
@@ -193,6 +232,21 @@ var oauthFields = []FieldSpec{
 	{"callbackPort", FieldNumber},
 	{"manualRedirectUrl", FieldString},
 	{"scopes", FieldStringArray},
+}
+
+var agentModelRoutingFields = []FieldSpec{
+	{"enabled", FieldBool},
+	{"defaultProfile", FieldString},
+	{"default_profile", FieldString},
+	{"localFirst", FieldBool},
+	{"local_first", FieldBool},
+	{"fallbackPolicy", FieldString},
+	{"fallback_policy", FieldString},
+	{"maxFallbacks", FieldNumber},
+	{"max_fallbacks", FieldNumber},
+	{"healthCacheTTLSeconds", FieldNumber},
+	{"health_cache_ttl_seconds", FieldNumber},
+	{"responsibilities", FieldObject},
 }
 
 var deprecatedFields = []DeprecatedField{
@@ -383,8 +437,23 @@ func ValidateConfigFile(
 		result.Errors = append(result.Errors, sub.Errors...)
 		result.Warnings = append(result.Warnings, sub.Warnings...)
 	}
+	if planMode, ok := object["planMode"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(planMode, planModeFields, "planMode", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
 	if plugins, ok := object["plugins"].(map[string]interface{}); ok {
 		sub := validateObjectKeys(plugins, pluginsFields, "plugins", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
+	if httpClient, ok := object["httpClient"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(httpClient, httpClientFields, "httpClient", source, pathDisplay)
+		result.Errors = append(result.Errors, sub.Errors...)
+		result.Warnings = append(result.Warnings, sub.Warnings...)
+	}
+	if routing, ok := object["agentModelRouting"].(map[string]interface{}); ok {
+		sub := validateObjectKeys(routing, agentModelRoutingFields, "agentModelRouting", source, pathDisplay)
 		result.Errors = append(result.Errors, sub.Errors...)
 		result.Warnings = append(result.Warnings, sub.Warnings...)
 	}
@@ -408,6 +477,7 @@ func CheckUnsupportedFormat(filePath string) error {
 	}
 	return nil
 }
+
 // FormatDiagnostics formats all diagnostics into a human-readable report.
 func FormatDiagnostics(result *ValidationResult) string {
 	var lines []string

@@ -1,0 +1,4397 @@
+// Extracted from main.dart to keep UI components and runtime models maintainable.
+part of '../../main.dart';
+
+enum MessageRole { user, assistant }
+
+enum ConversationElementKind { text, tool, ask }
+
+class ChatConversation {
+  ChatConversation({
+    required this.id,
+    required this.title,
+    this.workspacePath = '',
+    this.context,
+    this.status = 'ready',
+  });
+
+  final String id;
+  final String title;
+  final String workspacePath;
+  final messages = <ChatMessage>[];
+  final toolFeed = <RuntimeTool>[];
+  List<QueuedChatInput> queuedInputs = const [];
+  StreamSubscription<RuntimeEvent>? activeTurnSubscription;
+  Completer<void>? activeTurnDone;
+  ChatMessage? activeAssistant;
+  RuntimeContext? context;
+  bool busy = false;
+  bool stopRequested = false;
+  bool superpowerBootstrapped = false;
+  String activeInput = '';
+  String status;
+
+  int get userCount =>
+      messages.where((message) => message.role == MessageRole.user).length;
+
+  int get assistantCount =>
+      messages.where((message) => message.role == MessageRole.assistant).length;
+
+  int get messageCount => userCount + assistantCount;
+
+  String get resolvedTitle {
+    for (final message in messages) {
+      if (message.role == MessageRole.user && message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 72);
+      }
+    }
+    return title;
+  }
+
+  String get preview {
+    for (final message in messages.reversed) {
+      if (message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 140);
+      }
+    }
+    if (busy) {
+      return status;
+    }
+    return 'No messages yet';
+  }
+
+  bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
+
+  bool get canStop => busy && activeTurnSubscription != null;
+
+  bool get isReusableEmptyChat {
+    return messages.isEmpty &&
+        toolFeed.isEmpty &&
+        queuedInputs.isEmpty &&
+        activeAssistant == null &&
+        !superpowerBootstrapped &&
+        !busy;
+  }
+}
+
+ChatConversation? findReusableEmptyChat(Iterable<ChatConversation> chats) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat) {
+      return chat;
+    }
+  }
+  return null;
+}
+
+ChatConversation? findReusableEmptyChatForWorkspace(
+  Iterable<ChatConversation> chats,
+  String workspacePath,
+) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat &&
+        sameWorkspacePath(chat.workspacePath, workspacePath)) {
+      return chat;
+    }
+  }
+  return null;
+}
+
+bool chatVisibleInProjectHistory(ChatConversation chat) {
+  return !chat.isReusableEmptyChat;
+}
+
+List<ProjectChatHistoryItem> filterArchivedChatHistory(
+  Iterable<ProjectChatHistoryItem> history,
+  Set<String> archivedIds,
+) {
+  if (archivedIds.isEmpty) {
+    return history.toList();
+  }
+  return [
+    for (final item in history)
+      if (!archivedIds.contains(item.chatId.trim())) item,
+  ];
+}
+
+class ConversationElement {
+  ConversationElement.text(this.text)
+      : kind = ConversationElementKind.text,
+        toolKey = '',
+        tool = null,
+        ask = null;
+
+  ConversationElement.tool(RuntimeTool value)
+      : kind = ConversationElementKind.tool,
+        text = '',
+        toolKey = value.key,
+        tool = value,
+        ask = null;
+
+  ConversationElement.ask(RuntimeAsk value)
+      : kind = ConversationElementKind.ask,
+        text = '',
+        toolKey = '',
+        tool = null,
+        ask = value;
+
+  final ConversationElementKind kind;
+  final String toolKey;
+  String text;
+  RuntimeTool? tool;
+  RuntimeAsk? ask;
+}
+
+class ChatMessage {
+  ChatMessage.user(this.text, {DateTime? startedAt})
+      : role = MessageRole.user,
+        turnDone = true,
+        startedAt = startedAt ?? DateTime.now() {
+    completedAt = this.startedAt;
+  }
+
+  ChatMessage.assistant(this.text, {this.turnDone = true, DateTime? startedAt})
+      : role = MessageRole.assistant,
+        startedAt = startedAt ?? DateTime.now() {
+    if (turnDone) {
+      completedAt = this.startedAt;
+    }
+  }
+
+  final MessageRole role;
+  final DateTime startedAt;
+  String text;
+  bool turnDone;
+  DateTime? completedAt;
+  final tools = <String, RuntimeTool>{};
+  final asks = <RuntimeAsk>[];
+  final elements = <ConversationElement>[];
+  RuntimeWorkforce? workforce;
+
+  Duration elapsed([DateTime? now]) {
+    final end = completedAt ?? now ?? DateTime.now();
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markTurnDone([DateTime? at]) {
+    turnDone = true;
+    completedAt ??= at ?? DateTime.now();
+  }
+
+  List<ConversationElement> get displayElements {
+    if (elements.isNotEmpty) {
+      return List<ConversationElement>.unmodifiable(elements);
+    }
+    return [
+      if (text.trim().isNotEmpty) ConversationElement.text(text),
+      for (final tool in tools.values) ConversationElement.tool(tool),
+      for (final ask in asks) ConversationElement.ask(ask),
+    ];
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    text += value;
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.text) {
+      last.text += value;
+      return;
+    }
+    elements.add(ConversationElement.text(value));
+  }
+
+  void setText(String value) {
+    text = value;
+    if (value.trim().isEmpty) {
+      return;
+    }
+    elements.add(ConversationElement.text(value));
+  }
+
+  void insertTextBeforeToolsWhenEmpty(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    if (text.trim().isNotEmpty) {
+      appendText(value);
+      return;
+    }
+    text = value;
+    if (elements.isNotEmpty &&
+        elements.first.kind == ConversationElementKind.text) {
+      elements.first.text = value + elements.first.text;
+      return;
+    }
+    elements.insert(0, ConversationElement.text(value));
+  }
+
+  void upsertTool(RuntimeTool tool) {
+    final merged = mergeRuntimeTool(tools[tool.key], tool);
+    tools[merged.key] = merged;
+    for (final element in elements) {
+      if (element.kind == ConversationElementKind.tool &&
+          element.toolKey == merged.key) {
+        element.tool = merged;
+        return;
+      }
+    }
+    elements.add(ConversationElement.tool(merged));
+  }
+
+  void appendAsk(RuntimeAsk ask) {
+    asks.add(ask);
+    elements.add(ConversationElement.ask(ask));
+  }
+}
+
+class ChatAttachment {
+  ChatAttachment({
+    required this.path,
+    required this.name,
+    required this.isImage,
+    this.temporary = false,
+  });
+
+  factory ChatAttachment.fromPath(String path) {
+    final cleanPath = path.trim();
+    return ChatAttachment(
+      path: cleanPath,
+      name: _basename(cleanPath),
+      isImage: isImageAttachmentPath(cleanPath),
+    );
+  }
+
+  final String path;
+  final String name;
+  final bool isImage;
+  final bool temporary;
+
+  String get kind => isImage ? 'image' : 'file';
+}
+
+class QueuedChatInput {
+  QueuedChatInput({
+    required this.id,
+    required this.input,
+    required this.displayText,
+    required this.attachments,
+  });
+
+  final int id;
+  final String input;
+  final String displayText;
+  final List<ChatAttachment> attachments;
+
+  String get preview {
+    final text = displayText.trim().isEmpty ? input : displayText;
+    return previewText(text, max: 140);
+  }
+}
+
+String visibleQueuedInputText(QueuedChatInput queued) {
+  final displayText = queued.displayText.trim();
+  return displayText.isEmpty ? queued.input : displayText;
+}
+
+bool chatHasWorkforceTracking(ChatConversation chat) {
+  final workforce = chat.activeAssistant?.workforce;
+  return workforce != null && !workforce.isEmpty;
+}
+
+bool shouldApplyPolledWorkforceToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  return chatHasWorkforceTracking(chat) && !workforce.isEmpty;
+}
+
+bool isDirectWorkforceEvent(RuntimeWorkforce workforce) {
+  switch (workforce.source.trim().toLowerCase()) {
+    case 'team_create':
+    case 'team_get':
+    case 'autonomous':
+    case 'automation':
+    case 'agent':
+      return !workforce.isEmpty;
+    default:
+      return false;
+  }
+}
+
+bool shouldApplyStreamedWorkforceToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  if (workforce.isEmpty) {
+    return false;
+  }
+  return chatHasWorkforceTracking(chat) || isDirectWorkforceEvent(workforce);
+}
+
+bool isUnknownSuperpowerCommandOutput({
+  required String activeInput,
+  required String output,
+}) {
+  if (!isSuperpowerSlashPrompt(activeInput)) {
+    return false;
+  }
+  final normalized = output.trim().toLowerCase();
+  return normalized == 'unknown command: /superpower' ||
+      normalized == 'unknown command: /superpowers' ||
+      normalized.contains('unknown command /superpower') ||
+      normalized.contains('unknown command /superpowers');
+}
+
+String superpowerBackendCompatibilityMessage() {
+  return 'Superpower mode needs a newer TasteCode runtime with the bundled '
+      'Superpower plugin enabled. Restart the TasteCode runtime from this '
+      'workspace, then try Superpower mode again.';
+}
+
+class SuperpowerGuideAction {
+  const SuperpowerGuideAction({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.prompt,
+    required this.displayText,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String prompt;
+  final String displayText;
+}
+
+List<SuperpowerGuideAction> superpowerTurnGuideActions(String assistantText) {
+  final lower = assistantText.toLowerCase();
+  final actions = <SuperpowerGuideAction>[
+    SuperpowerGuideAction(
+      id: 'continue',
+      title: 'Continue',
+      description: 'Let Superpowers choose the next workflow.',
+      prompt: superpowerRunPrompt(
+        'using-superpowers',
+        'Continue from the last assistant response and guide the next step.',
+      ),
+      displayText: 'Continue with Superpower guide',
+    ),
+  ];
+
+  if (_textSuggestsPlanning(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'plan',
+      title: 'Make a plan',
+      description: 'Turn the approved design into implementation steps.',
+      skill: 'writing-plans',
+    ));
+  } else if (_textSuggestsTesting(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'tdd',
+      title: 'Write tests',
+      description: 'Add a failing test, implement, then verify.',
+      skill: 'test-driven-development',
+    ));
+  } else if (_textSuggestsReview(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'review',
+      title: 'Review work',
+      description: 'Check the implementation before finishing.',
+      skill: 'requesting-code-review',
+    ));
+  } else if (_textSuggestsFinish(lower)) {
+    actions.add(_superpowerGuideAction(
+      id: 'finish',
+      title: 'Finish safely',
+      description: 'Verify, summarize, and choose the branch outcome.',
+      skill: 'finishing-a-development-branch',
+    ));
+  } else {
+    actions.add(_superpowerGuideAction(
+      id: 'brainstorm',
+      title: 'Clarify idea',
+      description: 'Shape the request into a clear design first.',
+      skill: 'brainstorming',
+    ));
+  }
+
+  actions.add(_superpowerGuideAction(
+    id: 'debug',
+    title: 'Debug issue',
+    description: 'Reproduce and find root cause before changing code.',
+    skill: 'systematic-debugging',
+  ));
+  return actions;
+}
+
+SuperpowerGuideAction _superpowerGuideAction({
+  required String id,
+  required String title,
+  required String description,
+  required String skill,
+}) {
+  return SuperpowerGuideAction(
+    id: id,
+    title: title,
+    description: description,
+    prompt: superpowerRunPrompt(
+      skill,
+      'Continue from the last assistant response.',
+    ),
+    displayText: '$title with Superpowers',
+  );
+}
+
+bool _textSuggestsPlanning(String lower) {
+  return lower.contains('design approved') ||
+      lower.contains('approved design') ||
+      lower.contains('spec written') ||
+      lower.contains('implementation plan') ||
+      lower.contains('write the plan');
+}
+
+bool _textSuggestsTesting(String lower) {
+  return lower.contains('test-driven') ||
+      lower.contains('failing test') ||
+      lower.contains('write tests') ||
+      lower.contains('implement the smallest');
+}
+
+bool _textSuggestsReview(String lower) {
+  return lower.contains('review') ||
+      lower.contains('diff') ||
+      lower.contains('changes are ready');
+}
+
+bool _textSuggestsFinish(String lower) {
+  return lower.contains('all tests passed') ||
+      lower.contains('ready to finish') ||
+      lower.contains('finish the branch') ||
+      lower.contains('merge');
+}
+
+String composePromptWithAttachments(
+  String text,
+  List<ChatAttachment> attachments,
+) {
+  final buffer = StringBuffer();
+  final trimmed = text.trim();
+  if (trimmed.isNotEmpty) {
+    buffer.writeln(trimmed);
+  }
+  if (attachments.isNotEmpty) {
+    if (buffer.isNotEmpty) {
+      buffer.writeln();
+    }
+    buffer.writeln('Attached files:');
+    for (final attachment in attachments) {
+      buffer.writeln(
+        '- uploaded ${attachment.kind} "${attachment.name}": ${attachment.path}',
+      );
+    }
+    buffer.writeln();
+    buffer.write(
+      'Use only these temporary uploaded file paths for this request. '
+      'Do not access or infer the original source file paths. '
+      'Inspect uploaded image paths when visual context is needed.',
+    );
+  }
+  return buffer.toString().trimRight();
+}
+
+Future<ChatAttachment> createTemporaryChatAttachmentFromPath(
+  String sourcePath, {
+  required String uploadRoot,
+}) async {
+  final source = io.File(sourcePath.trim());
+  if (!await source.exists()) {
+    throw io.FileSystemException('file does not exist', source.path);
+  }
+  final root = io.Directory(uploadRoot.trim());
+  await root.create(recursive: true);
+  final originalName = _basename(source.path);
+  final safeName = sanitizeUploadFileName(originalName);
+  final uploadPath = await uniqueUploadFilePath(root.path, safeName);
+  final copied = await source.copy(uploadPath);
+  return ChatAttachment(
+    path: copied.path,
+    name: originalName.trim().isEmpty ? safeName : originalName,
+    isImage: isImageAttachmentPath(originalName),
+    temporary: true,
+  );
+}
+
+Future<String> uniqueUploadFilePath(String uploadRoot, String fileName) async {
+  final safeName = sanitizeUploadFileName(fileName);
+  final ext = RegExp(r'\.[^.]*$').firstMatch(safeName)?.group(0) ?? '';
+  final stem = ext.isEmpty
+      ? safeName
+      : safeName.substring(0, safeName.length - ext.length);
+  var index = 0;
+  while (true) {
+    final name = index == 0 ? safeName : '$stem-$index$ext';
+    final path = joinWorkspacePath(uploadRoot, [name]);
+    if (!await io.File(path).exists()) {
+      return path;
+    }
+    index++;
+  }
+}
+
+String sanitizeUploadFileName(String name) {
+  final base = _basename(name.trim())
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f/\\:*?"<>|]+'), '_')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (base.isEmpty || base == '.' || base == '..') {
+    return 'upload';
+  }
+  return base.length > 120 ? base.substring(base.length - 120) : base;
+}
+
+Future<void> deleteTemporaryChatAttachments(
+  Iterable<ChatAttachment> attachments,
+) async {
+  for (final attachment in attachments) {
+    if (!attachment.temporary) {
+      continue;
+    }
+    try {
+      final file = io.File(attachment.path);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Temporary upload cleanup should never disrupt chat state.
+    }
+  }
+}
+
+bool isImageAttachmentPath(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.gif') ||
+      lower.endsWith('.webp') ||
+      lower.endsWith('.bmp') ||
+      lower.endsWith('.heic') ||
+      lower.endsWith('.heif') ||
+      lower.endsWith('.tif') ||
+      lower.endsWith('.tiff');
+}
+
+String _firstNonEmpty(Iterable<String> values) {
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return '';
+}
+
+String composerGitBranchLabel(RuntimeGitStatus? status) {
+  if (status == null) {
+    return 'no git';
+  }
+  final branch = status.currentBranch.trim();
+  final head = status.head.trim();
+  final dirty = status.dirty ? '*' : '';
+  if (branch.isNotEmpty) {
+    return '$branch$dirty';
+  }
+  if (head.isNotEmpty) {
+    return '$head$dirty';
+  }
+  return 'no git';
+}
+
+List<RuntimeGitBranch> composerBranchChoices(RuntimeGitStatus? status) {
+  if (status == null || status.error.trim().isNotEmpty) {
+    return const [];
+  }
+  final seen = <String>{};
+  final branches = <RuntimeGitBranch>[];
+  for (final branch in status.branches) {
+    final name = branch.name.trim();
+    if (name.isEmpty || !seen.add(name)) {
+      continue;
+    }
+    branches.add(branch);
+  }
+  return branches;
+}
+
+String composerProviderLabel(RuntimeSession? session, String fallback) {
+  final provider = session?.provider.trim() ?? '';
+  return _firstNonEmpty([provider, fallback, 'provider']);
+}
+
+String composerModelLabel(RuntimeSession? session) {
+  return _firstNonEmpty([session?.model ?? '', 'model']);
+}
+
+RuntimeProviderChoice? activeProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  RuntimeSession? session,
+) {
+  for (final choice in choices) {
+    if (choice.active) {
+      return choice;
+    }
+  }
+  final provider = session?.provider.trim().toLowerCase() ?? '';
+  if (provider.isEmpty) {
+    return null;
+  }
+  for (final choice in choices) {
+    final keys = [
+      choice.id,
+      choice.label,
+      choice.provider,
+    ].map((value) => value.trim().toLowerCase());
+    if (keys.contains(provider)) {
+      return choice;
+    }
+  }
+  return null;
+}
+
+List<String> composerModelChoices(
+  RuntimeSession? session,
+  List<RuntimeProviderChoice> choices,
+  List<String> providerModels,
+) {
+  final active = activeProviderChoice(choices, session);
+  final values = <String>[
+    session?.model ?? '',
+    ...providerModels,
+    active?.model ?? '',
+    for (final choice in choices)
+      if (choice.active) choice.model,
+  ];
+  final seen = <String>{};
+  final models = <String>[];
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      continue;
+    }
+    final key = trimmed.toLowerCase();
+    if (seen.add(key)) {
+      models.add(trimmed);
+    }
+  }
+  return models;
+}
+
+List<RuntimeProviderChoice> markActiveProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  String activeId,
+) {
+  final normalized = activeId.trim().toLowerCase();
+  return [
+    for (final choice in choices)
+      choice.copyWith(
+        active: [
+          choice.id,
+          choice.label,
+          choice.provider,
+        ].map((value) => value.trim().toLowerCase()).contains(normalized),
+      ),
+  ];
+}
+
+class TasteCodeApi {
+  TasteCodeApi({
+    required String baseUrl,
+    String? pairingToken,
+    http.Client? client,
+    http.Client Function()? streamClientFactory,
+  })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+        pairingToken = pairingToken?.trim() ?? '',
+        _client = _TasteCodeAuthClient(
+          client ?? http.Client(),
+          pairingToken?.trim() ?? '',
+        ),
+        _streamClientFactory = (() {
+          final token = pairingToken?.trim() ?? '';
+          final factory = streamClientFactory ?? http.Client.new;
+          return () => _TasteCodeAuthClient(factory(), token);
+        })();
+
+  final String baseUrl;
+  final String pairingToken;
+  final http.Client _client;
+  final http.Client Function() _streamClientFactory;
+  String? _gitFallbackTerminalId;
+  String _gitFallbackTerminalCWD = '';
+
+  Map<String, dynamic>? get webSocketHeaders {
+    if (pairingToken.trim().isEmpty) {
+      return null;
+    }
+    return {'Authorization': 'Bearer ${pairingToken.trim()}'};
+  }
+
+  Future<RuntimeSession> fetchSession() async {
+    final response = await _client.get(_uri('/api/session'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSession.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimePairing> fetchPairing() async {
+    final response = await _client
+        .get(_uri('/api/pairing'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimePairing.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimePairing> verifyPairing(String code) async {
+    final response = await _client
+        .post(
+          _uri('/api/pairing/verify'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'code': code.trim()}),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimePairing.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<RuntimeProviderChoice>> fetchProviders() async {
+    final response = await _client.get(_uri('/api/providers'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['providers'])
+        .map((item) => RuntimeProviderChoice.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<List<String>> fetchProviderModels() async {
+    final response = await _client.get(_uri('/api/providers/models'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    final error = _string(body['error']);
+    if (error.trim().isNotEmpty) {
+      throw TasteCodeApiException(response.statusCode, error);
+    }
+    return _list(body['models'])
+        .map((item) => _string(item))
+        .where((model) => model.trim().isNotEmpty)
+        .toList();
+  }
+
+  Future<RuntimeProviderState> switchProvider(
+    String id, {
+    String? model,
+    String? baseUrl,
+  }) async {
+    final body = <String, String>{'id': id.trim()};
+    final trimmedModel = model?.trim() ?? '';
+    if (trimmedModel.isNotEmpty) {
+      body['model'] = trimmedModel;
+    }
+    final trimmedBaseUrl = baseUrl?.trim() ?? '';
+    if (trimmedBaseUrl.isNotEmpty) {
+      body['baseUrl'] = trimmedBaseUrl;
+    }
+    final response = await _client.post(
+      _uri('/api/providers/switch'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeProviderState.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeProviderAuthResult> reauthorizeCodexOAuth() async {
+    final response = await _client.post(
+      _uri('/api/providers/codex/oauth/login'),
+      headers: {'Content-Type': 'application/json'},
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeProviderAuthResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<FileEntry> fetchFiles({int depth = 3, String? cwd}) async {
+    final response = await _client
+        .get(_uri(_withWorkspaceQuery('/api/files?depth=$depth', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return FileEntry.fromJson(_jsonMap(body['root']));
+  }
+
+  Future<String> fetchFileContent(String path, {String? cwd}) async {
+    final response = await _client.get(_uri(_withQuery('/api/file', {
+      'path': path,
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _string(body['content']);
+  }
+
+  Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
+      {String? cwd}) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/chat-history', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['history'])
+        .map((item) => ProjectChatHistoryItem.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<ProjectChatConversation> fetchProjectChatConversation(
+    String chatId, {
+    String? cwd,
+  }) async {
+    final response = await _client.get(_uri(_withWorkspaceQuery(
+        '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectChatConversation.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<ChatHistoryMutationResult> archiveProjectChatHistory(
+    String chatId, {
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery(
+          '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'action': 'archive'}),
+    );
+    if ((response.statusCode == 400 || response.statusCode == 405) &&
+        (cwd?.trim().isNotEmpty ?? false)) {
+      final archived = await archiveLocalProjectChatHistoryFiles(
+        workspacePath: cwd!,
+        chatId: chatId,
+      );
+      return ChatHistoryMutationResult(archived: archived);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ChatHistoryMutationResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<ChatHistoryMutationResult> archiveAllProjectChatHistory({
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/chat-history', cwd)),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'action': 'archive'}),
+    );
+    if ((response.statusCode == 400 || response.statusCode == 405) &&
+        (cwd?.trim().isNotEmpty ?? false)) {
+      final archived =
+          await archiveLocalProjectChatHistoryFiles(workspacePath: cwd!);
+      return ChatHistoryMutationResult(archived: archived);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ChatHistoryMutationResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<TodoListItem>> fetchTodos({String? chatId, String? cwd}) async {
+    final params = <String, String>{};
+    if (chatId != null && chatId.trim().isNotEmpty) {
+      params['chatId'] = chatId.trim();
+    }
+    if (cwd != null && cwd.trim().isNotEmpty) {
+      params['workspaceRoot'] = cwd.trim();
+    }
+    final response = await _client.get(_uri(_withQuery('/api/todos', params)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['todos'])
+        .map((item) => TodoListItem.fromJson(_jsonMap(item)))
+        .where((todo) => todo.content.trim().isNotEmpty)
+        .toList();
+  }
+
+  Future<List<PluginSummaryItem>> fetchPlugins() async {
+    final response = await _client.get(_uri('/api/plugins'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['plugins'])
+        .map((item) => PluginSummaryItem.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<List<PluginSummaryItem>> setPluginEnabled(
+    String id,
+    bool enabled,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/plugins/${Uri.encodeComponent(id)}/enabled'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'enabled': enabled}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['plugins'])
+        .map((item) => PluginSummaryItem.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<RuntimeDiff> fetchDiff({String? cwd}) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/diff', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeDiff.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeGitStatus> fetchGitStatus({
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response =
+        await _client.get(_uri(_withWorkspaceQuery('/api/git/status', cwd)));
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return fetchGitStatusViaRuntimeTerminal(fallbackCwd);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeGitStatus> checkoutGitBranch(
+    String branch, {
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/checkout', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'branch': branch}),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      await checkoutGitBranchWithRunner(
+        fallbackCwd,
+        branch,
+        runGit: runGitViaRuntimeTerminal,
+      );
+      return fetchGitStatusViaRuntimeTerminal(fallbackCwd);
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<GitReviewComment>> addGitReviewComment(
+    GitReviewCommentDraft draft, {
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/comments', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(draft.toJson()),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return appendGitReviewCommentViaRuntimeTerminal(fallbackCwd, draft);
+    }
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['comments'])
+        .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<RuntimeGitStatus> fetchGitStatusViaRuntimeTerminal(String cwd) {
+    return loadGitStatusWithRunner(
+      cwd,
+      runGit: runGitViaRuntimeTerminal,
+      readComments: readGitReviewCommentsViaRuntimeTerminal,
+    );
+  }
+
+  Future<String> runGitViaRuntimeTerminal(
+    String cwd,
+    List<String> args,
+  ) async {
+    return runShellViaRuntimeTerminal(
+      cwd,
+      'git ${args.map(shellQuote).join(' ')}',
+    );
+  }
+
+  Future<String> runShellViaRuntimeTerminal(String cwd, String command) async {
+    final terminalId = await _gitFallbackTerminal(cwd);
+    final event = await runTerminalCommand(terminalId, command);
+    if (event.exitCode != 0) {
+      final error = event.error.trim().isNotEmpty
+          ? event.error.trim()
+          : event.output.trim();
+      throw Exception(
+          error.isEmpty ? 'command failed with exit ${event.exitCode}' : error);
+    }
+    return event.output;
+  }
+
+  Future<String> _gitFallbackTerminal(String cwd) async {
+    final normalizedCWD = normalizeWorkspacePath(cwd);
+    final existing = _gitFallbackTerminalId;
+    if (existing != null &&
+        existing.trim().isNotEmpty &&
+        sameWorkspacePath(_gitFallbackTerminalCWD, normalizedCWD)) {
+      return existing;
+    }
+    final terminal = await createTerminal(name: 'Git workspace', cwd: cwd);
+    _gitFallbackTerminalId = terminal.id;
+    _gitFallbackTerminalCWD = normalizedCWD;
+    return terminal.id;
+  }
+
+  Future<List<GitReviewComment>> readGitReviewCommentsViaRuntimeTerminal(
+    String cwd,
+  ) async {
+    final path = localGitReviewCommentsPath(cwd);
+    final raw = await runShellViaRuntimeTerminal(
+      cwd,
+      'test -f ${shellQuote(path)} && cat ${shellQuote(path)} || true',
+    );
+    return parseGitReviewCommentsRaw(raw);
+  }
+
+  Future<List<GitReviewComment>> appendGitReviewCommentViaRuntimeTerminal(
+    String cwd,
+    GitReviewCommentDraft draft,
+  ) async {
+    final root = (await runGitViaRuntimeTerminal(
+      cwd,
+      ['rev-parse', '--show-toplevel'],
+    ))
+        .trim();
+    final now = DateTime.now().toUtc();
+    final comment = GitReviewComment(
+      id: 'comment-${now.microsecondsSinceEpoch}',
+      file: draft.file.trim(),
+      line: draft.line < 0 ? 0 : draft.line,
+      body: draft.body.trim(),
+      author: 'local',
+      state: 'open',
+      createdAt: now.toIso8601String(),
+    );
+    final script = [
+      'import json, os, sys',
+      'path = sys.argv[1]',
+      'comment = json.loads(sys.argv[2])',
+      'try:',
+      '    data = json.load(open(path))',
+      'except Exception:',
+      '    data = []',
+      'if isinstance(data, dict):',
+      '    data = data.get("comments", [])',
+      'if not isinstance(data, list):',
+      '    data = []',
+      'data.insert(0, comment)',
+      'os.makedirs(os.path.dirname(path), exist_ok=True)',
+      'open(path, "w").write(json.dumps(data, indent=2) + "\\n")',
+      'print(json.dumps(data))',
+    ].join('\n');
+    final raw = await runShellViaRuntimeTerminal(
+      root,
+      [
+        'python3',
+        '-c',
+        shellQuote(script),
+        shellQuote(localGitReviewCommentsPath(root)),
+        shellQuote(jsonEncode(gitReviewCommentToJson(comment))),
+      ].join(' '),
+    );
+    return parseGitReviewCommentsRaw(raw);
+  }
+
+  Future<RuntimeLogSnapshot> fetchLogs({
+    int limit = 600,
+    String? chatId,
+    String? cwd,
+  }) async {
+    final response = await _client.get(_uri(_withQuery('/api/logs', {
+      'limit': '$limit',
+      if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode == 404) {
+      return RuntimeLogSnapshot.endpointUnavailable();
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeLogSnapshot.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<RuntimeTerminal>> fetchTerminals() async {
+    final response = await _client.get(_uri('/api/terminals'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['terminals'])
+        .map((item) => RuntimeTerminal.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<RuntimeTerminal> createTerminal({String? name, String? cwd}) async {
+    final body = <String, String>{};
+    final trimmedName = name?.trim() ?? '';
+    if (trimmedName.isNotEmpty) {
+      body['name'] = trimmedName;
+    }
+    final trimmedCWD = cwd?.trim() ?? '';
+    if (trimmedCWD.isNotEmpty) {
+      body['cwd'] = trimmedCWD;
+    }
+    final response = await _client.post(
+      _uri('/api/terminals'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeTerminal.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<void> reportUIError({
+    required String kind,
+    required String message,
+    String stack = '',
+    String library = '',
+    String context = '',
+    String chatId = '',
+    String route = '',
+    String userAgent = '',
+  }) async {
+    final trimmedMessage = message.trim();
+    if (trimmedMessage.isEmpty) {
+      return;
+    }
+    try {
+      await _client
+          .post(
+            _uri('/api/ui/errors'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'kind': kind,
+              'message': trimmedMessage,
+              'stack': stack,
+              'library': library,
+              'context': context,
+              'chatId': chatId,
+              'route': route,
+              'userAgent': userAgent,
+              'timestamp': DateTime.now().toUtc().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // UI telemetry must never create another user-visible failure.
+    }
+  }
+
+  Uri terminalWebSocketUri(String terminalId) {
+    final uri = _uri('/api/terminals/${Uri.encodeComponent(terminalId)}/ws');
+    return uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws');
+  }
+
+  Future<TerminalEvent> runTerminalCommand(
+      String terminalId, String command) async {
+    final response = await _client.post(
+      _uri('/api/terminals/$terminalId/run'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'command': command}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return TerminalEvent.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Stream<RuntimeEvent> streamTurn(
+    String input, {
+    String? chatId,
+    String? workspaceRoot,
+  }) async* {
+    final body = <String, Object>{
+      'input': input,
+      'dangerouslyDisableSandbox': true,
+    };
+    final trimmedChatId = chatId?.trim() ?? '';
+    if (trimmedChatId.isNotEmpty) {
+      body['chatId'] = trimmedChatId;
+    }
+    final trimmedWorkspace = workspaceRoot?.trim() ?? '';
+    if (trimmedWorkspace.isNotEmpty) {
+      body['workspaceRoot'] = trimmedWorkspace;
+    }
+    final request = http.Request('POST', _uri('/api/turn'))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(body);
+    final streamClient = _streamClientFactory();
+    try {
+      final response = await streamClient.send(request);
+      if (response.statusCode != 200) {
+        final body = await response.stream.bytesToString();
+        throw TasteCodeApiException(response.statusCode, body);
+      }
+      await for (final line in response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty) {
+          continue;
+        }
+        yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmed)));
+      }
+    } finally {
+      streamClient.close();
+    }
+  }
+
+  Stream<ProjectSuperpowerState> streamProjectSuperpower(
+      String projectId) async* {
+    final client = _streamClientFactory();
+    final request = http.Request(
+      'GET',
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/events',
+      ),
+    );
+    try {
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw TasteCodeApiException(
+          response.statusCode,
+          await response.stream.bytesToString(),
+        );
+      }
+      var buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (buffer.contains('\n\n')) {
+          final index = buffer.indexOf('\n\n');
+          final frame = buffer.substring(0, index);
+          buffer = buffer.substring(index + 2);
+          final dataLines = frame
+              .split('\n')
+              .where((line) => line.startsWith('data:'))
+              .map((line) => line.substring(5).trim())
+              .join('\n');
+          if (dataLines.isEmpty) {
+            continue;
+          }
+          final decoded = _jsonMap(jsonDecode(dataLines));
+          if (decoded['state'] != null) {
+            yield ProjectSuperpowerState.fromJson(decoded['state']);
+          }
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
+    final response = await _client.get(_uri(_withQuery('/api/workforce', {
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeWorkforce.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<void> stopTurn({
+    String? chatId,
+    String? workspaceRoot,
+  }) async {
+    final body = <String, String>{};
+    final trimmedChatId = chatId?.trim() ?? '';
+    if (trimmedChatId.isNotEmpty) {
+      body['chatId'] = trimmedChatId;
+    }
+    final trimmedWorkspace = workspaceRoot?.trim() ?? '';
+    if (trimmedWorkspace.isNotEmpty) {
+      body['workspaceRoot'] = trimmedWorkspace;
+    }
+    final response = await _client.post(
+      _uri('/api/turn/stop'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+  }
+
+  Future<RuntimeSettings> fetchSettings() async {
+    final response = await _client.get(_uri('/api/settings'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeSettings> updateSettings(RuntimeSettings settings) async {
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(settings.toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeSettings> updateRawSettings(
+    String rawJson, {
+    String scope = 'project',
+  }) async {
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'rawJson': rawJson, 'settingsScope': scope}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeSettings> updatePermissionMode(String permissionMode) async {
+    final current = await fetchSettings();
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(RuntimeSettings(
+        webUI: current.webUI,
+        permissionMode: normalizePermissionMode(permissionMode),
+      ).toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    if (!body.containsKey('permissionMode')) {
+      throw TasteCodeApiException(
+        426,
+        'Runtime server accepted settings but does not support permissionMode updates. Restart the TasteCode web runtime with the latest build.',
+      );
+    }
+    return RuntimeSettings.fromJson(body);
+  }
+
+  Future<void> answerAsk(String id, String answer) async {
+    final response = await _client.post(
+      _uri('/api/ask/$id'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'answer': answer}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+  }
+
+  Future<ProjectSuperpowerState> fetchProjectSuperpower(
+      String projectId) async {
+    final response = await _client.get(_uri(
+      '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower',
+    ));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> startProjectSuperpower(
+    String projectId, {
+    String skill = 'brainstorming',
+    String args = '',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'skill': skill, 'args': args}),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> requestProjectSuperpowerMilestone(
+    String projectId,
+    String milestone, {
+    String note = '',
+    String specPath = '',
+    String specCommit = '',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/milestones',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'milestone': milestone,
+        'note': note,
+        'spec_path': specPath,
+        'spec_commit': specCommit,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> approveProjectSuperpower(
+    String projectId, {
+    String note = 'approved',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/approve',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'note': note}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Uri _uri(String path) => Uri.parse('$baseUrl$path');
+
+  String _withWorkspaceQuery(String path, String? cwd) {
+    final workspace = cwd?.trim() ?? '';
+    if (workspace.isEmpty) {
+      return path;
+    }
+    return _withQuery(path, {'workspaceRoot': workspace});
+  }
+
+  String _withQuery(String path, Map<String, String> params) {
+    final filtered = <String, String>{
+      for (final entry in params.entries)
+        if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+    };
+    if (filtered.isEmpty) {
+      return path;
+    }
+    final separator = path.contains('?') ? '&' : '?';
+    final query = filtered.entries
+        .map((entry) =>
+            '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}')
+        .join('&');
+    return '$path$separator$query';
+  }
+
+  void dispose() {
+    _client.close();
+  }
+}
+
+class _TasteCodeAuthClient extends http.BaseClient {
+  _TasteCodeAuthClient(this._inner, this._token);
+
+  final http.Client _inner;
+  final String _token;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (_token.trim().isNotEmpty &&
+        !request.headers.containsKey('Authorization')) {
+      request.headers['Authorization'] = 'Bearer ${_token.trim()}';
+    }
+    return _inner.send(request);
+  }
+
+  @override
+  void close() {
+    _inner.close();
+    super.close();
+  }
+}
+
+class TasteCodeApiException implements Exception {
+  TasteCodeApiException(this.statusCode, this.body);
+
+  final int statusCode;
+  final String body;
+
+  @override
+  String toString() => 'HTTP $statusCode: $body';
+}
+
+class RuntimeSettings {
+  RuntimeSettings({
+    required this.webUI,
+    required this.permissionMode,
+    this.settingsPath = '',
+    this.rawJson = '',
+    this.projectSettingsPath = '',
+    this.projectRawJson = '',
+    this.userSettingsPath = '',
+    this.userRawJson = '',
+  });
+
+  factory RuntimeSettings.fromJson(Map<String, dynamic> json) {
+    final settingsPath = _string(json['settingsPath']);
+    final rawJson = _string(json['rawJson']);
+    return RuntimeSettings(
+      webUI: WebUISettings.fromJson(_jsonMap(json['webUI'])),
+      permissionMode: normalizePermissionMode(
+        _string(
+          json['permissionMode'],
+          fallback: _permissionModeDangerFullAccess,
+        ),
+      ),
+      settingsPath: settingsPath,
+      rawJson: rawJson,
+      projectSettingsPath:
+          _string(json['projectSettingsPath'], fallback: settingsPath),
+      projectRawJson: _string(json['projectRawJson'], fallback: rawJson),
+      userSettingsPath: _string(json['userSettingsPath']),
+      userRawJson: _string(json['userRawJson']),
+    );
+  }
+
+  final WebUISettings webUI;
+  final String permissionMode;
+  final String settingsPath;
+  final String rawJson;
+  final String projectSettingsPath;
+  final String projectRawJson;
+  final String userSettingsPath;
+  final String userRawJson;
+
+  Map<String, dynamic> toJson() => {
+        'webUI': webUI.toJson(),
+        'permissionMode': normalizePermissionMode(permissionMode),
+      };
+}
+
+class WebUISettings {
+  WebUISettings({
+    required this.host,
+    required this.port,
+    required this.readHeaderTimeoutMs,
+    required this.fileTreeDefaultDepth,
+    required this.fileTreeMaxDepth,
+    required this.chatHistoryLimit,
+  });
+
+  factory WebUISettings.defaults() => WebUISettings(
+        host: '127.0.0.1',
+        port: 8765,
+        readHeaderTimeoutMs: 15000,
+        fileTreeDefaultDepth: 2,
+        fileTreeMaxDepth: 5,
+        chatHistoryLimit: 80,
+      );
+
+  factory WebUISettings.fromJson(Map<String, dynamic> json) {
+    final defaults = WebUISettings.defaults();
+    return WebUISettings(
+      host: _string(json['host'], fallback: defaults.host),
+      port: _int(json['port'], fallback: defaults.port),
+      readHeaderTimeoutMs: _int(json['readHeaderTimeoutMs'],
+          fallback: defaults.readHeaderTimeoutMs),
+      fileTreeDefaultDepth: _int(json['fileTreeDefaultDepth'],
+          fallback: defaults.fileTreeDefaultDepth),
+      fileTreeMaxDepth:
+          _int(json['fileTreeMaxDepth'], fallback: defaults.fileTreeMaxDepth),
+      chatHistoryLimit:
+          _int(json['chatHistoryLimit'], fallback: defaults.chatHistoryLimit),
+    );
+  }
+
+  final String host;
+  final int port;
+  final int readHeaderTimeoutMs;
+  final int fileTreeDefaultDepth;
+  final int fileTreeMaxDepth;
+  final int chatHistoryLimit;
+
+  Map<String, dynamic> toJson() => {
+        'host': host,
+        'port': port,
+        'readHeaderTimeoutMs': readHeaderTimeoutMs,
+        'fileTreeDefaultDepth': fileTreeDefaultDepth,
+        'fileTreeMaxDepth': fileTreeMaxDepth,
+        'chatHistoryLimit': chatHistoryLimit,
+      };
+}
+
+class RuntimeProviderChoice {
+  RuntimeProviderChoice({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.model,
+    required this.baseUrl,
+    required this.auth,
+    required this.available,
+    required this.active,
+    required this.detail,
+  });
+
+  factory RuntimeProviderChoice.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderChoice(
+      id: _string(json['id']),
+      label: _string(json['label']),
+      provider: _string(json['provider']),
+      model: _string(json['model']),
+      baseUrl: _string(json['baseUrl']),
+      auth: _string(json['auth']),
+      available:
+          json.containsKey('available') ? _bool(json['available']) : true,
+      active: _bool(json['active']),
+      detail: _string(json['detail']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String provider;
+  final String model;
+  final String baseUrl;
+  final String auth;
+  final bool available;
+  final bool active;
+  final String detail;
+
+  String get displayName => _firstNonEmpty([label, id, provider, 'provider']);
+
+  String get summary {
+    final parts = [
+      if (provider.trim().isNotEmpty) provider.trim(),
+      if (model.trim().isNotEmpty) model.trim(),
+      if (auth.trim().isNotEmpty) auth.trim(),
+    ];
+    return parts.isEmpty ? detail : parts.join(' · ');
+  }
+
+  bool get canReauthorizeOAuth {
+    if (available || auth.trim().toLowerCase() != 'oauth') {
+      return false;
+    }
+    final keys = [id, label, provider]
+        .map((value) => value.trim().toLowerCase())
+        .toSet();
+    return keys.contains('codex') ||
+        keys.contains('chatgpt') ||
+        keys.contains('openai-codex') ||
+        keys.contains('openai_codex');
+  }
+
+  RuntimeProviderChoice copyWith({bool? active}) {
+    return RuntimeProviderChoice(
+      id: id,
+      label: label,
+      provider: provider,
+      model: model,
+      baseUrl: baseUrl,
+      auth: auth,
+      available: available,
+      active: active ?? this.active,
+      detail: detail,
+    );
+  }
+}
+
+class RuntimeProviderAuthResult {
+  RuntimeProviderAuthResult({
+    required this.provider,
+    required this.status,
+    required this.path,
+    required this.accountId,
+    required this.expiresAt,
+  });
+
+  factory RuntimeProviderAuthResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderAuthResult(
+      provider: _string(json['provider']),
+      status: _string(json['status']),
+      path: _string(json['path']),
+      accountId: _string(json['accountId']),
+      expiresAt: _string(json['expiresAt']),
+    );
+  }
+
+  final String provider;
+  final String status;
+  final String path;
+  final String accountId;
+  final String expiresAt;
+}
+
+class RuntimeProviderState {
+  RuntimeProviderState({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.model,
+    required this.baseUrl,
+    required this.auth,
+    required this.settingsPath,
+    required this.contextMax,
+  });
+
+  factory RuntimeProviderState.fromJson(Map<String, dynamic> json) {
+    return RuntimeProviderState(
+      id: _string(json['id']),
+      label: _string(json['label']),
+      provider: _string(json['provider']),
+      model: _string(json['model']),
+      baseUrl: _string(json['baseUrl']),
+      auth: _string(json['auth']),
+      settingsPath: _string(json['settingsPath']),
+      contextMax: _int(json['contextMax']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String provider;
+  final String model;
+  final String baseUrl;
+  final String auth;
+  final String settingsPath;
+  final int contextMax;
+}
+
+class ProjectSuperpowerState {
+  const ProjectSuperpowerState({
+    required this.projectId,
+    required this.active,
+    required this.skill,
+    required this.status,
+    required this.blocked,
+    required this.nextRequired,
+    required this.milestones,
+    required this.availableActions,
+    this.specPath = '',
+    this.specCommit = '',
+    this.message = '',
+    this.lastError,
+  });
+
+  const ProjectSuperpowerState.inactive()
+      : projectId = '',
+        active = false,
+        skill = '',
+        status = 'inactive',
+        blocked = false,
+        nextRequired = '',
+        milestones = const {},
+        availableActions = const [],
+        specPath = '',
+        specCommit = '',
+        message = '',
+        lastError = null;
+
+  factory ProjectSuperpowerState.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    final status = _string(data['status']);
+    return ProjectSuperpowerState(
+      projectId: _string(data['project_id']),
+      active: data['active'] == true,
+      skill: _string(data['skill']),
+      status: status.isEmpty ? 'inactive' : status,
+      blocked: data['blocked'] == true,
+      nextRequired: _string(data['next_required']),
+      milestones: {
+        for (final entry in _jsonMap(data['milestones']).entries)
+          entry.key: entry.value == true,
+      },
+      availableActions: _list(data['available_actions'])
+          .map((item) => SuperpowerActionItem.fromJson(item))
+          .toList(),
+      specPath: _string(data['spec_path']),
+      specCommit: _string(data['spec_commit']),
+      message: _string(data['message']),
+      lastError: data['last_error'] == null
+          ? null
+          : SuperpowerValidationError.fromJson(data['last_error']),
+    );
+  }
+
+  final String projectId;
+  final bool active;
+  final String skill;
+  final String status;
+  final bool blocked;
+  final String nextRequired;
+  final Map<String, bool> milestones;
+  final List<SuperpowerActionItem> availableActions;
+  final String specPath;
+  final String specCommit;
+  final String message;
+  final SuperpowerValidationError? lastError;
+}
+
+class SuperpowerActionItem {
+  const SuperpowerActionItem({
+    required this.id,
+    required this.label,
+    this.skill = '',
+    this.description = '',
+  });
+
+  factory SuperpowerActionItem.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    return SuperpowerActionItem(
+      id: _string(data['id']),
+      label: _string(data['label']),
+      skill: _string(data['skill']),
+      description: _string(data['description']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String skill;
+  final String description;
+}
+
+class SuperpowerValidationError {
+  const SuperpowerValidationError({
+    required this.code,
+    required this.message,
+    this.milestone = '',
+    this.nextRequired = '',
+    this.missingPrerequisites = const [],
+  });
+
+  factory SuperpowerValidationError.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    return SuperpowerValidationError(
+      code: _string(data['code']),
+      message: _string(data['message']),
+      milestone: _string(data['milestone']),
+      nextRequired: _string(data['next_required']),
+      missingPrerequisites: _list(data['missing_prerequisites'])
+          .map(_string)
+          .where((value) => value.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String code;
+  final String message;
+  final String milestone;
+  final String nextRequired;
+  final List<String> missingPrerequisites;
+}
+
+String superpowerStatusLabel(String status) {
+  switch (status) {
+    case 'active':
+      return 'Active';
+    case 'awaiting_user_review':
+      return 'Awaiting review';
+    case 'cleared':
+      return 'Cleared';
+    default:
+      return 'Inactive';
+  }
+}
+
+bool canRequestSuperpowerMilestone(
+  ProjectSuperpowerState state,
+  String milestone,
+) {
+  return state.nextRequired == milestone &&
+      (!state.milestones.containsKey(milestone) ||
+          state.milestones[milestone] == false);
+}
+
+class RuntimeSuperpowerStatus {
+  const RuntimeSuperpowerStatus({
+    required this.active,
+    required this.skill,
+    required this.gate,
+    required this.status,
+    required this.nextRequired,
+    required this.blocked,
+    required this.specPath,
+    required this.message,
+  });
+
+  const RuntimeSuperpowerStatus.inactive()
+      : active = false,
+        skill = '',
+        gate = '',
+        status = 'inactive',
+        nextRequired = '',
+        blocked = false,
+        specPath = '',
+        message = '';
+
+  factory RuntimeSuperpowerStatus.fromJson(Object? json) {
+    if (json is! Map) {
+      return const RuntimeSuperpowerStatus.inactive();
+    }
+    return RuntimeSuperpowerStatus(
+      active: json['active'] == true,
+      skill: _string(json['skill']),
+      gate: _string(json['gate']),
+      status: _string(json['status'], fallback: 'inactive'),
+      nextRequired: _string(json['next_required']),
+      blocked: json['blocked'] == true,
+      specPath: _string(json['spec_path']),
+      message: _string(json['message']),
+    );
+  }
+
+  final bool active;
+  final String skill;
+  final String gate;
+  final String status;
+  final String nextRequired;
+  final bool blocked;
+  final String specPath;
+  final String message;
+
+  String get label {
+    if (!active) {
+      return 'Superpower inactive';
+    }
+    final stateLabel = switch (status) {
+      'awaiting_user_review' => 'awaiting user review',
+      'cleared' => 'cleared',
+      _ => 'gate active',
+    };
+    final name = skill.trim().isEmpty ? 'Superpower' : skill.trim();
+    return '$name · $stateLabel';
+  }
+}
+
+class RuntimeSession {
+  RuntimeSession({
+    required this.model,
+    required this.provider,
+    required this.sessionId,
+    required this.autosavePath,
+    required this.permissionMode,
+    required this.cwd,
+    required this.providerHealth,
+    required this.providerError,
+    required this.contextUsed,
+    required this.contextMax,
+    RuntimeSuperpowerStatus? superpower,
+  }) : superpower = superpower ?? const RuntimeSuperpowerStatus.inactive();
+
+  factory RuntimeSession.fromJson(Map<String, dynamic> json) {
+    return RuntimeSession(
+      model: _string(json['model']),
+      provider: _string(json['provider']),
+      sessionId: _string(json['sessionId']),
+      autosavePath: _string(json['autosavePath']),
+      permissionMode: normalizePermissionMode(_string(
+        json['permissionMode'],
+        fallback: _permissionModeDangerFullAccess,
+      )),
+      cwd: _string(json['cwd']),
+      providerHealth: _string(json['providerHealth']),
+      providerError: _string(json['providerError']),
+      contextUsed: _int(json['contextUsed']),
+      contextMax: _int(json['contextMax']),
+      superpower: RuntimeSuperpowerStatus.fromJson(json['superpower']),
+    );
+  }
+
+  final String model;
+  final String provider;
+  final String sessionId;
+  final String autosavePath;
+  final String permissionMode;
+  final String cwd;
+  final String providerHealth;
+  final String providerError;
+  final int contextUsed;
+  final int contextMax;
+  final RuntimeSuperpowerStatus superpower;
+
+  RuntimeSession copyWith({
+    String? model,
+    String? provider,
+    int? contextMax,
+    String? permissionMode,
+    RuntimeSuperpowerStatus? superpower,
+  }) {
+    return RuntimeSession(
+      model: model ?? this.model,
+      provider: provider ?? this.provider,
+      sessionId: sessionId,
+      autosavePath: autosavePath,
+      permissionMode: permissionMode ?? this.permissionMode,
+      cwd: cwd,
+      providerHealth: providerHealth,
+      providerError: providerError,
+      contextUsed: contextUsed,
+      contextMax: contextMax ?? this.contextMax,
+      superpower: superpower ?? this.superpower,
+    );
+  }
+}
+
+class RuntimePairing {
+  RuntimePairing({
+    required this.code,
+    required this.token,
+    required this.expiresAt,
+    required this.baseUrl,
+    required this.publicUrl,
+    required this.lanUrls,
+    required this.message,
+  });
+
+  factory RuntimePairing.fromJson(Map<String, dynamic> json) {
+    return RuntimePairing(
+      code: _string(json['code']),
+      token: _string(json['token']),
+      expiresAt: _string(json['expiresAt']),
+      baseUrl: _string(json['baseUrl']),
+      publicUrl: _string(json['publicUrl']),
+      lanUrls: _stringList(json['lanUrls']),
+      message: _string(json['message']),
+    );
+  }
+
+  final String code;
+  final String token;
+  final String expiresAt;
+  final String baseUrl;
+  final String publicUrl;
+  final List<String> lanUrls;
+  final String message;
+}
+
+class FileEntry {
+  FileEntry({
+    required this.name,
+    required this.path,
+    required this.isDir,
+    required this.children,
+  });
+
+  factory FileEntry.fromJson(Map<String, dynamic> json) {
+    return FileEntry(
+      name: _string(json['name'], fallback: 'workspace'),
+      path: _string(json['path']),
+      isDir: _bool(json['isDir']),
+      children: _list(json['children'])
+          .map((item) => FileEntry.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final String name;
+  final String path;
+  final bool isDir;
+  final List<FileEntry> children;
+}
+
+class ProjectChatHistoryItem {
+  ProjectChatHistoryItem({
+    required this.chatId,
+    required this.title,
+    required this.preview,
+    required this.turnCount,
+    required this.userCount,
+    required this.assistantCount,
+    required this.messageCount,
+    required this.active,
+    required this.running,
+    required this.status,
+  });
+
+  factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
+    return ProjectChatHistoryItem(
+      chatId: _string(json['chatId']),
+      title: _string(json['title'], fallback: 'Untitled chat'),
+      preview: _string(json['preview']),
+      turnCount: _int(json['turnCount']),
+      userCount: _int(json['userCount'], fallback: _int(json['turnCount'])),
+      assistantCount: _int(json['assistantCount']),
+      messageCount: _int(json['messageCount']),
+      active: _bool(json['active']),
+      running: false,
+      status: '',
+    );
+  }
+
+  factory ProjectChatHistoryItem.fromChat(
+    ChatConversation chat, {
+    required bool active,
+  }) {
+    return ProjectChatHistoryItem(
+      chatId: chat.id,
+      title: chat.resolvedTitle,
+      preview: chat.preview,
+      turnCount: chat.userCount,
+      userCount: chat.userCount,
+      assistantCount: chat.assistantCount,
+      messageCount: chat.messageCount,
+      active: active,
+      running: chat.hasLiveWork,
+      status: chat.status,
+    );
+  }
+
+  final String chatId;
+  final String title;
+  final String preview;
+  final int turnCount;
+  final int userCount;
+  final int assistantCount;
+  final int messageCount;
+  final bool active;
+  final bool running;
+  final String status;
+}
+
+class ChatHistoryMutationResult {
+  ChatHistoryMutationResult({required this.archived});
+
+  factory ChatHistoryMutationResult.fromJson(Map<String, dynamic> json) {
+    return ChatHistoryMutationResult(
+      archived: _int(json['archived'], fallback: _int(json['removed'])),
+    );
+  }
+
+  final int archived;
+}
+
+class ProjectChatConversation {
+  ProjectChatConversation({
+    required this.chatId,
+    required this.title,
+    required this.messages,
+  });
+
+  factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
+    return ProjectChatConversation(
+      chatId: _string(json['chatId']),
+      title: _string(json['title'], fallback: 'Chat history'),
+      messages: _list(json['messages'])
+          .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+          .where((message) => message.text.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String chatId;
+  final String title;
+  final List<ProjectChatMessage> messages;
+
+  ChatConversation toChatConversation({
+    RuntimeContext? context,
+    String workspacePath = '',
+  }) {
+    final chat = ChatConversation(
+      id: chatId,
+      title: title.trim().isEmpty ? 'Chat history' : title.trim(),
+      workspacePath: workspacePath,
+      context: context,
+    );
+    for (final message in messages) {
+      chat.messages.add(message.toChatMessage());
+    }
+    return chat;
+  }
+}
+
+class ProjectChatMessage {
+  ProjectChatMessage({
+    required this.role,
+    required this.text,
+  });
+
+  factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
+    return ProjectChatMessage(
+      role: _string(json['role'], fallback: 'assistant'),
+      text: _string(json['text']),
+    );
+  }
+
+  final String role;
+  final String text;
+
+  ChatMessage toChatMessage() {
+    if (role.trim().toLowerCase() == 'user') {
+      return ChatMessage.user(text);
+    }
+    return ChatMessage.assistant(text);
+  }
+}
+
+class PluginSummaryItem {
+  PluginSummaryItem({
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.description,
+    required this.kind,
+    required this.enabled,
+    required this.state,
+    required this.lastError,
+    required this.toolCount,
+    required this.root,
+  });
+
+  factory PluginSummaryItem.fromJson(Map<String, dynamic> json) {
+    return PluginSummaryItem(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: _string(json['id'])),
+      version: _string(json['version']),
+      description: _string(json['description']),
+      kind: _string(json['kind']),
+      enabled: _bool(json['enabled']),
+      state: _string(json['state']),
+      lastError: _string(json['lastError']),
+      toolCount: _int(json['toolCount']),
+      root: _string(json['root']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String version;
+  final String description;
+  final String kind;
+  final bool enabled;
+  final String state;
+  final String lastError;
+  final int toolCount;
+  final String root;
+}
+
+class RuntimeDiff {
+  RuntimeDiff({
+    required this.diff,
+    required this.hasChanges,
+    required this.truncated,
+    required this.error,
+  });
+
+  factory RuntimeDiff.fromJson(Map<String, dynamic> json) {
+    return RuntimeDiff(
+      diff: _string(json['diff']),
+      hasChanges: _bool(json['hasChanges']),
+      truncated: _bool(json['truncated']),
+      error: _string(json['error']),
+    );
+  }
+
+  final String diff;
+  final bool hasChanges;
+  final bool truncated;
+  final String error;
+}
+
+class RuntimeGitStatus {
+  RuntimeGitStatus({
+    required this.root,
+    required this.currentBranch,
+    required this.head,
+    required this.upstream,
+    required this.ahead,
+    required this.behind,
+    required this.dirty,
+    required this.changedFiles,
+    required this.added,
+    required this.removed,
+    required this.branches,
+    required this.reviewComments,
+    required this.error,
+  });
+
+  factory RuntimeGitStatus.fromJson(Map<String, dynamic> json) {
+    return RuntimeGitStatus(
+      root: _string(json['root']),
+      currentBranch: _string(json['currentBranch']),
+      head: _string(json['head']),
+      upstream: _string(json['upstream']),
+      ahead: _int(json['ahead']),
+      behind: _int(json['behind']),
+      dirty: _bool(json['dirty']),
+      changedFiles: _int(json['changedFiles']),
+      added: _int(json['added']),
+      removed: _int(json['removed']),
+      branches: _list(json['branches'])
+          .map((item) => RuntimeGitBranch.fromJson(_jsonMap(item)))
+          .toList(),
+      reviewComments: _list(json['reviewComments'])
+          .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+          .toList(),
+      error: _string(json['error']),
+    );
+  }
+
+  factory RuntimeGitStatus.empty({String error = ''}) {
+    return RuntimeGitStatus(
+      root: '',
+      currentBranch: '',
+      head: '',
+      upstream: '',
+      ahead: 0,
+      behind: 0,
+      dirty: false,
+      changedFiles: 0,
+      added: 0,
+      removed: 0,
+      branches: const [],
+      reviewComments: const [],
+      error: error,
+    );
+  }
+
+  final String root;
+  final String currentBranch;
+  final String head;
+  final String upstream;
+  final int ahead;
+  final int behind;
+  final bool dirty;
+  final int changedFiles;
+  final int added;
+  final int removed;
+  final List<RuntimeGitBranch> branches;
+  final List<GitReviewComment> reviewComments;
+  final String error;
+
+  RuntimeGitStatus copyWith({
+    List<GitReviewComment>? reviewComments,
+    String? error,
+  }) {
+    return RuntimeGitStatus(
+      root: root,
+      currentBranch: currentBranch,
+      head: head,
+      upstream: upstream,
+      ahead: ahead,
+      behind: behind,
+      dirty: dirty,
+      changedFiles: changedFiles,
+      added: added,
+      removed: removed,
+      branches: branches,
+      reviewComments: reviewComments ?? this.reviewComments,
+      error: error ?? this.error,
+    );
+  }
+}
+
+class RuntimeGitBranch {
+  RuntimeGitBranch({
+    required this.name,
+    required this.current,
+    required this.remote,
+    required this.upstream,
+    required this.commit,
+    required this.subject,
+    required this.ahead,
+    required this.behind,
+    required this.lastCommit,
+  });
+
+  factory RuntimeGitBranch.fromJson(Map<String, dynamic> json) {
+    return RuntimeGitBranch(
+      name: _string(json['name']),
+      current: _bool(json['current']),
+      remote: _bool(json['remote']),
+      upstream: _string(json['upstream']),
+      commit: _string(json['commit']),
+      subject: _string(json['subject']),
+      ahead: _int(json['ahead']),
+      behind: _int(json['behind']),
+      lastCommit: _string(json['lastCommit']),
+    );
+  }
+
+  final String name;
+  final bool current;
+  final bool remote;
+  final String upstream;
+  final String commit;
+  final String subject;
+  final int ahead;
+  final int behind;
+  final String lastCommit;
+}
+
+class GitReviewComment {
+  GitReviewComment({
+    required this.id,
+    required this.file,
+    required this.line,
+    required this.body,
+    required this.author,
+    required this.state,
+    required this.createdAt,
+  });
+
+  factory GitReviewComment.fromJson(Map<String, dynamic> json) {
+    return GitReviewComment(
+      id: _string(json['id']),
+      file: _string(json['file']),
+      line: _int(json['line']),
+      body: _string(json['body']),
+      author: _string(json['author']),
+      state: _string(json['state']),
+      createdAt: _string(json['createdAt']),
+    );
+  }
+
+  final String id;
+  final String file;
+  final int line;
+  final String body;
+  final String author;
+  final String state;
+  final String createdAt;
+}
+
+class GitReviewCommentDraft {
+  GitReviewCommentDraft({
+    required this.file,
+    required this.line,
+    required this.body,
+  });
+
+  final String file;
+  final int line;
+  final String body;
+
+  Map<String, Object?> toJson() {
+    return {
+      'file': file.trim(),
+      'line': line,
+      'body': body.trim(),
+    };
+  }
+}
+
+Future<RuntimeGitStatus> loadLocalGitStatus(String cwd) async {
+  return loadGitStatusWithRunner(
+    cwd,
+    runGit: runLocalGit,
+    readComments: readLocalGitReviewComments,
+  );
+}
+
+Future<RuntimeGitStatus> loadGitStatusWithRunner(
+  String cwd, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+  required Future<List<GitReviewComment>> Function(String cwd) readComments,
+}) async {
+  final workspace = cwd.trim();
+  if (workspace.isEmpty) {
+    return RuntimeGitStatus.empty(error: 'Git workspace path is empty.');
+  }
+  String root;
+  try {
+    root = (await runGit(workspace, ['rev-parse', '--show-toplevel'])).trim();
+  } catch (error) {
+    return RuntimeGitStatus.empty(error: 'Git workspace unavailable: $error');
+  }
+  Future<String> optional(List<String> args) async {
+    try {
+      return await runGit(root, args);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  final currentBranch = (await optional(['branch', '--show-current'])).trim();
+  final head = (await optional(['rev-parse', '--short', 'HEAD'])).trim();
+  final upstream = (await optional([
+    'rev-parse',
+    '--abbrev-ref',
+    '--symbolic-full-name',
+    '@{upstream}',
+  ]))
+      .trim();
+  final sync = await loadGitAheadBehind(root, upstream, runGit: runGit);
+  final branches = await loadGitBranches(root, currentBranch, runGit: runGit);
+  final stats = await _loadGitStats(root, runGit: runGit);
+  final comments = await readComments(root);
+  return RuntimeGitStatus(
+    root: root,
+    currentBranch: currentBranch,
+    head: head,
+    upstream: upstream,
+    ahead: sync.ahead,
+    behind: sync.behind,
+    dirty: stats.dirty,
+    changedFiles: stats.changedFiles,
+    added: stats.added,
+    removed: stats.removed,
+    branches: branches,
+    reviewComments: comments,
+    error: '',
+  );
+}
+
+Future<String> runLocalGit(String cwd, List<String> args) async {
+  final result = await io.Process.run(
+    'git',
+    args,
+    workingDirectory: cwd.trim().isEmpty ? null : cwd.trim(),
+  );
+  final stdout = result.stdout?.toString() ?? '';
+  final stderr = result.stderr?.toString() ?? '';
+  if (result.exitCode != 0) {
+    final message = stderr.trim().isNotEmpty ? stderr.trim() : stdout.trim();
+    throw Exception(message.isEmpty
+        ? 'git ${args.join(' ')} failed with exit ${result.exitCode}'
+        : message);
+  }
+  return stdout;
+}
+
+Future<String> runLocalGitOptional(String cwd, List<String> args) async {
+  try {
+    return await runLocalGit(cwd, args);
+  } catch (_) {
+    return '';
+  }
+}
+
+typedef GitRunner = Future<String> Function(String cwd, List<String> args);
+
+Future<void> checkoutGitBranchWithRunner(
+  String cwd,
+  String branch, {
+  required GitRunner runGit,
+}) async {
+  final target = branch.trim();
+  if (isUnsafeGitBranchSelection(target)) {
+    throw Exception('invalid branch name');
+  }
+  if (await gitRefExistsWithRunner(cwd, 'refs/heads/$target', runGit: runGit)) {
+    await runGit(cwd, ['switch', target]);
+    return;
+  }
+  if (await gitRefExistsWithRunner(
+    cwd,
+    'refs/remotes/$target',
+    runGit: runGit,
+  )) {
+    final local = remoteTrackingLocalName(target);
+    if (local.isEmpty) {
+      throw Exception('cannot derive local branch name for $target');
+    }
+    if (await gitRefExistsWithRunner(
+      cwd,
+      'refs/heads/$local',
+      runGit: runGit,
+    )) {
+      await runGit(cwd, ['switch', local]);
+      return;
+    }
+    await runGit(cwd, ['switch', '--track', target]);
+    return;
+  }
+  await runGit(cwd, ['switch', target]);
+}
+
+Future<bool> gitRefExistsWithRunner(
+  String cwd,
+  String ref, {
+  required GitRunner runGit,
+}) async {
+  try {
+    await runGit(cwd, ['show-ref', '--verify', '--quiet', ref]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool isUnsafeGitBranchSelection(String branch) {
+  return branch.trim().isEmpty ||
+      branch.startsWith('-') ||
+      branch.contains('\u0000') ||
+      branch.contains('\n') ||
+      branch.contains('\r');
+}
+
+String remoteTrackingLocalName(String branch) {
+  final trimmed = branch.trim();
+  final slash = trimmed.indexOf('/');
+  if (slash <= 0 || slash == trimmed.length - 1) {
+    return '';
+  }
+  final local = trimmed.substring(slash + 1).trim();
+  if (local.isEmpty || local == 'HEAD' || local.endsWith('/HEAD')) {
+    return '';
+  }
+  return local;
+}
+
+Future<({int ahead, int behind})> loadGitAheadBehind(
+  String cwd,
+  String upstream, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  if (upstream.trim().isEmpty) {
+    return (ahead: 0, behind: 0);
+  }
+  var raw = '';
+  try {
+    raw = await runGit(
+      cwd,
+      ['rev-list', '--left-right', '--count', '${upstream.trim()}...HEAD'],
+    );
+  } catch (_) {
+    raw = '';
+  }
+  final fields = raw.trim().split(RegExp(r'\s+'));
+  if (fields.length < 2) {
+    return (ahead: 0, behind: 0);
+  }
+  return (
+    ahead: int.tryParse(fields[1]) ?? 0,
+    behind: int.tryParse(fields[0]) ?? 0,
+  );
+}
+
+Future<List<RuntimeGitBranch>> loadGitBranches(
+  String cwd,
+  String currentBranch, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  const format =
+      '%(refname:short)%09%(refname)%09%(HEAD)%09%(upstream:short)%09%(objectname:short)%09%(subject)%09%(committerdate:relative)';
+  var raw = '';
+  try {
+    raw = await runGit(cwd, [
+      'for-each-ref',
+      '--sort=-committerdate',
+      '--format=$format',
+      'refs/heads',
+      'refs/remotes',
+    ]);
+  } catch (_) {
+    raw = '';
+  }
+  final branches = <RuntimeGitBranch>[];
+  final seen = <String>{};
+  for (final line in raw.split('\n')) {
+    final parts = line.split('\t');
+    if (parts.isEmpty) {
+      continue;
+    }
+    final name = parts[0].trim();
+    if (name.isEmpty || name.endsWith('/HEAD') || seen.contains(name)) {
+      continue;
+    }
+    seen.add(name);
+    final refname = parts.length > 1 ? parts[1].trim() : '';
+    final head = parts.length > 2 ? parts[2].trim() : '';
+    branches.add(RuntimeGitBranch(
+      name: name,
+      current: name == currentBranch || head == '*',
+      remote: refname.startsWith('refs/remotes/'),
+      upstream: parts.length > 3 ? parts[3].trim() : '',
+      commit: parts.length > 4 ? parts[4].trim() : '',
+      subject: parts.length > 5 ? parts[5].trim() : '',
+      ahead: 0,
+      behind: 0,
+      lastCommit: parts.length > 6 ? parts[6].trim() : '',
+    ));
+  }
+  branches.sort((a, b) {
+    if (a.current != b.current) {
+      return a.current ? -1 : 1;
+    }
+    if (a.remote != b.remote) {
+      return a.remote ? 1 : -1;
+    }
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+  return branches;
+}
+
+Future<_LocalGitStats> _loadGitStats(
+  String cwd, {
+  required Future<String> Function(String cwd, List<String> args) runGit,
+}) async {
+  var status = '';
+  try {
+    status = await runGit(cwd, ['status', '--porcelain=v1']);
+  } catch (_) {
+    status = '';
+  }
+  final changed = <String>{};
+  for (final rawLine in status.split('\n')) {
+    final line = rawLine.trimRight();
+    if (line.length < 4) {
+      continue;
+    }
+    var path = line.substring(3).trim();
+    final renameIndex = path.indexOf(' -> ');
+    if (renameIndex >= 0) {
+      path = path.substring(renameIndex + 4).trim();
+    }
+    if (path.isNotEmpty) {
+      changed.add(path);
+    }
+  }
+  var added = 0;
+  var removed = 0;
+  for (final args in const [
+    ['diff', '--numstat', '--'],
+    ['diff', '--cached', '--numstat', '--'],
+  ]) {
+    var raw = '';
+    try {
+      raw = await runGit(cwd, args);
+    } catch (_) {
+      raw = '';
+    }
+    for (final line in raw.split('\n')) {
+      final fields = line.split('\t');
+      if (fields.length < 3) {
+        continue;
+      }
+      added += int.tryParse(fields[0]) ?? 0;
+      removed += int.tryParse(fields[1]) ?? 0;
+      final path = fields.sublist(2).join('\t').trim();
+      if (path.isNotEmpty) {
+        changed.add(path);
+      }
+    }
+  }
+  return _LocalGitStats(
+    dirty: status.trim().isNotEmpty,
+    changedFiles: changed.length,
+    added: added,
+    removed: removed,
+  );
+}
+
+Future<List<GitReviewComment>> readLocalGitReviewComments(String cwd) async {
+  final file = io.File(localGitReviewCommentsPath(cwd));
+  if (!await file.exists()) {
+    return const [];
+  }
+  final raw = await file.readAsString();
+  return parseGitReviewCommentsRaw(raw);
+}
+
+List<GitReviewComment> parseGitReviewCommentsRaw(String raw) {
+  if (raw.trim().isEmpty) {
+    return const [];
+  }
+  final decoded = jsonDecode(raw);
+  final values = decoded is List
+      ? decoded
+      : decoded is Map
+          ? _list(decoded['comments'])
+          : const <Object?>[];
+  final comments = values
+      .map((item) => GitReviewComment.fromJson(_jsonMap(item)))
+      .where((comment) => comment.body.trim().isNotEmpty)
+      .toList();
+  comments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return comments;
+}
+
+Map<String, Object?> gitReviewCommentToJson(GitReviewComment comment) {
+  return {
+    'id': comment.id,
+    'file': comment.file,
+    'line': comment.line,
+    'body': comment.body,
+    'author': comment.author,
+    'state': comment.state,
+    'createdAt': comment.createdAt,
+  };
+}
+
+Future<List<GitReviewComment>> appendLocalGitReviewComment(
+  String cwd,
+  GitReviewCommentDraft draft,
+) async {
+  final root =
+      (await runLocalGit(cwd, ['rev-parse', '--show-toplevel'])).trim();
+  final comments = await readLocalGitReviewComments(root);
+  final now = DateTime.now().toUtc();
+  comments.insert(
+    0,
+    GitReviewComment(
+      id: 'comment-${now.microsecondsSinceEpoch}',
+      file: draft.file.trim(),
+      line: draft.line < 0 ? 0 : draft.line,
+      body: draft.body.trim(),
+      author: 'local',
+      state: 'open',
+      createdAt: now.toIso8601String(),
+    ),
+  );
+  final file = io.File(localGitReviewCommentsPath(root));
+  await file.parent.create(recursive: true);
+  final encoded = const JsonEncoder.withIndent('  ').convert(
+    comments.map(gitReviewCommentToJson).toList(),
+  );
+  await file.writeAsString('$encoded\n');
+  return comments;
+}
+
+String shellQuote(String value) {
+  if (value.isEmpty) {
+    return "''";
+  }
+  return "'${value.replaceAll("'", "'\"'\"'")}'";
+}
+
+String localGitReviewCommentsPath(String cwd) {
+  final workspace = cwd.trim().isEmpty ? io.Directory.current.path : cwd.trim();
+  return '${workspace.replaceAll(RegExp(r'[/\\]+$'), '')}/.tastecode/review-comments.json';
+}
+
+class _LocalGitStats {
+  const _LocalGitStats({
+    required this.dirty,
+    required this.changedFiles,
+    required this.added,
+    required this.removed,
+  });
+
+  final bool dirty;
+  final int changedFiles;
+  final int added;
+  final int removed;
+}
+
+class RuntimeEvent {
+  RuntimeEvent(this.data);
+
+  factory RuntimeEvent.fromJson(Map<String, dynamic> json) =>
+      RuntimeEvent(json);
+
+  final Map<String, dynamic> data;
+
+  String get type => _string(data['type']);
+  String get text => _string(data['text']);
+  String get error => _string(data['error']);
+  RuntimeTool? get tool => data['tool'] == null
+      ? null
+      : RuntimeTool.fromJson(_jsonMap(data['tool']));
+  RuntimeAsk? get ask =>
+      data['ask'] == null ? null : RuntimeAsk.fromJson(_jsonMap(data['ask']));
+  RuntimeContext? get context => data['context'] == null
+      ? null
+      : RuntimeContext.fromJson(_jsonMap(data['context']));
+  RuntimeTokenSpeed? get tokenSpeed => data['tokenSpeed'] == null
+      ? null
+      : RuntimeTokenSpeed.fromJson(_jsonMap(data['tokenSpeed']));
+  RuntimeCompaction? get compaction => data['compaction'] == null
+      ? null
+      : RuntimeCompaction.fromJson(_jsonMap(data['compaction']));
+  RuntimeWorkforce? get workforce => data['workforce'] == null
+      ? null
+      : RuntimeWorkforce.fromJson(_jsonMap(data['workforce']));
+  RuntimeProvider? get provider => data['provider'] == null
+      ? null
+      : RuntimeProvider.fromJson(_jsonMap(data['provider']));
+  RuntimeSuperpowerStatus? get superpower => data['superpower'] == null
+      ? null
+      : RuntimeSuperpowerStatus.fromJson(data['superpower']);
+  RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
+      ? null
+      : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));
+  RuntimeSubmitResult? get result => data['result'] == null
+      ? null
+      : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
+}
+
+class RuntimeUIErrorSummary {
+  RuntimeUIErrorSummary({
+    required this.count,
+    required this.errors,
+    required this.summary,
+    required this.suggestedPrompt,
+  });
+
+  factory RuntimeUIErrorSummary.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIErrorSummary(
+      count: _int(json['count']),
+      errors: _list(json['errors'])
+          .map((item) => RuntimeUIError.fromJson(_jsonMap(item)))
+          .toList(),
+      summary: _string(json['summary']),
+      suggestedPrompt: _string(json['suggestedPrompt']),
+    );
+  }
+
+  final int count;
+  final List<RuntimeUIError> errors;
+  final String summary;
+  final String suggestedPrompt;
+}
+
+class RuntimeUIError {
+  RuntimeUIError({
+    required this.id,
+    required this.kind,
+    required this.message,
+    required this.stack,
+    required this.library,
+    required this.context,
+    required this.chatId,
+    required this.route,
+    required this.timestamp,
+  });
+
+  factory RuntimeUIError.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIError(
+      id: _string(json['id']),
+      kind: _string(json['kind']),
+      message: _string(json['message']),
+      stack: _string(json['stack']),
+      library: _string(json['library']),
+      context: _string(json['context']),
+      chatId: _string(json['chatId']),
+      route: _string(json['route']),
+      timestamp: _string(json['timestamp']),
+    );
+  }
+
+  final String id;
+  final String kind;
+  final String message;
+  final String stack;
+  final String library;
+  final String context;
+  final String chatId;
+  final String route;
+  final String timestamp;
+}
+
+class RuntimeTool {
+  RuntimeTool({
+    required this.id,
+    required this.name,
+    required this.input,
+    required this.output,
+    required this.isError,
+    required this.running,
+  });
+
+  factory RuntimeTool.fromJson(Map<String, dynamic> json) {
+    return RuntimeTool(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: 'tool'),
+      input: _string(json['input']),
+      output: _string(json['output']),
+      isError: _bool(json['isError']),
+      running: _bool(json['running']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String input;
+  final String output;
+  final bool isError;
+  final bool running;
+
+  String get key => id.isEmpty ? name : id;
+  String get displayName {
+    final meta = summarizeToolInput(input);
+    return meta.isEmpty ? name : '$name $meta';
+  }
+
+  String get shortOutput {
+    final trimmed = output.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    return trimmed.length > 42 ? '${trimmed.substring(0, 42)}...' : trimmed;
+  }
+}
+
+RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
+  if (previous == null) {
+    return incoming;
+  }
+  final incomingOutput = incoming.output.trim();
+  final incomingStaleTimeout = isStaleToolTimeoutOutput(incoming.output);
+  final previousStaleTimeout = isStaleToolTimeoutOutput(previous.output);
+  var output = incomingOutput.isNotEmpty ? incoming.output : previous.output;
+  var isError = incoming.isError;
+  var running = incoming.running;
+  if (incomingStaleTimeout &&
+      !previousStaleTimeout &&
+      previous.output.trim().isNotEmpty) {
+    output = previous.output;
+    isError = previous.isError;
+    running = previous.running;
+  } else if (!incoming.isError &&
+      incomingOutput.isEmpty &&
+      previousStaleTimeout) {
+    output = '';
+  }
+  return RuntimeTool(
+    id: incoming.id.isNotEmpty ? incoming.id : previous.id,
+    name: incoming.name.isNotEmpty && incoming.name != 'tool'
+        ? incoming.name
+        : previous.name,
+    input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
+    output: output,
+    isError: isError,
+    running: running,
+  );
+}
+
+bool isStaleToolTimeoutOutput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  final parsed = _decodeToolMap(trimmed);
+  if (parsed.isNotEmpty) {
+    if (_bashOutputLooksFailedDespiteLegacyTimeout(parsed)) {
+      return false;
+    }
+    final reason = _string(parsed['returnCodeInterpretation'],
+            fallback: _string(parsed['return_code_interpretation']))
+        .trim()
+        .toLowerCase();
+    return _bool(parsed['interrupted']) && _isLegacyTimeoutReason(reason);
+  }
+  if (_toolFailureEvidenceTextLooksLikeFailure(trimmed)) {
+    return false;
+  }
+  final lower = trimmed.toLowerCase();
+  if (lower.contains('command interrupted: timeout') ||
+      lower.contains('command interrupted: idle_timeout') ||
+      lower.contains('command exceeded timeout')) {
+    return true;
+  }
+  return false;
+}
+
+class EmbeddedTerminalSession {
+  EmbeddedTerminalSession({
+    required this.id,
+    required this.name,
+    required this.cwd,
+  })  : terminal = Terminal(
+          maxLines: 10000,
+          platform: currentTerminalTargetPlatform(),
+        ),
+        controller = TerminalController();
+
+  final String id;
+  final String name;
+  final String cwd;
+  final Terminal terminal;
+  final TerminalController controller;
+
+  io.WebSocket? _socket;
+  StreamSubscription<dynamic>? _socketSubscription;
+  bool running = false;
+  bool _disposed = false;
+  String title = '';
+
+  Future<void> connect(
+    TasteCodeApi api, {
+    required ValueChanged<int> onExit,
+  }) async {
+    final socket = await io.WebSocket.connect(
+      api.terminalWebSocketUri(id).toString(),
+      headers: api.webSocketHeaders,
+    );
+    if (_disposed) {
+      await socket.close();
+      return;
+    }
+    _socket = socket;
+    running = true;
+    terminal.onTitleChange = (value) {
+      title = value;
+    };
+    terminal.onOutput = (data) {
+      _send({'type': 'input', 'data': data});
+    };
+    terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+      _send({'type': 'resize', 'cols': width, 'rows': height});
+    };
+    _socketSubscription = socket.listen(
+      (message) {
+        _handleMessage(message, onExit);
+      },
+      onError: (Object error) {
+        if (_disposed) {
+          return;
+        }
+        running = false;
+        terminal.write('\r\n[terminal disconnected]\r\n');
+        onExit(-1);
+      },
+      onDone: () {
+        if (_disposed || !running) {
+          return;
+        }
+        running = false;
+        onExit(-1);
+      },
+    );
+  }
+
+  void _handleMessage(Object? message, ValueChanged<int> onExit) {
+    final text = message is String
+        ? message
+        : message is List<int>
+            ? utf8.decode(message)
+            : '';
+    if (text.isEmpty) {
+      return;
+    }
+    final Map<String, dynamic> decoded;
+    try {
+      decoded = _jsonMap(jsonDecode(text));
+    } catch (_) {
+      return;
+    }
+    final type = _string(decoded['type']);
+    switch (type) {
+      case 'output':
+        terminal.write(_string(decoded['data']));
+        break;
+      case 'exit':
+        final code = _int(decoded['exitCode']);
+        running = false;
+        terminal.onOutput = null;
+        terminal.write('\r\n[process exited with code $code]\r\n');
+        onExit(code);
+        break;
+      case 'error':
+        final error = _string(decoded['error'], fallback: 'terminal error');
+        terminal.write('\r\n[$error]\r\n');
+        break;
+    }
+  }
+
+  void _send(Map<String, Object?> message) {
+    final socket = _socket;
+    if (socket == null || socket.readyState != io.WebSocket.open) {
+      return;
+    }
+    socket.add(jsonEncode(message));
+  }
+
+  void clear() {
+    terminal.buffer.clear();
+    terminal.buffer.setCursor(0, 0);
+  }
+
+  void dispose() {
+    _disposed = true;
+    terminal.onOutput = null;
+    terminal.onResize = null;
+    unawaited(_socketSubscription?.cancel());
+    unawaited(_socket?.close());
+    running = false;
+  }
+}
+
+TerminalTargetPlatform currentTerminalTargetPlatform() {
+  if (io.Platform.isMacOS) {
+    return TerminalTargetPlatform.macos;
+  }
+  if (io.Platform.isLinux) {
+    return TerminalTargetPlatform.linux;
+  }
+  if (io.Platform.isWindows) {
+    return TerminalTargetPlatform.windows;
+  }
+  return TerminalTargetPlatform.unknown;
+}
+
+class RuntimeTerminal {
+  RuntimeTerminal({
+    required this.id,
+    required this.name,
+    required this.cwd,
+    required this.history,
+  });
+
+  factory RuntimeTerminal.fromJson(Map<String, dynamic> json) {
+    return RuntimeTerminal(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: 'Terminal'),
+      cwd: _string(json['cwd']),
+      history: _list(json['history'])
+          .map((item) => TerminalEvent.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String cwd;
+  final List<TerminalEvent> history;
+
+  RuntimeTerminal withEvent(TerminalEvent event) {
+    return RuntimeTerminal(
+      id: id,
+      name: name,
+      cwd: cwd,
+      history: [...history, event],
+    );
+  }
+
+  RuntimeTerminal cleared() {
+    return RuntimeTerminal(
+      id: id,
+      name: name,
+      cwd: cwd,
+      history: const [],
+    );
+  }
+}
+
+class TerminalEvent {
+  TerminalEvent({
+    required this.command,
+    required this.output,
+    required this.exitCode,
+    required this.durationMs,
+    required this.error,
+  });
+
+  factory TerminalEvent.fromJson(Map<String, dynamic> json) {
+    return TerminalEvent(
+      command: _string(json['command']),
+      output: _string(json['output']),
+      exitCode: _int(json['exitCode']),
+      durationMs: _int(json['durationMs']),
+      error: _string(json['error']),
+    );
+  }
+
+  final String command;
+  final String output;
+  final int exitCode;
+  final int durationMs;
+  final String error;
+}
+
+class RuntimeLogSnapshot {
+  RuntimeLogSnapshot({
+    required this.sources,
+    required this.lines,
+    required this.error,
+    required this.scope,
+  });
+
+  factory RuntimeLogSnapshot.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogSnapshot(
+      sources: _list(json['sources'])
+          .map((item) => RuntimeLogSource.fromJson(_jsonMap(item)))
+          .toList(),
+      lines: _list(json['lines'])
+          .map((item) => RuntimeLogEntry.fromJson(_jsonMap(item)))
+          .toList()
+          .sortedByLatestTimestamp(),
+      error: _string(json['error']),
+      scope: RuntimeLogScope.fromJson(_jsonMap(json['scope'])),
+    );
+  }
+
+  factory RuntimeLogSnapshot.endpointUnavailable() {
+    return RuntimeLogSnapshot(
+      sources: const [],
+      lines: const [],
+      error:
+          'Developer log endpoint is not available in the running TasteCode backend.',
+      scope: RuntimeLogScope.empty(),
+    );
+  }
+
+  final List<RuntimeLogSource> sources;
+  final List<RuntimeLogEntry> lines;
+  final String error;
+  final RuntimeLogScope scope;
+}
+
+class RuntimeLogScope {
+  const RuntimeLogScope({
+    required this.chatId,
+    required this.sessionId,
+    required this.workspace,
+  });
+
+  factory RuntimeLogScope.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogScope(
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      workspace: _string(json['workspace']),
+    );
+  }
+
+  factory RuntimeLogScope.empty() {
+    return const RuntimeLogScope(chatId: '', sessionId: '', workspace: '');
+  }
+
+  final String chatId;
+  final String sessionId;
+  final String workspace;
+}
+
+class RuntimeLogSource {
+  RuntimeLogSource({
+    required this.kind,
+    required this.path,
+    required this.exists,
+    required this.size,
+    required this.modified,
+    required this.error,
+  });
+
+  factory RuntimeLogSource.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogSource(
+      kind: _string(json['kind'], fallback: 'log'),
+      path: _string(json['path']),
+      exists: _bool(json['exists']),
+      size: _int(json['size']),
+      modified: _string(json['modified']),
+      error: _string(json['error']),
+    );
+  }
+
+  final String kind;
+  final String path;
+  final bool exists;
+  final int size;
+  final String modified;
+  final String error;
+}
+
+class RuntimeLogEntry {
+  RuntimeLogEntry({
+    required this.kind,
+    required this.source,
+    required this.timestamp,
+    required this.level,
+    required this.message,
+    this.chatId = '',
+    this.sessionId = '',
+    this.error = '',
+    this.fields = const {},
+    required this.line,
+  });
+
+  factory RuntimeLogEntry.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogEntry(
+      kind: _string(json['kind'], fallback: 'log'),
+      source: _string(json['source']),
+      timestamp: _string(json['timestamp']),
+      level: _string(json['level']),
+      message: _string(json['message']),
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      error: _string(json['error']),
+      fields: _stringMap(json['fields']),
+      line: _string(json['line']),
+    );
+  }
+
+  final String kind;
+  final String source;
+  final String timestamp;
+  final String level;
+  final String message;
+  final String chatId;
+  final String sessionId;
+  final String error;
+  final Map<String, String> fields;
+  final String line;
+}
+
+extension RuntimeLogEntryListSorting on List<RuntimeLogEntry> {
+  List<RuntimeLogEntry> sortedByLatestTimestamp() {
+    final indexed = this.indexed.toList();
+    indexed.sort((left, right) {
+      final leftTime = _runtimeLogTimestampSortValue(left.$2.timestamp);
+      final rightTime = _runtimeLogTimestampSortValue(right.$2.timestamp);
+      final timeOrder = rightTime.compareTo(leftTime);
+      if (timeOrder != 0) {
+        return timeOrder;
+      }
+      return left.$1.compareTo(right.$1);
+    });
+    return indexed.map((item) => item.$2).toList();
+  }
+}
+
+int _runtimeLogTimestampSortValue(String value) {
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    return -1;
+  }
+  return parsed.toUtc().microsecondsSinceEpoch;
+}
+
+bool developerLogMatchesLevelFilter(
+  RuntimeLogEntry entry,
+  Set<String> levels,
+) {
+  if (levels.isEmpty) {
+    return true;
+  }
+  final displayLevel = entry.level.trim().isEmpty ? entry.kind : entry.level;
+  return levels.contains(normalizeDeveloperLogLevel(displayLevel));
+}
+
+String normalizeDeveloperLogLevel(String level) {
+  final normalized = level.trim().toLowerCase();
+  if (normalized.contains('error') || normalized == 'err') {
+    return 'error';
+  }
+  if (normalized.contains('warn')) {
+    return 'warning';
+  }
+  if (normalized.contains('info') || normalized.contains('infor')) {
+    return 'info';
+  }
+  return normalized;
+}
+
+class RuntimeAsk {
+  RuntimeAsk({
+    required this.id,
+    required this.question,
+    required this.options,
+    required this.multiple,
+  });
+
+  factory RuntimeAsk.fromJson(Map<String, dynamic> json) {
+    return RuntimeAsk(
+      id: _string(json['id']),
+      question: _string(json['question']),
+      options: _askOptionList(json),
+      multiple: _bool(json['multiple']),
+    );
+  }
+
+  final String id;
+  final String question;
+  final List<String> options;
+  final bool multiple;
+  bool answered = false;
+  String answer = '';
+  String? error;
+}
+
+class RuntimeContext {
+  RuntimeContext({
+    required int used,
+    required this.max,
+    int? rawUsed,
+    bool overLimit = false,
+  })  : rawUsed = rawUsed ?? used,
+        used = displayContextUsed(used: used, max: max),
+        overLimit = overLimit || (max > 0 && used > max);
+
+  factory RuntimeContext.fromJson(Map<String, dynamic> json) {
+    final used = _int(json['used']);
+    final max = _int(json['max']);
+    final rawUsed = _int(json['rawUsed']);
+    return RuntimeContext(
+      used: used,
+      max: max,
+      rawUsed: rawUsed > 0 ? rawUsed : null,
+      overLimit: _bool(json['overLimit']),
+    );
+  }
+
+  final int used;
+  final int max;
+  final int rawUsed;
+  final bool overLimit;
+
+  int get displayUsed => used;
+}
+
+class RuntimeTokenSpeed {
+  RuntimeTokenSpeed({
+    required this.outputTokens,
+    required this.tokensPerSecond,
+    required this.promptProcessingMs,
+    required this.timeToFirstTokenMs,
+    required this.decodeMs,
+  });
+
+  factory RuntimeTokenSpeed.fromJson(Map<String, dynamic> json) {
+    return RuntimeTokenSpeed(
+      outputTokens: _int(json['outputTokens']),
+      tokensPerSecond: _double(json['tokensPerSecond']),
+      promptProcessingMs: _int(json['promptProcessingMs']),
+      timeToFirstTokenMs: _int(json['timeToFirstTokenMs']),
+      decodeMs: _int(json['decodeMs']),
+    );
+  }
+
+  final int outputTokens;
+  final double tokensPerSecond;
+  final int promptProcessingMs;
+  final int timeToFirstTokenMs;
+  final int decodeMs;
+}
+
+class RuntimeCompaction {
+  RuntimeCompaction({required this.afterTokens});
+
+  factory RuntimeCompaction.fromJson(Map<String, dynamic> json) {
+    return RuntimeCompaction(afterTokens: _int(json['afterTokens']));
+  }
+
+  final int afterTokens;
+}
+
+class RuntimeProvider {
+  RuntimeProvider({
+    required this.model,
+    required this.provider,
+    required this.contextMax,
+  });
+
+  factory RuntimeProvider.fromJson(Map<String, dynamic> json) {
+    return RuntimeProvider(
+      model: _string(json['model']),
+      provider: _string(json['provider']),
+      contextMax: _int(json['contextMax']),
+    );
+  }
+
+  final String model;
+  final String provider;
+  final int contextMax;
+}
+
+class RuntimeSubmitResult {
+  RuntimeSubmitResult({
+    required this.output,
+    required this.tools,
+    required this.context,
+    required this.provider,
+  });
+
+  factory RuntimeSubmitResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeSubmitResult(
+      output: _string(json['output']),
+      tools: _list(json['tools'])
+          .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
+          .toList(),
+      context: RuntimeContext.fromJson(_jsonMap(json['context'])),
+      provider: json['provider'] == null
+          ? null
+          : RuntimeProvider.fromJson(_jsonMap(json['provider'])),
+    );
+  }
+
+  final String output;
+  final List<RuntimeTool> tools;
+  final RuntimeContext context;
+  final RuntimeProvider? provider;
+}
+
+class RuntimeWorkforce {
+  RuntimeWorkforce({
+    required this.source,
+    required this.teams,
+    required this.agents,
+  });
+
+  factory RuntimeWorkforce.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforce(
+      source: _string(json['source']),
+      teams: _list(json['teams'])
+          .map((item) => RuntimeWorkforceTeam.fromJson(_jsonMap(item)))
+          .where(
+              (team) => team.teamId.trim().isNotEmpty || team.agents.isNotEmpty)
+          .toList(),
+      agents: _list(json['agents'])
+          .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
+          .where((agent) => agent.agentId.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String source;
+  final List<RuntimeWorkforceTeam> teams;
+  final List<RuntimeWorkforceAgent> agents;
+
+  int get totalAgents {
+    final nested = teams.fold<int>(0, (total, team) => total + team.agentCount);
+    return nested + agents.length;
+  }
+
+  int get failedAgents {
+    final nested = teams.fold<int>(0, (total, team) {
+      final failedLines = team.agents
+          .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+          .length;
+      return total + math.max(team.summary.failed, failedLines);
+    });
+    final standalone = agents
+        .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+        .length;
+    return nested + standalone;
+  }
+
+  bool get isEmpty => teams.isEmpty && agents.isEmpty;
+
+  bool get hasActiveAgents {
+    for (final team in teams) {
+      if (isActiveWorkforceStatus(team.status)) {
+        return true;
+      }
+      for (final agent in team.agents) {
+        if (isActiveWorkforceStatus(agent.status)) {
+          return true;
+        }
+      }
+    }
+    for (final agent in agents) {
+      if (isActiveWorkforceStatus(agent.status)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+class RuntimeWorkforceTeam {
+  RuntimeWorkforceTeam({
+    required this.teamId,
+    required this.name,
+    required this.status,
+    required this.taskCount,
+    required this.agentCount,
+    required this.summary,
+    required this.agents,
+  });
+
+  factory RuntimeWorkforceTeam.fromJson(Map<String, dynamic> json) {
+    final agentItems = <Object?>[
+      ..._list(json['Agents']),
+      ..._list(json['agents']),
+    ];
+    final agents = agentItems
+        .map((item) => RuntimeWorkforceAgent.fromJson(_jsonMap(item)))
+        .where((agent) => agent.agentId.trim().isNotEmpty)
+        .toList();
+    final agentCount = _int(
+      json['AgentCount'] ?? json['agentCount'] ?? json['agent_count'],
+      fallback: agents.length,
+    );
+    return RuntimeWorkforceTeam(
+      teamId: _string(
+          json['TeamID'] ?? json['teamId'] ?? json['team_id'] ?? json['id']),
+      name: _string(json['Name'] ?? json['name']),
+      status:
+          normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      taskCount:
+          _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
+      agentCount: agentCount <= 0 ? agents.length : agentCount,
+      summary: RuntimeWorkforceSummary.fromJson(
+          _jsonMap(json['Summary'] ?? json['summary'])),
+      agents: agents,
+    );
+  }
+
+  final String teamId;
+  final String name;
+  final String status;
+  final int taskCount;
+  final int agentCount;
+  final RuntimeWorkforceSummary summary;
+  final List<RuntimeWorkforceAgent> agents;
+
+  String get displayName {
+    if (name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    if (teamId.trim().isNotEmpty) {
+      return teamId.trim();
+    }
+    return 'team';
+  }
+
+  int get totalAgents => agentCount <= 0 ? agents.length : agentCount;
+}
+
+class RuntimeWorkforceSummary {
+  RuntimeWorkforceSummary({
+    required this.running,
+    required this.completed,
+    required this.failed,
+    required this.unknown,
+  });
+
+  factory RuntimeWorkforceSummary.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceSummary(
+      running: _int(json['Running'] ?? json['running']),
+      completed: _int(json['Completed'] ?? json['completed']),
+      failed: _int(json['Failed'] ?? json['failed']),
+      unknown: _int(json['Unknown'] ?? json['unknown']),
+    );
+  }
+
+  final int running;
+  final int completed;
+  final int failed;
+  final int unknown;
+}
+
+class RuntimeWorkforceAgent {
+  RuntimeWorkforceAgent({
+    required this.agentId,
+    required this.name,
+    required this.status,
+    required this.activity,
+    required this.responsibility,
+    required this.model,
+    required this.provider,
+    required this.workspaceMode,
+    required this.error,
+    required this.blocker,
+    required this.derivedState,
+    required this.conversation,
+  });
+
+  factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
+    final error = _string(json['Error'] ?? json['error']);
+    final blocker = _workforceBlockerText(json['Blocker'] ??
+        json['blocker'] ??
+        json['CurrentBlocker'] ??
+        json['currentBlocker'] ??
+        json['current_blocker']);
+    final rawStatus =
+        normalizeWorkforceStatus(_string(json['Status'] ?? json['status']));
+    return RuntimeWorkforceAgent(
+      agentId: _string(
+          json['AgentID'] ?? json['agentId'] ?? json['agent_id'] ?? json['id']),
+      name: _string(json['Name'] ?? json['name']),
+      status: error.trim().isNotEmpty || blocker.trim().isNotEmpty
+          ? 'failed'
+          : rawStatus,
+      activity: _string(json['Activity'] ??
+          json['activity'] ??
+          json['currentActivity'] ??
+          json['current_activity']),
+      responsibility: _string(json['Responsibility'] ?? json['responsibility']),
+      model: _string(json['Model'] ?? json['model']),
+      provider: _string(json['Provider'] ?? json['provider']),
+      workspaceMode: _string(json['WorkspaceMode'] ??
+          json['workspaceMode'] ??
+          json['workspace_mode']),
+      error: error,
+      blocker: blocker,
+      derivedState: _string(json['DerivedState'] ??
+          json['derivedState'] ??
+          json['derived_state']),
+      conversation: _list(json['Conversation'] ?? json['conversation'])
+          .map((item) =>
+              RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+          .where((line) => line.text.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String agentId;
+  final String name;
+  final String status;
+  final String activity;
+  final String responsibility;
+  final String model;
+  final String provider;
+  final String workspaceMode;
+  final String error;
+  final String blocker;
+  final String derivedState;
+  final List<RuntimeWorkforceConversationLine> conversation;
+
+  String get displayName {
+    for (final value in [name, responsibility, agentId]) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty) {
+        return trimmed;
+      }
+    }
+    return 'agent';
+  }
+}
+
+String _workforceBlockerText(Object? value) {
+  final map = _jsonMap(value);
+  if (map.isNotEmpty) {
+    final kind = _string(map['class'] ?? map['type'] ?? map['kind']);
+    final message = _string(map['message'] ?? map['detail'] ?? map['reason']);
+    if (kind.isNotEmpty && message.isNotEmpty) {
+      return '$kind: $message';
+    }
+    if (message.isNotEmpty) {
+      return message;
+    }
+    if (kind.isNotEmpty) {
+      return kind;
+    }
+  }
+  return _string(value);
+}
+
+class RuntimeWorkforceConversationLine {
+  RuntimeWorkforceConversationLine({required this.role, required this.text});
+
+  factory RuntimeWorkforceConversationLine.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceConversationLine(
+      role: _string(json['Role'] ?? json['role'], fallback: 'message'),
+      text: _string(json['Text'] ?? json['text']),
+    );
+  }
+
+  final String role;
+  final String text;
+}
+
+String normalizeWorkforceStatus(String status) {
+  return status.trim().toLowerCase().replaceAll('-', '_');
+}
+
+bool isActiveWorkforceStatus(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'created':
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+    case 'queued':
+    case 'pending':
+    case 'waiting':
+      return true;
+    default:
+      return false;
+  }
+}
+
+String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
+  final agents = <RuntimeWorkforceAgent>[
+    for (final team in workforce.teams) ...team.agents,
+    ...workforce.agents,
+  ];
+  if (agents.isEmpty) {
+    return '';
+  }
+  final agent = agents.firstWhere(
+    (agent) =>
+        isActiveWorkforceStatus(agent.status) ||
+        normalizeWorkforceStatus(agent.status) == 'failed',
+    orElse: () => agents.first,
+  );
+  final detail = [
+    agent.activity,
+    if (agent.conversation.isNotEmpty) agent.conversation.last.text,
+    agent.error,
+    agent.blocker,
+  ]
+      .map((value) => value.trim().replaceAll(RegExp(r'\s+'), ' '))
+      .where((value) => value.isNotEmpty)
+      .firstOrNull;
+  if (detail == null || detail.isEmpty) {
+    return '';
+  }
+  final name = agent.displayName.trim();
+  if (name.isEmpty) {
+    return previewText(detail, max: 96);
+  }
+  return '${previewText(name, max: 28)}: ${previewText(detail, max: 96)}';
+}
+
+String summarizeToolInput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  try {
+    final decoded = jsonDecode(trimmed);
+    if (decoded is Map) {
+      for (final key in [
+        'filePath',
+        'file_path',
+        'path',
+        'absolute_path',
+        'targetPath',
+        'target_path',
+        'file',
+        'cmd',
+        'command',
+        'query',
+        'url',
+        'pattern'
+      ]) {
+        final value = decoded[key];
+        if (value != null && value.toString().trim().isNotEmpty) {
+          return value.toString();
+        }
+      }
+    }
+  } catch (_) {}
+  final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  return compact.length > 96 ? '${compact.substring(0, 96)}...' : compact;
+}
+
+String projectNameFromPath(String path, {String fallback = 'Project'}) {
+  final parts = path.trim().split(RegExp(r'[/\\]+')).where((p) => p.isNotEmpty);
+  return parts.isEmpty ? fallback : parts.last;
+}
+
+String normalizeWorkspacePath(String path) {
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  final normalized = trimmed.replaceAll(RegExp(r'[/\\]+$'), '');
+  if (normalized.isEmpty && trimmed.startsWith('/')) {
+    return '/';
+  }
+  return normalized;
+}
+
+Future<int> archiveLocalProjectChatHistoryFiles({
+  required String workspacePath,
+  String? chatId,
+}) async {
+  final workspace = normalizeWorkspacePath(workspacePath);
+  if (workspace.isEmpty) {
+    return 0;
+  }
+  final root = io.Directory(joinWorkspacePath(
+    workspace,
+    const ['.tastecode', 'sessions'],
+  ));
+  if (!await root.exists()) {
+    return 0;
+  }
+  final archiveRoot = io.Directory(joinWorkspacePath(
+    workspace,
+    const ['.tastecode', 'archive', 'sessions'],
+  ));
+  final targetID = chatId?.trim() ?? '';
+  var archived = 0;
+  try {
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! io.File || !entity.path.endsWith('.jsonl')) {
+        continue;
+      }
+      final sessionID = chatSessionIDFromPath(entity.path);
+      if (targetID.isNotEmpty && sessionID != targetID) {
+        continue;
+      }
+      try {
+        final target = await localArchiveTargetFile(
+          source: entity,
+          sessionsRoot: root,
+          archiveRoot: archiveRoot,
+        );
+        await target.parent.create(recursive: true);
+        await moveLocalFile(entity, target);
+        archived++;
+      } catch (_) {
+        // Keep archiving other history files even if one entry cannot be moved.
+      }
+    }
+  } on io.FileSystemException {
+    // The desktop app may not have OS permission to enumerate a workspace-local
+    // .tastecode/sessions directory (for example macOS sandbox/privacy denial).
+    // Local archiving is only a compatibility fallback for older runtimes, so do
+    // not surface PathAccessException to the chat UI.
+    return archived;
+  }
+  return archived;
+}
+
+Future<io.File> localArchiveTargetFile({
+  required io.File source,
+  required io.Directory sessionsRoot,
+  required io.Directory archiveRoot,
+}) async {
+  final root = normalizeWorkspacePath(sessionsRoot.path);
+  final sourcePath = normalizeWorkspacePath(source.path);
+  var relative = '${chatSessionIDFromPath(source.path)}.jsonl';
+  final prefix = '$root${io.Platform.pathSeparator}';
+  if (sourcePath.startsWith(prefix)) {
+    relative = sourcePath.substring(prefix.length);
+  }
+  final segments = relative.split(RegExp(r'[/\\]+')).where((part) {
+    return part.trim().isNotEmpty && part != '.' && part != '..';
+  }).toList();
+  var target = io.File(joinWorkspacePath(archiveRoot.path, segments));
+  if (!await target.exists()) {
+    return target;
+  }
+  final ext = RegExp(r'\.[^.]*$').firstMatch(target.path)?.group(0) ?? '';
+  final stem = ext.isEmpty
+      ? target.path
+      : target.path.substring(0, target.path.length - ext.length);
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  var index = 0;
+  while (true) {
+    final suffix = index == 0 ? '$stamp' : '$stamp-$index';
+    target = io.File('$stem-$suffix$ext');
+    if (!await target.exists()) {
+      return target;
+    }
+    index++;
+  }
+}
+
+Future<void> moveLocalFile(io.File source, io.File target) async {
+  try {
+    await source.rename(target.path);
+    return;
+  } on io.FileSystemException {
+    await source.copy(target.path);
+    await source.delete();
+  }
+}
+
+bool isArchiveFallbackError(Object error) {
+  if (error is TasteCodeApiException) {
+    return error.statusCode == 400 || error.statusCode == 405;
+  }
+  final text = error.toString().toLowerCase();
+  return text.contains('http 400') ||
+      text.contains('http 405') ||
+      text.contains('method not allowed') ||
+      text.contains('action must be');
+}
+
+String chatSessionIDFromPath(String path) {
+  final base = path.trim().split(RegExp(r'[/\\]+')).last;
+  final ext = RegExp(r'\.[^.]*$').firstMatch(base)?.group(0) ?? '';
+  return ext.isEmpty
+      ? base.trim()
+      : base.substring(0, base.length - ext.length);
+}
+
+String sanitizeTodoStoreSessionID(String sessionID) {
+  final safe = sessionID.trim().replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+  if (safe.isEmpty || safe == '.' || safe == '..') {
+    return 'session';
+  }
+  return safe;
+}
+
+String joinWorkspacePath(String base, Iterable<String> parts) {
+  var current = normalizeWorkspacePath(base);
+  for (final raw in parts) {
+    final part = raw.trim();
+    if (part.isEmpty) {
+      continue;
+    }
+    if (current.endsWith('/') || current.endsWith('\\')) {
+      current = '$current$part';
+    } else {
+      current = '$current${io.Platform.pathSeparator}$part';
+    }
+  }
+  return current;
+}
+
+bool sameWorkspacePath(String left, String right) {
+  final normalizedLeft = normalizeWorkspacePath(left);
+  final normalizedRight = normalizeWorkspacePath(right);
+  if (normalizedLeft.isEmpty || normalizedRight.isEmpty) {
+    return false;
+  }
+  if (io.Platform.isWindows) {
+    return normalizedLeft.toLowerCase() == normalizedRight.toLowerCase();
+  }
+  return normalizedLeft == normalizedRight;
+}
+
+const permissionModeOptions = <String>[
+  _permissionModeReadOnly,
+  _permissionModeWorkspaceWrite,
+  _permissionModeDangerFullAccess,
+];
+
+String normalizePermissionMode(String value) {
+  final normalized = value.trim().toLowerCase().replaceAll('_', '-');
+  switch (normalized) {
+    case 'readonly':
+    case 'read-only':
+    case 'read':
+    case 'plan':
+      return _permissionModeReadOnly;
+    case 'workspace-write':
+    case 'workspace':
+    case 'acceptedits':
+    case 'auto':
+      return _permissionModeWorkspaceWrite;
+    case 'danger-full-access':
+    case 'full-access':
+    case 'full':
+    case 'dontask':
+      return _permissionModeDangerFullAccess;
+    default:
+      return _permissionModeDangerFullAccess;
+  }
+}
+
+String permissionModeLabel(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return 'Read only';
+    case _permissionModeWorkspaceWrite:
+      return 'Workspace write';
+    case _permissionModeDangerFullAccess:
+      return 'Full access';
+    default:
+      return 'Full access';
+  }
+}
+
+String permissionModeDescription(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return 'Inspect files and ask before making changes.';
+    case _permissionModeWorkspaceWrite:
+      return 'Edit files inside the active workspace.';
+    case _permissionModeDangerFullAccess:
+      return 'Run unrestricted tools after macOS allows disk access.';
+    default:
+      return 'Run unrestricted tools after macOS allows disk access.';
+  }
+}
+
+IconData permissionModeIcon(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return Icons.visibility_outlined;
+    case _permissionModeWorkspaceWrite:
+      return Icons.edit_note_outlined;
+    case _permissionModeDangerFullAccess:
+      return Icons.security;
+    default:
+      return Icons.security;
+  }
+}
+
+Color permissionModeColor(String mode) {
+  switch (normalizePermissionMode(mode)) {
+    case _permissionModeReadOnly:
+      return _blue;
+    case _permissionModeWorkspaceWrite:
+      return _green;
+    case _permissionModeDangerFullAccess:
+      return _yellow;
+    default:
+      return _yellow;
+  }
+}
+
+Map<String, dynamic> _jsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry(key.toString(), item));
+  }
+  return <String, dynamic>{};
+}
+
+Map<String, String> _stringMap(Object? value) {
+  final map = _jsonMap(value);
+  return {
+    for (final entry in map.entries)
+      if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+        entry.key: entry.value.toString(),
+  };
+}
+
+List<Object?> _list(Object? value) {
+  if (value is List) {
+    return value;
+  }
+  return const [];
+}
+
+List<String> _stringList(Object? value) {
+  return _list(value).map((item) => item.toString()).toList();
+}
+
+List<String> _askOptionList(Map<String, dynamic> json) {
+  final raw = _list(json['options']).isNotEmpty
+      ? _list(json['options'])
+      : _list(json['choices']);
+  final options = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final option = _askOptionText(item);
+    if (option.isEmpty || seen.contains(option)) {
+      continue;
+    }
+    seen.add(option);
+    options.add(option);
+  }
+  return options;
+}
+
+String _askOptionText(Object? value) {
+  if (value is Map) {
+    final map = _jsonMap(value);
+    final label = _string(
+      map['label'] ??
+          map['title'] ??
+          map['text'] ??
+          map['value'] ??
+          map['name'] ??
+          map['id'],
+    ).trim();
+    final description = _string(
+      map['description'] ?? map['summary'] ?? map['subtitle'],
+    ).trim();
+    if (label.isEmpty) {
+      return description;
+    }
+    if (description.isEmpty || description == label) {
+      return label;
+    }
+    return '$label - $description';
+  }
+  return _string(value).trim();
+}
+
+Color logLevelColor(String level) {
+  final normalized = level.trim().toLowerCase();
+  if (normalized.contains('error') || normalized == 'err') {
+    return _red;
+  }
+  if (normalized.contains('warn')) {
+    return _yellow;
+  }
+  if (normalized.contains('debug') || normalized.contains('trace')) {
+    return _blue;
+  }
+  return _green;
+}
+
+bool isDeveloperLogsEndpointUnavailable(String error) {
+  final normalized = error.toLowerCase();
+  return normalized.contains('developer log endpoint') ||
+      normalized.contains('http 404') ||
+      normalized.contains('404 page not found');
+}
+
+String compactLogTimestamp(String value) {
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    return value;
+  }
+  final local = parsed.toLocal();
+  return '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}:'
+      '${local.second.toString().padLeft(2, '0')}';
+}
+
+String _string(Object? value, {String fallback = ''}) {
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString();
+  return text.isEmpty ? fallback : text;
+}
+
+int _int(Object? value, {int fallback = 0}) {
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+double _double(Object? value) {
+  if (value is double) {
+    return value;
+  }
+  if (value is num) {
+    return value.toDouble();
+  }
+  return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+bool _bool(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+  final text = value?.toString().toLowerCase();
+  return text == 'true' || text == '1' || text == 'yes';
+}

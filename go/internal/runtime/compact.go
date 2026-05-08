@@ -1,3 +1,4 @@
+// CompactionConfig controls when/how a session is compacted via LLM summarization with message pruning and continuation preamble to resume seamlessly after compaction.
 package runtime
 
 import (
@@ -11,9 +12,9 @@ import (
 )
 
 const (
-	compactContinuationPreamble       = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
-	compactRecentMessagesNote         = "Recent messages are preserved verbatim."
-	compactDirectResumeInstruction    = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
+	compactContinuationPreamble    = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
+	compactRecentMessagesNote      = "Recent messages are preserved verbatim."
+	compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
 )
 
 // CompactionConfig controls when and how a session is compacted.
@@ -46,10 +47,10 @@ func DefaultAggressiveCompactionConfig() AggressiveCompactionConfig {
 
 // CompactionResult is the outcome of compacting a session.
 type CompactionResult struct {
-	Summary             string             `json:"summary"`
-	FormattedSummary    string             `json:"formatted_summary"`
-	CompactedSession    *session.Session   `json:"compacted_session"`
-	RemovedMessageCount int                `json:"removed_message_count"`
+	Summary             string           `json:"summary"`
+	FormattedSummary    string           `json:"formatted_summary"`
+	CompactedSession    *session.Session `json:"compacted_session"`
+	RemovedMessageCount int              `json:"removed_message_count"`
 }
 
 // EstimateSessionTokens roughly estimates the token footprint of a session transcript.
@@ -284,9 +285,9 @@ func estimateMessageTokens(msg types.ConversationMessage) int {
 		case "text":
 			total += len(b.Text)/4 + 1
 		case "tool_use":
-			total += (len(b.ToolName) + len(b.ToolInput)) / 4 + 1
+			total += (len(b.ToolName)+len(b.ToolInput))/4 + 1
 		case "tool_result":
-			total += (len(b.ToolName) + len(b.Output)) / 4 + 1
+			total += (len(b.ToolName)+len(b.Output))/4 + 1
 		}
 	}
 	return total

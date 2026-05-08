@@ -1,3 +1,4 @@
+// Session struct: messages, metadata, persistence via LoadFromPath/SaveToPath as JSONL format with auto-rotation after 256KB and maxRotatedFiles=3 backup files. Generates UUID session IDs with monotonic timestamps.
 package session
 
 import (
@@ -29,9 +30,9 @@ var (
 
 // SessionCompaction holds metadata about the latest compaction that summarized a session.
 type SessionCompaction struct {
-	Count                uint32 `json:"count"`
+	Count               uint32 `json:"count"`
 	RemovedMessageCount int    `json:"removed_message_count"`
-	Summary              string `json:"summary"`
+	Summary             string `json:"summary"`
 }
 
 // SessionFork holds provenance when a session is forked from another.
@@ -46,11 +47,31 @@ type SessionPromptEntry struct {
 	Text        string `json:"text"`
 }
 
+// SuperpowerState stores runtime Superpower workflow gate state in session JSON without importing runtime.
+type SuperpowerState struct {
+	Active         bool            `json:"active"`
+	Skill          string          `json:"skill,omitempty"`
+	SourceType     string          `json:"source_type,omitempty"`
+	SourcePath     string          `json:"source_path,omitempty"`
+	Gate           string          `json:"gate,omitempty"`
+	Status         string          `json:"status"`
+	Blocked        bool            `json:"blocked"`
+	Milestones     map[string]bool `json:"milestones,omitempty"`
+	NextRequired   string          `json:"next_required,omitempty"`
+	SpecPath       string          `json:"spec_path,omitempty"`
+	SpecCommit     string          `json:"spec_commit,omitempty"`
+	Message        string          `json:"message,omitempty"`
+	ActivatedAtMS  uint64          `json:"activated_at_ms,omitempty"`
+	UpdatedAtMS    uint64          `json:"updated_at_ms,omitempty"`
+	Degraded       bool            `json:"degraded,omitempty"`
+	DegradedReason string          `json:"degraded_reason,omitempty"`
+}
+
 // SessionError represents errors during session loading, parsing, or saving.
 type SessionError struct {
-	Kind  SessionErrorKind
-	Msg   string
-	Wrap  error
+	Kind SessionErrorKind
+	Msg  string
+	Wrap error
 }
 
 // SessionErrorKind classifies the type of session error.
@@ -72,17 +93,19 @@ func (e *SessionError) Error() string {
 
 // Session represents persisted conversational state for the runtime.
 type Session struct {
-	Version         uint32                        `json:"version"`
-	SessionID       string                        `json:"session_id"`
-	CreatedAtMS     uint64                        `json:"created_at_ms"`
-	UpdatedAtMS     uint64                        `json:"updated_at_ms"`
-	Messages        []types.ConversationMessage   `json:"messages"`
-	Compaction      *SessionCompaction            `json:"compaction,omitempty"`
-	ForkInfo        *SessionFork                  `json:"fork,omitempty"`
+	Version     uint32                      `json:"version"`
+	SessionID   string                      `json:"session_id"`
+	CreatedAtMS uint64                      `json:"created_at_ms"`
+	UpdatedAtMS uint64                      `json:"updated_at_ms"`
+	Messages    []types.ConversationMessage `json:"messages"`
+	Title       string                      `json:"title,omitempty"`
+	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
+	ForkInfo    *SessionFork                `json:"fork,omitempty"`
+	Superpower  *SuperpowerState            `json:"superpower,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
-	workspaceRoot   *string                       `json:"-"`
-	PromptHistory   []SessionPromptEntry          `json:"prompt_history,omitempty"`
-	Model           string                        `json:"model,omitempty"`
+	workspaceRoot   *string              `json:"-"`
+	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
+	Model           string               `json:"model,omitempty"`
 	persistencePath string
 }
 
@@ -121,6 +144,17 @@ func (s *Session) WorkspaceRoot() string {
 		return ""
 	}
 	return *s.workspaceRoot
+}
+
+// Rename updates the user-facing session title.
+func (s *Session) Rename(title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return &SessionError{Kind: SessionErrorFormat, Msg: "session title must not be empty"}
+	}
+	touch(s)
+	s.Title = title
+	return nil
 }
 
 // SaveToPath writes the session to a file using atomic write semantics.
@@ -163,6 +197,7 @@ func LoadFromPath(path string) (*Session, error) {
 		}
 	}
 
+	sess.Messages = RepairMalformedMessages(sess.Messages)
 	sess.persistencePath = path
 	return sess, nil
 }
@@ -197,9 +232,9 @@ func (s *Session) RecordCompaction(summary string, removedCount int) {
 		count = s.Compaction.Count + 1
 	}
 	s.Compaction = &SessionCompaction{
-		Count:                count,
+		Count:               count,
 		RemovedMessageCount: removedCount,
-		Summary:              summary,
+		Summary:             summary,
 	}
 }
 
@@ -212,19 +247,21 @@ func (s *Session) Fork(branchName string) *Session {
 		bn = &trimmed
 	}
 	return &Session{
-		Version:         s.Version,
-		SessionID:       generateSessionID(),
-		CreatedAtMS:     now,
-		UpdatedAtMS:     now,
-		Messages:        copyMessages(s.Messages),
-		Compaction:      s.Compaction,
+		Version:     s.Version,
+		SessionID:   generateSessionID(),
+		CreatedAtMS: now,
+		UpdatedAtMS: now,
+		Messages:    copyMessages(s.Messages),
+		Title:       s.Title,
+		Compaction:  s.Compaction,
 		ForkInfo: &SessionFork{
 			ParentSessionID: s.SessionID,
 			BranchName:      bn,
 		},
-		workspaceRoot:   s.workspaceRoot,
-		PromptHistory:   copySlice(s.PromptHistory),
-		Model:           s.Model,
+		workspaceRoot: s.workspaceRoot,
+		PromptHistory: copySlice(s.PromptHistory),
+		Model:         s.Model,
+		Superpower:    copySuperpowerState(s.Superpower),
 	}
 }
 
@@ -286,6 +323,12 @@ func (s *Session) renderJSONL() (string, error) {
 	if s.Model != "" {
 		meta["model"] = s.Model
 	}
+	if s.Title != "" {
+		meta["title"] = s.Title
+	}
+	if s.Superpower != nil {
+		meta["superpower"] = s.Superpower
+	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
 		return "", err
@@ -310,9 +353,9 @@ func (s *Session) renderJSONL() (string, error) {
 	// Prompt history entries
 	for _, entry := range s.PromptHistory {
 		rec := map[string]interface{}{
-			"type":          jsonlTypePromptEntry,
-			"timestamp_ms":  entry.TimestampMS,
-			"text":          entry.Text,
+			"type":         jsonlTypePromptEntry,
+			"timestamp_ms": entry.TimestampMS,
+			"text":         entry.Text,
 		}
 		recBytes, err := json.Marshal(rec)
 		if err != nil {
@@ -346,7 +389,9 @@ func parseJSONL(content string) (*Session, error) {
 	var fork *SessionFork
 	var workspaceRoot *string
 	var model string
+	var title string
 	var promptHistory []SessionPromptEntry
+	var superpower *SuperpowerState
 
 	now := currentTimestampMS()
 
@@ -374,13 +419,15 @@ func parseJSONL(content string) (*Session, error) {
 		switch recType {
 		case jsonlTypeMeta:
 			var meta struct {
-				Version       uint32       `json:"version"`
-				SessionID     string       `json:"session_id"`
-				CreatedAtMS   uint64       `json:"created_at_ms"`
-				UpdatedAtMS   uint64       `json:"updated_at_ms"`
-				ForkInfo      *SessionFork `json:"fork,omitempty"`
-				WorkspaceRoot *string      `json:"workspace_root,omitempty"`
-				Model         string       `json:"model,omitempty"`
+				Version       uint32           `json:"version"`
+				SessionID     string           `json:"session_id"`
+				CreatedAtMS   uint64           `json:"created_at_ms"`
+				UpdatedAtMS   uint64           `json:"updated_at_ms"`
+				ForkInfo      *SessionFork     `json:"fork,omitempty"`
+				WorkspaceRoot *string          `json:"workspace_root,omitempty"`
+				Model         string           `json:"model,omitempty"`
+				Title         string           `json:"title,omitempty"`
+				Superpower    *SuperpowerState `json:"superpower,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -392,6 +439,8 @@ func parseJSONL(content string) (*Session, error) {
 			fork = meta.ForkInfo
 			workspaceRoot = meta.WorkspaceRoot
 			model = meta.Model
+			title = meta.Title
+			superpower = meta.Superpower
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -434,16 +483,18 @@ func parseJSONL(content string) (*Session, error) {
 	}
 
 	return &Session{
-		Version:         version,
-		SessionID:       sessionID,
-		CreatedAtMS:     createdAtMS,
-		UpdatedAtMS:     updatedAtMS,
-		Messages:        messages,
-		Compaction:      compaction,
-		ForkInfo:        fork,
-		workspaceRoot:   workspaceRoot,
-		PromptHistory:   promptHistory,
-		Model:           model,
+		Version:       version,
+		SessionID:     sessionID,
+		CreatedAtMS:   createdAtMS,
+		UpdatedAtMS:   updatedAtMS,
+		Messages:      messages,
+		Title:         title,
+		Compaction:    compaction,
+		ForkInfo:      fork,
+		workspaceRoot: workspaceRoot,
+		PromptHistory: promptHistory,
+		Model:         model,
+		Superpower:    superpower,
 	}, nil
 }
 
@@ -466,7 +517,168 @@ func parseLegacyJSON(content string) (*Session, error) {
 	if sess.SessionID == "" {
 		sess.SessionID = generateSessionID()
 	}
+	sess.Messages = RepairMalformedMessages(sess.Messages)
 	return &sess, nil
+}
+
+// RepairMalformedMessages removes malformed streamed tool-call fragments and
+// orphaned tool results from loaded sessions before they can poison future
+// provider requests.
+func RepairMalformedMessages(messages []types.ConversationMessage) []types.ConversationMessage {
+	if len(messages) == 0 {
+		return nil
+	}
+	repaired := make([]types.ConversationMessage, 0, len(messages))
+	for _, msg := range messages {
+		msg = normalizeToolResultMessageRole(msg)
+		cleaned := repairMalformedBlocks(msg)
+		if len(cleaned.Blocks) == 0 {
+			continue
+		}
+		repaired = append(repaired, cleaned)
+	}
+	repaired = dropUnpairedToolUses(repaired)
+	return dropOrphanToolResults(repaired)
+}
+
+func normalizeToolResultMessageRole(msg types.ConversationMessage) types.ConversationMessage {
+	if msg.Role == types.MessageRoleTool || len(msg.Blocks) == 0 {
+		return msg
+	}
+	for _, block := range msg.Blocks {
+		if block.Type != "tool_result" {
+			return msg
+		}
+	}
+	msg.Role = types.MessageRoleTool
+	return msg
+}
+
+func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMessage {
+	blocks := make([]types.ContentBlock, 0, len(msg.Blocks))
+	switch msg.Role {
+	case types.MessageRoleAssistant:
+		for _, block := range msg.Blocks {
+			switch block.Type {
+			case "text":
+				if strings.TrimSpace(block.Text) != "" {
+					blocks = append(blocks, block)
+				}
+			case "tool_use":
+				if block.ToolUseID != "" && block.ToolName != "" {
+					blocks = append(blocks, block)
+				}
+			default:
+				blocks = append(blocks, block)
+			}
+		}
+	case types.MessageRoleTool:
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_result" && block.ToolUseID != "" {
+				blocks = append(blocks, block)
+			}
+		}
+	default:
+		blocks = append(blocks, msg.Blocks...)
+	}
+	msg.Blocks = blocks
+	return msg
+}
+
+func dropOrphanToolResults(messages []types.ConversationMessage) []types.ConversationMessage {
+	result := make([]types.ConversationMessage, 0, len(messages))
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleTool {
+			result = append(result, msg)
+			continue
+		}
+		assistantIdx := nearestPrecedingNonToolMessage(messages, i)
+		if assistantIdx < 0 || messages[assistantIdx].Role != types.MessageRoleAssistant {
+			continue
+		}
+		validToolUseIDs := make(map[string]bool)
+		for _, block := range messages[assistantIdx].Blocks {
+			if block.Type == "tool_use" && block.ToolUseID != "" && block.ToolName != "" {
+				validToolUseIDs[block.ToolUseID] = true
+			}
+		}
+		if len(validToolUseIDs) == 0 {
+			continue
+		}
+		cleaned := msg
+		cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_result" && validToolUseIDs[block.ToolUseID] {
+				cleaned.Blocks = append(cleaned.Blocks, block)
+			}
+		}
+		if len(cleaned.Blocks) > 0 {
+			result = append(result, cleaned)
+		}
+	}
+	return result
+}
+
+func dropUnpairedToolUses(messages []types.ConversationMessage) []types.ConversationMessage {
+	result := make([]types.ConversationMessage, 0, len(messages))
+	for i, msg := range messages {
+		if msg.Role != types.MessageRoleAssistant {
+			result = append(result, msg)
+			continue
+		}
+		resultIDs := followingToolResultIDs(messages, i)
+		if len(resultIDs) == 0 {
+			cleaned := dropToolUseBlocks(msg, nil)
+			if len(cleaned.Blocks) > 0 {
+				result = append(result, cleaned)
+			}
+			continue
+		}
+		cleaned := dropToolUseBlocks(msg, resultIDs)
+		if len(cleaned.Blocks) > 0 {
+			result = append(result, cleaned)
+		}
+	}
+	return result
+}
+
+func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) types.ConversationMessage {
+	cleaned := msg
+	cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
+	for _, block := range msg.Blocks {
+		if block.Type != "tool_use" {
+			cleaned.Blocks = append(cleaned.Blocks, block)
+			continue
+		}
+		if keepIDs != nil && keepIDs[block.ToolUseID] {
+			cleaned.Blocks = append(cleaned.Blocks, block)
+		}
+	}
+	return cleaned
+}
+
+func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex int) map[string]bool {
+	ids := make(map[string]bool)
+	for i := assistantIndex + 1; i < len(messages); i++ {
+		if messages[i].Role != types.MessageRoleTool {
+			break
+		}
+		for _, block := range messages[i].Blocks {
+			if block.Type == "tool_result" && block.ToolUseID != "" {
+				ids[block.ToolUseID] = true
+			}
+		}
+	}
+	return ids
+}
+
+func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index int) int {
+	for i := index - 1; i >= 0; i-- {
+		if messages[i].Role != types.MessageRoleTool {
+			return i
+		}
+	}
+	return -1
 }
 
 // --- Persistence helpers ---
@@ -517,9 +729,9 @@ func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
 	defer f.Close()
 
 	rec := map[string]interface{}{
-		"type":          jsonlTypePromptEntry,
-		"timestamp_ms":  entry.TimestampMS,
-		"text":          entry.Text,
+		"type":         jsonlTypePromptEntry,
+		"timestamp_ms": entry.TimestampMS,
+		"text":         entry.Text,
 	}
 	data, err := json.Marshal(rec)
 	if err != nil {
@@ -531,6 +743,20 @@ func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
 }
 
 // --- Timestamp & ID generation (monotonic, thread-safe) ---
+
+func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if in.Milestones != nil {
+		out.Milestones = make(map[string]bool, len(in.Milestones))
+		for key, value := range in.Milestones {
+			out.Milestones[key] = value
+		}
+	}
+	return &out
+}
 
 func currentTimestampMS() uint64 {
 	wall := uint64(time.Now().UnixMilli())

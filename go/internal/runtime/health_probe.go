@@ -1,3 +1,4 @@
+// runSessionHealthProbe verifies the tool executor is responsive after compaction by executing a non-destructive glob_search probe, returning nil if healthy or an error describing why the session appears broken.
 package runtime
 
 import (

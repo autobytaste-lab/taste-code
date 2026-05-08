@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,21 @@ func TestFooterInfoComputesTotalTokens(t *testing.T) {
 	}
 	if info.TotalTokens() != 12_847 {
 		t.Errorf("expected 12847, got %d", info.TotalTokens())
+	}
+}
+
+func TestFooterInfoContextProgressClampsOverBudget(t *testing.T) {
+	budget := uint32(200_000)
+	info := FooterInfo{
+		InputTokens:  300_000,
+		OutputTokens: 0,
+		TokenBudget:  &budget,
+	}
+
+	rendered := info.Render()
+	if !strings.Contains(rendered, "200,000+/200k") ||
+		strings.Contains(rendered, "300,000/200k") {
+		t.Fatalf("footer should cap context progress display at budget with overflow marker:\n%s", rendered)
 	}
 }
 

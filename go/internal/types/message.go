@@ -1,3 +1,4 @@
+// ConversationMessage / MessageBlock: the canonical message format stored in sessions and sent to LLMs, supporting text blocks, tool_use blocks (with name/input), and tool_result blocks (with output/isError).
 package types
 
 import (

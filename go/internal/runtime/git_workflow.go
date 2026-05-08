@@ -1,3 +1,4 @@
+// Lane / GitWorkflow manages lane-based git workflows with configurable branch prefixes (default claude/). Creates, checks out, commits, and pushes lanes for task isolation across concurrent sub-agents.
 package runtime
 
 import (
@@ -15,9 +16,9 @@ type Lane struct {
 
 // GitWorkflow manages lane-based git workflows.
 type GitWorkflow struct {
-	repoPath   string
+	repoPath    string
 	currentLane *Lane
-	config     map[string]string // branch_prefix, auto_create_repo, etc.
+	config      map[string]string // branch_prefix, auto_create_repo, etc.
 }
 
 // NewGitWorkflow creates a new git workflow manager.

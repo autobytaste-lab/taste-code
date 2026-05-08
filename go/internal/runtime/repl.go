@@ -139,9 +139,9 @@ func ExecuteREPL(ctx context.Context, input ReplInput) (*ReplOutput, error) {
 // resolveREPLRuntime maps a language alias to the interpreter command and arguments.
 // It matches Rust's resolve_repl_runtime exactly, with fallback chains:
 //
-//	  python | py        → python3 / python   (first found)
-//	  javascript | js    → node               (required)
-//	  sh | shell | bash  → bash / sh          (first found)
+//	python | py        → python3 / python   (first found)
+//	javascript | js    → node               (required)
+//	sh | shell | bash  → bash / sh          (first found)
 func resolveREPLRuntime(language string) (*replRuntime, error) {
 	lang := strings.TrimSpace(strings.ToLower(language))
 

@@ -1,3 +1,4 @@
+// StdioClientProtocol launches local subprocesses as MCP servers and drives stdin/stdout for JSON-RPC communication. State enum tracks lifecycle (New → Starting → Running → Stopping → Stopped → Degraded).
 package mcp
 
 import (
@@ -6,8 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 // State represents the lifecycle state of an MCP server connection.
@@ -43,10 +47,16 @@ func (s State) String() string {
 
 // ServerConfig holds the configuration for an MCP server.
 type ServerConfig struct {
-	Name  string            `json:"name"`
-	Command string           `json:"command"`
-	Args  []string          `json:"args,omitempty"`
-	Env   map[string]string `json:"env,omitempty"`
+	Name      string            `json:"name"`
+	Transport string            `json:"transport,omitempty"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	// HeadersHelper is an optional command that returns dynamic HTTP headers for remote MCP requests.
+	HeadersHelper string                 `json:"headers_helper,omitempty"`
+	OAuth         *config.McpOAuthConfig `json:"oauth,omitempty"`
 }
 
 // Message represents a JSON-RPC message exchanged with an MCP server.
@@ -64,16 +74,16 @@ type Message struct {
 
 // Client manages the lifecycle and communication with a single MCP server.
 type Client struct {
-	config   ServerConfig
-	state    State
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stdout   io.ReadCloser
-	stderr   io.ReadCloser
-	scanner  *bufio.Scanner
-	respCh   chan Message
-	done     chan struct{}
+	config  ServerConfig
+	state   State
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	stderr  io.ReadCloser
+	scanner *bufio.Scanner
+	respCh  chan Message
+	done    chan struct{}
 }
 
 // NewClient creates a new MCP client from the given configuration.
@@ -97,9 +107,12 @@ func (c *Client) Start(ctx context.Context) error {
 
 	c.state = StateStarting
 
-	args := append(c.config.Args, "--stdio")
+	args := stdioCommandArgs(c.config.Args)
 	cmd := exec.CommandContext(ctx, c.config.Command, args...)
 
+	if len(c.config.Env) > 0 {
+		cmd.Env = os.Environ()
+	}
 	for k, v := range c.config.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 	}
@@ -137,7 +150,7 @@ func (c *Client) Start(ctx context.Context) error {
 		JSONRPC: "2.0",
 		ID:      intPtr(1),
 		Method:  "initialize",
-		Params: json.RawMessage(`{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"tastecode-go","version":"0.1.0"}}`),
+		Params:  json.RawMessage(`{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"tastecode-go","version":"0.1.0"}}`),
 	}
 
 	if err := c.sendRequest(initReq); err != nil {
@@ -278,4 +291,16 @@ func respWithCallback(id int, ch chan Message) Message {
 	// This is a simplified approach — in production you'd track pending requests
 	// by ID and route responses accordingly.
 	return Message{ID: intPtr(id)}
+}
+
+func stdioCommandArgs(args []string) []string {
+	next := append([]string(nil), args...)
+	if len(next) == 0 {
+		return append(next, "--stdio")
+	}
+	last := next[len(next)-1]
+	if last == "stdio" || last == "--stdio" {
+		return next
+	}
+	return append(next, "--stdio")
 }

@@ -1,3 +1,4 @@
+// ThinkingLine provides animated indicator while the LLM is reasoning/processing — cycles through frames of an ASCII spinner with configurable animation interval.
 package tui
 
 import (
@@ -35,25 +36,25 @@ var thinkingSpinner = [thinkingSpinnerLen]string{
 
 // StreamingThinking tracks one extended-thinking block while streaming to stdout.
 type StreamingThinking struct {
-	active      bool
-	buffer      strings.Builder
-	started     *time.Time
-	lineSaved   bool
-	emit        bool
+	active       bool
+	buffer       strings.Builder
+	started      *time.Time
+	lineSaved    bool
+	emit         bool
 	outputTokens uint32
-	spinIdx     int
+	spinIdx      int
 }
 
 // NewStreamingThinking creates a new StreamingThinking instance.
 func NewStreamingThinking(emit bool) *StreamingThinking {
 	return &StreamingThinking{
-		active: false,
-		buffer: strings.Builder{},
-		started: nil,
-		lineSaved: false,
-		emit: emit,
+		active:       false,
+		buffer:       strings.Builder{},
+		started:      nil,
+		lineSaved:    false,
+		emit:         emit,
 		outputTokens: 0,
-		spinIdx: 0,
+		spinIdx:      0,
 	}
 }
 

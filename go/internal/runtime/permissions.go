@@ -1,3 +1,4 @@
+// PermissionMode enum (ReadOnly → WorkspaceWrite → DangerFull) with modeLevel comparison and RequiredModeFor tool-requirement mapping that determines the minimum permission level each built-in tool needs to execute.
 package runtime
 
 import (
@@ -51,11 +52,11 @@ func (m PermissionMode) asStr() string {
 
 // permissionPolicy implements PermissionPolicy with mode-based authorization.
 type permissionPolicy struct {
-	mode              PermissionMode
-	toolRequirements  map[string]PermissionMode // per-tool required modes
-	allowRules        []PermissionRule
-	denyRules         []PermissionRule
-	askRules          []PermissionRule
+	mode             PermissionMode
+	toolRequirements map[string]PermissionMode // per-tool required modes
+	allowRules       []PermissionRule
+	denyRules        []PermissionRule
+	askRules         []PermissionRule
 }
 
 // NewPermissionPolicy creates a new permission policy from the given mode and rules.
@@ -63,6 +64,9 @@ func NewPermissionPolicy(mode PermissionMode, allowRules, denyRules, askRules []
 	p := &permissionPolicy{
 		mode:             mode,
 		toolRequirements: make(map[string]PermissionMode),
+	}
+	for _, spec := range mvpToolSpecs() {
+		p.toolRequirements[spec.Name] = spec.RequiredPermission
 	}
 
 	for _, r := range allowRules {
@@ -208,6 +212,10 @@ func (p *permissionPolicy) requiredModeFor(toolName string) PermissionMode {
 	if mode, ok := p.toolRequirements[toolName]; ok {
 		return mode
 	}
+	canonicalName := canonicalExecutorToolName(toolName)
+	if mode, ok := p.toolRequirements[canonicalName]; ok {
+		return mode
+	}
 	return PermissionDangerFull // default requirement
 }
 
@@ -254,8 +262,8 @@ type PermissionRule struct {
 	matcher RuleMatcher
 }
 
-func (r *PermissionRule) Raw() string   { return r.raw }
-func (r *PermissionRule) Tool() string  { return r.tool }
+func (r *PermissionRule) Raw() string  { return r.raw }
+func (r *PermissionRule) Tool() string { return r.tool }
 
 // RuleMatcher defines how a rule matches input.
 type RuleMatcher interface {
@@ -359,7 +367,10 @@ func findFirstUnescaped(s string, needle byte) int {
 }
 
 func findLastUnescaped(s string, needle byte) int {
-	type charPos struct{ idx int; ch byte }
+	type charPos struct {
+		idx int
+		ch  byte
+	}
 	chars := make([]charPos, 0, len(s))
 	for i, c := range s {
 		chars = append(chars, charPos{i, byte(c)})

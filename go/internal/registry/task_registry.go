@@ -1,3 +1,4 @@
+// TaskStatus enum (Created/Running/Completed/Failed/Stopped) and TaskRegistry for create/update/delete/evict operations on background tasks with lifecycle state tracking.
 package registry
 
 import (
@@ -10,11 +11,11 @@ import (
 type TaskStatus string
 
 const (
-	TaskCreated  TaskStatus = "created"
-	TaskRunning  TaskStatus = "running"
+	TaskCreated   TaskStatus = "created"
+	TaskRunning   TaskStatus = "running"
 	TaskCompleted TaskStatus = "completed"
-	TaskFailed   TaskStatus = "failed"
-	TaskStopped  TaskStatus = "stopped"
+	TaskFailed    TaskStatus = "failed"
+	TaskStopped   TaskStatus = "stopped"
 )
 
 // String returns the snake_case representation of the status.
@@ -41,22 +42,23 @@ type TaskMessage struct {
 
 // Task represents a sub-agent task managed by the registry.
 type Task struct {
-	TaskID      string        `json:"task_id"`
-	Prompt      string        `json:"prompt"`
-	Description *string       `json:"description,omitempty"`
-	Status      TaskStatus    `json:"status"`
-	CreatedAt   int64         `json:"created_at"` // Unix epoch seconds
-	UpdatedAt   int64         `json:"updated_at"` // Unix epoch seconds
-	Messages    []TaskMessage `json:"messages"`
-	Output      string        `json:"output"`
-	TeamID      *string       `json:"team_id,omitempty"`
+	TaskID      string                 `json:"task_id"`
+	Prompt      string                 `json:"prompt"`
+	Description *string                `json:"description,omitempty"`
+	Status      TaskStatus             `json:"status"`
+	CreatedAt   int64                  `json:"created_at"` // Unix epoch seconds
+	UpdatedAt   int64                  `json:"updated_at"` // Unix epoch seconds
+	Messages    []TaskMessage          `json:"messages"`
+	Output      string                 `json:"output"`
+	TeamID      *string                `json:"team_id,omitempty"`
+	Route       map[string]interface{} `json:"route,omitempty"`
 }
 
 // EvictionPolicy controls how stale or terminal-state entries are cleaned up
 // from in-memory registries to prevent unbounded memory growth.
 type EvictionPolicy struct {
-	MaxEntries        *int64 // Maximum number of entries before a forced sweep is triggered.
-	StaleTTLSeconds   *int64 // Seconds after which a stale entry (e.g. disconnected server) is evicted.
+	MaxEntries         *int64 // Maximum number of entries before a forced sweep is triggered.
+	StaleTTLSeconds    *int64 // Seconds after which a stale entry (e.g. disconnected server) is evicted.
 	AutoRemoveTerminal bool   // Whether to automatically remove terminal-state tasks/teams/crons.
 }
 
@@ -112,7 +114,7 @@ func (p EvictionPolicy) IsStale(lastUpdated int64) bool {
 
 // TaskRegistry manages sub-agent task lifecycle in memory.
 type TaskRegistry struct {
-	policy EvictionPolicy
+	policy  EvictionPolicy
 	mu      sync.Mutex
 	tasks   map[string]*Task
 	counter uint64
@@ -150,6 +152,11 @@ func (r *TaskRegistry) Create(prompt, description string) *Task {
 
 // CreateFromPacket creates a task from a TaskPacket-like scope.
 func (r *TaskRegistry) CreateFromPacket(objective, scopePath string) (*Task, error) {
+	return r.CreateFromPacketWithRoute(objective, scopePath, nil)
+}
+
+// CreateFromPacketWithRoute creates a task from a TaskPacket-like scope and persists optional route metadata.
+func (r *TaskRegistry) CreateFromPacketWithRoute(objective, scopePath string, route map[string]interface{}) (*Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -157,7 +164,9 @@ func (r *TaskRegistry) CreateFromPacket(objective, scopePath string) (*Task, err
 		return nil, fmt.Errorf("scope_path is required for packet-backed tasks")
 	}
 
-	return r.createInternal(objective, &scopePath, nil), nil
+	task := r.createInternal(objective, &scopePath, nil)
+	task.Route = copyTaskRoute(route)
+	return task, nil
 }
 
 func (r *TaskRegistry) createInternal(prompt string, description *string, teamID *string) *Task {
@@ -181,6 +190,17 @@ func (r *TaskRegistry) createInternal(prompt string, description *string, teamID
 	return task
 }
 
+func copyTaskRoute(route map[string]interface{}) map[string]interface{} {
+	if len(route) == 0 {
+		return nil
+	}
+	out := make(map[string]interface{}, len(route))
+	for key, value := range route {
+		out[key] = value
+	}
+	return out
+}
+
 // Get retrieves a task by ID. Returns nil if not found.
 func (r *TaskRegistry) Get(taskID string) *Task {
 	r.mu.Lock()
@@ -193,6 +213,7 @@ func (r *TaskRegistry) Get(taskID string) *Task {
 	cp := *t
 	cp.Messages = make([]TaskMessage, len(t.Messages))
 	copy(cp.Messages, t.Messages)
+	cp.Route = copyTaskRoute(t.Route)
 	return &cp
 }
 
@@ -209,6 +230,7 @@ func (r *TaskRegistry) List(statusFilter *TaskStatus) []*Task {
 		cp := *t
 		cp.Messages = make([]TaskMessage, len(t.Messages))
 		copy(cp.Messages, t.Messages)
+		cp.Route = copyTaskRoute(t.Route)
 		result = append(result, &cp)
 	}
 	return result
@@ -235,6 +257,7 @@ func (r *TaskRegistry) Stop(taskID string) (*Task, error) {
 	cp := *t
 	cp.Messages = make([]TaskMessage, len(t.Messages))
 	copy(cp.Messages, t.Messages)
+	cp.Route = copyTaskRoute(t.Route)
 	return &cp, nil
 }
 
@@ -266,6 +289,7 @@ func (r *TaskRegistry) Update(taskID, message string) (*Task, error) {
 	cp := *t
 	cp.Messages = make([]TaskMessage, len(t.Messages))
 	copy(cp.Messages, t.Messages)
+	cp.Route = copyTaskRoute(t.Route)
 	return &cp, nil
 }
 
