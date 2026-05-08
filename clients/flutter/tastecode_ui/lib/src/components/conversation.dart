@@ -80,13 +80,11 @@ double _rightPanelMaxWidth(
 
 class _Header extends StatelessWidget {
   const _Header({
-    required this.session,
     required this.title,
     required this.projectName,
     required this.diff,
     required this.status,
     required this.superpower,
-    required this.apiBaseUrl,
     required this.serverOnline,
     required this.serverStatusDetail,
     required this.leftSidebarVisible,
@@ -103,20 +101,17 @@ class _Header extends StatelessWidget {
     required this.onPrepareCommit,
     required this.onRunGitAction,
     required this.onCopyConversation,
-    required this.onOpenWorkspaceFolder,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
     required this.onOpenServerControl,
     required this.onPairRuntime,
   });
 
-  final RuntimeSession? session;
   final String title;
   final String projectName;
   final RuntimeDiff? diff;
   final String status;
   final RuntimeSuperpowerStatus? superpower;
-  final String apiBaseUrl;
   final bool serverOnline;
   final String serverStatusDetail;
   final bool leftSidebarVisible;
@@ -133,7 +128,6 @@ class _Header extends StatelessWidget {
   final VoidCallback onPrepareCommit;
   final ValueChanged<RuntimeGitAction> onRunGitAction;
   final VoidCallback onCopyConversation;
-  final VoidCallback onOpenWorkspaceFolder;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onOpenServerControl;
@@ -183,7 +177,7 @@ class _Header extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Text(
-                    'Update',
+                    'AutoByTaste',
                     style: TextStyle(
                       color: Color(0xff171c28),
                       fontWeight: FontWeight.w400,
@@ -238,8 +232,6 @@ class _Header extends StatelessWidget {
               onPressed: onNewChat,
             ),
             const SizedBox(width: 8),
-            _ModelMenu(model: session?.model ?? 'model'),
-            const SizedBox(width: 8),
             _CommitButton(
               onPrepareCommit: onPrepareCommit,
               onRunGitAction: onRunGitAction,
@@ -250,22 +242,23 @@ class _Header extends StatelessWidget {
             _SuperpowerGateBadge(status: superpower!),
             const SizedBox(width: 8),
           ],
-          _HeaderIconButton(
-            tooltip: tasteCodeUIModeTooltip(uiMode),
-            icon: switch (uiMode) {
-              TasteCodeUIMode.gsd => Icons.route_outlined,
-              TasteCodeUIMode.superpower => Icons.bolt_outlined,
-              TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-            },
-            selected: uiMode != TasteCodeUIMode.defaultMode,
-            onPressed: onToggleMode,
-          ),
-          if (!narrow) ...[
+          if (narrow) ...[
+            _HeaderIconButton(
+              tooltip: tasteCodeUIModeTooltip(uiMode),
+              icon: switch (uiMode) {
+                TasteCodeUIMode.gsd => Icons.route_outlined,
+                TasteCodeUIMode.superpower => Icons.bolt_outlined,
+                TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+              },
+              selected: uiMode != TasteCodeUIMode.defaultMode,
+              onPressed: onToggleMode,
+            ),
+            const SizedBox(width: 6),
+          ] else ...[
             const SizedBox(width: 8),
             _ModeBadge(mode: uiMode, onPressed: onToggleMode),
             const SizedBox(width: 8),
-          ] else
-            const SizedBox(width: 6),
+          ],
           if (!narrow)
             _HeaderIconButton(
               tooltip: 'Copy chat',
@@ -311,12 +304,6 @@ class _Header extends StatelessWidget {
             ),
           ],
           if (!compact) ...[
-            const SizedBox(width: 8),
-            _HeaderIconButton(
-              tooltip: 'Open project folder • $apiBaseUrl',
-              icon: Icons.folder_open_outlined,
-              onPressed: onOpenWorkspaceFolder,
-            ),
             const SizedBox(width: 8),
             _DiffBadge(totals: totals),
             const SizedBox(width: 8),
@@ -498,43 +485,6 @@ class _ModeBadge extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ModelMenu extends StatelessWidget {
-  const _ModelMenu({required this.model});
-
-  final String model;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: _surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _line),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.code, size: 15, color: _yellow),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 84),
-            child: Text(
-              model,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _text, fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Icon(Icons.expand_more, size: 15, color: _muted),
-        ],
       ),
     );
   }
@@ -2725,10 +2675,13 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     final labels = tools.map(activityToolLabel).where((label) {
       return label.trim().isNotEmpty;
     }).toList();
+    final compactDisplay = widget.title.toLowerCase() == 'exploring';
     final naturalHeight = tools.length * _rowHeight;
-    final overflows = naturalHeight > _collapsedHeight;
-    final visibleFactor =
-        !_expanded && overflows ? _collapsedHeight / naturalHeight : 1.0;
+    final canExpandCompact = compactDisplay && tools.isNotEmpty;
+    final overflows = canExpandCompact || naturalHeight > _collapsedHeight;
+    final visibleFactor = !compactDisplay && !_expanded && overflows
+        ? _collapsedHeight / naturalHeight
+        : 1.0;
     final metaParts = <String>[
       '${tools.length} tools',
       if (labels.isNotEmpty) labels.take(3).join(' · '),
@@ -2829,7 +2782,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                 ],
               ],
             ),
-            if (tools.isNotEmpty) ...[
+            if (tools.isNotEmpty && (!compactDisplay || _expanded)) ...[
               const SizedBox(height: 6),
               AnimatedSize(
                 duration: const Duration(milliseconds: 220),
@@ -3076,6 +3029,11 @@ class _ToolRowState extends State<_ToolRow> {
     final summary = buildToolLineSummary(tool);
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
+    final changeArtifactLink = summary.filePath.trim().isEmpty ||
+            tool.running ||
+            !isFileChangeTool(tool)
+        ? null
+        : ArtifactFileLink.fromPath(summary.filePath, widget.workspacePath);
     final failed = toolLineFailed(tool);
     final statusColor = failed
         ? _red
@@ -3132,16 +3090,25 @@ class _ToolRowState extends State<_ToolRow> {
                             letterSpacing: 0,
                           ),
                         )
-                      : Text(
-                          summary.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0,
-                          ),
-                        ),
+                      : changeArtifactLink != null
+                          ? _InlineArtifactFileLink(
+                              link: changeArtifactLink,
+                              onShowArtifactInReview:
+                                  widget.onShowArtifactInReview,
+                              onOpenArtifact: widget.onOpenArtifact,
+                              color: titleColor,
+                              fontSize: _responsiveToolCallFontSize(context),
+                            )
+                          : Text(
+                              summary.title,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: titleColor,
+                                fontSize: _responsiveToolCallFontSize(context),
+                                fontWeight: FontWeight.w400,
+                                letterSpacing: 0,
+                              ),
+                            ),
                 ),
                 if (secondaryMeta.isNotEmpty) ...[
                   const SizedBox(width: 8),

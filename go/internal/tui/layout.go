@@ -119,7 +119,6 @@ func (h *HeaderInfo) ComputedHeight() int {
 	}
 
 	leftItems := [][]string{
-		{"Model", h.Model},
 		{"Permission", h.PermissionMode},
 		{"Branch", branchDisplay},
 		{"Workspace", h.Workspace},
@@ -197,7 +196,6 @@ func (h *HeaderInfo) Render() string {
 	}
 
 	leftItems := [][]string{
-		{"Model", h.Model},
 		{"Permission", h.PermissionMode},
 		{"Branch", branchDisplay},
 		{"Workspace", h.Workspace},

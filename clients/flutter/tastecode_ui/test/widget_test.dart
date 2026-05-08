@@ -8,7 +8,7 @@ void main() {
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
 
-    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsOneWidget);
     expect(
       find.textContaining(RegExp(
         r'^(How can I help you today\?|How are you today\?|What should I build with .+\?)$',

@@ -1102,7 +1102,11 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		}
 	}
 
-	if result := r.SuperpowerState().CheckToolAllowed(tu.ToolName, effectiveInput); result.Blocked {
+	activeMode := PermissionReadOnly
+	if r.permissionPolicy != nil {
+		activeMode = r.permissionPolicy.ActiveMode()
+	}
+	if result := r.SuperpowerState().CheckToolAllowed(tu.ToolName, effectiveInput, activeMode); result.Blocked {
 		data, _ := json.Marshal(result)
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, string(data), true), nil
 	}
