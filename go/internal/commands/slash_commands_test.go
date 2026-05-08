@@ -2687,3 +2687,19 @@ func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 		t.Fatalf("state not active: %+v", state)
 	}
 }
+
+func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	reg := NewCommandRegistry(&CommandContext{
+		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+	})
+	out, err := reg.Execute("/team status")
+	if err != nil {
+		t.Fatalf("execute /team: %v", err)
+	}
+	if !strings.Contains(out, "Superpower gate blocked /team") || !strings.Contains(out, "context_explored") {
+		t.Fatalf("unexpected block output: %s", out)
+	}
+}
