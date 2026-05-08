@@ -85,6 +85,7 @@ class _Header extends StatelessWidget {
     required this.projectName,
     required this.diff,
     required this.status,
+    required this.superpower,
     required this.apiBaseUrl,
     required this.leftSidebarVisible,
     required this.rightPanelVisible,
@@ -111,6 +112,7 @@ class _Header extends StatelessWidget {
   final String projectName;
   final RuntimeDiff? diff;
   final String status;
+  final RuntimeSuperpowerStatus? superpower;
   final String apiBaseUrl;
   final bool leftSidebarVisible;
   final bool rightPanelVisible;
@@ -235,6 +237,10 @@ class _Header extends StatelessWidget {
             _CommitButton(onPressed: onPrepareCommit),
             const SizedBox(width: 8),
           ],
+          if (!narrow && (superpower?.active ?? false)) ...[
+            _SuperpowerGateBadge(status: superpower!),
+            const SizedBox(width: 8),
+          ],
           _HeaderIconButton(
             tooltip: tasteCodeUIModeTooltip(uiMode),
             icon: uiMode == TasteCodeUIMode.gsd
@@ -307,6 +313,50 @@ class _Header extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _SuperpowerGateBadge extends StatelessWidget {
+  const _SuperpowerGateBadge({required this.status});
+
+  final RuntimeSuperpowerStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: status.nextRequired.trim().isEmpty
+          ? status.label
+          : '${status.label}\nNext: ${status.nextRequired}',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0x1ff0d35a),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0x55f0d35a)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              status.blocked ? Icons.lock_outline : Icons.bolt_outlined,
+              size: 14,
+              color: _yellow,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              status.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: _yellow,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

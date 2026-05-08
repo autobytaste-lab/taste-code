@@ -1445,6 +1445,67 @@ class RuntimeProviderState {
   final int contextMax;
 }
 
+class RuntimeSuperpowerStatus {
+  const RuntimeSuperpowerStatus({
+    required this.active,
+    required this.skill,
+    required this.gate,
+    required this.status,
+    required this.nextRequired,
+    required this.blocked,
+    required this.specPath,
+    required this.message,
+  });
+
+  const RuntimeSuperpowerStatus.inactive()
+      : active = false,
+        skill = '',
+        gate = '',
+        status = 'inactive',
+        nextRequired = '',
+        blocked = false,
+        specPath = '',
+        message = '';
+
+  factory RuntimeSuperpowerStatus.fromJson(Object? json) {
+    if (json is! Map) {
+      return const RuntimeSuperpowerStatus.inactive();
+    }
+    return RuntimeSuperpowerStatus(
+      active: json['active'] == true,
+      skill: _string(json['skill']),
+      gate: _string(json['gate']),
+      status: _string(json['status'], fallback: 'inactive'),
+      nextRequired: _string(json['next_required']),
+      blocked: json['blocked'] == true,
+      specPath: _string(json['spec_path']),
+      message: _string(json['message']),
+    );
+  }
+
+  final bool active;
+  final String skill;
+  final String gate;
+  final String status;
+  final String nextRequired;
+  final bool blocked;
+  final String specPath;
+  final String message;
+
+  String get label {
+    if (!active) {
+      return 'Superpower inactive';
+    }
+    final stateLabel = switch (status) {
+      'awaiting_user_review' => 'awaiting user review',
+      'cleared' => 'cleared',
+      _ => 'gate active',
+    };
+    final name = skill.trim().isEmpty ? 'Superpower' : skill.trim();
+    return '$name · $stateLabel';
+  }
+}
+
 class RuntimeSession {
   RuntimeSession({
     required this.model,
@@ -1457,7 +1518,8 @@ class RuntimeSession {
     required this.providerError,
     required this.contextUsed,
     required this.contextMax,
-  });
+    RuntimeSuperpowerStatus? superpower,
+  }) : superpower = superpower ?? const RuntimeSuperpowerStatus.inactive();
 
   factory RuntimeSession.fromJson(Map<String, dynamic> json) {
     return RuntimeSession(
@@ -1474,6 +1536,7 @@ class RuntimeSession {
       providerError: _string(json['providerError']),
       contextUsed: _int(json['contextUsed']),
       contextMax: _int(json['contextMax']),
+      superpower: RuntimeSuperpowerStatus.fromJson(json['superpower']),
     );
   }
 
@@ -1487,12 +1550,14 @@ class RuntimeSession {
   final String providerError;
   final int contextUsed;
   final int contextMax;
+  final RuntimeSuperpowerStatus superpower;
 
   RuntimeSession copyWith({
     String? model,
     String? provider,
     int? contextMax,
     String? permissionMode,
+    RuntimeSuperpowerStatus? superpower,
   }) {
     return RuntimeSession(
       model: model ?? this.model,
@@ -1505,6 +1570,7 @@ class RuntimeSession {
       providerError: providerError,
       contextUsed: contextUsed,
       contextMax: contextMax ?? this.contextMax,
+      superpower: superpower ?? this.superpower,
     );
   }
 }
@@ -2372,6 +2438,9 @@ class RuntimeEvent {
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
+  RuntimeSuperpowerStatus? get superpower => data['superpower'] == null
+      ? null
+      : RuntimeSuperpowerStatus.fromJson(data['superpower']);
   RuntimeSubmitResult? get result => data['result'] == null
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));

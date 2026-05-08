@@ -303,6 +303,69 @@ void main() {
     expect(cappedContext.overLimit, isTrue);
   });
 
+  test('RuntimeSuperpowerStatus parses active gate status', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'brainstorming',
+      'gate': 'brainstorming_hard_gate',
+      'status': 'active',
+      'next_required': 'context_explored',
+      'blocked': true,
+      'spec_path': '',
+    });
+
+    expect(status.active, isTrue);
+    expect(status.skill, 'brainstorming');
+    expect(status.blocked, isTrue);
+    expect(status.label, 'brainstorming · gate active');
+  });
+
+  test('RuntimeSuperpowerStatus handles missing object as inactive', () {
+    final status = RuntimeSuperpowerStatus.fromJson(null);
+    expect(status.active, isFalse);
+    expect(status.label, 'Superpower inactive');
+  });
+
+  test('RuntimeSession parses superpower status from session payload', () {
+    final session = RuntimeSession.fromJson({
+      'model': 'gpt-5',
+      'provider': 'codex',
+      'sessionId': 'session-1',
+      'autosavePath': '',
+      'permissionMode': 'danger-full-access',
+      'cwd': '/repo',
+      'providerHealth': 'connected',
+      'providerError': '',
+      'contextUsed': 0,
+      'contextMax': 256000,
+      'superpower': {
+        'active': true,
+        'skill': 'brainstorming',
+        'gate': 'brainstorming_hard_gate',
+        'status': 'active',
+        'next_required': 'context_explored',
+        'blocked': true,
+      },
+    });
+
+    expect(session.superpower.active, isTrue);
+    expect(session.superpower.label, 'brainstorming · gate active');
+  });
+
+  test('RuntimeEvent parses streamed superpower status', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'superpower_state_changed',
+      'superpower': {
+        'active': true,
+        'skill': 'brainstorming',
+        'status': 'awaiting_user_review',
+      },
+    });
+
+    expect(event.superpower?.active, isTrue);
+    expect(event.superpower?.label, 'brainstorming · awaiting user review');
+  });
+
   test('fresh chat context resets usage but keeps model max window', () {
     final session = RuntimeSession(
       model: 'gpt-5.5',

@@ -2637,6 +2637,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             chat.context = event.context;
           }
           break;
+        case 'superpower_state_changed':
+          final superpower = event.superpower;
+          final session = _session;
+          if (superpower != null && session != null) {
+            _session = session.copyWith(superpower: superpower);
+            chat.status =
+                superpower.active ? superpower.label : 'superpower inactive';
+          }
+          break;
         case 'provider':
           final provider = event.provider;
           final session = _session;
@@ -2981,6 +2990,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               projectName: _projectName,
               diff: _diff,
               status: _status,
+              superpower: _session?.superpower,
               apiBaseUrl: _api.baseUrl,
               leftSidebarVisible: mobileLayout || _leftSidebarVisible,
               rightPanelVisible: mobileLayout || _rightPanelVisible,
