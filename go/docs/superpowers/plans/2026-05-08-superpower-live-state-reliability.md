@@ -721,7 +721,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: verify superpower star
 **Files:**
 - No new code files unless prior tests exposed defects.
 
-- [ ] **Step 1: Run focused Flutter test suite**
+- [x] **Step 1: Run focused Flutter test suite**
 
 Run:
 
@@ -732,7 +732,7 @@ flutter test test/runtime_models_test.dart test/superpower_state_lifecycle_test.
 
 Expected: PASS.
 
-- [ ] **Step 2: Run focused Go gateway tests**
+- [x] **Step 2: Run focused Go gateway tests**
 
 Run:
 
@@ -743,7 +743,7 @@ go test ./internal/gateway -run Superpower
 
 Expected: PASS.
 
-- [ ] **Step 3: Run status check**
+- [x] **Step 3: Run status check**
 
 Run:
 
@@ -753,7 +753,7 @@ git -C /Users/dev/autobytaste/taste-code status --short
 
 Expected: clean working tree after task commits, or only unrelated pre-existing generated Flutter build artifacts.
 
-- [ ] **Step 4: Summarize implementation results**
+- [x] **Step 4: Summarize implementation results**
 
 Report:
 
