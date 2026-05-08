@@ -1144,7 +1144,7 @@ git commit -m "feat: expose superpower status in web api"
 - Modify: `internal/tui/status_bar_test.go`
 - Modify: `internal/tui/bubble_repl.go`
 
-- [ ] **Step 1: Write failing `/status` and `/superpower status` tests**
+- [x] **Step 1: Write failing `/status` and `/superpower status` tests**
 
 Add to `internal/commands/slash_commands_test.go`:
 
@@ -1165,7 +1165,7 @@ func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 Run:
 
@@ -1176,7 +1176,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/commands -run TestSuperpow
 
 Expected: FAIL because status rendering is not implemented.
 
-- [ ] **Step 3: Implement `/superpower status` rendering**
+- [x] **Step 3: Implement `/superpower status` rendering**
 
 In `handleSuperpower`, special-case `status` before plugin invocation:
 
@@ -1207,7 +1207,7 @@ func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
 }
 ```
 
-- [ ] **Step 4: Add TUI badge rendering**
+- [x] **Step 4: Add TUI badge rendering**
 
 In `internal/tui/status_bar.go`, add a field to the status model if one exists:
 
@@ -1225,7 +1225,7 @@ if strings.TrimSpace(model.Superpower) != "" {
 
 In `bubble_repl.go`, populate it from the active runtime status provider or command context.
 
-- [ ] **Step 5: Run command and TUI tests**
+- [x] **Step 5: Run command and TUI tests**
 
 Run:
 
@@ -1236,7 +1236,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/commands /Users/dev/autoby
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit TUI status**
+- [x] **Step 6: Commit TUI status**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go

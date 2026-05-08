@@ -2703,3 +2703,33 @@ func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
 		t.Fatalf("unexpected block output: %s", out)
 	}
 }
+
+func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
+	reg := NewCommandRegistry(ctx)
+	out, err := reg.handleSuperpower("status", ctx)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if !strings.Contains(out, "brainstorming") || !strings.Contains(out, "gate active") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
+
+func TestStatusIncludesSuperpowerGate(t *testing.T) {
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
+	reg := NewCommandRegistry(ctx)
+	out, err := reg.Execute("/status")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if !strings.Contains(out, "Superpower: brainstorming") || !strings.Contains(out, "Blocked: true") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
