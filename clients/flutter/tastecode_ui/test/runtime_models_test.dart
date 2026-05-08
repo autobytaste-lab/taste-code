@@ -306,6 +306,31 @@ void main() {
     expect(canRequestSuperpowerMilestone(state, 'design_approved'), isFalse);
   });
 
+  test('ProjectSuperpowerStreamEvent parses ready frames without state', () {
+    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: ready\n'
+      'data: {"project_id":"proj-1"}',
+    );
+
+    expect(event.type, 'ready');
+    expect(event.projectId, 'proj-1');
+    expect(event.state, isNull);
+    expect(event.connected, isTrue);
+  });
+
+  test('ProjectSuperpowerStreamEvent parses state frames', () {
+    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: superpower_state_changed\n'
+      'data: {"type":"superpower_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
+    );
+
+    expect(event.type, 'superpower_state_changed');
+    expect(event.projectId, 'proj-1');
+    expect(event.connected, isTrue);
+    expect(event.state?.active, isTrue);
+    expect(event.state?.skill, 'brainstorming');
+  });
+
   test('TasteCodeApi sends Superpower milestone requests to project endpoint',
       () async {
     final client = _CaptureJsonClient(

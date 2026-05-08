@@ -1493,7 +1493,7 @@ class TasteCodeApi {
     }
   }
 
-  Stream<ProjectSuperpowerState> streamProjectSuperpower(
+  Stream<ProjectSuperpowerStreamEvent> streamProjectSuperpowerEvents(
       String projectId) async* {
     final client = _streamClientFactory();
     final request = http.Request(
@@ -1517,23 +1517,21 @@ class TasteCodeApi {
           final index = buffer.indexOf('\n\n');
           final frame = buffer.substring(0, index);
           buffer = buffer.substring(index + 2);
-          final dataLines = frame
-              .split('\n')
-              .where((line) => line.startsWith('data:'))
-              .map((line) => line.substring(5).trim())
-              .join('\n');
-          if (dataLines.isEmpty) {
+          if (frame.trim().isEmpty) {
             continue;
           }
-          final decoded = _jsonMap(jsonDecode(dataLines));
-          if (decoded['state'] != null) {
-            yield ProjectSuperpowerState.fromJson(decoded['state']);
-          }
+          yield ProjectSuperpowerStreamEvent.fromSseFrame(frame);
         }
       }
     } finally {
       client.close();
     }
+  }
+
+  Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) {
+    return streamProjectSuperpowerEvents(projectId)
+        .where((event) => event.state != null)
+        .map((event) => event.state!);
   }
 
   Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
@@ -2186,6 +2184,49 @@ class SuperpowerValidationError {
   final String milestone;
   final String nextRequired;
   final List<String> missingPrerequisites;
+}
+
+class ProjectSuperpowerStreamEvent {
+  const ProjectSuperpowerStreamEvent({
+    required this.type,
+    required this.projectId,
+    required this.connected,
+    this.state,
+  });
+
+  factory ProjectSuperpowerStreamEvent.fromSseFrame(String frame) {
+    final eventLine = frame
+        .split('\n')
+        .firstWhere((line) => line.startsWith('event:'), orElse: () => '');
+    final eventType = eventLine.startsWith('event:')
+        ? eventLine.substring(6).trim()
+        : '';
+    final dataLines = frame
+        .split('\n')
+        .where((line) => line.startsWith('data:'))
+        .map((line) => line.substring(5).trim())
+        .join('\n');
+    if (dataLines.isEmpty) {
+      return ProjectSuperpowerStreamEvent(
+        type: eventType,
+        projectId: '',
+        connected: eventType == 'ready',
+      );
+    }
+    final decoded = _jsonMap(jsonDecode(dataLines));
+    final stateJson = decoded['state'];
+    return ProjectSuperpowerStreamEvent(
+      type: _string(decoded['type']).isEmpty ? eventType : _string(decoded['type']),
+      projectId: _string(decoded['project_id']),
+      connected: true,
+      state: stateJson == null ? null : ProjectSuperpowerState.fromJson(stateJson),
+    );
+  }
+
+  final String type;
+  final String projectId;
+  final bool connected;
+  final ProjectSuperpowerState? state;
 }
 
 String superpowerStatusLabel(String status) {
