@@ -1,0 +1,105 @@
+package gateway
+
+import "time"
+
+type OwnerID string
+type DeviceID string
+type ProjectID string
+type WorkerID string
+type SessionID string
+
+type SandboxProfile string
+
+const (
+	SandboxProfileMacOS    SandboxProfile = "macos"
+	SandboxProfileDegraded SandboxProfile = "degraded"
+)
+
+type WorkerState string
+
+const (
+	WorkerStateStarting WorkerState = "starting"
+	WorkerStateReady    WorkerState = "ready"
+	WorkerStateStopping WorkerState = "stopping"
+	WorkerStateStopped  WorkerState = "stopped"
+	WorkerStateDegraded WorkerState = "degraded"
+)
+
+type AuditEventType string
+
+const (
+	AuditPairingStarted   AuditEventType = "pairing_started"
+	AuditPairingCompleted AuditEventType = "pairing_completed"
+	AuditPairingFailed    AuditEventType = "pairing_failed"
+	AuditDeviceRevoked    AuditEventType = "device_revoked"
+	AuditProjectOpened    AuditEventType = "project_opened"
+	AuditWorkerStarted    AuditEventType = "worker_started"
+	AuditWorkerStopped    AuditEventType = "worker_stopped"
+	AuditFileOperation    AuditEventType = "file_operation"
+	AuditToolOperation    AuditEventType = "tool_operation"
+)
+
+type LocalUser struct {
+	ID        OwnerID   `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type PairedDevice struct {
+	ID             DeviceID   `json:"id"`
+	OwnerID        OwnerID    `json:"owner_id"`
+	Label          string     `json:"label"`
+	CredentialHash string     `json:"-"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastSeenAt     time.Time  `json:"last_seen_at"`
+	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
+}
+
+type Project struct {
+	ID             ProjectID      `json:"id"`
+	WorkspacePath  string         `json:"workspace_path"`
+	DisplayName    string         `json:"display_name"`
+	Trusted        bool           `json:"trusted"`
+	SandboxProfile SandboxProfile `json:"sandbox_profile"`
+	ActiveWorkerID WorkerID       `json:"active_worker_id,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
+	LastOpenedAt   time.Time      `json:"last_opened_at"`
+}
+
+type GatewaySession struct {
+	ID               SessionID `json:"id"`
+	ProjectID        ProjectID `json:"project_id"`
+	TasteCodeSession string    `json:"tastecode_session"`
+	CreatedAt        time.Time `json:"created_at"`
+	LastUsedAt       time.Time `json:"last_used_at"`
+}
+
+type WorkerRecord struct {
+	ID           WorkerID    `json:"id"`
+	ProjectID    ProjectID   `json:"project_id"`
+	State        WorkerState `json:"state"`
+	PID          int         `json:"pid,omitempty"`
+	ResourceNote string      `json:"resource_note,omitempty"`
+	StartedAt    time.Time   `json:"started_at"`
+	LastUsedAt   time.Time   `json:"last_used_at"`
+}
+
+type AuditEvent struct {
+	ID        string         `json:"id"`
+	Type      AuditEventType `json:"type"`
+	ActorID   OwnerID        `json:"actor_id"`
+	DeviceID  DeviceID       `json:"device_id,omitempty"`
+	ProjectID ProjectID      `json:"project_id,omitempty"`
+	SessionID SessionID      `json:"session_id,omitempty"`
+	Target    string         `json:"target"`
+	Result    string         `json:"result"`
+	RequestID string         `json:"request_id"`
+	Details   map[string]any `json:"details,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+type GatewayError struct {
+	Code      string         `json:"code"`
+	Message   string         `json:"message"`
+	RequestID string         `json:"request_id"`
+	Details   map[string]any `json:"details,omitempty"`
+}
