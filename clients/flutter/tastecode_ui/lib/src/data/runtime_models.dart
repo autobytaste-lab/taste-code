@@ -1400,6 +1400,77 @@ class TasteCodeApi {
     }
   }
 
+  Future<ProjectSuperpowerState> fetchProjectSuperpower(
+      String projectId) async {
+    final response = await _client.get(_uri(
+      '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower',
+    ));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> startProjectSuperpower(
+    String projectId, {
+    String skill = 'brainstorming',
+    String args = '',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'skill': skill, 'args': args}),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> requestProjectSuperpowerMilestone(
+    String projectId,
+    String milestone, {
+    String note = '',
+    String specPath = '',
+    String specCommit = '',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/milestones',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'milestone': milestone,
+        'note': note,
+        'spec_path': specPath,
+        'spec_commit': specCommit,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
+  Future<ProjectSuperpowerState> approveProjectSuperpower(
+    String projectId, {
+    String note = 'approved',
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/approve',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'note': note}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  }
+
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
   String _withWorkspaceQuery(String path, String? cwd) {
@@ -1699,6 +1770,152 @@ class RuntimeProviderState {
   final String auth;
   final String settingsPath;
   final int contextMax;
+}
+
+class ProjectSuperpowerState {
+  const ProjectSuperpowerState({
+    required this.projectId,
+    required this.active,
+    required this.skill,
+    required this.status,
+    required this.blocked,
+    required this.nextRequired,
+    required this.milestones,
+    required this.availableActions,
+    this.specPath = '',
+    this.specCommit = '',
+    this.message = '',
+    this.lastError,
+  });
+
+  const ProjectSuperpowerState.inactive()
+      : projectId = '',
+        active = false,
+        skill = '',
+        status = 'inactive',
+        blocked = false,
+        nextRequired = '',
+        milestones = const {},
+        availableActions = const [],
+        specPath = '',
+        specCommit = '',
+        message = '',
+        lastError = null;
+
+  factory ProjectSuperpowerState.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    final status = _string(data['status']);
+    return ProjectSuperpowerState(
+      projectId: _string(data['project_id']),
+      active: data['active'] == true,
+      skill: _string(data['skill']),
+      status: status.isEmpty ? 'inactive' : status,
+      blocked: data['blocked'] == true,
+      nextRequired: _string(data['next_required']),
+      milestones: {
+        for (final entry in _jsonMap(data['milestones']).entries)
+          entry.key: entry.value == true,
+      },
+      availableActions: _list(data['available_actions'])
+          .map((item) => SuperpowerActionItem.fromJson(item))
+          .toList(),
+      specPath: _string(data['spec_path']),
+      specCommit: _string(data['spec_commit']),
+      message: _string(data['message']),
+      lastError: data['last_error'] == null
+          ? null
+          : SuperpowerValidationError.fromJson(data['last_error']),
+    );
+  }
+
+  final String projectId;
+  final bool active;
+  final String skill;
+  final String status;
+  final bool blocked;
+  final String nextRequired;
+  final Map<String, bool> milestones;
+  final List<SuperpowerActionItem> availableActions;
+  final String specPath;
+  final String specCommit;
+  final String message;
+  final SuperpowerValidationError? lastError;
+}
+
+class SuperpowerActionItem {
+  const SuperpowerActionItem({
+    required this.id,
+    required this.label,
+    this.skill = '',
+    this.description = '',
+  });
+
+  factory SuperpowerActionItem.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    return SuperpowerActionItem(
+      id: _string(data['id']),
+      label: _string(data['label']),
+      skill: _string(data['skill']),
+      description: _string(data['description']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String skill;
+  final String description;
+}
+
+class SuperpowerValidationError {
+  const SuperpowerValidationError({
+    required this.code,
+    required this.message,
+    this.milestone = '',
+    this.nextRequired = '',
+    this.missingPrerequisites = const [],
+  });
+
+  factory SuperpowerValidationError.fromJson(Object? json) {
+    final data = _jsonMap(json);
+    return SuperpowerValidationError(
+      code: _string(data['code']),
+      message: _string(data['message']),
+      milestone: _string(data['milestone']),
+      nextRequired: _string(data['next_required']),
+      missingPrerequisites: _list(data['missing_prerequisites'])
+          .map(_string)
+          .where((value) => value.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String code;
+  final String message;
+  final String milestone;
+  final String nextRequired;
+  final List<String> missingPrerequisites;
+}
+
+String superpowerStatusLabel(String status) {
+  switch (status) {
+    case 'active':
+      return 'Active';
+    case 'awaiting_user_review':
+      return 'Awaiting review';
+    case 'cleared':
+      return 'Cleared';
+    default:
+      return 'Inactive';
+  }
+}
+
+bool canRequestSuperpowerMilestone(
+  ProjectSuperpowerState state,
+  String milestone,
+) {
+  return state.nextRequired == milestone &&
+      (!state.milestones.containsKey(milestone) ||
+          state.milestones[milestone] == false);
 }
 
 class RuntimeSuperpowerStatus {

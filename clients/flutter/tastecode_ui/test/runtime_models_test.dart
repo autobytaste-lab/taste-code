@@ -193,6 +193,92 @@ void main() {
     expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
   });
 
+  test(
+      'ProjectSuperpowerState parses status, milestones, actions, and validation',
+      () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'active',
+      'blocked': true,
+      'next_required': 'context_explored',
+      'milestones': {'context_explored': false},
+      'available_actions': [
+        {
+          'id': 'start_brainstorming',
+          'label': 'Start brainstorming',
+          'skill': 'brainstorming'
+        }
+      ],
+      'last_error': {
+        'code': 'superpower_milestone_blocked',
+        'message': 'blocked',
+        'missing_prerequisites': ['context_explored']
+      }
+    });
+
+    expect(state.projectId, 'proj-1');
+    expect(state.active, isTrue);
+    expect(state.skill, 'brainstorming');
+    expect(state.milestones['context_explored'], isFalse);
+    expect(state.availableActions.single.id, 'start_brainstorming');
+    expect(state.lastError!.missingPrerequisites, ['context_explored']);
+  });
+
+  test('ProjectSuperpowerState helpers expose badges and enabled milestones',
+      () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'awaiting_user_review',
+      'blocked': true,
+      'next_required': 'user_review_approved',
+      'milestones': {
+        'spec_written': true,
+        'spec_committed': true,
+        'spec_self_reviewed': true
+      }
+    });
+
+    expect(superpowerStatusLabel(state.status), 'Awaiting review');
+    expect(
+        canRequestSuperpowerMilestone(state, 'user_review_approved'), isTrue);
+    expect(canRequestSuperpowerMilestone(state, 'design_approved'), isFalse);
+  });
+
+  test('TasteCodeApi sends Superpower milestone requests to project endpoint',
+      () async {
+    final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'project_id': 'proj 1',
+          'active': true,
+          'skill': 'brainstorming',
+          'status': 'active',
+          'next_required': 'spec_written',
+          'milestones': {'context_explored': true},
+        }));
+    final api = TasteCodeApi(baseUrl: 'http://runtime.test', client: client);
+
+    final state = await api.requestProjectSuperpowerMilestone(
+      'proj 1',
+      'spec_written',
+      note: 'done',
+      specPath: 'docs/spec.md',
+      specCommit: 'abc123',
+    );
+
+    expect(state.projectId, 'proj 1');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj%201/superpower/milestones');
+    expect(client.body['milestone'], 'spec_written');
+    expect(client.body['note'], 'done');
+    expect(client.body['spec_path'], 'docs/spec.md');
+    expect(client.body['spec_commit'], 'abc123');
+  });
+
   test('Superpower mode helpers build bootstrap and workflow prompts', () {
     expect(superpowerBootstrapPrompt(), '/superpower bootstrap');
     expect(
@@ -2474,6 +2560,38 @@ Future<void> _runTestGit(String cwd, List<String> args) async {
   final result = await io.Process.run('git', args, workingDirectory: cwd);
   if (result.exitCode != 0) {
     fail('git ${args.join(' ')} failed: ${result.stderr}${result.stdout}');
+  }
+}
+
+class _CaptureJsonClient extends http.BaseClient {
+  _CaptureJsonClient({required this.statusCode, required this.responseBody});
+
+  final int statusCode;
+  final String responseBody;
+  String method = '';
+  String path = '';
+  Map<String, dynamic> body = const {};
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    method = request.method;
+    path = request.url.path;
+    if (request.url.hasQuery) {
+      path = '$path?${request.url.query}';
+    }
+    if (request is http.Request && request.body.isNotEmpty) {
+      body = jsonDecode(request.body) as Map<String, dynamic>;
+    } else {
+      final finalizedBody = await request.finalize().bytesToString();
+      if (finalizedBody.isNotEmpty) {
+        body = jsonDecode(finalizedBody) as Map<String, dynamic>;
+      }
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(responseBody)),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
   }
 }
 
