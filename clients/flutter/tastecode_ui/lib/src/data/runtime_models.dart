@@ -2229,6 +2229,28 @@ class ProjectSuperpowerStreamEvent {
   final ProjectSuperpowerState? state;
 }
 
+ProjectSuperpowerState applySuperpowerRestState(
+  ProjectSuperpowerState previous,
+  ProjectSuperpowerState next,
+) {
+  return next.withoutError();
+}
+
+ProjectSuperpowerState preserveSuperpowerStateOnFailure(
+  ProjectSuperpowerState previous, {
+  required String code,
+  required String message,
+}) {
+  return previous.withError(SuperpowerValidationError(
+    code: code,
+    message: message,
+  ));
+}
+
+bool shouldOpenSuperpowerTabForState(ProjectSuperpowerState state) {
+  return state.active;
+}
+
 String superpowerStatusLabel(String status) {
   switch (status) {
     case 'active':
