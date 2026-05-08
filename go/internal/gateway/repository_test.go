@@ -1,0 +1,61 @@
+package gateway
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestMemoryRepositoryOwnerDeviceProjectAudit(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+
+	owner := LocalUser{ID: "owner-local", CreatedAt: now}
+	if err := repo.SaveOwner(ctx, owner); err != nil {
+		t.Fatalf("SaveOwner: %v", err)
+	}
+	gotOwner, ok, err := repo.GetOwner(ctx)
+	if err != nil || !ok {
+		t.Fatalf("GetOwner ok=%v err=%v", ok, err)
+	}
+	if gotOwner.ID != owner.ID {
+		t.Fatalf("owner id = %q", gotOwner.ID)
+	}
+
+	device := PairedDevice{ID: "dev-1", OwnerID: owner.ID, Label: "Phone", CredentialHash: "hash", CreatedAt: now, LastSeenAt: now}
+	if err := repo.SaveDevice(ctx, device); err != nil {
+		t.Fatalf("SaveDevice: %v", err)
+	}
+	devices, err := repo.ListDevices(ctx)
+	if err != nil {
+		t.Fatalf("ListDevices: %v", err)
+	}
+	if len(devices) != 1 || devices[0].ID != "dev-1" {
+		t.Fatalf("devices = %#v", devices)
+	}
+
+	project := Project{ID: "proj-1", WorkspacePath: "/tmp/project", DisplayName: "project", Trusted: true, SandboxProfile: SandboxProfileMacOS, CreatedAt: now, LastOpenedAt: now}
+	if err := repo.SaveProject(ctx, project); err != nil {
+		t.Fatalf("SaveProject: %v", err)
+	}
+	gotProject, ok, err := repo.GetProject(ctx, "proj-1")
+	if err != nil || !ok {
+		t.Fatalf("GetProject ok=%v err=%v", ok, err)
+	}
+	if gotProject.WorkspacePath != "/tmp/project" {
+		t.Fatalf("workspace = %q", gotProject.WorkspacePath)
+	}
+
+	event := AuditEvent{ID: "audit-1", Type: AuditProjectOpened, ActorID: owner.ID, ProjectID: project.ID, Target: "/tmp/project", Result: "success", RequestID: "req-1", CreatedAt: now}
+	if err := repo.InsertAuditEvent(ctx, event); err != nil {
+		t.Fatalf("InsertAuditEvent: %v", err)
+	}
+	events, err := repo.ListAuditEvents(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	if len(events) != 1 || events[0].ID != "audit-1" {
+		t.Fatalf("events = %#v", events)
+	}
+}
