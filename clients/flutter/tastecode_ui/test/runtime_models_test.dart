@@ -1112,6 +1112,27 @@ void main() {
     expect(choices.multiple, isTrue);
   });
 
+  test('askQuickAnswerSuggestions offers context-aware default answers', () {
+    final approval = RuntimeAsk(
+      id: 'ask-approve',
+      question:
+          'Approve this Superpower design and continue to implementation?',
+      options: const [],
+      multiple: false,
+    );
+    expect(askQuickAnswerSuggestions(approval),
+        containsAll(['Approved', "Let's implement", 'Yes']));
+
+    final options = RuntimeAsk(
+      id: 'ask-options',
+      question: 'Pick one',
+      options: const ['web', 'desktop', 'mobile', 'api', 'docs'],
+      multiple: false,
+    );
+    expect(askQuickAnswerSuggestions(options),
+        ['web', 'desktop', 'mobile', 'api']);
+  });
+
   test('RuntimeSettings parses and normalizes permission mode', () {
     final settings = RuntimeSettings.fromJson({
       'permissionMode': 'workspace_write',
@@ -1417,6 +1438,29 @@ void main() {
 
     expect(empty.isReusableEmptyChat, isFalse);
     expect(findReusableEmptyChat([used, empty]), isNull);
+  });
+
+  test('createFreshLocalChat always creates a new empty chat', () {
+    var next = 1;
+    final existing = ChatConversation(
+      id: 'existing',
+      title: 'New chat',
+      workspacePath: '/repo',
+    );
+    final chats = [existing];
+
+    final fresh = createFreshLocalChat(
+      chats: chats,
+      workspacePath: '/repo/',
+      nextId: () => 'local-${next++}',
+      context: RuntimeContext(used: 0, max: 10),
+    );
+
+    expect(fresh.id, 'local-1');
+    expect(fresh.workspacePath, '/repo');
+    expect(chats, hasLength(2));
+    expect(chats.first, same(fresh));
+    expect(chats.last, same(existing));
   });
 
   test('findReusableEmptyChatForWorkspace only reuses active project chats',
@@ -2522,6 +2566,101 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(queued.attachments, hasLength(1));
   });
 
+  test('RuntimeWorkspaceList parses registry response', () {
+    final list = RuntimeWorkspaceList.fromJson({
+      'workspace': {'name': 'Demo', 'path': '/repo/demo/'},
+      'workspaces': [
+        {'name': 'Demo', 'path': '/repo/demo/'},
+        {'name': '', 'path': '/repo/other'},
+      ],
+    });
+
+    expect(list.workspace?.name, 'Demo');
+    expect(list.workspace?.path, '/repo/demo');
+    expect(list.workspaces, hasLength(2));
+    expect(list.workspaces.last.name, 'other');
+  });
+
+  test('TasteCodeApi fetchWorkspaces reads registry endpoint', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspaces': [
+          {'name': 'Demo', 'path': '/repo/demo'},
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.fetchWorkspaces();
+
+    expect(client.method, 'GET');
+    expect(client.path, '/api/workspaces');
+    expect(list.workspaces.single.name, 'Demo');
+  });
+
+  test('TasteCodeApi addWorkspace posts registry payload', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspace': {'name': 'Demo', 'path': '/repo/demo'},
+        'workspaces': [
+          {'name': 'Demo', 'path': '/repo/demo'},
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.addWorkspace(name: 'Demo', path: '/repo/demo');
+
+    expect(client.method, 'POST');
+    expect(client.path, '/api/workspaces');
+    expect(client.body, {'name': 'Demo', 'path': '/repo/demo'});
+    expect(list.workspace?.path, '/repo/demo');
+  });
+
+  test('workspace registry unavailable errors are detected for local fallback',
+      () {
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(404, '404 page not found'),
+      ),
+      isTrue,
+    );
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(405, r'{"error":"method not allowed"}'),
+      ),
+      isTrue,
+    );
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(
+            400, r'{"error":"Project folder does not exist"}'),
+      ),
+      isFalse,
+    );
+  });
+
+  test('mergeSidebarProjects keeps runtime first and deduplicates saved paths',
+      () {
+    final projects = mergeSidebarProjects(
+      runtimeWorkspacePath: '/repo/runtime',
+      activeWorkspacePath: '/repo/other',
+      savedProjects: const [
+        SidebarProject(name: 'Runtime duplicate', path: '/repo/runtime/'),
+        SidebarProject(name: 'Other', path: '/repo/other/'),
+        SidebarProject(name: 'Other duplicate', path: '/repo/other'),
+      ],
+    );
+
+    expect(projects.map((project) => project.path), [
+      '/repo/runtime',
+      '/repo/other',
+    ]);
+    expect(projects.first.runtime, isTrue);
+    expect(projects.last.active, isTrue);
+  });
   test('terminal helpers format prompt and strip ANSI codes', () {
     expect(terminalPrompt('/Users/dev/workspace/taste-code'), 'taste-code');
     expect(stripAnsiCodes('\u001b[31merror\u001b[0m'), 'error');
@@ -2574,6 +2713,57 @@ diff --git a/lib/main.dart b/lib/main.dart
       'detail': 'OAuth token expired',
     });
     expect(expiredCodex.canReauthorizeOAuth, isTrue);
+  });
+  test('RuntimeDiff parses branch baseline metadata and warning', () {
+    final diff = RuntimeDiff.fromJson({
+      'diff': 'diff --git a/a b/a',
+      'hasChanges': true,
+      'truncated': false,
+      'baseRef': 'abcdef1234567890',
+      'headRef': 'fedcba9876543210',
+      'defaultBranch': 'origin/main',
+      'warning':
+          'Review baseline unavailable; showing working tree changes only.',
+    });
+
+    expect(diff.hasChanges, isTrue);
+    expect(diff.baseRef, 'abcdef1234567890');
+    expect(diff.headRef, 'fedcba9876543210');
+    expect(diff.defaultBranch, 'origin/main');
+    expect(diff.warning, contains('baseline unavailable'));
+  });
+
+  test('parseTurnSummaryPayload reads git-derived changed files', () {
+    final summary = parseTurnSummaryPayload({
+      'turnDiff': {
+        'files': [
+          {'path': 'lib/main.dart', 'added': 3, 'removed': 1},
+          {'path': 'lib/feature.dart', 'additions': 5, 'deletions': 0},
+        ],
+      },
+    });
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles, hasLength(2));
+    expect(summary.changedFiles.first.path, 'lib/main.dart');
+    expect(summary.added, 8);
+    expect(summary.removed, 1);
+  });
+
+  test('RuntimeSubmitResult exposes turn summary payload', () {
+    final result = RuntimeSubmitResult.fromJson({
+      'output': '',
+      'tools': [],
+      'context': {'used': 1, 'max': 2},
+      'turnSummary': {
+        'changedFiles': [
+          {'path': 'README.md', 'addedLines': 2, 'removedLines': 0},
+        ],
+      },
+    });
+
+    expect(result.turnSummary, isNotNull);
+    expect(result.turnSummary!.changedFiles.single.path, 'README.md');
   });
 }
 

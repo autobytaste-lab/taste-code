@@ -165,6 +165,7 @@ class ChatMessage {
   final asks = <RuntimeAsk>[];
   final elements = <ConversationElement>[];
   RuntimeWorkforce? workforce;
+  TurnToolSummary? turnSummary;
 
   Duration elapsed([DateTime? now]) {
     final end = completedAt ?? now ?? DateTime.now();
@@ -705,6 +706,40 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
   ];
 }
 
+class RuntimeWorkspaceEntry {
+  RuntimeWorkspaceEntry({required this.name, required this.path});
+
+  factory RuntimeWorkspaceEntry.fromJson(Map<String, dynamic> json) {
+    final path = normalizeWorkspacePath(_string(json['path']));
+    final name = _string(json['name'], fallback: projectNameFromPath(path));
+    return RuntimeWorkspaceEntry(name: name, path: path);
+  }
+
+  final String name;
+  final String path;
+
+  Map<String, dynamic> toJson() => {'name': name, 'path': path};
+}
+
+class RuntimeWorkspaceList {
+  RuntimeWorkspaceList({required this.workspaces, this.workspace});
+
+  factory RuntimeWorkspaceList.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkspaceList(
+      workspace: json['workspace'] == null
+          ? null
+          : RuntimeWorkspaceEntry.fromJson(_jsonMap(json['workspace'])),
+      workspaces: _list(json['workspaces'])
+          .map((item) => RuntimeWorkspaceEntry.fromJson(_jsonMap(item)))
+          .where((workspace) => workspace.path.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final RuntimeWorkspaceEntry? workspace;
+  final List<RuntimeWorkspaceEntry> workspaces;
+}
+
 class TasteCodeApi {
   TasteCodeApi({
     required String baseUrl,
@@ -737,8 +772,32 @@ class TasteCodeApi {
     return {'Authorization': 'Bearer ${pairingToken.trim()}'};
   }
 
+  Future<RuntimeWorkspaceList> fetchWorkspaces() async {
+    final response = await _client.get(_uri('/api/workspaces'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeWorkspaceList> addWorkspace({
+    required String name,
+    required String path,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/workspaces'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name.trim(), 'path': path.trim()}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeSession> fetchSession() async {
-    final response = await _client.get(_uri('/api/session'));
+    final response =
+        await _client.get(_uri('/api/session')).timeout(_shortRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -1024,6 +1083,47 @@ class TasteCodeApi {
     return RuntimeGitStatus.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeGitActionResult> runGitAction(
+    RuntimeGitAction action, {
+    String? message,
+    String? tag,
+    String? target,
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final body = <String, String>{'action': action.apiValue};
+    final trimmedMessage = message?.trim() ?? '';
+    if (trimmedMessage.isNotEmpty) {
+      body['message'] = trimmedMessage;
+    }
+    final trimmedTag = tag?.trim() ?? '';
+    if (trimmedTag.isNotEmpty) {
+      body['tag'] = trimmedTag;
+    }
+    final trimmedTarget = target?.trim() ?? '';
+    if (trimmedTarget.isNotEmpty) {
+      body['target'] = trimmedTarget;
+    }
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/action', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return runGitActionViaRuntimeTerminal(
+        fallbackCwd,
+        action,
+        message: message,
+        tag: tag,
+        target: target,
+      );
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitActionResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<List<GitReviewComment>> addGitReviewComment(
     GitReviewCommentDraft draft, {
     String? fallbackCwd,
@@ -1089,6 +1189,101 @@ class TasteCodeApi {
     _gitFallbackTerminalId = terminal.id;
     _gitFallbackTerminalCWD = normalizedCWD;
     return terminal.id;
+  }
+
+  Future<RuntimeGitActionResult> runGitActionViaRuntimeTerminal(
+    String cwd,
+    RuntimeGitAction action, {
+    String? message,
+    String? tag,
+    String? target,
+  }) async {
+    final root = (await runGitViaRuntimeTerminal(
+      cwd,
+      ['rev-parse', '--show-toplevel'],
+    ))
+        .trim();
+    var output = '';
+    var resolvedMessage = message?.trim() ?? '';
+    switch (action) {
+      case RuntimeGitAction.commit:
+        final status = await runGitViaRuntimeTerminal(
+          root,
+          ['status', '--porcelain=v1'],
+        );
+        if (status.trim().isEmpty) {
+          output = 'Working tree clean';
+        } else {
+          resolvedMessage = resolvedMessage.isEmpty
+              ? await generateGitCommitMessageWithRunner(
+                  root,
+                  runGit: runGitViaRuntimeTerminal,
+                )
+              : resolvedMessage;
+          await runGitViaRuntimeTerminal(root, ['add', '-A']);
+          output = await runGitViaRuntimeTerminal(
+            root,
+            ['commit', '-m', resolvedMessage],
+          );
+        }
+        break;
+      case RuntimeGitAction.push:
+        final branch = (await runGitViaRuntimeTerminal(
+          root,
+          ['branch', '--show-current'],
+        ))
+            .trim();
+        if (branch.isEmpty) {
+          throw Exception('cannot push detached HEAD');
+        }
+        final upstream = await gitOptionalWithRunner(
+          root,
+          ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'],
+          runGit: runGitViaRuntimeTerminal,
+        );
+        final args = <String>['push'];
+        if (upstream.trim().isEmpty) {
+          args.addAll(['-u', 'origin', branch]);
+        }
+        output = await runGitViaRuntimeTerminal(root, args);
+        break;
+      case RuntimeGitAction.mergeDefault:
+        final mergeTarget = (target?.trim().isNotEmpty ?? false)
+            ? target!.trim()
+            : await defaultGitMergeTargetWithRunner(
+                root,
+                runGit: runGitViaRuntimeTerminal,
+              );
+        if (mergeTarget.isEmpty) {
+          throw Exception('default branch not found');
+        }
+        try {
+          await runGitViaRuntimeTerminal(root, ['fetch', '--all', '--prune']);
+        } catch (_) {}
+        output = await runGitViaRuntimeTerminal(
+          root,
+          ['merge', '--no-edit', mergeTarget],
+        );
+        break;
+      case RuntimeGitAction.createTag:
+        final tagName = (tag?.trim().isNotEmpty ?? false)
+            ? tag!.trim()
+            : defaultGitTagName();
+        resolvedMessage =
+            resolvedMessage.isEmpty ? 'Release $tagName' : resolvedMessage;
+        output = await runGitViaRuntimeTerminal(
+          root,
+          ['tag', '-a', tagName, '-m', resolvedMessage],
+        );
+        break;
+    }
+    final status = await fetchGitStatusViaRuntimeTerminal(root);
+    return RuntimeGitActionResult(
+      action: action.apiValue,
+      message: resolvedMessage,
+      output: output,
+      status: status,
+    );
   }
 
   Future<List<GitReviewComment>> readGitReviewCommentsViaRuntimeTerminal(
@@ -1543,6 +1738,21 @@ class TasteCodeApi {
   void dispose() {
     _client.close();
   }
+}
+
+const _shortRequestTimeout = Duration(seconds: 5);
+
+bool isTasteCodeConnectionError(Object error) {
+  final text = error.toString().toLowerCase();
+  return error is TimeoutException ||
+      error is io.SocketException ||
+      error is http.ClientException ||
+      text.contains('connection refused') ||
+      text.contains('connection reset') ||
+      text.contains('connection closed') ||
+      text.contains('failed host lookup') ||
+      text.contains('network is unreachable') ||
+      text.contains('timed out');
 }
 
 class _TasteCodeAuthClient extends http.BaseClient {
@@ -2329,6 +2539,10 @@ class RuntimeDiff {
     required this.hasChanges,
     required this.truncated,
     required this.error,
+    this.baseRef = '',
+    this.headRef = '',
+    this.defaultBranch = '',
+    this.warning = '',
   });
 
   factory RuntimeDiff.fromJson(Map<String, dynamic> json) {
@@ -2337,6 +2551,13 @@ class RuntimeDiff {
       hasChanges: _bool(json['hasChanges']),
       truncated: _bool(json['truncated']),
       error: _string(json['error']),
+      baseRef: _string(json['baseRef'], fallback: _string(json['base_ref'])),
+      headRef: _string(json['headRef'], fallback: _string(json['head_ref'])),
+      defaultBranch: _string(
+        json['defaultBranch'],
+        fallback: _string(json['default_branch']),
+      ),
+      warning: _string(json['warning']),
     );
   }
 
@@ -2344,6 +2565,85 @@ class RuntimeDiff {
   final bool hasChanges;
   final bool truncated;
   final String error;
+  final String baseRef;
+  final String headRef;
+  final String defaultBranch;
+  final String warning;
+}
+
+enum RuntimeGitAction {
+  commit,
+  push,
+  mergeDefault,
+  createTag,
+}
+
+extension RuntimeGitActionApi on RuntimeGitAction {
+  String get apiValue {
+    switch (this) {
+      case RuntimeGitAction.commit:
+        return 'commit';
+      case RuntimeGitAction.push:
+        return 'push';
+      case RuntimeGitAction.mergeDefault:
+        return 'merge_default';
+      case RuntimeGitAction.createTag:
+        return 'create_tag';
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case RuntimeGitAction.commit:
+        return 'Auto generate commit';
+      case RuntimeGitAction.push:
+        return 'Push code to cloud';
+      case RuntimeGitAction.mergeDefault:
+        return 'Merge default branch';
+      case RuntimeGitAction.createTag:
+        return 'Create new tag';
+    }
+  }
+
+  String get doneLabel {
+    switch (this) {
+      case RuntimeGitAction.commit:
+        return 'Commit created';
+      case RuntimeGitAction.push:
+        return 'Code pushed';
+      case RuntimeGitAction.mergeDefault:
+        return 'Default branch merged';
+      case RuntimeGitAction.createTag:
+        return 'Tag created';
+    }
+  }
+}
+
+String runtimeGitActionLabel(RuntimeGitAction action) => action.label;
+
+String runtimeGitActionDoneLabel(RuntimeGitAction action) => action.doneLabel;
+
+class RuntimeGitActionResult {
+  RuntimeGitActionResult({
+    required this.action,
+    required this.message,
+    required this.output,
+    required this.status,
+  });
+
+  factory RuntimeGitActionResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeGitActionResult(
+      action: _string(json['action']),
+      message: _string(json['message']),
+      output: _string(json['output']),
+      status: RuntimeGitStatus.fromJson(_jsonMap(json['status'])),
+    );
+  }
+
+  final String action;
+  final String message;
+  final String output;
+  final RuntimeGitStatus status;
 }
 
 class RuntimeGitStatus {
@@ -2608,8 +2908,16 @@ Future<String> runLocalGit(String cwd, List<String> args) async {
 }
 
 Future<String> runLocalGitOptional(String cwd, List<String> args) async {
+  return gitOptionalWithRunner(cwd, args, runGit: runLocalGit);
+}
+
+Future<String> gitOptionalWithRunner(
+  String cwd,
+  List<String> args, {
+  required GitRunner runGit,
+}) async {
   try {
-    return await runLocalGit(cwd, args);
+    return await runGit(cwd, args);
   } catch (_) {
     return '';
   }
@@ -2664,6 +2972,104 @@ Future<bool> gitRefExistsWithRunner(
   } catch (_) {
     return false;
   }
+}
+
+Future<String> generateGitCommitMessageWithRunner(
+  String cwd, {
+  required GitRunner runGit,
+}) async {
+  var out = (await gitOptionalWithRunner(
+    cwd,
+    ['diff', '--cached', '--name-only'],
+    runGit: runGit,
+  ))
+      .trim();
+  if (out.isEmpty) {
+    out = (await gitOptionalWithRunner(
+      cwd,
+      ['diff', '--name-only'],
+      runGit: runGit,
+    ))
+        .trim();
+  }
+  if (out.isEmpty) {
+    out = (await gitOptionalWithRunner(
+      cwd,
+      ['status', '--porcelain=v1'],
+      runGit: runGit,
+    ))
+        .trim();
+  }
+  final files = out
+      .split(RegExp(r'\s+'))
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+  if (files.isEmpty) {
+    return 'chore: update workspace';
+  }
+  final area = gitCommitAreaFromPath(files.first);
+  if (files.length == 1) {
+    return 'chore: update $area';
+  }
+  return 'chore: update $area and related files';
+}
+
+String gitCommitAreaFromPath(String path) {
+  final trimmed =
+      path.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+  if (trimmed.isEmpty) {
+    return 'workspace';
+  }
+  final parts = trimmed.split('/').where((part) => part.isNotEmpty).toList();
+  if (parts.length >= 2) {
+    return '${parts[0]}/${parts[1]}';
+  }
+  return parts.first;
+}
+
+Future<String> defaultGitMergeTargetWithRunner(
+  String cwd, {
+  required GitRunner runGit,
+}) async {
+  for (final ref in const ['origin/HEAD', 'refs/remotes/origin/HEAD']) {
+    final out = (await gitOptionalWithRunner(
+      cwd,
+      ['symbolic-ref', '--short', ref],
+      runGit: runGit,
+    ))
+        .trim();
+    if (out.isNotEmpty && !out.endsWith('/HEAD')) {
+      return out;
+    }
+  }
+  for (final candidate in const [
+    'origin/main',
+    'origin/master',
+    'main',
+    'master'
+  ]) {
+    if (await gitRefExistsWithRunner(
+          cwd,
+          'refs/remotes/$candidate',
+          runGit: runGit,
+        ) ||
+        await gitRefExistsWithRunner(
+          cwd,
+          'refs/heads/$candidate',
+          runGit: runGit,
+        )) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
+String defaultGitTagName() {
+  final now = DateTime.now();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return 'v${now.year}.${two(now.month)}.${two(now.day)}-'
+      '${two(now.hour)}${two(now.minute)}${two(now.second)}';
 }
 
 bool isUnsafeGitBranchSelection(String branch) {
@@ -2963,6 +3369,7 @@ class RuntimeEvent {
   RuntimeSubmitResult? get result => data['result'] == null
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
+  TurnToolSummary? get turnSummary => parseTurnSummaryPayload(data);
 }
 
 class RuntimeUIErrorSummary {
@@ -3638,6 +4045,7 @@ class RuntimeSubmitResult {
     required this.tools,
     required this.context,
     required this.provider,
+    required this.turnSummary,
   });
 
   factory RuntimeSubmitResult.fromJson(Map<String, dynamic> json) {
@@ -3650,6 +4058,7 @@ class RuntimeSubmitResult {
       provider: json['provider'] == null
           ? null
           : RuntimeProvider.fromJson(_jsonMap(json['provider'])),
+      turnSummary: parseTurnSummaryPayload(json),
     );
   }
 
@@ -3657,6 +4066,7 @@ class RuntimeSubmitResult {
   final List<RuntimeTool> tools;
   final RuntimeContext context;
   final RuntimeProvider? provider;
+  final TurnToolSummary? turnSummary;
 }
 
 class RuntimeWorkforce {
@@ -4129,6 +4539,17 @@ bool isArchiveFallbackError(Object error) {
       text.contains('http 405') ||
       text.contains('method not allowed') ||
       text.contains('action must be');
+}
+
+bool isWorkspaceRegistryUnavailable(Object error) {
+  if (error is TasteCodeApiException) {
+    return error.statusCode == 404 || error.statusCode == 405;
+  }
+  final text = error.toString().toLowerCase();
+  return text.contains('http 404') ||
+      text.contains('http 405') ||
+      text.contains('404 page not found') ||
+      text.contains('method not allowed');
 }
 
 String chatSessionIDFromPath(String path) {

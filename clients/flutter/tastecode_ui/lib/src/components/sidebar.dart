@@ -4,8 +4,9 @@ part of '../../main.dart';
 class _ProjectSidebar extends StatelessWidget {
   const _ProjectSidebar({
     required this.projects,
-    required this.history,
-    required this.projectHistoryExpanded,
+    required this.historyByWorkspace,
+    required this.expandedProjectPaths,
+    required this.historyLoadingWorkspaces,
     required this.searchController,
     required this.searchFocusNode,
     required this.searchQuery,
@@ -28,8 +29,9 @@ class _ProjectSidebar extends StatelessWidget {
   });
 
   final List<SidebarProject> projects;
-  final List<ProjectChatHistoryItem> history;
-  final bool projectHistoryExpanded;
+  final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
+  final Set<String> expandedProjectPaths;
+  final Set<String> historyLoadingWorkspaces;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
   final String searchQuery;
@@ -38,7 +40,7 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onAddProject;
   final ValueChanged<SidebarProject> onOpenProject;
   final ValueChanged<SidebarProject> onRevealProject;
-  final VoidCallback onToggleProjectHistory;
+  final ValueChanged<SidebarProject> onToggleProjectHistory;
   final ValueChanged<String> onInsertCommand;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
@@ -53,12 +55,6 @@ class _ProjectSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final query = searchQuery.trim().toLowerCase();
-    final filteredHistory = query.isEmpty
-        ? history
-        : history.where((item) {
-            return item.title.toLowerCase().contains(query) ||
-                item.preview.toLowerCase().contains(query);
-          }).toList();
     return Container(
       decoration: const BoxDecoration(
         color: _sidebarBackground,
@@ -114,65 +110,43 @@ class _ProjectSidebar extends StatelessWidget {
                   onRefresh: onRefresh,
                   onAdd: onAddProject,
                 ),
-                for (final project in projects)
-                  _ProjectRow(
-                    project: project,
-                    historyExpanded: projectHistoryExpanded,
-                    onTap: () => onOpenProject(project),
-                    onRevealInFinder: () => onRevealProject(project),
-                    onDoubleTap: project.active
-                        ? onToggleProjectHistory
-                        : () => onOpenProject(project),
-                  ),
-                const SizedBox(height: 12),
-                if (projectHistoryExpanded) ...[
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    child: Row(
+                for (final project in projects) ...[
+                  Builder(builder: (context) {
+                    final projectPath = normalizeWorkspacePath(project.path);
+                    final history = historyByWorkspace[projectPath] ?? const [];
+                    final filteredHistory = query.isEmpty
+                        ? history
+                        : history.where((item) {
+                            return item.title.toLowerCase().contains(query) ||
+                                item.preview.toLowerCase().contains(query);
+                          }).toList();
+                    final expanded = expandedProjectPaths.contains(projectPath);
+                    final loading =
+                        historyLoadingWorkspaces.contains(projectPath);
+                    return Column(
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'Project chat history',
-                            style: TextStyle(color: _muted, fontSize: 12),
-                          ),
+                        _ProjectRow(
+                          project: project,
+                          historyExpanded: expanded,
+                          onTap: project.active
+                              ? () => onToggleProjectHistory(project)
+                              : () => onOpenProject(project),
+                          onRevealInFinder: () => onRevealProject(project),
                         ),
-                        if (history.isNotEmpty)
-                          Tooltip(
-                            message: 'Archive project chat history',
-                            child: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              constraints: const BoxConstraints.tightFor(
-                                  width: 28, height: 28),
-                              padding: EdgeInsets.zero,
-                              onPressed: onArchiveAllHistory,
-                              icon: const Icon(Icons.archive_outlined,
-                                  size: 16, color: _muted),
-                            ),
+                        if (expanded)
+                          _ProjectHistoryTree(
+                            history: history,
+                            filteredHistory: filteredHistory,
+                            loading: loading,
+                            onOpenHistory: onOpenHistory,
+                            onArchiveHistory: onArchiveHistory,
+                            onArchiveAllHistory: onArchiveAllHistory,
                           ),
                       ],
-                    ),
-                  ),
-                  if (history.isEmpty || filteredHistory.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 4),
-                      child: Text(
-                        history.isEmpty
-                            ? 'No project chat history yet.'
-                            : 'No matching project chats.',
-                        style: const TextStyle(color: _muted, fontSize: 13),
-                      ),
-                    )
-                  else
-                    for (final item in filteredHistory)
-                      _ProjectHistoryRow(
-                        item: item,
-                        onTap: onOpenHistory,
-                        onArchive: onArchiveHistory,
-                      ),
+                    );
+                  }),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 12),
                 _SidebarSectionHeader(
                   title: 'Chats',
                   onAdd: onNewChat,
@@ -269,6 +243,7 @@ class _SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<_SettingsDialog> {
   final Map<String, TextEditingController> _fieldControllers = {};
+  final _settingsScrollController = ScrollController();
   final Map<String, Map<String, dynamic>> _settingsForms = {};
   final Map<String, String> _settingsPaths = {};
   String _settingsScope = _settingsScopeUser;
@@ -292,6 +267,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   @override
   void dispose() {
+    _settingsScrollController.dispose();
     _disposeFieldControllers();
     super.dispose();
   }
@@ -723,7 +699,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             ],
             Expanded(
               child: Scrollbar(
+                controller: _settingsScrollController,
                 child: ListView(
+                  controller: _settingsScrollController,
+                  primary: false,
                   children: [
                     for (final entry in _settingsForm.entries)
                       _buildSettingsValue(
@@ -1586,82 +1565,172 @@ class _ProjectRow extends StatelessWidget {
     required this.historyExpanded,
     required this.onTap,
     required this.onRevealInFinder,
-    required this.onDoubleTap,
   });
 
   final SidebarProject project;
   final bool historyExpanded;
   final VoidCallback onTap;
   final VoidCallback onRevealInFinder;
-  final VoidCallback onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
     final active = project.active;
     return Tooltip(
       message: active
-          ? 'Double-click to ${historyExpanded ? 'hide' : 'show'} chat history'
-          : project.path,
-      child: GestureDetector(
-        onDoubleTap: onDoubleTap,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  active ? Icons.folder_open_outlined : Icons.folder_outlined,
-                  size: 16,
-                  color: _muted,
+          ? 'Click to ${historyExpanded ? 'hide' : 'show'} chat history'
+          : 'Click to open project and show chat history',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            children: [
+              Icon(
+                active ? Icons.folder_open_outlined : Icons.folder_outlined,
+                size: 16,
+                color: _muted,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    project.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _text,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
+              ),
+              if (active) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  historyExpanded
+                      ? Icons.keyboard_arrow_down
+                      : Icons.keyboard_arrow_right,
+                  color: _muted,
+                  size: 18,
+                ),
+              ],
+              if (project.path.trim().isNotEmpty) ...[
+                const SizedBox(width: 2),
+                Tooltip(
+                  message:
+                      io.Platform.isMacOS ? 'Open in Finder' : 'Open folder',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 26, height: 26),
+                    padding: EdgeInsets.zero,
+                    onPressed: onRevealInFinder,
+                    icon: Icon(
+                      io.Platform.isMacOS
+                          ? Icons.folder_open_outlined
+                          : Icons.open_in_new,
+                      size: 15,
+                      color: _muted,
                     ),
                   ),
                 ),
-                if (project.runtime) ...[
-                  const SizedBox(width: 6),
-                  Icon(
-                    historyExpanded
-                        ? Icons.keyboard_arrow_down
-                        : Icons.keyboard_arrow_right,
-                    color: _muted,
-                    size: 18,
-                  ),
-                ],
-                if (project.path.trim().isNotEmpty) ...[
-                  const SizedBox(width: 2),
-                  Tooltip(
-                    message:
-                        io.Platform.isMacOS ? 'Open in Finder' : 'Open folder',
-                    child: IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints:
-                          const BoxConstraints.tightFor(width: 26, height: 26),
-                      padding: EdgeInsets.zero,
-                      onPressed: onRevealInFinder,
-                      icon: Icon(
-                        io.Platform.isMacOS
-                            ? Icons.folder_open_outlined
-                            : Icons.open_in_new,
-                        size: 15,
-                        color: _muted,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectHistoryTree extends StatelessWidget {
+  const _ProjectHistoryTree({
+    required this.history,
+    required this.filteredHistory,
+    required this.loading,
+    required this.onOpenHistory,
+    required this.onArchiveHistory,
+    required this.onArchiveAllHistory,
+  });
+
+  final List<ProjectChatHistoryItem> history;
+  final List<ProjectChatHistoryItem> filteredHistory;
+  final bool loading;
+  final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
+  final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
+  final VoidCallback onArchiveAllHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 22, bottom: 8),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: _line)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 10, top: 2),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 0, 2, 2),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Chat history',
+                        style: TextStyle(color: _muted, fontSize: 12),
                       ),
                     ),
+                    if (history.isNotEmpty)
+                      Tooltip(
+                        message: 'Archive project chat history',
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                              width: 28, height: 28),
+                          padding: EdgeInsets.zero,
+                          onPressed: onArchiveAllHistory,
+                          icon: const Icon(Icons.archive_outlined,
+                              size: 16, color: _muted),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (loading && history.isEmpty)
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+                    child: Text(
+                      'Loading chat history...',
+                      style: TextStyle(color: _muted, fontSize: 13),
+                    ),
                   ),
-                ],
-              ],
-            ),
+                )
+              else if (history.isEmpty || filteredHistory.isEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+                    child: Text(
+                      history.isEmpty
+                          ? 'No project chat history yet.'
+                          : 'No matching project chats.',
+                      style: const TextStyle(color: _muted, fontSize: 13),
+                    ),
+                  ),
+                )
+              else
+                for (final item in filteredHistory)
+                  _ProjectHistoryRow(
+                    item: item,
+                    onTap: onOpenHistory,
+                    onArchive: onArchiveHistory,
+                  ),
+            ],
           ),
         ),
       ),
@@ -1689,7 +1758,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final path = _pathController.text.trim();
     var name = _nameController.text.trim();
     if (path.isEmpty || !path.startsWith('/')) {
@@ -1698,8 +1767,20 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       });
       return;
     }
+    if (!await io.Directory(path).exists()) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = 'Project folder does not exist';
+      });
+      return;
+    }
     if (name.isEmpty) {
       name = projectNameFromPath(path);
+    }
+    if (!mounted) {
+      return;
     }
     Navigator.of(context).pop(SidebarProject(name: name, path: path));
   }
@@ -1717,6 +1798,16 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       if (path == null || path.trim().isEmpty) {
         setState(() {
           _choosingFolder = false;
+        });
+        return;
+      }
+      if (!await io.Directory(path).exists()) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _choosingFolder = false;
+          _error = 'Project folder does not exist';
         });
         return;
       }
