@@ -24,6 +24,15 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func testWebUISessionDir(t *testing.T, workspaceRoot string) string {
+	t.Helper()
+	store, err := sessionpkg.FromCwd(workspaceRoot)
+	if err != nil {
+		t.Fatalf("session store: %v", err)
+	}
+	return store.SessionsDir()
+}
+
 func TestSessionEndpoint(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:          noopSubmit,
@@ -1103,7 +1112,7 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 
 func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1141,9 +1150,60 @@ func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 	}
 }
 
+func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
+	projectA := t.TempDir()
+	projectB := t.TempDir()
+	sessionDirA := testWebUISessionDir(t, projectA)
+	sessionDirB := testWebUISessionDir(t, projectB)
+	if err := os.WriteFile(filepath.Join(sessionDirA, "chat-a.jsonl"), []byte(strings.Join([]string{
+		`{"type":"session_meta","session_id":"chat-a","workspace_root":"` + filepath.ToSlash(projectA) + `"}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Project A only"}]}}`,
+		"",
+	}, "\n")), 0o644); err != nil {
+		t.Fatalf("write project A session: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sessionDirB, "chat-b.jsonl"), []byte(strings.Join([]string{
+		`{"type":"session_meta","session_id":"chat-b","workspace_root":"` + filepath.ToSlash(projectB) + `"}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Project B only"}]}}`,
+		"",
+	}, "\n")), 0o644); err != nil {
+		t.Fatalf("write project B session: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: projectA})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(projectB), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat history: %v", err)
+	}
+	if len(body.History) != 1 || body.History[0].ChatID != "chat-b" || strings.Contains(rec.Body.String(), "Project A only") {
+		t.Fatalf("history was not scoped to project B: %+v body=%s", body.History, rec.Body.String())
+	}
+
+	missing := filepath.Join(t.TempDir(), "missing")
+	req = httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(missing), nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("missing workspace status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	body = chatHistoryResponse{}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode missing workspace chat history: %v", err)
+	}
+	if len(body.History) != 0 {
+		t.Fatalf("missing workspace history len = %d, want 0: %+v", len(body.History), body.History)
+	}
+}
+
 func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1189,7 +1249,7 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 
 func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1232,7 +1292,7 @@ func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
 		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
 	}
-	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", filepath.Base(sessionDir), "chat.jsonl")
 	if _, err := os.Stat(archivePath); err != nil {
 		t.Fatalf("archived session file should exist, stat err=%v", err)
 	}
@@ -1243,7 +1303,7 @@ func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 
 func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1273,7 +1333,7 @@ func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testi
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
 		t.Fatalf("session file should be hidden from active history, stat err=%v", err)
 	}
-	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", "chat.jsonl")
+	archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", filepath.Base(sessionDir), "chat.jsonl")
 	if _, err := os.Stat(archivePath); err != nil {
 		t.Fatalf("archived session file should exist, stat err=%v", err)
 	}
@@ -1281,7 +1341,7 @@ func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testi
 
 func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1333,7 +1393,7 @@ func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 		if _, err := os.Stat(todoPath); err != nil {
 			t.Fatalf("todo store %s should stay available, stat err=%v", id, err)
 		}
-		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", filepath.Base(sessionDir), id+".jsonl")
 		if _, err := os.Stat(archivePath); err != nil {
 			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
 		}
@@ -1342,7 +1402,7 @@ func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 
 func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 	dir := t.TempDir()
-	sessionDir := filepath.Join(dir, ".tastecode", "sessions", "workspace")
+	sessionDir := testWebUISessionDir(t, dir)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -1379,7 +1439,7 @@ func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 		t.Fatalf("session files should be hidden from active history: %v", matches)
 	}
 	for _, id := range []string{"chat-a", "chat-b"} {
-		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", "workspace", id+".jsonl")
+		archivePath := filepath.Join(dir, ".tastecode", "archive", "sessions", filepath.Base(sessionDir), id+".jsonl")
 		if _, err := os.Stat(archivePath); err != nil {
 			t.Fatalf("archived session %s should exist, stat err=%v", id, err)
 		}

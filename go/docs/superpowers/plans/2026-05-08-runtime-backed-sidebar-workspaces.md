@@ -37,7 +37,7 @@
 - Create: `go/internal/webui/workspace_registry.go`
 - Create: `go/internal/webui/workspace_registry_test.go`
 
-- [ ] **Step 1: Write failing registry tests**
+- [x] **Step 1: Write failing registry tests**
 
 Create `go/internal/webui/workspace_registry_test.go` with these tests:
 
@@ -181,7 +181,7 @@ func TestWorkspaceRegistryWritesMinimalSchema(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run registry tests and verify they fail**
+- [x] **Step 2: Run registry tests and verify they fail**
 
 Run:
 
@@ -191,7 +191,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -run 'TestWo
 
 Expected: FAIL with errors such as `undefined: newWorkspaceRegistry`, `undefined: workspaceRegistryPath`, and `undefined: WorkspaceEntry`.
 
-- [ ] **Step 3: Implement the registry**
+- [x] **Step 3: Implement the registry**
 
 Create `go/internal/webui/workspace_registry.go`:
 
@@ -366,7 +366,7 @@ func filesystemPathKey(path string) string {
 }
 ```
 
-- [ ] **Step 4: Run registry tests and verify they pass**
+- [x] **Step 4: Run registry tests and verify they pass**
 
 Run:
 
@@ -376,7 +376,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -run 'TestWo
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit runtime registry**
+- [x] **Step 5: Commit runtime registry**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -392,7 +392,7 @@ git commit -m "feat: add runtime workspace registry"
 - Modify: `go/internal/webui/server.go`
 - Modify: `go/internal/webui/server_test.go`
 
-- [ ] **Step 1: Write failing HTTP endpoint tests**
+- [x] **Step 1: Write failing HTTP endpoint tests**
 
 Append these tests to `go/internal/webui/server_test.go` near the existing settings/session endpoint tests:
 
@@ -504,7 +504,7 @@ func TestWorkspacesEndpointRejectsMissingFolder(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run endpoint tests and verify they fail**
+- [x] **Step 2: Run endpoint tests and verify they fail**
 
 Run:
 
@@ -514,7 +514,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -run 'TestWo
 
 Expected: FAIL with `undefined: workspacesResponse` or 404/405 responses for `/api/workspaces`.
 
-- [ ] **Step 3: Add response/request structs and route registration**
+- [x] **Step 3: Add response/request structs and route registration**
 
 In `go/internal/webui/server.go`, add the route in `NewHandler` after `/api/settings`:
 
@@ -536,7 +536,7 @@ type workspaceRequest struct {
 }
 ```
 
-- [ ] **Step 4: Implement the handler**
+- [x] **Step 4: Implement the handler**
 
 Add this method near `handleSettings` in `go/internal/webui/server.go`:
 
@@ -569,7 +569,7 @@ func (s *Server) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 5: Run endpoint and registry tests**
+- [x] **Step 5: Run endpoint and registry tests**
 
 Run:
 
@@ -579,7 +579,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -run 'TestWo
 
 Expected: PASS.
 
-- [ ] **Step 6: Run full webui tests**
+- [x] **Step 6: Run full webui tests**
 
 Run:
 
@@ -589,7 +589,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -count=1
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit runtime API**
+- [x] **Step 7: Commit runtime API**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -605,7 +605,7 @@ git commit -m "feat: expose saved workspaces API"
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Write failing model/parser/client tests**
+- [x] **Step 1: Write failing model/parser/client tests**
 
 Add these tests to `clients/flutter/tastecode_ui/test/runtime_models_test.dart` near the existing `RuntimeSettings` and API client tests:
 
@@ -667,7 +667,7 @@ test('TasteCodeApi addWorkspace posts name and path', () async {
 });
 ```
 
-- [ ] **Step 2: Run Flutter tests and verify they fail**
+- [x] **Step 2: Run Flutter tests and verify they fail**
 
 Run:
 
@@ -677,7 +677,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: FAIL with `Undefined name 'RuntimeWorkspaceList'`.
 
-- [ ] **Step 3: Add workspace model classes**
+- [x] **Step 3: Add workspace model classes**
 
 In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, add these classes near `RuntimeSettings`/other runtime DTOs:
 
@@ -735,7 +735,7 @@ class RuntimeWorkspaceList {
 }
 ```
 
-- [ ] **Step 4: Add API methods**
+- [x] **Step 4: Add API methods**
 
 In `TasteCodeApi` in `runtime_models.dart`, add these methods after `fetchSession()` or near other simple GET/POST methods:
 
@@ -771,7 +771,7 @@ In `TasteCodeApi` in `runtime_models.dart`, add these methods after `fetchSessio
   }
 ```
 
-- [ ] **Step 5: Run the new Flutter API tests**
+- [x] **Step 5: Run the new Flutter API tests**
 
 Run:
 
@@ -788,7 +788,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit Flutter API models**
+- [x] **Step 6: Commit Flutter API models**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -804,7 +804,7 @@ git commit -m "feat: add Flutter workspace registry API client"
 - Modify: `clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart`
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Write failing pure helper tests**
+- [x] **Step 1: Write failing pure helper tests**
 
 Add these tests to `runtime_models_test.dart` near existing project/chat helper tests:
 
@@ -872,7 +872,7 @@ test('createFreshLocalChat always creates a new empty chat', () {
 });
 ```
 
-- [ ] **Step 2: Run helper tests and verify they fail**
+- [x] **Step 2: Run helper tests and verify they fail**
 
 Run:
 
@@ -882,7 +882,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: FAIL with `Undefined name 'mergeSidebarProjects'`.
 
-- [ ] **Step 3: Add helper implementations**
+- [x] **Step 3: Add helper implementations**
 
 In `clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart`, add these helpers near `projectNameFromPath`/workspace helper functions or near other sidebar helpers:
 
@@ -955,7 +955,7 @@ ChatConversation createFreshLocalChat({
 }
 ```
 
-- [ ] **Step 4: Run helper tests**
+- [x] **Step 4: Run helper tests**
 
 Run:
 
@@ -967,7 +967,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit helper changes**
+- [x] **Step 5: Commit helper changes**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -982,7 +982,7 @@ git commit -m "feat: add sidebar workspace merge helpers"
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
 
-- [ ] **Step 1: Add workspace refresh method**
+- [x] **Step 1: Add workspace refresh method**
 
 In `_TasteCodeHomeState` in `main.dart`, add this method near `_loadSession()`:
 
@@ -1009,7 +1009,7 @@ In `_TasteCodeHomeState` in `main.dart`, add this method near `_loadSession()`:
   }
 ```
 
-- [ ] **Step 2: Call saved-workspace loading after session succeeds**
+- [x] **Step 2: Call saved-workspace loading after session succeeds**
 
 Find `_loadSession()` in `main.dart`. After the successful `setState` that stores `_session` and runtime workspace state, add:
 
@@ -1019,7 +1019,7 @@ Find `_loadSession()` in `main.dart`. After the successful `setState` that store
 
 Use the existing success path only. Do not call it before the runtime is reachable.
 
-- [ ] **Step 3: Replace `_sidebarProjects` manual merge with helper**
+- [x] **Step 3: Replace `_sidebarProjects` manual merge with helper**
 
 Replace the body of `List<SidebarProject> get _sidebarProjects` with:
 
@@ -1038,7 +1038,7 @@ Replace the body of `List<SidebarProject> get _sidebarProjects` with:
   }
 ```
 
-- [ ] **Step 4: Save added projects through the runtime**
+- [x] **Step 4: Save added projects through the runtime**
 
 Replace `_openAddProjectDialog()` with this implementation:
 
@@ -1110,7 +1110,7 @@ Replace `_openAddProjectDialog()` with this implementation:
   }
 ```
 
-- [ ] **Step 5: If `_showSnackBar` does not exist, add it**
+- [x] **Step 5: If `_showSnackBar` does not exist, add it**
 
 Search `main.dart` for `_showSnackBar`. If it is missing, add this helper in `_TasteCodeHomeState`:
 
@@ -1125,7 +1125,7 @@ Search `main.dart` for `_showSnackBar`. If it is missing, add this helper in `_T
   }
 ```
 
-- [ ] **Step 6: Add local directory-existence validation in the dialog**
+- [x] **Step 6: Add local directory-existence validation in the dialog**
 
 Find the typed-path submit logic inside `_AddProjectDialog`. Keep its absolute-path validation and add this check before returning `SidebarProject`:
 
@@ -1149,7 +1149,7 @@ For the folder-picker path, after a non-empty picked path is returned, also veri
     }
 ```
 
-- [ ] **Step 7: Run analyzer for immediate compile errors**
+- [x] **Step 7: Run analyzer for immediate compile errors**
 
 Run:
 
@@ -1159,7 +1159,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter ana
 
 Expected: no new analyzer errors from missing methods/types.
 
-- [ ] **Step 8: Commit startup/add flow**
+- [x] **Step 8: Commit startup/add flow**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1175,7 +1175,7 @@ git commit -m "feat: load and save sidebar workspaces"
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Split reusable fallback from explicit fresh creation**
+- [x] **Step 1: Split reusable fallback from explicit fresh creation**
 
 In `_TasteCodeHomeState`, replace `_createLocalChat({required bool activate})` with two methods:
 
@@ -1208,7 +1208,7 @@ In `_TasteCodeHomeState`, replace `_createLocalChat({required bool activate})` w
   }
 ```
 
-- [ ] **Step 2: Update internal fallback call sites**
+- [x] **Step 2: Update internal fallback call sites**
 
 Replace these internal fallback calls with `_ensureLocalChat(activate: true)`:
 
@@ -1225,7 +1225,7 @@ Only use `_ensureLocalChat` for startup, `_activeChat` fallback, workspace switc
 - `_openSidebarProject()` after workspace selection
 - Any session-load or history-load fallback that needs “some active chat” rather than an explicit new-chat button.
 
-- [ ] **Step 3: Update explicit New chat call sites**
+- [x] **Step 3: Update explicit New chat call sites**
 
 For user-triggered New chat actions, call `_createFreshLocalChat(activate: true)`. At minimum update the callback passed into `ConversationPane` in `main.dart`, currently rendered around the `ConversationPane(` construction:
 
@@ -1240,7 +1240,7 @@ For user-triggered New chat actions, call `_createFreshLocalChat(activate: true)
 
 If there are other UI button handlers labeled `New chat`, update those to `_createFreshLocalChat(activate: true)` too.
 
-- [ ] **Step 4: Remove stale references**
+- [x] **Step 4: Remove stale references**
 
 Run:
 
@@ -1250,7 +1250,7 @@ rg -n "_createLocalChat" /Users/dev/autobytaste/taste-code/clients/flutter/taste
 
 Expected: no matches. If matches remain, classify them as fallback or explicit action and replace with `_ensureLocalChat` or `_createFreshLocalChat` accordingly.
 
-- [ ] **Step 5: Run relevant Flutter tests**
+- [x] **Step 5: Run relevant Flutter tests**
 
 Run:
 
@@ -1261,7 +1261,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 6: Run analyzer**
+- [x] **Step 6: Run analyzer**
 
 Run:
 
@@ -1271,7 +1271,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter ana
 
 Expected: no analyzer errors from renamed methods.
 
-- [ ] **Step 7: Commit fresh New chat behavior**
+- [x] **Step 7: Commit fresh New chat behavior**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1290,7 +1290,7 @@ git commit -m "fix: create fresh chats from new chat action"
 - Verify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
 - Verify: `clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart`
 
-- [ ] **Step 1: Run targeted Go tests**
+- [x] **Step 1: Run targeted Go tests**
 
 Run:
 
@@ -1300,7 +1300,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -run 'TestWo
 
 Expected: PASS.
 
-- [ ] **Step 2: Run broader Go tests for touched package**
+- [x] **Step 2: Run broader Go tests for touched package**
 
 Run:
 
@@ -1310,7 +1310,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/webui -count=1
 
 Expected: PASS.
 
-- [ ] **Step 3: Run targeted Flutter tests**
+- [x] **Step 3: Run targeted Flutter tests**
 
 Run:
 
@@ -1324,7 +1324,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 4: Run full Flutter model test file**
+- [x] **Step 4: Run full Flutter model test file**
 
 Run:
 
@@ -1334,7 +1334,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 5: Run Flutter analyzer**
+- [x] **Step 5: Run Flutter analyzer**
 
 Run:
 
@@ -1344,7 +1344,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter ana
 
 Expected: no new analyzer errors.
 
-- [ ] **Step 6: Manually verify runtime API with temporary config home**
+- [x] **Step 6: Manually verify runtime API with temporary config home**
 
 Run these commands with the app/runtime if a local web UI server is running on port 8765:
 
@@ -1370,7 +1370,7 @@ then a response containing:
 
 and the final GET returns the saved workspace.
 
-- [ ] **Step 7: Manual Flutter acceptance checks**
+- [x] **Step 7: Manual Flutter acceptance checks**
 
 Run the Flutter app against the local runtime, then verify:
 
@@ -1381,7 +1381,7 @@ Run the Flutter app against the local runtime, then verify:
 5. Add a typed non-existing absolute path; the app shows `Project folder does not exist` and does not add a row.
 6. Click New chat twice in the same workspace without typing; two distinct empty local chat objects are created, with the newest active.
 
-- [ ] **Step 8: Final status check and commit any verification fixes**
+- [x] **Step 8: Final status check and commit any verification fixes**
 
 Run:
 

@@ -821,14 +821,28 @@ class _MarkdownArtifactViewState extends State<_MarkdownArtifactView> {
   }
 }
 
-class _MarkdownArtifactDocument extends StatelessWidget {
+class _MarkdownArtifactDocument extends StatefulWidget {
   const _MarkdownArtifactDocument({required this.data});
 
   final String data;
 
   @override
+  State<_MarkdownArtifactDocument> createState() =>
+      _MarkdownArtifactDocumentState();
+}
+
+class _MarkdownArtifactDocumentState extends State<_MarkdownArtifactDocument> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final blocks = _splitMarkdownArtifactBlocks(data);
+    final blocks = _splitMarkdownArtifactBlocks(widget.data);
     final styleSheet = _assistantMarkdownStyleSheet(
       context,
       const TextStyle(
@@ -838,7 +852,10 @@ class _MarkdownArtifactDocument extends StatelessWidget {
       ),
     );
     return Scrollbar(
+      controller: _scrollController,
       child: ListView(
+        controller: _scrollController,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
           for (final block in blocks)
@@ -1366,7 +1383,7 @@ class _LatestTurnReviewView extends StatelessWidget {
   }
 }
 
-class _DiffCodeReviewView extends StatelessWidget {
+class _DiffCodeReviewView extends StatefulWidget {
   const _DiffCodeReviewView({
     required this.diff,
     required this.fallbackFiles,
@@ -1384,8 +1401,23 @@ class _DiffCodeReviewView extends StatelessWidget {
   final Future<void> Function() onRefresh;
 
   @override
+  State<_DiffCodeReviewView> createState() => _DiffCodeReviewViewState();
+}
+
+class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final files = parseReviewDiffFiles(diff.diff);
+    final files = parseReviewDiffFiles(widget.diff.diff);
+    final fallbackFiles = widget.fallbackFiles;
+    final selectedArtifactPath = widget.selectedArtifactPath;
     final orderedFiles = orderReviewDiffFilesBySelection(
       files,
       selectedArtifactPath,
@@ -1399,21 +1431,59 @@ class _DiffCodeReviewView extends StatelessWidget {
                 artifactPathMatchesDiff(selectedArtifactPath, file.path)) ||
             fallbackFiles.any((file) =>
                 artifactPathMatchesDiff(selectedArtifactPath, file.path)));
+    final baselineWarning = widget.diff.warning.trim();
+    final baselineLabel = _reviewDiffBaselineLabel(widget.diff);
     if (files.isEmpty && fallbackFiles.isEmpty) {
-      return Center(
-        child: Text(emptyLabel, style: const TextStyle(color: _muted)),
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        children: [
+          if (baselineWarning.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineWarning,
+              color: _yellow,
+              icon: Icons.warning_amber_outlined,
+            ),
+          if (baselineLabel.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineLabel,
+              color: _muted,
+              icon: Icons.account_tree_outlined,
+            ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: Text(widget.emptyLabel,
+                  style: const TextStyle(color: _muted)),
+            ),
+          ),
+        ],
       );
     }
     return Scrollbar(
+      controller: _scrollController,
       child: ListView(
+        controller: _scrollController,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
         children: [
+          if (baselineWarning.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineWarning,
+              color: _yellow,
+              icon: Icons.warning_amber_outlined,
+            ),
+          if (baselineLabel.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineLabel,
+              color: _muted,
+              icon: Icons.account_tree_outlined,
+            ),
           if (selectedArtifactPath.trim().isNotEmpty)
             _SelectedArtifactNotice(
               path: selectedArtifactPath,
               matched: selectedHasMatch,
             ),
-          if (diff.truncated || diff.error.trim().isNotEmpty)
+          if (widget.diff.truncated || widget.diff.error.trim().isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(10),
@@ -1423,8 +1493,8 @@ class _DiffCodeReviewView extends StatelessWidget {
                 border: Border.all(color: const Color(0x55ff6b8a)),
               ),
               child: Text(
-                diff.error.trim().isNotEmpty
-                    ? diff.error
+                widget.diff.error.trim().isNotEmpty
+                    ? widget.diff.error
                     : 'Diff output was truncated.',
                 style: const TextStyle(color: _red, fontSize: 12),
               ),
@@ -1433,10 +1503,10 @@ class _DiffCodeReviewView extends StatelessWidget {
             for (final file in orderedFiles)
               _DiffCodeFileView(
                 file: file,
-                showFullFileNotice: showFullFileNotice,
+                showFullFileNotice: widget.showFullFileNotice,
                 selected:
                     artifactPathMatchesDiff(selectedArtifactPath, file.path),
-                onRefresh: onRefresh,
+                onRefresh: widget.onRefresh,
               )
           else
             for (final file in orderedFallbackFiles)
@@ -1447,6 +1517,78 @@ class _DiffCodeReviewView extends StatelessWidget {
                   file.path,
                 ),
               ),
+        ],
+      ),
+    );
+  }
+}
+
+String _reviewDiffBaselineLabel(RuntimeDiff diff) {
+  final defaultBranch = diff.defaultBranch.trim();
+  final baseRef = diff.baseRef.trim();
+  final headRef = diff.headRef.trim();
+  if (defaultBranch.isEmpty && baseRef.isEmpty && headRef.isEmpty) {
+    return '';
+  }
+  final parts = <String>[];
+  if (defaultBranch.isNotEmpty) {
+    parts.add('default $defaultBranch');
+  }
+  if (baseRef.isNotEmpty) {
+    parts.add('base ${_shortGitRef(baseRef)}');
+  }
+  if (headRef.isNotEmpty) {
+    parts.add('head ${_shortGitRef(headRef)}');
+  }
+  return 'Review baseline: ${parts.join(' · ')}';
+}
+
+String _shortGitRef(String value) {
+  final trimmed = value.trim();
+  if (trimmed.length > 12 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(trimmed)) {
+    return trimmed.substring(0, 12);
+  }
+  return trimmed;
+}
+
+class _ReviewDiffNotice extends StatelessWidget {
+  const _ReviewDiffNotice({
+    required this.message,
+    required this.color,
+    required this.icon,
+  });
+
+  final String message;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                height: 1.3,
+              ),
+            ),
+          ),
         ],
       ),
     );

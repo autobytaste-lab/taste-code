@@ -48,8 +48,8 @@ const _terminalPaneBackground = Color(0xf2080b10);
 const _terminalAccent = Color(0xff78e4c4);
 const _assistantBodyFontSize = 14.0;
 const _toolCallFontSize = _assistantBodyFontSize;
-const _mobileToolCallFontSize = 15.5;
-const _mobileToolCallDetailFontSize = 14.5;
+const _mobileToolCallFontSize = _assistantBodyFontSize;
+const _mobileToolCallDetailFontSize = _assistantBodyFontSize;
 const _minLeftSidebarWidth = 220.0;
 const _defaultLeftSidebarWidth = 292.0;
 const _maxLeftSidebarWidth = 520.0;
@@ -932,7 +932,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   FileEntry? _projectRoot;
   RuntimeDiff? _diff;
   RuntimeGitStatus? _gitStatus;
-  List<ProjectChatHistoryItem> _chatHistory = const [];
+  final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
+  final _chatHistoryLoadingWorkspaces = <String>{};
+  final _expandedProjectPaths = <String>{};
   List<RuntimeProviderChoice> _providerChoices = const [];
   List<String> _modelChoices = const [];
   List<TodoListItem> _workspaceTodos = const [];
@@ -961,7 +963,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _developerLogsLoading = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
-  bool _projectHistoryExpanded = true;
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = _defaultLeftSidebarWidth;
   double _rightPanelWidth = _defaultRightPanelWidth;
@@ -977,6 +978,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
   Timer? _workforcePollTimer;
+  Timer? _serverStatusTimer;
   final _workforcePollStartedAt = <String, DateTime>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
@@ -987,18 +989,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _superpowerTabOpen = false;
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
+  bool _serverOnline = false;
+  String _serverStatusDetail = 'Checking runtime';
 
   @override
   void initState() {
     super.initState();
     _api = widget.api;
-    _createLocalChat(activate: true);
+    _ensureLocalChat(activate: true);
     _loadSession();
+    _startServerStatusPolling();
   }
 
   ChatConversation get _activeChat {
     if (_chats.isEmpty) {
-      return _createLocalChat(activate: true);
+      return _ensureLocalChat(activate: true);
     }
     for (final chat in _chats) {
       if (chat.id == _activeChatId && _chatBelongsToActiveWorkspace(chat)) {
@@ -1011,7 +1016,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return chat;
       }
     }
-    return _createLocalChat(activate: true);
+    return _ensureLocalChat(activate: true);
   }
 
   List<ChatMessage> get _messages => _activeChat.messages;
@@ -1032,7 +1037,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   RuntimeContext? get _context => _activeChat.context;
 
-  ChatConversation _createLocalChat({required bool activate}) {
+  ChatConversation _ensureLocalChat({required bool activate}) {
     final workspacePath = _workspacePath;
     final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
     if (reusable != null) {
@@ -1043,13 +1048,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       return reusable;
     }
-    final chat = ChatConversation(
-      id: newLocalChatId(_nextChatId++),
-      title: 'New chat',
-      workspacePath: workspacePath,
+    return _createFreshLocalChat(activate: activate);
+  }
+
+  ChatConversation _createFreshLocalChat({required bool activate}) {
+    final chat = createFreshLocalChat(
+      chats: _chats,
+      workspacePath: _workspacePath,
+      nextId: () => newLocalChatId(_nextChatId++),
       context: freshChatRuntimeContext(_session),
     );
-    _chats.insert(0, chat);
     if (activate || _activeChatId.isEmpty) {
       _activeChatId = chat.id;
     }
@@ -1189,6 +1197,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
     _workforcePollTimer?.cancel();
+    _serverStatusTimer?.cancel();
     _superpowerSubscription?.cancel();
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
@@ -1220,11 +1229,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
+      _markServerOnline(session);
       setState(() {
         _session = session;
         if (_activeWorkspacePath.trim().isEmpty) {
           _activeWorkspacePath = normalizeWorkspacePath(session.cwd);
         }
+        _expandedProjectPaths
+          ..clear()
+          ..add(_workspacePath);
         final activeChat = _activeChat;
         activeChat.context = activeChat.isReusableEmptyChat
             ? freshChatRuntimeContext(session)
@@ -1237,16 +1250,67 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       unawaited(_loadWorkspacePanels());
       unawaited(_loadSettings());
       unawaited(_loadProviders());
+      unawaited(_loadWorkspaces());
     } catch (error) {
       if (!mounted) {
         return;
       }
+      _markServerOffline(error);
       setState(() {
         _status = 'runtime offline';
         _messages
             .add(ChatMessage.assistant('Runtime connection failed: $error'));
       });
     }
+  }
+
+  void _startServerStatusPolling() {
+    _serverStatusTimer?.cancel();
+    _serverStatusTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      unawaited(_refreshServerStatus());
+    });
+    unawaited(_refreshServerStatus());
+  }
+
+  Future<void> _refreshServerStatus() async {
+    try {
+      final session = await _api.fetchSession();
+      if (!mounted) {
+        return;
+      }
+      _markServerOnline(session);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _markServerOffline(error);
+    }
+  }
+
+  void _markServerOnline([RuntimeSession? session]) {
+    if (!mounted) {
+      return;
+    }
+    final detail = session == null
+        ? 'Runtime connected at ${_api.baseUrl}'
+        : 'Runtime connected at ${_api.baseUrl}\n${session.model} via ${session.provider}';
+    setState(() {
+      _serverOnline = true;
+      _serverStatusDetail = detail;
+      if (_status == 'runtime offline' || _status == 'reconnecting') {
+        _status = _busy ? 'running' : 'ready';
+      }
+    });
+  }
+
+  void _markServerOffline(Object error) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _serverOnline = false;
+      _serverStatusDetail = 'Runtime unavailable at ${_api.baseUrl}\n$error';
+    });
   }
 
   Future<RuntimeSettings?> _fetchAndApplySettings() async {
@@ -1262,6 +1326,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     } catch (_) {
       // Settings are optional for older runtime servers.
       return null;
+    }
+  }
+
+  Future<void> _loadWorkspaces() async {
+    try {
+      final workspaceList = await _api.fetchWorkspaces();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _extraProjects = sidebarProjectsFromRuntimeWorkspaces(
+          workspaceList.workspaces,
+        );
+      });
+    } catch (_) {
+      // Workspace registry is optional for older runtimes.
     }
   }
 
@@ -1698,12 +1778,25 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Future<void> _loadWorkspacePanels() async {
+    final workspacePath = _workspacePath;
     try {
-      final workspacePath = _workspacePath;
       final activeChatId = _activeChat.id;
       final files = await _api.fetchFiles(cwd: workspacePath);
-      final chatHistory =
-          await _api.fetchProjectChatHistory(cwd: workspacePath);
+      if (!mounted) {
+        return;
+      }
+      if (!sameWorkspacePath(workspacePath, _workspacePath)) {
+        setState(() {
+          _chatHistoryLoadingWorkspaces
+              .remove(normalizeWorkspacePath(workspacePath));
+        });
+        return;
+      }
+      setState(() {
+        _chatHistoryLoadingWorkspaces
+            .add(normalizeWorkspacePath(workspacePath));
+      });
+      final chatHistory = await _fetchVisibleProjectChatHistory(workspacePath);
       var todos = _workspaceTodos;
       try {
         todos = await _api.fetchTodos(
@@ -1732,10 +1825,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       unawaited(_loadProjectSuperpower());
       setState(() {
         _projectRoot = files;
-        _chatHistory = _visibleSavedChatHistoryForWorkspace(
-          workspacePath,
-          chatHistory,
-        );
+        _setSavedChatHistoryForWorkspace(workspacePath, chatHistory);
         _workspaceTodos = todos;
         _diff = diff;
         _gitStatus = gitStatus;
@@ -1745,9 +1835,58 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       setState(() {
+        _chatHistoryLoadingWorkspaces
+            .remove(normalizeWorkspacePath(workspacePath));
         _status = 'workspace panel error';
       });
     }
+  }
+
+  Future<List<ProjectChatHistoryItem>> _fetchVisibleProjectChatHistory(
+    String workspacePath,
+  ) async {
+    final history = await _api.fetchProjectChatHistory(cwd: workspacePath);
+    return _visibleSavedChatHistoryForWorkspace(workspacePath, history);
+  }
+
+  Future<void> _loadProjectChatHistoryForWorkspace(String workspacePath) async {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty ||
+        _chatHistoryLoadingWorkspaces.contains(workspace)) {
+      return;
+    }
+    setState(() {
+      _chatHistoryLoadingWorkspaces.add(workspace);
+    });
+    try {
+      final history = await _fetchVisibleProjectChatHistory(workspace);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _setSavedChatHistoryForWorkspace(workspace, history);
+      });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _chatHistoryLoadingWorkspaces.remove(workspace);
+        _chatHistoryByWorkspace[workspace] = const [];
+      });
+    }
+  }
+
+  void _setSavedChatHistoryForWorkspace(
+    String workspacePath,
+    List<ProjectChatHistoryItem> history,
+  ) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty) {
+      return;
+    }
+    _chatHistoryByWorkspace[workspace] = history;
+    _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 
   Future<void> _refreshDiff() async {
@@ -1800,6 +1939,47 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       setState(() {
         _status = 'branch switch failed';
       });
+    }
+  }
+
+  Future<void> _runGitAction(RuntimeGitAction action) async {
+    final workspacePath = _workspacePath;
+    final label = runtimeGitActionLabel(action).toLowerCase();
+    setState(() {
+      _status = '$label…';
+    });
+    try {
+      final result = await _api.runGitAction(
+        action,
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      final diff = await _api.fetchDiff(cwd: workspacePath);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _gitStatus = result.status;
+        _diff = diff;
+        _status = runtimeGitActionDoneLabel(action);
+      });
+      final detail = result.message.trim().isNotEmpty
+          ? '${runtimeGitActionDoneLabel(action)}: ${result.message.trim()}'
+          : runtimeGitActionDoneLabel(action);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(detail)),
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = '${runtimeGitActionLabel(action).toLowerCase()} failed';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('${runtimeGitActionLabel(action)} failed: $error')),
+      );
     }
   }
 
@@ -2015,7 +2195,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _startNewLocalChat() {
     setState(() {
-      _createLocalChat(activate: true);
+      _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
     });
     unawaited(_refreshTodos());
@@ -2247,9 +2427,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     setState(() {
       _markChatHistoryArchived(_workspacePath, [chatId]);
       final totalArchived = archived + _removeLocalChatHistoryById(chatId);
-      _chatHistory = _visibleSavedChatHistoryForWorkspace(
+      _setSavedChatHistoryForWorkspace(
         _workspacePath,
-        _chatHistory,
+        _visibleSavedChatHistoryForWorkspace(
+          _workspacePath,
+          _savedChatHistoryForWorkspace(_workspacePath),
+        ),
       );
       _ensureActiveChatForWorkspace();
       _workspaceTodos = const [];
@@ -2268,9 +2451,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _markChatHistoryArchived(_workspacePath, archivedIds);
       final totalArchived =
           archived + _removeLocalChatHistoryForActiveWorkspace();
-      _chatHistory = _visibleSavedChatHistoryForWorkspace(
+      _setSavedChatHistoryForWorkspace(
         _workspacePath,
-        _chatHistory,
+        _visibleSavedChatHistoryForWorkspace(
+          _workspacePath,
+          _savedChatHistoryForWorkspace(_workspacePath),
+        ),
       );
       _ensureActiveChatForWorkspace();
       _workspaceTodos = const [];
@@ -2371,6 +2557,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
+  List<ProjectChatHistoryItem> _savedChatHistoryForWorkspace(
+    String workspacePath,
+  ) {
+    return _chatHistoryByWorkspace[normalizeWorkspacePath(workspacePath)] ??
+        const [];
+  }
+
   void _ensureActiveChatForWorkspace() {
     for (final chat in _chats) {
       if (_chatBelongsToActiveWorkspace(chat)) {
@@ -2378,16 +2571,19 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
     }
-    _createLocalChat(activate: true);
+    _ensureLocalChat(activate: true);
   }
 
   String get _activeChatTitle {
     return _activeChat.resolvedTitle;
   }
 
-  List<ProjectChatHistoryItem> get _projectChatHistory {
+  List<ProjectChatHistoryItem> _projectChatHistoryForWorkspace(
+    String workspacePath,
+  ) {
+    final workspace = normalizeWorkspacePath(workspacePath);
     final local = _chats
-        .where(_chatBelongsToActiveWorkspace)
+        .where((chat) => sameWorkspacePath(chat.workspacePath, workspace))
         .where(chatVisibleInProjectHistory)
         .map((chat) => ProjectChatHistoryItem.fromChat(
               chat,
@@ -2396,9 +2592,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         .toList();
     final seen = <String>{};
     final merged = <ProjectChatHistoryItem>[];
-    final archived = _archivedChatHistoryIdsForWorkspace(_workspacePath);
+    final archived = _archivedChatHistoryIdsForWorkspace(workspace);
     for (final item in filterArchivedChatHistory(
-      [...local, ..._chatHistory],
+      [...local, ..._savedChatHistoryForWorkspace(workspace)],
       archived,
     )) {
       final id = item.chatId.trim();
@@ -2408,6 +2604,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       merged.add(item);
     }
     return merged;
+  }
+
+  List<ProjectChatHistoryItem> get _projectChatHistory {
+    return _projectChatHistoryForWorkspace(_workspacePath);
   }
 
   String get _projectName {
@@ -2442,26 +2642,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   List<SidebarProject> get _sidebarProjects {
-    final runtimePath = _runtimeWorkspacePath;
-    final activePath = _workspacePath;
-    final runtimeProject = SidebarProject(
-      name: projectNameFromPath(runtimePath, fallback: 'taste-code'),
-      path: runtimePath,
-      active: sameWorkspacePath(activePath, runtimePath),
-      runtime: true,
+    return mergeSidebarProjects(
+      runtimeWorkspacePath: _runtimeWorkspacePath,
+      activeWorkspacePath: _workspacePath,
+      savedProjects: _extraProjects,
     );
-    return [
-      runtimeProject,
-      for (final project in _extraProjects)
-        if (project.path.trim().isNotEmpty &&
-            !sameWorkspacePath(project.path, runtimePath))
-          SidebarProject(
-            name: project.name,
-            path: normalizeWorkspacePath(project.path),
-            active: sameWorkspacePath(project.path, activePath),
-            runtime: false,
-          ),
-    ];
   }
 
   List<TodoListItem> get _visibleTodos {
@@ -2528,10 +2713,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _toggleProjectHistory() {
+  void _toggleProjectHistory(SidebarProject project) {
+    final path = normalizeWorkspacePath(project.path);
+    if (path.isEmpty) {
+      return;
+    }
+    final opening = !_expandedProjectPaths.contains(path);
     setState(() {
-      _projectHistoryExpanded = !_projectHistoryExpanded;
+      if (opening) {
+        _expandedProjectPaths.add(path);
+      } else {
+        _expandedProjectPaths.remove(path);
+      }
     });
+    if (opening) {
+      unawaited(_loadProjectChatHistoryForWorkspace(path));
+    }
   }
 
   Future<void> _openAddProjectDialog() async {
@@ -2547,15 +2744,58 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       path: normalizeWorkspacePath(project.path),
     );
     setState(() {
-      _extraProjects = [
-        normalizedProject,
-        for (final item in _extraProjects)
-          if (!sameWorkspacePath(item.path, normalizedProject.path)) item,
-      ];
-      _activeWorkspacePath = normalizedProject.path;
-      _projectHistoryExpanded = true;
+      _status = 'saving project';
+    });
+    RuntimeWorkspaceList workspaceList;
+    try {
+      workspaceList = await _api.addWorkspace(
+        name: normalizedProject.name,
+        path: normalizedProject.path,
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (!isWorkspaceRegistryUnavailable(error)) {
+        setState(() {
+          _status = 'project add failed';
+          _messages.add(ChatMessage.assistant('Add project failed: $error'));
+        });
+        return;
+      }
+      final fallbackWorkspace = RuntimeWorkspaceEntry(
+        name: normalizedProject.name,
+        path: normalizedProject.path,
+      );
+      workspaceList = RuntimeWorkspaceList(
+        workspace: fallbackWorkspace,
+        workspaces: [
+          fallbackWorkspace,
+          for (final item in _extraProjects)
+            if (!sameWorkspacePath(item.path, normalizedProject.path))
+              RuntimeWorkspaceEntry(name: item.name, path: item.path),
+        ],
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    final savedProjects = sidebarProjectsFromRuntimeWorkspaces(
+      workspaceList.workspaces,
+    );
+    final selectedProject = workspaceList.workspace == null
+        ? normalizedProject
+        : SidebarProject(
+            name: workspaceList.workspace!.name,
+            path: normalizeWorkspacePath(workspaceList.workspace!.path),
+          );
+    setState(() {
+      _extraProjects = savedProjects;
+      _activeWorkspacePath = selectedProject.path;
+      _expandedProjectPaths
+        ..clear()
+        ..add(normalizeWorkspacePath(selectedProject.path));
       _workspaceTodos = const [];
-      _chatHistory = const [];
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
@@ -2566,7 +2806,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       _superpowerConnected = false;
       _status = 'project opened';
-      _createLocalChat(activate: true);
+      _ensureLocalChat(activate: true);
     });
     unawaited(_loadWorkspacePanels());
     _focusNode.requestFocus();
@@ -2575,16 +2815,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   void _openSidebarProject(SidebarProject project) {
     final path = normalizeWorkspacePath(project.path);
     if (sameWorkspacePath(path, _workspacePath)) {
-      setState(() {
-        _projectHistoryExpanded = true;
-      });
+      _toggleProjectHistory(project);
       return;
     }
     setState(() {
       _activeWorkspacePath = path;
-      _projectHistoryExpanded = true;
+      _expandedProjectPaths
+        ..clear()
+        ..add(path);
       _workspaceTodos = const [];
-      _chatHistory = const [];
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
@@ -2595,7 +2834,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       _superpowerConnected = false;
       _status = 'workspace selected';
-      _createLocalChat(activate: true);
+      _ensureLocalChat(activate: true);
     });
     unawaited(_loadWorkspacePanels());
     _focusNode.requestFocus();
@@ -2937,13 +3176,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final done = Completer<void>();
     StreamSubscription<RuntimeEvent>? subscription;
     try {
-      subscription = _api
-          .streamTurn(
-        queued.input,
-        chatId: chat.id,
-        workspaceRoot: chat.workspacePath,
-      )
-          .listen(
+      subscription = _streamTurnWithConnectionRetry(chat, queued).listen(
         (event) {
           if (!mounted) {
             return;
@@ -3037,6 +3270,68 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         } else {
           _focusNode.requestFocus();
         }
+      }
+    }
+  }
+
+  Stream<RuntimeEvent> _streamTurnWithConnectionRetry(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async* {
+    const maxAttempts = 5;
+    var attempt = 0;
+    while (true) {
+      var receivedEvent = false;
+      try {
+        await for (final event in _api.streamTurn(
+          queued.input,
+          chatId: chat.id,
+          workspaceRoot: chat.workspacePath,
+        )) {
+          receivedEvent = true;
+          if (!_serverOnline) {
+            _markServerOnline();
+          }
+          yield event;
+        }
+        return;
+      } catch (error) {
+        if (chat.stopRequested ||
+            receivedEvent ||
+            !isTasteCodeConnectionError(error) ||
+            attempt >= maxAttempts - 1) {
+          rethrow;
+        }
+        attempt += 1;
+        _markServerOffline(error);
+        if (mounted) {
+          setState(() {
+            chat.status = 'reconnecting $attempt/$maxAttempts';
+            _status = 'reconnecting';
+          });
+        }
+        await _waitForServerReconnect(attempt);
+      }
+    }
+  }
+
+  Future<void> _waitForServerReconnect(int attempt) async {
+    final baseDelay = Duration(milliseconds: math.min(750 * attempt, 3000));
+    await Future<void>.delayed(baseDelay);
+    for (var probe = 0; probe < 4; probe += 1) {
+      if (!mounted) {
+        return;
+      }
+      try {
+        final session = await _api.fetchSession();
+        if (!mounted) {
+          return;
+        }
+        _markServerOnline(session);
+        return;
+      } catch (error) {
+        _markServerOffline(error);
+        await Future<void>.delayed(const Duration(seconds: 1));
       }
     }
   }
@@ -3150,6 +3445,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           }
           assistant.appendText('\nError: ${event.error}');
           assistant.markTurnDone();
+          assistant.turnSummary = event.result?.turnSummary ??
+              event.turnSummary ??
+              assistant.turnSummary;
           if (event.result?.context != null) {
             chat.context = event.result!.context;
           }
@@ -3157,6 +3455,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
         case 'done':
           final assistant = _ensureAssistantForChat(chat);
+          assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
           final result = event.result;
           if (result != null) {
             if (assistant.text.trim().isEmpty &&
@@ -3173,6 +3472,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               assistant.upsertTool(tool);
               _upsertToolFeedForChat(chat, tool);
             }
+            assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
             chat.context = result.context;
             final provider = result.provider;
             final session = _session;
@@ -3415,7 +3715,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _chats.clear();
       _activeChatId = '';
       _activeWorkspacePath = '';
-      _createLocalChat(activate: true);
+      _ensureLocalChat(activate: true);
     });
     oldApi.dispose();
     unawaited(_loadSession());
@@ -3465,6 +3765,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               status: _status,
               superpower: _session?.superpower,
               apiBaseUrl: _api.baseUrl,
+              serverOnline: _serverOnline,
+              serverStatusDetail: _serverStatusDetail,
               leftSidebarVisible: mobileLayout || _leftSidebarVisible,
               rightPanelVisible: mobileLayout || _rightPanelVisible,
               terminalVisible: !mobileLayout && _terminalVisible,
@@ -3512,6 +3814,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               onPrepareCommit: () => _insertPrompt(
                 'Review the current workspace changes and prepare a concise commit summary.',
               ),
+              onRunGitAction: (action) => unawaited(_runGitAction(action)),
               onCopyConversation: _copyActiveChatConversation,
               onOpenWorkspaceFolder: () =>
                   _revealSidebarProject(_activeSidebarProject),
@@ -3766,8 +4069,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Widget _buildProjectSidebar() {
     return _ProjectSidebar(
       projects: _sidebarProjects,
-      history: _projectChatHistory,
-      projectHistoryExpanded: _projectHistoryExpanded,
+      historyByWorkspace: {
+        for (final project in _sidebarProjects)
+          normalizeWorkspacePath(project.path):
+              _projectChatHistoryForWorkspace(project.path),
+      },
+      expandedProjectPaths: _expandedProjectPaths,
+      historyLoadingWorkspaces: _chatHistoryLoadingWorkspaces,
       searchController: _sidebarSearchController,
       searchFocusNode: _sidebarSearchFocusNode,
       searchQuery: _sidebarSearch,
@@ -4136,6 +4444,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       workspacePath: _workspacePath,
                       onShowArtifactInReview: _showArtifactInReview,
                       onOpenArtifact: _openArtifact,
+                      isLatestAssistant:
+                          message.role == MessageRole.assistant &&
+                              index == _messages.length - 1,
                     ),
                     if (_shouldShowSuperpowerTurnGuide(index, message)) ...[
                       const SizedBox(height: 12),
