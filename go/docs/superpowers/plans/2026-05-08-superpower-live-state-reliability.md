@@ -182,7 +182,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: add superpower state e
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart:1489-1538`
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Write failing tests for ready and state SSE frames**
+- [x] **Step 1: Write failing tests for ready and state SSE frames**
 
 Append these tests to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
@@ -213,7 +213,7 @@ test('ProjectSuperpowerStreamEvent parses state frames', () {
 });
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -224,7 +224,7 @@ flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerStream
 
 Expected: FAIL with an error that `ProjectSuperpowerStreamEvent` is not defined.
 
-- [ ] **Step 3: Add `ProjectSuperpowerStreamEvent` model**
+- [x] **Step 3: Add `ProjectSuperpowerStreamEvent` model**
 
 In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `class SuperpowerValidationError`, add:
 
@@ -273,7 +273,7 @@ class ProjectSuperpowerStreamEvent {
 }
 ```
 
-- [ ] **Step 4: Add event stream API while preserving existing state stream API**
+- [x] **Step 4: Add event stream API while preserving existing state stream API**
 
 In `TasteCodeApi`, replace `streamProjectSuperpower` with these two methods:
 
@@ -320,7 +320,7 @@ In `TasteCodeApi`, replace `streamProjectSuperpower` with these two methods:
   }
 ```
 
-- [ ] **Step 5: Run parser tests**
+- [x] **Step 5: Run parser tests**
 
 Run:
 
@@ -332,7 +332,7 @@ flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerStream
 
 Expected: both tests PASS.
 
-- [ ] **Step 6: Commit Task 2**
+- [x] **Step 6: Commit Task 2**
 
 Run:
 
