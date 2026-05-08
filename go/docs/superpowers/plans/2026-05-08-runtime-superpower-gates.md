@@ -1411,7 +1411,7 @@ git commit -m "feat: show superpower gate status in flutter"
 - Modify: `go/README.md`
 - Modify: `docs/superpowers/specs/2026-05-08-runtime-superpower-gates-design.md` only if implementation clarifies a name without changing scope
 
-- [ ] **Step 1: Add README usage snippet**
+- [x] **Step 1: Add README usage snippet**
 
 In `go/README.md`, add a short subsection near slash commands or plugin/skill loading:
 
@@ -1429,7 +1429,7 @@ While the brainstorming gate is active, implementation actions are blocked until
 ```
 ```
 
-- [ ] **Step 2: Run Go targeted tests**
+- [x] **Step 2: Run Go targeted tests**
 
 Run:
 
@@ -1440,7 +1440,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/runtime /Users/dev/autobyt
 
 Expected: PASS.
 
-- [ ] **Step 3: Run broader Go tests for touched packages**
+- [x] **Step 3: Run broader Go tests for touched packages**
 
 Run:
 
@@ -1451,7 +1451,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/runtime /Users/dev/autobyt
 
 Expected: PASS.
 
-- [ ] **Step 4: Run Flutter targeted tests**
+- [x] **Step 4: Run Flutter targeted tests**
 
 Run:
 
@@ -1493,7 +1493,7 @@ curl -s http://127.0.0.1:8765/api/session | jq '.superpower'
 
 Expected: JSON contains an object with `active`, `status`, `blocked`, and `next_required` fields. If no gate is active, `status` is `inactive`.
 
-- [ ] **Step 7: Final commit**
+- [x] **Step 7: Final commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
