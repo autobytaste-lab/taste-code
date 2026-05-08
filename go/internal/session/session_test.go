@@ -666,3 +666,35 @@ func TestCurrentTimestampMonotonic(t *testing.T) {
 		t.Errorf("timestamps should be monotonic: %d -> %d", ts1, ts2)
 	}
 }
+
+func TestSessionPersistsSuperpowerState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	sess := New()
+	sess.Superpower = &SuperpowerState{
+		Active:       true,
+		Skill:        "brainstorming",
+		SourceType:   "bundled",
+		SourcePath:   "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
+		Gate:         "brainstorming_hard_gate",
+		Status:       "active",
+		Blocked:      true,
+		NextRequired: "context_explored",
+		Milestones: map[string]bool{
+			"context_explored": false,
+		},
+	}
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	loaded, err := LoadFromPath(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if loaded.Superpower == nil || !loaded.Superpower.Active {
+		t.Fatalf("superpower state not loaded: %+v", loaded.Superpower)
+	}
+	if loaded.Superpower.Skill != "brainstorming" || !loaded.Superpower.Blocked {
+		t.Fatalf("unexpected state: %+v", loaded.Superpower)
+	}
+}
