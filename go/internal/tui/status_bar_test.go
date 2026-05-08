@@ -49,6 +49,15 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	}
 }
 
+func TestFormatPlainShowsSuperpowerStatus(t *testing.T) {
+	bar := DefaultStatusBar()
+	bar.Superpower = "brainstorming · gate active"
+	line := bar.FormatPlain(200)
+	if !strings.Contains(line, "Superpower:brainstorming · gate active") {
+		t.Fatalf("expected superpower status in status line, got: %s", line)
+	}
+}
+
 func TestFormatPlainShowsTokenSpeed(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.TokensPerSecond = 24.5

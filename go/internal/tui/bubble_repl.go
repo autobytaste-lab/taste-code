@@ -158,6 +158,7 @@ type BubbleREPLSubmitResult struct {
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow
 	Provider      *BubbleREPLProviderInfo
+	Superpower    *runtimepkg.SuperpowerPublicStatus
 }
 
 // BubbleREPLSubmit handles one submitted prompt or slash command.
@@ -209,6 +210,7 @@ type bubbleREPLModel struct {
 	workforceTeams    map[string]BubbleREPLTeamStatus
 	workforceAgents   map[string]BubbleREPLAgentStatus
 	lastWorkforcePoll time.Time
+	superpowerStatus  *runtimepkg.SuperpowerPublicStatus
 	scroll            int
 	followTail        bool
 	showToolOutput    bool
@@ -303,6 +305,10 @@ type bubbleProviderMsg struct {
 	Provider BubbleREPLProviderInfo
 }
 
+type bubbleSuperpowerMsg struct {
+	Superpower runtimepkg.SuperpowerPublicStatus
+}
+
 type bubbleClipboardMsg struct {
 	Label string
 	Bytes int
@@ -387,6 +393,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.turnChangedStats = nil
 		m.turnSummaryIndex = -1
 		m.updateProviderInfo(msg.Result.Provider)
+		m.updateSuperpowerStatus(msg.Result.Superpower)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -416,6 +423,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		finish := m.finish
 		m.streamCh = nil
 		m.updateProviderInfo(msg.Result.Provider)
+		m.updateSuperpowerStatus(msg.Result.Superpower)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -501,6 +509,9 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleProviderMsg:
 		m.updateProviderInfo(&msg.Provider)
+		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
+	case bubbleSuperpowerMsg:
+		m.updateSuperpowerStatus(&msg.Superpower)
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleClipboardMsg:
 		if msg.Err != nil {
@@ -1060,6 +1071,11 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 						return
 					}
 				}
+				if event.Superpower != nil {
+					if !sendBubbleStreamMsg(ctx, streamCh, bubbleSuperpowerMsg{Superpower: *event.Superpower}) {
+						return
+					}
+				}
 			})
 			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started)})
 			close(streamCh)
@@ -1343,6 +1359,9 @@ func (m bubbleREPLModel) footer() string {
 	}
 	for _, workforceStatus := range m.workforceFooterLines() {
 		lines = append(lines, fitLine("  "+workforceStatus, m.width))
+	}
+	if superpowerStatus := m.superpowerFooterLine(); superpowerStatus != "" {
+		lines = append(lines, fitLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width))
 	}
 	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn scroll · drag to select/copy"), m.width))
 	return strings.Join(lines, "\n")
@@ -2249,6 +2268,32 @@ func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWin
 	}
 }
 
+func (m *bubbleREPLModel) updateSuperpowerStatus(status *runtimepkg.SuperpowerPublicStatus) {
+	if status == nil {
+		return
+	}
+	copy := *status
+	m.superpowerStatus = &copy
+}
+
+func (m bubbleREPLModel) superpowerFooterLine() string {
+	if m.superpowerStatus == nil || !m.superpowerStatus.Active {
+		return ""
+	}
+	label := strings.TrimSpace(m.superpowerStatus.Skill)
+	if label == "" {
+		label = "active"
+	}
+	state := "gate active"
+	switch m.superpowerStatus.Status {
+	case runtimepkg.SuperpowerStatusAwaitingUserReview:
+		state = "awaiting review"
+	case runtimepkg.SuperpowerStatusCleared:
+		state = "cleared"
+	}
+	return label + " · " + state
+}
+
 func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 	if info == nil {
 		return
@@ -2378,6 +2423,7 @@ var (
 	sessionFooterStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
 	providerStatusStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	providerDoneStatusStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	superpowerStatusStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
 	contextOKStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
 	contextWarnStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
 	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))

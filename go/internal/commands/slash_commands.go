@@ -317,6 +317,8 @@ func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string
 	sb.WriteString(fmt.Sprintf("Permission mode: %s\n", ctx.PermissionMode))
 	if rt := activeRuntime(ctx); rt != nil {
 		sb.WriteString(fmt.Sprintf("Estimated context tokens: %d\n", rt.EstimatedTokens()))
+		sb.WriteString(renderSuperpowerStatus(rt.SuperpowerState().PublicStatus()))
+		sb.WriteString("\n")
 	}
 	if ctx.Version != "" {
 		sb.WriteString(fmt.Sprintf("Version: %s\n", ctx.Version))
@@ -1216,6 +1218,12 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 
 func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (string, error) {
 	args = strings.TrimSpace(args)
+	if strings.EqualFold(args, "status") {
+		if rt := activeRuntime(ctx); rt != nil {
+			return renderSuperpowerStatus(rt.SuperpowerState().PublicStatus()), nil
+		}
+		return renderSuperpowerStatus(runtime.SuperpowerState{}.PublicStatus()), nil
+	}
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
 		return "Usage: /superpower <action> [args]\nExamples:\n  /superpower guide\n  /superpower list\n  /superpower search debugging\n  /superpower load test-driven-development\n  /superpower run brainstorming \"Build a CLI notes app\"\n  /superpower run writing-plans docs/superpowers/specs/feature-design.md\n  /superpower run systematic-debugging \"login fails after release\"\n\nAliases: /superpowers\nEquivalent to: /plugin run superpower <action> [args]", nil
@@ -1234,6 +1242,35 @@ func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (st
 		}
 	}
 	return output, nil
+}
+
+func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
+	if !status.Active || status.Status == runtime.SuperpowerStatusInactive {
+		return "Superpower: inactive"
+	}
+	state := "gate active"
+	switch status.Status {
+	case runtime.SuperpowerStatusAwaitingUserReview:
+		state = "awaiting user review"
+	case runtime.SuperpowerStatusCleared:
+		state = "cleared"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Superpower: %s · %s", status.Skill, state))
+	if status.Gate != "" {
+		sb.WriteString(fmt.Sprintf("\n  Gate: %s", status.Gate))
+	}
+	sb.WriteString(fmt.Sprintf("\n  Blocked: %t", status.Blocked))
+	if status.NextRequired != "" {
+		sb.WriteString(fmt.Sprintf("\n  Next required: %s", status.NextRequired))
+	}
+	if status.SpecPath != "" {
+		sb.WriteString(fmt.Sprintf("\n  Spec: %s", status.SpecPath))
+	}
+	if status.Message != "" {
+		sb.WriteString(fmt.Sprintf("\n  Message: %s", status.Message))
+	}
+	return sb.String()
 }
 
 func gsdPayloadFromText(input string) (string, error) {

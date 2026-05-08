@@ -122,6 +122,7 @@ type StatusBar struct {
 	ToolTotal         *uint32
 	RequestStartedAt  *time.Time
 	PromptProgress    *float32 // fractional [0,1] for prompt processing
+	Superpower        string
 }
 
 // Default returns a zero-value StatusBar.
@@ -226,6 +227,9 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 
 	if includeBranch && s.GitBranch != nil && *s.GitBranch != "" {
 		parts = append(parts, fmt.Sprintf("branch:%s", *s.GitBranch))
+	}
+	if superpower := strings.TrimSpace(s.Superpower); superpower != "" {
+		parts = append(parts, "Superpower:"+superpower)
 	}
 
 	line := strings.Join(parts, "  ")
