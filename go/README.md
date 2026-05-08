@@ -1098,3 +1098,30 @@ curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
 ```
 
 Project file paths are resolved relative to the registered workspace and path escapes are rejected. Tool calls are audited and remain subject to the runtime tool executor and permission policy used by the configured gateway runtime bridge.
+
+
+### Project Superpower workflow APIs
+
+The local gateway exposes project-scoped Superpower workflow state for paired devices. V1 uses bundled Superpower workflows and validates milestone order before recording progress.
+
+```sh
+# Fetch state
+curl -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower
+
+# Start bundled brainstorming workflow
+curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"skill":"brainstorming"}' \
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/start
+
+# Complete the next required milestone
+curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"milestone":"context_explored","note":"Reviewed repository context"}' \
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/milestones
+
+# Stream state changes
+curl -N -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/events
+```
