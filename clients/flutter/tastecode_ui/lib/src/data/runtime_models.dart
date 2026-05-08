@@ -1298,6 +1298,49 @@ class TasteCodeApi {
     }
   }
 
+  Stream<ProjectSuperpowerState> streamProjectSuperpower(
+      String projectId) async* {
+    final client = _streamClientFactory();
+    final request = http.Request(
+      'GET',
+      _uri(
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/events',
+      ),
+    );
+    try {
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw TasteCodeApiException(
+          response.statusCode,
+          await response.stream.bytesToString(),
+        );
+      }
+      var buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (buffer.contains('\n\n')) {
+          final index = buffer.indexOf('\n\n');
+          final frame = buffer.substring(0, index);
+          buffer = buffer.substring(index + 2);
+          final dataLines = frame
+              .split('\n')
+              .where((line) => line.startsWith('data:'))
+              .map((line) => line.substring(5).trim())
+              .join('\n');
+          if (dataLines.isEmpty) {
+            continue;
+          }
+          final decoded = _jsonMap(jsonDecode(dataLines));
+          if (decoded['state'] != null) {
+            yield ProjectSuperpowerState.fromJson(decoded['state']);
+          }
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+
   Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
     final response = await _client.get(_uri(_withQuery('/api/workforce', {
       if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),

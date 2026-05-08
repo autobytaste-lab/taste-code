@@ -279,6 +279,27 @@ void main() {
     expect(client.body['spec_commit'], 'abc123');
   });
 
+  test('TasteCodeApi parses project Superpower SSE state frames', () async {
+    final streamClient = _CaptureStreamClient(
+      statusCode: 200,
+      responseBody: 'event: superpower_state\n'
+          'data: {"state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active"}}\n\n',
+    );
+    final api = TasteCodeApi(
+      baseUrl: 'http://runtime.test',
+      streamClientFactory: () => streamClient,
+    );
+
+    final states = await api.streamProjectSuperpower('proj 1').toList();
+
+    expect(states.single.projectId, 'proj-1');
+    expect(states.single.skill, 'brainstorming');
+    expect(streamClient.method, 'GET');
+    expect(
+        streamClient.path, '/api/gateway/projects/proj%201/superpower/events');
+    expect(streamClient.closed, isTrue);
+  });
+
   test('Superpower mode helpers build bootstrap and workflow prompts', () {
     expect(superpowerBootstrapPrompt(), '/superpower bootstrap');
     expect(
@@ -2560,6 +2581,36 @@ Future<void> _runTestGit(String cwd, List<String> args) async {
   final result = await io.Process.run('git', args, workingDirectory: cwd);
   if (result.exitCode != 0) {
     fail('git ${args.join(' ')} failed: ${result.stderr}${result.stdout}');
+  }
+}
+
+class _CaptureStreamClient extends http.BaseClient {
+  _CaptureStreamClient({required this.statusCode, required this.responseBody});
+
+  final int statusCode;
+  final String responseBody;
+  String method = '';
+  String path = '';
+  bool closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    method = request.method;
+    path = request.url.path;
+    if (request.url.hasQuery) {
+      path = '$path?${request.url.query}';
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(responseBody)),
+      statusCode,
+      headers: const {'content-type': 'text/event-stream'},
+    );
+  }
+
+  @override
+  void close() {
+    closed = true;
+    super.close();
   }
 }
 

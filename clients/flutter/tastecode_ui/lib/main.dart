@@ -940,6 +940,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<ChatAttachment> _pendingAttachments = const [];
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
+  ProjectSuperpowerState _projectSuperpower =
+      const ProjectSuperpowerState.inactive();
+  StreamSubscription<ProjectSuperpowerState>? _superpowerSubscription;
+  bool _superpowerConnected = false;
+  bool _superpowerBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
@@ -1183,6 +1188,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
     _workforcePollTimer?.cancel();
+    _superpowerSubscription?.cancel();
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
     }
@@ -1567,6 +1573,129 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return true;
   }
 
+  String _selectedGatewayProjectID() {
+    final workspace = _workspacePath;
+    return normalizeWorkspacePath(workspace).hashCode.toString();
+  }
+
+  void _appendSystemMessage(String text) {
+    if (text.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _messages.add(ChatMessage.assistant(text.trim()));
+    });
+  }
+
+  Future<void> _loadProjectSuperpower() async {
+    final projectID = _selectedGatewayProjectID();
+    if (projectID.isEmpty) {
+      return;
+    }
+    try {
+      final state = await _api.fetchProjectSuperpower(projectID);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _projectSuperpower = state);
+      _subscribeProjectSuperpower(projectID);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _superpowerConnected = false);
+    }
+  }
+
+  void _subscribeProjectSuperpower(String projectID) {
+    unawaited(_superpowerSubscription?.cancel());
+    _superpowerSubscription = _api.streamProjectSuperpower(projectID).listen(
+      (state) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _projectSuperpower = state;
+          _superpowerConnected = true;
+        });
+      },
+      onError: (_) {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _superpowerConnected = false);
+      },
+      onDone: () {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _superpowerConnected = false);
+      },
+    );
+  }
+
+  Future<void> _startProjectSuperpower() async {
+    final projectID = _selectedGatewayProjectID();
+    if (projectID.isEmpty) {
+      return;
+    }
+    setState(() => _superpowerBusy = true);
+    try {
+      final state = await _api.startProjectSuperpower(projectID);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _projectSuperpower = state);
+    } finally {
+      if (mounted) {
+        setState(() => _superpowerBusy = false);
+      }
+    }
+  }
+
+  Future<void> _requestProjectSuperpowerMilestone(String milestone) async {
+    final projectID = _selectedGatewayProjectID();
+    if (projectID.isEmpty) {
+      return;
+    }
+    setState(() => _superpowerBusy = true);
+    try {
+      final state =
+          await _api.requestProjectSuperpowerMilestone(projectID, milestone);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _projectSuperpower = state);
+    } catch (error) {
+      if (mounted) {
+        _appendSystemMessage('Superpower milestone was rejected: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _superpowerBusy = false);
+      }
+    }
+  }
+
+  Future<void> _approveProjectSuperpower() async {
+    final projectID = _selectedGatewayProjectID();
+    if (projectID.isEmpty) {
+      return;
+    }
+    setState(() => _superpowerBusy = true);
+    try {
+      final state = await _api.approveProjectSuperpower(projectID);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _projectSuperpower = state);
+    } finally {
+      if (mounted) {
+        setState(() => _superpowerBusy = false);
+      }
+    }
+  }
+
   Future<void> _loadWorkspacePanels() async {
     try {
       final workspacePath = _workspacePath;
@@ -1599,6 +1728,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!sameWorkspacePath(workspacePath, _workspacePath)) {
         return;
       }
+      unawaited(_loadProjectSuperpower());
       setState(() {
         _projectRoot = files;
         _chatHistory = _visibleSavedChatHistoryForWorkspace(
@@ -2413,6 +2543,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
+      _projectSuperpower = const ProjectSuperpowerState.inactive();
+      _superpowerConnected = false;
       _status = 'project opened';
       _createLocalChat(activate: true);
     });
@@ -2436,6 +2568,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
+      _projectSuperpower = const ProjectSuperpowerState.inactive();
+      _superpowerConnected = false;
       _status = 'workspace selected';
       _createLocalChat(activate: true);
     });
@@ -3321,7 +3455,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                     TasteCodeUIMode.superpower => 'superpower mode',
                     TasteCodeUIMode.defaultMode => 'default mode',
                   };
+                  if (_uiMode == TasteCodeUIMode.superpower) {
+                    _rightPanelVisible = true;
+                  }
                 });
+                if (_uiMode == TasteCodeUIMode.superpower) {
+                  unawaited(_loadProjectSuperpower());
+                }
               },
               onToggleLeftSidebar: () {
                 if (mobileLayout) {
@@ -3629,6 +3769,17 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Widget _buildReviewPanel() {
+    if (_uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active) {
+      return SuperpowerPanel(
+        state: _projectSuperpower,
+        connected: _superpowerConnected,
+        busy: _superpowerBusy,
+        onStart: _startProjectSuperpower,
+        onRequestMilestone: _requestProjectSuperpowerMilestone,
+        onApprove: _approveProjectSuperpower,
+        onRefresh: _loadProjectSuperpower,
+      );
+    }
     return _ReviewPanel(
       diff: _diff,
       todos: _visibleTodos,
