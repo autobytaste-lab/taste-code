@@ -3,17 +3,11 @@
 <p align="center">
   <a href="https://github.com/autobytaste-lab/taste-code">autobytaste-lab/taste-code</a>
   ·
-  <a href="./USAGE.md">Usage</a>
-  ·
   <a href="./go/README.md">Go runtime</a>
   ·
   <a href="./clients/flutter/tastecode_ui/README.md">Flutter UI</a>
   ·
   <a href="./go/docs/flutter-mac-mobile-runtime-architecture.md">Runtime architecture</a>
-</p>
-
-<p align="center">
-  <img src="assets/tastecode-hero.jpeg" alt="TasteCode" width="300" />
 </p>
 
 TasteCode is an AI coding assistant workspace built around a Go runtime and a
