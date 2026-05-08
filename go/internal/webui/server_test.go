@@ -1394,6 +1394,54 @@ func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	}
 }
 
+func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	repo := t.TempDir()
+	runTestGit(t, repo, "init", "-b", "main")
+	runTestGit(t, repo, "config", "user.email", "test@example.com")
+	runTestGit(t, repo, "config", "user.name", "Test User")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runTestGit(t, repo, "add", "README.md")
+	runTestGit(t, repo, "commit", "-m", "base")
+	runTestGit(t, repo, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\nfeature\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runTestGit(t, repo, "add", "README.md")
+	runTestGit(t, repo, "commit", "-m", "feature")
+	specPath := filepath.Join(repo, "docs", "superpowers", "specs", "demo-design.md")
+	if err := os.MkdirAll(filepath.Dir(specPath), 0o755); err != nil {
+		t.Fatalf("mkdir spec dir: %v", err)
+	}
+	if err := os.WriteFile(specPath, []byte("spec\n"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+	runTestGit(t, repo, "add", "docs/superpowers/specs/demo-design.md")
+	runTestGit(t, repo, "commit", "-m", "superpower spec")
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: repo})
+	req := httptest.NewRequest(http.MethodGet, "/api/diff", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp diffResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !resp.HasChanges {
+		t.Fatalf("HasChanges = false, body = %s", rec.Body.String())
+	}
+	if !strings.Contains(resp.Diff, "docs/superpowers/specs/demo-design.md") {
+		t.Fatalf("diff should include committed spec change, got:\n%s", resp.Diff)
+	}
+}
+
 func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
