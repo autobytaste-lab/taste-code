@@ -1054,3 +1054,17 @@ High-value test areas:
 ## License
 
 Copyright Autobytaste Lab.
+
+## Local-first API gateway
+
+The local-first gateway exposes a LAN-capable API boundary for paired devices and project-scoped runtime workers.
+
+```sh
+# Start the local gateway on the LAN-oriented default port.
+go run /Users/dev/autobytaste/taste-code/go/cmd/tastecode gateway --addr 0.0.0.0:8766
+
+# Check health from the same machine.
+curl http://127.0.0.1:8766/api/gateway/health
+```
+
+V1 uses one local owner, paired-device credentials, project-scoped workers, SQLite persistence under `.tastecode/gateway.sqlite`, and short-retention audit logs. Keep the gateway on trusted networks. Do not expose it directly to the public internet.
