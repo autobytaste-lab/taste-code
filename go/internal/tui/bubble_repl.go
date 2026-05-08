@@ -14,6 +14,7 @@ import (
 	"time"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -48,6 +49,7 @@ type BubbleREPLStreamEvent struct {
 	Compaction    *BubbleREPLCompactionEvent
 	Workforce     *BubbleREPLWorkforceEvent
 	Provider      *BubbleREPLProviderInfo
+	Superpower    *runtimepkg.SuperpowerPublicStatus
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.

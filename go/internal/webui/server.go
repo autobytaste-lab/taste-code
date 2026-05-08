@@ -24,6 +24,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	ptypkg "github.com/creack/pty"
@@ -64,6 +65,7 @@ type Config struct {
 	ContextUsed       uint32
 	ContextMax        uint32
 	WorkforceStatus   func() *tui.BubbleREPLWorkforceEvent
+	SuperpowerStatus  func() runtimepkg.SuperpowerPublicStatus
 	Addr              string
 	Stdout            io.Writer
 	OpenURL           func(string) error
@@ -265,20 +267,21 @@ type terminalSession struct {
 }
 
 type sessionResponse struct {
-	Model           string `json:"model"`
-	Provider        string `json:"provider"`
-	ProviderHealth  string `json:"providerHealth,omitempty"`
-	ProviderError   string `json:"providerError,omitempty"`
-	SessionID       string `json:"sessionId"`
-	AutosavePath    string `json:"autosavePath,omitempty"`
-	PermissionMode  string `json:"permissionMode,omitempty"`
-	Theme           string `json:"theme,omitempty"`
-	CWD             string `json:"cwd,omitempty"`
-	BaseCommit      string `json:"baseCommit,omitempty"`
-	ReasoningEffort string `json:"reasoningEffort,omitempty"`
-	BroadCWDAllowed bool   `json:"broadCwdAllowed,omitempty"`
-	ContextUsed     uint32 `json:"contextUsed"`
-	ContextMax      uint32 `json:"contextMax"`
+	Model           string                            `json:"model"`
+	Provider        string                            `json:"provider"`
+	ProviderHealth  string                            `json:"providerHealth,omitempty"`
+	ProviderError   string                            `json:"providerError,omitempty"`
+	SessionID       string                            `json:"sessionId"`
+	AutosavePath    string                            `json:"autosavePath,omitempty"`
+	PermissionMode  string                            `json:"permissionMode,omitempty"`
+	Theme           string                            `json:"theme,omitempty"`
+	CWD             string                            `json:"cwd,omitempty"`
+	BaseCommit      string                            `json:"baseCommit,omitempty"`
+	ReasoningEffort string                            `json:"reasoningEffort,omitempty"`
+	BroadCWDAllowed bool                              `json:"broadCwdAllowed,omitempty"`
+	ContextUsed     uint32                            `json:"contextUsed"`
+	ContextMax      uint32                            `json:"contextMax"`
+	Superpower      runtimepkg.SuperpowerPublicStatus `json:"superpower"`
 }
 
 type healthResponse struct {
@@ -636,19 +639,20 @@ type terminalWSMessage struct {
 }
 
 type streamEvent struct {
-	Type         string           `json:"type"`
-	Text         string           `json:"text,omitempty"`
-	FinishReason string           `json:"finishReason,omitempty"`
-	Tool         *toolDTO         `json:"tool,omitempty"`
-	Ask          *askDTO          `json:"ask,omitempty"`
-	Context      *contextDTO      `json:"context,omitempty"`
-	TokenSpeed   *tokenSpeedDTO   `json:"tokenSpeed,omitempty"`
-	Compaction   *compactionDTO   `json:"compaction,omitempty"`
-	Workforce    *workforceDTO    `json:"workforce,omitempty"`
-	Provider     *providerDTO     `json:"provider,omitempty"`
-	Result       *submitResultDTO `json:"result,omitempty"`
-	Error        string           `json:"error,omitempty"`
-	DurationMS   int64            `json:"durationMs,omitempty"`
+	Type         string                             `json:"type"`
+	Text         string                             `json:"text,omitempty"`
+	FinishReason string                             `json:"finishReason,omitempty"`
+	Tool         *toolDTO                           `json:"tool,omitempty"`
+	Ask          *askDTO                            `json:"ask,omitempty"`
+	Context      *contextDTO                        `json:"context,omitempty"`
+	TokenSpeed   *tokenSpeedDTO                     `json:"tokenSpeed,omitempty"`
+	Compaction   *compactionDTO                     `json:"compaction,omitempty"`
+	Workforce    *workforceDTO                      `json:"workforce,omitempty"`
+	Provider     *providerDTO                       `json:"provider,omitempty"`
+	Superpower   *runtimepkg.SuperpowerPublicStatus `json:"superpower,omitempty"`
+	Result       *submitResultDTO                   `json:"result,omitempty"`
+	Error        string                             `json:"error,omitempty"`
+	DurationMS   int64                              `json:"durationMs,omitempty"`
 }
 
 type toolDTO struct {
@@ -1166,6 +1170,10 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
+	superpower := runtimepkg.SuperpowerState{}.PublicStatus()
+	if s.cfg.SuperpowerStatus != nil {
+		superpower = s.cfg.SuperpowerStatus()
+	}
 	writeJSON(w, http.StatusOK, sessionResponse{
 		Model:           s.cfg.Model,
 		Provider:        s.cfg.Provider,
@@ -1181,6 +1189,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		BroadCWDAllowed: s.cfg.BroadCWDAllowed,
 		ContextUsed:     s.cfg.ContextUsed,
 		ContextMax:      s.cfg.ContextMax,
+		Superpower:      superpower,
 	})
 }
 
@@ -2358,6 +2367,9 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	}
 	if event.Provider != nil {
 		events = append(events, streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
+	}
+	if event.Superpower != nil {
+		events = append(events, streamEvent{Type: "superpower_state_changed", Superpower: event.Superpower})
 	}
 	return events
 }
