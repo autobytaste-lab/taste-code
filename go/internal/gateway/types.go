@@ -28,15 +28,16 @@ const (
 type AuditEventType string
 
 const (
-	AuditPairingStarted   AuditEventType = "pairing_started"
-	AuditPairingCompleted AuditEventType = "pairing_completed"
-	AuditPairingFailed    AuditEventType = "pairing_failed"
-	AuditDeviceRevoked    AuditEventType = "device_revoked"
-	AuditProjectOpened    AuditEventType = "project_opened"
-	AuditWorkerStarted    AuditEventType = "worker_started"
-	AuditWorkerStopped    AuditEventType = "worker_stopped"
-	AuditFileOperation    AuditEventType = "file_operation"
-	AuditToolOperation    AuditEventType = "tool_operation"
+	AuditPairingStarted      AuditEventType = "pairing_started"
+	AuditPairingCompleted    AuditEventType = "pairing_completed"
+	AuditPairingFailed       AuditEventType = "pairing_failed"
+	AuditDeviceRevoked       AuditEventType = "device_revoked"
+	AuditProjectOpened       AuditEventType = "project_opened"
+	AuditWorkerStarted       AuditEventType = "worker_started"
+	AuditWorkerStopped       AuditEventType = "worker_stopped"
+	AuditFileOperation       AuditEventType = "file_operation"
+	AuditToolOperation       AuditEventType = "tool_operation"
+	AuditSuperpowerOperation AuditEventType = "superpower_operation"
 )
 
 type LocalUser struct {
@@ -102,4 +103,41 @@ type GatewayError struct {
 	Message   string         `json:"message"`
 	RequestID string         `json:"request_id"`
 	Details   map[string]any `json:"details,omitempty"`
+}
+
+type SuperpowerStatus string
+
+const (
+	SuperpowerStatusInactive SuperpowerStatus = "inactive"
+	SuperpowerStatusActive   SuperpowerStatus = "active"
+	SuperpowerStatusBlocked  SuperpowerStatus = "blocked"
+	SuperpowerStatusCleared  SuperpowerStatus = "cleared"
+)
+
+type SuperpowerAction struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Skill string `json:"skill"`
+}
+
+type SuperpowerValidationError struct {
+	Code                 string   `json:"code"`
+	Message              string   `json:"message"`
+	Milestone            string   `json:"milestone,omitempty"`
+	MissingPrerequisites []string `json:"missing_prerequisites,omitempty"`
+}
+
+type SuperpowerProjectState struct {
+	ProjectID        ProjectID                  `json:"project_id"`
+	Active           bool                       `json:"active"`
+	Skill            string                     `json:"skill"`
+	Status           SuperpowerStatus           `json:"status"`
+	Blocked          bool                       `json:"blocked"`
+	NextRequired     string                     `json:"next_required,omitempty"`
+	Milestones       map[string]bool            `json:"milestones"`
+	AvailableActions []SuperpowerAction         `json:"available_actions,omitempty"`
+	SpecPath         string                     `json:"spec_path,omitempty"`
+	SpecCommit       string                     `json:"spec_commit,omitempty"`
+	LastError        *SuperpowerValidationError `json:"last_error,omitempty"`
+	UpdatedAt        time.Time                  `json:"updated_at"`
 }

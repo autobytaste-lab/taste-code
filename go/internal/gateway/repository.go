@@ -13,6 +13,7 @@ type Repository interface {
 	WorkerRepository
 	SessionRepository
 	AuditRepository
+	SuperpowerRepository
 }
 
 type OwnerRepository interface {
@@ -50,23 +51,30 @@ type AuditRepository interface {
 	DeleteAuditEventsBefore(context.Context, string) (int64, error)
 }
 
+type SuperpowerRepository interface {
+	SaveSuperpowerState(context.Context, SuperpowerProjectState) error
+	GetSuperpowerState(context.Context, ProjectID) (SuperpowerProjectState, bool, error)
+}
+
 type MemoryRepository struct {
-	mu       sync.Mutex
-	owner    *LocalUser
-	devices  map[DeviceID]PairedDevice
-	projects map[ProjectID]Project
-	workers  map[WorkerID]WorkerRecord
-	sessions map[SessionID]GatewaySession
-	audit    []AuditEvent
+	mu         sync.Mutex
+	owner      *LocalUser
+	devices    map[DeviceID]PairedDevice
+	projects   map[ProjectID]Project
+	workers    map[WorkerID]WorkerRecord
+	sessions   map[SessionID]GatewaySession
+	audit      []AuditEvent
+	superpower map[ProjectID]SuperpowerProjectState
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		devices:  map[DeviceID]PairedDevice{},
-		projects: map[ProjectID]Project{},
-		workers:  map[WorkerID]WorkerRecord{},
-		sessions: map[SessionID]GatewaySession{},
-		audit:    []AuditEvent{},
+		devices:    map[DeviceID]PairedDevice{},
+		projects:   map[ProjectID]Project{},
+		workers:    map[WorkerID]WorkerRecord{},
+		sessions:   map[SessionID]GatewaySession{},
+		audit:      []AuditEvent{},
+		superpower: map[ProjectID]SuperpowerProjectState{},
 	}
 }
 
@@ -223,4 +231,44 @@ func (r *MemoryRepository) DeleteAuditEventsBefore(_ context.Context, cutoff str
 	}
 	r.audit = kept
 	return deleted, nil
+}
+
+func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
+	clone := state
+	if state.Milestones != nil {
+		clone.Milestones = make(map[string]bool, len(state.Milestones))
+		for key, value := range state.Milestones {
+			clone.Milestones[key] = value
+		}
+	} else {
+		clone.Milestones = map[string]bool{}
+	}
+	if state.AvailableActions != nil {
+		clone.AvailableActions = append([]SuperpowerAction(nil), state.AvailableActions...)
+	}
+	if state.LastError != nil {
+		last := *state.LastError
+		if state.LastError.MissingPrerequisites != nil {
+			last.MissingPrerequisites = append([]string(nil), state.LastError.MissingPrerequisites...)
+		}
+		clone.LastError = &last
+	}
+	return clone
+}
+
+func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state SuperpowerProjectState) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.superpower[state.ProjectID] = cloneSuperpowerState(state)
+	return nil
+}
+
+func (r *MemoryRepository) GetSuperpowerState(_ context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.superpower[projectID]
+	if !ok {
+		return SuperpowerProjectState{}, false, nil
+	}
+	return cloneSuperpowerState(state), true, nil
 }

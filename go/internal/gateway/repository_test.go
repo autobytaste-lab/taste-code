@@ -59,3 +59,46 @@ func TestMemoryRepositoryOwnerDeviceProjectAudit(t *testing.T) {
 		t.Fatalf("events = %#v", events)
 	}
 }
+
+func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	state := SuperpowerProjectState{
+		ProjectID:    ProjectID("proj-1"),
+		Active:       true,
+		Skill:        "brainstorming",
+		Status:       SuperpowerStatusActive,
+		Blocked:      true,
+		NextRequired: "context_explored",
+		Milestones: map[string]bool{
+			"context_explored": false,
+		},
+		UpdatedAt: time.Unix(1700000000, 0).UTC(),
+	}
+
+	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
+		t.Fatalf("SaveSuperpowerState: %v", err)
+	}
+	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	if err != nil {
+		t.Fatalf("GetSuperpowerState: %v", err)
+	}
+	if !ok {
+		t.Fatalf("expected state to be found")
+	}
+	if got.ProjectID != state.ProjectID || got.Skill != state.Skill || got.Status != state.Status || !got.Blocked {
+		t.Fatalf("state mismatch: %#v", got)
+	}
+	if got.Milestones["context_explored"] {
+		t.Fatalf("milestone should remain false: %#v", got.Milestones)
+	}
+
+	got.Milestones["context_explored"] = true
+	gotAgain, _, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	if err != nil {
+		t.Fatalf("GetSuperpowerState again: %v", err)
+	}
+	if gotAgain.Milestones["context_explored"] {
+		t.Fatalf("repository leaked mutable milestone map")
+	}
+}
