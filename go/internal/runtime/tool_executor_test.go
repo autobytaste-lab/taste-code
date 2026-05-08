@@ -1266,6 +1266,14 @@ func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
 	}
 }
 
+func TestSuperpowerGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`, PermissionDangerFull)
+	if result.Blocked {
+		t.Fatalf("write_file should be allowed in danger full access: %+v", result)
+	}
+}
+
 func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)

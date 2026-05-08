@@ -2381,6 +2381,37 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.meta, contains('80ms'));
   });
 
+  test('edit result file payloads resolve to reviewable file changes', () {
+    final tool = RuntimeTool(
+      id: 'edit-result-1',
+      name: 'edit_file',
+      input: '{}',
+      output: jsonEncode({
+        'resultFile': 'lib/result.dart',
+        'fileChanges': [
+          {
+            'resultPath': 'lib/result.dart',
+            'additions': 3,
+            'deletions': 1,
+          }
+        ],
+        'status': 'success',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final changedFiles = extractChangedFileSummaries(tool);
+
+    expect(isFileChangeTool(tool), isTrue);
+    expect(summary.title, 'edited result.dart');
+    expect(summary.filePath, 'lib/result.dart');
+    expect(summary.added, 3);
+    expect(summary.removed, 1);
+    expect(changedFiles.single.path, 'lib/result.dart');
+  });
+
   test('terminal tools read nested command arguments', () {
     final tool = RuntimeTool(
       id: 'bash-2',

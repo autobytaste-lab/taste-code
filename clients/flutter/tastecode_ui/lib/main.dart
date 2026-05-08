@@ -3896,13 +3896,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         child: Column(
           children: [
             _Header(
-              session: _session,
               title: _activeChatTitle,
               projectName: _projectName,
               diff: _diff,
               status: _status,
               superpower: _session?.superpower,
-              apiBaseUrl: _api.baseUrl,
               serverOnline: _serverOnline,
               serverStatusDetail: _serverStatusDetail,
               leftSidebarVisible: mobileLayout || _leftSidebarVisible,
@@ -3954,8 +3952,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               ),
               onRunGitAction: (action) => unawaited(_runGitAction(action)),
               onCopyConversation: _copyActiveChatConversation,
-              onOpenWorkspaceFolder: () =>
-                  _revealSidebarProject(_activeSidebarProject),
               onToggleTerminal: () {
                 if (mobileLayout) {
                   _openMobileTerminalSheet();
