@@ -1068,3 +1068,33 @@ curl http://127.0.0.1:8766/api/gateway/health
 ```
 
 V1 uses one local owner, paired-device credentials, project-scoped workers, SQLite persistence under `.tastecode/gateway.sqlite`, and short-retention audit logs. Keep the gateway on trusted networks. Do not expose it directly to the public internet.
+
+### Gateway runtime API smoke flow
+
+After pairing a device and receiving a bearer credential, use the gateway APIs with the credential on a trusted local network:
+
+```sh
+# Create a project worker boundary.
+curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"workspace_path":"/Users/dev/autobytaste/taste-code/go","display_name":"TasteCode Go"}' \
+  http://127.0.0.1:8766/api/gateway/projects
+
+# Start a runtime session for a project.
+curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Inspect the project status."}' \
+  http://127.0.0.1:8766/api/gateway/projects/proj-example/sessions
+
+# Read a project-bounded file.
+curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  'http://127.0.0.1:8766/api/gateway/projects/proj-example/files?path=README.md'
+
+# Execute a tool in a runtime session.
+curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"tool_name":"grep_search","input":"{\"path\":\"/Users/dev/autobytaste/taste-code/go\",\"pattern\":\"Local-first API gateway\"}"}' \
+  http://127.0.0.1:8766/api/gateway/sessions/sess-example/tools
+```
+
+Project file paths are resolved relative to the registered workspace and path escapes are rejected. Tool calls are audited and remain subject to the runtime tool executor and permission policy used by the configured gateway runtime bridge.
