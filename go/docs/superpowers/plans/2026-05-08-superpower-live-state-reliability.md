@@ -468,7 +468,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: cover superpower state
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart:1760-1845`
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart:2814-2830`
 
-- [ ] **Step 1: Update `_loadProjectSuperpower` failure behavior**
+- [x] **Step 1: Update `_loadProjectSuperpower` failure behavior**
 
 In `clients/flutter/tastecode_ui/lib/main.dart`, replace the `catch` block in `_loadProjectSuperpower` with:
 
@@ -488,7 +488,7 @@ In `clients/flutter/tastecode_ui/lib/main.dart`, replace the `catch` block in `_
     }
 ```
 
-- [ ] **Step 2: Update `_subscribeProjectSuperpower` to consume typed events**
+- [x] **Step 2: Update `_subscribeProjectSuperpower` to consume typed events**
 
 Replace `_subscribeProjectSuperpower` with:
 
@@ -526,7 +526,7 @@ Replace `_subscribeProjectSuperpower` with:
   }
 ```
 
-- [ ] **Step 3: Update `_startProjectSuperpower` success and failure behavior**
+- [x] **Step 3: Update `_startProjectSuperpower` success and failure behavior**
 
 Replace `_startProjectSuperpower` with:
 
@@ -568,7 +568,7 @@ Replace `_startProjectSuperpower` with:
   }
 ```
 
-- [ ] **Step 4: Update `_applyProjectSuperpowerState` to clear stale errors from successful REST/SSE state**
+- [x] **Step 4: Update `_applyProjectSuperpowerState` to clear stale errors from successful REST/SSE state**
 
 Replace `_applyProjectSuperpowerState` with:
 
@@ -584,7 +584,7 @@ Replace `_applyProjectSuperpowerState` with:
   }
 ```
 
-- [ ] **Step 5: Update milestone failure behavior**
+- [x] **Step 5: Update milestone failure behavior**
 
 In `_requestProjectSuperpowerMilestone`, add a `catch` before `finally`:
 
@@ -602,7 +602,7 @@ In `_requestProjectSuperpowerMilestone`, add a `catch` before `finally`:
       });
 ```
 
-- [ ] **Step 6: Update approval failure behavior**
+- [x] **Step 6: Update approval failure behavior**
 
 In `_approveProjectSuperpower`, add a `catch` before `finally`:
 
@@ -620,7 +620,7 @@ In `_approveProjectSuperpower`, add a `catch` before `finally`:
       });
 ```
 
-- [ ] **Step 7: Run Dart analyzer for edited files**
+- [x] **Step 7: Run Dart analyzer for edited files**
 
 Run:
 
@@ -631,7 +631,7 @@ flutter analyze lib/main.dart lib/src/data/runtime_models.dart
 
 Expected: no new errors from the edited Superpower code.
 
-- [ ] **Step 8: Run focused Flutter tests**
+- [x] **Step 8: Run focused Flutter tests**
 
 Run:
 
@@ -642,7 +642,7 @@ flutter test test/runtime_models_test.dart test/superpower_state_lifecycle_test.
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit Task 4**
+- [x] **Step 9: Commit Task 4**
 
 Run:
 
