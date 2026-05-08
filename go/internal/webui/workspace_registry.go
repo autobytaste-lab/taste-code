@@ -1,0 +1,168 @@
+package webui
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type WorkspaceEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type workspaceRegistry struct {
+	configHome string
+}
+
+type workspaceRegistryFile struct {
+	Workspaces []WorkspaceEntry `json:"workspaces"`
+}
+
+func newWorkspaceRegistry(configHome string) workspaceRegistry {
+	return workspaceRegistry{configHome: webUIConfigHome(configHome)}
+}
+
+func workspaceRegistryPath(configHome string) string {
+	return filepath.Join(webUIConfigHome(configHome), "workspaces.json")
+}
+
+func (r workspaceRegistry) List() ([]WorkspaceEntry, error) {
+	file, err := r.read()
+	if err != nil {
+		return nil, err
+	}
+	return sanitizeWorkspaceEntries(file.Workspaces), nil
+}
+
+func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []WorkspaceEntry, error) {
+	entry, err := normalizeWorkspaceEntry(name, path)
+	if err != nil {
+		return WorkspaceEntry{}, nil, err
+	}
+	file, err := r.read()
+	if err != nil {
+		return WorkspaceEntry{}, nil, err
+	}
+	entries := sanitizeWorkspaceEntries(file.Workspaces)
+	updated := false
+	for i, existing := range entries {
+		if sameFilesystemPath(existing.Path, entry.Path) {
+			entries[i] = entry
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		entries = append([]WorkspaceEntry{entry}, entries...)
+	}
+	if err := r.write(workspaceRegistryFile{Workspaces: entries}); err != nil {
+		return WorkspaceEntry{}, nil, err
+	}
+	return entry, entries, nil
+}
+
+func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
+	path := workspaceRegistryPath(r.configHome)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return workspaceRegistryFile{}, nil
+		}
+		return workspaceRegistryFile{}, fmt.Errorf("read workspace registry: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return workspaceRegistryFile{}, nil
+	}
+	var file workspaceRegistryFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return workspaceRegistryFile{}, nil
+	}
+	return file, nil
+}
+
+func (r workspaceRegistry) write(file workspaceRegistryFile) error {
+	path := workspaceRegistryPath(r.configHome)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create workspace registry dir: %w", err)
+	}
+	data, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal workspace registry: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("write workspace registry: %w", err)
+	}
+	return nil
+}
+
+func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
+	cleanPath := strings.TrimSpace(path)
+	if cleanPath == "" {
+		return WorkspaceEntry{}, fmt.Errorf("workspace path is required")
+	}
+	if !filepath.IsAbs(cleanPath) {
+		return WorkspaceEntry{}, fmt.Errorf("workspace path must be absolute")
+	}
+	abs, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return WorkspaceEntry{}, fmt.Errorf("resolve workspace path: %w", err)
+	}
+	abs = filepath.Clean(abs)
+	info, err := os.Stat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return WorkspaceEntry{}, fmt.Errorf("Project folder does not exist")
+		}
+		return WorkspaceEntry{}, fmt.Errorf("stat workspace path: %w", err)
+	}
+	if !info.IsDir() {
+		return WorkspaceEntry{}, fmt.Errorf("workspace path must be a directory")
+	}
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		cleanName = filepath.Base(abs)
+	}
+	return WorkspaceEntry{Name: cleanName, Path: abs}, nil
+}
+
+func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {
+	result := make([]WorkspaceEntry, 0, len(entries))
+	seen := make(map[string]struct{})
+	for _, entry := range entries {
+		path := strings.TrimSpace(entry.Path)
+		if path == "" || !filepath.IsAbs(path) {
+			continue
+		}
+		path = filepath.Clean(path)
+		key := filesystemPathKey(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		name := strings.TrimSpace(entry.Name)
+		if name == "" {
+			name = filepath.Base(path)
+		}
+		result = append(result, WorkspaceEntry{Name: name, Path: path})
+	}
+	return result
+}
+
+func sameFilesystemPath(a string, b string) bool {
+	return filesystemPathKey(a) == filesystemPathKey(b)
+}
+
+func filesystemPathKey(path string) string {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "." {
+		clean = ""
+	}
+	if os.PathSeparator == '\\' {
+		clean = strings.ToLower(clean)
+	}
+	return clean
+}
