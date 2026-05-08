@@ -422,7 +422,10 @@ bool isExecutionTool(RuntimeTool tool) {
 
 bool isFileChangeTool(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
-  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+  if (simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      simple == 'update') {
     return true;
   }
   if (_hasPatchChangeInput(tool.input)) {
@@ -484,10 +487,12 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final isFileOperation = simple == 'read' ||
       simple == 'edit' ||
       simple == 'write' ||
-      simple == 'create';
+      simple == 'create' ||
+      simple == 'update';
   final hasFileChange = simple == 'edit' ||
       simple == 'write' ||
       simple == 'create' ||
+      simple == 'update' ||
       patchLines.isNotEmpty ||
       hasPatchInput;
   final hasFileTarget =
@@ -658,7 +663,10 @@ List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
   }
 
   final simple = simplifyToolName(tool.name);
-  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+  if (simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      simple == 'update') {
     final summary = buildToolLineSummary(tool);
     if (summary.filePath.isNotEmpty) {
       return [
@@ -1834,7 +1842,10 @@ String toolOutputPreview(RuntimeTool tool) {
   if (simple == 'search') {
     return _searchToolOutputPreview(parsed);
   }
-  if (simple == 'write' || simple == 'edit' || simple == 'create') {
+  if (simple == 'write' ||
+      simple == 'edit' ||
+      simple == 'create' ||
+      simple == 'update') {
     return _fileChangeToolOutputPreview(tool, parsed);
   }
   if (simple == 'todo') {
@@ -2385,7 +2396,7 @@ String toolTitle(RuntimeTool tool) {
 
 String simplifyToolName(String raw) {
   final name = raw.trim().toLowerCase();
-  if (name.contains('edit')) {
+  if (name.contains('edit') || name.contains('update')) {
     return 'edit';
   }
   if (name.contains('write')) {

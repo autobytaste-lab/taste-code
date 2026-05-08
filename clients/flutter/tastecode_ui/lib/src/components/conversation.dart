@@ -3200,13 +3200,16 @@ class _ToolRowState extends State<_ToolRow> {
             ),
             if (_expanded) ...[
               const SizedBox(height: 8),
-              _CompactToolDetail(
-                tool: tool,
-                summary: summary,
-                workspacePath: widget.workspacePath,
-                onShowArtifactInReview: widget.onShowArtifactInReview,
-                onOpenArtifact: widget.onOpenArtifact,
-              ),
+              if (simplifyToolName(tool.name) == 'terminal')
+                _RunToolShellDetail(tool: tool)
+              else
+                _CompactToolDetail(
+                  tool: tool,
+                  summary: summary,
+                  workspacePath: widget.workspacePath,
+                  onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenArtifact: widget.onOpenArtifact,
+                ),
             ],
           ],
         ),
@@ -3368,6 +3371,147 @@ class _ToolDeltaChip extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RunToolShellDetail extends StatelessWidget {
+  const _RunToolShellDetail({required this.tool});
+
+  final RuntimeTool tool;
+
+  @override
+  Widget build(BuildContext context) {
+    final command = _toolCommand(tool.input).trim();
+    final output = _runToolDisplayOutput(tool).trimRight();
+    final exitText = toolLineStatusText(tool);
+    final failed = toolLineFailed(tool);
+    final title = command.isNotEmpty ? command : toolTitle(tool);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: _terminalBackground,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            color: _terminalPaneBackground.withValues(alpha: 0.7),
+            child: Row(
+              children: [
+                const _ShellWindowDot(color: Color(0xffff6b8a)),
+                const SizedBox(width: 5),
+                const _ShellWindowDot(color: Color(0xfff0d35a)),
+                const SizedBox(width: 5),
+                const _ShellWindowDot(color: Color(0xff83d982)),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _terminalText.withValues(alpha: 0.82),
+                      fontSize: _responsiveToolCallFontSize(context),
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                if (exitText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    exitText,
+                    style: TextStyle(
+                      color: failed ? _red : _green,
+                      fontSize: _responsiveToolCallFontSize(context) - 1,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SelectableText(
+                  _runToolShellText(command: command, output: output),
+                  style: TextStyle(
+                    color: _terminalText,
+                    fontSize: _responsiveToolCallDetailFontSize(context),
+                    height: 1.32,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShellWindowDot extends StatelessWidget {
+  const _ShellWindowDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+String _runToolShellText({required String command, required String output}) {
+  final buffer = StringBuffer();
+  if (command.trim().isNotEmpty) {
+    buffer.writeln('\$ ${command.trim()}');
+  }
+  if (output.trim().isNotEmpty) {
+    if (buffer.isNotEmpty) {
+      buffer.writeln();
+    }
+    buffer.write(output.trimRight());
+  }
+  if (buffer.isEmpty) {
+    return 'No output';
+  }
+  return buffer.toString();
+}
+
+String _runToolDisplayOutput(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  if (outputMap.isEmpty) {
+    return tool.output.trim().isNotEmpty ? tool.output : tool.input;
+  }
+  final stdout = _firstKnownToolString(outputMap, const ['stdout']);
+  final stderr = _nonLegacyTimeoutStderrLines(
+    _firstKnownToolString(outputMap, const ['stderr']),
+  ).join('\n');
+  final error = _firstKnownToolString(outputMap, const [
+    'error',
+    'message',
+    'detail',
+  ]);
+  final parts = <String>[
+    if (stdout.trim().isNotEmpty) stdout.trimRight(),
+    if (stderr.trim().isNotEmpty) stderr.trimRight(),
+    if (error.trim().isNotEmpty) error.trimRight(),
+  ];
+  if (parts.isNotEmpty) {
+    return parts.join('\n');
+  }
+  return previewText(tool.output, max: 1200);
 }
 
 class _CompactToolDetail extends StatelessWidget {
