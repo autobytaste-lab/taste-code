@@ -11,6 +11,7 @@ import (
 type MessageTurnSummary struct {
 	AssistantMessages []AssistantMessage
 	CostDelta         *float64
+	ChangedFiles      []string
 }
 
 // AssistantMessage represents one assistant message in a turn.
@@ -83,7 +84,7 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 	}
 
 	toolCounts := make(map[string]int)
-	var changedFiles []string
+	changedFiles := uniqueStrings(summary.ChangedFiles)
 
 	for _, msg := range summary.AssistantMessages {
 		for _, block := range msg.Blocks {
@@ -165,6 +166,17 @@ func sortedToolNames(counts map[string]int) []string {
 		}
 	}
 	return names
+}
+
+func uniqueStrings(values []string) []string {
+	var out []string
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" && !containsString(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func containsString(slice []string, s string) bool {

@@ -3,6 +3,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1610,6 +1613,39 @@ func TestBubbleREPLTurnSummaryListsChangedFiles(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLTurnSummaryIncludesCommittedGitChanges(t *testing.T) {
+	ctx := context.Background()
+	repo := initBubbleTempGitRepo(t)
+	writeBubbleRepoFile(t, repo, "README.md", "base\n")
+	bubbleGitCmd(t, repo, "add", "README.md")
+	bubbleGitCmd(t, repo, "commit", "-m", "base")
+
+	model := newBubbleREPLModel(ctx, BubbleREPLConfig{CWD: repo}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		writeBubbleRepoFile(t, repo, "README.md", "base\nchanged\n")
+		writeBubbleRepoFile(t, repo, "docs/spec.md", "spec\n")
+		bubbleGitCmd(t, repo, "add", "README.md", "docs/spec.md")
+		bubbleGitCmd(t, repo, "commit", "-m", "turn commit")
+		return BubbleREPLSubmitResult{Output: "done"}, nil
+	})
+	model.height = 80
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("commit files")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := model.View()
+	for _, want := range []string{"files changed:", "README.md", "docs/spec.md"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("turn summary should include committed git change %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		emit(BubbleREPLStreamEvent{Text: "done"})
@@ -2399,6 +2435,37 @@ func TestWaitBubbleStreamCmdReturnsWhenContextCanceled(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("wait command should not block forever after cancellation")
 	}
+}
+
+func initBubbleTempGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	bubbleGitCmd(t, dir, "init")
+	bubbleGitCmd(t, dir, "config", "user.email", "test@example.com")
+	bubbleGitCmd(t, dir, "config", "user.name", "Test User")
+	return dir
+}
+
+func writeBubbleRepoFile(t *testing.T, repo, rel, content string) {
+	t.Helper()
+	path := filepath.Join(repo, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", rel, err)
+	}
+}
+
+func bubbleGitCmd(t *testing.T, repo string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = repo
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+	}
+	return string(out)
 }
 
 func applyBubbleTestCmd(t *testing.T, model bubbleREPLModel, cmd tea.Cmd) bubbleREPLModel {
