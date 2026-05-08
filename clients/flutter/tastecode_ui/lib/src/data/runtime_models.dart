@@ -2093,6 +2093,45 @@ class ProjectSuperpowerState {
   final String specCommit;
   final String message;
   final SuperpowerValidationError? lastError;
+
+  ProjectSuperpowerState copyWith({
+    String? projectId,
+    bool? active,
+    String? skill,
+    String? status,
+    bool? blocked,
+    String? nextRequired,
+    Map<String, bool>? milestones,
+    List<SuperpowerActionItem>? availableActions,
+    String? specPath,
+    String? specCommit,
+    String? message,
+    SuperpowerValidationError? lastError,
+    bool clearLastError = false,
+  }) {
+    return ProjectSuperpowerState(
+      projectId: projectId ?? this.projectId,
+      active: active ?? this.active,
+      skill: skill ?? this.skill,
+      status: status ?? this.status,
+      blocked: blocked ?? this.blocked,
+      nextRequired: nextRequired ?? this.nextRequired,
+      milestones: milestones ?? this.milestones,
+      availableActions: availableActions ?? this.availableActions,
+      specPath: specPath ?? this.specPath,
+      specCommit: specCommit ?? this.specCommit,
+      message: message ?? this.message,
+      lastError: clearLastError ? null : lastError ?? this.lastError,
+    );
+  }
+
+  ProjectSuperpowerState withError(SuperpowerValidationError error) {
+    return copyWith(lastError: error);
+  }
+
+  ProjectSuperpowerState withoutError() {
+    return copyWith(clearLastError: true);
+  }
 }
 
 class SuperpowerActionItem {
