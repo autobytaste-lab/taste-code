@@ -699,7 +699,25 @@ automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
 `REQUIREMENTS.md`, `ROADMAP.md`, and `STATE.md` before starting the first
 phase. Runtime plugin execution passes the active workspace through
 `TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
-at the plugin directory so bundled assets remain stable. The bundled
+at the plugin directory so bundled assets remain stable.
+
+### Superpower workflow gates
+
+Bundled Superpowers can be loaded with `/superpower`. The first runtime-gated
+workflow is brainstorming:
+
+```sh
+/superpower run brainstorming
+/superpower status
+```
+
+While the brainstorming gate is active, implementation actions are blocked until
+the design spec is written, committed, self-reviewed, and approved for the
+`writing-plans` handoff. `/status`, `/superpower status`, the browser session API,
+and the Flutter client expose the active gate, blocked state, and next required
+milestone.
+
+The bundled
 `plugins/video` plugin adds `/video` for OpenShorts-inspired short-form video
 planning sessions under `.planning/video/`, including script, storyboard, asset
 registry, Remotion/FFmpeg render plan, QA checklist, assistant handoff, and
