@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
@@ -51,6 +53,14 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Println(cli.RenderHelp())
 		os.Exit(1)
+	}
+
+	if mode, addr := classifyGatewayCommandForTest(os.Args); mode == "gateway" {
+		if err := runGatewayServer(context.Background(), addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	action, err := cli.ParseArgs(os.Args[1:])
@@ -132,6 +142,56 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown action type: %T\n", action)
 		os.Exit(1)
 	}
+}
+
+func classifyGatewayCommandForTest(args []string) (string, string) {
+	if len(args) < 2 || args[1] != "gateway" {
+		return "", ""
+	}
+	addr := "0.0.0.0:8766"
+	for i := 2; i+1 < len(args); i++ {
+		if args[i] == "--addr" {
+			addr = args[i+1]
+		}
+	}
+	return "gateway", addr
+}
+
+func runGatewayServer(ctx context.Context, addr string) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	storePath := filepath.Join(cwd, ".tastecode", "gateway.sqlite")
+	repo, err := gatewaypkg.OpenSQLiteRepository(storePath)
+	if err != nil {
+		return err
+	}
+	defer repo.Close()
+	auth := gatewaypkg.NewAuthService(repo, time.Now)
+	if _, err := auth.BootstrapOwner(ctx); err != nil {
+		return err
+	}
+	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
+		Repository:  repo,
+		Auth:        auth,
+		Audit:       gatewaypkg.NewAuditService(repo, time.Now, 7*24*time.Hour),
+		Projects:    gatewaypkg.NewProjectService(repo, time.Now),
+		Workers:     gatewaypkg.NewWorkerManager(repo, time.Now),
+		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
+		BindAddress: addr,
+		Version:     "0.1.0",
+	})
+	httpServer := &http.Server{Addr: addr, Handler: server, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = httpServer.Shutdown(context.Background())
+	}()
+	fmt.Printf("TasteCode gateway\n  URL http://%s/api/gateway/health\n", addr)
+	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
 }
 
 func runSkillsCommand(args string, format cli.OutputFormat) error {
