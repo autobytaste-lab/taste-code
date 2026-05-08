@@ -47,6 +47,26 @@ type SessionPromptEntry struct {
 	Text        string `json:"text"`
 }
 
+// SuperpowerState stores runtime Superpower workflow gate state in session JSON without importing runtime.
+type SuperpowerState struct {
+	Active         bool            `json:"active"`
+	Skill          string          `json:"skill,omitempty"`
+	SourceType     string          `json:"source_type,omitempty"`
+	SourcePath     string          `json:"source_path,omitempty"`
+	Gate           string          `json:"gate,omitempty"`
+	Status         string          `json:"status"`
+	Blocked        bool            `json:"blocked"`
+	Milestones     map[string]bool `json:"milestones,omitempty"`
+	NextRequired   string          `json:"next_required,omitempty"`
+	SpecPath       string          `json:"spec_path,omitempty"`
+	SpecCommit     string          `json:"spec_commit,omitempty"`
+	Message        string          `json:"message,omitempty"`
+	ActivatedAtMS  uint64          `json:"activated_at_ms,omitempty"`
+	UpdatedAtMS    uint64          `json:"updated_at_ms,omitempty"`
+	Degraded       bool            `json:"degraded,omitempty"`
+	DegradedReason string          `json:"degraded_reason,omitempty"`
+}
+
 // SessionError represents errors during session loading, parsing, or saving.
 type SessionError struct {
 	Kind SessionErrorKind
@@ -81,6 +101,7 @@ type Session struct {
 	Title       string                      `json:"title,omitempty"`
 	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
 	ForkInfo    *SessionFork                `json:"fork,omitempty"`
+	Superpower  *SuperpowerState            `json:"superpower,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
 	workspaceRoot   *string              `json:"-"`
 	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
@@ -240,6 +261,7 @@ func (s *Session) Fork(branchName string) *Session {
 		workspaceRoot: s.workspaceRoot,
 		PromptHistory: copySlice(s.PromptHistory),
 		Model:         s.Model,
+		Superpower:    copySuperpowerState(s.Superpower),
 	}
 }
 
@@ -304,6 +326,9 @@ func (s *Session) renderJSONL() (string, error) {
 	if s.Title != "" {
 		meta["title"] = s.Title
 	}
+	if s.Superpower != nil {
+		meta["superpower"] = s.Superpower
+	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
 		return "", err
@@ -366,6 +391,7 @@ func parseJSONL(content string) (*Session, error) {
 	var model string
 	var title string
 	var promptHistory []SessionPromptEntry
+	var superpower *SuperpowerState
 
 	now := currentTimestampMS()
 
@@ -393,14 +419,15 @@ func parseJSONL(content string) (*Session, error) {
 		switch recType {
 		case jsonlTypeMeta:
 			var meta struct {
-				Version       uint32       `json:"version"`
-				SessionID     string       `json:"session_id"`
-				CreatedAtMS   uint64       `json:"created_at_ms"`
-				UpdatedAtMS   uint64       `json:"updated_at_ms"`
-				ForkInfo      *SessionFork `json:"fork,omitempty"`
-				WorkspaceRoot *string      `json:"workspace_root,omitempty"`
-				Model         string       `json:"model,omitempty"`
-				Title         string       `json:"title,omitempty"`
+				Version       uint32           `json:"version"`
+				SessionID     string           `json:"session_id"`
+				CreatedAtMS   uint64           `json:"created_at_ms"`
+				UpdatedAtMS   uint64           `json:"updated_at_ms"`
+				ForkInfo      *SessionFork     `json:"fork,omitempty"`
+				WorkspaceRoot *string          `json:"workspace_root,omitempty"`
+				Model         string           `json:"model,omitempty"`
+				Title         string           `json:"title,omitempty"`
+				Superpower    *SuperpowerState `json:"superpower,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -413,6 +440,7 @@ func parseJSONL(content string) (*Session, error) {
 			workspaceRoot = meta.WorkspaceRoot
 			model = meta.Model
 			title = meta.Title
+			superpower = meta.Superpower
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -466,6 +494,7 @@ func parseJSONL(content string) (*Session, error) {
 		workspaceRoot: workspaceRoot,
 		PromptHistory: promptHistory,
 		Model:         model,
+		Superpower:    superpower,
 	}, nil
 }
 
@@ -714,6 +743,20 @@ func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
 }
 
 // --- Timestamp & ID generation (monotonic, thread-safe) ---
+
+func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if in.Milestones != nil {
+		out.Milestones = make(map[string]bool, len(in.Milestones))
+		for key, value := range in.Milestones {
+			out.Milestones[key] = value
+		}
+	}
+	return &out
+}
 
 func currentTimestampMS() uint64 {
 	wall := uint64(time.Now().UnixMilli())
