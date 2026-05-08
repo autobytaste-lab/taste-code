@@ -1,0 +1,223 @@
+# Runtime Superpower Gates Design
+
+## Summary
+
+TasteCode should treat bundled Superpowers workflows as first-class runtime state when they are active, beginning with the `brainstorming` skill. The Superpower plugin remains responsible for reading bundled skill files and composing skill prompts, but the Go runtime becomes the source of truth for active workflow state, hard-gate enforcement, milestones, and frontend status.
+
+Version 1 is intentionally scoped to bundled Superpowers only. It improves bundled skill discovery/loading, enforces the `brainstorming` hard gate, tracks workflow milestones, persists gate state with sessions, and exposes active status in the TUI, Web API, and Flutter UI. It does not add user-local custom skills, generic plugin-declared gates, or a broad workflow engine.
+
+## Goals
+
+- Make bundled Superpower skill discovery and loading reliable and explicit.
+- Activate runtime-owned workflow state when `/superpower run brainstorming` is used.
+- Enforce the `brainstorming` hard gate before implementation behavior begins.
+- Track required brainstorming milestones using explicit markers and obvious inference.
+- Persist active Superpower state across session resume.
+- Show active Superpower gate status in TUI, Web API, and Flutter UI.
+- Produce clear errors for missing plugin assets, missing skill files, and gate conflicts.
+
+## Non-goals
+
+- User-local or configured custom skill directories.
+- Skill override/merge behavior.
+- General workflow-gate declarations for arbitrary plugins.
+- Complex milestone editing UI.
+- Automatic implementation planning before the user approves the written spec.
+
+## Existing context
+
+The current `/superpower` command is registered in `internal/commands/slash_commands.go` and delegates to the bundled `superpower` plugin tool. The plugin tool at `plugins/superpower/tools/superpower.py` lists, searches, loads, and composes prompts from `plugins/superpower/assets/skills`. Current behavior is mostly prompt composition: the runtime does not own active Superpower state, does not persist gates, and does not expose a structured active workflow object to all frontends.
+
+## Architecture
+
+Add a small runtime/session model for active bundled Superpower workflows. The model can be named `SuperpowerState` or equivalent and should be attached to the active conversation/session state.
+
+The state should include:
+
+- `active`: whether a Superpower workflow is active.
+- `skill`: active skill name, for example `brainstorming`.
+- `source_type`: `bundled` for v1.
+- `source_path`: stable relative path such as `plugins/superpower/assets/skills/brainstorming/SKILL.md`.
+- `gate`: gate identifier such as `brainstorming_hard_gate`.
+- `status`: one of `inactive`, `active`, `awaiting_user_review`, or `cleared`.
+- `blocked`: whether implementation behavior is currently blocked.
+- `milestones`: map or list of required milestone states.
+- `next_required`: short machine-readable next step.
+- `spec_path`: written design spec path when known.
+- `spec_commit`: commit hash that includes the spec when known.
+- `message`: concise human-readable status.
+- timestamps for activation and last update.
+
+`/superpower run <skill>` should still invoke the plugin. For recognized bundled gated skills, initially only `brainstorming`, the command/runtime activates `SuperpowerState` after successful plugin output. The state is persisted with the session so status survives TUI, Web, Flutter, and resume flows.
+
+Only one gated Superpower workflow may be active at a time. If a second gated skill is requested while one is active, the runtime reports the current active gate and the remaining next step.
+
+## Bundled skill discovery and loading
+
+The plugin remains responsible for enumerating and reading bundled skill files. Its list/load/run output should include enough metadata for the command layer and frontends:
+
+- skill name
+- description
+- source type: `bundled`
+- stable relative source path
+- whether the skill is recognized as runtime-gated
+- gate identifier for gated skills
+- composed prompt for `run`
+
+The command layer should validate that the bundled Superpower plugin and skill assets are available before reporting success. Clear errors should cover:
+
+- missing bundled plugin directory
+- missing tool script
+- missing `assets/skills` directory
+- requested skill not found
+- invalid plugin JSON output
+
+The `/superpower` help and guide text should surface the canonical v1 flow:
+
+- `/superpower guide`
+- `/superpower list`
+- `/superpower search <query>`
+- `/superpower load <skill>`
+- `/superpower run brainstorming`
+- `/superpower status`
+
+Custom skill paths and override directories are deferred.
+
+## Hard-gate enforcement
+
+Hard-gate enforcement applies only to recognized bundled gated skills in v1, initially `brainstorming`.
+
+When the `brainstorming` gate is active, the runtime should prevent assistant behavior that moves into implementation before the required workflow is complete. Enforcement has layered checks.
+
+### Deterministic tool and slash-command blocking
+
+While the gate is active, block implementation tools and commands unless they are explicitly allowed by the brainstorming policy. Blocked examples include:
+
+- file write/edit operations unrelated to the approved design spec
+- shell commands that modify files or scaffold/build implementation
+- agent, team, automation, and autonomous starts
+- implementation-plan skills before spec approval
+- project scaffolding or code-generation commands
+
+Allowed examples include:
+
+- read-only context exploration
+- workflow checklist and milestone updates
+- design discussion
+- writing the approved design spec
+- self-reviewing and fixing the spec document
+- committing the spec document
+- invoking `writing-plans` after user review approval
+
+### Assistant response preflight
+
+The runtime should add a conservative preflight/finalization check for assistant text while the gate is active. If the response contains high-confidence implementation intent before the gate is clear, the runtime should replace or interrupt it with a gate reminder and the next required brainstorming step.
+
+High-confidence signals include direct statements such as “I’ll implement,” “I’ll edit,” “I’ll create the files,” code patches, implementation command sequences, or immediate transition to coding. The system should prefer safe false positives over accidental implementation.
+
+### Gate-clear policy
+
+The gate does not clear because the assistant says it is done. For `brainstorming`, it clears only when the required milestones are satisfied: design approved, spec written, spec committed, spec self-reviewed, and user review approved. After that, the only intended transition is the `writing-plans` skill.
+
+## Milestone tracking
+
+Use a hybrid milestone model: explicit runtime markers where possible and inference for obvious artifacts.
+
+The v1 `brainstorming` milestones are:
+
+1. `context_explored`
+2. `visual_companion_decided`
+3. `clarifying_questions_complete`
+4. `approaches_proposed`
+5. `design_approved`
+6. `spec_written`
+7. `spec_committed`
+8. `spec_self_reviewed`
+9. `user_review_approved`
+10. `writing_plans_ready`
+
+Explicit milestone recording should be available to command/runtime code. Inference should cover:
+
+- `spec_written` from a write/edit under `docs/superpowers/specs/YYYY-MM-DD-*-design.md`.
+- `spec_committed` from a git commit that includes the spec path.
+- `user_review_approved` from user text such as “approved,” “looks good,” “proceed,” or “start the plan,” but only after the spec is written and committed.
+- `writing_plans_ready` when all prior brainstorming requirements are complete and the next allowed skill is `writing-plans`.
+
+If evidence is missing, `/superpower status` should say exactly what remains, such as “waiting for spec commit” or “waiting for user review approval.” Ambiguous user approval should not clear the gate; the assistant should ask for explicit review approval.
+
+## Frontend and event behavior
+
+### TUI
+
+`/status` and `/superpower status` should show the active skill, gate status, next required milestone, and whether implementation is blocked. The TUI header or status area may show a concise badge such as `Superpower: brainstorming · gate active`.
+
+### Web API
+
+Runtime status/session endpoints should include a structured `superpower` object similar to:
+
+```json
+{
+  "active": true,
+  "skill": "brainstorming",
+  "gate": "brainstorming_hard_gate",
+  "status": "active",
+  "next_required": "present_design",
+  "blocked": true,
+  "spec_path": ""
+}
+```
+
+Streaming events should report gate activation, milestone changes, blocked actions, degraded discovery, and gate clearing.
+
+### Flutter UI
+
+Flutter runtime models should parse the `superpower` object and render a visible, non-intrusive active-mode indicator in conversation/runtime chrome. When a gate blocks an action, the UI should render the block as a normal status message with reason and next step. V1 only requires read-only status display, not milestone editing.
+
+## Data flow
+
+1. User runs `/superpower run brainstorming`.
+2. Command layer parses arguments and calls the bundled Superpower plugin.
+3. Plugin returns composed prompt plus bundled skill metadata.
+4. Command/runtime recognizes `brainstorming` as a bundled gated skill and activates `SuperpowerState`.
+5. Runtime injects or surfaces the skill guidance to the assistant conversation.
+6. Runtime emits a `superpower_state_changed` event.
+7. TUI, Web, and Flutter update from runtime/session state.
+8. Explicit markers and inferred artifacts update milestones as brainstorming proceeds.
+9. Runtime blocks implementation-like behavior until the gate policy is satisfied.
+10. After spec write, commit, self-review, and user approval, runtime allows the transition to `writing-plans`.
+
+## Error handling
+
+- Missing bundled plugin: report “bundled Superpower plugin unavailable” and the expected path.
+- Missing skill asset: report the requested skill and available skill names when possible.
+- Plugin JSON failure: report a normalized command error rather than a raw traceback by default.
+- Gate conflict: explain the active skill and required next step before a new gated skill can start.
+- Resume mismatch: preserve active gate state but mark discovery as degraded if assets are missing.
+- Ambiguous approval: ask for explicit spec review approval and keep the gate active.
+- Blocked implementation: report the blocked action and the next required milestone.
+
+## Testing plan
+
+Go tests should cover:
+
+- `/superpower` payload parsing, including `status`.
+- bundled skill list/load/run metadata and missing asset errors.
+- activation of the `brainstorming` gate.
+- persistence and resume of `SuperpowerState`.
+- deterministic tool/slash blocking while the gate is active.
+- assistant response preflight for high-confidence implementation intent.
+- milestone inference for spec write, spec commit, and user approval.
+- `/status` and `/superpower status` output.
+- Web API serialization of the `superpower` object and state-change events.
+
+Flutter tests should cover runtime model parsing and badge/status rendering for active, blocked, awaiting-review, cleared, and degraded states.
+
+Manual smoke tests should cover the full flow in TUI, Web, and Flutter: run brainstorming, observe active badge/status, attempt a blocked implementation action, write and commit a spec, approve it, and verify the transition to `writing-plans` is allowed.
+
+## Future extensions
+
+- User-local custom Superpower skill directories.
+- Conflict rules for bundled versus local skills.
+- Generic workflow-gate declarations for plugins.
+- Rich milestone visualization and manual correction UI.
+- More gated Superpowers skills beyond `brainstorming`.
