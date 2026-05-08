@@ -21,6 +21,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
@@ -2916,5 +2917,15 @@ func TestGatewayCommandRecognized(t *testing.T) {
 	}
 	if addr != "127.0.0.1:0" {
 		t.Fatalf("addr = %q", addr)
+	}
+}
+
+func TestNewGatewaySuperpowerService(t *testing.T) {
+	repo := gatewaypkg.NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	audit := gatewaypkg.NewAuditService(repo, func() time.Time { return now }, 0)
+	service := newGatewaySuperpowerService(repo, audit, func() time.Time { return now })
+	if service == nil {
+		t.Fatalf("expected superpower service")
 	}
 }
