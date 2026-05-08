@@ -33,7 +33,7 @@
 - Create: `internal/runtime/superpower_state.go`
 - Create: `internal/runtime/superpower_state_test.go`
 
-- [ ] **Step 1: Write failing tests for default, activation, milestones, and status**
+- [x] **Step 1: Write failing tests for default, activation, milestones, and status**
 
 Add `internal/runtime/superpower_state_test.go`:
 
@@ -113,7 +113,7 @@ func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run:
 
@@ -124,7 +124,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestSuperpow
 
 Expected: FAIL with undefined `SuperpowerState`, `NewBundledBrainstormingSuperpowerState`, and milestone constants.
 
-- [ ] **Step 3: Implement the runtime state model**
+- [x] **Step 3: Implement the runtime state model**
 
 Create `internal/runtime/superpower_state.go`:
 
@@ -303,7 +303,7 @@ func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 }
 ```
 
-- [ ] **Step 4: Run tests and verify they pass**
+- [x] **Step 4: Run tests and verify they pass**
 
 Run:
 
@@ -314,7 +314,7 @@ go test ./internal/runtime -run 'TestSuperpower' -count=1
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit runtime state model**
+- [x] **Step 5: Commit runtime state model**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
@@ -328,7 +328,7 @@ git commit -m "feat: add runtime superpower state model"
 - Modify: `internal/session/session.go`
 - Modify: `internal/session/session_test.go`
 
-- [ ] **Step 1: Write failing session persistence test**
+- [x] **Step 1: Write failing session persistence test**
 
 Add to `internal/session/session_test.go`:
 
@@ -366,7 +366,7 @@ func TestSessionPersistsSuperpowerState(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run the test and verify it fails**
+- [x] **Step 2: Run the test and verify it fails**
 
 Run:
 
@@ -377,7 +377,7 @@ go test ./internal/session -run TestSessionPersistsSuperpowerState -count=1
 
 Expected: FAIL because `Session.Superpower` and `session.SuperpowerState` do not exist.
 
-- [ ] **Step 3: Add session-local JSON type and field**
+- [x] **Step 3: Add session-local JSON type and field**
 
 In `internal/session/session.go`, add a session-local type near other session metadata types:
 
@@ -408,7 +408,7 @@ Add this field to `Session`:
 Superpower *SuperpowerState `json:"superpower,omitempty"`
 ```
 
-- [ ] **Step 4: Include Superpower in meta render/parse**
+- [x] **Step 4: Include Superpower in meta render/parse**
 
 Update the session meta struct used by `renderJSONL`, `parseJSONL`, and `parseLegacyJSON` to include:
 
@@ -418,7 +418,7 @@ Superpower *SuperpowerState `json:"superpower,omitempty"`
 
 When rendering metadata, set `Superpower: s.Superpower`. When parsing metadata, assign `sess.Superpower = meta.Superpower`.
 
-- [ ] **Step 5: Run session tests**
+- [x] **Step 5: Run session tests**
 
 Run:
 
@@ -429,7 +429,7 @@ go test ./internal/session -run 'TestSessionPersistsSuperpowerState|TestSession'
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit session persistence**
+- [x] **Step 6: Commit session persistence**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
@@ -444,7 +444,7 @@ git commit -m "feat: persist superpower session state"
 - Modify: `internal/runtime/superpower_state_test.go`
 - Modify: `internal/runtime/conversation.go`
 
-- [ ] **Step 1: Write failing conversion tests**
+- [x] **Step 1: Write failing conversion tests**
 
 Add to `internal/runtime/superpower_state_test.go`:
 
@@ -463,7 +463,7 @@ func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run the test and verify it fails**
+- [x] **Step 2: Run the test and verify it fails**
 
 Run:
 
@@ -474,7 +474,7 @@ go test ./internal/runtime -run TestSuperpowerStateSessionRoundTrip -count=1
 
 Expected: FAIL because conversion functions do not exist.
 
-- [ ] **Step 3: Implement conversion helpers**
+- [x] **Step 3: Implement conversion helpers**
 
 In `internal/runtime/superpower_state.go`, import the session package with alias and add:
 
@@ -535,7 +535,7 @@ func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState 
 }
 ```
 
-- [ ] **Step 4: Add runtime accessors that update session state**
+- [x] **Step 4: Add runtime accessors that update session state**
 
 In `internal/runtime/conversation.go`, add methods near other runtime getters/setters:
 
@@ -571,7 +571,7 @@ func (r *ConversationRuntime) MarkSuperpowerMilestone(milestone SuperpowerMilest
 }
 ```
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -582,7 +582,7 @@ go test ./internal/runtime ./internal/session -run 'TestSuperpower|TestSessionPe
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit runtime/session bridge**
+- [x] **Step 6: Commit runtime/session bridge**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
@@ -597,7 +597,7 @@ git commit -m "feat: bridge superpower state into runtime sessions"
 - Modify: `internal/commands/slash_commands.go`
 - Modify: `internal/commands/slash_commands_test.go`
 
-- [ ] **Step 1: Write failing command tests**
+- [x] **Step 1: Write failing command tests**
 
 Add tests to `internal/commands/slash_commands_test.go` using existing command registry test helpers. The tests should assert:
 
@@ -633,7 +633,7 @@ func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 
 If the existing constructor signature differs, adapt the test to the current `NewConversationRuntime` signature and keep the assertions identical.
 
-- [ ] **Step 2: Run command tests and verify failure**
+- [x] **Step 2: Run command tests and verify failure**
 
 Run:
 
@@ -644,7 +644,7 @@ go test ./internal/commands -run 'TestSuperpowerPayloadStatus|TestSuperpowerRunB
 
 Expected: FAIL because `status` is not parsed and activation is not wired.
 
-- [ ] **Step 3: Add plugin metadata**
+- [x] **Step 3: Add plugin metadata**
 
 In `plugins/superpower/tools/superpower.py`, add helpers:
 
@@ -672,7 +672,7 @@ elif action == "status":
     ok({"status": {"source_type": "bundled", "skills_dir": str(SKILLS), "gated_skills": GATED_SKILLS}})
 ```
 
-- [ ] **Step 4: Parse `status` and activate runtime state in slash command**
+- [x] **Step 4: Parse `status` and activate runtime state in slash command**
 
 In `superpowerPayloadFromText`, add:
 
@@ -708,7 +708,7 @@ func superpowerRunActivatesBrainstorming(args string) bool {
 }
 ```
 
-- [ ] **Step 5: Run command and plugin smoke tests**
+- [x] **Step 5: Run command and plugin smoke tests**
 
 Run:
 
@@ -721,7 +721,7 @@ python3 plugins/superpower/tools/superpower.py <<<'{"action":"status"}'
 
 Expected: Go tests PASS. Python JSON includes `source_type`, `runtime_gated`, and `gated_skills`.
 
-- [ ] **Step 6: Commit plugin and command activation**
+- [x] **Step 6: Commit plugin and command activation**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
@@ -739,7 +739,7 @@ git commit -m "feat: activate bundled superpower gates from slash command"
 - Modify: `internal/commands/slash_commands.go`
 - Modify: `internal/commands/slash_commands_test.go`
 
-- [ ] **Step 1: Write failing runtime blocking tests**
+- [x] **Step 1: Write failing runtime blocking tests**
 
 Add to `internal/runtime/tool_executor_test.go`:
 
@@ -773,7 +773,7 @@ func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 Run:
 
@@ -784,7 +784,7 @@ go test ./internal/runtime -run 'TestSuperpowerGate|TestSuperpowerAssistant' -co
 
 Expected: FAIL because `CheckToolAllowed` does not exist.
 
-- [ ] **Step 3: Add tool policy to `superpower_state.go`**
+- [x] **Step 3: Add tool policy to `superpower_state.go`**
 
 Add:
 
@@ -832,7 +832,7 @@ func isAllowedBrainstormingTool(name, input string) bool {
 }
 ```
 
-- [ ] **Step 4: Wire checks into runtime tool execution path**
+- [x] **Step 4: Wire checks into runtime tool execution path**
 
 Add a gate-aware wrapper in `ConversationRuntime` before model tool calls are executed. If direct wrapping is easiest, introduce a small `superpowerGateToolExecutor` in `conversation.go` when constructing or using `r.toolExecutor`:
 
@@ -853,7 +853,7 @@ func (e superpowerGateToolExecutor) Execute(ctx context.Context, toolName string
 
 Use this wrapper only for conversation runtime tool execution so standalone `NewToolExecutor` callers still work unless explicitly gated.
 
-- [ ] **Step 5: Add slash command blocking helper**
+- [x] **Step 5: Add slash command blocking helper**
 
 In `internal/commands/slash_commands.go`, add early command blocking in `Execute` or equivalent command dispatch:
 
@@ -888,7 +888,7 @@ func commandNameToGateTool(name string) string {
 
 Call it after parsing command name and before invoking handlers.
 
-- [ ] **Step 6: Run runtime and command blocking tests**
+- [x] **Step 6: Run runtime and command blocking tests**
 
 Run:
 
@@ -899,7 +899,7 @@ go test ./internal/runtime ./internal/commands -run 'TestSuperpower|TestCommand'
 
 Expected: PASS for Superpower-related tests.
 
-- [ ] **Step 7: Commit gate blocking**
+- [x] **Step 7: Commit gate blocking**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
@@ -915,7 +915,7 @@ git commit -m "feat: block implementation during superpower gates"
 - Modify: `internal/runtime/conversation.go`
 - Modify: `internal/runtime/tool_executor.go`
 
-- [ ] **Step 1: Write failing inference tests**
+- [x] **Step 1: Write failing inference tests**
 
 Add to `internal/runtime/superpower_state_test.go`:
 
@@ -945,7 +945,7 @@ func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 Run:
 
@@ -956,7 +956,7 @@ go test ./internal/runtime -run 'TestSuperpowerInfers' -count=1
 
 Expected: FAIL because inference methods do not exist.
 
-- [ ] **Step 3: Implement inference methods**
+- [x] **Step 3: Implement inference methods**
 
 Add to `internal/runtime/superpower_state.go`:
 
@@ -1001,13 +1001,13 @@ func extractSuperpowerSpecPath(text string) string {
 }
 ```
 
-- [ ] **Step 4: Wire inference after tool calls and user input**
+- [x] **Step 4: Wire inference after tool calls and user input**
 
 In the runtime tool execution wrapper, after successful allowed execution, call `InferFromToolResult` on a copy of the state and persist it with `SetSuperpowerState`.
 
 In `RunTurn` or the earliest user-turn entry point, call `InferFromUserText(input)` and persist state before model request. Keep this conservative: inference should only clear gates after spec write, commit, and self-review milestones exist.
 
-- [ ] **Step 5: Run inference tests**
+- [x] **Step 5: Run inference tests**
 
 Run:
 
@@ -1018,7 +1018,7 @@ go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestSuperpow
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit milestone inference**
+- [x] **Step 6: Commit milestone inference**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
