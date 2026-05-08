@@ -58,3 +58,52 @@ func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 		t.Fatalf("events=%#v err=%v", events, err)
 	}
 }
+
+func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "gateway.sqlite")
+	repo, err := OpenSQLiteRepository(path)
+	if err != nil {
+		t.Fatalf("OpenSQLiteRepository: %v", err)
+	}
+	defer repo.Close()
+
+	now := time.Unix(1700000000, 0).UTC()
+	state := SuperpowerProjectState{
+		ProjectID:    ProjectID("proj-1"),
+		Active:       true,
+		Skill:        "brainstorming",
+		Status:       SuperpowerStatusActive,
+		Blocked:      true,
+		NextRequired: "context_explored",
+		Milestones: map[string]bool{
+			"context_explored": true,
+			"spec_written":     false,
+		},
+		AvailableActions: []SuperpowerAction{{ID: "mark_context", Label: "Mark context explored", Skill: "brainstorming"}},
+		SpecPath:         "docs/superpowers/specs/example.md",
+		SpecCommit:       "abc123",
+		UpdatedAt:        now,
+	}
+
+	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
+		t.Fatalf("SaveSuperpowerState: %v", err)
+	}
+
+	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	if err != nil {
+		t.Fatalf("GetSuperpowerState: %v", err)
+	}
+	if !ok {
+		t.Fatalf("expected saved state")
+	}
+	if got.ProjectID != state.ProjectID || got.Skill != state.Skill || got.Status != state.Status || got.SpecPath != state.SpecPath || got.SpecCommit != state.SpecCommit {
+		t.Fatalf("state mismatch: %#v", got)
+	}
+	if !got.Milestones["context_explored"] || got.Milestones["spec_written"] {
+		t.Fatalf("milestones mismatch: %#v", got.Milestones)
+	}
+	if len(got.AvailableActions) != 1 || got.AvailableActions[0].ID != "mark_context" {
+		t.Fatalf("actions mismatch: %#v", got.AvailableActions)
+	}
+}

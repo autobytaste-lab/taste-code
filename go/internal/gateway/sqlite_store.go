@@ -45,6 +45,7 @@ func (r *SQLiteRepository) applySchema() error {
 		`CREATE TABLE IF NOT EXISTS gateway_workers (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, state TEXT NOT NULL, pid INTEGER NOT NULL DEFAULT 0, resource_note TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, last_used_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, tastecode_session TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_audit (id TEXT PRIMARY KEY, type TEXT NOT NULL, actor_id TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', project_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, result TEXT NOT NULL, request_id TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS gateway_superpower_states (project_id TEXT PRIMARY KEY, active INTEGER NOT NULL, skill TEXT NOT NULL, status TEXT NOT NULL, blocked INTEGER NOT NULL, next_required TEXT NOT NULL DEFAULT '', milestones TEXT NOT NULL DEFAULT '{}', available_actions TEXT NOT NULL DEFAULT '[]', spec_path TEXT NOT NULL DEFAULT '', spec_commit TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := r.db.Exec(stmt); err != nil {
@@ -264,4 +265,58 @@ func (r *SQLiteRepository) DeleteAuditEventsBefore(ctx context.Context, cutoff s
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state SuperpowerProjectState) error {
+	milestones, err := json.Marshal(state.Milestones)
+	if err != nil {
+		return err
+	}
+	actions, err := json.Marshal(state.AvailableActions)
+	if err != nil {
+		return err
+	}
+	lastError := ""
+	if state.LastError != nil {
+		encoded, err := json.Marshal(state.LastError)
+		if err != nil {
+			return err
+		}
+		lastError = string(encoded)
+	}
+	_, err = r.db.ExecContext(ctx, `INSERT INTO gateway_superpower_states(project_id, active, skill, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET active=excluded.active, skill=excluded.skill, status=excluded.status, blocked=excluded.blocked, next_required=excluded.next_required, milestones=excluded.milestones, available_actions=excluded.available_actions, spec_path=excluded.spec_path, spec_commit=excluded.spec_commit, last_error=excluded.last_error, updated_at=excluded.updated_at`, state.ProjectID, boolInt(state.Active), state.Skill, state.Status, boolInt(state.Blocked), state.NextRequired, string(milestones), string(actions), state.SpecPath, state.SpecCommit, lastError, encodeTime(state.UpdatedAt))
+	return err
+}
+
+func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT project_id, active, skill, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at FROM gateway_superpower_states WHERE project_id = ?`, projectID)
+	var id, skill, status, nextRequired, milestonesJSON, actionsJSON, specPath, specCommit, lastErrorJSON, updated string
+	var active, blocked int
+	if err := row.Scan(&id, &active, &skill, &status, &blocked, &nextRequired, &milestonesJSON, &actionsJSON, &specPath, &specCommit, &lastErrorJSON, &updated); err != nil {
+		if err == sql.ErrNoRows {
+			return SuperpowerProjectState{}, false, nil
+		}
+		return SuperpowerProjectState{}, false, err
+	}
+	milestones := map[string]bool{}
+	if milestonesJSON != "" {
+		if err := json.Unmarshal([]byte(milestonesJSON), &milestones); err != nil {
+			return SuperpowerProjectState{}, false, err
+		}
+	}
+	actions := []SuperpowerAction{}
+	if actionsJSON != "" {
+		if err := json.Unmarshal([]byte(actionsJSON), &actions); err != nil {
+			return SuperpowerProjectState{}, false, err
+		}
+	}
+	var lastError *SuperpowerValidationError
+	if lastErrorJSON != "" {
+		var decoded SuperpowerValidationError
+		if err := json.Unmarshal([]byte(lastErrorJSON), &decoded); err != nil {
+			return SuperpowerProjectState{}, false, err
+		}
+		lastError = &decoded
+	}
+	return SuperpowerProjectState{ProjectID: ProjectID(id), Active: active == 1, Skill: skill, Status: SuperpowerStatus(status), Blocked: blocked == 1, NextRequired: nextRequired, Milestones: milestones, AvailableActions: actions, SpecPath: specPath, SpecCommit: specCommit, LastError: lastError, UpdatedAt: decodeTime(updated)}, true, nil
 }
