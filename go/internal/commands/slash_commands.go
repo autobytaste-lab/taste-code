@@ -125,6 +125,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "plugins", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "gsd", Description: "Interact with the bundled GSD plugin", Handler: reg.handleGSD})
+	reg.Register(&SlashCommand{Name: "superpower", Description: "Use bundled Superpowers software-development skills", Handler: reg.handleSuperpower})
+	reg.Register(&SlashCommand{Name: "superpowers", Description: "Use bundled Superpowers software-development skills", Handler: reg.handleSuperpower})
 	reg.Register(&SlashCommand{Name: "video", Description: "Plan or build short-form video workflows", Handler: reg.handleVideo})
 	reg.Register(&SlashCommand{Name: "voice", Description: "Plan or execute speech, TTS, dubbing, and audio workflows", Handler: reg.handleVoice})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
@@ -1179,6 +1181,28 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 	return executePluginToolSlash(ctx, "gsd", payload)
 }
 
+func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (string, error) {
+	args = strings.TrimSpace(args)
+	switch strings.ToLower(args) {
+	case "", "help", "-h", "--help":
+		return "Usage: /superpower <action> [args]\nExamples:\n  /superpower guide\n  /superpower list\n  /superpower search debugging\n  /superpower load test-driven-development\n  /superpower run brainstorming \"Build a CLI notes app\"\n  /superpower run writing-plans docs/superpowers/specs/feature-design.md\n  /superpower run systematic-debugging \"login fails after release\"\n\nAliases: /superpowers\nEquivalent to: /plugin run superpower <action> [args]", nil
+	}
+	payload, err := superpowerPayloadFromText(args)
+	if err != nil {
+		return err.Error(), nil
+	}
+	output, err := executePluginToolSlash(ctx, "superpower", payload)
+	if err != nil {
+		return output, err
+	}
+	if superpowerRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
+		if rt := ctx.ActiveRuntime(); rt != nil {
+			rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+		}
+	}
+	return output, nil
+}
+
 func gsdPayloadFromText(input string) (string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" || strings.HasPrefix(input, "{") {
@@ -1288,6 +1312,71 @@ func gsdPayloadFromText(input string) (string, error) {
 	default:
 		return pluginPayloadFromText(input)
 	}
+}
+
+func superpowerPayloadFromText(input string) (string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" || strings.HasPrefix(input, "{") {
+		return pluginPayloadFromText(input)
+	}
+	fields, err := shellFields(input)
+	if err != nil {
+		return "", err
+	}
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	if key, _, ok := strings.Cut(fields[0], "="); ok && strings.TrimSpace(key) != "" {
+		payload := map[string]interface{}{}
+		applyGSDArgs(payload, fields, "")
+		if _, ok := payload["action"]; !ok {
+			return pluginPayloadFromText(input)
+		}
+		return marshalPluginPayload(payload)
+	}
+	action := strings.ToLower(fields[0])
+	switch action {
+	case "guide", "help", "bootstrap":
+		payload := map[string]interface{}{"action": action}
+		if action == "help" {
+			payload["action"] = "guide"
+		}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "list":
+		payload := map[string]interface{}{"action": "list"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "status":
+		payload := map[string]interface{}{"action": "status"}
+		applyGSDArgs(payload, fields[1:], "")
+		return marshalPluginPayload(payload)
+	case "search", "find":
+		payload := map[string]interface{}{"action": "search"}
+		applyGSDArgs(payload, fields[1:], "query")
+		return marshalPluginPayload(payload)
+	case "load", "show", "read":
+		payload := map[string]interface{}{"action": "load"}
+		applyGSDArgs(payload, fields[1:], "name")
+		return marshalPluginPayload(payload)
+	case "run", "use", "skill":
+		payload := map[string]interface{}{"action": "run"}
+		applyGSDArgs(payload, fields[1:], "name")
+		return marshalPluginPayload(payload)
+	default:
+		payload := map[string]interface{}{"action": "run"}
+		applyGSDArgs(payload, fields, "name")
+		return marshalPluginPayload(payload)
+	}
+}
+
+func superpowerRunActivatesBrainstorming(args string) bool {
+	fields, err := shellFields(strings.TrimSpace(args))
+	if err != nil || len(fields) < 2 {
+		return false
+	}
+	action := strings.ToLower(fields[0])
+	return (action == "run" || action == "use" || action == "skill") && strings.EqualFold(fields[1], "brainstorming")
 }
 
 func applyGSDArgs(payload map[string]interface{}, args []string, firstPositionalKey string) {

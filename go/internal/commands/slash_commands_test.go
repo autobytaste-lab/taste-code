@@ -62,6 +62,20 @@ func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	}
 }
 
+func TestSuperpowerPayloadFromText(t *testing.T) {
+	payload, err := superpowerPayloadFromText(`run systematic-debugging "login fails"`)
+	if err != nil {
+		t.Fatalf("superpowerPayloadFromText returned error: %v", err)
+	}
+	var decoded map[string]interface{}
+	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
+		t.Fatalf("payload is not JSON: %v", err)
+	}
+	if decoded["action"] != "run" || decoded["name"] != "systematic-debugging" || decoded["args"] != "login fails" {
+		t.Fatalf("payload = %#v, want run systematic-debugging with args", decoded)
+	}
+}
+
 func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("HOME", filepath.Join(workspace, "home"))
@@ -1165,6 +1179,38 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(status, "Video status") || !strings.Contains(status, "Artifacts") || !strings.Contains(status, "PLAN.md") {
 		t.Fatalf("unexpected bundled video status output:\n%s", status)
+	}
+}
+
+func TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
+
+	bootstrap, err := reg.Execute(`/superpower bootstrap "Build a todo app"`)
+	if err != nil {
+		t.Fatalf("execute /superpower bootstrap: %v", err)
+	}
+	for _, want := range []string{`"ok": true`, `"name": "using-superpowers"`, `"prompt":`, "Build a todo app"} {
+		if !strings.Contains(bootstrap, want) {
+			t.Fatalf("unexpected bundled superpower bootstrap output missing %q:\n%s", want, bootstrap)
+		}
+	}
+
+	debug, err := reg.Execute(`/superpower run systematic-debugging "login fails"`)
+	if err != nil {
+		t.Fatalf("execute /superpower run: %v", err)
+	}
+	for _, want := range []string{`"ok": true`, `"name": "systematic-debugging"`, `"prompt":`, "login fails"} {
+		if !strings.Contains(debug, want) {
+			t.Fatalf("unexpected bundled superpower debug output missing %q:\n%s", want, debug)
+		}
 	}
 }
 
@@ -2602,5 +2648,42 @@ func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		if !strings.Contains(build, want) {
 			t.Fatalf("unexpected bundled voice build output missing %q:\n%s", want, build)
 		}
+	}
+}
+
+func TestSuperpowerPayloadStatus(t *testing.T) {
+	payload, err := superpowerPayloadFromText("status")
+	if err != nil {
+		t.Fatalf("payload: %v", err)
+	}
+	if !strings.Contains(payload, `"action":"status"`) {
+		t.Fatalf("payload = %s", payload)
+	}
+}
+
+func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	ctx := &CommandContext{
+		CWD:           workspace,
+		PluginManager: manager,
+		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+	}
+	reg := NewCommandRegistry(ctx)
+	_, err := reg.handleSuperpower("run brainstorming", ctx)
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	state := rt.SuperpowerState()
+	if state.Skill != "brainstorming" || !state.Blocked {
+		t.Fatalf("state not active: %+v", state)
 	}
 }
