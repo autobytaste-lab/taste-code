@@ -984,6 +984,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
+  bool _superpowerTabOpen = false;
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
 
@@ -1597,7 +1598,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _projectSuperpower = state);
+      setState(() => _applyProjectSuperpowerState(state));
       _subscribeProjectSuperpower(projectID);
     } catch (_) {
       if (!mounted) {
@@ -1615,7 +1616,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           return;
         }
         setState(() {
-          _projectSuperpower = state;
+          _applyProjectSuperpowerState(state);
           _superpowerConnected = true;
         });
       },
@@ -1645,7 +1646,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _projectSuperpower = state);
+      setState(() => _applyProjectSuperpowerState(state));
     } finally {
       if (mounted) {
         setState(() => _superpowerBusy = false);
@@ -1665,7 +1666,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _projectSuperpower = state);
+      setState(() => _applyProjectSuperpowerState(state));
     } catch (error) {
       if (mounted) {
         _appendSystemMessage('Superpower milestone was rejected: $error');
@@ -1688,7 +1689,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      setState(() => _projectSuperpower = state);
+      setState(() => _applyProjectSuperpowerState(state));
     } finally {
       if (mounted) {
         setState(() => _superpowerBusy = false);
@@ -2494,20 +2495,35 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _markdownArtifactTabs.clear();
     _todosTabOpen = true;
     _reviewTabOpen = true;
+    _superpowerTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
 
+  bool get _superpowerTabAvailable =>
+      _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
+
+  void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
+    _projectSuperpower = state;
+    if (state.active) {
+      _superpowerTabOpen = true;
+      if (_uiMode == TasteCodeUIMode.superpower) {
+        _reviewMode = ReviewPanelMode.superpower;
+      }
+    }
+  }
+
   void _selectFirstOpenRightPanelTab() {
-    if (_todosTabOpen) {
-      _reviewMode = ReviewPanelMode.todos;
-      return;
-    }
-    if (_reviewTabOpen) {
-      _reviewMode = ReviewPanelMode.review;
-      return;
-    }
-    if (_markdownArtifactTabs.isNotEmpty) {
-      _reviewMode = ReviewPanelMode.markdown;
+    _reviewMode = effectiveReviewPanelMode(
+      mode: _reviewMode,
+      todosTabOpen: _todosTabOpen,
+      reviewTabOpen: _reviewTabOpen,
+      hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
+      superpowerTabAvailable: _superpowerTabAvailable,
+      superpowerTabOpen: _superpowerTabOpen,
+    );
+    if (_reviewMode == ReviewPanelMode.markdown &&
+        _markdownArtifactTabs.isNotEmpty &&
+        _selectedMarkdownArtifactPath.isEmpty) {
       _selectedMarkdownArtifactPath = _markdownArtifactTabs.last.reviewPath;
     }
   }
@@ -2544,6 +2560,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _diff = null;
       _gitStatus = null;
       _projectSuperpower = const ProjectSuperpowerState.inactive();
+      _superpowerTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.superpower) {
+        _selectFirstOpenRightPanelTab();
+      }
       _superpowerConnected = false;
       _status = 'project opened';
       _createLocalChat(activate: true);
@@ -2569,6 +2589,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _diff = null;
       _gitStatus = null;
       _projectSuperpower = const ProjectSuperpowerState.inactive();
+      _superpowerTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.superpower) {
+        _selectFirstOpenRightPanelTab();
+      }
       _superpowerConnected = false;
       _status = 'workspace selected';
       _createLocalChat(activate: true);
@@ -3457,6 +3481,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   };
                   if (_uiMode == TasteCodeUIMode.superpower) {
                     _rightPanelVisible = true;
+                    _superpowerTabOpen = true;
+                    _reviewMode = ReviewPanelMode.superpower;
                   }
                 });
                 if (_uiMode == TasteCodeUIMode.superpower) {
@@ -3769,17 +3795,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Widget _buildReviewPanel() {
-    if (_uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active) {
-      return SuperpowerPanel(
-        state: _projectSuperpower,
-        connected: _superpowerConnected,
-        busy: _superpowerBusy,
-        onStart: _startProjectSuperpower,
-        onRequestMilestone: _requestProjectSuperpowerMilestone,
-        onApprove: _approveProjectSuperpower,
-        onRefresh: _loadProjectSuperpower,
-      );
-    }
     return _ReviewPanel(
       diff: _diff,
       todos: _visibleTodos,
@@ -3790,6 +3805,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       mode: _reviewMode,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      superpowerState: _projectSuperpower,
+      superpowerConnected: _superpowerConnected,
+      superpowerBusy: _superpowerBusy,
+      superpowerTabAvailable: _superpowerTabAvailable,
+      superpowerTabOpen: _superpowerTabOpen,
       onModeChanged: (mode) {
         setState(() {
           _reviewMode = mode;
@@ -3797,6 +3817,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.superpower) {
+            _superpowerTabOpen = true;
           }
         });
       },
@@ -3812,6 +3834,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = false;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = false;
+          } else if (mode == ReviewPanelMode.superpower) {
+            _superpowerTabOpen = false;
           }
           if (_reviewMode == mode) {
             _selectFirstOpenRightPanelTab();
@@ -3824,11 +3848,17 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.superpower) {
+            _superpowerTabOpen = true;
           }
           _reviewMode = mode;
           _rightPanelVisible = true;
         });
       },
+      onStartSuperpower: _startProjectSuperpower,
+      onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
+      onApproveSuperpower: _approveProjectSuperpower,
+      onRefreshSuperpower: _loadProjectSuperpower,
       onCloseMarkdown: (path) {
         setState(() {
           _markdownArtifactTabs.removeWhere((tab) => tab.reviewPath == path);
