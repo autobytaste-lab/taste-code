@@ -75,4 +75,19 @@ void main() {
     expect(find.text('Review'), findsWidgets);
     expect(find.text('Terminal output'), findsOneWidget);
   });
+
+  testWidgets('mobile terminal section is read-only', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Read-only output'), findsWidgets);
+    expect(find.text('New Terminal'), findsNothing);
+  });
 }

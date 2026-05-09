@@ -10,6 +10,7 @@ class _TerminalPanel extends StatelessWidget {
     required this.onCloseTerminal,
     required this.onClear,
     required this.onResizeHeight,
+    this.readOnly = false,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -19,6 +20,7 @@ class _TerminalPanel extends StatelessWidget {
   final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
   final ValueChanged<double> onResizeHeight;
+  final bool readOnly;
 
   EmbeddedTerminalSession? get activeTerminal {
     for (final terminal in terminals) {
@@ -40,7 +42,7 @@ class _TerminalPanel extends StatelessWidget {
       ),
       child: Column(
         children: [
-          _TerminalResizeHandle(onDragDelta: onResizeHeight),
+          if (!readOnly) _TerminalResizeHandle(onDragDelta: onResizeHeight),
           _TerminalTopBar(
             terminals: terminals,
             activeTerminalId: terminal?.id,
@@ -49,6 +51,7 @@ class _TerminalPanel extends StatelessWidget {
             onCreateTerminal: onCreateTerminal,
             onCloseTerminal: onCloseTerminal,
             onClear: onClear,
+            readOnly: readOnly,
           ),
           const Divider(height: 1, color: _line),
           Expanded(
@@ -334,6 +337,7 @@ class _TerminalTopBar extends StatelessWidget {
     required this.onCreateTerminal,
     required this.onCloseTerminal,
     required this.onClear,
+    required this.readOnly,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -343,6 +347,7 @@ class _TerminalTopBar extends StatelessWidget {
   final VoidCallback onCreateTerminal;
   final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +375,7 @@ class _TerminalTopBar extends StatelessWidget {
                       terminal: item,
                       selected: item.id == activeTerminalId,
                       onTap: () => onSelectTerminal(item.id),
-                      onClose: () => onCloseTerminal(item.id),
+                      onClose: readOnly ? null : () => onCloseTerminal(item.id),
                     ),
                 ],
               ),
@@ -386,16 +391,26 @@ class _TerminalTopBar extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 6),
-          _TerminalToolbarButton(
-            tooltip: 'Split terminal',
-            icon: Icons.call_split,
-            onPressed: onCreateTerminal,
-          ),
-          _TerminalToolbarButton(
-            tooltip: 'Clear scrollback',
-            icon: Icons.delete_sweep_outlined,
-            onPressed: onClear,
-          ),
+          if (readOnly)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                'Read-only output',
+                style: TextStyle(color: _muted, fontSize: 11),
+              ),
+            )
+          else ...[
+            _TerminalToolbarButton(
+              tooltip: 'Split terminal',
+              icon: Icons.call_split,
+              onPressed: onCreateTerminal,
+            ),
+            _TerminalToolbarButton(
+              tooltip: 'Clear scrollback',
+              icon: Icons.delete_sweep_outlined,
+              onPressed: onClear,
+            ),
+          ],
           const SizedBox(width: 8),
         ],
       ),
@@ -414,7 +429,7 @@ class _TerminalTab extends StatelessWidget {
   final EmbeddedTerminalSession terminal;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -448,21 +463,23 @@ class _TerminalTab extends StatelessWidget {
                 fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
               ),
             ),
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Close terminal',
-              child: InkResponse(
-                onTap: onClose,
-                radius: 9,
-                child: Icon(
-                  Icons.close,
-                  size: 12,
-                  color: selected
-                      ? _terminalText.withValues(alpha: 0.72)
-                      : _muted.withValues(alpha: 0.72),
+            if (onClose != null) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Close terminal',
+                child: InkResponse(
+                  onTap: onClose,
+                  radius: 9,
+                  child: Icon(
+                    Icons.close,
+                    size: 12,
+                    color: selected
+                        ? _terminalText.withValues(alpha: 0.72)
+                        : _muted.withValues(alpha: 0.72),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
