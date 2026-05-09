@@ -1877,6 +1877,48 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _startProjectTransformerSuperpower(String requirement) async {
+    final projectID = _selectedGatewayProjectID();
+    final trimmedRequirement = requirement.trim();
+    if (projectID.isEmpty || trimmedRequirement.isEmpty) {
+      return;
+    }
+    setState(() => _superpowerBusy = true);
+    try {
+      final state = await _api.startProjectSuperpower(
+        projectID,
+        skill: 'brainstorming',
+        args: trimmedRequirement,
+        mode: 'transformer',
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _rightPanelVisible = true;
+        _superpowerTabOpen = true;
+        _reviewMode = ReviewPanelMode.superpower;
+        _applyProjectSuperpowerState(state);
+      });
+      _subscribeProjectSuperpower(projectID);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _projectSuperpower = preserveSuperpowerStateOnFailure(
+          _projectSuperpower,
+          code: 'superpower_transformer_start_failed',
+          message: 'Transformer mode start failed',
+        );
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _superpowerBusy = false);
+      }
+    }
+  }
+
   Future<void> _requestProjectSuperpowerMilestone(String milestone) async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
@@ -4427,6 +4469,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         });
       },
       onStartSuperpower: _startProjectSuperpower,
+      onStartTransformerSuperpower: _startProjectTransformerSuperpower,
       onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
       onApproveSuperpower: _approveProjectSuperpower,
       onRefreshSuperpower: _loadProjectSuperpower,
