@@ -16,6 +16,10 @@ type SuperpowerStatus string
 
 type SuperpowerMilestone string
 
+type SuperpowerMode string
+
+type SuperpowerWorkflowStage string
+
 const (
 	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
 
@@ -36,6 +40,17 @@ const (
 	MilestoneSpecSelfReviewed            SuperpowerMilestone = "spec_self_reviewed"
 	MilestoneUserReviewApproved          SuperpowerMilestone = "user_review_approved"
 	MilestoneWritingPlansReady           SuperpowerMilestone = "writing_plans_ready"
+
+	SuperpowerModeSkill       SuperpowerMode = "skill"
+	SuperpowerModeTransformer SuperpowerMode = "transformer"
+
+	SuperpowerStageSpec           SuperpowerWorkflowStage = "spec"
+	SuperpowerStagePlanning       SuperpowerWorkflowStage = "planning"
+	SuperpowerStageImplementation SuperpowerWorkflowStage = "implementation"
+	SuperpowerStageReview         SuperpowerWorkflowStage = "review"
+	SuperpowerStageDebugging      SuperpowerWorkflowStage = "debugging"
+	SuperpowerStageVerification   SuperpowerWorkflowStage = "verification"
+	SuperpowerStageFinished       SuperpowerWorkflowStage = "finished"
 )
 
 var brainstormingMilestones = []SuperpowerMilestone{
@@ -52,22 +67,27 @@ var brainstormingMilestones = []SuperpowerMilestone{
 }
 
 type SuperpowerState struct {
-	Active         bool                         `json:"active"`
-	Skill          string                       `json:"skill,omitempty"`
-	SourceType     SuperpowerSourceType         `json:"source_type,omitempty"`
-	SourcePath     string                       `json:"source_path,omitempty"`
-	Gate           SuperpowerGate               `json:"gate,omitempty"`
-	Status         SuperpowerStatus             `json:"status"`
-	Blocked        bool                         `json:"blocked"`
-	Milestones     map[SuperpowerMilestone]bool `json:"milestones,omitempty"`
-	NextRequired   string                       `json:"next_required,omitempty"`
-	SpecPath       string                       `json:"spec_path,omitempty"`
-	SpecCommit     string                       `json:"spec_commit,omitempty"`
-	Message        string                       `json:"message,omitempty"`
-	ActivatedAtMS  uint64                       `json:"activated_at_ms,omitempty"`
-	UpdatedAtMS    uint64                       `json:"updated_at_ms,omitempty"`
-	Degraded       bool                         `json:"degraded,omitempty"`
-	DegradedReason string                       `json:"degraded_reason,omitempty"`
+	Active            bool                         `json:"active"`
+	Skill             string                       `json:"skill,omitempty"`
+	SourceType        SuperpowerSourceType         `json:"source_type,omitempty"`
+	SourcePath        string                       `json:"source_path,omitempty"`
+	Gate              SuperpowerGate               `json:"gate,omitempty"`
+	Mode              SuperpowerMode               `json:"mode,omitempty"`
+	Requirement       string                       `json:"requirement,omitempty"`
+	AutoClearSpecGate bool                         `json:"auto_clear_spec_gate,omitempty"`
+	WorkflowStage     SuperpowerWorkflowStage      `json:"workflow_stage,omitempty"`
+	SelectedSkills    []string                     `json:"selected_skills,omitempty"`
+	Status            SuperpowerStatus             `json:"status"`
+	Blocked           bool                         `json:"blocked"`
+	Milestones        map[SuperpowerMilestone]bool `json:"milestones,omitempty"`
+	NextRequired      string                       `json:"next_required,omitempty"`
+	SpecPath          string                       `json:"spec_path,omitempty"`
+	SpecCommit        string                       `json:"spec_commit,omitempty"`
+	Message           string                       `json:"message,omitempty"`
+	ActivatedAtMS     uint64                       `json:"activated_at_ms,omitempty"`
+	UpdatedAtMS       uint64                       `json:"updated_at_ms,omitempty"`
+	Degraded          bool                         `json:"degraded,omitempty"`
+	DegradedReason    string                       `json:"degraded_reason,omitempty"`
 }
 
 type SuperpowerPublicStatus = SuperpowerState
@@ -101,6 +121,27 @@ func NewBundledBrainstormingSuperpowerState() SuperpowerState {
 	return state
 }
 
+func NewTransformerSuperpowerState(requirement string) SuperpowerState {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.Mode = SuperpowerModeTransformer
+	state.Requirement = strings.TrimSpace(requirement)
+	state.AutoClearSpecGate = true
+	state.WorkflowStage = SuperpowerStageSpec
+	state.SelectedSkills = []string{
+		"using-superpowers",
+		"brainstorming",
+		"writing-plans",
+		"test-driven-development",
+		"requesting-code-review",
+		"receiving-code-review",
+		"systematic-debugging",
+		"verification-before-completion",
+		"finishing-a-development-branch",
+	}
+	state.Message = "Transformer mode active; the final spec-review gate will auto-clear after spec commit and self-review."
+	return state
+}
+
 func (s SuperpowerState) IsActive() bool {
 	return s.Active && s.Status != SuperpowerStatusInactive && s.Status != SuperpowerStatusCleared
 }
@@ -128,8 +169,29 @@ func (s SuperpowerState) MilestoneComplete(milestone SuperpowerMilestone) bool {
 	return s.Milestones != nil && s.Milestones[milestone]
 }
 
+func (s SuperpowerState) transformerSpecReadyForAutoClear() bool {
+	return s.Mode == SuperpowerModeTransformer &&
+		s.AutoClearSpecGate &&
+		s.MilestoneComplete(MilestoneSpecWritten) &&
+		s.MilestoneComplete(MilestoneSpecCommitted) &&
+		s.MilestoneComplete(MilestoneSpecSelfReviewed)
+}
+
 func (s *SuperpowerState) recomputeBrainstormingGate() {
 	if s.Gate != SuperpowerGateBrainstorming {
+		return
+	}
+	if s.transformerSpecReadyForAutoClear() {
+		if s.Milestones == nil {
+			s.Milestones = map[SuperpowerMilestone]bool{}
+		}
+		s.Milestones[MilestoneUserReviewApproved] = true
+		s.Milestones[MilestoneWritingPlansReady] = true
+		s.Status = SuperpowerStatusCleared
+		s.Blocked = false
+		s.NextRequired = string(MilestoneWritingPlansReady)
+		s.WorkflowStage = SuperpowerStagePlanning
+		s.Message = "Transformer mode auto-cleared the spec gate; writing-plans is allowed."
 		return
 	}
 	if s.MilestoneComplete(MilestoneUserReviewApproved) {
@@ -311,22 +373,27 @@ func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
 		milestones[string(key)] = value
 	}
 	return &sessionpkg.SuperpowerState{
-		Active:         s.Active,
-		Skill:          s.Skill,
-		SourceType:     string(s.SourceType),
-		SourcePath:     s.SourcePath,
-		Gate:           string(s.Gate),
-		Status:         string(s.Status),
-		Blocked:        s.Blocked,
-		Milestones:     milestones,
-		NextRequired:   s.NextRequired,
-		SpecPath:       s.SpecPath,
-		SpecCommit:     s.SpecCommit,
-		Message:        s.Message,
-		ActivatedAtMS:  s.ActivatedAtMS,
-		UpdatedAtMS:    s.UpdatedAtMS,
-		Degraded:       s.Degraded,
-		DegradedReason: s.DegradedReason,
+		Active:            s.Active,
+		Skill:             s.Skill,
+		SourceType:        string(s.SourceType),
+		SourcePath:        s.SourcePath,
+		Gate:              string(s.Gate),
+		Mode:              string(s.Mode),
+		Requirement:       s.Requirement,
+		AutoClearSpecGate: s.AutoClearSpecGate,
+		WorkflowStage:     string(s.WorkflowStage),
+		SelectedSkills:    append([]string(nil), s.SelectedSkills...),
+		Status:            string(s.Status),
+		Blocked:           s.Blocked,
+		Milestones:        milestones,
+		NextRequired:      s.NextRequired,
+		SpecPath:          s.SpecPath,
+		SpecCommit:        s.SpecCommit,
+		Message:           s.Message,
+		ActivatedAtMS:     s.ActivatedAtMS,
+		UpdatedAtMS:       s.UpdatedAtMS,
+		Degraded:          s.Degraded,
+		DegradedReason:    s.DegradedReason,
 	}
 }
 
@@ -343,21 +410,26 @@ func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState 
 		status = SuperpowerStatusInactive
 	}
 	return SuperpowerState{
-		Active:         in.Active,
-		Skill:          in.Skill,
-		SourceType:     SuperpowerSourceType(in.SourceType),
-		SourcePath:     in.SourcePath,
-		Gate:           SuperpowerGate(in.Gate),
-		Status:         status,
-		Blocked:        in.Blocked,
-		Milestones:     milestones,
-		NextRequired:   in.NextRequired,
-		SpecPath:       in.SpecPath,
-		SpecCommit:     in.SpecCommit,
-		Message:        in.Message,
-		ActivatedAtMS:  in.ActivatedAtMS,
-		UpdatedAtMS:    in.UpdatedAtMS,
-		Degraded:       in.Degraded,
-		DegradedReason: in.DegradedReason,
+		Active:            in.Active,
+		Skill:             in.Skill,
+		SourceType:        SuperpowerSourceType(in.SourceType),
+		SourcePath:        in.SourcePath,
+		Gate:              SuperpowerGate(in.Gate),
+		Mode:              SuperpowerMode(in.Mode),
+		Requirement:       in.Requirement,
+		AutoClearSpecGate: in.AutoClearSpecGate,
+		WorkflowStage:     SuperpowerWorkflowStage(in.WorkflowStage),
+		SelectedSkills:    append([]string(nil), in.SelectedSkills...),
+		Status:            status,
+		Blocked:           in.Blocked,
+		Milestones:        milestones,
+		NextRequired:      in.NextRequired,
+		SpecPath:          in.SpecPath,
+		SpecCommit:        in.SpecCommit,
+		Message:           in.Message,
+		ActivatedAtMS:     in.ActivatedAtMS,
+		UpdatedAtMS:       in.UpdatedAtMS,
+		Degraded:          in.Degraded,
+		DegradedReason:    in.DegradedReason,
 	}
 }

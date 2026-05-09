@@ -110,3 +110,51 @@ func TestServerSuperpowerEventsOnce(t *testing.T) {
 		t.Fatalf("expected ready event, got %s", rec.Body.String())
 	}
 }
+
+func TestServerSuperpowerStartTransformer(t *testing.T) {
+	server, credential, project := newSuperpowerServerFixture(t)
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"transformer","args":"build pairing recovery"}`))
+	startReq.Header.Set("Authorization", "Bearer "+credential)
+	startRec := httptest.NewRecorder()
+	server.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+	var state SuperpowerProjectState
+	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
+		t.Fatalf("decode state: %v", err)
+	}
+	if state.Skill != "brainstorming" {
+		t.Fatalf("skill = %q", state.Skill)
+	}
+	if state.Mode != "transformer" {
+		t.Fatalf("mode = %q", state.Mode)
+	}
+	if state.Requirement != "build pairing recovery" {
+		t.Fatalf("requirement = %q", state.Requirement)
+	}
+	if !state.AutoClearSpecGate || state.WorkflowStage != "spec" {
+		t.Fatalf("unexpected transformer metadata: %#v", state)
+	}
+}
+
+func TestServerSuperpowerStartTransformerModePayload(t *testing.T) {
+	server, credential, project := newSuperpowerServerFixture(t)
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming","mode":"transformer","args":"build pairing recovery"}`))
+	startReq.Header.Set("Authorization", "Bearer "+credential)
+	startRec := httptest.NewRecorder()
+	server.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+	var state SuperpowerProjectState
+	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
+		t.Fatalf("decode state: %v", err)
+	}
+	if state.Skill != "brainstorming" || state.Mode != "transformer" {
+		t.Fatalf("unexpected transformer state: %#v", state)
+	}
+	if state.Requirement != "build pairing recovery" || !state.AutoClearSpecGate || state.WorkflowStage != "spec" {
+		t.Fatalf("transformer metadata missing: %#v", state)
+	}
+}

@@ -246,6 +246,9 @@ func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
 	if state.AvailableActions != nil {
 		clone.AvailableActions = append([]SuperpowerAction(nil), state.AvailableActions...)
 	}
+	if state.SelectedSkills != nil {
+		clone.SelectedSkills = append([]string(nil), state.SelectedSkills...)
+	}
 	if state.LastError != nil {
 		last := *state.LastError
 		if state.LastError.MissingPrerequisites != nil {

@@ -131,3 +131,93 @@ func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
 		t.Fatalf("status = %q", state.Status)
 	}
 }
+
+func TestNewTransformerSuperpowerState(t *testing.T) {
+	state := NewTransformerSuperpowerState(" build pairing recovery ")
+	if !state.IsActive() {
+		t.Fatalf("transformer state should be active")
+	}
+	if state.Mode != SuperpowerModeTransformer {
+		t.Fatalf("mode = %q", state.Mode)
+	}
+	if state.Requirement != "build pairing recovery" {
+		t.Fatalf("requirement = %q", state.Requirement)
+	}
+	if !state.AutoClearSpecGate {
+		t.Fatalf("AutoClearSpecGate should be true")
+	}
+	if state.WorkflowStage != SuperpowerStageSpec {
+		t.Fatalf("workflow stage = %q", state.WorkflowStage)
+	}
+	if state.Skill != "brainstorming" || state.Gate != SuperpowerGateBrainstorming {
+		t.Fatalf("unexpected skill/gate: %q %q", state.Skill, state.Gate)
+	}
+	if len(state.SelectedSkills) == 0 {
+		t.Fatalf("selected skills should be populated")
+	}
+}
+
+func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
+	state := NewTransformerSuperpowerState("build thing")
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.MarkMilestone(MilestoneSpecCommitted)
+	state.MarkMilestone(MilestoneSpecSelfReviewed)
+
+	if state.Status != SuperpowerStatusCleared {
+		t.Fatalf("status = %q", state.Status)
+	}
+	if state.Blocked {
+		t.Fatalf("transformer gate should be unblocked")
+	}
+	if !state.MilestoneComplete(MilestoneUserReviewApproved) {
+		t.Fatalf("user review should be auto-approved")
+	}
+	if !state.MilestoneComplete(MilestoneWritingPlansReady) {
+		t.Fatalf("writing plans should be ready")
+	}
+	if state.WorkflowStage != SuperpowerStagePlanning {
+		t.Fatalf("workflow stage = %q", state.WorkflowStage)
+	}
+}
+
+func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
+	state := NewBundledBrainstormingSuperpowerState()
+	state.MarkMilestone(MilestoneSpecWritten)
+	state.MarkMilestone(MilestoneSpecCommitted)
+	state.MarkMilestone(MilestoneSpecSelfReviewed)
+
+	if state.Status != SuperpowerStatusAwaitingUserReview {
+		t.Fatalf("status = %q", state.Status)
+	}
+	if !state.Blocked {
+		t.Fatalf("normal brainstorming should still be blocked")
+	}
+	if state.MilestoneComplete(MilestoneUserReviewApproved) {
+		t.Fatalf("normal brainstorming must not auto-approve user review")
+	}
+}
+
+func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
+	state := NewTransformerSuperpowerState("build transformer")
+	state.MarkMilestone(MilestoneContextExplored)
+	loaded := SuperpowerStateFromSession(state.ToSessionState())
+
+	if loaded.Mode != SuperpowerModeTransformer {
+		t.Fatalf("mode = %q", loaded.Mode)
+	}
+	if loaded.Requirement != "build transformer" {
+		t.Fatalf("requirement = %q", loaded.Requirement)
+	}
+	if !loaded.AutoClearSpecGate {
+		t.Fatalf("auto-clear flag lost")
+	}
+	if loaded.WorkflowStage != SuperpowerStageSpec {
+		t.Fatalf("workflow stage = %q", loaded.WorkflowStage)
+	}
+	if len(loaded.SelectedSkills) != len(state.SelectedSkills) {
+		t.Fatalf("selected skills length = %d", len(loaded.SelectedSkills))
+	}
+	if !loaded.MilestoneComplete(MilestoneContextExplored) {
+		t.Fatalf("milestone lost")
+	}
+}

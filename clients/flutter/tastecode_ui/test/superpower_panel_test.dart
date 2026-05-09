@@ -45,4 +45,49 @@ void main() {
     await tester.tap(find.text('Mark complete'));
     expect(requested, 'context_explored');
   });
+
+  testWidgets('Superpower panel renders transformer mode and stage',
+      (tester) async {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'mode': 'transformer',
+      'requirement': 'build pairing recovery',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'planning',
+      'status': 'cleared',
+      'blocked': false,
+      'next_required': 'writing_plans_ready',
+      'milestones': {
+        'spec_written': true,
+        'spec_committed': true,
+        'spec_self_reviewed': true,
+        'user_review_approved': true,
+        'writing_plans_ready': true,
+      },
+      'message':
+          'Transformer mode auto-cleared the spec gate; writing-plans is allowed.',
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SuperpowerPanel(
+          state: state,
+          connected: true,
+          busy: false,
+          onStart: () async {},
+          onRequestMilestone: (_) async {},
+          onApprove: () async {},
+          onRefresh: () async {},
+        ),
+      ),
+    ));
+
+    expect(find.text('Mode: transformer'), findsOneWidget);
+    expect(find.text('Stage: planning'), findsOneWidget);
+    expect(find.text('Requirement: build pairing recovery'), findsOneWidget);
+    expect(
+        find.text('Transformer auto-clears final spec review'), findsOneWidget);
+  });
 }

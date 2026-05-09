@@ -1226,7 +1226,7 @@ func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (st
 	}
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /superpower <action> [args]\nExamples:\n  /superpower guide\n  /superpower list\n  /superpower search debugging\n  /superpower load test-driven-development\n  /superpower run brainstorming \"Build a CLI notes app\"\n  /superpower run writing-plans docs/superpowers/specs/feature-design.md\n  /superpower run systematic-debugging \"login fails after release\"\n\nAliases: /superpowers\nEquivalent to: /plugin run superpower <action> [args]", nil
+		return "Usage: /superpower <action> [args]\nExamples:\n  /superpower guide\n  /superpower list\n  /superpower search debugging\n  /superpower load test-driven-development\n  /superpower run brainstorming \"Build a CLI notes app\"\n  /superpower transformer \"Build a pairing recovery screen\"\n  /superpower auto \"Fix flaky login test\"\n  /superpower run writing-plans docs/superpowers/specs/feature-design.md\n  /superpower run systematic-debugging \"login fails after release\"\n\nTransformer mode is Superpower-native and does not use GSD.\nAliases: /superpowers\nEquivalent to: /plugin run superpower <action> [args]", nil
 	}
 	payload, err := superpowerPayloadFromText(args)
 	if err != nil {
@@ -1236,9 +1236,15 @@ func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (st
 	if err != nil {
 		return output, err
 	}
-	if superpowerRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
-		if rt := ctx.ActiveRuntime(); rt != nil {
-			rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	if ctx != nil && ctx.ActiveRuntime != nil {
+		if requirement, ok := superpowerRunActivatesTransformer(args); ok {
+			if rt := ctx.ActiveRuntime(); rt != nil {
+				rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState(requirement))
+			}
+		} else if superpowerRunActivatesBrainstorming(args) {
+			if rt := ctx.ActiveRuntime(); rt != nil {
+				rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+			}
 		}
 	}
 	return output, nil
@@ -1257,6 +1263,15 @@ func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Superpower: %s · %s", status.Skill, state))
+	if status.Mode != "" {
+		sb.WriteString(fmt.Sprintf("\n  Mode: %s", status.Mode))
+	}
+	if status.WorkflowStage != "" {
+		sb.WriteString(fmt.Sprintf("\n  Stage: %s", status.WorkflowStage))
+	}
+	if status.Requirement != "" {
+		sb.WriteString(fmt.Sprintf("\n  Requirement: %s", status.Requirement))
+	}
 	if status.Gate != "" {
 		sb.WriteString(fmt.Sprintf("\n  Gate: %s", status.Gate))
 	}
@@ -1429,6 +1444,10 @@ func superpowerPayloadFromText(input string) (string, error) {
 		payload := map[string]interface{}{"action": "load"}
 		applyGSDArgs(payload, fields[1:], "name")
 		return marshalPluginPayload(payload)
+	case "transformer", "transform", "auto":
+		payload := map[string]interface{}{"action": action}
+		applyGSDArgs(payload, fields[1:], "args")
+		return marshalPluginPayload(payload)
 	case "run", "use", "skill":
 		payload := map[string]interface{}{"action": "run"}
 		applyGSDArgs(payload, fields[1:], "name")
@@ -1447,6 +1466,21 @@ func superpowerRunActivatesBrainstorming(args string) bool {
 	}
 	action := strings.ToLower(fields[0])
 	return (action == "run" || action == "use" || action == "skill") && strings.EqualFold(fields[1], "brainstorming")
+}
+
+func superpowerRunActivatesTransformer(args string) (string, bool) {
+	fields, err := shellFields(strings.TrimSpace(args))
+	if err != nil || len(fields) == 0 {
+		return "", false
+	}
+	action := strings.ToLower(fields[0])
+	if action != "transformer" && action != "transform" && action != "auto" {
+		return "", false
+	}
+	if len(fields) == 1 {
+		return "", true
+	}
+	return strings.TrimSpace(strings.Join(fields[1:], " ")), true
 }
 
 func applyGSDArgs(payload map[string]interface{}, args []string, firstPositionalKey string) {

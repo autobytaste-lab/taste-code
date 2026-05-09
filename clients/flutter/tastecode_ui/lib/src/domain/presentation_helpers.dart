@@ -2571,7 +2571,14 @@ String previewText(String raw, {int max = 120}) {
   return '${compact.substring(0, max).trim()}...';
 }
 
-enum ArtifactOpenAction { finder, terminal, vscode, copyPath }
+enum ArtifactOpenAction {
+  browserTab,
+  externalBrowser,
+  finder,
+  terminal,
+  vscode,
+  copyPath
+}
 
 class ArtifactFileLink {
   const ArtifactFileLink({
@@ -2610,30 +2617,47 @@ Future<void> showArtifactLinkMenu(
       position.dy,
     ),
     color: _surface,
-    items: const [
-      PopupMenuItem(
+    items: [
+      if (isBrowserPreviewablePath(link.reviewPath)) ...const [
+        PopupMenuItem(
+          value: ArtifactOpenAction.browserTab,
+          child: _ArtifactMenuRow(
+            icon: Icons.web_asset_outlined,
+            label: 'Open in browser tab',
+          ),
+        ),
+        PopupMenuItem(
+          value: ArtifactOpenAction.externalBrowser,
+          child: _ArtifactMenuRow(
+            icon: Icons.open_in_browser,
+            label: 'Open in external browser',
+          ),
+        ),
+        PopupMenuDivider(),
+      ],
+      const PopupMenuItem(
         value: ArtifactOpenAction.finder,
         child: _ArtifactMenuRow(
           icon: Icons.folder_open_outlined,
           label: 'Reveal in Finder',
         ),
       ),
-      PopupMenuItem(
+      const PopupMenuItem(
         value: ArtifactOpenAction.terminal,
         child: _ArtifactMenuRow(
           icon: Icons.terminal,
           label: 'Open in Terminal',
         ),
       ),
-      PopupMenuItem(
+      const PopupMenuItem(
         value: ArtifactOpenAction.vscode,
         child: _ArtifactMenuRow(
           icon: Icons.code,
           label: 'Open in VS Code',
         ),
       ),
-      PopupMenuDivider(),
-      PopupMenuItem(
+      const PopupMenuDivider(),
+      const PopupMenuItem(
         value: ArtifactOpenAction.copyPath,
         child: _ArtifactMenuRow(
           icon: Icons.copy,
@@ -2840,6 +2864,29 @@ bool _looksLikeExternalLink(String value) {
       lower.startsWith('tel:');
 }
 
+bool isHttpUrl(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+}
+
+bool isBrowserPreviewablePath(String path) {
+  final base = _basename(path).toLowerCase();
+  return base.endsWith('.html') || base.endsWith('.htm');
+}
+
+bool isBrowserPreviewableTarget(String value) {
+  final target = value.trim();
+  return isHttpUrl(target) || isBrowserPreviewablePath(target);
+}
+
+Uri browserUriForTarget(String target, String workspacePath) {
+  final value = target.trim();
+  if (isHttpUrl(value)) {
+    return Uri.parse(value);
+  }
+  return Uri.file(artifactAbsolutePath(value, workspacePath));
+}
+
 String markdownArtifactPath(String href, String workspacePath) {
   final value = href.trim();
   if (value.isEmpty || _looksLikeExternalLink(value)) {
@@ -2930,6 +2977,11 @@ Future<String> openArtifactPath(
     return '';
   }
   switch (action) {
+    case ArtifactOpenAction.browserTab:
+      return '';
+    case ArtifactOpenAction.externalBrowser:
+      await openExternalBrowser(Uri.file(target).toString());
+      return 'Opened in external browser';
     case ArtifactOpenAction.finder:
       if (io.Platform.isMacOS) {
         final args = await io.File(target).exists()
@@ -2979,6 +3031,22 @@ Future<String> artifactParentDirectory(String absolutePath) async {
     return normalizeWorkspacePath(directory.path);
   }
   return normalizeWorkspacePath(io.File(absolutePath).parent.path);
+}
+
+Future<void> openExternalBrowser(String target) async {
+  final value = target.trim();
+  if (value.isEmpty) {
+    return;
+  }
+  if (io.Platform.isMacOS) {
+    await runOpenArtifactProcess('/usr/bin/open', [value]);
+    return;
+  }
+  if (io.Platform.isWindows) {
+    await runOpenArtifactProcess('cmd', ['/c', 'start', '', value]);
+    return;
+  }
+  await runOpenArtifactProcess('xdg-open', [value]);
 }
 
 Future<void> runOpenArtifactProcess(String command, List<String> args) async {

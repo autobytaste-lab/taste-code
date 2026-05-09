@@ -125,3 +125,71 @@ func TestSuperpowerServiceApprovalClearsGateAndPublishesEvent(t *testing.T) {
 		t.Fatalf("timed out waiting for superpower event")
 	}
 }
+
+func TestSuperpowerServiceTransformerModePayloadStartsBrainstorming(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), nil, func() time.Time {
+		return time.Unix(1700000000, 0).UTC()
+	})
+
+	state, err := service.StartProjectWorkflowWithMode(ctx, ProjectID("proj-mode"), "brainstorming", "build pairing recovery", "transformer")
+	if err != nil {
+		t.Fatalf("StartProjectWorkflowWithMode: %v", err)
+	}
+	if state.Skill != "brainstorming" || state.Mode != "transformer" {
+		t.Fatalf("unexpected transformer state: %#v", state)
+	}
+	if state.Requirement != "build pairing recovery" || !state.AutoClearSpecGate || state.WorkflowStage != "spec" {
+		t.Fatalf("transformer metadata missing: %#v", state)
+	}
+}
+
+func TestSuperpowerServiceTransformerAutoClearsUserReview(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	projectID := ProjectID("proj-transformer")
+	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), nil, func() time.Time {
+		return time.Unix(1700000000, 0).UTC()
+	})
+
+	state, err := service.StartProjectWorkflow(ctx, projectID, "transformer", "build pairing recovery")
+	if err != nil {
+		t.Fatalf("StartProjectWorkflow: %v", err)
+	}
+	if state.Mode != "transformer" {
+		t.Fatalf("mode = %q", state.Mode)
+	}
+	if state.Requirement != "build pairing recovery" {
+		t.Fatalf("requirement = %q", state.Requirement)
+	}
+
+	for _, req := range []SuperpowerMilestoneRequest{
+		{Milestone: "context_explored"},
+		{Milestone: "visual_companion_decided"},
+		{Milestone: "clarifying_questions_complete"},
+		{Milestone: "approaches_proposed"},
+		{Milestone: "design_approved"},
+		{Milestone: "spec_written", SpecPath: "docs/superpowers/specs/2026-05-09-demo-design.md"},
+		{Milestone: "spec_committed", SpecCommit: "abc1234"},
+		{Milestone: "spec_self_reviewed", Note: "self-review passed"},
+	} {
+		state, err = service.RequestMilestone(ctx, projectID, req)
+		if err != nil {
+			t.Fatalf("RequestMilestone(%s): %v", req.Milestone, err)
+		}
+	}
+
+	if state.Status != SuperpowerStatusCleared {
+		t.Fatalf("status = %q", state.Status)
+	}
+	if state.Blocked {
+		t.Fatalf("transformer state should be unblocked")
+	}
+	if !state.Milestones["user_review_approved"] || !state.Milestones["writing_plans_ready"] {
+		t.Fatalf("auto-clear milestones missing: %#v", state.Milestones)
+	}
+	if state.WorkflowStage != "planning" {
+		t.Fatalf("workflow stage = %q", state.WorkflowStage)
+	}
+}

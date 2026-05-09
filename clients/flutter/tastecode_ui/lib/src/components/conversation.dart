@@ -682,6 +682,7 @@ class _MessageView extends StatelessWidget {
     required this.onStopTurn,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.isLatestAssistant = false,
   });
@@ -691,6 +692,7 @@ class _MessageView extends StatelessWidget {
   final VoidCallback onStopTurn;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
   final bool isLatestAssistant;
@@ -785,6 +787,7 @@ class _MessageView extends StatelessWidget {
                 selectableText: message.turnDone,
                 workspacePath: workspacePath,
                 onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
                 isLatestAssistant: isLatestAssistant,
                 assistantText: message.text,
@@ -807,6 +810,7 @@ class _MessageView extends StatelessWidget {
                 summary: turnSummary,
                 workspacePath: workspacePath,
                 onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
               ),
             ],
@@ -1543,11 +1547,13 @@ class _ArtifactLinkWrap extends StatelessWidget {
   const _ArtifactLinkWrap({
     required this.links,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
   final List<ArtifactFileLink> links;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -1556,16 +1562,18 @@ class _ArtifactLinkWrap extends StatelessWidget {
     if (links.isEmpty) {
       return const SizedBox.shrink();
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final link in links.take(10))
+        for (final link in links.take(10)) ...[
           _ArtifactLinkChip(
             link: link,
             onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
           ),
+          if (link != links.take(10).last) const SizedBox(height: 6),
+        ],
       ],
     );
   }
@@ -1575,11 +1583,13 @@ class _ArtifactLinkChip extends StatelessWidget {
   const _ArtifactLinkChip({
     required this.link,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
   final ArtifactFileLink link;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -1598,35 +1608,35 @@ class _ArtifactLinkChip extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: Tooltip(
           message: 'Left click to review, right click for actions',
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.insert_drive_file_outlined,
-                    size: 13,
-                    color: _blue,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      link.displayPath,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _blue,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        decoration: TextDecoration.underline,
-                        decorationColor: _blue,
-                      ),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: _sidebarBackground,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _line),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 13,
+                  color: _text,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    link.displayPath,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1639,6 +1649,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
   const _InlineArtifactFileLink({
     required this.link,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.color = _blue,
     this.fontSize = 12,
@@ -1646,6 +1657,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
 
   final ArtifactFileLink link;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
   final Color color;
@@ -1824,6 +1836,7 @@ List<Widget> _buildConversationElementWidgets(
   required bool selectableText,
   required String workspacePath,
   required ValueChanged<String> onShowArtifactInReview,
+  required ValueChanged<String> onOpenBrowserTarget,
   required Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact,
   required bool isLatestAssistant,
@@ -1858,6 +1871,7 @@ List<Widget> _buildConversationElementWidgets(
         onStopRunningTool: onStopTurn,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       ),
       'tools',
@@ -1880,6 +1894,7 @@ List<Widget> _buildConversationElementWidgets(
             selectable: selectableText,
             workspacePath: workspacePath,
             onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
           ),
           'text',
@@ -1919,6 +1934,7 @@ class _AssistantTextBlock extends StatelessWidget {
     required this.selectable,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
@@ -1926,6 +1942,7 @@ class _AssistantTextBlock extends StatelessWidget {
   final bool selectable;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -1937,7 +1954,9 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final artifactLinks = extractArtifactFileLinks(text, workspacePath);
+    final artifactLinks = selectable
+        ? extractArtifactFileLinks(text, workspacePath)
+        : const <ArtifactFileLink>[];
     Widget body;
     if (selectable) {
       body = _AssistantMarkdownBlock(
@@ -1946,6 +1965,7 @@ class _AssistantTextBlock extends StatelessWidget {
         baseStyle: _style,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
       );
     } else if (_assistantTextLooksMarkdown(text)) {
       body = _StreamingAssistantMarkdownBlock(
@@ -1953,6 +1973,7 @@ class _AssistantTextBlock extends StatelessWidget {
         baseStyle: _style,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
       );
     } else {
       body = _StreamingAssistantText(text: text, style: _style);
@@ -1968,6 +1989,7 @@ class _AssistantTextBlock extends StatelessWidget {
         _ArtifactLinkWrap(
           links: artifactLinks,
           onShowArtifactInReview: onShowArtifactInReview,
+          onOpenBrowserTarget: onOpenBrowserTarget,
           onOpenArtifact: onOpenArtifact,
         ),
       ],
@@ -1982,6 +2004,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
     required this.baseStyle,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
   });
 
   final String text;
@@ -1989,6 +2012,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
   final TextStyle baseStyle;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -2003,6 +2027,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
         href,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
       ),
     );
   }
@@ -2014,12 +2039,14 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
     required this.baseStyle,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
   });
 
   final String text;
   final TextStyle baseStyle;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
 
   @override
   State<_StreamingAssistantMarkdownBlock> createState() =>
@@ -2072,6 +2099,7 @@ class _StreamingAssistantMarkdownBlockState
                 href,
                 workspacePath: widget.workspacePath,
                 onShowArtifactInReview: widget.onShowArtifactInReview,
+                onOpenBrowserTarget: widget.onOpenBrowserTarget,
               ),
             ),
           ),
@@ -2084,13 +2112,22 @@ void _handleMarkdownHref(
   String? href, {
   required String workspacePath,
   required ValueChanged<String> onShowArtifactInReview,
+  required ValueChanged<String> onOpenBrowserTarget,
 }) {
   final value = href?.trim();
   if (value == null || value.isEmpty) {
     return;
   }
+  if (isHttpUrl(value)) {
+    onOpenBrowserTarget(value);
+    return;
+  }
   final artifactPath = markdownArtifactPath(value, workspacePath);
   if (artifactPath.isNotEmpty) {
+    if (isBrowserPreviewablePath(artifactPath)) {
+      onOpenBrowserTarget(artifactPath);
+      return;
+    }
     onShowArtifactInReview(artifactPath);
     return;
   }
@@ -2384,12 +2421,14 @@ class _TurnSummaryCard extends StatelessWidget {
     required this.summary,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
   final TurnToolSummary summary;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -2448,9 +2487,16 @@ class _TurnSummaryCard extends StatelessWidget {
           const SizedBox(height: 8),
           Column(
             children: [
-              for (final file in summary.changedFiles.take(8))
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
+              for (final file in summary.changedFiles.take(8)) ...[
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _sidebarBackground,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: _line),
+                  ),
                   child: Row(
                     children: [
                       Expanded(
@@ -2460,7 +2506,9 @@ class _TurnSummaryCard extends StatelessWidget {
                             workspacePath,
                           ),
                           onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenBrowserTarget: onOpenBrowserTarget,
                           onOpenArtifact: onOpenArtifact,
+                          color: _text,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2484,6 +2532,9 @@ class _TurnSummaryCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (file != summary.changedFiles.take(8).last)
+                  const SizedBox(height: 6),
+              ],
             ],
           ),
         ],
@@ -2547,6 +2598,7 @@ class _ToolCallSection extends StatelessWidget {
     this.onStopRunningTool,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
@@ -2555,6 +2607,7 @@ class _ToolCallSection extends StatelessWidget {
   final VoidCallback? onStopRunningTool;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -2603,6 +2656,7 @@ class _ToolCallSection extends StatelessWidget {
                       onStopRunningTool: onStopRunningTool,
                       workspacePath: workspacePath,
                       onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenBrowserTarget: onOpenBrowserTarget,
                       onOpenArtifact: onOpenArtifact,
                     )
                   : group.activity
@@ -2612,6 +2666,7 @@ class _ToolCallSection extends StatelessWidget {
                           onStopRunningTool: onStopRunningTool,
                           workspacePath: workspacePath,
                           onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenBrowserTarget: onOpenBrowserTarget,
                           onOpenArtifact: onOpenArtifact,
                         )
                       : _ToolRow(
@@ -2619,6 +2674,7 @@ class _ToolCallSection extends StatelessWidget {
                           onStopRunningTool: onStopRunningTool,
                           workspacePath: workspacePath,
                           onShowArtifactInReview: onShowArtifactInReview,
+                          onOpenBrowserTarget: onOpenBrowserTarget,
                           onOpenArtifact: onOpenArtifact,
                         ),
             ),
@@ -2635,6 +2691,7 @@ class _ToolActivityBlock extends StatefulWidget {
     this.onStopRunningTool,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
@@ -2643,6 +2700,7 @@ class _ToolActivityBlock extends StatefulWidget {
   final VoidCallback? onStopRunningTool;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -2822,6 +2880,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                                 workspacePath: widget.workspacePath,
                                 onShowArtifactInReview:
                                     widget.onShowArtifactInReview,
+                                onOpenBrowserTarget: widget.onOpenBrowserTarget,
                                 onOpenArtifact: widget.onOpenArtifact,
                               ),
                             ),
@@ -2844,12 +2903,14 @@ class _ActivityToolLine extends StatelessWidget {
     required this.tool,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
   final RuntimeTool tool;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -2885,6 +2946,7 @@ class _ActivityToolLine extends StatelessWidget {
               ? _InlineArtifactFileLink(
                   link: artifactLink,
                   onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenBrowserTarget: onOpenBrowserTarget,
                   onOpenArtifact: onOpenArtifact,
                   color: titleColor,
                   fontSize: _responsiveToolCallFontSize(context),
@@ -3006,6 +3068,7 @@ class _ToolRow extends StatefulWidget {
     this.onStopRunningTool,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
@@ -3013,6 +3076,7 @@ class _ToolRow extends StatefulWidget {
   final VoidCallback? onStopRunningTool;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -3095,6 +3159,7 @@ class _ToolRowState extends State<_ToolRow> {
                               link: changeArtifactLink,
                               onShowArtifactInReview:
                                   widget.onShowArtifactInReview,
+                              onOpenBrowserTarget: widget.onOpenBrowserTarget,
                               onOpenArtifact: widget.onOpenArtifact,
                               color: titleColor,
                               fontSize: _responsiveToolCallFontSize(context),
@@ -3175,6 +3240,7 @@ class _ToolRowState extends State<_ToolRow> {
                   summary: summary,
                   workspacePath: widget.workspacePath,
                   onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenBrowserTarget: widget.onOpenBrowserTarget,
                   onOpenArtifact: widget.onOpenArtifact,
                 ),
             ],
@@ -3487,6 +3553,7 @@ class _CompactToolDetail extends StatelessWidget {
     required this.summary,
     required this.workspacePath,
     required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
@@ -3494,6 +3561,7 @@ class _CompactToolDetail extends StatelessWidget {
   final ToolLineSummary summary;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -3557,6 +3625,7 @@ class _CompactToolDetail extends StatelessWidget {
                         workspacePath,
                       ),
                       onShowArtifactInReview: onShowArtifactInReview,
+                      onOpenBrowserTarget: onOpenBrowserTarget,
                       onOpenArtifact: onOpenArtifact,
                       fontSize: _responsiveToolCallFontSize(context),
                     ),

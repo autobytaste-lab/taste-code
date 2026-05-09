@@ -2733,3 +2733,28 @@ func TestStatusIncludesSuperpowerGate(t *testing.T) {
 		t.Fatalf("unexpected output: %s", out)
 	}
 }
+
+func TestSuperpowerPayloadFromTextTransformer(t *testing.T) {
+	payload, err := superpowerPayloadFromText(`transformer "build pairing recovery"`)
+	if err != nil {
+		t.Fatalf("superpowerPayloadFromText: %v", err)
+	}
+	if !strings.Contains(payload, `"action":"transformer"`) {
+		t.Fatalf("payload missing action: %s", payload)
+	}
+	if !strings.Contains(payload, `"args":"build pairing recovery"`) {
+		t.Fatalf("payload missing args: %s", payload)
+	}
+}
+
+func TestSuperpowerTransformerAliases(t *testing.T) {
+	for _, action := range []string{"transform", "auto"} {
+		payload, err := superpowerPayloadFromText(action + ` "build pairing recovery"`)
+		if err != nil {
+			t.Fatalf("%s payload: %v", action, err)
+		}
+		if !strings.Contains(payload, `"action":"`+action+`"`) {
+			t.Fatalf("payload missing action %s: %s", action, payload)
+		}
+	}
+}

@@ -7,6 +7,7 @@ void main() {
     final files = [
       File('lib/src/components/sidebar.dart'),
       File('lib/src/components/review_panel.dart'),
+      File('lib/src/components/composer.dart'),
     ];
 
     for (final file in files) {
@@ -22,5 +23,16 @@ void main() {
             '${file.path} has a Scrollbar wrapping a ListView without an explicit shared ScrollController.',
       );
     }
+  });
+
+  test('composer todo popup does not truncate the task list', () {
+    final source = File('lib/src/components/composer.dart').readAsStringSync();
+
+    expect(
+      source.contains('todos.take(6)'),
+      isFalse,
+      reason: 'The todo popup should scroll all tasks instead of showing six.',
+    );
+    expect(source.contains('itemCount: widget.todos.length'), isTrue);
   });
 }

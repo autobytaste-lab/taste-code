@@ -2927,6 +2927,53 @@ diff --git a/lib/main.dart b/lib/main.dart
       contains('pair again'),
     );
   });
+
+  test('ProjectSuperpowerState parses transformer metadata', () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'mode': 'transformer',
+      'requirement': 'build pairing recovery',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'planning',
+      'selected_skills': ['brainstorming', 'writing-plans'],
+      'status': 'cleared',
+      'blocked': false,
+      'next_required': 'writing_plans_ready',
+      'milestones': {'writing_plans_ready': true},
+    });
+
+    expect(state.mode, 'transformer');
+    expect(state.requirement, 'build pairing recovery');
+    expect(state.autoClearSpecGate, isTrue);
+    expect(state.workflowStage, 'planning');
+    expect(state.selectedSkills, ['brainstorming', 'writing-plans']);
+    expect(state.isTransformer, isTrue);
+  });
+
+  test('RuntimeSuperpowerStatus parses transformer metadata', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'brainstorming',
+      'mode': 'transformer',
+      'requirement': 'build pairing recovery',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'planning',
+      'gate': 'brainstorming_hard_gate',
+      'status': 'cleared',
+      'next_required': 'writing_plans_ready',
+      'blocked': false,
+      'message':
+          'Transformer mode auto-cleared the spec gate; writing-plans is allowed.',
+    });
+
+    expect(status.mode, 'transformer');
+    expect(status.requirement, 'build pairing recovery');
+    expect(status.autoClearSpecGate, isTrue);
+    expect(status.workflowStage, 'planning');
+    expect(status.label, 'brainstorming · transformer · cleared');
+  });
 }
 
 Future<void> _runTestGit(String cwd, List<String> args) async {
