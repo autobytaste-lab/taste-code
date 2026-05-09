@@ -101,6 +101,21 @@ void main() {
     expect(store.activeChatId, 'chat-3');
   });
 
+  test('ConversationStore keeps background text out of hydrated detail', () {
+    final store = ConversationStore(
+      cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+    );
+    final active = ChatConversation(id: 'active', title: 'Active');
+    store.activateHydrated(active);
+    store.upsertSummary(ConversationSummary(chatId: 'background', title: 'Bg'));
+
+    store.applyBackgroundText('background', 'large streamed chunk');
+
+    expect(store.detailFor('background'), isNull);
+    expect(store.summaryFor('background')!.preview, 'large streamed chunk');
+    expect(store.detailFor('active'), isNotNull);
+  });
+
   test('ProjectChatHistoryItem parses live summary fields', () {
     final item = ProjectChatHistoryItem.fromJson({
       'chatId': 'chat-1',
