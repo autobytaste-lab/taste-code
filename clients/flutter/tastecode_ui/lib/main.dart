@@ -22,6 +22,7 @@ part 'src/components/server_control.dart';
 part 'src/components/superpower_panel.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
+part 'src/data/mobile_runtime_models.dart';
 
 const _defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
@@ -1777,7 +1778,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _subscribeProjectSuperpower(String projectID) {
     unawaited(_superpowerSubscription?.cancel());
-    _superpowerSubscription = _api.streamProjectSuperpowerEvents(projectID).listen(
+    _superpowerSubscription =
+        _api.streamProjectSuperpowerEvents(projectID).listen(
       (event) {
         if (!mounted) {
           return;
