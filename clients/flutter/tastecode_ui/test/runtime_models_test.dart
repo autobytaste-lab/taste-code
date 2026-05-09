@@ -362,6 +362,45 @@ void main() {
     expect(client.body['spec_commit'], 'abc123');
   });
 
+  test('TasteCodeApi.startProjectSuperpower can request transformer mode',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'project_id': 'proj-1',
+        'active': true,
+        'skill': 'brainstorming',
+        'mode': 'transformer',
+        'requirement': 'build pairing recovery',
+        'auto_clear_spec_gate': true,
+        'workflow_stage': 'spec',
+        'status': 'active',
+        'blocked': true,
+        'next_required': 'context_explored',
+        'milestones': {'context_explored': false},
+        'available_actions': [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://localhost:8765', client: client);
+
+    final state = await api.startProjectSuperpower(
+      'proj-1',
+      skill: 'brainstorming',
+      args: 'build pairing recovery',
+      mode: 'transformer',
+    );
+
+    expect(state.isTransformer, isTrue);
+    expect(state.requirement, 'build pairing recovery');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+    expect(client.body, {
+      'skill': 'brainstorming',
+      'args': 'build pairing recovery',
+      'mode': 'transformer',
+    });
+  });
+
   test('TasteCodeApi parses project Superpower SSE state frames', () async {
     final streamClient = _CaptureStreamClient(
       statusCode: 200,
@@ -2766,6 +2805,25 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(client.path, '/api/workspaces');
     expect(client.body, {'name': 'Demo', 'path': '/repo/demo'});
     expect(list.workspace?.path, '/repo/demo');
+  });
+
+  test('TasteCodeApi removeWorkspace deletes registry payload', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspace': {'name': 'Demo', 'path': '/repo/demo'},
+        'workspaces': const [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.removeWorkspace(path: '/repo/demo');
+
+    expect(client.method, 'DELETE');
+    expect(client.path, '/api/workspaces');
+    expect(client.body, {'path': '/repo/demo'});
+    expect(list.workspace?.path, '/repo/demo');
+    expect(list.workspaces, isEmpty);
   });
 
   test('workspace registry unavailable errors are detected for local fallback',

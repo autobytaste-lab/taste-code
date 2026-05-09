@@ -795,6 +795,20 @@ class TasteCodeApi {
     return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeWorkspaceList> removeWorkspace({
+    required String path,
+  }) async {
+    final request = http.Request('DELETE', _uri('/api/workspaces'))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'path': path.trim()});
+    final streamedResponse = await _client.send(request);
+    final response = await http.Response.fromStream(streamedResponse);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeSession> fetchSession() async {
     final response =
         await _client.get(_uri('/api/session')).timeout(_shortRequestTimeout);
@@ -1677,13 +1691,18 @@ class TasteCodeApi {
     String projectId, {
     String skill = 'brainstorming',
     String args = '',
+    String mode = '',
   }) async {
+    final body = <String, String>{'skill': skill, 'args': args};
+    if (mode.trim().isNotEmpty) {
+      body['mode'] = mode.trim();
+    }
     final response = await _client.post(
       _uri(
         '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start',
       ),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'skill': skill, 'args': args}),
+      body: jsonEncode(body),
     );
     if (response.statusCode != 201) {
       throw TasteCodeApiException(response.statusCode, response.body);
