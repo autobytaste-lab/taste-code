@@ -62,6 +62,45 @@ void main() {
     expect(updated.hydrated, isFalse);
   });
 
+  test('ConversationDetail hydrates from project chat conversation', () {
+    final project = ProjectChatConversation(
+      chatId: 'chat-2',
+      title: 'Hydrated chat',
+      messages: [
+        ProjectChatMessage(role: 'user', text: 'Hello'),
+        ProjectChatMessage(role: 'assistant', text: 'Hi there'),
+      ],
+    );
+
+    final detail = ConversationDetail.fromProjectConversation(
+      project,
+      workspacePath: '/repo',
+    );
+
+    expect(detail.chat.id, 'chat-2');
+    expect(detail.chat.workspacePath, '/repo');
+    expect(detail.chat.messages, hasLength(2));
+    expect(detail.hydratedThrough, isNotEmpty);
+  });
+
+  test('ConversationStore compacts least recently used inactive detail', () {
+    final store = ConversationStore(
+      cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+    );
+    final first = ChatConversation(id: 'chat-1', title: 'One');
+    final second = ChatConversation(id: 'chat-2', title: 'Two');
+    final third = ChatConversation(id: 'chat-3', title: 'Three');
+
+    store.activateHydrated(first);
+    store.activateHydrated(second);
+    store.activateHydrated(third);
+
+    expect(store.detailFor('chat-3'), isNotNull);
+    expect(store.detailFor('chat-2'), isNotNull);
+    expect(store.detailFor('chat-1'), isNull);
+    expect(store.activeChatId, 'chat-3');
+  });
+
   test('projectNameFromPath derives readable project names', () {
     expect(
         projectNameFromPath('/Users/dev/workspace/taste-code'), 'taste-code');
