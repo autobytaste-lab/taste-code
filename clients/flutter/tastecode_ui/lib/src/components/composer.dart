@@ -2773,6 +2773,8 @@ class _ComposerTextInput extends StatelessWidget {
         SingleActivator(LogicalKeyboardKey.enter, meta: true): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.enter, control: true):
             ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, shift: true):
+            ActivateIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
@@ -2803,6 +2805,17 @@ class _ComposerTextInput extends StatelessWidget {
             ),
           ),
           onSubmitted: (_) => onSubmit(),
+          onChanged: (value) {
+            if (!mobileLayout || !value.endsWith('\n')) {
+              return;
+            }
+            final next = value.replaceFirst(RegExp(r'\n+$'), '');
+            controller.value = TextEditingValue(
+              text: next,
+              selection: TextSelection.collapsed(offset: next.length),
+            );
+            onSubmit();
+          },
         ),
       ),
     );

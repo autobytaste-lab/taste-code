@@ -123,6 +123,96 @@ class TurnToolSummary {
       changedFiles.fold<int>(0, (sum, file) => sum + file.removed);
 }
 
+TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
+  final map = _jsonMap(payload);
+  if (map.isEmpty) {
+    return null;
+  }
+  for (final key in const [
+    'turnSummary',
+    'turn_summary',
+    'turnDiff',
+    'turn_diff',
+    'diffSummary',
+    'diff_summary',
+    'gitDiffSummary',
+    'git_diff_summary',
+  ]) {
+    final nested = parseTurnSummaryPayload(map[key]);
+    if (nested != null) {
+      return nested;
+    }
+  }
+
+  final rawDiff = _string(
+    map['gitDiff'],
+    fallback: _string(map['git_diff'],
+        fallback: _string(map['diff'], fallback: _string(map['rawDiff']))),
+  );
+  final files = <String, DiffFileSummary>{};
+
+  void addFile(DiffFileSummary file) {
+    final path = file.path.trim();
+    if (path.isEmpty) {
+      return;
+    }
+    final existing = files[path];
+    files[path] = existing == null
+        ? file
+        : DiffFileSummary(
+            path: existing.path,
+            added: existing.added + file.added,
+            removed: existing.removed + file.removed,
+          );
+  }
+
+  for (final key in const [
+    'changedFiles',
+    'changed_files',
+    'files',
+    'fileChanges',
+    'file_changes',
+  ]) {
+    for (final item in _list(map[key])) {
+      final record = _jsonMap(item);
+      if (record.isNotEmpty) {
+        final path = _changedFileRecordPath(record);
+        if (path.isEmpty) {
+          continue;
+        }
+        final added = _int(record['addedLines'],
+            fallback: _int(record['added_lines'],
+                fallback: _int(record['additions'],
+                    fallback: _int(record['added']))));
+        final removed = _int(record['removedLines'],
+            fallback: _int(record['removed_lines'],
+                fallback: _int(record['deletions'],
+                    fallback: _int(record['removed']))));
+        addFile(DiffFileSummary(path: path, added: added, removed: removed));
+        continue;
+      }
+      final path = item.toString().trim();
+      if (path.isNotEmpty && _looksLikePath(path)) {
+        addFile(DiffFileSummary(path: path, added: 0, removed: 0));
+      }
+    }
+  }
+
+  if (rawDiff.trim().isNotEmpty) {
+    for (final file in parseDiffFileSummaries(rawDiff)) {
+      addFile(file);
+    }
+  }
+
+  if (files.isEmpty && rawDiff.trim().isEmpty) {
+    return null;
+  }
+  return TurnToolSummary(
+    changedFiles: files.values.take(12).toList(),
+    rawDiff: rawDiff,
+  );
+}
+
 TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
   final files = <String, DiffFileSummary>{};
   final rawDiffs = <String>[];
@@ -157,9 +247,74 @@ TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
     if (message.role != MessageRole.assistant) {
       continue;
     }
-    return buildTurnToolSummary(message.tools.values.toList());
+    return message.turnSummary ??
+        buildTurnToolSummary(message.tools.values.toList());
   }
   return null;
+}
+
+List<String> askQuickAnswerSuggestions(
+  RuntimeAsk ask, {
+  String assistantText = '',
+}) {
+  if (ask.answered) {
+    return const [];
+  }
+  if (ask.options.isNotEmpty) {
+    return ask.options.take(4).toList();
+  }
+  final context = '${ask.question}\n$assistantText'.toLowerCase();
+  final suggestions = <String>[];
+
+  void add(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final key = trimmed.toLowerCase();
+    if (suggestions.any((item) => item.toLowerCase() == key)) {
+      return;
+    }
+    suggestions.add(trimmed);
+  }
+
+  if (context.contains('approve') ||
+      context.contains('approval') ||
+      context.contains('approved') ||
+      context.contains('spec') ||
+      context.contains('plan') ||
+      context.contains('design')) {
+    add('Approved');
+  }
+  if (context.contains('right') ||
+      context.contains('correct') ||
+      context.contains('sounds good') ||
+      context.contains('ok?') ||
+      context.contains('okay?')) {
+    add('Right');
+  }
+  if (context.contains('accept') ||
+      context.contains('confirm') ||
+      context.contains('proceed')) {
+    add('Accept');
+  }
+  if (context.contains('implement') ||
+      context.contains('build') ||
+      context.contains('continue') ||
+      context.contains('start') ||
+      context.contains('next')) {
+    add("Let's implement");
+  }
+  if (context.contains('yes') ||
+      context.contains('should i') ||
+      context.contains('do you want') ||
+      context.contains('?')) {
+    add('Yes');
+  }
+  add('Approved');
+  add('Yes');
+  add("Let's implement");
+  return suggestions.take(4).toList();
 }
 
 class ToolLineSummary {
@@ -267,7 +422,10 @@ bool isExecutionTool(RuntimeTool tool) {
 
 bool isFileChangeTool(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
-  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+  if (simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      simple == 'update') {
     return true;
   }
   if (_hasPatchChangeInput(tool.input)) {
@@ -329,10 +487,12 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final isFileOperation = simple == 'read' ||
       simple == 'edit' ||
       simple == 'write' ||
-      simple == 'create';
+      simple == 'create' ||
+      simple == 'update';
   final hasFileChange = simple == 'edit' ||
       simple == 'write' ||
       simple == 'create' ||
+      simple == 'update' ||
       patchLines.isNotEmpty ||
       hasPatchInput;
   final hasFileTarget =
@@ -503,7 +663,10 @@ List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
   }
 
   final simple = simplifyToolName(tool.name);
-  if (simple == 'edit' || simple == 'write' || simple == 'create') {
+  if (simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      simple == 'update') {
     final summary = buildToolLineSummary(tool);
     if (summary.filePath.isNotEmpty) {
       return [
@@ -551,7 +714,23 @@ List<DiffFileSummary> _changedFileRecordSummaries(
 
   collect(_list(outputMap['changedFiles']), allowZeroChange: true);
   collect(_list(outputMap['changed_files']), allowZeroChange: true);
+  collect(_list(outputMap['fileChanges']), allowZeroChange: true);
+  collect(_list(outputMap['file_changes']), allowZeroChange: true);
+  collect(_list(outputMap['resultFiles']), allowZeroChange: true);
+  collect(_list(outputMap['result_files']), allowZeroChange: true);
+  collect(_list(outputMap['editedFiles']), allowZeroChange: true);
+  collect(_list(outputMap['edited_files']), allowZeroChange: true);
   collect(_list(outputMap['files']), allowZeroChange: false);
+  collect([
+    outputMap['changedFile'],
+    outputMap['changed_file'],
+    outputMap['fileChange'],
+    outputMap['file_change'],
+    outputMap['resultFile'],
+    outputMap['result_file'],
+    outputMap['editedFile'],
+    outputMap['edited_file'],
+  ], allowZeroChange: true);
   return files;
 }
 
@@ -560,6 +739,21 @@ String _changedFileRecordPath(Map<String, dynamic> record) {
     'path',
     'filePath',
     'file_path',
+    'filepath',
+    'absolutePath',
+    'absolute_path',
+    'resultPath',
+    'result_path',
+    'resultFile',
+    'result_file',
+    'changedFile',
+    'changed_file',
+    'editedFile',
+    'edited_file',
+    'targetFile',
+    'target_file',
+    'targetPath',
+    'target_path',
     'file',
     'name',
   ]) {
@@ -616,7 +810,21 @@ _DiffTotals _countChangedFileRecords(Map<String, dynamic> outputMap) {
   final records = [
     ..._list(outputMap['changedFiles']),
     ..._list(outputMap['changed_files']),
+    ..._list(outputMap['fileChanges']),
+    ..._list(outputMap['file_changes']),
+    ..._list(outputMap['resultFiles']),
+    ..._list(outputMap['result_files']),
+    ..._list(outputMap['editedFiles']),
+    ..._list(outputMap['edited_files']),
     ..._list(outputMap['files']),
+    outputMap['changedFile'],
+    outputMap['changed_file'],
+    outputMap['fileChange'],
+    outputMap['file_change'],
+    outputMap['resultFile'],
+    outputMap['result_file'],
+    outputMap['editedFile'],
+    outputMap['edited_file'],
   ];
   var files = 0;
   var added = 0;
@@ -728,26 +936,74 @@ String _toolFilePath(
     outputMap['filePath'],
     outputMap['path'],
     outputMap['file_path'],
+    outputMap['filepath'],
+    outputMap['absolutePath'],
     outputMap['absolute_path'],
+    outputMap['resultPath'],
+    outputMap['result_path'],
+    outputMap['resultFile'],
+    outputMap['result_file'],
+    outputMap['changedFile'],
+    outputMap['changed_file'],
+    outputMap['editedFile'],
+    outputMap['edited_file'],
+    outputMap['targetFile'],
+    outputMap['target_file'],
     _findNestedToolValue(outputMap, 'filePath'),
     _findNestedToolValue(outputMap, 'file_path'),
+    _findNestedToolValue(outputMap, 'filepath'),
     _findNestedToolValue(outputMap, 'path'),
+    _findNestedToolValue(outputMap, 'absolutePath'),
     _findNestedToolValue(outputMap, 'absolute_path'),
+    _findNestedToolValue(outputMap, 'resultPath'),
+    _findNestedToolValue(outputMap, 'result_path'),
+    _findNestedToolValue(outputMap, 'resultFile'),
+    _findNestedToolValue(outputMap, 'result_file'),
+    _findNestedToolValue(outputMap, 'changedFile'),
+    _findNestedToolValue(outputMap, 'changed_file'),
+    _findNestedToolValue(outputMap, 'editedFile'),
+    _findNestedToolValue(outputMap, 'edited_file'),
     _findNestedToolValue(outputMap, 'targetPath'),
     _findNestedToolValue(outputMap, 'target_path'),
+    _findNestedToolValue(outputMap, 'targetFile'),
+    _findNestedToolValue(outputMap, 'target_file'),
     inputMap['path'],
     inputMap['filePath'],
     inputMap['file_path'],
+    inputMap['filepath'],
+    inputMap['absolutePath'],
     inputMap['absolute_path'],
+    inputMap['resultPath'],
+    inputMap['result_path'],
+    inputMap['resultFile'],
+    inputMap['result_file'],
+    inputMap['changedFile'],
+    inputMap['changed_file'],
+    inputMap['editedFile'],
+    inputMap['edited_file'],
     inputMap['targetPath'],
     inputMap['target_path'],
+    inputMap['targetFile'],
+    inputMap['target_file'],
     inputMap['file'],
     _findNestedToolValue(inputMap, 'filePath'),
     _findNestedToolValue(inputMap, 'file_path'),
+    _findNestedToolValue(inputMap, 'filepath'),
     _findNestedToolValue(inputMap, 'path'),
+    _findNestedToolValue(inputMap, 'absolutePath'),
     _findNestedToolValue(inputMap, 'absolute_path'),
+    _findNestedToolValue(inputMap, 'resultPath'),
+    _findNestedToolValue(inputMap, 'result_path'),
+    _findNestedToolValue(inputMap, 'resultFile'),
+    _findNestedToolValue(inputMap, 'result_file'),
+    _findNestedToolValue(inputMap, 'changedFile'),
+    _findNestedToolValue(inputMap, 'changed_file'),
+    _findNestedToolValue(inputMap, 'editedFile'),
+    _findNestedToolValue(inputMap, 'edited_file'),
     _findNestedToolValue(inputMap, 'targetPath'),
     _findNestedToolValue(inputMap, 'target_path'),
+    _findNestedToolValue(inputMap, 'targetFile'),
+    _findNestedToolValue(inputMap, 'target_file'),
   ]) {
     final text = _string(value).trim();
     if (text.isNotEmpty) {
@@ -1679,7 +1935,10 @@ String toolOutputPreview(RuntimeTool tool) {
   if (simple == 'search') {
     return _searchToolOutputPreview(parsed);
   }
-  if (simple == 'write' || simple == 'edit' || simple == 'create') {
+  if (simple == 'write' ||
+      simple == 'edit' ||
+      simple == 'create' ||
+      simple == 'update') {
     return _fileChangeToolOutputPreview(tool, parsed);
   }
   if (simple == 'todo') {
@@ -1915,6 +2174,7 @@ String _fileChangeToolOutputPreview(
   if (totals.added > 0 || totals.removed > 0) {
     parts.add('+${totals.added} -${totals.removed}');
   }
+  parts.add('review changes');
   return parts.join(' · ');
 }
 
@@ -2230,7 +2490,7 @@ String toolTitle(RuntimeTool tool) {
 
 String simplifyToolName(String raw) {
   final name = raw.trim().toLowerCase();
-  if (name.contains('edit')) {
+  if (name.contains('edit') || name.contains('update')) {
     return 'edit';
   }
   if (name.contains('write')) {
@@ -2857,4 +3117,72 @@ Color? _ansiColor(int code) {
     37 || 97 => _terminalText,
     _ => null,
   };
+}
+
+List<SidebarProject> mergeSidebarProjects({
+  required String runtimeWorkspacePath,
+  required String activeWorkspacePath,
+  required Iterable<SidebarProject> savedProjects,
+}) {
+  final runtimePath = normalizeWorkspacePath(runtimeWorkspacePath);
+  final activePath = normalizeWorkspacePath(activeWorkspacePath);
+  final projects = <SidebarProject>[
+    SidebarProject(
+      name: projectNameFromPath(runtimePath, fallback: 'taste-code'),
+      path: runtimePath,
+      active: sameWorkspacePath(activePath, runtimePath),
+      runtime: true,
+    ),
+  ];
+  final seen = <String>{normalizeWorkspacePath(runtimePath)};
+  for (final project in savedProjects) {
+    final path = normalizeWorkspacePath(project.path);
+    if (path.isEmpty || sameWorkspacePath(path, runtimePath)) {
+      continue;
+    }
+    final key = path.toLowerCase();
+    if (!seen.add(key)) {
+      continue;
+    }
+    projects.add(SidebarProject(
+      name: project.name.trim().isEmpty
+          ? projectNameFromPath(path, fallback: 'Project')
+          : project.name.trim(),
+      path: path,
+      active: sameWorkspacePath(path, activePath),
+      runtime: false,
+    ));
+  }
+  return projects;
+}
+
+List<SidebarProject> sidebarProjectsFromRuntimeWorkspaces(
+  Iterable<RuntimeWorkspaceEntry> workspaces,
+) {
+  return [
+    for (final workspace in workspaces)
+      if (workspace.path.trim().isNotEmpty)
+        SidebarProject(
+          name: workspace.name.trim().isEmpty
+              ? projectNameFromPath(workspace.path, fallback: 'Project')
+              : workspace.name.trim(),
+          path: normalizeWorkspacePath(workspace.path),
+        ),
+  ];
+}
+
+ChatConversation createFreshLocalChat({
+  required List<ChatConversation> chats,
+  required String workspacePath,
+  required String Function() nextId,
+  RuntimeContext? context,
+}) {
+  final chat = ChatConversation(
+    id: nextId(),
+    title: 'New chat',
+    workspacePath: normalizeWorkspacePath(workspacePath),
+    context: context,
+  );
+  chats.insert(0, chat);
+  return chat;
 }

@@ -12,10 +12,19 @@ class _ReviewPanel extends StatelessWidget {
     required this.mode,
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.superpowerState,
+    required this.superpowerConnected,
+    required this.superpowerBusy,
+    required this.superpowerTabAvailable,
+    required this.superpowerTabOpen,
     required this.onModeChanged,
     required this.onSelectMarkdown,
     required this.onCloseMode,
     required this.onRestoreMode,
+    required this.onStartSuperpower,
+    required this.onRequestSuperpowerMilestone,
+    required this.onApproveSuperpower,
+    required this.onRefreshSuperpower,
     required this.onCloseMarkdown,
     required this.onRefresh,
     required this.onReadMarkdownArtifact,
@@ -30,10 +39,19 @@ class _ReviewPanel extends StatelessWidget {
   final ReviewPanelMode mode;
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final ProjectSuperpowerState superpowerState;
+  final bool superpowerConnected;
+  final bool superpowerBusy;
+  final bool superpowerTabAvailable;
+  final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<String> onSelectMarkdown;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
+  final Future<void> Function() onStartSuperpower;
+  final Future<void> Function(String milestone) onRequestSuperpowerMilestone;
+  final Future<void> Function() onApproveSuperpower;
+  final Future<void> Function() onRefreshSuperpower;
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
   final Future<String> Function(_MarkdownArtifactTab tab)
@@ -55,18 +73,23 @@ class _ReviewPanel extends StatelessWidget {
       markdownTabs,
       selectedMarkdownArtifactPath,
     );
-    final effectiveMode = _effectiveReviewPanelMode(
+    final effectiveMode = effectiveReviewPanelMode(
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
+      superpowerTabAvailable: superpowerTabAvailable,
+      superpowerTabOpen: superpowerTabOpen,
     );
     final headerTotals = effectiveMode == ReviewPanelMode.review
         ? (hasReviewSummaryChanges ? reviewTotals : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
-    final hasOpenTabs =
-        todosTabOpen || reviewTabOpen || markdownTabs.isNotEmpty;
+    final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
+    final hasOpenTabs = todosTabOpen ||
+        reviewTabOpen ||
+        superpowerVisible ||
+        markdownTabs.isNotEmpty;
     return Container(
       decoration: const BoxDecoration(
         color: _sidebarBackground,
@@ -115,6 +138,20 @@ class _ReviewPanel extends StatelessWidget {
                                 onClose: () =>
                                     onCloseMode(ReviewPanelMode.review),
                               ),
+                            if (superpowerVisible) ...[
+                              if (todosTabOpen || reviewTabOpen)
+                                const SizedBox(width: 8),
+                              _ReviewModeTab(
+                                label: 'Superpower',
+                                icon: Icons.bolt,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.superpower,
+                                onTap: () =>
+                                    onModeChanged(ReviewPanelMode.superpower),
+                                onClose: () =>
+                                    onCloseMode(ReviewPanelMode.superpower),
+                              ),
+                            ],
                             for (final tab in markdownTabs) ...[
                               const SizedBox(width: 8),
                               _ReviewModeTab(
@@ -136,6 +173,8 @@ class _ReviewPanel extends StatelessWidget {
                     _ReviewRestoreTabsButton(
                       todosTabOpen: todosTabOpen,
                       reviewTabOpen: reviewTabOpen,
+                      superpowerTabAvailable: superpowerTabAvailable,
+                      superpowerTabOpen: superpowerTabOpen,
                       onRestoreMode: onRestoreMode,
                     ),
                     IconButton(
@@ -189,6 +228,28 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.superpower)
+                  Row(
+                    children: [
+                      const Icon(Icons.bolt, size: 16, color: _blue),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Superpower workflow',
+                        style: TextStyle(
+                          color: _text,
+                          fontWeight: FontWeight.w400,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        superpowerState.active
+                            ? superpowerState.status
+                            : 'inactive',
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ],
+                  )
                 else if (selectedMarkdownTab != null)
                   _MarkdownArtifactHeader(tab: selectedMarkdownTab)
                 else
@@ -209,12 +270,23 @@ class _ReviewPanel extends StatelessWidget {
                             selectedArtifactPath: selectedArtifactPath,
                             onRefresh: onRefresh,
                           )
-                        : selectedMarkdownTab == null
-                            ? const _EmptyRightPanelTabsView()
-                            : _MarkdownArtifactView(
-                                tab: selectedMarkdownTab,
-                                onRead: onReadMarkdownArtifact,
-                              ),
+                        : effectiveMode == ReviewPanelMode.superpower
+                            ? SuperpowerPanel(
+                                state: superpowerState,
+                                connected: superpowerConnected,
+                                busy: superpowerBusy,
+                                onStart: onStartSuperpower,
+                                onRequestMilestone:
+                                    onRequestSuperpowerMilestone,
+                                onApprove: onApproveSuperpower,
+                                onRefresh: onRefreshSuperpower,
+                              )
+                            : selectedMarkdownTab == null
+                                ? const _EmptyRightPanelTabsView()
+                                : _MarkdownArtifactView(
+                                    tab: selectedMarkdownTab,
+                                    onRead: onReadMarkdownArtifact,
+                                  ),
           ),
         ],
       ),
@@ -222,7 +294,7 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review, markdown }
+enum ReviewPanelMode { todos, review, markdown, superpower }
 
 class _MarkdownArtifactTab {
   const _MarkdownArtifactTab({
@@ -248,16 +320,22 @@ class _MarkdownArtifactTab {
   final String title;
 }
 
-ReviewPanelMode _effectiveReviewPanelMode({
+ReviewPanelMode effectiveReviewPanelMode({
   required ReviewPanelMode mode,
   required bool todosTabOpen,
   required bool reviewTabOpen,
   required bool hasMarkdownTabs,
+  required bool superpowerTabAvailable,
+  required bool superpowerTabOpen,
 }) {
+  final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
   if (mode == ReviewPanelMode.todos && todosTabOpen) {
     return mode;
   }
   if (mode == ReviewPanelMode.review && reviewTabOpen) {
+    return mode;
+  }
+  if (mode == ReviewPanelMode.superpower && superpowerVisible) {
     return mode;
   }
   if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
@@ -268,6 +346,9 @@ ReviewPanelMode _effectiveReviewPanelMode({
   }
   if (reviewTabOpen) {
     return ReviewPanelMode.review;
+  }
+  if (superpowerVisible) {
+    return ReviewPanelMode.superpower;
   }
   return ReviewPanelMode.markdown;
 }
@@ -560,16 +641,22 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
   const _ReviewRestoreTabsButton({
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.superpowerTabAvailable,
+    required this.superpowerTabOpen,
     required this.onRestoreMode,
   });
 
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool superpowerTabAvailable;
+  final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
 
   @override
   Widget build(BuildContext context) {
-    final hasClosedTabs = !todosTabOpen || !reviewTabOpen;
+    final hasClosedTabs = !todosTabOpen ||
+        !reviewTabOpen ||
+        (superpowerTabAvailable && !superpowerTabOpen);
     return PopupMenuButton<ReviewPanelMode>(
       tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
       enabled: hasClosedTabs,
@@ -590,6 +677,14 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
             child: _ArtifactMenuRow(
               icon: Icons.fact_check_outlined,
               label: 'Open Review',
+            ),
+          ),
+        if (superpowerTabAvailable && !superpowerTabOpen)
+          const PopupMenuItem(
+            value: ReviewPanelMode.superpower,
+            child: _ArtifactMenuRow(
+              icon: Icons.bolt,
+              label: 'Open Superpower',
             ),
           ),
       ],
@@ -726,14 +821,28 @@ class _MarkdownArtifactViewState extends State<_MarkdownArtifactView> {
   }
 }
 
-class _MarkdownArtifactDocument extends StatelessWidget {
+class _MarkdownArtifactDocument extends StatefulWidget {
   const _MarkdownArtifactDocument({required this.data});
 
   final String data;
 
   @override
+  State<_MarkdownArtifactDocument> createState() =>
+      _MarkdownArtifactDocumentState();
+}
+
+class _MarkdownArtifactDocumentState extends State<_MarkdownArtifactDocument> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final blocks = _splitMarkdownArtifactBlocks(data);
+    final blocks = _splitMarkdownArtifactBlocks(widget.data);
     final styleSheet = _assistantMarkdownStyleSheet(
       context,
       const TextStyle(
@@ -743,7 +852,10 @@ class _MarkdownArtifactDocument extends StatelessWidget {
       ),
     );
     return Scrollbar(
+      controller: _scrollController,
       child: ListView(
+        controller: _scrollController,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
           for (final block in blocks)
@@ -1271,7 +1383,7 @@ class _LatestTurnReviewView extends StatelessWidget {
   }
 }
 
-class _DiffCodeReviewView extends StatelessWidget {
+class _DiffCodeReviewView extends StatefulWidget {
   const _DiffCodeReviewView({
     required this.diff,
     required this.fallbackFiles,
@@ -1289,8 +1401,23 @@ class _DiffCodeReviewView extends StatelessWidget {
   final Future<void> Function() onRefresh;
 
   @override
+  State<_DiffCodeReviewView> createState() => _DiffCodeReviewViewState();
+}
+
+class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final files = parseReviewDiffFiles(diff.diff);
+    final files = parseReviewDiffFiles(widget.diff.diff);
+    final fallbackFiles = widget.fallbackFiles;
+    final selectedArtifactPath = widget.selectedArtifactPath;
     final orderedFiles = orderReviewDiffFilesBySelection(
       files,
       selectedArtifactPath,
@@ -1304,21 +1431,51 @@ class _DiffCodeReviewView extends StatelessWidget {
                 artifactPathMatchesDiff(selectedArtifactPath, file.path)) ||
             fallbackFiles.any((file) =>
                 artifactPathMatchesDiff(selectedArtifactPath, file.path)));
+    final baselineWarning = widget.diff.warning.trim();
+    final baselineLabel = _reviewDiffBaselineLabel(widget.diff);
     if (files.isEmpty && fallbackFiles.isEmpty) {
-      return Center(
-        child: Text(emptyLabel, style: const TextStyle(color: _muted)),
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        children: [
+          if (baselineWarning.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineWarning,
+              color: _yellow,
+              icon: Icons.warning_amber_outlined,
+            ),
+          if (baselineLabel.isNotEmpty)
+            _ReviewDiffBaselineNotice(message: baselineLabel),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: Text(widget.emptyLabel,
+                  style: const TextStyle(color: _muted)),
+            ),
+          ),
+        ],
       );
     }
     return Scrollbar(
+      controller: _scrollController,
       child: ListView(
+        controller: _scrollController,
+        primary: false,
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
         children: [
+          if (baselineWarning.isNotEmpty)
+            _ReviewDiffNotice(
+              message: baselineWarning,
+              color: _yellow,
+              icon: Icons.warning_amber_outlined,
+            ),
+          if (baselineLabel.isNotEmpty)
+            _ReviewDiffBaselineNotice(message: baselineLabel),
           if (selectedArtifactPath.trim().isNotEmpty)
             _SelectedArtifactNotice(
               path: selectedArtifactPath,
               matched: selectedHasMatch,
             ),
-          if (diff.truncated || diff.error.trim().isNotEmpty)
+          if (widget.diff.truncated || widget.diff.error.trim().isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(10),
@@ -1328,8 +1485,8 @@ class _DiffCodeReviewView extends StatelessWidget {
                 border: Border.all(color: const Color(0x55ff6b8a)),
               ),
               child: Text(
-                diff.error.trim().isNotEmpty
-                    ? diff.error
+                widget.diff.error.trim().isNotEmpty
+                    ? widget.diff.error
                     : 'Diff output was truncated.',
                 style: const TextStyle(color: _red, fontSize: 12),
               ),
@@ -1338,10 +1495,10 @@ class _DiffCodeReviewView extends StatelessWidget {
             for (final file in orderedFiles)
               _DiffCodeFileView(
                 file: file,
-                showFullFileNotice: showFullFileNotice,
+                showFullFileNotice: widget.showFullFileNotice,
                 selected:
                     artifactPathMatchesDiff(selectedArtifactPath, file.path),
-                onRefresh: onRefresh,
+                onRefresh: widget.onRefresh,
               )
           else
             for (final file in orderedFallbackFiles)
@@ -1352,6 +1509,113 @@ class _DiffCodeReviewView extends StatelessWidget {
                   file.path,
                 ),
               ),
+        ],
+      ),
+    );
+  }
+}
+
+String _reviewDiffBaselineLabel(RuntimeDiff diff) {
+  final defaultBranch = diff.defaultBranch.trim();
+  final baseRef = diff.baseRef.trim();
+  final headRef = diff.headRef.trim();
+  if (defaultBranch.isEmpty && baseRef.isEmpty && headRef.isEmpty) {
+    return '';
+  }
+  final parts = <String>[];
+  if (defaultBranch.isNotEmpty) {
+    parts.add('default $defaultBranch');
+  }
+  if (baseRef.isNotEmpty) {
+    parts.add('base ${_shortGitRef(baseRef)}');
+  }
+  if (headRef.isNotEmpty) {
+    parts.add('head ${_shortGitRef(headRef)}');
+  }
+  return 'Review baseline: ${parts.join(' · ')}';
+}
+
+String _shortGitRef(String value) {
+  final trimmed = value.trim();
+  if (trimmed.length > 12 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(trimmed)) {
+    return trimmed.substring(0, 12);
+  }
+  return trimmed;
+}
+
+class _ReviewDiffBaselineNotice extends StatelessWidget {
+  const _ReviewDiffBaselineNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.account_tree_outlined,
+            size: 13,
+            color: _muted,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: _muted,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReviewDiffNotice extends StatelessWidget {
+  const _ReviewDiffNotice({
+    required this.message,
+    required this.color,
+    required this.icon,
+  });
+
+  final String message;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                height: 1.3,
+              ),
+            ),
+          ),
         ],
       ),
     );

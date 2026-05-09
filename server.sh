@@ -8,6 +8,7 @@ WEB_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
 API_BASE="${TASTECODE_API_BASE:-http://${WEB_HOST}:${WEB_PORT}}"
 SERVER_LOG="$ROOT_DIR/.tastecode/server-control.log"
+RUNTIME_BIN="$ROOT_DIR/.tastecode/tastecode-web"
 SERVER_PID=""
 START_RUNTIME=1
 ENABLE_TUNNEL=0
@@ -94,6 +95,11 @@ trap cleanup EXIT INT TERM
 
 if [[ "$START_RUNTIME" == "1" ]]; then
   mkdir -p "$(dirname "$SERVER_LOG")"
+  echo "Building TasteCode runtime"
+  (
+    cd "$RUNTIME_DIR"
+    go build -o "$RUNTIME_BIN" ./cmd/tastecode
+  )
   runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
   if [[ "$ENABLE_TUNNEL" == "1" ]]; then
     runtime_args+=(--cloudflare-tunnel)
@@ -106,8 +112,8 @@ if [[ "$START_RUNTIME" == "1" ]]; then
     echo "Runtime log: $SERVER_LOG"
   fi
   (
-    cd "$RUNTIME_DIR"
-    exec go run ./cmd/tastecode "${runtime_args[@]}"
+    cd "$ROOT_DIR"
+    exec "$RUNTIME_BIN" "${runtime_args[@]}"
   ) >"$SERVER_LOG" 2>&1 &
   SERVER_PID="$!"
 

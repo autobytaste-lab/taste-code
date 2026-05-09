@@ -60,6 +60,40 @@ func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 	}
 }
 
+func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
+	server, credential, project := newSuperpowerServerFixture(t)
+
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
+	startReq.Header.Set("Authorization", "Bearer "+credential)
+	startRec := httptest.NewRecorder()
+	server.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+
+	fetchReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower", nil)
+	fetchReq.Header.Set("Authorization", "Bearer "+credential)
+	fetchRec := httptest.NewRecorder()
+	server.ServeHTTP(fetchRec, fetchReq)
+	if fetchRec.Code != http.StatusOK {
+		t.Fatalf("fetch status = %d body=%s", fetchRec.Code, fetchRec.Body.String())
+	}
+
+	var state SuperpowerProjectState
+	if err := json.Unmarshal(fetchRec.Body.Bytes(), &state); err != nil {
+		t.Fatalf("decode fetch state: %v", err)
+	}
+	if !state.Active {
+		t.Fatalf("expected active state after start, got %#v", state)
+	}
+	if state.ProjectID != project.ID {
+		t.Fatalf("project id = %q, want %q", state.ProjectID, project.ID)
+	}
+	if state.Skill != "brainstorming" || state.NextRequired != "context_explored" {
+		t.Fatalf("unexpected fetched state: %#v", state)
+	}
+}
+
 func TestServerSuperpowerEventsOnce(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower/events?once=1", nil)

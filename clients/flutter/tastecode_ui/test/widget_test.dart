@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -7,7 +8,7 @@ void main() {
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
 
-    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsOneWidget);
     expect(
       find.textContaining(RegExp(
         r'^(How can I help you today\?|How are you today\?|What should I build with .+\?)$',
@@ -16,5 +17,29 @@ void main() {
     );
     expect(find.text('Explore codebase'), findsOneWidget);
     expect(find.text('runtime offline'), findsNothing);
+  });
+
+  testWidgets('superpower mode keeps Todos and Review tabs visible on desktop',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester
+        .tap(find.byTooltip('Switch to GSD Product Builder mode').first);
+    await tester.pumpAndSettle();
+    await tester
+        .tap(find.byTooltip('Switch to Superpower workflow mode').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Todos'), findsWidgets);
+    expect(find.text('Review'), findsWidgets);
+    expect(find.text('Superpower'), findsWidgets);
   });
 }

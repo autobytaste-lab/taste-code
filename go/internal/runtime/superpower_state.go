@@ -258,7 +258,12 @@ func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 	return SuperpowerBlockResult{}
 }
 
-func (s SuperpowerState) CheckToolAllowed(toolName, input string) SuperpowerBlockResult {
+func (s SuperpowerState) CheckToolAllowed(toolName, input string, activeModes ...PermissionMode) SuperpowerBlockResult {
+	for _, mode := range activeModes {
+		if mode == PermissionDangerFull || mode == PermissionAllow {
+			return SuperpowerBlockResult{}
+		}
+	}
 	if !s.IsActive() || !s.Blocked {
 		return SuperpowerBlockResult{}
 	}

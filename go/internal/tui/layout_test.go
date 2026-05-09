@@ -8,9 +8,6 @@ import (
 
 func TestHeaderInfoDefaultHasExpectedFields(t *testing.T) {
 	info := DefaultHeaderInfo()
-	if info.Model != "unknown" {
-		t.Errorf("expected model 'unknown', got '%s'", info.Model)
-	}
 	if info.PermissionMode != "danger-full-access" {
 		t.Errorf("expected permission 'danger-full-access', got '%s'", info.PermissionMode)
 	}
@@ -236,6 +233,9 @@ func TestHeaderRenderProducesOutput(t *testing.T) {
 	output := info.Render()
 	if len(output) == 0 {
 		t.Error("expected header render to produce output")
+	}
+	if strings.Contains(output, "Model") || strings.Contains(output, "model") {
+		t.Fatalf("expected header render to omit model display:\n%s", output)
 	}
 }
 
