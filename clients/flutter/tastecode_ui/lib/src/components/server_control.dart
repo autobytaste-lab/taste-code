@@ -79,6 +79,18 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     await io.Process.run('/usr/bin/open', [text]);
   }
 
+  Future<void> _openTerminalWithCommand(String command) async {
+    final text = command.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    final script = 'tell application "Terminal"\n'
+        'activate\n'
+        'do script ${jsonEncode(text)}\n'
+        'end tell';
+    await io.Process.run('/usr/bin/osascript', ['-e', script]);
+  }
+
   String get _serverScriptPath {
     final workspace = widget.workspacePath.trim();
     if (workspace.isEmpty) {
@@ -194,6 +206,14 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
                 command: _localCommand,
                 onCopy: _copy,
               ),
+              FilledButton.icon(
+                onPressed: () => unawaited(
+                  _openTerminalWithCommand(_tunnelCommand),
+                ),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Open Public Runtime'),
+              ),
+              const SizedBox(height: 8),
               _ServerCommandRow(
                 icon: Icons.cloud_outlined,
                 label: 'Cloudflare tunnel',
