@@ -46,6 +46,8 @@ func (c *Coordinator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/admin/monitor":
+		c.handleDashboard(w, r)
 	case r.URL.Path == "/admin/monitor/v1/runtime-stream":
 		c.handleRuntimeStream(w, r)
 	case r.URL.Path == "/admin/monitor/v1/runtimes":
