@@ -1267,6 +1267,67 @@ func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+func TestChatHistoryItemIncludesHydrationMetadata(t *testing.T) {
+	workspace := t.TempDir()
+	sessionsDir := testWebUISessionDir(t, workspace)
+	path := filepath.Join(sessionsDir, "session-detail.jsonl")
+	if err := os.WriteFile(path, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\n"), 0o600); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history/session-detail?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if strings.TrimSpace(body.LoadedThrough) == "" {
+		t.Fatalf("loadedThrough missing: %+v", body)
+	}
+}
+
+func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
+	workspace := t.TempDir()
+	sessionsDir := testWebUISessionDir(t, workspace)
+	activePath := filepath.Join(sessionsDir, "active-chat.jsonl")
+	archivedPath := filepath.Join(sessionsDir, "archived-chat.jsonl")
+	if err := os.WriteFile(activePath, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"active prompt\"}]}}\n"), 0o600); err != nil {
+		t.Fatalf("write active session: %v", err)
+	}
+	if err := os.WriteFile(archivedPath, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"archived prompt\"}]}}\n"), 0o600); err != nil {
+		t.Fatalf("write archived session: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, AutosavePath: activePath})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.History) != 2 {
+		t.Fatalf("history len = %d want 2: %+v", len(body.History), body.History)
+	}
+	active := body.History[0]
+	if active.ChatID != "active-chat" || !active.Active || !active.Running || active.Status != "active" {
+		t.Fatalf("active summary missing live fields: %+v", active)
+	}
+	for _, item := range body.History {
+		if item.ChatID == "archived-chat" && (item.Running || item.Status != "saved") {
+			t.Fatalf("saved summary has wrong live fields: %+v", item)
+		}
+	}
+}
+
 func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
