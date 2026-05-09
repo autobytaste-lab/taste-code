@@ -1989,20 +1989,22 @@ class _AssistantTextBlock extends StatelessWidget {
       body = _StreamingAssistantText(text: text, style: _style);
     }
     if (artifactLinks.isEmpty) {
-      return body;
+      return RepaintBoundary(child: body);
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        body,
-        const SizedBox(height: 8),
-        _ArtifactLinkWrap(
-          links: artifactLinks,
-          onShowArtifactInReview: onShowArtifactInReview,
-          onOpenBrowserTarget: onOpenBrowserTarget,
-          onOpenArtifact: onOpenArtifact,
-        ),
-      ],
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          body,
+          const SizedBox(height: 8),
+          _ArtifactLinkWrap(
+            links: artifactLinks,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          ),
+        ],
+      ),
     );
   }
 }

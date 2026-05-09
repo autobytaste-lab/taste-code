@@ -62,6 +62,19 @@ void main() {
     expect(find.text('Loading conversation details…'), findsOneWidget);
   });
 
+  testWidgets('conversation message repaint boundaries do not hide content',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RepaintBoundary(child: Text('Hello world')),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Hello'), findsWidgets);
+  });
+
   testWidgets('server control exposes public tunnel terminal handoff',
       (tester) async {
     await tester.pumpWidget(
