@@ -439,19 +439,7 @@ bool isFileChangeTool(RuntimeTool tool) {
 }
 
 String activityToolLabel(RuntimeTool tool) {
-  final summary = buildToolLineSummary(tool);
-  final title = summary.title.trim();
-  final meta = summary.meta.trim();
-  if (meta.isNotEmpty && title == simplifyToolName(tool.name)) {
-    return '$title $meta';
-  }
-  if (title.isNotEmpty && title != 'tool') {
-    return title;
-  }
-  if (meta.isNotEmpty) {
-    return meta;
-  }
-  return summarizeToolInput(tool.input);
+  return toolHumanLabel(tool);
 }
 
 String explorationToolLabel(RuntimeTool tool) => activityToolLabel(tool);
@@ -499,13 +487,16 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
       isFileOperation && filePath.isNotEmpty && _looksLikePath(filePath);
   final command = _toolCommand(tool.input);
   final statusMeta = toolStatusMeta(tool);
-  final title = simple == 'terminal' && command.isNotEmpty
-      ? 'run ${previewText(command, max: 64)}'
-      : hasFileChange
-          ? '${patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap)} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
-          : hasFileTarget
-              ? '${_fileToolVerb(simple, outputMap)} ${_basename(filePath)}'
-              : toolTitle(tool);
+  final readableTitle = toolHumanLabel(tool);
+  final title = readableTitle.isNotEmpty
+      ? readableTitle
+      : simple == 'terminal' && command.isNotEmpty
+          ? 'Run ${previewText(command, max: 56)}'
+          : hasFileChange
+              ? '${_titleCase(patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap))} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
+              : hasFileTarget
+                  ? '${_titleCase(_fileToolVerb(simple, outputMap))} ${_basename(filePath)}'
+                  : toolTitle(tool);
   final inputMeta = hasFileChange || hasFileTarget || simple == 'terminal'
       ? ''
       : previewText(summarizeToolInput(tool.input), max: 90);
@@ -530,6 +521,78 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
     removed: totals.removed,
     color: color,
   );
+}
+
+String toolHumanLabel(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+  final target = _toolTargetLabel(tool, inputMap, outputMap);
+  final running = tool.running;
+  final failed = toolLineFailed(tool);
+  final action = switch (simple) {
+    'read' => running ? 'Reading' : 'Read',
+    'edit' => running ? 'Editing' : 'Edited',
+    'write' => running ? 'Writing' : 'Wrote',
+    'create' => running ? 'Creating' : 'Created',
+    'terminal' => running
+        ? 'Running'
+        : failed
+            ? 'Command failed'
+            : 'Ran',
+    'search' => running ? 'Searching' : 'Searched',
+    'todo' => running ? 'Updating plan' : 'Updated plan',
+    _ => running ? 'Working' : 'Used tool',
+  };
+  if (target.isEmpty || action == 'Updated plan' || action == 'Updating plan') {
+    return action;
+  }
+  return '$action $target';
+}
+
+String _toolTargetLabel(
+  RuntimeTool tool,
+  Map<String, dynamic> inputMap,
+  Map<String, dynamic> outputMap,
+) {
+  final simple = simplifyToolName(tool.name);
+  if (simple == 'terminal') {
+    final command = _toolCommand(tool.input).trim();
+    return command.isEmpty ? '' : previewText(command, max: 56);
+  }
+  var path = _toolFilePath(inputMap, outputMap);
+  if (path.isEmpty) {
+    path = _patchToolFilePath(tool.input);
+  }
+  if (path.isEmpty) {
+    path = _patchToolFilePath(tool.output);
+  }
+  if (path.isNotEmpty) {
+    return _basename(path);
+  }
+  final query = _firstKnownToolString(inputMap, const [
+    'query',
+    'q',
+    'pattern',
+    'search',
+    'url',
+  ]).trim();
+  if (query.isNotEmpty) {
+    return previewText(query, max: 48);
+  }
+  if (simple == 'search') {
+    final fallback = summarizeToolInput(tool.input);
+    return fallback.isEmpty ? '' : previewText(fallback, max: 48);
+  }
+  return '';
+}
+
+String _titleCase(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return trimmed;
+  }
+  return trimmed[0].toUpperCase() + trimmed.substring(1);
 }
 
 String toolLineStatusText(RuntimeTool tool) {
