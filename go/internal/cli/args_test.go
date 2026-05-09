@@ -107,6 +107,9 @@ func TestRenderHelp(t *testing.T) {
 		"/expand",
 		"/history",
 		"/doctor",
+		"/doctor [session-id]",
+		"/doctor --fix [session-id|all]",
+		"stored tool-error sessions",
 		"Session shortcuts:",
 		"Examples:",
 	}
@@ -234,6 +237,34 @@ func TestParseArgsDoctorAgentAutoEquals(t *testing.T) {
 	}
 	if d.AgentMode != "auto" {
 		t.Fatalf("AgentMode = %q, want auto", d.AgentMode)
+	}
+}
+
+func TestParseArgsDoctorBareAutoIsAgentMode(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "" || d.AgentMode != "auto" {
+		t.Fatalf("Doctor = %#v, want no session and AgentMode auto", d)
+	}
+}
+
+func TestParseArgsDoctorCurrentIsNotSessionID(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "current"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "" {
+		t.Fatalf("SessionID = %q, want empty", d.SessionID)
 	}
 }
 

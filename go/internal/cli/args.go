@@ -816,6 +816,15 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 			if strings.HasPrefix(arg, "-") {
 				return nil, fmtUnknownOption(arg)
 			}
+			switch strings.ToLower(strings.TrimSpace(arg)) {
+			case "auto":
+				if agentMode == "" {
+					agentMode = "auto"
+				}
+				continue
+			case "check", "current", "latest":
+				continue
+			}
 			if sessionID != "" {
 				return nil, fmt.Errorf("doctor accepts at most one session id")
 			}

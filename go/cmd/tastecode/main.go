@@ -272,6 +272,12 @@ func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 	fixMode = strings.ToLower(strings.TrimSpace(fixMode))
 	if sessionID == "" {
 		if agentMode == "auto" || agentMode == "allow" || fixMode == "auto" || fixMode == "allow" {
+			autoMode := agentMode == "auto" || fixMode == "auto"
+			if autoMode {
+				if candidate, ok := selectAutoDiagnosticSession(cwd); ok {
+					sessionID = candidate.id
+				}
+			}
 			sessions, err := availableDiagnosticSessions(cwd)
 			if err != nil {
 				if format == cli.OutputJSON {
@@ -281,12 +287,14 @@ func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 				fmt.Printf("Could not list diagnostics: %v\n", err)
 				return
 			}
-			if len(sessions) == 1 {
+			if sessionID != "" {
+				// Selected by auto mode.
+			} else if len(sessions) == 1 {
 				sessionID = sessions[0]
 			} else {
 				printAvailableDiagnosticSessions(cwd, format)
 				if format != cli.OutputJSON && len(sessions) > 1 {
-					fmt.Println("Choose a session id before running doctor with --agent.")
+					fmt.Println("Choose a session id before running doctor with --agent, or keep only one actionable issue session.")
 				}
 				return
 			}
@@ -311,6 +319,7 @@ func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 		fmt.Println("Run `tastecode doctor` to list sessions with doctor diagnostics.")
 		return
 	}
+	ensureDiagnosticsBugReport(summary, issuesPath)
 	if fixMode == "allow" || fixMode == "auto" {
 		fix, err := startDiagnosticsFixAgent(cwd, summary, issuesPath)
 		if format == cli.OutputJSON {
@@ -557,67 +566,223 @@ func buildDiagnosticsFixPrompt(summary runtimepkg.ToolErrorDiagnosticsSummary, i
 	return b.String()
 }
 
-func diagnosticsRoot(cwd string) string {
+type diagnosticSessionCandidate struct {
+	id      string
+	path    string
+	root    string
+	modTime time.Time
+}
+
+func diagnosticsRoots(cwd string) []string {
+	var roots []string
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".tastecode", "doctor")
+		roots = append(roots, filepath.Join(home, ".tastecode", "doctor"))
+	}
+	if strings.TrimSpace(cwd) != "" {
+		roots = append(roots,
+			filepath.Join(cwd, ".tastecode", "diagnostics"),
+			filepath.Join(cwd, ".tastecode", "doctor"),
+		)
+	}
+	return dedupeCleanPaths(roots)
+}
+
+func diagnosticsRoot(cwd string) string {
+	roots := diagnosticsRoots(cwd)
+	if len(roots) > 0 {
+		return roots[0]
 	}
 	return filepath.Join(cwd, ".tastecode", "doctor")
 }
 
+func dedupeCleanPaths(paths []string) []string {
+	seen := map[string]bool{}
+	var deduped []string
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		cleaned := filepath.Clean(path)
+		if seen[cleaned] {
+			continue
+		}
+		seen[cleaned] = true
+		deduped = append(deduped, cleaned)
+	}
+	return deduped
+}
+
+func diagnosticIssuePaths(cwd, sessionID string) []string {
+	roots := diagnosticsRoots(cwd)
+	paths := make([]string, 0, len(roots))
+	for _, root := range roots {
+		paths = append(paths, filepath.Join(root, sessionID, "issues.json"))
+	}
+	return paths
+}
+
 func loadDiagnosticsSummary(cwd, sessionID string) (runtimepkg.ToolErrorDiagnosticsSummary, string, error) {
-	issuesPath := filepath.Join(diagnosticsRoot(cwd), sessionID, "issues.json")
+	paths := diagnosticIssuePaths(cwd, sessionID)
+	if len(paths) == 0 {
+		paths = []string{filepath.Join(diagnosticsRoot(cwd), sessionID, "issues.json")}
+	}
+	var missing []string
+	for _, issuesPath := range paths {
+		summary, err := readDiagnosticsSummaryFile(issuesPath)
+		if err == nil {
+			if strings.TrimSpace(summary.SessionID) == "" {
+				summary.SessionID = sessionID
+			}
+			return summary, issuesPath, nil
+		}
+		if !os.IsNotExist(err) {
+			return runtimepkg.ToolErrorDiagnosticsSummary{}, issuesPath, err
+		}
+		missing = append(missing, issuesPath)
+	}
+	return runtimepkg.ToolErrorDiagnosticsSummary{}, strings.Join(missing, " or "), os.ErrNotExist
+}
+
+func readDiagnosticsSummaryFile(issuesPath string) (runtimepkg.ToolErrorDiagnosticsSummary, error) {
 	data, err := os.ReadFile(issuesPath)
 	if err != nil {
-		return runtimepkg.ToolErrorDiagnosticsSummary{}, issuesPath, err
+		return runtimepkg.ToolErrorDiagnosticsSummary{}, err
 	}
 	var summary runtimepkg.ToolErrorDiagnosticsSummary
 	if err := json.Unmarshal(data, &summary); err != nil {
-		return runtimepkg.ToolErrorDiagnosticsSummary{}, issuesPath, err
+		return runtimepkg.ToolErrorDiagnosticsSummary{}, err
 	}
-	return summary, issuesPath, nil
+	return summary, nil
 }
 
 func availableDiagnosticSessions(cwd string) ([]string, error) {
-	entries, err := os.ReadDir(diagnosticsRoot(cwd))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	type candidate struct {
-		id      string
-		modTime time.Time
-	}
-	var candidates []candidate
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		issuesPath := filepath.Join(diagnosticsRoot(cwd), entry.Name(), "issues.json")
-		info, err := os.Stat(issuesPath)
-		if err != nil {
-			continue
-		}
-		candidates = append(candidates, candidate{id: entry.Name(), modTime: info.ModTime()})
-	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].modTime.Equal(candidates[j].modTime) {
-			return candidates[i].id < candidates[j].id
-		}
-		return candidates[i].modTime.After(candidates[j].modTime)
-	})
+	candidates, err := availableDiagnosticSessionCandidates(cwd)
 	sessions := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		sessions = append(sessions, candidate.id)
 	}
-	return sessions, nil
+	return sessions, err
+}
+
+func availableDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandidate, error) {
+	roots := diagnosticsRoots(cwd)
+	var candidates []diagnosticSessionCandidate
+	var firstErr error
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			issuesPath := filepath.Join(root, entry.Name(), "issues.json")
+			info, err := os.Stat(issuesPath)
+			if err != nil {
+				continue
+			}
+			candidates = append(candidates, diagnosticSessionCandidate{id: entry.Name(), path: issuesPath, root: root, modTime: info.ModTime()})
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].modTime.Equal(candidates[j].modTime) {
+			if candidates[i].id == candidates[j].id {
+				return candidates[i].root < candidates[j].root
+			}
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].modTime.After(candidates[j].modTime)
+	})
+	seen := map[string]bool{}
+	deduped := candidates[:0]
+	for _, candidate := range candidates {
+		if seen[candidate.id] {
+			continue
+		}
+		seen[candidate.id] = true
+		deduped = append(deduped, candidate)
+	}
+	if firstErr != nil && len(deduped) == 0 {
+		return nil, firstErr
+	}
+	return deduped, nil
+}
+
+func selectAutoDiagnosticSession(cwd string) (diagnosticSessionCandidate, bool) {
+	candidates, err := availableDiagnosticSessionCandidates(cwd)
+	if err != nil || len(candidates) == 0 {
+		return diagnosticSessionCandidate{}, false
+	}
+	actionable := make([]diagnosticSessionCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		summary, err := readDiagnosticsSummaryFile(candidate.path)
+		if err != nil {
+			continue
+		}
+		if summary.IssueCount > 0 || len(summary.Issues) > 0 {
+			actionable = append(actionable, candidate)
+		}
+	}
+	if len(actionable) == 0 {
+		return diagnosticSessionCandidate{}, false
+	}
+	sort.SliceStable(actionable, func(i, j int) bool {
+		iPriority := diagnosticRootPriority(cwd, actionable[i].root)
+		jPriority := diagnosticRootPriority(cwd, actionable[j].root)
+		if iPriority != jPriority {
+			return iPriority < jPriority
+		}
+		if actionable[i].modTime.Equal(actionable[j].modTime) {
+			return actionable[i].id < actionable[j].id
+		}
+		return actionable[i].modTime.After(actionable[j].modTime)
+	})
+	return actionable[0], true
+}
+
+func diagnosticRootPriority(cwd, root string) int {
+	cwd = filepath.Clean(strings.TrimSpace(cwd))
+	root = filepath.Clean(strings.TrimSpace(root))
+	if cwd != "" {
+		switch root {
+		case filepath.Join(cwd, ".tastecode", "diagnostics"):
+			return 0
+		case filepath.Join(cwd, ".tastecode", "doctor"):
+			return 1
+		}
+	}
+	return 2
+}
+
+func diagnosticsRootsLabel(cwd string) string {
+	roots := diagnosticsRoots(cwd)
+	if len(roots) == 0 {
+		return diagnosticsRoot(cwd)
+	}
+	return strings.Join(roots, ", ")
+}
+
+func ensureDiagnosticsBugReport(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
+	if strings.TrimSpace(issuesPath) == "" || strings.Contains(issuesPath, " or ") {
+		return ""
+	}
+	reportPath := filepath.Join(filepath.Dir(issuesPath), "BUG_REPORT.md")
+	_ = runtimepkg.WriteToolErrorDiagnosticsBugReport(reportPath, summary, issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	return reportPath
 }
 
 func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	sessions, err := availableDiagnosticSessions(cwd)
 	if format == cli.OutputJSON {
-		payload := map[string]any{"kind": "diagnostics_sessions", "sessions": sessions}
+		payload := map[string]any{"kind": "diagnostics_sessions", "sessions": sessions, "diagnostics_roots": diagnosticsRoots(cwd)}
 		if err != nil {
 			payload["error"] = err.Error()
 		}
@@ -630,9 +795,10 @@ func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 		return
 	}
 	if len(sessions) == 0 {
-		fmt.Printf("No doctor diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
+		fmt.Printf("No doctor diagnostics sessions found under %s\n", diagnosticsRootsLabel(cwd))
 		return
 	}
+	fmt.Printf("Roots: %s\n", diagnosticsRootsLabel(cwd))
 	fmt.Println("Available sessions:")
 	for _, sessionID := range sessions {
 		fmt.Printf("  %s\n", sessionID)
@@ -653,6 +819,9 @@ func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, iss
 	fmt.Printf("Issues: %d\n", summary.IssueCount)
 	fmt.Printf("Issues file: %s\n", issuesPath)
 	fmt.Printf("Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	if reportPath := ensureDiagnosticsBugReport(summary, issuesPath); reportPath != "" {
+		fmt.Printf("Bug report: %s\n", reportPath)
+	}
 	if status, ok := readDiagnosticsFixStatus(issuesPath); ok {
 		fmt.Printf("Fix status: %s\n", status.Status)
 		if status.FixedIssue != "" {
@@ -867,6 +1036,7 @@ func runLocalDoctorWithDiagnosticSessions(cwd string, format cli.OutputFormat) {
 			"summary":             summary,
 			"diagnostic_sessions": sessions,
 			"diagnostics_root":    diagnosticsRoot(cwd),
+			"diagnostics_roots":   diagnosticsRoots(cwd),
 		}
 		if sessionsErr != nil {
 			payload["diagnostic_sessions_error"] = sessionsErr.Error()
@@ -893,9 +1063,10 @@ func runLocalDoctorWithDiagnosticSessions(cwd string, format cli.OutputFormat) {
 		return
 	}
 	if len(sessions) == 0 {
-		fmt.Printf("  No doctor diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
+		fmt.Printf("  No doctor diagnostics sessions found under %s\n", diagnosticsRootsLabel(cwd))
 		return
 	}
+	fmt.Printf("  Roots: %s\n", diagnosticsRootsLabel(cwd))
 	fmt.Println("  Available sessions:")
 	for _, sessionID := range sessions {
 		fmt.Printf("    %s\n", sessionID)
@@ -1213,8 +1384,41 @@ func collectDoctorChecks() []doctorCheck {
 	} else {
 		checks = append(checks, doctorCheck{Name: "go", Status: "ok", Message: strings.TrimSpace(string(out))})
 	}
+	checks = append(checks, doctorRuntimeCostCheck())
 
 	return checks
+}
+
+func doctorRuntimeCostCheck() doctorCheck {
+	var mem goruntime.MemStats
+	goruntime.ReadMemStats(&mem)
+	status := "ok"
+	if mem.Sys > 1024*1024*1024 || goruntime.NumGoroutine() > 1000 {
+		status = "warning"
+	}
+	return doctorCheck{
+		Name:   "go-runtime-cost",
+		Status: status,
+		Message: fmt.Sprintf(
+			"%s %s/%s cpus=%d goroutines=%d heap=%s reserved=%s gc=%d",
+			goruntime.Version(),
+			goruntime.GOOS,
+			goruntime.GOARCH,
+			goruntime.NumCPU(),
+			goruntime.NumGoroutine(),
+			formatDoctorBytes(mem.Alloc),
+			formatDoctorBytes(mem.Sys),
+			mem.NumGC,
+		),
+	}
+}
+
+func formatDoctorBytes(value uint64) string {
+	const mib = 1024 * 1024
+	if value < mib {
+		return fmt.Sprintf("%dB", value)
+	}
+	return fmt.Sprintf("%.1fMiB", float64(value)/mib)
 }
 
 func doctorProviderCheck(cfg *config.RuntimeConfig) doctorCheck {

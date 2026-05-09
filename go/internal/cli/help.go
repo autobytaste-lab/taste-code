@@ -201,7 +201,9 @@ func renderSlashCommandHelp() string {
 	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
 	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")
 	b.WriteString("  /history [count]     Show prompt history\n")
-	b.WriteString("  /doctor              Run diagnostics on local setup\n")
+	b.WriteString("  /doctor [session-id] Run local diagnostics and inspect stored tool-error sessions\n")
+	b.WriteString("  /doctor --fix [session-id|all]\n")
+	b.WriteString("                       Start doctor auto-fix for a session, or all sessions with approval\n")
 
 	return b.String()
 }

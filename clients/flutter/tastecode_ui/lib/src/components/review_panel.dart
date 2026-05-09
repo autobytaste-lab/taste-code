@@ -97,8 +97,8 @@ class _ReviewPanel extends StatelessWidget {
         ? const _DiffTotals(files: 0, added: 0, removed: 0)
         : _DiffTotals(
             files: reviewSummary.changedFiles.length,
-            added: reviewSummary.added,
-            removed: reviewSummary.removed,
+            added: reviewSummary.totalAdded,
+            removed: reviewSummary.totalRemoved,
           );
     final selectedMarkdownTab = _selectedMarkdownTab(
       markdownTabs,
@@ -1759,13 +1759,22 @@ class _ReviewDiffView extends StatelessWidget {
         ),
       );
     }
+    final displayedFiles = current.changedFiles.isNotEmpty
+        ? current.changedFiles
+        : [
+            DiffFileSummary(
+              path: 'Latest turn changes',
+              added: current.totalAdded,
+              removed: current.totalRemoved,
+            ),
+          ];
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         if (selectedArtifactPath.trim().isNotEmpty)
           _SelectedArtifactNotice(path: selectedArtifactPath),
         for (final file in orderDiffSummariesBySelection(
-          current.changedFiles,
+          displayedFiles,
           selectedArtifactPath,
         ))
           _DiffFileCard(

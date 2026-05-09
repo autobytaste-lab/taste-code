@@ -4128,6 +4128,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     });
     _upsertSummaryForChat(chat);
     if (_eventShouldRefreshDiff(event)) {
+      setState(() {
+        _reviewDiffScope = ReviewDiffScope.latestTurn;
+        _reviewTabOpen = true;
+        _reviewMode = ReviewPanelMode.review;
+      });
       _scheduleAutoDiffRefresh();
     }
     _scrollToBottomIfActive(chat);
@@ -5083,19 +5088,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      switch (_uiMode) {
-                        TasteCodeUIMode.gsd => _GSDProductBuilderLanding(
-                            projectName: _projectName,
-                            workspacePath: _workspacePath,
-                            projectRoot: _projectRoot,
-                            onInsertPrompt: _insertPrompt,
-                            onRunPrompt: _submitPrompt,
-                          ),
-                        TasteCodeUIMode.superpower =>
-                          _NewChatWelcomeBanner(projectName: _projectName),
-                        TasteCodeUIMode.defaultMode =>
-                          _NewChatWelcomeBanner(projectName: _projectName),
-                      },
+                      _NewChatWelcomeBanner(projectName: _projectName),
                       const SizedBox(height: 24),
                       _buildComposer(
                         padding: EdgeInsets.zero,

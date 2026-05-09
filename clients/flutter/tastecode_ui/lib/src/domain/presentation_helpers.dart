@@ -121,6 +121,11 @@ class TurnToolSummary {
 
   int get removed =>
       changedFiles.fold<int>(0, (sum, file) => sum + file.removed);
+
+  int get totalAdded => added > 0 ? added : _diffTotalsFromRaw(rawDiff).added;
+
+  int get totalRemoved =>
+      removed > 0 ? removed : _diffTotalsFromRaw(rawDiff).removed;
 }
 
 TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
@@ -180,14 +185,8 @@ TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
         if (path.isEmpty) {
           continue;
         }
-        final added = _int(record['addedLines'],
-            fallback: _int(record['added_lines'],
-                fallback: _int(record['additions'],
-                    fallback: _int(record['added']))));
-        final removed = _int(record['removedLines'],
-            fallback: _int(record['removed_lines'],
-                fallback: _int(record['deletions'],
-                    fallback: _int(record['removed']))));
+        final added = _addedLineCount(record);
+        final removed = _removedLineCount(record);
         addFile(DiffFileSummary(path: path, added: added, removed: removed));
         continue;
       }
@@ -210,6 +209,18 @@ TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
   return TurnToolSummary(
     changedFiles: files.values.take(12).toList(),
     rawDiff: rawDiff,
+  );
+}
+
+_DiffTotals _diffTotalsFromRaw(String rawDiff) {
+  if (rawDiff.trim().isEmpty) {
+    return const _DiffTotals(files: 0, added: 0, removed: 0);
+  }
+  final files = parseDiffFileSummaries(rawDiff);
+  return _DiffTotals(
+    files: files.length,
+    added: files.fold<int>(0, (sum, file) => sum + file.added),
+    removed: files.fold<int>(0, (sum, file) => sum + file.removed),
   );
 }
 
@@ -394,8 +405,13 @@ TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
     if (message.role != MessageRole.assistant) {
       continue;
     }
-    return message.turnSummary ??
-        buildTurnToolSummary(message.tools.values.toList());
+    final summary = message.turnSummary ??
+        (message.tools.isEmpty
+            ? null
+            : buildTurnToolSummary(message.tools.values.toList()));
+    if (summary?.hasChanges ?? false) {
+      return summary;
+    }
   }
   return null;
 }
@@ -1071,14 +1087,8 @@ List<DiffFileSummary> _changedFileRecordSummaries(
       if (path.isEmpty) {
         continue;
       }
-      final added = _int(record['addedLines'],
-          fallback: _int(record['added_lines'],
-              fallback:
-                  _int(record['additions'], fallback: _int(record['added']))));
-      final removed = _int(record['removedLines'],
-          fallback: _int(record['removed_lines'],
-              fallback: _int(record['deletions'],
-                  fallback: _int(record['removed']))));
+      final added = _addedLineCount(record);
+      final removed = _removedLineCount(record);
       if (!allowZeroChange && added == 0 && removed == 0) {
         continue;
       }
@@ -1106,6 +1116,26 @@ List<DiffFileSummary> _changedFileRecordSummaries(
     outputMap['edited_file'],
   ], allowZeroChange: true);
   return files;
+}
+
+int _addedLineCount(Map<String, dynamic> record) {
+  return _int(record['addedLines'],
+      fallback: _int(record['added_lines'],
+          fallback: _int(record['additions'],
+              fallback: _int(record['added'],
+                  fallback: _int(record['linesAdded'],
+                      fallback: _int(record['lines_added'],
+                          fallback: _int(record['insertions'])))))));
+}
+
+int _removedLineCount(Map<String, dynamic> record) {
+  return _int(record['removedLines'],
+      fallback: _int(record['removed_lines'],
+          fallback: _int(record['deletions'],
+              fallback: _int(record['removed'],
+                  fallback: _int(record['linesRemoved'],
+                      fallback: _int(record['lines_removed'],
+                          fallback: _int(record['deleted'])))))));
 }
 
 String _changedFileRecordPath(Map<String, dynamic> record) {

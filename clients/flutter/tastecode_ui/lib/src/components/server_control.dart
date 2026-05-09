@@ -433,36 +433,58 @@ class _MobileDiagnosticRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            ok ? Icons.check_circle_outline : Icons.info_outline,
-            color: ok ? _green : _yellow,
-            size: 16,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+        final valueText = Text(
+          value.trim().isEmpty ? '—' : value.trim(),
+          softWrap: true,
+          overflow: TextOverflow.fade,
+          style: TextStyle(
+            color: valueColor ?? _text,
+            fontSize: 12,
+            fontWeight: _appStrongFontWeight,
           ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 150,
-            child: Text(
-              label,
-              style: const TextStyle(color: _muted, fontSize: 12),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value.trim().isEmpty ? '—' : value.trim(),
-              style: TextStyle(
-                color: valueColor ?? _text,
-                fontSize: 12,
-                fontWeight: _appStrongFontWeight,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                ok ? Icons.check_circle_outline : Icons.info_outline,
+                color: ok ? _green : _yellow,
+                size: 16,
               ),
-            ),
+              const SizedBox(width: 8),
+              if (compact)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      valueText,
+                    ],
+                  ),
+                )
+              else ...[
+                SizedBox(
+                  width: 150,
+                  child: Text(
+                    label,
+                    style: const TextStyle(color: _muted, fontSize: 12),
+                  ),
+                ),
+                Expanded(child: valueText),
+              ],
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -555,7 +577,7 @@ class _ServerMetricGrid extends StatelessWidget {
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
-          childAspectRatio: compact ? 2.9 : 2.25,
+          childAspectRatio: compact ? 2.35 : 2.25,
           children: cards,
         );
       },
@@ -628,6 +650,44 @@ class _MobilePairingPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = publicUrl.trim().isNotEmpty ? publicUrl.trim() : fallbackUrl;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SelectableText(
+          pairing.code,
+          style: const TextStyle(
+            color: _yellow,
+            fontSize: 26,
+            letterSpacing: 0,
+          ),
+        ),
+        const SizedBox(height: 5),
+        SelectableText(
+          url,
+          style: const TextStyle(color: _text, fontSize: 12),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          publicUrl.trim().isEmpty
+              ? 'Local network pairing only. Start the tunnel command for mobile access outside LAN.'
+              : 'Public mobile access is available through Cloudflare Tunnel.',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+      ],
+    );
+    final buttons = [
+      IconButton(
+        tooltip: 'Copy pairing code',
+        onPressed: () => onCopy(pairing.code),
+        icon: const Icon(Icons.copy, size: 16, color: _muted),
+      ),
+      IconButton(
+        tooltip: 'Copy URL',
+        onPressed: () => onCopy(url),
+        icon: const Icon(Icons.link, size: 16, color: _muted),
+      ),
+    ];
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -635,48 +695,39 @@ class _MobilePairingPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _line),
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.qr_code_2_outlined, size: 22, color: _yellow),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 360;
+          if (compact) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SelectableText(
-                  pairing.code,
-                  style: const TextStyle(
-                    color: _yellow,
-                    fontSize: 26,
-                    letterSpacing: 0,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.qr_code_2_outlined,
+                      size: 22,
+                      color: _yellow,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: details),
+                  ],
                 ),
-                const SizedBox(height: 5),
-                SelectableText(
-                  url,
-                  style: const TextStyle(color: _text, fontSize: 12),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  publicUrl.trim().isEmpty
-                      ? 'Local network pairing only. Start the tunnel command for mobile access outside LAN.'
-                      : 'Public mobile access is available through Cloudflare Tunnel.',
-                  style: const TextStyle(color: _muted, fontSize: 12),
-                ),
+                const SizedBox(height: 6),
+                Wrap(spacing: 4, runSpacing: 4, children: buttons),
               ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Copy pairing code',
-            onPressed: () => onCopy(pairing.code),
-            icon: const Icon(Icons.copy, size: 16, color: _muted),
-          ),
-          IconButton(
-            tooltip: 'Copy URL',
-            onPressed: () => onCopy(url),
-            icon: const Icon(Icons.link, size: 16, color: _muted),
-          ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              const Icon(Icons.qr_code_2_outlined, size: 22, color: _yellow),
+              const SizedBox(width: 12),
+              Expanded(child: details),
+              ...buttons,
+            ],
+          );
+        },
       ),
     );
   }
@@ -810,27 +861,59 @@ class _ServerCommandRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _line),
       ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: _terminalAccent),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 130,
-            child: Text(label,
-                style: const TextStyle(color: _muted, fontSize: 12)),
-          ),
-          Expanded(
-            child: SelectableText(
-              command,
-              style: const TextStyle(color: _terminalText, fontSize: 12),
-            ),
-          ),
-          IconButton(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 360;
+          final commandText = SelectableText(
+            command,
+            style: const TextStyle(color: _terminalText, fontSize: 12),
+          );
+          final copyButton = IconButton(
             tooltip: 'Copy command',
             onPressed: () => onCopy(command),
             icon: const Icon(Icons.copy, size: 16, color: _muted),
-          ),
-        ],
+          );
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 16, color: _terminalAccent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ),
+                    copyButton,
+                  ],
+                ),
+                commandText,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Icon(icon, size: 16, color: _terminalAccent),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 130,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+              ),
+              Expanded(child: commandText),
+              copyButton,
+            ],
+          );
+        },
       ),
     );
   }
@@ -853,28 +936,51 @@ class _ServerUrlRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Icon(primary ? Icons.cloud_done_outlined : Icons.link,
-              size: 16, color: primary ? _green : _muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: SelectableText(
-              url,
-              style: const TextStyle(color: _text, fontSize: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 360;
+          final icon = Icon(
+            primary ? Icons.cloud_done_outlined : Icons.link,
+            size: 16,
+            color: primary ? _green : _muted,
+          );
+          final urlText = SelectableText(
+            url,
+            style: const TextStyle(color: _text, fontSize: 12),
+          );
+          final actions = [
+            IconButton(
+              tooltip: 'Copy URL',
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy, size: 16, color: _muted),
             ),
-          ),
-          IconButton(
-            tooltip: 'Copy URL',
-            onPressed: onCopy,
-            icon: const Icon(Icons.copy, size: 16, color: _muted),
-          ),
-          IconButton(
-            tooltip: 'Open URL',
-            onPressed: onOpen,
-            icon: const Icon(Icons.open_in_browser, size: 16, color: _muted),
-          ),
-        ],
+            IconButton(
+              tooltip: 'Open URL',
+              onPressed: onOpen,
+              icon: const Icon(Icons.open_in_browser, size: 16, color: _muted),
+            ),
+          ];
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [icon, const SizedBox(width: 8), ...actions]),
+                Padding(
+                  padding: const EdgeInsets.only(left: 24),
+                  child: urlText,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              icon,
+              const SizedBox(width: 8),
+              Expanded(child: urlText),
+              ...actions,
+            ],
+          );
+        },
       ),
     );
   }

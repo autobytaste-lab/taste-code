@@ -2965,6 +2965,145 @@ func TestCommandRegistryDoctorChecksAllStoredSessionStatuses(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryDoctorReadsWorkspaceFlutterDiagnostics(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	issuesDir := filepath.Join(workspace, ".tastecode", "diagnostics", "session-ui")
+	if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"session_id":     "session-ui",
+		"workspace_root": workspace,
+		"updated_at":     "2026-05-09T00:00:00Z",
+		"total_events":   1,
+		"issue_count":    1,
+		"issues": []map[string]any{{
+			"fingerprint":         "tastecode_ui:RenderFlex overflowed",
+			"tool_name":           "tastecode_ui",
+			"canonical_tool_name": "tastecode_ui",
+			"normalized_error":    "RenderFlex overflowed",
+			"count":               1,
+			"latest_error":        "RenderFlex overflowed by 42 pixels",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor session-ui")
+	if err != nil {
+		t.Fatalf("execute /doctor session-ui: %v", err)
+	}
+	for _, want := range []string{"Session          session-ui", "tastecode_ui", "Bug report", "BUG_REPORT.md"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(issuesDir, "BUG_REPORT.md")); err != nil {
+		t.Fatalf("expected BUG_REPORT.md: %v", err)
+	}
+}
+
+func TestSlashDoctorRequestedSessionIDSkipsModeFlags(t *testing.T) {
+	cases := []struct {
+		args string
+		want string
+	}{
+		{args: "--agent auto", want: ""},
+		{args: "--agent=auto", want: ""},
+		{args: "--format text", want: ""},
+		{args: "--format=json", want: ""},
+		{args: "--json", want: ""},
+		{args: "auto", want: ""},
+		{args: "current", want: ""},
+		{args: "check", want: ""},
+		{args: "--session session-1", want: "session-1"},
+		{args: "--session=session-2", want: "session-2"},
+		{args: "session session-3", want: "session-3"},
+		{args: "session-4 --agent auto", want: "session-4"},
+	}
+	for _, tc := range cases {
+		if got := slashDoctorRequestedSessionID(tc.args); got != tc.want {
+			t.Fatalf("slashDoctorRequestedSessionID(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestCommandRegistryDoctorAgentAutoDoesNotTreatAutoAsSession(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+
+	out, err := reg.Execute("/doctor --agent auto")
+	if err != nil {
+		t.Fatalf("execute /doctor --agent auto: %v", err)
+	}
+	if strings.Contains(out, "Session          auto") || strings.Contains(out, "/auto/issues.json") {
+		t.Fatalf("/doctor --agent auto should not treat auto as a session id:\n%s", out)
+	}
+	if !strings.Contains(out, "Session diagnostics") {
+		t.Fatalf("/doctor --agent auto should still show diagnostics status:\n%s", out)
+	}
+}
+
+func TestCommandRegistryDoctorAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	homeIssueDir := filepath.Join(filepath.Join(workspace, "home"), ".tastecode", "doctor", "home-issue")
+	if err := os.MkdirAll(homeIssueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	homePayload, err := json.Marshal(map[string]any{
+		"session_id":     "home-issue",
+		"workspace_root": workspace,
+		"total_events":   1,
+		"issue_count":    1,
+		"issues":         []map[string]any{{"fingerprint": "bash:home", "tool_name": "bash", "count": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(homeIssueDir, "issues.json"), homePayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	workspaceIssueDir := filepath.Join(workspace, ".tastecode", "diagnostics", "workspace-issue")
+	if err := os.MkdirAll(workspaceIssueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	workspacePayload, err := json.Marshal(map[string]any{
+		"session_id":     "workspace-issue",
+		"workspace_root": workspace,
+		"total_events":   1,
+		"issue_count":    1,
+		"issues":         []map[string]any{{"fingerprint": "tastecode_ui:workspace", "tool_name": "tastecode_ui", "count": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspaceIssueDir, "issues.json"), workspacePayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --agent auto")
+	if err != nil {
+		t.Fatalf("execute /doctor --agent auto: %v", err)
+	}
+	for _, want := range []string{"Session          workspace-issue", "Top issue        tastecode_ui:workspace"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --agent auto output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Session          auto") || strings.Contains(out, "home-issue") {
+		t.Fatalf("/doctor --agent auto selected the wrong session:\n%s", out)
+	}
+}
+
 func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
 	workspace := t.TempDir()
 	home := filepath.Join(workspace, "home")

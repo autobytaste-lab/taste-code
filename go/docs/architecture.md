@@ -1,6 +1,6 @@
 # TasteCode-Go Architecture
 
-Last updated: 2026-05-07
+Last updated: 2026-05-09
 
 ## 1. High-Level Overview
 
@@ -29,9 +29,10 @@ The core principle is: **the runtime orchestrates; packages specialize**. Fronte
 
 ### `cmd/tastecode/` — CLI Entry Point
 - Parses `os.Args` via `cli.ParseArgs()` and dispatches typed actions.
-- Main execution surfaces include terminal REPL, browser UI, one-shot prompts, session resume/export, diagnostics, ACPX passthrough, manifest dumping, skill/MCP/agent helpers, and auth commands.
-- Wires dependencies together (config → API client → session store → runtime → TUI/WebUI) and owns process-level concerns such as provider health checks, interactive permission prompts, and browser launch.
-- The terminal and web frontends are both backed by `runReplFrontend(...)`, so they share runtime wiring, session persistence, tool registration, and slash-command behavior.
+- Main execution surfaces include terminal REPL, browser UI, one-shot prompts, session resume/export, diagnostics, doctor auto-fix, ACPX passthrough, manifest dumping, skill/MCP/agent helpers, and auth commands.
+- Wires dependencies together (config → API client → session store → runtime → TUI/WebUI) and owns process-level concerns such as provider health checks, interactive permission prompts, browser launch, macOS notifications, and runtime diagnostic checks.
+- The terminal and web frontends are both backed by `runReplFrontend(...)`, so they share runtime wiring, session persistence, tool registration, slash-command behavior, and tool-error diagnostics recording.
+- `tastecode doctor` lists local health checks plus stored tool-error diagnostic sessions. Session lookup scans user-level and workspace-level diagnostic stores, and `tastecode doctor <session-id>` materializes a local `BUG_REPORT.md` next to the grouped issue summary.
 
 ### `internal/types/` — Domain Types
 Foundational types shared across the codebase:
@@ -104,7 +105,48 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `team_status.go` / `lane_completion.go` | Team-based multi-agent lane management |
 | `cron*.go` / `remote/proxy.go` | Cron scheduling and remote webhook triggers |
 | `telemetry.go` | JSONL telemetry tracing per session |
+| `tool_error_diagnostics.go` | Best-effort failed-tool recorder, grouped issue summaries, threshold notifications, and local bug-report generation |
 | `git_workflow.go` / `branch_lock.go` | Git integration (branch locking, stale branch detection) |
+
+#### Go runtime internals
+
+The Go runtime package is intentionally broader than a single chat loop: it is the process-local control plane for turns, tools, permissions, orchestration, and recovery. `ConversationRuntime` owns only the mutable per-session execution state, while concrete dependencies are injected from `cmd/tastecode` so CLI, TUI, Web UI, and one-shot prompts all exercise the same path.
+
+**`ConversationRuntime` state and construction**
+- Constructed by `runtime.New(sess, apiClient, opts...)` with functional options such as `WithPermissionPolicy`, `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, `WithToolErrorDiagnostics`, and `WithLogger`.
+- Holds the active `session.Session`, provider-agnostic `api.Client`, `ToolExecutor`, permission policy/prompters, system prompt override, prompt-context provider, model generation options, allowed-tool filter, plugin/runtime tool providers, hook runner, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
+- Protects turn execution and mutable runtime settings with a mutex. This is important for the Web UI, where multiple HTTP requests can reach the same session-backed runtime but chat turns must serialize to preserve valid message/tool ordering.
+- Keeps provider-facing tool definitions separate from execution. The model sees a filtered/cached manifest; actual execution still goes through the executor, permission enforcer, hooks, sandbox validation, and diagnostics path.
+
+**Turn execution flow**
+- `RunTurn(ctx, userInput, opts...)` appends user input, builds provider messages from the repaired session history, refreshes prompt context when needed, and estimates input tokens before each model call.
+- Before sending a request it can trigger auto-compaction based on `TASTECODE_AUTO_COMPACT_INPUT_TOKENS` or the configured threshold. Compaction summarizes older transcript ranges, emits a continuation preamble, and preserves tool-pair validity for provider replay.
+- Streaming provider events are normalized into `types.AssistantEvent` values. Text deltas are forwarded to frontends immediately; tool-use blocks are accumulated, executed, appended as tool-result messages, and fed into the next model iteration.
+- Iteration continues until the assistant stops requesting tools or the configured max-iteration guard is reached. Tool failures are intentionally returned to the model as error tool results rather than hidden exceptions, enabling same-turn correction.
+- Token usage is tracked at both turn and cumulative-session levels; optional JSONL telemetry records model calls, tool calls, timing, and usage.
+
+**Tool registry and execution**
+- `GlobalToolRegistry` merges built-in MVP tools, runtime-registered tools, and plugin tools. It validates name conflicts, normalizes aliases such as `read` → `read_file`, and applies `--allowedTools` filtering before constructing the API tool list.
+- `StaticToolExecutor` is the default runtime executor. It performs permission checks, contextual authorization, pre/post hook execution, built-in dispatch, plugin/MCP/runtime-tool dispatch, output capture, and failure normalization.
+- Built-ins are thin runtime adapters over focused packages: file operations stay size/binary-aware; shell execution delegates to sandbox-aware command runners; LSP/MCP/plugin/browser/macOS/video/voice/knowledge-graph/model-routing/team/worker tools are routed through dedicated handlers.
+- `SubagentToolExecutor` provides a restricted execution surface for spawned agents so child lanes do not inherit the full parent tool surface by accident.
+- Failed executions pass through `ToolErrorDiagnostics`, which fingerprints normalized errors, groups repeated failures, writes doctor artifacts, and keeps the main conversation loop best-effort even if diagnostics writing fails.
+
+**Permissions, sandboxing, and hooks**
+- Permission mode (`readOnly`, `workspaceWrite`, `dangerFullAccess`) is a coarse policy gate; contextual authorization then examines the specific tool input and may ask a `PermissionPrompter` for approval.
+- The sandbox layer is separate from permission approval. A bash call may be allowed by policy but still run with namespace restrictions, network isolation, and workspace/allow-list filesystem mounts depending on resolved sandbox status.
+- Hooks run around tool calls and can observe or abort execution. The runtime shares a hook abort signal across a turn so long-running pre/post hooks can be stopped cleanly.
+
+**Long-running orchestration inside the runtime**
+- Agent/team/worker APIs live in the runtime because they need the same tool, permission, git, telemetry, and session semantics as ordinary turns.
+- Worker boot handling tracks trust gates, terminal observations, ready handshakes, prompt delivery, prompt replay after misdelivery, restarts, termination, and provider-degraded completion classification.
+- Team and lane code records lifecycle events (`started`, `green`, `merge_ready`, blockers), branch-lock intent, stale-base checks, and derived completion state for multi-agent work.
+- Cron/task registries provide process-local scheduling and background task metadata, with durable status mirrored through `internal/registry` where appropriate.
+
+**Recovery and diagnostics**
+- Empty provider streams are retried; known failure scenarios are classified into recovery recipes; compaction runs health probes to ensure the executor remains usable after transcript rewrites.
+- Session replay is conservative: malformed JSONL and invalid tool-use/tool-result pairings are repaired before provider submission to avoid poisoning subsequent API calls.
+- Runtime diagnostics deliberately feed both UI surfaces and CLI doctor flows. The same stored failure artifacts can be inspected from `tastecode doctor`, `/doctor`, or Web UI/app error reporting.
 
 ### `internal/cli/` — CLI Parsing & Display
 - `ParseArgs()` parses command-line arguments into typed action structs (`*Repl`, `*Web`, `*Prompt`, `*Status`, `*DumpManifests`, `*BootstrapPlan`, `*Agents`, `*Mcp`, `*Skills`, `*Auth`, etc.).
@@ -114,9 +156,10 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 
 ### `internal/commands/` — Slash Command System
 - **Command registry** pattern with spec-based command definitions.
-- Commands: `/help`, `/session`, `/compact`, `/resume`, `/fork`, `/undo`, `/retry`, `/spec`, etc.
+- Commands: `/help`, `/session`, `/compact`, `/resume`, `/fork`, `/undo`, `/retry`, `/spec`, `/doctor`, etc.
 - Each command has a `Spec` (name, description, arguments) and an `Execute` handler.
 - Spec commands (`/spec`) allow runtime modification of tool specifications.
+- `/doctor` mirrors CLI diagnostics inside the REPL: it renders local checks, scans all configured diagnostic roots for stored tool-error sessions, opens the active warning session when one exists, and supports `/doctor --fix <session-id>` or `/doctor --fix all` for guided repair workflows.
 
 ### `internal/tui/` — Terminal UI (BubbleTea)
 Built on the BubbleTea TUI framework:
@@ -143,9 +186,11 @@ Built on the BubbleTea TUI framework:
 ### `clients/flutter/tastecode_ui/` — Desktop/Mobile Client Shell
 - A Flutter client provides a richer local UI, including chat, project/runtime status panels, workspace browsing, settings, plugin management, and desktop/macOS packaging.
 - The client is intentionally thin: it communicates with the Go `internal/webui` HTTP API instead of embedding a separate conversation engine.
+- The empty-chat landing now uses the shared new-chat welcome banner across UI modes; GSD and Superpower capabilities remain available through commands/tools and side panels rather than replacing the central composer landing.
 - Project management keeps sidebar chat history scoped to the active workspace. Archived history IDs are filtered locally so late panel refreshes do not reinsert archived chats, and untouched "New chat" placeholders are hidden from project history.
 - Chat input accepts text plus temporary attachments. Picked/dropped files and images are copied into an app-owned temp upload directory; prompts expose only those temporary paths to the assistant and never the user's original source path. Temporary uploads are deleted after processing, when removed from queued input, and on client disposal.
 - Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go Web UI API shapes (settings, todos, plugins, runtime/session metadata) and UI-side helpers for tool previews, attachment prompt composition, temporary upload cleanup, archive filtering, and status rendering.
+- Release automation includes `make build-flutter-macos` for the Flutter release bundle and `make build-flutter-macos-dmg` for the script-driven macOS DMG packaging path.
 
 ### `internal/tools/` — Built-in Tool Implementations
 Actual implementations of the core tools exposed to the LLM:
@@ -444,8 +489,17 @@ Optional JSONL trace files are written alongside logs, capturing API calls, tool
 ### Error Recovery
 - **Stream retries**: Empty streams from the API are retried up to 10 times.
 - **Tool-call repair loop**: Failed tool executions are sent back to the provider as error tool results with actionable failure context, allowing the assistant to correct commands or tool inputs in the same turn.
+- **Tool-error diagnostics**: Failed tool executions are also recorded best-effort to diagnostic artifacts (`events.jsonl`, grouped `issues.json`, `notifications.jsonl`, and `BUG_REPORT.md`). The recorder fingerprints normalized errors, groups repeats, emits a threshold notification on the third repeat, and intentionally keeps the Markdown bug report concise by omitting raw inputs/outputs unless an operator opens the raw events file.
 - **Session repair**: Malformed JSONL entries are repaired before replay; invalid tool-pair ordering is removed and legacy tool-result roles are normalized.
 - **MCP restarts**: Stdio subprocesses that crash are automatically restarted.
+
+### Doctor Diagnostics and Stored Failure Artifacts
+- Runtime tool failures are written through `runtime.NewToolErrorDiagnosticsRecorder`, injected via `WithToolErrorDiagnostics` in CLI/TUI flows and used by Web UI app-error capture.
+- Default REPL diagnostics live in the user-level doctor store (`~/.tastecode/doctor/<session-id>/`). Workspace/UI diagnostics can live under `<workspace>/.tastecode/diagnostics/<session-id>/`, with legacy workspace doctor artifacts under `<workspace>/.tastecode/doctor/<session-id>/` still scanned.
+- Both `tastecode doctor` and `/doctor` deduplicate sessions across those roots, prefer the newest issue file for duplicate session IDs, and expose all roots in text/JSON output so operators know where artifacts were found.
+- `BUG_REPORT.md` is generated or refreshed when failures are recorded and when doctor views inspect a session. It includes session metadata, grouped issue counts, artifact paths, and a Go runtime cost snapshot (version, OS/arch, CPU count, goroutines, heap, reserved memory, GC count).
+- Doctor local checks include `go-runtime-cost`, warning when reserved memory exceeds 1 GiB or goroutines exceed 1000.
+- Doctor fix flows use `fix_status.json` beside the diagnostics artifacts to track auto-fix status for single-session or all-session approvals.
 
 ---
 
@@ -471,7 +525,8 @@ The `config.Manager` type orchestrates this cascade and merges configurations at
 | `web [flags]` | Start the browser UI backed by the same interactive runtime |
 | `prompt "text"` | Send a single prompt and exit (non-interactive) |
 | `status` | Show current model, provider, and permission mode |
-| `doctor` | Run diagnostics (config, git, API keys, MCP servers) |
+| `doctor [session-id]` | Run diagnostics, list/inspect stored tool-error sessions, and generate `BUG_REPORT.md` |
+| `doctor --fix [session-id|all]` | Start a doctor auto-fix workflow for one session or all sessions with approval |
 | `init` | Initialize `.tastecode/` directory with default config |
 | `resume-session <id>` | Resume a saved session |
 | `export <session> [path]` | Export session to Markdown or text |
