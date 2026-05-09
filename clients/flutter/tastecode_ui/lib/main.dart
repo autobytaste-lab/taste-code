@@ -12,6 +12,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:xterm/xterm.dart';
 
 part 'src/components/conversation.dart';
@@ -33,10 +34,10 @@ const _defaultApiBaseUrl = String.fromEnvironment(
 );
 
 const _blue = Color(0xff7dd3fc);
-const _appBackground = Color(0xff151923);
-const _surface = Color(0xff202635);
+const _appBackground = Color(0xff080a0f);
+const _surface = Color(0xff090b10);
 const _conversationBackground = Color(0xff000000);
-const _sidebarBackground = Color(0xff171c28);
+const _sidebarBackground = Color(0xff05070b);
 const _line = Color(0xff3b4352);
 const _text = Color(0xfff2f4f8);
 const _muted = Color(0xffa8b0c0);
@@ -574,6 +575,7 @@ TasteCodeApi? _uiErrorReportingApi;
 Future<void> main() async {
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    await _configureMacOSWindow();
     final preferences = await SharedPreferences.getInstance();
     final pairedUrl = preferences.getString(_pairedRuntimeUrlKey) ?? '';
     final pairedToken = preferences.getString(_pairedRuntimeTokenKey) ?? '';
@@ -590,6 +592,22 @@ Future<void> main() async {
       message: error.toString(),
       stack: stackTrace.toString(),
     );
+  });
+}
+
+Future<void> _configureMacOSWindow() async {
+  if (!io.Platform.isMacOS) {
+    return;
+  }
+  await windowManager.ensureInitialized();
+  const options = WindowOptions(
+    title: 'TasteCode',
+    titleBarStyle: TitleBarStyle.hidden,
+    backgroundColor: _appBackground,
+  );
+  windowManager.waitUntilReadyToShow(options, () async {
+    await windowManager.show();
+    await windowManager.focus();
   });
 }
 
@@ -4140,6 +4158,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final mobileLayout = _isMobileLayout(context);
     final mobilePadding = MediaQuery.paddingOf(context);
     final appleMobile = _isAppleMobileDevice(context);
+    final titleBarInset = !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0;
     return Scaffold(
       key: _scaffoldKey,
       drawerEnableOpenDragGesture: mobileLayout,
@@ -4162,6 +4181,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               rightPanelVisible: mobileLayout || _rightPanelVisible,
               terminalVisible: !mobileLayout && _terminalVisible,
               developerLogsVisible: _developerLogsVisible,
+              titleBarInset: titleBarInset,
               uiMode: _uiMode,
               mobileLayout: mobileLayout,
               onToggleMode: () {

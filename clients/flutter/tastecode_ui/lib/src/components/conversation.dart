@@ -91,6 +91,7 @@ class _Header extends StatelessWidget {
     required this.rightPanelVisible,
     required this.terminalVisible,
     required this.developerLogsVisible,
+    required this.titleBarInset,
     required this.uiMode,
     required this.mobileLayout,
     required this.onToggleMode,
@@ -118,6 +119,7 @@ class _Header extends StatelessWidget {
   final bool rightPanelVisible;
   final bool terminalVisible;
   final bool developerLogsVisible;
+  final double titleBarInset;
   final TasteCodeUIMode uiMode;
   final bool mobileLayout;
   final VoidCallback onToggleMode;
@@ -139,190 +141,206 @@ class _Header extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final compact = mobileLayout || width < _tabletBreakpoint;
     final narrow = mobileLayout || width < _mobileBreakpoint;
-    return Container(
-      height: mobileLayout ? 54 : 50,
-      padding: EdgeInsets.symmetric(horizontal: mobileLayout ? 10 : 14),
-      decoration: const BoxDecoration(
-        color: _surface,
-        border: Border(bottom: BorderSide(color: _line)),
-      ),
-      child: Row(
-        children: [
-          _HeaderIconButton(
-            tooltip: mobileLayout ? 'Open projects' : 'Toggle sidebar',
-            icon: mobileLayout
-                ? Icons.menu
-                : (leftSidebarVisible
-                    ? Icons.view_sidebar
-                    : Icons.view_sidebar_outlined),
-            selected: !mobileLayout && leftSidebarVisible,
-            onPressed: onToggleLeftSidebar,
-          ),
-          if (!narrow) ...[
-            const SizedBox(width: 10),
-            const Icon(Icons.arrow_back, size: 18, color: _muted),
-            const SizedBox(width: 10),
-            const Icon(Icons.arrow_forward, size: 18, color: Color(0xff6f7787)),
-            const SizedBox(width: 16),
-            Container(
-              decoration: const BoxDecoration(),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: onRefreshWorkspace,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _yellow,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Text(
-                    'AutoByTaste',
-                    style: TextStyle(
-                      color: Color(0xff171c28),
-                      fontWeight: FontWeight.w400,
-                      fontSize: 12,
+    final horizontalPadding = mobileLayout ? 10.0 : 10.0;
+    final titleBarControlHeight = mobileLayout ? 30.0 : 24.0;
+    final titleBarIconSize = mobileLayout ? 18.0 : 15.0;
+    final titleBarPillPadding = mobileLayout
+        ? const EdgeInsets.symmetric(horizontal: 13, vertical: 6)
+        : const EdgeInsets.symmetric(horizontal: 10, vertical: 4);
+    final titleBarPillRadius = mobileLayout ? 14.0 : 12.0;
+    final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
+    return DragToMoveArea(
+      child: Container(
+        height: mobileLayout ? 54 : 38,
+        padding: EdgeInsets.only(
+          left: horizontalPadding + titleBarInset,
+          right: horizontalPadding,
+        ),
+        decoration: const BoxDecoration(
+          color: _surface,
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Row(
+          children: [
+            _HeaderIconButton(
+              tooltip: mobileLayout ? 'Open projects' : 'Toggle sidebar',
+              icon: mobileLayout
+                  ? Icons.menu
+                  : (leftSidebarVisible
+                      ? Icons.view_sidebar
+                      : Icons.view_sidebar_outlined),
+              selected: !mobileLayout && leftSidebarVisible,
+              onPressed: onToggleLeftSidebar,
+            ),
+            if (!narrow) ...[
+              const SizedBox(width: 8),
+              Icon(Icons.arrow_back, size: titleBarIconSize, color: _muted),
+              const SizedBox(width: 8),
+              Icon(Icons.arrow_forward,
+                  size: titleBarIconSize, color: const Color(0xff6f7787)),
+              const SizedBox(width: 12),
+              Container(
+                decoration: const BoxDecoration(),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(titleBarPillRadius),
+                  onTap: onRefreshWorkspace,
+                  child: Container(
+                    constraints:
+                        BoxConstraints(minHeight: titleBarControlHeight),
+                    padding: titleBarPillPadding,
+                    decoration: BoxDecoration(
+                      color: _yellow,
+                      borderRadius: BorderRadius.circular(titleBarPillRadius),
+                    ),
+                    child: Text(
+                      'AutoByTaste',
+                      style: TextStyle(
+                        color: const Color(0xff171c28),
+                        fontWeight: FontWeight.w400,
+                        fontSize: titleBarLabelSize,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 18),
-          ] else
-            const SizedBox(width: 10),
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _text,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w400,
+              const SizedBox(width: 14),
+            ] else
+              const SizedBox(width: 10),
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
                   ),
-                ),
-                if (!narrow) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        projectName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _yellow,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                  if (!narrow) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          projectName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _yellow,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.more_horiz, size: 18, color: _muted),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.more_horiz, size: 18, color: _muted),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          if (!compact) ...[
+            if (!compact) ...[
+              _HeaderIconButton(
+                tooltip: 'New chat',
+                icon: Icons.play_arrow_outlined,
+                onPressed: onNewChat,
+              ),
+              const SizedBox(width: 8),
+              _CommitButton(
+                onPrepareCommit: onPrepareCommit,
+                onRunGitAction: onRunGitAction,
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (!narrow && (superpower?.active ?? false)) ...[
+              _SuperpowerGateBadge(status: superpower!),
+              const SizedBox(width: 8),
+            ],
+            if (narrow) ...[
+              _HeaderIconButton(
+                tooltip: tasteCodeUIModeTooltip(uiMode),
+                icon: switch (uiMode) {
+                  TasteCodeUIMode.gsd => Icons.route_outlined,
+                  TasteCodeUIMode.superpower => Icons.bolt_outlined,
+                  TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+                },
+                selected: uiMode != TasteCodeUIMode.defaultMode,
+                onPressed: onToggleMode,
+              ),
+              const SizedBox(width: 6),
+            ] else ...[
+              const SizedBox(width: 8),
+              _ModeBadge(mode: uiMode, onPressed: onToggleMode),
+              const SizedBox(width: 8),
+            ],
+            if (!narrow)
+              _HeaderIconButton(
+                tooltip: 'Copy chat',
+                icon: Icons.copy_all_outlined,
+                onPressed: onCopyConversation,
+              ),
             _HeaderIconButton(
-              tooltip: 'New chat',
-              icon: Icons.play_arrow_outlined,
-              onPressed: onNewChat,
+              tooltip: 'Server control',
+              icon: Icons.dns_outlined,
+              onPressed: onOpenServerControl,
             ),
-            const SizedBox(width: 8),
-            _CommitButton(
-              onPrepareCommit: onPrepareCommit,
-              onRunGitAction: onRunGitAction,
+            const SizedBox(width: 4),
+            _ServerStatusIndicator(
+              online: serverOnline,
+              detail: serverStatusDetail,
+              onPressed: onOpenServerControl,
             ),
-            const SizedBox(width: 8),
-          ],
-          if (!narrow && (superpower?.active ?? false)) ...[
-            _SuperpowerGateBadge(status: superpower!),
-            const SizedBox(width: 8),
-          ],
-          if (narrow) ...[
             _HeaderIconButton(
-              tooltip: tasteCodeUIModeTooltip(uiMode),
-              icon: switch (uiMode) {
-                TasteCodeUIMode.gsd => Icons.route_outlined,
-                TasteCodeUIMode.superpower => Icons.bolt_outlined,
-                TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-              },
-              selected: uiMode != TasteCodeUIMode.defaultMode,
-              onPressed: onToggleMode,
+              tooltip: 'Pair mobile device',
+              icon: Icons.qr_code_2_outlined,
+              onPressed: onPairRuntime,
             ),
-            const SizedBox(width: 6),
-          ] else ...[
-            const SizedBox(width: 8),
-            _ModeBadge(mode: uiMode, onPressed: onToggleMode),
-            const SizedBox(width: 8),
-          ],
-          if (!narrow)
+            if (!narrow) const _TerminalSplitDivider(axis: Axis.vertical),
             _HeaderIconButton(
-              tooltip: 'Copy chat',
-              icon: Icons.copy_all_outlined,
-              onPressed: onCopyConversation,
+              tooltip: terminalVisible ? 'Hide terminal' : 'Show terminal',
+              icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
+              onPressed: onToggleTerminal,
             ),
-          _HeaderIconButton(
-            tooltip: 'Server control',
-            icon: Icons.dns_outlined,
-            onPressed: onOpenServerControl,
-          ),
-          const SizedBox(width: 4),
-          _ServerStatusIndicator(
-            online: serverOnline,
-            detail: serverStatusDetail,
-            onPressed: onOpenServerControl,
-          ),
-          _HeaderIconButton(
-            tooltip: 'Pair mobile device',
-            icon: Icons.qr_code_2_outlined,
-            onPressed: onPairRuntime,
-          ),
-          if (!narrow) const _TerminalSplitDivider(axis: Axis.vertical),
-          _HeaderIconButton(
-            tooltip: terminalVisible ? 'Hide terminal' : 'Show terminal',
-            icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
-            onPressed: onToggleTerminal,
-          ),
-          const _TerminalSplitDivider(axis: Axis.vertical),
-          _HeaderIconButton(
-            tooltip:
-                developerLogsVisible ? 'Hide developer logs' : 'Developer logs',
-            icon: Icons.bug_report_outlined,
-            selected: developerLogsVisible,
-            onPressed: onToggleDeveloperLogs,
-          ),
-          if (mobileLayout) ...[
             const _TerminalSplitDivider(axis: Axis.vertical),
             _HeaderIconButton(
-              tooltip: 'Open review panel',
-              icon: Icons.fact_check_outlined,
-              onPressed: onToggleReviewPanel,
+              tooltip: developerLogsVisible
+                  ? 'Hide developer logs'
+                  : 'Developer logs',
+              icon: Icons.bug_report_outlined,
+              selected: developerLogsVisible,
+              onPressed: onToggleDeveloperLogs,
             ),
+            if (mobileLayout) ...[
+              const _TerminalSplitDivider(axis: Axis.vertical),
+              _HeaderIconButton(
+                tooltip: 'Open review panel',
+                icon: Icons.fact_check_outlined,
+                onPressed: onToggleReviewPanel,
+              ),
+            ],
+            if (!compact) ...[
+              const SizedBox(width: 8),
+              _DiffBadge(totals: totals),
+              const SizedBox(width: 8),
+              _HeaderIconButton(
+                tooltip: 'Toggle review panel',
+                icon: rightPanelVisible
+                    ? Icons.vertical_split
+                    : Icons.vertical_split_outlined,
+                selected: rightPanelVisible,
+                onPressed: onToggleReviewPanel,
+              ),
+            ],
           ],
-          if (!compact) ...[
-            const SizedBox(width: 8),
-            _DiffBadge(totals: totals),
-            const SizedBox(width: 8),
-            _HeaderIconButton(
-              tooltip: 'Toggle review panel',
-              icon: rightPanelVisible
-                  ? Icons.vertical_split
-                  : Icons.vertical_split_outlined,
-              selected: rightPanelVisible,
-              onPressed: onToggleReviewPanel,
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -335,12 +353,20 @@ class _SuperpowerGateBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = _isMobileLayout(context);
+    final horizontalPadding = mobile ? 10.0 : 8.0;
+    final verticalPadding = mobile ? 6.0 : 3.0;
+    final iconSize = mobile ? 14.0 : 12.0;
+    final fontSize = mobile ? 12.0 : 11.0;
     return Tooltip(
       message: status.nextRequired.trim().isEmpty
           ? status.label
           : '${status.label}\nNext: ${status.nextRequired}',
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: verticalPadding,
+        ),
         decoration: BoxDecoration(
           color: const Color(0x1ff0d35a),
           borderRadius: BorderRadius.circular(999),
@@ -351,17 +377,17 @@ class _SuperpowerGateBadge extends StatelessWidget {
           children: [
             Icon(
               status.blocked ? Icons.lock_outline : Icons.bolt_outlined,
-              size: 14,
+              size: iconSize,
               color: _yellow,
             ),
-            const SizedBox(width: 6),
+            SizedBox(width: mobile ? 6 : 5),
             Text(
               status.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 color: _yellow,
-                fontSize: 12,
+                fontSize: fontSize,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -387,19 +413,23 @@ class _HeaderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = _isMobileLayout(context);
+    final size = mobile ? 30.0 : 24.0;
+    final iconSize = mobile ? 18.0 : 15.0;
+    final radius = mobile ? 10.0 : 8.0;
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(radius),
         onTap: onPressed,
         child: Container(
-          width: 30,
-          height: 30,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             color: selected ? const Color(0x1ff0d35a) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(radius),
           ),
-          child: Icon(icon, size: 18, color: selected ? _yellow : _muted),
+          child: Icon(icon, size: iconSize, color: selected ? _yellow : _muted),
         ),
       ),
     );
@@ -422,19 +452,23 @@ class _ServerStatusIndicator extends StatelessWidget {
     final color = online ? _green : _red;
     final label = online ? 'Server online' : 'Server offline';
     final message = detail.trim().isEmpty ? label : '$label\n$detail';
+    final mobile = _isMobileLayout(context);
+    final size = mobile ? 30.0 : 24.0;
+    final dotSize = mobile ? 12.0 : 8.0;
+    final radius = mobile ? 10.0 : 8.0;
     return Tooltip(
       message: message,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(radius),
         onTap: onPressed,
         child: Container(
-          width: 30,
-          height: 30,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             color: online ? const Color(0x1683d982) : const Color(0x16ff6b8a),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(radius),
           ),
-          child: Icon(Icons.circle, size: 12, color: color),
+          child: Icon(Icons.circle, size: dotSize, color: color),
         ),
       ),
     );
@@ -450,6 +484,11 @@ class _ModeBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = mode != TasteCodeUIMode.defaultMode;
+    final mobile = _isMobileLayout(context);
+    final height = mobile ? 30.0 : 24.0;
+    final horizontalPadding = mobile ? 11.0 : 8.0;
+    final iconSize = mobile ? 14.0 : 12.0;
+    final fontSize = mobile ? 12.0 : 11.0;
     final icon = switch (mode) {
       TasteCodeUIMode.gsd => Icons.route_outlined,
       TasteCodeUIMode.superpower => Icons.bolt_outlined,
@@ -461,8 +500,8 @@ class _ModeBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: onPressed,
         child: Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          height: height,
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           decoration: BoxDecoration(
             color: selected ? const Color(0x1ff0d35a) : const Color(0x0fffffff),
             borderRadius: BorderRadius.circular(999),
@@ -476,15 +515,15 @@ class _ModeBadge extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 14,
+                size: iconSize,
                 color: selected ? _yellow : _muted,
               ),
-              const SizedBox(width: 6),
+              SizedBox(width: mobile ? 6 : 5),
               Text(
                 tasteCodeUIModeLabel(mode),
                 style: TextStyle(
                   color: selected ? _yellow : _muted,
-                  fontSize: 12,
+                  fontSize: fontSize,
                   fontWeight: FontWeight.w400,
                 ),
               ),
@@ -507,6 +546,11 @@ class _CommitButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = _isMobileLayout(context);
+    final height = mobile ? 30.0 : 24.0;
+    final horizontalPadding = mobile ? 12.0 : 9.0;
+    final iconSize = mobile ? 16.0 : 13.0;
+    final chevronSize = mobile ? 15.0 : 12.0;
     return PopupMenuButton<_CommitMenuAction>(
       tooltip: 'Git actions',
       color: _surface,
@@ -578,24 +622,24 @@ class _CommitButton extends StatelessWidget {
         ),
       ],
       child: Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        height: height,
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: _surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: _line),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.tune, size: 16, color: _text),
-            SizedBox(width: 7),
-            Text(
+            Icon(Icons.tune, size: iconSize, color: _text),
+            SizedBox(width: mobile ? 7 : 5),
+            const Text(
               'Commit',
               style: TextStyle(color: _text, fontWeight: FontWeight.w400),
             ),
-            SizedBox(width: 4),
-            Icon(Icons.expand_more, size: 15, color: _muted),
+            SizedBox(width: mobile ? 4 : 3),
+            Icon(Icons.expand_more, size: chevronSize, color: _muted),
           ],
         ),
       ),
@@ -654,12 +698,16 @@ class _DiffBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = _isMobileLayout(context);
+    final height = mobile ? 30.0 : 24.0;
+    final horizontalPadding = mobile ? 10.0 : 8.0;
+    final iconSize = mobile ? 16.0 : 13.0;
     return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       decoration: BoxDecoration(
         color: _softGrey,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(mobile ? 10 : 8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -673,8 +721,8 @@ class _DiffBadge extends StatelessWidget {
             '-${totals.removed}',
             style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
           ),
-          const SizedBox(width: 7),
-          const Icon(Icons.vertical_split_outlined, size: 16, color: _muted),
+          SizedBox(width: mobile ? 7 : 5),
+          Icon(Icons.vertical_split_outlined, size: iconSize, color: _muted),
         ],
       ),
     );
@@ -2811,7 +2859,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: running > 0
-              ? const Color(0x08f0d35a)
+              ? const Color(0x129ca3af)
               : failed > 0
                   ? const Color(0x0fff6b8a)
                   : Colors.transparent,
@@ -3168,7 +3216,7 @@ class _ToolRowState extends State<_ToolRow> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: tool.running
-              ? const Color(0x0cf0d35a)
+              ? const Color(0x149ca3af)
               : failed
                   ? const Color(0x10ff6b8a)
                   : Colors.transparent,
@@ -3305,11 +3353,20 @@ class _ToolGroupIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = title.toLowerCase() == 'exploring'
-        ? Icons.manage_search_outlined
-        : tools.length == 1
-            ? toolIcon(tools.first.name, tools.first.input)
-            : Icons.auto_awesome_motion_outlined;
+    RuntimeTool? activeTool;
+    for (final tool in tools.reversed) {
+      if (tool.running) {
+        activeTool = tool;
+        break;
+      }
+    }
+    final icon = activeTool != null
+        ? toolIcon(activeTool.name, activeTool.input)
+        : title.toLowerCase() == 'exploring'
+            ? Icons.manage_search_outlined
+            : tools.length == 1
+                ? toolIcon(tools.first.name, tools.first.input)
+                : Icons.auto_awesome_motion_outlined;
     return Tooltip(
       message: title,
       child: Icon(
