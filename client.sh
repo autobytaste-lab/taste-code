@@ -15,6 +15,7 @@ WEB_HOST="${TASTECODE_WEB_HOST:-192.168.100.214}"
 WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
 API_BASE="${TASTECODE_API_BASE:-http://${WEB_HOST}:${WEB_PORT}}"
 SERVER_LOG="$SCRIPT_DIR/.tastecode/web-client.log"
+RUNTIME_BIN="$SCRIPT_DIR/.tastecode/tastecode-web"
 SERVER_PID=""
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -52,10 +53,15 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 mkdir -p "$(dirname "$SERVER_LOG")"
-echo "Starting TasteCode runtime on ${WEB_HOST}:${WEB_PORT}"
+echo "Building TasteCode runtime"
 (
   cd "$RUNTIME_DIR"
-  exec go run ./cmd/tastecode web --host "$WEB_HOST" --port "$WEB_PORT"
+  go build -o "$RUNTIME_BIN" ./cmd/tastecode
+)
+echo "Starting TasteCode runtime on ${WEB_HOST}:${WEB_PORT}"
+(
+  cd "$SCRIPT_DIR"
+  exec "$RUNTIME_BIN" web --host "$WEB_HOST" --port "$WEB_PORT"
 ) >"$SERVER_LOG" 2>&1 &
 SERVER_PID="$!"
 

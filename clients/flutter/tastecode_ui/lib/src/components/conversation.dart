@@ -80,13 +80,13 @@ double _rightPanelMaxWidth(
 
 class _Header extends StatelessWidget {
   const _Header({
-    required this.session,
     required this.title,
     required this.projectName,
     required this.diff,
     required this.status,
     required this.superpower,
-    required this.apiBaseUrl,
+    required this.serverOnline,
+    required this.serverStatusDetail,
     required this.leftSidebarVisible,
     required this.rightPanelVisible,
     required this.terminalVisible,
@@ -99,21 +99,21 @@ class _Header extends StatelessWidget {
     required this.onNewChat,
     required this.onRefreshWorkspace,
     required this.onPrepareCommit,
+    required this.onRunGitAction,
     required this.onCopyConversation,
-    required this.onOpenWorkspaceFolder,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
     required this.onOpenServerControl,
     required this.onPairRuntime,
   });
 
-  final RuntimeSession? session;
   final String title;
   final String projectName;
   final RuntimeDiff? diff;
   final String status;
   final RuntimeSuperpowerStatus? superpower;
-  final String apiBaseUrl;
+  final bool serverOnline;
+  final String serverStatusDetail;
   final bool leftSidebarVisible;
   final bool rightPanelVisible;
   final bool terminalVisible;
@@ -126,8 +126,8 @@ class _Header extends StatelessWidget {
   final VoidCallback onNewChat;
   final Future<void> Function() onRefreshWorkspace;
   final VoidCallback onPrepareCommit;
+  final ValueChanged<RuntimeGitAction> onRunGitAction;
   final VoidCallback onCopyConversation;
-  final VoidCallback onOpenWorkspaceFolder;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onOpenServerControl;
@@ -177,7 +177,7 @@ class _Header extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Text(
-                    'Update',
+                    'AutoByTaste',
                     style: TextStyle(
                       color: Color(0xff171c28),
                       fontWeight: FontWeight.w400,
@@ -232,31 +232,33 @@ class _Header extends StatelessWidget {
               onPressed: onNewChat,
             ),
             const SizedBox(width: 8),
-            _ModelMenu(model: session?.model ?? 'model'),
-            const SizedBox(width: 8),
-            _CommitButton(onPressed: onPrepareCommit),
+            _CommitButton(
+              onPrepareCommit: onPrepareCommit,
+              onRunGitAction: onRunGitAction,
+            ),
             const SizedBox(width: 8),
           ],
           if (!narrow && (superpower?.active ?? false)) ...[
             _SuperpowerGateBadge(status: superpower!),
             const SizedBox(width: 8),
           ],
-          _HeaderIconButton(
-            tooltip: tasteCodeUIModeTooltip(uiMode),
-            icon: switch (uiMode) {
-              TasteCodeUIMode.gsd => Icons.route_outlined,
-              TasteCodeUIMode.superpower => Icons.bolt_outlined,
-              TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-            },
-            selected: uiMode != TasteCodeUIMode.defaultMode,
-            onPressed: onToggleMode,
-          ),
-          if (!narrow) ...[
+          if (narrow) ...[
+            _HeaderIconButton(
+              tooltip: tasteCodeUIModeTooltip(uiMode),
+              icon: switch (uiMode) {
+                TasteCodeUIMode.gsd => Icons.route_outlined,
+                TasteCodeUIMode.superpower => Icons.bolt_outlined,
+                TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
+              },
+              selected: uiMode != TasteCodeUIMode.defaultMode,
+              onPressed: onToggleMode,
+            ),
+            const SizedBox(width: 6),
+          ] else ...[
             const SizedBox(width: 8),
             _ModeBadge(mode: uiMode, onPressed: onToggleMode),
             const SizedBox(width: 8),
-          ] else
-            const SizedBox(width: 6),
+          ],
           if (!narrow)
             _HeaderIconButton(
               tooltip: 'Copy chat',
@@ -266,6 +268,12 @@ class _Header extends StatelessWidget {
           _HeaderIconButton(
             tooltip: 'Server control',
             icon: Icons.dns_outlined,
+            onPressed: onOpenServerControl,
+          ),
+          const SizedBox(width: 4),
+          _ServerStatusIndicator(
+            online: serverOnline,
+            detail: serverStatusDetail,
             onPressed: onOpenServerControl,
           ),
           _HeaderIconButton(
@@ -296,12 +304,6 @@ class _Header extends StatelessWidget {
             ),
           ],
           if (!compact) ...[
-            const SizedBox(width: 8),
-            _HeaderIconButton(
-              tooltip: 'Open project folder • $apiBaseUrl',
-              icon: Icons.folder_open_outlined,
-              onPressed: onOpenWorkspaceFolder,
-            ),
             const SizedBox(width: 8),
             _DiffBadge(totals: totals),
             const SizedBox(width: 8),
@@ -398,6 +400,41 @@ class _HeaderIconButton extends StatelessWidget {
   }
 }
 
+class _ServerStatusIndicator extends StatelessWidget {
+  const _ServerStatusIndicator({
+    required this.online,
+    required this.detail,
+    required this.onPressed,
+  });
+
+  final bool online;
+  final String detail;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = online ? _green : _red;
+    final label = online ? 'Server online' : 'Server offline';
+    final message = detail.trim().isEmpty ? label : '$label\n$detail';
+    return Tooltip(
+      message: message,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onPressed,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: online ? const Color(0x1683d982) : const Color(0x16ff6b8a),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(Icons.circle, size: 12, color: color),
+        ),
+      ),
+    );
+  }
+}
+
 class _ModeBadge extends StatelessWidget {
   const _ModeBadge({required this.mode, required this.onPressed});
 
@@ -453,53 +490,87 @@ class _ModeBadge extends StatelessWidget {
   }
 }
 
-class _ModelMenu extends StatelessWidget {
-  const _ModelMenu({required this.model});
-
-  final String model;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: _surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _line),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.code, size: 15, color: _yellow),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 84),
-            child: Text(
-              model,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _text, fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Icon(Icons.expand_more, size: 15, color: _muted),
-        ],
-      ),
-    );
-  }
-}
-
 class _CommitButton extends StatelessWidget {
-  const _CommitButton({required this.onPressed});
+  const _CommitButton({
+    required this.onPrepareCommit,
+    required this.onRunGitAction,
+  });
 
-  final VoidCallback onPressed;
+  final VoidCallback onPrepareCommit;
+  final ValueChanged<RuntimeGitAction> onRunGitAction;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onPressed,
+    return PopupMenuButton<_CommitMenuAction>(
+      tooltip: 'Git actions',
+      color: _surface,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: _line),
+      ),
+      onSelected: (action) {
+        switch (action) {
+          case _CommitMenuAction.prepare:
+            onPrepareCommit();
+            break;
+          case _CommitMenuAction.autoCommit:
+            onRunGitAction(RuntimeGitAction.commit);
+            break;
+          case _CommitMenuAction.push:
+            onRunGitAction(RuntimeGitAction.push);
+            break;
+          case _CommitMenuAction.mergeDefault:
+            onRunGitAction(RuntimeGitAction.mergeDefault);
+            break;
+          case _CommitMenuAction.createTag:
+            onRunGitAction(RuntimeGitAction.createTag);
+            break;
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: _CommitMenuAction.prepare,
+          child: _CommitMenuItem(
+            icon: Icons.rate_review_outlined,
+            title: 'Prepare commit summary',
+            subtitle: 'Ask TasteCode to review changes first',
+          ),
+        ),
+        PopupMenuDivider(),
+        PopupMenuItem(
+          value: _CommitMenuAction.autoCommit,
+          child: _CommitMenuItem(
+            icon: Icons.auto_fix_high_outlined,
+            title: 'Auto generate commit',
+            subtitle: 'Stage all changes and commit with a generated message',
+          ),
+        ),
+        PopupMenuItem(
+          value: _CommitMenuAction.push,
+          child: _CommitMenuItem(
+            icon: Icons.cloud_upload_outlined,
+            title: 'Push code to cloud',
+            subtitle: 'Push current branch and set upstream if needed',
+          ),
+        ),
+        PopupMenuItem(
+          value: _CommitMenuAction.mergeDefault,
+          child: _CommitMenuItem(
+            icon: Icons.merge_type_outlined,
+            title: 'Merge default branch',
+            subtitle: 'Fetch then merge origin default into this branch',
+          ),
+        ),
+        PopupMenuItem(
+          value: _CommitMenuAction.createTag,
+          child: _CommitMenuItem(
+            icon: Icons.sell_outlined,
+            title: 'Create new tag',
+            subtitle: 'Create an annotated release tag at HEAD',
+          ),
+        ),
+      ],
       child: Container(
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -521,6 +592,50 @@ class _CommitButton extends StatelessWidget {
             Icon(Icons.expand_more, size: 15, color: _muted),
           ],
         ),
+      ),
+    );
+  }
+}
+
+enum _CommitMenuAction { prepare, autoCommit, push, mergeDefault, createTag }
+
+class _CommitMenuItem extends StatelessWidget {
+  const _CommitMenuItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 270,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: _yellow),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(color: _text, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: _muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -568,6 +683,7 @@ class _MessageView extends StatelessWidget {
     required this.workspacePath,
     required this.onShowArtifactInReview,
     required this.onOpenArtifact,
+    this.isLatestAssistant = false,
   });
 
   final ChatMessage message;
@@ -577,13 +693,17 @@ class _MessageView extends StatelessWidget {
   final ValueChanged<String> onShowArtifactInReview;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
+  final bool isLatestAssistant;
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == MessageRole.user;
     final now = DateTime.now();
-    final turnSummary = message.turnDone && message.tools.isNotEmpty
-        ? buildTurnToolSummary(message.tools.values.toList())
+    final turnSummary = message.turnDone
+        ? (message.turnSummary ??
+            (message.tools.isNotEmpty
+                ? buildTurnToolSummary(message.tools.values.toList())
+                : null))
         : null;
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
@@ -666,6 +786,8 @@ class _MessageView extends StatelessWidget {
                 workspacePath: workspacePath,
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenArtifact: onOpenArtifact,
+                isLatestAssistant: isLatestAssistant,
+                assistantText: message.text,
               ),
             ] else if (!message.turnDone) ...[
               const SizedBox(height: 12),
@@ -1704,6 +1826,8 @@ List<Widget> _buildConversationElementWidgets(
   required ValueChanged<String> onShowArtifactInReview,
   required Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact,
+  required bool isLatestAssistant,
+  String assistantText = '',
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -1773,7 +1897,12 @@ List<Widget> _buildConversationElementWidgets(
         if (ask != null) {
           addGap();
           addAnimatedBlock(
-            _AskPromptView(ask: ask, onAnswer: onAnswerAsk),
+            _AskPromptView(
+              ask: ask,
+              onAnswer: onAnswerAsk,
+              showQuickAnswers: isLatestAssistant,
+              assistantText: assistantText,
+            ),
             'ask-${ask.id}',
           );
         }
@@ -2546,10 +2675,13 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     final labels = tools.map(activityToolLabel).where((label) {
       return label.trim().isNotEmpty;
     }).toList();
+    final compactDisplay = widget.title.toLowerCase() == 'exploring';
     final naturalHeight = tools.length * _rowHeight;
-    final overflows = naturalHeight > _collapsedHeight;
-    final visibleFactor =
-        !_expanded && overflows ? _collapsedHeight / naturalHeight : 1.0;
+    final canExpandCompact = compactDisplay && tools.isNotEmpty;
+    final overflows = canExpandCompact || naturalHeight > _collapsedHeight;
+    final visibleFactor = !compactDisplay && !_expanded && overflows
+        ? _collapsedHeight / naturalHeight
+        : 1.0;
     final metaParts = <String>[
       '${tools.length} tools',
       if (labels.isNotEmpty) labels.take(3).join(' · '),
@@ -2650,7 +2782,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                 ],
               ],
             ),
-            if (tools.isNotEmpty) ...[
+            if (tools.isNotEmpty && (!compactDisplay || _expanded)) ...[
               const SizedBox(height: 6),
               AnimatedSize(
                 duration: const Duration(milliseconds: 220),
@@ -2897,6 +3029,11 @@ class _ToolRowState extends State<_ToolRow> {
     final summary = buildToolLineSummary(tool);
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
+    final changeArtifactLink = summary.filePath.trim().isEmpty ||
+            tool.running ||
+            !isFileChangeTool(tool)
+        ? null
+        : ArtifactFileLink.fromPath(summary.filePath, widget.workspacePath);
     final failed = toolLineFailed(tool);
     final statusColor = failed
         ? _red
@@ -2953,16 +3090,25 @@ class _ToolRowState extends State<_ToolRow> {
                             letterSpacing: 0,
                           ),
                         )
-                      : Text(
-                          summary.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0,
-                          ),
-                        ),
+                      : changeArtifactLink != null
+                          ? _InlineArtifactFileLink(
+                              link: changeArtifactLink,
+                              onShowArtifactInReview:
+                                  widget.onShowArtifactInReview,
+                              onOpenArtifact: widget.onOpenArtifact,
+                              color: titleColor,
+                              fontSize: _responsiveToolCallFontSize(context),
+                            )
+                          : Text(
+                              summary.title,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: titleColor,
+                                fontSize: _responsiveToolCallFontSize(context),
+                                fontWeight: FontWeight.w400,
+                                letterSpacing: 0,
+                              ),
+                            ),
                 ),
                 if (secondaryMeta.isNotEmpty) ...[
                   const SizedBox(width: 8),
@@ -3021,13 +3167,16 @@ class _ToolRowState extends State<_ToolRow> {
             ),
             if (_expanded) ...[
               const SizedBox(height: 8),
-              _CompactToolDetail(
-                tool: tool,
-                summary: summary,
-                workspacePath: widget.workspacePath,
-                onShowArtifactInReview: widget.onShowArtifactInReview,
-                onOpenArtifact: widget.onOpenArtifact,
-              ),
+              if (simplifyToolName(tool.name) == 'terminal')
+                _RunToolShellDetail(tool: tool)
+              else
+                _CompactToolDetail(
+                  tool: tool,
+                  summary: summary,
+                  workspacePath: widget.workspacePath,
+                  onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenArtifact: widget.onOpenArtifact,
+                ),
             ],
           ],
         ),
@@ -3189,6 +3338,147 @@ class _ToolDeltaChip extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RunToolShellDetail extends StatelessWidget {
+  const _RunToolShellDetail({required this.tool});
+
+  final RuntimeTool tool;
+
+  @override
+  Widget build(BuildContext context) {
+    final command = _toolCommand(tool.input).trim();
+    final output = _runToolDisplayOutput(tool).trimRight();
+    final exitText = toolLineStatusText(tool);
+    final failed = toolLineFailed(tool);
+    final title = command.isNotEmpty ? command : toolTitle(tool);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: _terminalBackground,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            color: _terminalPaneBackground.withValues(alpha: 0.7),
+            child: Row(
+              children: [
+                const _ShellWindowDot(color: Color(0xffff6b8a)),
+                const SizedBox(width: 5),
+                const _ShellWindowDot(color: Color(0xfff0d35a)),
+                const SizedBox(width: 5),
+                const _ShellWindowDot(color: Color(0xff83d982)),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _terminalText.withValues(alpha: 0.82),
+                      fontSize: _responsiveToolCallFontSize(context),
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                if (exitText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    exitText,
+                    style: TextStyle(
+                      color: failed ? _red : _green,
+                      fontSize: _responsiveToolCallFontSize(context) - 1,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SelectableText(
+                  _runToolShellText(command: command, output: output),
+                  style: TextStyle(
+                    color: _terminalText,
+                    fontSize: _responsiveToolCallDetailFontSize(context),
+                    height: 1.32,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShellWindowDot extends StatelessWidget {
+  const _ShellWindowDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+String _runToolShellText({required String command, required String output}) {
+  final buffer = StringBuffer();
+  if (command.trim().isNotEmpty) {
+    buffer.writeln('\$ ${command.trim()}');
+  }
+  if (output.trim().isNotEmpty) {
+    if (buffer.isNotEmpty) {
+      buffer.writeln();
+    }
+    buffer.write(output.trimRight());
+  }
+  if (buffer.isEmpty) {
+    return 'No output';
+  }
+  return buffer.toString();
+}
+
+String _runToolDisplayOutput(RuntimeTool tool) {
+  final outputMap = _decodeToolMap(tool.output);
+  if (outputMap.isEmpty) {
+    return tool.output.trim().isNotEmpty ? tool.output : tool.input;
+  }
+  final stdout = _firstKnownToolString(outputMap, const ['stdout']);
+  final stderr = _nonLegacyTimeoutStderrLines(
+    _firstKnownToolString(outputMap, const ['stderr']),
+  ).join('\n');
+  final error = _firstKnownToolString(outputMap, const [
+    'error',
+    'message',
+    'detail',
+  ]);
+  final parts = <String>[
+    if (stdout.trim().isNotEmpty) stdout.trimRight(),
+    if (stderr.trim().isNotEmpty) stderr.trimRight(),
+    if (error.trim().isNotEmpty) error.trimRight(),
+  ];
+  if (parts.isNotEmpty) {
+    return parts.join('\n');
+  }
+  return previewText(tool.output, max: 1200);
 }
 
 class _CompactToolDetail extends StatelessWidget {
@@ -3379,10 +3669,14 @@ class _AskPromptView extends StatefulWidget {
   const _AskPromptView({
     required this.ask,
     required this.onAnswer,
+    required this.showQuickAnswers,
+    required this.assistantText,
   });
 
   final RuntimeAsk ask;
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswer;
+  final bool showQuickAnswers;
+  final String assistantText;
 
   @override
   State<_AskPromptView> createState() => _AskPromptViewState();
@@ -3428,18 +3722,18 @@ class _AskPromptViewState extends State<_AskPromptView> {
   Widget build(BuildContext context) {
     final ask = widget.ask;
     final answered = ask.answered;
+    final quickAnswers = widget.showQuickAnswers
+        ? askQuickAnswerSuggestions(ask, assistantText: widget.assistantText)
+        : const <String>[];
     return KeyboardListener(
       focusNode: _focusNode,
       onKeyEvent: _handleKeyEvent,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(14),
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(
-          color: answered ? const Color(0x10191923) : _softBlue,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: answered ? const Color(0x333b4352) : const Color(0x667dd3fc),
-          ),
+          color: answered ? const Color(0x08191923) : const Color(0x0d7dd3fc),
+          border: const Border(left: BorderSide(color: _blue, width: 2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3472,8 +3766,16 @@ class _AskPromptViewState extends State<_AskPromptView> {
               Text(ask.error!, style: const TextStyle(color: _red)),
             ],
             if (!answered) ...[
+              if (quickAnswers.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _QuickAskAnswerRow(
+                  answers: quickAnswers,
+                  disabled: _submitting,
+                  onAnswer: _submit,
+                ),
+              ],
               if (ask.options.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -3682,6 +3984,50 @@ class _AskPromptViewState extends State<_AskPromptView> {
     setState(() {
       _submitting = false;
     });
+  }
+}
+
+class _QuickAskAnswerRow extends StatelessWidget {
+  const _QuickAskAnswerRow({
+    required this.answers,
+    required this.disabled,
+    required this.onAnswer,
+  });
+
+  final List<String> answers;
+  final bool disabled;
+  final ValueChanged<String> onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final answer in answers)
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: disabled ? null : () => onAnswer(answer),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0x10191923),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x303b4352)),
+              ),
+              child: Text(
+                answer,
+                style: const TextStyle(
+                  color: _text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  height: 1.1,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 

@@ -1088,6 +1088,30 @@ func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
 	}
 }
 
+func TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess(t *testing.T) {
+	rt := New(session.New(), nil,
+		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+	)
+	rt.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"internal/runtime/foo.go","content":"package runtime"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	blocks := result.ToolResults()
+	if len(blocks) != 1 {
+		t.Fatalf("tool result blocks = %d, want 1", len(blocks))
+	}
+	if blocks[0].IsError {
+		t.Fatalf("tool result should be allowed in danger full access: %+v", blocks[0])
+	}
+}
+
 func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T) {
 	provider := &invalidatingPromptContextProvider{}
 	rt := New(session.New(), nil,

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -227,6 +228,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/pairing", server.handlePairing)
 	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
 	mux.HandleFunc("/api/settings", server.handleSettings)
+	mux.HandleFunc("/api/workspaces", server.handleWorkspaces)
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
 	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
@@ -242,6 +244,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/diff", server.handleDiff)
 	mux.HandleFunc("/api/git/status", server.handleGitStatus)
 	mux.HandleFunc("/api/git/checkout", server.handleGitCheckout)
+	mux.HandleFunc("/api/git/action", server.handleGitAction)
 	mux.HandleFunc("/api/git/comments", server.handleGitComments)
 	mux.HandleFunc("/api/logs", server.handleLogs)
 	mux.HandleFunc("/api/ui/errors", server.handleUIErrors)
@@ -392,6 +395,16 @@ type uiErrorRequest struct {
 
 type askRequest struct {
 	Answer string `json:"answer"`
+}
+
+type workspacesResponse struct {
+	Workspace  WorkspaceEntry   `json:"workspace,omitempty"`
+	Workspaces []WorkspaceEntry `json:"workspaces"`
+}
+
+type workspaceRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
 type settingsResponse struct {
@@ -574,10 +587,14 @@ type chatMessageDTO struct {
 }
 
 type diffResponse struct {
-	Diff       string `json:"diff"`
-	HasChanges bool   `json:"hasChanges"`
-	Truncated  bool   `json:"truncated,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Diff          string `json:"diff"`
+	HasChanges    bool   `json:"hasChanges"`
+	Truncated     bool   `json:"truncated,omitempty"`
+	BaseRef       string `json:"baseRef,omitempty"`
+	HeadRef       string `json:"headRef,omitempty"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	Warning       string `json:"warning,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 type gitStatusResponse struct {
@@ -610,6 +627,20 @@ type gitBranchDTO struct {
 
 type gitCheckoutRequest struct {
 	Branch string `json:"branch"`
+}
+
+type gitActionRequest struct {
+	Action  string `json:"action"`
+	Message string `json:"message,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Tag     string `json:"tag,omitempty"`
+}
+
+type gitActionResponse struct {
+	Action  string            `json:"action"`
+	Message string            `json:"message,omitempty"`
+	Output  string            `json:"output,omitempty"`
+	Status  gitStatusResponse `json:"status"`
 }
 
 type gitReviewComment struct {
@@ -897,6 +928,33 @@ func (s *Server) validPairingToken(token string) bool {
 	return token == s.pairingToken && now.Before(s.pairingExpires)
 }
 
+func (s *Server) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
+	registry := newWorkspaceRegistry(s.userSettingsDir())
+	switch r.Method {
+	case http.MethodGet:
+		workspaces, err := registry.List()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, workspacesResponse{Workspaces: workspaces})
+	case http.MethodPost:
+		var req workspaceRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		entry, workspaces, err := registry.Upsert(req.Name, req.Path)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, workspacesResponse{Workspace: entry, Workspaces: workspaces})
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+	}
+}
+
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -1053,6 +1111,29 @@ func (s *Server) requestWorkspaceRoot(r *http.Request) string {
 		return filepath.Clean(root)
 	}
 	return strings.TrimSpace(s.cfg.CWD)
+}
+
+func (s *Server) requestChatHistoryWorkspaceRoot(r *http.Request) (string, bool) {
+	root := ""
+	explicit := false
+	if r != nil {
+		root = firstNonEmpty(
+			r.URL.Query().Get("workspaceRoot"),
+			r.URL.Query().Get("cwd"),
+		)
+		explicit = strings.TrimSpace(root) != ""
+	}
+	root = firstNonEmpty(root, strings.TrimSpace(s.cfg.CWD))
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if info, err := os.Stat(root); err == nil && info.IsDir() {
+		return filepath.Clean(root), true
+	}
+	if explicit {
+		return filepath.Clean(root), false
+	}
+	return strings.TrimSpace(s.cfg.CWD), false
 }
 
 func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
@@ -1828,7 +1909,15 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, "GET, DELETE, POST")
 		return
 	}
-	workspaceRoot := s.requestWorkspaceRoot(r)
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, chatHistoryResponse{History: []chatHistoryDTO{}})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is invalid"})
+		return
+	}
 	if r.Method == http.MethodDelete || r.Method == http.MethodPost {
 		if r.Method == http.MethodPost {
 			action, err := parseChatHistoryMutationAction(r)
@@ -1849,25 +1938,25 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: archived, Removed: archived})
 		return
 	}
-	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
+	paths, err := s.chatHistorySessionPaths(workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	history := make([]chatHistoryDTO, 0)
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
-			return nil
-		}
-		info, statErr := entry.Info()
-		if statErr != nil {
-			return nil
+	for _, path := range paths {
+		info, statErr := os.Stat(path)
+		if statErr != nil || info.IsDir() {
+			continue
 		}
 		item, ok := projectChatHistoryFromFile(path)
 		if !ok {
-			return nil
+			continue
 		}
-		item.Active = path == s.cfg.AutosavePath
+		item.Active = filepath.Clean(path) == filepath.Clean(s.cfg.AutosavePath)
 		item.Updated = info.ModTime().Format(time.RFC3339)
 		history = append(history, item)
-		return nil
-	})
+	}
 	sort.SliceStable(history, func(i, j int) bool {
 		if history[i].Active != history[j].Active {
 			return history[i].Active
@@ -1895,7 +1984,12 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid chat id"})
 		return
 	}
-	path, ok := s.resolveChatHistoryPath(chatID, s.requestWorkspaceRoot(r))
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
+		return
+	}
+	path, ok := s.resolveChatHistoryPath(chatID, workspaceRoot)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 		return
@@ -1912,7 +2006,7 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if _, err := s.archiveChatHistoryPath(s.requestWorkspaceRoot(r), path); err != nil {
+		if _, err := s.archiveChatHistoryPath(workspaceRoot, path); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -1997,11 +2091,15 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workspaceRoot := s.requestWorkspaceRoot(r)
-	diff, truncated, err := workspaceGitDiff(r.Context(), workspaceRoot)
+	summary, diff, truncated, err := workspaceGitDiff(r.Context(), workspaceRoot)
 	resp := diffResponse{
-		Diff:       diff,
-		HasChanges: strings.TrimSpace(diff) != "",
-		Truncated:  truncated,
+		Diff:          diff,
+		HasChanges:    strings.TrimSpace(diff) != "" || len(summary.Files) > 0,
+		Truncated:     truncated,
+		BaseRef:       summary.BaseRef,
+		HeadRef:       summary.HeadRef,
+		DefaultBranch: summary.DefaultBranch,
+		Warning:       summary.Warning,
 	}
 	if err != nil {
 		resp.Error = err.Error()
@@ -2046,6 +2144,34 @@ func (s *Server) handleGitCheckout(w http.ResponseWriter, r *http.Request) {
 		status.Error = err.Error()
 	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleGitAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req gitActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	message, output, err := runWorkspaceGitAction(r.Context(), workspaceRoot, req)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	status, statusErr := workspaceGitStatus(r.Context(), workspaceRoot)
+	if statusErr != nil {
+		status.Error = statusErr.Error()
+	}
+	writeJSON(w, http.StatusOK, gitActionResponse{
+		Action:  strings.TrimSpace(req.Action),
+		Message: message,
+		Output:  output,
+		Status:  status,
+	})
 }
 
 func (s *Server) handleGitComments(w http.ResponseWriter, r *http.Request) {
@@ -3208,52 +3334,72 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	}, true
 }
 
+func (s *Server) chatHistorySessionPaths(workspaceRoot string) ([]string, error) {
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	store, err := sessionpkg.FromCwd(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := store.ListSessions()
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(sessions))
+	seen := map[string]bool{}
+	for _, session := range sessions {
+		path := strings.TrimSpace(session.Path)
+		if path == "" {
+			continue
+		}
+		clean := filepath.Clean(path)
+		if seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		paths = append(paths, clean)
+	}
+	return paths, nil
+}
+
 func (s *Server) resolveChatHistoryPath(chatID string, workspaceRoot string) (string, bool) {
 	chatID = strings.TrimSpace(chatID)
 	if chatID == "" {
 		return "", false
 	}
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	if workspaceRoot == strings.TrimSpace(s.cfg.CWD) {
+	if filepath.Clean(workspaceRoot) == filepath.Clean(strings.TrimSpace(s.cfg.CWD)) {
 		if path := strings.TrimSpace(s.cfg.AutosavePath); path != "" && sessionIDFromPath(path) == chatID {
 			if info, err := os.Stat(path); err == nil && !info.IsDir() {
 				return path, true
 			}
 		}
 	}
-	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
-	var found string
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if found != "" || err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
-			return nil
-		}
+	paths, err := s.chatHistorySessionPaths(workspaceRoot)
+	if err != nil {
+		return "", false
+	}
+	for _, path := range paths {
 		if sessionIDFromPath(path) == chatID {
-			found = path
-			return filepath.SkipAll
+			return path, true
 		}
-		return nil
-	})
-	return found, found != ""
+	}
+	return "", false
 }
 
 func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
+	paths, err := s.chatHistorySessionPaths(workspaceRoot)
+	if err != nil {
+		return 0, err
+	}
 	archived := 0
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
-			return nil
-		}
+	for _, path := range paths {
 		if _, archiveErr := s.archiveChatHistoryPath(workspaceRoot, path); archiveErr != nil {
-			return archiveErr
+			return archived, archiveErr
 		}
 		archived++
-		return nil
-	})
-	if os.IsNotExist(err) {
-		return 0, nil
 	}
-	return archived, err
+	return archived, nil
 }
 
 func (s *Server) archiveChatHistoryPath(workspaceRoot string, path string) (string, error) {
@@ -3560,21 +3706,35 @@ func shouldSkipFileTreeEntry(name string) bool {
 	}
 }
 
-func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
+func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, string, bool, error) {
 	if strings.TrimSpace(cwd) == "" {
-		return "", false, fmt.Errorf("workspace cwd is not configured")
+		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("workspace cwd is not configured")
+	}
+	summary, err := gitpkg.ReviewDiffSummary(ctx, cwd)
+	if err != nil {
+		return summary, "", false, err
+	}
+	root := summary.RepoRoot
+	base := summary.BaseRef
+	if strings.TrimSpace(base) == "" {
+		base = "HEAD"
 	}
 	var out strings.Builder
 	var firstErr error
-	for _, part := range []struct {
+	parts := []struct {
 		Title string
 		Args  []string
 	}{
-		{Title: "Unstaged changes", Args: []string{"diff", "--no-ext-diff", "--"}},
-		{Title: "Staged changes", Args: []string{"diff", "--cached", "--no-ext-diff", "--"}},
-	} {
+		{Title: "Branch changes", Args: []string{"diff", "--no-ext-diff", base, "HEAD", "--"}},
+		{Title: "Unstaged changes", Args: []string{"diff", "--no-ext-diff", "HEAD", "--"}},
+		{Title: "Staged changes", Args: []string{"diff", "--cached", "--no-ext-diff", "HEAD", "--"}},
+	}
+	if summary.Warning != "" {
+		parts = parts[1:]
+	}
+	for _, part := range parts {
 		cmd := exec.CommandContext(ctx, "git", part.Args...)
-		cmd.Dir = cwd
+		cmd.Dir = root
 		data, err := cmd.CombinedOutput()
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", part.Title, err)
@@ -3590,12 +3750,59 @@ func workspaceGitDiff(ctx context.Context, cwd string) (string, bool, error) {
 		out.WriteString("\n")
 		out.Write(data)
 	}
+	untracked := gitUntrackedDiffSection(ctx, root, summary.Files)
+	if untracked != "" {
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString(untracked)
+	}
 	diff := out.String()
 	const maxDiffBytes = 512 * 1024
 	if len(diff) > maxDiffBytes {
-		return diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
+		return summary, diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
 	}
-	return diff, false, firstErr
+	return summary, diff, false, firstErr
+}
+
+func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.ChangedFile) string {
+	var paths []string
+	for _, file := range files {
+		if file.Status == "untracked" && strings.TrimSpace(file.Path) != "" {
+			paths = append(paths, file.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	sort.Strings(paths)
+	var out strings.Builder
+	out.WriteString("## Untracked files\n")
+	for _, path := range paths {
+		out.WriteString("diff --git a/")
+		out.WriteString(path)
+		out.WriteString(" b/")
+		out.WriteString(path)
+		out.WriteString("\n")
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			out.WriteString("[untracked file unavailable]\n")
+			continue
+		}
+		out.WriteString("--- /dev/null\n")
+		out.WriteString("+++ b/")
+		out.WriteString(path)
+		out.WriteString("\n")
+		for _, line := range strings.Split(string(data), "\n") {
+			if line == "" {
+				continue
+			}
+			out.WriteString("+")
+			out.WriteString(line)
+			out.WriteString("\n")
+		}
+	}
+	return out.String()
 }
 
 func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, error) {
@@ -3611,7 +3818,7 @@ func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, err
 	resp.Upstream = strings.TrimSpace(gitOutputString(ctx, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"))
 	resp.Ahead, resp.Behind = gitAheadBehind(ctx, root, resp.Upstream)
 	resp.Branches = gitBranchList(ctx, root, resp.CurrentBranch)
-	resp.Dirty, resp.ChangedFiles, resp.Added, resp.Removed = gitWorkspaceChangeStats(ctx, root)
+	resp.Dirty, resp.ChangedFiles, resp.Added, resp.Removed = gitReviewChangeStats(ctx, root)
 	comments, commentErr := readGitReviewComments(root)
 	if commentErr == nil {
 		resp.ReviewComments = comments
@@ -3685,6 +3892,151 @@ func checkoutGitBranch(ctx context.Context, cwd string, branch string) error {
 	}
 	_, err := gitOutput(ctx, cwd, "switch", branch)
 	return err
+}
+
+func runWorkspaceGitAction(ctx context.Context, cwd string, req gitActionRequest) (string, string, error) {
+	root, err := gitOutput(ctx, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", fmt.Errorf("git repository not found: %w", err)
+	}
+	root = strings.TrimSpace(root)
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "commit", "auto_commit":
+		return commitWorkspaceChanges(ctx, root, strings.TrimSpace(req.Message))
+	case "push":
+		return pushWorkspaceBranch(ctx, root)
+	case "merge_default":
+		return mergeWorkspaceDefaultBranch(ctx, root, strings.TrimSpace(req.Target))
+	case "tag", "create_tag":
+		return createWorkspaceTag(ctx, root, strings.TrimSpace(req.Tag), strings.TrimSpace(req.Message))
+	default:
+		return "", "", fmt.Errorf("unsupported git action %q", req.Action)
+	}
+}
+
+func commitWorkspaceChanges(ctx context.Context, root string, message string) (string, string, error) {
+	if strings.TrimSpace(gitOutputString(ctx, root, "status", "--porcelain=v1")) == "" {
+		return "", "Working tree clean", nil
+	}
+	if message == "" {
+		message = generateWorkspaceCommitMessage(ctx, root)
+	}
+	if message == "" {
+		message = "chore: update workspace"
+	}
+	if _, err := gitOutput(ctx, root, "add", "-A"); err != nil {
+		return message, "", fmt.Errorf("git add failed: %w", err)
+	}
+	out, err := gitOutput(ctx, root, "commit", "-m", message)
+	if err != nil {
+		return message, out, fmt.Errorf("git commit failed: %w", err)
+	}
+	return message, out, nil
+}
+
+func pushWorkspaceBranch(ctx context.Context, root string) (string, string, error) {
+	branch := strings.TrimSpace(gitOutputString(ctx, root, "branch", "--show-current"))
+	if branch == "" {
+		return "", "", fmt.Errorf("cannot push detached HEAD")
+	}
+	upstream := strings.TrimSpace(gitOutputString(ctx, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"))
+	args := []string{"push"}
+	if upstream == "" {
+		args = append(args, "-u", "origin", branch)
+	}
+	out, err := gitOutput(ctx, root, args...)
+	if err != nil {
+		return "", out, fmt.Errorf("git push failed: %w", err)
+	}
+	return "", out, nil
+}
+
+func mergeWorkspaceDefaultBranch(ctx context.Context, root string, target string) (string, string, error) {
+	if target == "" {
+		target = workspaceDefaultBranchRef(ctx, root)
+	}
+	if target == "" {
+		return "", "", fmt.Errorf("default branch not found")
+	}
+	if strings.HasPrefix(target, "-") || strings.ContainsAny(target, "\x00\r\n") {
+		return "", "", fmt.Errorf("invalid merge target")
+	}
+	if _, err := gitOutput(ctx, root, "fetch", "--all", "--prune"); err != nil {
+		// Keep merge usable offline or with remotes that cannot be fetched.
+		logger.Default().Debug("webui.git_fetch_before_merge_failed", "error", err.Error(), "target", target)
+	}
+	out, err := gitOutput(ctx, root, "merge", "--no-edit", target)
+	if err != nil {
+		return "", out, fmt.Errorf("git merge %s failed: %w", target, err)
+	}
+	return "", out, nil
+}
+
+func createWorkspaceTag(ctx context.Context, root string, tag string, message string) (string, string, error) {
+	if tag == "" {
+		tag = time.Now().Format("v2006.01.02-150405")
+	}
+	if strings.HasPrefix(tag, "-") || strings.ContainsAny(tag, "\x00\r\n") {
+		return "", "", fmt.Errorf("invalid tag name")
+	}
+	if _, err := gitOutput(ctx, root, "check-ref-format", "refs/tags/"+tag); err != nil {
+		return "", "", fmt.Errorf("invalid tag name: %w", err)
+	}
+	if message == "" {
+		message = "Release " + tag
+	}
+	out, err := gitOutput(ctx, root, "tag", "-a", tag, "-m", message)
+	if err != nil {
+		return message, out, fmt.Errorf("git tag failed: %w", err)
+	}
+	return message, out, nil
+}
+
+func generateWorkspaceCommitMessage(ctx context.Context, root string) string {
+	out := strings.TrimSpace(gitOutputString(ctx, root, "diff", "--cached", "--name-only"))
+	if out == "" {
+		out = strings.TrimSpace(gitOutputString(ctx, root, "diff", "--name-only"))
+	}
+	if out == "" {
+		out = strings.TrimSpace(gitOutputString(ctx, root, "status", "--porcelain=v1"))
+	}
+	files := strings.Fields(out)
+	if len(files) == 0 {
+		return "chore: update workspace"
+	}
+	area := commitAreaFromPath(files[0])
+	if len(files) == 1 {
+		return fmt.Sprintf("chore: update %s", area)
+	}
+	return fmt.Sprintf("chore: update %s and related files", area)
+}
+
+func commitAreaFromPath(path string) string {
+	path = strings.Trim(filepath.ToSlash(path), "/")
+	if path == "" {
+		return "workspace"
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) >= 2 {
+		return parts[0] + "/" + parts[1]
+	}
+	return parts[0]
+}
+
+func workspaceDefaultBranchRef(ctx context.Context, root string) string {
+	for _, ref := range []string{"origin/HEAD", "refs/remotes/origin/HEAD"} {
+		out := strings.TrimSpace(gitOutputString(ctx, root, "symbolic-ref", "--short", ref))
+		if out != "" && !strings.HasSuffix(out, "/HEAD") {
+			return out
+		}
+	}
+	for _, candidate := range []string{"origin/main", "origin/master", "main", "master"} {
+		if gitRefExists(ctx, root, "refs/remotes/"+candidate) || gitRefExists(ctx, root, "refs/heads/"+candidate) {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func gitRefExists(ctx context.Context, cwd string, ref string) bool {
@@ -3816,6 +4168,22 @@ func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, i
 		}
 	}
 	return strings.TrimSpace(status) != "", len(changed), added, removed
+}
+
+func gitReviewChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
+	summary, err := gitpkg.ReviewDiffSummary(ctx, cwd)
+	if err != nil {
+		return gitWorkspaceChangeStats(ctx, cwd)
+	}
+	added, removed := 0, 0
+	for _, file := range summary.Files {
+		added += file.Added
+		removed += file.Removed
+	}
+	if added == 0 && removed == 0 {
+		_, _, added, removed = gitWorkspaceChangeStats(ctx, cwd)
+	}
+	return len(summary.Files) > 0, len(summary.Files), added, removed
 }
 
 func gitReviewCommentsPath(cwd string) string {
