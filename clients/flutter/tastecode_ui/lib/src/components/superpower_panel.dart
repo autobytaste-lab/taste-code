@@ -1,5 +1,11 @@
 part of '../../main.dart';
 
+enum SuperpowerPanelTab {
+  start,
+  steps,
+  details,
+}
+
 class SuperpowerPanel extends StatefulWidget {
   const SuperpowerPanel({
     super.key,
@@ -40,6 +46,7 @@ class SuperpowerPanel extends StatefulWidget {
 }
 
 class _SuperpowerPanelState extends State<SuperpowerPanel> {
+  SuperpowerPanelTab _tab = SuperpowerPanelTab.start;
   bool _showAllMilestones = false;
   final TextEditingController _transformerRequirementController =
       TextEditingController();
@@ -65,47 +72,19 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final milestones = _visibleMilestones();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
       children: [
         _headerRow(),
-        const SizedBox(height: 14),
-        _statusSummary(),
-        const SizedBox(height: 14),
-        if (!widget.state.active) _startActions() else _activeActions(),
-        const SizedBox(height: 14),
-        _currentMilestoneSection(),
-        if (milestones.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              alignment: Alignment.centerLeft,
-              padding: EdgeInsets.zero,
-              foregroundColor: _muted,
-            ),
-            onPressed: () => setState(() {
-              _showAllMilestones = !_showAllMilestones;
-            }),
-            icon: Icon(
-              _showAllMilestones
-                  ? Icons.expand_less_rounded
-                  : Icons.expand_more_rounded,
-              size: 18,
-            ),
-            label: Text(
-                _showAllMilestones ? 'Hide milestones' : 'Show all milestones'),
-          ),
-          if (_showAllMilestones) ...[
-            const SizedBox(height: 4),
-            for (final milestone in milestones) _milestoneRow(milestone),
-          ],
-        ],
-        if (widget.state.specPath.trim().isNotEmpty ||
-            widget.state.specCommit.trim().isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _evidenceRows(),
-        ],
+        const SizedBox(height: 10),
+        _modeTabs(),
+        const SizedBox(height: 16),
+        if (_tab == SuperpowerPanelTab.start)
+          _startTab()
+        else if (_tab == SuperpowerPanelTab.steps)
+          _stepsTab()
+        else
+          _detailsTab(),
         if (widget.state.lastError != null) ...[
           const SizedBox(height: 14),
           _inlineWarning(
@@ -127,18 +106,35 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 
   Widget _headerRow() {
+    final stateLabel = superpowerStatusLabel(widget.state.status);
     return Row(
       children: [
         const Icon(Icons.bolt, color: _blue, size: 18),
         const SizedBox(width: 8),
-        const Expanded(
-          child: Text(
-            'Superpower',
-            style: TextStyle(
-              color: _text,
-              fontSize: 16,
-              fontWeight: _appStrongFontWeight,
-            ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Superpower',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 16,
+                  fontWeight: _appStrongFontWeight,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                widget.state.active
+                    ? '$stateLabel · guided workflow'
+                    : 'Guided help for better software work',
+                style: const TextStyle(
+                  color: _muted,
+                  fontSize: 12,
+                  height: 1.25,
+                ),
+              ),
+            ],
           ),
         ),
         IconButton(
@@ -150,15 +146,148 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     );
   }
 
-  Widget _statusSummary() {
+  Widget _modeTabs() {
+    const tabs = [
+      (SuperpowerPanelTab.start, Icons.play_arrow_rounded, 'Start'),
+      (SuperpowerPanelTab.steps, Icons.checklist_rounded, 'Steps'),
+      (SuperpowerPanelTab.details, Icons.info_outline_rounded, 'Details'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final tab in tabs) ...[
+            _SuperpowerModeTab(
+              selected: _tab == tab.$1,
+              icon: tab.$2,
+              label: tab.$3,
+              onTap: () => setState(() {
+                _tab = tab.$1;
+              }),
+            ),
+            const SizedBox(width: 14),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _startTab() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.state.active) ...[
+          _compactStatusSummary(),
+          const SizedBox(height: 14),
+        ],
+        _plainIntro(),
+        const SizedBox(height: 16),
+        if (!widget.state.active) _startActions() else _activeActions(),
+        if (widget.state.active) ...[
+          const SizedBox(height: 16),
+          _currentMilestoneSection(),
+        ],
+      ],
+    );
+  }
+
+  Widget _compactStatusSummary() {
+    final state = widget.state;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          state.skill.isEmpty ? 'No active workflow' : state.skill,
+          style: const TextStyle(color: _text, fontSize: 14),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          superpowerStatusLabel(state.status),
+          style: TextStyle(
+            color: state.status == 'active'
+                ? _blue
+                : state.status == 'cleared'
+                    ? _green
+                    : _muted,
+            fontSize: 12,
+            height: 1.35,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _plainIntro() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: const [
+        Text(
+          'Tell TasteCode what you want. Superpower slows the work down just enough to understand, plan, test, and review safely.',
+          style: TextStyle(color: _text, fontSize: 13, height: 1.38),
+        ),
+        SizedBox(height: 10),
+        _SuperpowerHintRow(
+          icon: Icons.psychology_alt_outlined,
+          text: 'Brainstorm first so the idea is clear.',
+        ),
+        _SuperpowerHintRow(
+          icon: Icons.fact_check_outlined,
+          text: 'Approve the design before coding starts.',
+        ),
+        _SuperpowerHintRow(
+          icon: Icons.verified_outlined,
+          text: 'Review and test the result before finishing.',
+        ),
+      ],
+    );
+  }
+
+  Widget _stepsTab() {
+    final milestones = _visibleMilestones();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _currentMilestoneSection(),
+        if (milestones.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              padding: EdgeInsets.zero,
+              foregroundColor: _muted,
+            ),
+            onPressed: () => setState(() {
+              _showAllMilestones = !_showAllMilestones;
+            }),
+            icon: Icon(
+              _showAllMilestones
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              size: 18,
+            ),
+            label: Text(
+                _showAllMilestones ? 'Hide milestones' : 'Show all milestones'),
+          ),
+          if (_showAllMilestones) ...[
+            const SizedBox(height: 2),
+            for (final milestone in milestones) _milestoneRow(milestone),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _detailsTab() {
     final state = widget.state;
     final details = <String>[
       superpowerStatusLabel(state.status),
+      if (state.skill.isNotEmpty) 'Skill: ${state.skill}',
       if (state.workflowStage.isNotEmpty) 'Stage: ${state.workflowStage}',
       if (state.isTransformer) 'Mode: transformer',
       if (state.requirement.isNotEmpty) 'Requirement: ${state.requirement}',
       if (state.isTransformer && state.autoClearSpecGate)
         'Transformer auto-clears final spec review',
+      if (state.message.isNotEmpty) state.message,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,7 +296,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           state.skill.isEmpty ? 'No active workflow' : state.skill,
           style: const TextStyle(color: _text, fontSize: 14),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         for (final detail in details) ...[
           Text(
             detail,
@@ -182,7 +311,22 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
               height: 1.35,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
+        ],
+        if (state.specPath.trim().isNotEmpty ||
+            state.specCommit.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _evidenceRows(),
+        ],
+        if (state.availableActions.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text(
+            'Available actions',
+            style: TextStyle(color: _muted, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          for (final action in state.availableActions)
+            _actionInfoRow(action.label, action.description),
         ],
       ],
     );
@@ -222,6 +366,11 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           label: const Text('Start brainstorming'),
         ),
         const SizedBox(height: 12),
+        Text(
+          'Have a clear request already?',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+        const SizedBox(height: 6),
         TextField(
           key: const ValueKey('superpower-transformer-requirement'),
           controller: _transformerRequirementController,
@@ -230,9 +379,9 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           maxLines: 3,
           style: const TextStyle(color: _text, fontSize: 13),
           decoration: const InputDecoration(
-            labelText: 'Transformer requirement',
-            hintText: 'Describe what Transformer mode should build',
-            border: OutlineInputBorder(),
+            labelText: 'What should TasteCode build?',
+            hintText: 'Example: make sign-in easier for customers',
+            border: UnderlineInputBorder(),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -246,6 +395,11 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           icon: const Icon(Icons.auto_awesome),
           label: const Text('Start Transformer mode'),
         ),
+        const SizedBox(height: 6),
+        const Text(
+          'Guided build uses Superpower rules automatically for planning and review.',
+          style: TextStyle(color: _muted, fontSize: 11.5, height: 1.3),
+        ),
       ],
     );
   }
@@ -254,13 +408,18 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     final state = widget.state;
     final canApprove =
         state.nextRequired == 'user_review_approved' && !state.isTransformer;
+    if (!canApprove) {
+      return const Text(
+        'Workflow is active. Follow the current step below, or open Steps to see the checklist.',
+        style: TextStyle(color: _muted, fontSize: 12, height: 1.35),
+      );
+    }
     return Row(
       children: [
         Expanded(
           child: OutlinedButton(
-            onPressed: canApprove && !widget.busy
-                ? () => unawaited(widget.onApprove())
-                : null,
+            onPressed:
+                !widget.busy ? () => unawaited(widget.onApprove()) : null,
             child: const Text('Approve review'),
           ),
         ),
@@ -330,6 +489,26 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     );
   }
 
+  Widget _actionInfoRow(String label, String description) {
+    final text = description.trim().isEmpty ? label : '$label — $description';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.arrow_right_rounded, color: _muted, size: 16),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _inlineWarning(
     String message, {
     required Color color,
@@ -347,6 +526,89 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SuperpowerModeTab extends StatelessWidget {
+  const _SuperpowerModeTab({
+    required this.selected,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: selected ? _blue : _muted),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? _text : _muted,
+                    fontSize: 12,
+                    fontWeight:
+                        selected ? _appStrongFontWeight : _appFontWeight,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              height: 1,
+              width: selected ? 44 : 0,
+              color: selected ? _blue : Colors.transparent,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SuperpowerHintRow extends StatelessWidget {
+  const _SuperpowerHintRow({
+    required this.icon,
+    required this.text,
+  });
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: _muted, size: 15),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(color: _muted, fontSize: 12, height: 1.3),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

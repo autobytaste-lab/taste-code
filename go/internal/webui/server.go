@@ -37,6 +37,7 @@ const maxTerminalBacklogBytes = 256 * 1024
 const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
 var turnStreamHeartbeatInterval = 10 * time.Second
+var workforcePubSubInterval = 2 * time.Second
 
 var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
 	executor := runtimepkg.NewToolExecutor(workspaceRoot)
@@ -233,6 +234,7 @@ func NewHandler(cfg Config) http.Handler {
 		pushRelay:    noopPushRelay{},
 		pushStatus:   pushStatus{Enabled: true},
 	}
+	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
 	server.rotatePairingLocked(time.Now())
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
@@ -270,6 +272,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/turn", server.handleTurn)
 	mux.HandleFunc("/api/turn/stop", server.handleTurnStop)
 	mux.HandleFunc("/api/workforce", server.handleWorkforce)
+	mux.HandleFunc("/api/workforce/events", server.handleWorkforceEvents)
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
 	mux.HandleFunc("/api/terminals/", server.handleTerminalAction)
@@ -287,6 +290,7 @@ func newServer(cfg Config) *Server {
 		pushRelay:    noopPushRelay{},
 		pushStatus:   pushStatus{Enabled: true},
 	}
+	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
 	server.rotatePairingLocked(time.Now())
 	return server
 }
@@ -321,6 +325,8 @@ type Server struct {
 	uiErrorMu     sync.Mutex
 	nextUIErrorID uint64
 	uiErrors      []uiErrorDTO
+
+	workforceHub *workforcePubSub
 }
 
 type pendingAsk struct {
@@ -844,6 +850,26 @@ type workforceDTO struct {
 	Source string                      `json:"source,omitempty"`
 	Teams  []tui.BubbleREPLTeamStatus  `json:"teams,omitempty"`
 	Agents []tui.BubbleREPLAgentStatus `json:"agents,omitempty"`
+}
+
+type workforcePubSub struct {
+	mu       sync.Mutex
+	provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent
+	topics   map[string]*workforceTopic
+}
+
+type workforceTopic struct {
+	workspaceRoot string
+	subscribers   map[chan streamEvent]struct{}
+	cancel        context.CancelFunc
+	lastKey       string
+}
+
+func newWorkforcePubSub(provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent) *workforcePubSub {
+	return &workforcePubSub{
+		provider: provider,
+		topics:   make(map[string]*workforceTopic),
+	}
 }
 
 type providerDTO struct {
@@ -3035,7 +3061,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	encoder := json.NewEncoder(w)
 	writer := &streamWriter{encoder: encoder, flusher: flusher}
 	writer.Write(streamEvent{Type: "start"})
-	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start, s.cfg.WorkforceStatus)
+	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
 	defer stopHeartbeat()
 
 	emit := func(event tui.BubbleREPLStreamEvent) {
@@ -3106,6 +3132,10 @@ func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent {
+	return s.currentWorkforceForWorkspace(s.requestWorkspaceRoot(r))
+}
+
+func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
 	if s.cfg.WorkforceStatus != nil {
 		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
 			if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
@@ -3113,11 +3143,14 @@ func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent
 			}
 		}
 	}
-	return s.workforceFromTeamList(r)
+	return s.workforceFromTeamListRoot(workspaceRoot)
 }
 
 func (s *Server) workforceFromTeamList(r *http.Request) *tui.BubbleREPLWorkforceEvent {
-	workspaceRoot := s.requestWorkspaceRoot(r)
+	return s.workforceFromTeamListRoot(s.requestWorkspaceRoot(r))
+}
+
+func (s *Server) workforceFromTeamListRoot(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
 	if strings.TrimSpace(workspaceRoot) == "" {
 		return nil
 	}
@@ -3130,6 +3163,139 @@ func (s *Server) workforceFromTeamList(r *http.Request) *tui.BubbleREPLWorkforce
 		return nil
 	}
 	return event
+}
+
+func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if _, ok := w.(http.Flusher); !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if strings.TrimSpace(workspaceRoot) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	updates, unsubscribe := s.workforceHub.Subscribe(workspaceRoot)
+	defer unsubscribe()
+	writeSSEEvent(w, "ready", streamEvent{Type: "ready"})
+	for {
+		select {
+		case event, ok := <-updates:
+			if !ok {
+				return
+			}
+			writeSSEEvent(w, event.Type, event)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, func()) {
+	if h == nil {
+		ch := make(chan streamEvent)
+		close(ch)
+		return ch, func() {}
+	}
+	key := filepath.Clean(strings.TrimSpace(workspaceRoot))
+	ch := make(chan streamEvent, 16)
+	h.mu.Lock()
+	topic := h.topics[key]
+	if topic == nil {
+		topic = &workforceTopic{
+			workspaceRoot: key,
+			subscribers:   make(map[chan streamEvent]struct{}),
+		}
+		h.topics[key] = topic
+	}
+	topic.subscribers[ch] = struct{}{}
+	if topic.cancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		topic.cancel = cancel
+		go h.runTopic(ctx, key)
+	}
+	h.mu.Unlock()
+	unsubscribe := func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		topic := h.topics[key]
+		if topic == nil {
+			return
+		}
+		delete(topic.subscribers, ch)
+		if len(topic.subscribers) == 0 {
+			if topic.cancel != nil {
+				topic.cancel()
+			}
+			delete(h.topics, key)
+		}
+	}
+	return ch, unsubscribe
+}
+
+func (h *workforcePubSub) runTopic(ctx context.Context, key string) {
+	h.publishCurrent(key)
+	interval := workforcePubSubInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			h.publishCurrent(key)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (h *workforcePubSub) publishCurrent(key string) {
+	h.mu.Lock()
+	topic := h.topics[key]
+	h.mu.Unlock()
+	if topic == nil || h.provider == nil {
+		return
+	}
+	workforce := h.provider(topic.workspaceRoot)
+	if workforce == nil || (len(workforce.Teams) == 0 && len(workforce.Agents) == 0) {
+		return
+	}
+	dto := workforceFromTUI(*workforce)
+	payload, err := json.Marshal(dto)
+	if err != nil {
+		return
+	}
+	fingerprint := string(payload)
+	h.mu.Lock()
+	topic = h.topics[key]
+	if topic == nil || topic.lastKey == fingerprint {
+		h.mu.Unlock()
+		return
+	}
+	topic.lastKey = fingerprint
+	subscribers := make([]chan streamEvent, 0, len(topic.subscribers))
+	for ch := range topic.subscribers {
+		subscribers = append(subscribers, ch)
+	}
+	h.mu.Unlock()
+	event := streamEvent{Type: "workforce", Workforce: dto}
+	for _, ch := range subscribers {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
 }
 
 func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
@@ -3197,7 +3363,7 @@ func turnContextKey(chatID string) string {
 	return key
 }
 
-func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time, workforceStatus func() *tui.BubbleREPLWorkforceEvent) func() {
+func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {
 	interval := turnStreamHeartbeatInterval
 	if interval <= 0 {
 		return func() {}
@@ -3214,11 +3380,6 @@ func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started
 					Type:       "heartbeat",
 					DurationMS: time.Since(started).Milliseconds(),
 				})
-				if workforceStatus != nil {
-					if workforce := workforceStatus(); workforce != nil {
-						writer.Write(streamEvent{Type: "workforce", Workforce: workforceFromTUI(*workforce)})
-					}
-				}
 			case <-done:
 				return
 			case <-ctx.Done():

@@ -1107,9 +1107,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
   Timer? _autoDiffRefreshTimer;
-  Timer? _workforcePollTimer;
   Timer? _serverStatusTimer;
-  final _workforcePollStartedAt = <String, DateTime>{};
+  final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
+  final _workforceReconnectTimers = <String, Timer>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
   bool _scrollToBottomScheduled = false;
@@ -1240,81 +1240,138 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     });
   }
 
-  void _startWorkforcePolling(ChatConversation chat) {
-    _workforcePollStartedAt[chat.id] = DateTime.now();
-    if (_workforcePollTimer != null) {
+  void _startWorkforceSubscription(ChatConversation chat) {
+    if (!_chatNeedsWorkforceSubscription(chat)) {
+      _syncWorkforceSubscriptions();
       return;
     }
-    _workforcePollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      unawaited(_refreshPolledWorkforce());
-    });
-    unawaited(_refreshPolledWorkforce());
+    _startWorkforceSubscriptionForWorkspace(
+      normalizeWorkspacePath(chat.workspacePath),
+      chatId: chat.id,
+    );
   }
 
-  void _syncWorkforcePolling() {
-    final now = DateTime.now();
-    _workforcePollStartedAt.removeWhere((chatId, startedAt) {
-      final chat = _findChat(chatId);
-      if (chat == null) {
-        return true;
-      }
-      final workforce = chat.activeAssistant?.workforce;
-      if (!chatHasWorkforceTracking(chat)) {
-        return true;
-      }
-      if (chat.busy) {
-        return false;
-      }
-      if (workforce != null && !workforce.hasActiveAgents) {
-        return now.difference(startedAt) > const Duration(minutes: 2);
-      }
-      return now.difference(startedAt) > const Duration(minutes: 10);
-    });
-    if (_workforcePollStartedAt.isEmpty) {
-      _workforcePollTimer?.cancel();
-      _workforcePollTimer = null;
-    }
-  }
-
-  Future<void> _refreshPolledWorkforce() async {
-    if (!mounted || _workforcePollStartedAt.isEmpty) {
-      _syncWorkforcePolling();
+  void _startWorkforceSubscriptionForWorkspace(
+    String workspacePath, {
+    String chatId = '',
+  }) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty || _workforceSubscriptions.containsKey(workspace)) {
       return;
     }
-    final snapshots = <String, RuntimeWorkforce>{};
-    for (final chatId in _workforcePollStartedAt.keys.toList()) {
-      final chat = _findChat(chatId);
-      if (chat == null || !chatHasWorkforceTracking(chat)) {
+    _workforceReconnectTimers.remove(workspace)?.cancel();
+    _workforceSubscriptions[workspace] = _api
+        .streamWorkforceEvents(
+      cwd: workspace,
+      chatId: chatId,
+    )
+        .listen(
+      (event) {
+        if (!mounted || event.type != 'workforce') {
+          return;
+        }
+        final workforce = event.workforce;
+        if (workforce == null) {
+          return;
+        }
+        _applySubscribedWorkforce(workspace, workforce);
+      },
+      onError: (_) {
+        _workforceSubscriptions.remove(workspace);
+        _scheduleWorkforceSubscriptionReconnect(workspace);
+      },
+      onDone: () {
+        _workforceSubscriptions.remove(workspace);
+        _scheduleWorkforceSubscriptionReconnect(workspace);
+      },
+    );
+  }
+
+  void _scheduleWorkforceSubscriptionReconnect(String workspace) {
+    if (!mounted ||
+        _workforceReconnectTimers.containsKey(workspace) ||
+        !_workspaceHasTrackedWorkforce(workspace)) {
+      return;
+    }
+    _workforceReconnectTimers[workspace] =
+        Timer(const Duration(seconds: 2), () {
+      _workforceReconnectTimers.remove(workspace);
+      if (!mounted || !_workspaceHasTrackedWorkforce(workspace)) {
+        return;
+      }
+      _startWorkforceSubscriptionForWorkspace(workspace);
+    });
+  }
+
+  void _syncWorkforceSubscriptions() {
+    for (final workspace in _workforceSubscriptions.keys.toList()) {
+      if (_workspaceHasTrackedWorkforce(workspace)) {
         continue;
       }
-      try {
-        snapshots[chatId] = await _api.fetchWorkforce(cwd: chat.workspacePath);
-      } catch (_) {
+      unawaited(_workforceSubscriptions.remove(workspace)?.cancel());
+      _workforceReconnectTimers.remove(workspace)?.cancel();
+    }
+    final trackedWorkspaces = <String>{};
+    for (final chat in _chats) {
+      if (!_chatNeedsWorkforceSubscription(chat)) {
         continue;
+      }
+      final workspace = normalizeWorkspacePath(chat.workspacePath);
+      if (workspace.isNotEmpty) {
+        trackedWorkspaces.add(workspace);
       }
     }
-    if (!mounted || snapshots.isEmpty) {
-      _syncWorkforcePolling();
+    for (final workspace in trackedWorkspaces) {
+      _startWorkforceSubscriptionForWorkspace(workspace);
+    }
+  }
+
+  bool _workspaceHasTrackedWorkforce(String workspacePath) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    return _chats.any((chat) =>
+        sameWorkspacePath(chat.workspacePath, workspace) &&
+        _chatNeedsWorkforceSubscription(chat));
+  }
+
+  bool _chatNeedsWorkforceSubscription(ChatConversation chat) {
+    final workforce = chat.activeAssistant?.workforce;
+    return workforce != null &&
+        !workforce.isEmpty &&
+        (chat.busy || workforce.hasActiveAgents);
+  }
+
+  void _applySubscribedWorkforce(
+    String workspacePath,
+    RuntimeWorkforce workforce,
+  ) {
+    final updates = <ChatConversation, RuntimeWorkforce>{};
+    for (final chat in _chats) {
+      if (!sameWorkspacePath(chat.workspacePath, workspacePath) ||
+          !chatHasWorkforceTracking(chat)) {
+        continue;
+      }
+      final scopedWorkforce = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: workforce,
+      );
+      if (shouldApplyWorkforceUpdateToChat(
+        chat: chat,
+        workforce: scopedWorkforce,
+      )) {
+        updates[chat] = scopedWorkforce;
+      }
+    }
+    if (updates.isEmpty) {
       return;
     }
     setState(() {
-      snapshots.forEach((chatId, workforce) {
-        final chat = _findChat(chatId);
-        if (chat == null) {
-          return;
-        }
-        if (!shouldApplyPolledWorkforceToChat(
-          chat: chat,
-          workforce: workforce,
-        )) {
-          return;
-        }
+      updates.forEach((chat, scopedWorkforce) {
         final assistant = _ensureAssistantForChat(chat);
-        assistant.workforce = workforce;
-        _updateChatWorkforceStatus(chat, workforce);
+        assistant.workforce = scopedWorkforce;
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
       });
     });
-    _syncWorkforcePolling();
+    _syncWorkforceSubscriptions();
     _scrollToBottomIfActive(_activeChat);
   }
 
@@ -1338,9 +1395,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
-    _workforcePollTimer?.cancel();
     _serverStatusTimer?.cancel();
     _superpowerSubscription?.cancel();
+    for (final subscription in _workforceSubscriptions.values) {
+      unawaited(subscription.cancel());
+    }
+    for (final timer in _workforceReconnectTimers.values) {
+      timer.cancel();
+    }
     for (final terminal in _embeddedTerminals) {
       terminal.dispose();
     }
@@ -1972,6 +2034,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _applyProjectSuperpowerState(state);
       });
       _subscribeProjectSuperpower(projectID);
+      unawaited(_submitPrompt(
+        superpowerWorkflowPrompt('brainstorm'),
+        displayText: 'Start brainstorming',
+      ));
     } catch (_) {
       if (!mounted) {
         return;
@@ -4046,15 +4112,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
         case 'workforce':
           final workforce = event.workforce;
-          if (workforce != null &&
-              shouldApplyStreamedWorkforceToChat(
-                chat: chat,
-                workforce: workforce,
-              )) {
+          if (workforce != null) {
+            final scopedWorkforce = scopedWorkforceForChatUpdate(
+              chat: chat,
+              workforce: workforce,
+            );
+            if (!shouldApplyStreamedWorkforceToChat(
+              chat: chat,
+              workforce: scopedWorkforce,
+            )) {
+              break;
+            }
             final assistant = _ensureAssistantForChat(chat);
-            assistant.workforce = workforce;
-            _startWorkforcePolling(chat);
-            _updateChatWorkforceStatus(chat, workforce);
+            assistant.workforce = scopedWorkforce;
+            _startWorkforceSubscription(chat);
+            _updateChatWorkforceStatus(chat, scopedWorkforce);
           }
           break;
         case 'heartbeat':

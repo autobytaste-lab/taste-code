@@ -115,12 +115,33 @@ void main() {
     });
 
     await pumpSuperpowerPanel(tester, state: state);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
 
     expect(find.text('Mode: transformer'), findsOneWidget);
     expect(find.text('Stage: planning'), findsOneWidget);
     expect(find.text('Requirement: build pairing recovery'), findsOneWidget);
     expect(
         find.text('Transformer auto-clears final spec review'), findsOneWidget);
+  });
+
+  testWidgets('Superpower panel invokes start callback from start button',
+      (tester) async {
+    const state = ProjectSuperpowerState.inactive();
+    var started = false;
+
+    await pumpSuperpowerPanel(
+      tester,
+      state: state,
+      onStart: () async {
+        started = true;
+      },
+    );
+
+    await tester.tap(find.text('Start brainstorming'));
+    await tester.pump();
+
+    expect(started, isTrue);
   });
 
   testWidgets('Superpower panel starts transformer mode with requirement',
@@ -161,6 +182,8 @@ void main() {
     );
 
     await pumpSuperpowerPanel(tester, state: state);
+    await tester.tap(find.text('Steps'));
+    await tester.pump();
 
     expect(find.text('Current milestone'), findsOneWidget);
     expect(find.text('Visual companion decided'), findsOneWidget);

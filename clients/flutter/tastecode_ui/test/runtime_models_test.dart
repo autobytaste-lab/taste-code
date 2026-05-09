@@ -1289,6 +1289,18 @@ void main() {
     expect(event.text, 'hello');
   });
 
+  test('RuntimeEvent parses workforce SSE frames', () {
+    final event = RuntimeEvent.fromSseFrame(
+      'event: workforce\n'
+      'data: {"type":"workforce","workforce":{"source":"team_list","teams":[{"team_id":"team-a","agents":[{"agent_id":"agent-a","status":"running"}]}]}}\n',
+    );
+
+    expect(event.type, 'workforce');
+    expect(event.workforce?.source, 'team_list');
+    expect(event.workforce?.teams.single.teamId, 'team-a');
+    expect(event.workforce?.teams.single.agents.single.agentId, 'agent-a');
+  });
+
   test('RuntimeEvent parses UI error summary events', () {
     final event = RuntimeEvent.fromJson({
       'type': 'ui_error_summary',
@@ -1902,7 +1914,7 @@ void main() {
     );
   });
 
-  test('workforce polling only applies to chats already tracking a team', () {
+  test('workspace workforce updates only apply to tracked chats', () {
     final staleWorkspaceWorkforce = RuntimeWorkforce.fromJson({
       'source': 'team_list',
       'teams': [
@@ -1923,7 +1935,7 @@ void main() {
 
     expect(chatHasWorkforceTracking(freshChat), isFalse);
     expect(
-      shouldApplyPolledWorkforceToChat(
+      shouldApplyWorkforceUpdateToChat(
         chat: freshChat,
         workforce: staleWorkspaceWorkforce,
       ),
@@ -1943,7 +1955,7 @@ void main() {
 
     expect(chatHasWorkforceTracking(trackedChat), isTrue);
     expect(
-      shouldApplyPolledWorkforceToChat(
+      shouldApplyWorkforceUpdateToChat(
         chat: trackedChat,
         workforce: staleWorkspaceWorkforce,
       ),
@@ -1957,10 +1969,113 @@ void main() {
       isTrue,
     );
     expect(
-      shouldApplyPolledWorkforceToChat(
+      shouldApplyWorkforceUpdateToChat(
         chat: trackedChat,
         workforce: RuntimeWorkforce.fromJson({}),
       ),
+      isFalse,
+    );
+  });
+
+  test('workspace workforce updates are scoped to tracked team ids', () {
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'team_id': 'team-current',
+            'status': 'running',
+            'agents': [
+              {
+                'agent_id': 'agent-current',
+                'name': 'Current worker',
+                'status': 'running',
+              },
+            ],
+          },
+        ],
+      });
+    final workspaceSnapshot = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-current',
+          'status': 'completed',
+          'agents': [
+            {
+              'agent_id': 'agent-current',
+              'name': 'Current worker',
+              'status': 'completed',
+            },
+          ],
+        },
+        {
+          'team_id': 'team-other-session',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-other-session',
+              'name': 'Other worker',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+
+    final scoped = scopedWorkforceForChatUpdate(
+      chat: trackedChat,
+      workforce: workspaceSnapshot,
+    );
+
+    expect(scoped.teams, hasLength(1));
+    expect(scoped.teams.single.teamId, 'team-current');
+    expect(scoped.teams.single.status, 'completed');
+    expect(scoped.teams.single.agents.single.agentId, 'agent-current');
+    expect(scoped.totalAgents, 1);
+    expect(
+      shouldApplyWorkforceUpdateToChat(chat: trackedChat, workforce: scoped),
+      isTrue,
+    );
+  });
+
+  test('workspace workforce updates ignore untracked session agents', () {
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'team_id': 'team-current',
+            'status': 'running',
+            'agents': [
+              {'agent_id': 'agent-current', 'status': 'running'},
+            ],
+          },
+        ],
+      });
+    final otherSessionSnapshot = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-other-session',
+          'status': 'running',
+          'agents': [
+            {'agent_id': 'agent-other-session', 'status': 'running'},
+          ],
+        },
+      ],
+    });
+
+    final scoped = scopedWorkforceForChatUpdate(
+      chat: trackedChat,
+      workforce: otherSessionSnapshot,
+    );
+
+    expect(scoped.isEmpty, isTrue);
+    expect(
+      shouldApplyWorkforceUpdateToChat(chat: trackedChat, workforce: scoped),
       isFalse,
     );
   });
