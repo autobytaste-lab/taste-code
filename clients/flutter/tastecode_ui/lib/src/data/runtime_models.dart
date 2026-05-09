@@ -2624,6 +2624,114 @@ class FileEntry {
   final List<FileEntry> children;
 }
 
+class ConversationSummary {
+  ConversationSummary({
+    required this.chatId,
+    required this.title,
+    this.workspacePath = '',
+    this.preview = '',
+    this.turnCount = 0,
+    this.userCount = 0,
+    this.assistantCount = 0,
+    this.messageCount = 0,
+    this.toolCount = 0,
+    this.active = false,
+    this.running = false,
+    this.waiting = false,
+    this.status = '',
+    this.hydrated = false,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.now();
+
+  factory ConversationSummary.fromChat(
+    ChatConversation chat, {
+    required bool active,
+  }) {
+    var toolCount = chat.toolFeed.length;
+    if (toolCount == 0) {
+      for (final message in chat.messages) {
+        toolCount += message.tools.length;
+      }
+    }
+    return ConversationSummary(
+      chatId: chat.id,
+      title: chat.resolvedTitle,
+      workspacePath: chat.workspacePath,
+      preview: chat.preview,
+      turnCount: chat.userCount,
+      userCount: chat.userCount,
+      assistantCount: chat.assistantCount,
+      messageCount: chat.messageCount,
+      toolCount: toolCount,
+      active: active,
+      running: chat.hasLiveWork || toolCount > 0,
+      waiting: chat.status == 'waiting',
+      status: chat.status,
+      hydrated: active,
+    );
+  }
+
+  final String chatId;
+  final String title;
+  final String workspacePath;
+  final String preview;
+  final int turnCount;
+  final int userCount;
+  final int assistantCount;
+  final int messageCount;
+  final int toolCount;
+  final bool active;
+  final bool running;
+  final bool waiting;
+  final String status;
+  final bool hydrated;
+  final DateTime updatedAt;
+
+  ConversationSummary copyWith({
+    String? title,
+    String? workspacePath,
+    String? preview,
+    int? turnCount,
+    int? userCount,
+    int? assistantCount,
+    int? messageCount,
+    int? toolCount,
+    bool? active,
+    bool? running,
+    bool? waiting,
+    String? status,
+    bool? hydrated,
+    DateTime? updatedAt,
+  }) {
+    return ConversationSummary(
+      chatId: chatId,
+      title: title ?? this.title,
+      workspacePath: workspacePath ?? this.workspacePath,
+      preview: preview ?? this.preview,
+      turnCount: turnCount ?? this.turnCount,
+      userCount: userCount ?? this.userCount,
+      assistantCount: assistantCount ?? this.assistantCount,
+      messageCount: messageCount ?? this.messageCount,
+      toolCount: toolCount ?? this.toolCount,
+      active: active ?? this.active,
+      running: running ?? this.running,
+      waiting: waiting ?? this.waiting,
+      status: status ?? this.status,
+      hydrated: hydrated ?? this.hydrated,
+      updatedAt: updatedAt ?? DateTime.now(),
+    );
+  }
+
+  ConversationSummary applyBackgroundText(String text) {
+    if (text.isEmpty) {
+      return this;
+    }
+    final separator = preview.isEmpty || preview.endsWith(' ') ? '' : ' ';
+    final nextPreview = previewText('$preview$separator$text', max: 140);
+    return copyWith(preview: nextPreview, updatedAt: DateTime.now());
+  }
+}
+
 class ProjectChatHistoryItem {
   ProjectChatHistoryItem({
     required this.chatId,

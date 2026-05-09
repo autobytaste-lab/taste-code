@@ -12,6 +12,56 @@ void main() {
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
   });
 
+  test('ConversationSummary updates from chat without retaining detail', () {
+    final chat = ChatConversation(
+      id: 'chat-1',
+      title: 'Background chat',
+      workspacePath: '/repo',
+      status: 'running',
+    );
+    chat.messages.add(ChatMessage.user('Build the dashboard'));
+    final assistant = ChatMessage.assistant('Very long markdown body');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"echo hello"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    chat.messages.add(assistant);
+
+    final summary = ConversationSummary.fromChat(chat, active: false);
+
+    expect(summary.chatId, 'chat-1');
+    expect(summary.workspacePath, '/repo');
+    expect(summary.title, 'Build the dashboard');
+    expect(summary.preview, 'Very long markdown body');
+    expect(summary.running, isTrue);
+    expect(summary.status, 'running');
+    expect(summary.messageCount, 2);
+    expect(summary.toolCount, 1);
+    expect(summary.hydrated, isFalse);
+  });
+
+  test('ConversationSummary applies background text as preview only', () {
+    final summary = ConversationSummary(
+      chatId: 'chat-1',
+      title: 'Background chat',
+      workspacePath: '/repo',
+    );
+
+    final updated =
+        summary.applyBackgroundText('first chunk ').applyBackgroundText(
+              'second chunk',
+            );
+
+    expect(updated.preview, 'first chunk second chunk');
+    expect(updated.messageCount, 0);
+    expect(updated.toolCount, 0);
+    expect(updated.hydrated, isFalse);
+  });
+
   test('projectNameFromPath derives readable project names', () {
     expect(
         projectNameFromPath('/Users/dev/workspace/taste-code'), 'taste-code');
