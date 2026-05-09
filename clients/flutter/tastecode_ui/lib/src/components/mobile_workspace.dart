@@ -34,6 +34,7 @@ class _MobileWorkspaceSections extends StatelessWidget {
           _MobileWorkspaceExpansion(title: 'Review', child: reviewPanel),
           _MobileWorkspaceExpansion(
             title: 'Terminal output',
+            badge: 'Read-only output',
             child: terminalPanel,
           ),
         ],
@@ -43,10 +44,15 @@ class _MobileWorkspaceSections extends StatelessWidget {
 }
 
 class _MobileWorkspaceExpansion extends StatelessWidget {
-  const _MobileWorkspaceExpansion({required this.title, required this.child});
+  const _MobileWorkspaceExpansion({
+    required this.title,
+    required this.child,
+    this.badge = '',
+  });
 
   final String title;
   final Widget child;
+  final String badge;
 
   @override
   Widget build(BuildContext context) {
@@ -57,9 +63,26 @@ class _MobileWorkspaceExpansion extends StatelessWidget {
         tilePadding: const EdgeInsets.symmetric(horizontal: 12),
         collapsedIconColor: _muted,
         iconColor: _blue,
-        title: Text(
-          title,
-          style: const TextStyle(color: _text, fontSize: 13),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _text, fontSize: 13),
+              ),
+            ),
+            if (badge.trim().isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  badge,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _muted, fontSize: 11),
+                ),
+              ),
+            ],
+          ],
         ),
         children: [
           SizedBox(

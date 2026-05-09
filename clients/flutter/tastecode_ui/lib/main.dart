@@ -4144,6 +4144,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                               onClear:
                                                   _clearActiveTerminalHistory,
                                               onResizeHeight: (_) {},
+                                              readOnly: true,
                                             ),
                                           ),
                                       ],
@@ -4441,6 +4442,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               onCloseTerminal: _closeTerminal,
               onClear: _clearActiveTerminalHistory,
               onResizeHeight: (_) {},
+              readOnly: true,
             ),
           ),
         );
