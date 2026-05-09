@@ -42,4 +42,18 @@ void main() {
     expect(find.text('Review'), findsWidgets);
     expect(find.text('Superpower'), findsWidgets);
   });
+
+  testWidgets('server control exposes public tunnel terminal handoff',
+      (tester) async {
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Server control').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Public Runtime'), findsOneWidget);
+    expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
+  });
 }
