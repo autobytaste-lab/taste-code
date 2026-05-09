@@ -261,6 +261,21 @@ func NewHandler(cfg Config) http.Handler {
 	return withRuntimeAPICORS(server.withPairingAuth(mux))
 }
 
+func newServer(cfg Config) *Server {
+	server := &Server{
+		cfg:          cfg,
+		asks:         make(map[string]pendingAsk),
+		activeTurns:  make(map[string]activeTurn),
+		terminals:    make(map[string]*terminalSession),
+		pairedTokens: make(map[string]time.Time),
+		runtimeStore: cfg.RuntimeStore,
+		pushRelay:    noopPushRelay{},
+		pushStatus:   pushStatus{Enabled: true},
+	}
+	server.rotatePairingLocked(time.Now())
+	return server
+}
+
 type Server struct {
 	cfg       Config
 	turnMu    sync.Mutex
@@ -1372,6 +1387,32 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ContextMax:      s.cfg.ContextMax,
 		Superpower:      superpower,
 	})
+}
+
+func (s *Server) emitPushEvent(ctx context.Context, event pushEvent) {
+	s.pushMu.Lock()
+	registered := s.pushStatus.Registered && strings.TrimSpace(s.pushDeviceToken) != ""
+	s.pushMu.Unlock()
+	if !registered {
+		return
+	}
+	if event.RuntimeID == "" {
+		event.RuntimeID = s.cfg.SessionID
+	}
+	if event.SessionID == "" {
+		event.SessionID = s.cfg.SessionID
+	}
+	if event.ProjectID == "" {
+		event.ProjectID = s.cfg.CWD
+	}
+	if err := s.pushRelay.SendEvent(ctx, event); err != nil {
+		s.setPushError(err)
+		return
+	}
+	s.pushMu.Lock()
+	s.pushStatus.LastError = ""
+	s.pushStatus.LastEvent = string(event.Type)
+	s.pushMu.Unlock()
 }
 
 func (s *Server) handlePushRegister(w http.ResponseWriter, r *http.Request) {

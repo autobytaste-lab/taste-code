@@ -2726,3 +2726,52 @@ func TestPushRegistrationAcceptsPairedToken(t *testing.T) {
 		t.Fatalf("status = %+v, want registered", status)
 	}
 }
+
+func newTestPushServer(t *testing.T, cfg Config) *Server {
+	t.Helper()
+	return newServer(cfg)
+}
+
+type recordingPushRelay struct {
+	events []pushEvent
+}
+
+func (r *recordingPushRelay) RegisterDevice(context.Context, pushDeviceRegistration) error {
+	return nil
+}
+func (r *recordingPushRelay) SendEvent(_ context.Context, event pushEvent) error {
+	r.events = append(r.events, event)
+	return nil
+}
+
+func TestEmitPushEventSkipsWhenNoDeviceRegistered(t *testing.T) {
+	server := newTestPushServer(t, Config{Submit: noopSubmit, CWD: t.TempDir()})
+	relay := &recordingPushRelay{}
+	server.pushRelay = relay
+
+	server.emitPushEvent(context.Background(), pushEvent{Type: pushEventApprovalNeeded, SessionID: "s1"})
+	if len(relay.events) != 0 {
+		t.Fatalf("events = %+v, want none without registered device", relay.events)
+	}
+}
+
+func TestEmitPushEventSendsAfterDeviceRegistration(t *testing.T) {
+	server := newTestPushServer(t, Config{Submit: noopSubmit, CWD: t.TempDir()})
+	relay := &recordingPushRelay{}
+	server.pushRelay = relay
+	server.pushMu.Lock()
+	server.pushDeviceToken = "device-token"
+	server.pushStatus.Registered = true
+	server.pushMu.Unlock()
+
+	server.emitPushEvent(context.Background(), pushEvent{Type: pushEventApprovalNeeded, SessionID: "s1"})
+	if len(relay.events) != 1 || relay.events[0].Type != pushEventApprovalNeeded {
+		t.Fatalf("events = %+v", relay.events)
+	}
+	server.pushMu.Lock()
+	lastEvent := server.pushStatus.LastEvent
+	server.pushMu.Unlock()
+	if lastEvent != string(pushEventApprovalNeeded) {
+		t.Fatalf("lastEvent = %q", lastEvent)
+	}
+}
