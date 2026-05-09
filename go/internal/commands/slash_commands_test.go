@@ -2758,3 +2758,103 @@ func TestSuperpowerTransformerAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	ctx := &CommandContext{
+		CWD:           workspace,
+		PluginManager: manager,
+		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+	}
+	reg := NewCommandRegistry(ctx)
+
+	out, err := reg.handleSuperpower(`transformer "build pairing recovery"`, ctx)
+	if err != nil {
+		t.Fatalf("handle transformer: %v", err)
+	}
+	if !strings.Contains(out, `"type": "superpower_transformer"`) {
+		t.Fatalf("output missing transformer workflow: %s", out)
+	}
+	if !strings.Contains(out, "Do not use GSD") {
+		t.Fatalf("output missing no-GSD policy: %s", out)
+	}
+
+	state := rt.SuperpowerState()
+	if state.Skill != "brainstorming" || state.Mode != runtime.SuperpowerModeTransformer {
+		t.Fatalf("unexpected transformer state: %+v", state)
+	}
+	if state.Requirement != "build pairing recovery" {
+		t.Fatalf("requirement = %q", state.Requirement)
+	}
+	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.SuperpowerStageSpec {
+		t.Fatalf("transformer metadata missing: %+v", state)
+	}
+	if !state.Blocked || state.NextRequired != string(runtime.MilestoneContextExplored) {
+		t.Fatalf("gate should start blocked at context exploration: %+v", state)
+	}
+}
+
+func TestSuperpowerTransformerAliasActivation(t *testing.T) {
+	for _, action := range []string{"transform", "auto"} {
+		t.Run(action, func(t *testing.T) {
+			workspace := t.TempDir()
+			cfg := pluginpkg.NewManagerConfig(t.TempDir())
+			cfg.BundledRoot = repoPluginsRoot(t)
+			manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+			_, failures := manager.DiscoverConfigured()
+			if len(failures) > 0 {
+				t.Fatalf("discover bundled plugins failures: %+v", failures)
+			}
+			sess := session.New()
+			rt := runtime.New(sess, nil)
+			ctx := &CommandContext{
+				CWD:           workspace,
+				PluginManager: manager,
+				ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+			}
+			reg := NewCommandRegistry(ctx)
+
+			_, err := reg.handleSuperpower(action+` "build pairing recovery"`, ctx)
+			if err != nil {
+				t.Fatalf("handle %s: %v", action, err)
+			}
+			state := rt.SuperpowerState()
+			if state.Mode != runtime.SuperpowerModeTransformer || state.Requirement != "build pairing recovery" {
+				t.Fatalf("unexpected state for %s: %+v", action, state)
+			}
+		})
+	}
+}
+
+func TestSuperpowerStatusRendersTransformerMetadata(t *testing.T) {
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState("build pairing recovery"))
+	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
+	reg := NewCommandRegistry(ctx)
+
+	out, err := reg.handleSuperpower("status", ctx)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	for _, want := range []string{
+		"Superpower: brainstorming · gate active",
+		"Mode: transformer",
+		"Stage: spec",
+		"Requirement: build pairing recovery",
+		"Next required: context_explored",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status missing %q:\n%s", want, out)
+		}
+	}
+}
