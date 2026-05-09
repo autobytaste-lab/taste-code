@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('preferredMobileRuntimeUrl prefers public pairing URL', () {
     final pairing = RuntimePairing(
       code: '123456',
@@ -52,5 +54,21 @@ void main() {
     final degraded = MobilePushStatus.fromJson(
         {'enabled': true, 'registered': false, 'lastError': 'relay down'});
     expect(degraded.degraded, isTrue);
+  });
+
+  test('IosPushBridge requests APNs device token over method channel',
+      () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(IosPushBridge.channel, (call) async {
+      expect(call.method, 'requestDeviceToken');
+      return 'apns-token-1';
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(IosPushBridge.channel, null);
+    });
+
+    final bridge = IosPushBridge();
+    expect(await bridge.requestDeviceToken(), 'apns-token-1');
   });
 }
