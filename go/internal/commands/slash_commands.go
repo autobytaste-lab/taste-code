@@ -339,7 +339,9 @@ func (r *CommandRegistry) handleDoctor(args string, ctx *CommandContext) (string
 			"  /doctor                    run local diagnostics and list status for every stored tool-error session",
 			"  /doctor <session-id>       run local diagnostics and show status for a specific stored tool-error session",
 			"  /doctor fix [session-id]   attempt an auto-fix for the active or named diagnostics session",
+			"  /doctor fix all            with approval, research/fix every stored diagnostics session",
 			"  /doctor --fix [session-id] attempt an auto-fix for the active or named diagnostics session",
+			"  /doctor --fix all          with approval, research/fix every stored diagnostics session",
 			"  Diagnostics store         ~/.tastecode/doctor/<session-id>/issues.json",
 		}, "\n"), nil
 	}
@@ -368,13 +370,16 @@ func (r *CommandRegistry) handleDoctor(args string, ctx *CommandContext) (string
 
 func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, checks []slashDoctorCheck) (string, error) {
 	root := slashDoctorDiagnosticsRoot(ctx)
+	if slashDoctorFixAllRequested(args) {
+		return r.handleDoctorFixAll(ctx, checks, root)
+	}
 	sessionID := slashDoctorFixSessionID(ctx, root, args)
 	if sessionID == "" {
 		var sb strings.Builder
 		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
 		sb.WriteString("\n\n")
 		sb.WriteString(renderSlashDoctorAllSessionStatuses(root))
-		sb.WriteString("\n  Auto-fix         choose a session: /doctor --fix <session-id>")
+		sb.WriteString("\n  Auto-fix         choose a session: /doctor --fix <session-id> or approve all sessions with /doctor --fix all")
 		return strings.TrimRight(sb.String(), "\n"), nil
 	}
 
@@ -395,6 +400,64 @@ func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, chec
 	sb.WriteString(renderSlashDoctorDiagnosticStatus(summary, issuesPath))
 	sb.WriteString("\n\n")
 	sb.WriteString(renderSlashDoctorFixStatus(status, fixErr))
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func (r *CommandRegistry) handleDoctorFixAll(ctx *CommandContext, checks []slashDoctorCheck, root string) (string, error) {
+	sessions, err := listSlashDoctorDiagnosticSessions(root)
+	var sb strings.Builder
+	sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
+	sb.WriteString("\n\n")
+	sb.WriteString("Doctor auto-fix all\n")
+	sb.WriteString(fmt.Sprintf("  Store            %s\n", root))
+	if err != nil {
+		sb.WriteString(fmt.Sprintf("  Status           failed\n  Error            could not list diagnostics: %v", err))
+		return strings.TrimRight(sb.String(), "\n"), nil
+	}
+	if len(sessions) == 0 {
+		sb.WriteString("  Status           ok\n  Result           no stored diagnostics sessions found")
+		return strings.TrimRight(sb.String(), "\n"), nil
+	}
+
+	started := 0
+	skipped := 0
+	failed := 0
+	var details strings.Builder
+	details.WriteString("  Results by session\n")
+	for _, candidate := range sessions {
+		summary, readErr := readSlashDoctorDiagnosticSession(candidate.path)
+		if readErr != nil {
+			failed++
+			details.WriteString(fmt.Sprintf("    failed   %-36s unreadable issues.json (%v)\n", candidate.id, readErr))
+			continue
+		}
+		if summary.IssueCount == 0 && len(summary.Issues) == 0 {
+			skipped++
+			details.WriteString(fmt.Sprintf("    skipped  %-36s no grouped tool-error issues\n", summary.SessionID))
+			continue
+		}
+		status, fixErr := startSlashDoctorFixAgent(ctx, summary, candidate.path)
+		if fixErr != nil {
+			failed++
+			details.WriteString(fmt.Sprintf("    failed   %-36s %v\n", summary.SessionID, fixErr))
+			continue
+		}
+		started++
+		details.WriteString(fmt.Sprintf("    started  %-36s %s", summary.SessionID, status.Status))
+		if status.FixedIssue != "" {
+			details.WriteString(fmt.Sprintf(" fixed=%s", status.FixedIssue))
+		}
+		if status.StatusPath != "" {
+			details.WriteString(fmt.Sprintf(" status=%s", status.StatusPath))
+		}
+		details.WriteString("\n")
+	}
+
+	sb.WriteString(fmt.Sprintf("  Status           queued\n"))
+	sb.WriteString(fmt.Sprintf("  Sessions         %d total, %d started, %d skipped, %d failed\n", len(sessions), started, skipped, failed))
+	sb.WriteString("  Approval         explicit /doctor --fix all\n")
+	sb.WriteString("  Verification     each fix agent must re-check the reported issue and record verification in fix_status.json\n")
+	sb.WriteString(details.String())
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
@@ -648,6 +711,26 @@ func slashDoctorFixRequested(args string) bool {
 	return false
 }
 
+func slashDoctorFixAllRequested(args string) bool {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) == 0 {
+		return false
+	}
+	fixSeen := false
+	for _, field := range fields {
+		lower := strings.ToLower(strings.TrimSpace(field))
+		switch lower {
+		case "fix", "auto-fix", "autofix", "--fix", "--fix=allow", "--fix=auto":
+			fixSeen = true
+		case "all", "--all":
+			if fixSeen {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func slashDoctorFixSessionID(ctx *CommandContext, root string, args string) string {
 	fields := strings.Fields(strings.TrimSpace(args))
 	for i := 0; i < len(fields); i++ {
@@ -825,10 +908,11 @@ func buildSlashDoctorFixPrompt(summary slashDoctorDiagnosticSession, issuesPath 
 		fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q\n", i+1, issue.Fingerprint, firstNonEmpty(issue.ToolName, issue.CanonicalToolName), issue.Count, issue.LatestError, issue.NormalizedError)
 	}
 	b.WriteString("\nInstructions:\n")
-	b.WriteString("- Inspect the diagnostics files and repository.\n")
+	b.WriteString("- Research the diagnostics files, raw events, repository state, and relevant code before changing anything.\n")
 	b.WriteString("- Apply only safe, local, targeted fixes for the reported issue.\n")
 	b.WriteString("- If the issue is user command failure/no-op or cannot be safely fixed, do not change code; explain why.\n")
-	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, and remaining work.\n")
+	b.WriteString("- Check whether the issue is fixed after changes by re-running the relevant test, command, or a targeted verification.\n")
+	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, whether the issue is fixed, and remaining work.\n")
 	b.WriteString("- Re-run relevant tests or commands when practical.\n")
 	return b.String()
 }

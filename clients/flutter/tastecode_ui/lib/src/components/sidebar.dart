@@ -184,7 +184,7 @@ class _SettingsFooter extends StatelessWidget {
               const Expanded(
                 child: Text(
                   'Settings',
-                  style: TextStyle(color: _text, fontWeight: FontWeight.w400),
+                  style: TextStyle(color: _text, fontWeight: _appFontWeight),
                 ),
               ),
               Text(
@@ -790,7 +790,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   style: const TextStyle(
                     color: _text,
                     fontSize: 13,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                   ),
                 ),
               ),
@@ -863,7 +863,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   style: const TextStyle(
                     color: _text,
                     fontSize: 13,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                   ),
                 ),
               ),
@@ -1135,7 +1135,7 @@ class _SettingsScopeChip extends StatelessWidget {
         backgroundColor: _softGrey,
         labelStyle: TextStyle(
           color: selected ? _yellow : _text,
-          fontWeight: FontWeight.w400,
+          fontWeight: _appFontWeight,
         ),
         side: BorderSide(
           color: selected ? _yellow.withValues(alpha: 0.55) : _line,
@@ -1331,7 +1331,7 @@ class _SidebarAction extends StatelessWidget {
               style: const TextStyle(
                 color: _text,
                 fontSize: 13,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ],
@@ -1409,7 +1409,7 @@ class _SidebarSectionHeader extends StatelessWidget {
               style: const TextStyle(
                 color: _muted,
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -1526,7 +1526,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                     style: const TextStyle(
                       color: _text,
                       fontSize: 13,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: _appFontWeight,
                     ),
                   ),
                 ),
@@ -2104,7 +2104,7 @@ class _PluginManagerTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: _text,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: _appFontWeight,
                         ),
                       ),
                     ),
@@ -2189,7 +2189,7 @@ class _PluginBadge extends StatelessWidget {
         style: TextStyle(
           color: color,
           fontSize: 10,
-          fontWeight: FontWeight.w400,
+          fontWeight: _appFontWeight,
         ),
       ),
     );
@@ -2247,7 +2247,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                       style: const TextStyle(
                         color: _text,
                         fontSize: 13,
-                        fontWeight: FontWeight.w400,
+                        fontWeight: _appFontWeight,
                       ),
                     ),
                     if (item.preview.trim().isNotEmpty) ...[

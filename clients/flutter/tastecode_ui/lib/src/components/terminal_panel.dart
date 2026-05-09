@@ -318,7 +318,7 @@ class _TerminalPaneHeader extends StatelessWidget {
               style: TextStyle(
                 color: active ? _terminalText : _muted,
                 fontSize: 11,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -361,7 +361,7 @@ class _TerminalTopBar extends StatelessWidget {
             style: TextStyle(
               color: _terminalText,
               fontSize: 11,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
             ),
           ),
           const SizedBox(width: 10),
@@ -460,7 +460,7 @@ class _TerminalTab extends StatelessWidget {
               style: TextStyle(
                 color: selected ? _terminalText : _muted,
                 fontSize: 11,
-                fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
+                fontWeight: selected ? _appFontWeight : _appFontWeight,
               ),
             ),
             if (onClose != null) ...[
@@ -676,7 +676,7 @@ class _DeveloperLogsTopBar extends StatelessWidget {
                 style: TextStyle(
                   color: _text,
                   fontSize: 13,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: _appFontWeight,
                 ),
               ),
               const SizedBox(width: 10),
@@ -892,7 +892,7 @@ class _DeveloperLogLineView extends StatelessWidget {
                         color: levelColor,
                         fontSize: 11,
                         fontFamily: 'monospace',
-                        fontWeight: FontWeight.w400,
+                        fontWeight: _appFontWeight,
                       ),
                     ),
                     Text(

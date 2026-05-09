@@ -26,7 +26,7 @@ class _MobileWorkspaceSections extends StatelessWidget {
             style: TextStyle(
               color: _muted,
               fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: _appStrongFontWeight,
             ),
           ),
           const SizedBox(height: 8),

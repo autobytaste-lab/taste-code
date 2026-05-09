@@ -1643,6 +1643,72 @@ func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
 	}
 }
 
+func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	dir := t.TempDir()
+	runTestGit(t, dir, "init", "-b", "main")
+	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
+	runTestGit(t, dir, "config", "user.name", "TasteCode")
+	path := filepath.Join(dir, "main.txt")
+	if err := os.WriteFile(path, []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write initial file: %v", err)
+	}
+	runTestGit(t, dir, "add", "main.txt")
+	runTestGit(t, dir, "commit", "-m", "initial")
+	if err := os.WriteFile(path, []byte("hello\nworld\n"), 0o644); err != nil {
+		t.Fatalf("write changed file: %v", err)
+	}
+	patch := runTestGitOutput(t, dir, "diff", "--no-ext-diff", "HEAD", "--")
+	if strings.TrimSpace(patch) == "" {
+		t.Fatal("expected non-empty git diff")
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	undoBody, err := json.Marshal(gitApplyPatchRequest{Patch: patch, Reverse: true})
+	if err != nil {
+		t.Fatalf("marshal undo body: %v", err)
+	}
+	undoReq := httptest.NewRequest(http.MethodPost, "/api/git/apply-patch", bytes.NewReader(undoBody))
+	undoRec := httptest.NewRecorder()
+	handler.ServeHTTP(undoRec, undoReq)
+	if undoRec.Code != http.StatusOK {
+		t.Fatalf("undo status = %d: %s", undoRec.Code, undoRec.Body.String())
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "hello\n" {
+		t.Fatalf("file after undo = %q err=%v", data, err)
+	}
+	var undoResp gitActionResponse
+	if err := json.NewDecoder(undoRec.Body).Decode(&undoResp); err != nil {
+		t.Fatalf("decode undo response: %v", err)
+	}
+	if undoResp.Action != "undo_turn" || undoResp.Status.Dirty {
+		t.Fatalf("unexpected undo response: %+v", undoResp)
+	}
+
+	reapplyBody, err := json.Marshal(gitApplyPatchRequest{Patch: patch})
+	if err != nil {
+		t.Fatalf("marshal reapply body: %v", err)
+	}
+	reapplyReq := httptest.NewRequest(http.MethodPost, "/api/git/apply-patch", bytes.NewReader(reapplyBody))
+	reapplyRec := httptest.NewRecorder()
+	handler.ServeHTTP(reapplyRec, reapplyReq)
+	if reapplyRec.Code != http.StatusOK {
+		t.Fatalf("reapply status = %d: %s", reapplyRec.Code, reapplyRec.Body.String())
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "hello\nworld\n" {
+		t.Fatalf("file after reapply = %q err=%v", data, err)
+	}
+	var reapplyResp gitActionResponse
+	if err := json.NewDecoder(reapplyRec.Body).Decode(&reapplyResp); err != nil {
+		t.Fatalf("decode reapply response: %v", err)
+	}
+	if reapplyResp.Action != "reapply_turn" || !reapplyResp.Status.Dirty || reapplyResp.Status.Added != 1 {
+		t.Fatalf("unexpected reapply response: %+v", reapplyResp)
+	}
+}
+
 func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -1872,12 +1938,18 @@ func terminalEnvMap(env []string) map[string]string {
 
 func runTestGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
+	_ = runTestGitOutput(t, dir, args...)
+}
+
+func runTestGitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, output)
 	}
+	return string(output)
 }
 
 func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {

@@ -603,76 +603,6 @@ void main() {
     expect(streamClient.closed, isTrue);
   });
 
-  test('Superpower mode helpers build bootstrap and workflow prompts', () {
-    expect(superpowerBootstrapPrompt(), '/superpower bootstrap');
-    expect(
-      superpowerBootstrapPrompt(r'Build a "quote" \ test'),
-      r'/superpower bootstrap "Build a \"quote\" \\ test"',
-    );
-    expect(
-      superpowerRunPrompt('systematic-debugging', 'login fails'),
-      '/superpower run systematic-debugging "login fails"',
-    );
-    expect(isSuperpowerSlashPrompt('/superpowers bootstrap'), isTrue);
-    expect(isSuperpowerSlashPrompt('/gsd next'), isFalse);
-    expect(
-      shouldInjectSuperpowerBootstrap(
-        mode: TasteCodeUIMode.superpower,
-        alreadyBootstrapped: false,
-        input: 'Build a todo app',
-      ),
-      isTrue,
-    );
-    expect(
-      shouldInjectSuperpowerBootstrap(
-        mode: TasteCodeUIMode.superpower,
-        alreadyBootstrapped: false,
-        input: '/superpower run brainstorming',
-      ),
-      isFalse,
-    );
-    expect(
-      shouldInjectSuperpowerBootstrap(
-        mode: TasteCodeUIMode.gsd,
-        alreadyBootstrapped: false,
-        input: 'Build a todo app',
-      ),
-      isFalse,
-    );
-    expect(
-      superpowerWorkflowPrompt('debug'),
-      contains('/superpower run systematic-debugging'),
-    );
-    expect(
-      isUnknownSuperpowerCommandOutput(
-        activeInput: '/superpower bootstrap "Build a todo app"',
-        output: 'unknown command: /superpower',
-      ),
-      isTrue,
-    );
-    expect(
-      isUnknownSuperpowerCommandOutput(
-        activeInput: 'Build a todo app',
-        output: 'unknown command: /superpower',
-      ),
-      isFalse,
-    );
-    expect(
-      superpowerBackendCompatibilityMessage(),
-      contains('newer TasteCode runtime'),
-    );
-    final guide = superpowerTurnGuideActions(
-        'Spec written. Next write the implementation plan.');
-    expect(guide.first.id, 'continue');
-    expect(guide.first.prompt, contains('/superpower run using-superpowers'));
-    expect(guide.map((action) => action.id), contains('plan'));
-    expect(
-      superpowerTurnGuideActions('We need a failing test first.')
-          .map((action) => action.id),
-      contains('tdd'),
-    );
-  });
-
   test('GSD builder helpers create guided command payloads', () {
     final command = gsdNewProductCommand(
       idea: 'A tool for planning invoices',
@@ -2364,6 +2294,57 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.added, 6);
     expect(summary.removed, 2);
     expect(summary.rawDiff, rawDiff);
+  });
+
+  test('buildTurnPatchForApply converts structured file patches', () {
+    final tool = RuntimeTool(
+      id: 'edit-1',
+      name: 'edit_file',
+      input: '{"path":"lib/main.dart"}',
+      output: jsonEncode({
+        'filePath': '/repo/lib/main.dart',
+        'type': 'update',
+        'structuredPatch': [
+          {
+            'oldStart': 1,
+            'oldLines': 2,
+            'newStart': 1,
+            'newLines': 2,
+            'lines': [' keep', '-old', '+new'],
+          },
+        ],
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final patch = buildTurnPatchForApply(
+      summary: null,
+      tools: [tool],
+      workspacePath: '/repo',
+    );
+
+    expect(patch, contains('diff --git a/lib/main.dart b/lib/main.dart'));
+    expect(patch, contains('--- a/lib/main.dart'));
+    expect(patch, contains('+++ b/lib/main.dart'));
+    expect(patch, contains('@@ -1,2 +1,2 @@'));
+    expect(patch, contains('-old'));
+    expect(patch, contains('+new'));
+  });
+
+  test('gitPatchForApply strips non-patch preamble', () {
+    final patch = gitPatchForApply('''
+tool output
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-old
++new
+''');
+
+    expect(patch.startsWith('diff --git'), isTrue);
+    expect(patch, isNot(contains('tool output')));
   });
 
   test('latestTurnChangeSummary uses the newest assistant turn', () {

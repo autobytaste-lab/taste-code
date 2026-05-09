@@ -137,7 +137,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
             style: TextStyle(
               color: _text,
               fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontWeight: _appStrongFontWeight,
             ),
           ),
         ),
