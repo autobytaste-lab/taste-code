@@ -217,6 +217,17 @@ type Repl struct {
 
 func (*Repl) isCliAction() {}
 
+// Monitor starts the central read-only runtime monitor coordinator.
+type Monitor struct {
+	Host          string
+	Port          int
+	Token         string
+	RetentionDays int
+	StorePath     string
+}
+
+func (*Monitor) isCliAction() {}
+
 // Web starts the browser UI backed by the interactive runtime.
 type Web struct {
 	Model            string
@@ -522,7 +533,7 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "web", "gateway", "desktop":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "monitor", "web", "gateway", "desktop":
 			if topic == "gateway" || topic == "desktop" {
 				topic = "web"
 			}
@@ -599,6 +610,9 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "export":
 		return parseExportArgs(rest[1:], outputFormat)
 
+	case "monitor":
+		return parseMonitorArgs(rest[1:])
+
 	case "web", "gateway", "desktop":
 		return parseWebArgs(rest[1:], model, allowedToolValues, mode, baseCommit, reasoningEffort, allowBroadCwd, themeName)
 
@@ -653,7 +667,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "diagnostics", "acpx", "web", "gateway", "desktop":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "diagnostics", "acpx", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -663,7 +677,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "diagnostics", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web", "gateway", "desktop":
+		"auth", "diagnostics", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -699,6 +713,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "auth"}, nil
 	case "diagnostics":
 		return &HelpTopic{Topic: "diagnostics"}, nil
+	case "monitor":
+		return &HelpTopic{Topic: "monitor"}, nil
 	case "web":
 		return &HelpTopic{Topic: "web"}, nil
 	default:
@@ -774,6 +790,80 @@ func parseDiagnosticsArgs(args []string, outputFormat OutputFormat) (CliAction, 
 		}
 	}
 	return &Diagnostics{SessionID: sessionID, OutputFormat: outputFormat}, nil
+}
+
+func parseMonitorArgs(args []string) (CliAction, error) {
+	monitor := &Monitor{Host: "127.0.0.1", Port: 8775, RetentionDays: 30}
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--host":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --host")
+			}
+			monitor.Host = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--host="):
+			monitor.Host = strings.TrimPrefix(arg, "--host=")
+		case arg == "--port":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --port")
+			}
+			port, err := parseWebPort(args[i+1])
+			if err != nil {
+				return nil, err
+			}
+			monitor.Port = port
+			i++
+		case strings.HasPrefix(arg, "--port="):
+			port, err := parseWebPort(strings.TrimPrefix(arg, "--port="))
+			if err != nil {
+				return nil, err
+			}
+			monitor.Port = port
+		case arg == "--token":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --token")
+			}
+			monitor.Token = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--token="):
+			monitor.Token = strings.TrimPrefix(arg, "--token=")
+		case arg == "--retention-days":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --retention-days")
+			}
+			days, err := strconv.Atoi(args[i+1])
+			if err != nil || days <= 0 {
+				return nil, fmt.Errorf("invalid value for --retention-days: %s", args[i+1])
+			}
+			monitor.RetentionDays = days
+			i++
+		case strings.HasPrefix(arg, "--retention-days="):
+			value := strings.TrimPrefix(arg, "--retention-days=")
+			days, err := strconv.Atoi(value)
+			if err != nil || days <= 0 {
+				return nil, fmt.Errorf("invalid value for --retention-days: %s", value)
+			}
+			monitor.RetentionDays = days
+		case arg == "--store":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --store")
+			}
+			monitor.StorePath = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--store="):
+			monitor.StorePath = strings.TrimPrefix(arg, "--store=")
+		default:
+			return nil, fmt.Errorf("unknown monitor option: %s", arg)
+		}
+	}
+	if strings.TrimSpace(monitor.Token) == "" {
+		return nil, fmt.Errorf("--token is required for monitor")
+	}
+	if strings.TrimSpace(monitor.Host) == "" {
+		return nil, fmt.Errorf("--host cannot be empty")
+	}
+	return monitor, nil
 }
 
 func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {

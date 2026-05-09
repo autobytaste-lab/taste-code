@@ -2627,3 +2627,24 @@ func TestConfigLoaderDiscover_StandardPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMonitorCommand(t *testing.T) {
+	action, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1", "--port", "9999", "--token", "secret", "--retention-days", "14"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	monitor, ok := action.(*Monitor)
+	if !ok {
+		t.Fatalf("action = %T, want *Monitor", action)
+	}
+	if monitor.Host != "127.0.0.1" || monitor.Port != 9999 || monitor.Token != "secret" || monitor.RetentionDays != 14 {
+		t.Fatalf("monitor = %+v", monitor)
+	}
+}
+
+func TestParseMonitorCommandRejectsMissingToken(t *testing.T) {
+	_, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1"})
+	if err == nil || !strings.Contains(err.Error(), "--token is required") {
+		t.Fatalf("err = %v, want token required", err)
+	}
+}
