@@ -1513,6 +1513,55 @@ void main() {
     }
   });
 
+  test('TasteCodeApi fetchProjectChatConversation sends workspace query',
+      () async {
+    final requests = <http.Request>[];
+    final api = TasteCodeApi(
+      baseUrl: 'http://tastecode.test',
+      client: _FakeHttpClient((request) async {
+        requests.add(request);
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/chat-history/chat-1');
+        expect(request.url.queryParameters['workspaceRoot'], '/repo');
+        return http.Response(
+          jsonEncode({
+            'chatId': 'chat-1',
+            'title': 'Hydrated',
+            'loadedThrough': 'seq-1',
+            'messages': [
+              {'role': 'user', 'text': 'hello'},
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+
+    final conversation = await api.fetchProjectChatConversation(
+      'chat-1',
+      cwd: '/repo',
+    );
+
+    expect(requests, hasLength(1));
+    expect(conversation.chatId, 'chat-1');
+    expect(conversation.loadedThrough, 'seq-1');
+    api.dispose();
+  });
+
+  test('TasteCodeApi rejects empty project chat ids before fetching', () async {
+    final client = _FakeHttpClient((request) async {
+      fail('empty chat ids should not issue HTTP requests');
+    });
+    final api = TasteCodeApi(baseUrl: 'http://tastecode.test', client: client);
+
+    expect(
+      () => api.fetchProjectChatConversation('  ', cwd: '/repo'),
+      throwsA(isA<TasteCodeApiException>()),
+    );
+
+    api.dispose();
+  });
+
   test('archive chat history API falls back to local archive on 405', () async {
     final dir = await io.Directory.systemTemp.createTemp('tastecode_ui_405_');
     final client = _MethodNotAllowedClient();
@@ -3280,6 +3329,28 @@ class _CaptureJsonClient extends http.BaseClient {
       Stream.value(utf8.encode(responseBody)),
       statusCode,
       headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _FakeHttpClient extends http.BaseClient {
+  _FakeHttpClient(this.handler);
+
+  final Future<http.Response> Function(http.Request request) handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final normalRequest = http.Request(request.method, request.url);
+    normalRequest.headers.addAll(request.headers);
+    if (request is http.Request) {
+      normalRequest.bodyBytes = request.bodyBytes;
+    }
+    final response = await handler(normalRequest);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(response.bodyBytes),
+      response.statusCode,
+      headers: response.headers,
+      reasonPhrase: response.reasonPhrase,
     );
   }
 }
