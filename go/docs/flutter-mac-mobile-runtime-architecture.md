@@ -180,6 +180,19 @@ The mobile app includes `Authorization: Bearer <token>` on normal runtime API
 requests after pairing. Terminal WebSockets also pass the authorization header
 where supported by the platform.
 
+
+## Push Notification Beta Path
+
+For the first iPhone TestFlight beta, push notifications use a lightweight
+TasteCode relay. The relay is not in the chat/files/diff/tool transport path. It
+receives only metadata events from the paired Mac runtime and sends APNs
+notifications to the paired iPhone.
+
+Allowed push metadata: event type, runtime/project/session identifiers,
+timestamp, generic message, and target id. Disallowed: prompt text, assistant
+text, file content, diff content, terminal output, command output, secrets, and
+environment values.
+
 ## Cloudflare Tunnel Path
 
 For outside-LAN mobile access, the Go runtime is published through Cloudflare
