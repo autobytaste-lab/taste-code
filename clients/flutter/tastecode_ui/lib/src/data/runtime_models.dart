@@ -828,6 +828,32 @@ class TasteCodeApi {
     return RuntimePairing.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<MobilePushStatus> fetchMobilePushStatus() async {
+    final response = await _client
+        .get(_uri('/api/mobile/push/status'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return MobilePushStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<MobilePushStatus> registerMobilePushDevice(
+    MobilePushRegistration registration,
+  ) async {
+    final response = await _client
+        .post(
+          _uri('/api/mobile/push/register'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(registration.toJson()),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return MobilePushStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<List<RuntimeProviderChoice>> fetchProviders() async {
     final response = await _client.get(_uri('/api/providers'));
     if (response.statusCode != 200) {
@@ -2198,9 +2224,8 @@ class ProjectSuperpowerStreamEvent {
     final eventLine = frame
         .split('\n')
         .firstWhere((line) => line.startsWith('event:'), orElse: () => '');
-    final eventType = eventLine.startsWith('event:')
-        ? eventLine.substring(6).trim()
-        : '';
+    final eventType =
+        eventLine.startsWith('event:') ? eventLine.substring(6).trim() : '';
     final dataLines = frame
         .split('\n')
         .where((line) => line.startsWith('data:'))
@@ -2216,10 +2241,13 @@ class ProjectSuperpowerStreamEvent {
     final decoded = _jsonMap(jsonDecode(dataLines));
     final stateJson = decoded['state'];
     return ProjectSuperpowerStreamEvent(
-      type: _string(decoded['type']).isEmpty ? eventType : _string(decoded['type']),
+      type: _string(decoded['type']).isEmpty
+          ? eventType
+          : _string(decoded['type']),
       projectId: _string(decoded['project_id']),
       connected: true,
-      state: stateJson == null ? null : ProjectSuperpowerState.fromJson(stateJson),
+      state:
+          stateJson == null ? null : ProjectSuperpowerState.fromJson(stateJson),
     );
   }
 
