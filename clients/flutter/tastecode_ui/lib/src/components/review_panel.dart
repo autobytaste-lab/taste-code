@@ -27,6 +27,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onCloseMode,
     required this.onRestoreMode,
     required this.onStartSuperpower,
+    required this.onStartTransformerSuperpower,
     required this.onRequestSuperpowerMilestone,
     required this.onApproveSuperpower,
     required this.onRefreshSuperpower,
@@ -59,6 +60,7 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
   final Future<void> Function() onStartSuperpower;
+  final Future<void> Function(String requirement) onStartTransformerSuperpower;
   final Future<void> Function(String milestone) onRequestSuperpowerMilestone;
   final Future<void> Function() onApproveSuperpower;
   final Future<void> Function() onRefreshSuperpower;
@@ -311,6 +313,8 @@ class _ReviewPanel extends StatelessWidget {
                                 connected: superpowerConnected,
                                 busy: superpowerBusy,
                                 onStart: onStartSuperpower,
+                                onStartTransformer:
+                                    onStartTransformerSuperpower,
                                 onRequestMilestone:
                                     onRequestSuperpowerMilestone,
                                 onApprove: onApproveSuperpower,
