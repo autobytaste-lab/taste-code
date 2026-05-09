@@ -78,7 +78,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
     await switchToSuperpowerMode(tester);
@@ -105,7 +105,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
     await switchToGsdMode(tester);
@@ -117,22 +117,24 @@ void main() {
     expect(find.text('Review'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('review-tab-close-GSD')));
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsNothing);
-    expect(find.text('Product Builder'), findsWidgets);
-    expect(find.text('Start with a stronger product brief'), findsOneWidget);
+    expect(find.text('Product Builder'), findsNothing);
+    expect(find.text('Start with a stronger product brief'), findsNothing);
+    expect(find.text('New chat'), findsWidgets);
 
     await tester.tap(find.byIcon(Icons.add).first);
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
     await tester.tap(find.text('Open GSD'));
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsOneWidget);
     expect(find.text('Build from an idea'), findsWidgets);
   });
 
-  testWidgets('closing gsd sidebar tab leaves center product builder visible',
+  testWidgets(
+      'closing gsd sidebar tab leaves default new-chat composer visible',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -142,17 +144,18 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
     await switchToGsdMode(tester);
 
     await tester.tap(find.byKey(const ValueKey('review-tab-close-GSD')));
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsNothing);
-    expect(find.text('Product Builder'), findsWidgets);
-    expect(find.text('Start with a stronger product brief'), findsOneWidget);
+    expect(find.text('Product Builder'), findsNothing);
+    expect(find.text('Start with a stronger product brief'), findsNothing);
+    expect(find.text('New chat'), findsWidgets);
   });
 
   testWidgets('conversation store integration preserves empty shell',
@@ -160,7 +163,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('AutoByTaste'), findsOneWidget);
     expect(find.text('New chat'), findsWidgets);
@@ -197,10 +200,10 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     await tester.tap(find.byTooltip('Server control').first);
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('Open Mobile Runtime'), findsOneWidget);
     expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
@@ -217,7 +220,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('Workspace panels'), findsOneWidget);
     expect(find.text('Project'), findsOneWidget);
@@ -234,7 +237,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('Read-only output'), findsWidgets);
     expect(find.text('New Terminal'), findsNothing);
@@ -251,7 +254,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
     await switchToSuperpowerMode(tester);
@@ -261,7 +264,7 @@ void main() {
     expect(find.byType(TextField), findsWidgets);
 
     await tester.tap(find.byTooltip('Open review panel').first);
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('Superpower workflow'), findsOneWidget);
     expect(find.text('No active workflow'), findsOneWidget);
@@ -273,13 +276,38 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     await tester.tap(find.byTooltip('Server control').first);
-    await tester.pumpAndSettle();
+    await pumpUiTick(tester);
 
     expect(find.text('Mobile Diagnostics'), findsOneWidget);
     expect(find.textContaining('Push'), findsWidgets);
     expect(find.textContaining('Public URL'), findsWidgets);
+  });
+
+  testWidgets(
+      'server control avoids RenderFlex overflow on narrow doctor route',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+
+    await tester.tap(find.byTooltip('Server control').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Server Control'), findsOneWidget);
+    expect(find.text('Mobile Diagnostics'), findsOneWidget);
+    final exception = tester.takeException();
+    expect(
+      exception?.toString() ?? '',
+      isNot(contains('RenderFlex overflowed')),
+    );
   });
 }

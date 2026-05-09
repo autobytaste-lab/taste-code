@@ -2296,6 +2296,44 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.rawDiff, rawDiff);
   });
 
+  test('buildTurnToolSummary reports markdown file writes', () {
+    final summary = buildTurnToolSummary([
+      RuntimeTool(
+        id: 'write-md-1',
+        name: 'write_file',
+        input: '{"path":"docs/notes.md","content":"# Notes\\nUpdated\\n"}',
+        output: '{"success":true}',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(summary.hasChanges, isTrue);
+    expect(summary.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'docs/notes.md');
+    expect(summary.changedFiles.single.added, 2);
+  });
+
+  test('latestTurnChangeSummary includes markdown-only assistant turns', () {
+    final message = ChatMessage.assistant('Updated docs')
+      ..upsertTool(RuntimeTool(
+        id: 'edit-md-1',
+        name: 'edit_file',
+        input: '{"path":"README.md","content":"# TasteCode\\n"}',
+        output: '{"success":true}',
+        isError: false,
+        running: false,
+      ));
+
+    final summary = latestTurnChangeSummary([
+      ChatMessage.user('update README'),
+      message,
+    ]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.single.path, 'README.md');
+  });
+
   test('buildTurnPatchForApply converts structured file patches', () {
     final tool = RuntimeTool(
       id: 'edit-1',
@@ -2347,7 +2385,8 @@ diff --git a/README.md b/README.md
     expect(patch, isNot(contains('tool output')));
   });
 
-  test('latestTurnChangeSummary uses the newest assistant turn', () {
+  test('latestTurnChangeSummary uses the newest assistant turn with changes',
+      () {
     final older = ChatMessage.assistant('Older turn')
       ..upsertTool(RuntimeTool(
         id: 'write-old',
@@ -2395,7 +2434,9 @@ diff --git a/README.md b/README.md
     final noChangeSummary = latestTurnChangeSummary([older, latest, noChange]);
 
     expect(noChangeSummary, isNotNull);
-    expect(noChangeSummary!.hasChanges, isFalse);
+    expect(noChangeSummary!.changedFiles.single.path, 'lib/new.dart');
+    expect(noChangeSummary.added, 7);
+    expect(noChangeSummary.removed, 3);
   });
 
   test('extractTodoListItems reads plan tool input', () {
@@ -3426,6 +3467,53 @@ diff --git a/README.md b/README.md
     expect(status.autoClearSpecGate, isTrue);
     expect(status.workflowStage, 'planning');
     expect(status.label, 'brainstorming · transformer · cleared');
+  });
+  test('parseTurnSummaryPayload reads line-count aliases for Review Latest',
+      () {
+    final summary = parseTurnSummaryPayload({
+      'turnSummary': {
+        'changedFiles': [
+          {
+            'path': 'lib/main.dart',
+            'linesAdded': 12,
+            'linesRemoved': 5,
+          },
+          {
+            'filePath': 'lib/other.dart',
+            'insertions': 3,
+            'deleted': 1,
+          },
+        ],
+      },
+    });
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.map((file) => file.path), [
+      'lib/main.dart',
+      'lib/other.dart',
+    ]);
+    expect(summary.added, 15);
+    expect(summary.removed, 6);
+    expect(summary.totalAdded, 15);
+    expect(summary.totalRemoved, 6);
+  });
+
+  test('latestTurnChangeSummary skips trailing assistant turns without files',
+      () {
+    final changed = ChatMessage.assistant('I updated the file')
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/main.dart', added: 4, removed: 2),
+        ],
+      );
+    final trailing = ChatMessage.assistant('Done');
+
+    final summary = latestTurnChangeSummary([changed, trailing]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.single.path, 'lib/main.dart');
+    expect(summary.totalAdded, 4);
+    expect(summary.totalRemoved, 2);
   });
 }
 

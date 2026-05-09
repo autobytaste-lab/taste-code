@@ -23,8 +23,9 @@ This repository contains the active implementation for:
   sessions, provider clients, and tests.
 - `clients/flutter/tastecode_ui/` — the Flutter client for macOS, web, and other
   Flutter-supported platforms.
-- `USAGE.md`, `go/docs/`, and `clients/flutter/tastecode_ui/README.md` — usage,
-  architecture, and client setup documentation.
+- `go/README.md`, `go/docs/`, `docs/`, and
+  `clients/flutter/tastecode_ui/README.md` — runtime, architecture, product, and
+  client setup documentation.
 
 ## What TasteCode does
 
@@ -44,6 +45,9 @@ This repository contains the active implementation for:
 - **Project-aware workflows** — git context, workspace files, review panels,
   markdown artifact tabs, local gateway project APIs, and project-scoped
   Superpower workflow state.
+- **Doctor diagnostics** — local health checks plus stored tool-error sessions,
+  grouped issue summaries, generated `BUG_REPORT.md` files, and guided `--fix`
+  flows from both the CLI and REPL slash command.
 - **Safety controls** — permission modes, policy checks, gateway authentication,
   audit events, and tool execution boundaries.
 
@@ -88,7 +92,9 @@ flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
 The Flutter UI includes a central chat, project/session sidebar, right-side
-review and Superpower panels, and a bottom terminal panel.
+review and Superpower panels, and a bottom terminal panel. Empty chats use the
+shared new-chat welcome banner across default, GSD, and Superpower modes while
+workflow controls remain available through commands, tools, and side panels.
 
 ## Common CLI commands
 
@@ -96,7 +102,8 @@ review and Superpower panels, and a bottom terminal panel.
 |---|---|
 | `help` / `--help` | Show command help |
 | `version` | Print the current CLI version |
-| `doctor` | Run runtime diagnostics and health checks |
+| `doctor [session-id]` | Run runtime diagnostics, list/inspect stored tool-error sessions, and generate `BUG_REPORT.md` |
+| `doctor --fix [session-id|all]` | Start guided doctor auto-fix for one diagnostics session or all sessions with approval |
 | `repl [model] [theme]` | Start the interactive REPL |
 | `web [--host HOST] [--port PORT] [--open]` | Start the local web/runtime API |
 | `prompt "message"` | Run a single non-interactive prompt |
@@ -107,12 +114,15 @@ review and Superpower panels, and a bottom terminal panel.
 | `init [path]` | Initialize configuration |
 | `state` | Read `.tastecode/worker-state.json` |
 
+REPL slash commands include matching doctor workflows: `/doctor [session-id]`
+lists or inspects stored tool-error diagnostics, while `/doctor --fix [session-id|all]`
+starts guided repair flows.
+
 ## Repository layout
 
 ```text
 .
 ├── README.md                         # Project overview
-├── USAGE.md                          # User-facing usage guide
 ├── Makefile                          # Root verification/build helpers
 ├── server.sh                         # Convenience launcher for the Flutter runtime setup
 ├── go/                               # Go runtime, CLI, TUI, gateway, web API, tools, tests
@@ -149,7 +159,7 @@ runtime started by `tastecode web` and provides:
 
 - streamed chat with tool/event rendering,
 - project and saved-session sidebar,
-- diff/todo/markdown review panel,
+- diff/todo/markdown review panel with fallback totals from raw diffs,
 - terminal sessions,
 - provider and model controls,
 - Superpower mode with project-scoped workflow state and live gateway updates.
@@ -181,6 +191,14 @@ make check
 make build
 ```
 
+Build specific release artifacts when needed:
+
+```bash
+make build-go
+make build-flutter-macos
+make build-flutter-macos-dmg
+```
+
 Runtime-specific checks:
 
 ```bash
@@ -195,11 +213,35 @@ flutter test
 
 | File | Purpose |
 |---|---|
-| [`USAGE.md`](./USAGE.md) | CLI and workflow usage |
 | [`go/README.md`](./go/README.md) | Go runtime architecture and operational notes |
 | [`go/docs/architecture.md`](./go/docs/architecture.md) | Go system architecture |
 | [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter/runtime communication architecture |
 | [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter client setup |
+
+## Doctor diagnostics
+
+`tastecode doctor` reports local runtime health and scans stored tool-error
+diagnostics from user and workspace roots. By default it looks under:
+
+- `~/.tastecode/doctor/<session-id>/`
+- `<workspace>/.tastecode/diagnostics/<session-id>/`
+- `<workspace>/.tastecode/doctor/<session-id>/` for legacy workspace artifacts
+
+Each diagnostics session can contain `events.jsonl`, grouped `issues.json`,
+`notifications.jsonl`, `fix_status.json`, and a concise generated
+`BUG_REPORT.md`. The bug report is refreshed when failures are recorded or when
+a doctor command inspects a session, and it intentionally omits raw tool input
+and output unless an operator opens the raw events file. Use:
+
+```bash
+tastecode doctor
+tastecode doctor <session-id>
+tastecode doctor --fix <session-id>
+tastecode doctor --fix all
+```
+
+Inside the interactive REPL, the same workflows are available as `/doctor`,
+`/doctor <session-id>`, and `/doctor --fix [session-id|all]`.
 
 ## Versions
 

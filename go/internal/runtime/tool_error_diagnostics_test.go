@@ -57,6 +57,21 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	if issues.Issues[0].Count != 1 || issues.Issues[0].LatestInput == "" {
 		t.Fatalf("unexpected issue: %#v", issues.Issues[0])
 	}
+
+	reportPath := filepath.Join(root, ".tastecode", "doctor", "session-test", "BUG_REPORT.md")
+	report, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("read bug report: %v", err)
+	}
+	reportText := string(report)
+	for _, want := range []string{"TasteCode Doctor Bug Report", "Go Runtime Cost Snapshot", "bash:exit status <number>", "events.jsonl"} {
+		if !strings.Contains(reportText, want) {
+			t.Fatalf("bug report missing %q:\n%s", want, reportText)
+		}
+	}
+	if strings.Contains(reportText, `{"command":"false"}`) || strings.Contains(reportText, "partial") {
+		t.Fatalf("bug report should not include raw input/output:\n%s", reportText)
+	}
 }
 
 func TestToolErrorDiagnosticsRecorderGroupsVolatileFailures(t *testing.T) {
@@ -218,6 +233,9 @@ func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T
 	}
 	if notification.IssuesPath == "" || notification.DiagnosticsDir == "" {
 		t.Fatalf("notification missing artifact paths: %#v", notification)
+	}
+	if notification.ReportPath == "" || !strings.HasSuffix(notification.ReportPath, "BUG_REPORT.md") {
+		t.Fatalf("notification missing bug report path: %#v", notification)
 	}
 
 	path := filepath.Join(root, ".tastecode", "doctor", "session-test", "notifications.jsonl")

@@ -143,6 +143,63 @@ func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 	}
 }
 
+func TestRunDiagnosticsFindsWorkspaceFlutterDiagnostics(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	dir := filepath.Join(tmpDir, ".tastecode", "diagnostics", "session-ui")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	summary := runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "session-ui",
+		WorkspaceRoot: tmpDir,
+		UpdatedAt:     "2026-05-09T12:30:00Z",
+		TotalEvents:   1,
+		IssueCount:    1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:       "tastecode_ui:RenderFlex overflowed by <number> pixels",
+			ToolName:          "tastecode_ui",
+			CanonicalToolName: "tastecode_ui",
+			NormalizedError:   "RenderFlex overflowed by <number> pixels",
+			Count:             1,
+			LatestError:       "RenderFlex overflowed by 42 pixels",
+		}},
+	}
+	data, err := json.MarshalIndent(summary, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "issues.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	listOutput := captureStdoutForTest(t, func() { runDoctor("", "", "", cli.OutputText) })
+	for _, want := range []string{"Available sessions", "session-ui", ".tastecode/diagnostics"} {
+		if !strings.Contains(listOutput, want) {
+			t.Fatalf("missing %q in list output:\n%s", want, listOutput)
+		}
+	}
+
+	output := captureStdoutForTest(t, func() { runDoctor("session-ui", "", "", cli.OutputText) })
+	for _, want := range []string{"Tool Error Diagnostics", "tastecode_ui", "Bug report", "BUG_REPORT.md"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in output:\n%s", want, output)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "BUG_REPORT.md")); err != nil {
+		t.Fatalf("expected BUG_REPORT.md: %v", err)
+	}
+}
+
 func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -331,9 +388,79 @@ func TestRunDiagnosticsAgentAutoWithMultipleSessionsAsksForSession(t *testing.T)
 	}
 }
 
+func TestRunDiagnosticsAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	done := make(chan struct{})
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		if !strings.Contains(job.Prompt, "workspace-issue") {
+			t.Fatalf("auto selected wrong diagnostics session prompt:\n%s", job.Prompt)
+		}
+		job.Result = "planned"
+		close(done)
+		return nil
+	})
+	defer restore()
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "home-issue", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:   "home-issue",
+		IssueCount:  1,
+		TotalEvents: 1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint: "bash:home",
+			ToolName:    "bash",
+			Count:       1,
+		}},
+	})
+	writeWorkspaceDiagnosticsSummaryForTest(t, tmpDir, "workspace-issue", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "workspace-issue",
+		WorkspaceRoot: tmpDir,
+		IssueCount:    1,
+		TotalEvents:   1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint: "tastecode_ui:workspace",
+			ToolName:    "tastecode_ui",
+			Count:       1,
+		}},
+	})
+
+	output := captureStdoutForTest(t, func() { runDoctor("", "auto", "", cli.OutputText) })
+	waitForDiagnosticsAgentForTest(t, done)
+	if !strings.Contains(output, "workspace-issue") || !strings.Contains(output, "Diagnostics planning agent started") {
+		t.Fatalf("expected auto mode to select workspace issue, got: %s", output)
+	}
+	if strings.Contains(output, "Choose a session id") {
+		t.Fatalf("auto mode should not ask when workspace issue exists: %s", output)
+	}
+}
+
 func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
 	t.Helper()
 	dir := filepath.Join(root, ".tastecode", "doctor", sessionID)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.MarshalIndent(summary, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "issues.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeWorkspaceDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
+	t.Helper()
+	dir := filepath.Join(root, ".tastecode", "diagnostics", sessionID)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}

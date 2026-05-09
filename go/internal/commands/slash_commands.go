@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -369,21 +370,25 @@ func (r *CommandRegistry) handleDoctor(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, checks []slashDoctorCheck) (string, error) {
-	root := slashDoctorDiagnosticsRoot(ctx)
+	roots := slashDoctorDiagnosticsRoots(ctx)
 	if slashDoctorFixAllRequested(args) {
-		return r.handleDoctorFixAll(ctx, checks, root)
+		return r.handleDoctorFixAll(ctx, checks, roots)
 	}
-	sessionID := slashDoctorFixSessionID(ctx, root, args)
+	sessionID := slashDoctorFixSessionID(ctx, roots, args)
 	if sessionID == "" {
 		var sb strings.Builder
 		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
 		sb.WriteString("\n\n")
-		sb.WriteString(renderSlashDoctorAllSessionStatuses(root))
+		sb.WriteString(renderSlashDoctorAllSessionStatusesForRoots(roots))
 		sb.WriteString("\n  Auto-fix         choose a session: /doctor --fix <session-id> or approve all sessions with /doctor --fix all")
 		return strings.TrimRight(sb.String(), "\n"), nil
 	}
 
-	issuesPath := filepath.Join(root, sessionID, "issues.json")
+	candidate, ok := findSlashDoctorDiagnosticSession(roots, sessionID)
+	issuesPath := strings.Join(slashDoctorIssuePaths(roots, sessionID), " or ")
+	if ok {
+		issuesPath = candidate.path
+	}
 	summary, err := readSlashDoctorDiagnosticSession(issuesPath)
 	if err != nil {
 		var sb strings.Builder
@@ -403,13 +408,13 @@ func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, chec
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
-func (r *CommandRegistry) handleDoctorFixAll(ctx *CommandContext, checks []slashDoctorCheck, root string) (string, error) {
-	sessions, err := listSlashDoctorDiagnosticSessions(root)
+func (r *CommandRegistry) handleDoctorFixAll(ctx *CommandContext, checks []slashDoctorCheck, roots []string) (string, error) {
+	sessions, err := listSlashDoctorDiagnosticSessionsAcross(roots)
 	var sb strings.Builder
 	sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
 	sb.WriteString("\n\n")
 	sb.WriteString("Doctor auto-fix all\n")
-	sb.WriteString(fmt.Sprintf("  Store            %s\n", root))
+	sb.WriteString(fmt.Sprintf("  Stores           %s\n", strings.Join(roots, ", ")))
 	if err != nil {
 		sb.WriteString(fmt.Sprintf("  Status           failed\n  Error            could not list diagnostics: %v", err))
 		return strings.TrimRight(sb.String(), "\n"), nil
@@ -511,9 +516,13 @@ func slashDoctorHelpArg(args string) bool {
 }
 
 func renderSlashDoctorSessionDiagnostics(ctx *CommandContext, args string) string {
-	root := slashDoctorDiagnosticsRoot(ctx)
+	roots := slashDoctorDiagnosticsRoots(ctx)
 	if sessionID := slashDoctorRequestedSessionID(args); sessionID != "" {
-		issuesPath := filepath.Join(root, sessionID, "issues.json")
+		candidate, ok := findSlashDoctorDiagnosticSession(roots, sessionID)
+		issuesPath := strings.Join(slashDoctorIssuePaths(roots, sessionID), " or ")
+		if ok {
+			issuesPath = candidate.path
+		}
 		summary, err := readSlashDoctorDiagnosticSession(issuesPath)
 		if err != nil {
 			return fmt.Sprintf("Session diagnostics\n  Session          %s\n  Status           missing\n  Result           no stored tool-error issues found\n  Expected         %s", sessionID, issuesPath)
@@ -521,28 +530,59 @@ func renderSlashDoctorSessionDiagnostics(ctx *CommandContext, args string) strin
 		return renderSlashDoctorDiagnosticStatus(summary, issuesPath)
 	}
 	if strings.TrimSpace(args) == "" {
-		if sessionID := slashDoctorActiveWarningSessionID(ctx, root); sessionID != "" {
-			issuesPath := filepath.Join(root, sessionID, "issues.json")
-			if summary, err := readSlashDoctorDiagnosticSession(issuesPath); err == nil {
-				return renderSlashDoctorDiagnosticStatus(summary, issuesPath)
+		if candidate, ok := slashDoctorActiveWarningSession(ctx, roots); ok {
+			if summary, err := readSlashDoctorDiagnosticSession(candidate.path); err == nil {
+				return renderSlashDoctorDiagnosticStatus(summary, candidate.path)
 			}
 		}
 	}
-	return renderSlashDoctorAllSessionStatuses(root)
+	if slashDoctorAutoRequested(args) {
+		if candidate, ok := selectSlashDoctorAutoSession(ctx, roots); ok {
+			if summary, err := readSlashDoctorDiagnosticSession(candidate.path); err == nil {
+				return renderSlashDoctorDiagnosticStatus(summary, candidate.path)
+			}
+		}
+	}
+	return renderSlashDoctorAllSessionStatusesForRoots(roots)
 }
 
-func slashDoctorActiveWarningSessionID(ctx *CommandContext, root string) string {
+func slashDoctorAutoRequested(args string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(args)))
+	for i, field := range fields {
+		switch field {
+		case "auto", "--agent=auto", "--fix=auto":
+			return true
+		case "--agent", "--fix":
+			if i+1 < len(fields) && fields[i+1] == "auto" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func slashDoctorActiveWarningSession(ctx *CommandContext, roots []string) (slashDoctorDiagnosticCandidate, bool) {
 	sess := activeSession(ctx)
 	if sess == nil || strings.TrimSpace(sess.SessionID) == "" {
-		return ""
+		return slashDoctorDiagnosticCandidate{}, false
 	}
-	issuesPath := filepath.Join(root, sess.SessionID, "issues.json")
-	summary, err := readSlashDoctorDiagnosticSession(issuesPath)
+	candidate, ok := findSlashDoctorDiagnosticSession(roots, sess.SessionID)
+	if !ok {
+		return slashDoctorDiagnosticCandidate{}, false
+	}
+	summary, err := readSlashDoctorDiagnosticSession(candidate.path)
 	if err != nil {
-		return ""
+		return slashDoctorDiagnosticCandidate{}, false
 	}
 	if summary.IssueCount > 0 || len(summary.Issues) > 0 {
-		return sess.SessionID
+		return candidate, true
+	}
+	return slashDoctorDiagnosticCandidate{}, false
+}
+
+func slashDoctorActiveWarningSessionID(ctx *CommandContext, roots []string) string {
+	if candidate, ok := slashDoctorActiveWarningSession(ctx, roots); ok {
+		return candidate.id
 	}
 	return ""
 }
@@ -552,34 +592,91 @@ func slashDoctorRequestedSessionID(args string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	first := strings.ToLower(fields[0])
-	switch first {
-	case "auto", "check", "session", "--agent", "--json", "--format":
-		if (first == "session" || first == "--agent" || first == "--format") && len(fields) > 1 {
-			return strings.TrimSpace(fields[1])
+	for i := 0; i < len(fields); i++ {
+		field := strings.TrimSpace(fields[i])
+		lower := strings.ToLower(field)
+		switch {
+		case lower == "session" || lower == "--session":
+			if i+1 < len(fields) && !strings.HasPrefix(fields[i+1], "-") {
+				return strings.TrimSpace(fields[i+1])
+			}
+			if i+1 < len(fields) {
+				i++
+			}
+		case strings.HasPrefix(lower, "--session="):
+			return strings.TrimSpace(field[len("--session="):])
+		case lower == "--agent" || lower == "--format":
+			if i+1 < len(fields) {
+				i++
+			}
+		case strings.HasPrefix(lower, "--agent=") || strings.HasPrefix(lower, "--format="):
+			continue
+		case lower == "auto" || lower == "check" || lower == "current" || lower == "latest" || lower == "--json":
+			continue
+		case strings.HasPrefix(lower, "-"):
+			continue
+		default:
+			return field
 		}
-		return ""
-	default:
-		if strings.HasPrefix(first, "-") {
-			return ""
-		}
-		return strings.TrimSpace(fields[0])
 	}
+	return ""
 }
 
 func slashDoctorDiagnosticsRoot(ctx *CommandContext) string {
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".tastecode", "doctor")
-	}
-	if cwd := slashDoctorCWD(ctx); cwd != "" {
-		return filepath.Join(cwd, ".tastecode", "doctor")
+	roots := slashDoctorDiagnosticsRoots(ctx)
+	if len(roots) > 0 {
+		return roots[0]
 	}
 	return filepath.Join(".", ".tastecode", "doctor")
+}
+
+func slashDoctorDiagnosticsRoots(ctx *CommandContext) []string {
+	var roots []string
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		roots = append(roots, filepath.Join(home, ".tastecode", "doctor"))
+	}
+	if cwd := slashDoctorCWD(ctx); cwd != "" {
+		roots = append(roots,
+			filepath.Join(cwd, ".tastecode", "diagnostics"),
+			filepath.Join(cwd, ".tastecode", "doctor"),
+		)
+	}
+	return dedupeSlashDoctorRoots(roots)
+}
+
+func dedupeSlashDoctorRoots(roots []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		clean := filepath.Clean(root)
+		if seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	if len(out) == 0 {
+		out = append(out, filepath.Join(".", ".tastecode", "doctor"))
+	}
+	return out
+}
+
+func slashDoctorIssuePaths(roots []string, sessionID string) []string {
+	paths := make([]string, 0, len(roots))
+	for _, root := range roots {
+		paths = append(paths, filepath.Join(root, sessionID, "issues.json"))
+	}
+	return paths
 }
 
 type slashDoctorDiagnosticCandidate struct {
 	id      string
 	path    string
+	root    string
 	modTime time.Time
 }
 
@@ -601,7 +698,7 @@ func listSlashDoctorDiagnosticSessions(root string) ([]slashDoctorDiagnosticCand
 		if err != nil {
 			continue
 		}
-		candidates = append(candidates, slashDoctorDiagnosticCandidate{id: entry.Name(), path: issuesPath, modTime: info.ModTime()})
+		candidates = append(candidates, slashDoctorDiagnosticCandidate{id: entry.Name(), path: issuesPath, root: root, modTime: info.ModTime()})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].modTime.Equal(candidates[j].modTime) {
@@ -612,11 +709,113 @@ func listSlashDoctorDiagnosticSessions(root string) ([]slashDoctorDiagnosticCand
 	return candidates, nil
 }
 
+func listSlashDoctorDiagnosticSessionsAcross(roots []string) ([]slashDoctorDiagnosticCandidate, error) {
+	var candidates []slashDoctorDiagnosticCandidate
+	var firstErr error
+	for _, root := range roots {
+		rootCandidates, err := listSlashDoctorDiagnosticSessions(root)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		candidates = append(candidates, rootCandidates...)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].modTime.Equal(candidates[j].modTime) {
+			if candidates[i].id == candidates[j].id {
+				return candidates[i].root < candidates[j].root
+			}
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].modTime.After(candidates[j].modTime)
+	})
+	seen := map[string]bool{}
+	deduped := candidates[:0]
+	for _, candidate := range candidates {
+		if seen[candidate.id] {
+			continue
+		}
+		seen[candidate.id] = true
+		deduped = append(deduped, candidate)
+	}
+	if firstErr != nil && len(deduped) == 0 {
+		return nil, firstErr
+	}
+	return deduped, nil
+}
+
+func selectSlashDoctorAutoSession(ctx *CommandContext, roots []string) (slashDoctorDiagnosticCandidate, bool) {
+	if candidate, ok := slashDoctorActiveWarningSession(ctx, roots); ok {
+		return candidate, true
+	}
+	candidates, err := listSlashDoctorDiagnosticSessionsAcross(roots)
+	if err != nil || len(candidates) == 0 {
+		return slashDoctorDiagnosticCandidate{}, false
+	}
+	actionable := make([]slashDoctorDiagnosticCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		summary, err := readSlashDoctorDiagnosticSession(candidate.path)
+		if err != nil {
+			continue
+		}
+		if summary.IssueCount > 0 || len(summary.Issues) > 0 {
+			actionable = append(actionable, candidate)
+		}
+	}
+	if len(actionable) == 0 {
+		return slashDoctorDiagnosticCandidate{}, false
+	}
+	cwd := slashDoctorCWD(ctx)
+	sort.SliceStable(actionable, func(i, j int) bool {
+		iPriority := slashDoctorRootPriority(cwd, actionable[i].root)
+		jPriority := slashDoctorRootPriority(cwd, actionable[j].root)
+		if iPriority != jPriority {
+			return iPriority < jPriority
+		}
+		if actionable[i].modTime.Equal(actionable[j].modTime) {
+			return actionable[i].id < actionable[j].id
+		}
+		return actionable[i].modTime.After(actionable[j].modTime)
+	})
+	return actionable[0], true
+}
+
+func slashDoctorRootPriority(cwd, root string) int {
+	cwd = filepath.Clean(strings.TrimSpace(cwd))
+	root = filepath.Clean(strings.TrimSpace(root))
+	if cwd != "" {
+		switch root {
+		case filepath.Join(cwd, ".tastecode", "diagnostics"):
+			return 0
+		case filepath.Join(cwd, ".tastecode", "doctor"):
+			return 1
+		}
+	}
+	return 2
+}
+
+func findSlashDoctorDiagnosticSession(roots []string, sessionID string) (slashDoctorDiagnosticCandidate, bool) {
+	for _, path := range slashDoctorIssuePaths(roots, sessionID) {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		return slashDoctorDiagnosticCandidate{id: sessionID, path: path, root: filepath.Dir(filepath.Dir(path)), modTime: info.ModTime()}, true
+	}
+	return slashDoctorDiagnosticCandidate{}, false
+}
+
 func renderSlashDoctorAllSessionStatuses(root string) string {
-	sessions, err := listSlashDoctorDiagnosticSessions(root)
+	return renderSlashDoctorAllSessionStatusesForRoots([]string{root})
+}
+
+func renderSlashDoctorAllSessionStatusesForRoots(roots []string) string {
+	sessions, err := listSlashDoctorDiagnosticSessionsAcross(roots)
 	var sb strings.Builder
 	sb.WriteString("Session diagnostics\n")
-	sb.WriteString(fmt.Sprintf("  Store            %s\n", root))
+	sb.WriteString(fmt.Sprintf("  Stores           %s\n", strings.Join(roots, ", ")))
 	if err != nil {
 		sb.WriteString(fmt.Sprintf("  Status           failure\n  Result           could not list diagnostics: %v", err))
 		return strings.TrimRight(sb.String(), "\n")
@@ -670,6 +869,26 @@ func renderSlashDoctorDiagnosticStatus(summary slashDoctorDiagnosticSession, iss
 	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events\n", summary.IssueCount, summary.TotalEvents))
 	sb.WriteString(fmt.Sprintf("  Issues file      %s\n", issuesPath))
 	sb.WriteString(fmt.Sprintf("  Raw events       %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
+	if reportPath := ensureSlashDoctorBugReport(summary, issuesPath); reportPath != "" {
+		sb.WriteString(fmt.Sprintf("  Bug report       %s\n", reportPath))
+	}
+	if len(summary.Issues) > 0 {
+		issues := append([]slashDoctorDiagnosticIssue{}, summary.Issues...)
+		sort.SliceStable(issues, func(i, j int) bool {
+			if issues[i].Count == issues[j].Count {
+				return issues[i].Fingerprint < issues[j].Fingerprint
+			}
+			return issues[i].Count > issues[j].Count
+		})
+		top := issues[0]
+		sb.WriteString(fmt.Sprintf("  Top issue        %s\n", top.Fingerprint))
+		if tool := firstNonEmpty(top.ToolName, top.CanonicalToolName); tool != "" {
+			sb.WriteString(fmt.Sprintf("  Tool             %s\n", tool))
+		}
+		if top.LatestError != "" {
+			sb.WriteString(fmt.Sprintf("  Latest error     %s\n", truncateForDisplay(top.LatestError, 180)))
+		}
+	}
 	if fix, ok := readSlashDoctorFixStatus(issuesPath); ok {
 		sb.WriteString(fmt.Sprintf("  Fix status       %s\n", fix.Status))
 		if fix.FixedIssue != "" {
@@ -679,6 +898,37 @@ func renderSlashDoctorDiagnosticStatus(summary slashDoctorDiagnosticSession, iss
 	}
 	sb.WriteString(fmt.Sprintf("\n  Result           %s", result))
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+func ensureSlashDoctorBugReport(summary slashDoctorDiagnosticSession, issuesPath string) string {
+	if strings.TrimSpace(issuesPath) == "" || strings.Contains(issuesPath, " or ") {
+		return ""
+	}
+	runtimeSummary := runtime.ToolErrorDiagnosticsSummary{
+		SessionID:     summary.SessionID,
+		WorkspaceRoot: summary.WorkspaceRoot,
+		UpdatedAt:     summary.UpdatedAt,
+		TotalEvents:   summary.TotalEvents,
+		IssueCount:    summary.IssueCount,
+		Issues:        make([]runtime.ToolErrorDiagnosticIssue, 0, len(summary.Issues)),
+	}
+	for _, issue := range summary.Issues {
+		runtimeSummary.Issues = append(runtimeSummary.Issues, runtime.ToolErrorDiagnosticIssue{
+			Fingerprint:       issue.Fingerprint,
+			ToolName:          issue.ToolName,
+			CanonicalToolName: issue.CanonicalToolName,
+			NormalizedError:   issue.NormalizedError,
+			FirstSeen:         issue.FirstSeen,
+			LastSeen:          issue.LastSeen,
+			Count:             issue.Count,
+			LatestError:       issue.LatestError,
+			LatestInput:       issue.LatestInput,
+			LatestOutput:      issue.LatestOutput,
+		})
+	}
+	reportPath := filepath.Join(filepath.Dir(issuesPath), "BUG_REPORT.md")
+	_ = runtime.WriteToolErrorDiagnosticsBugReport(reportPath, runtimeSummary, issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	return reportPath
 }
 
 func readSlashDoctorFixStatus(issuesPath string) (slashDoctorFixStatus, bool) {
@@ -731,7 +981,7 @@ func slashDoctorFixAllRequested(args string) bool {
 	return false
 }
 
-func slashDoctorFixSessionID(ctx *CommandContext, root string, args string) string {
+func slashDoctorFixSessionID(ctx *CommandContext, roots []string, args string) string {
 	fields := strings.Fields(strings.TrimSpace(args))
 	for i := 0; i < len(fields); i++ {
 		field := strings.TrimSpace(fields[i])
@@ -761,10 +1011,10 @@ func slashDoctorFixSessionID(ctx *CommandContext, root string, args string) stri
 			}
 		}
 	}
-	if sessionID := slashDoctorActiveWarningSessionID(ctx, root); sessionID != "" {
+	if sessionID := slashDoctorActiveWarningSessionID(ctx, roots); sessionID != "" {
 		return sessionID
 	}
-	sessions, err := listSlashDoctorDiagnosticSessions(root)
+	sessions, err := listSlashDoctorDiagnosticSessionsAcross(roots)
 	if err == nil && len(sessions) == 1 {
 		return sessions[0].id
 	}
@@ -1043,6 +1293,7 @@ func collectSlashDoctorChecks(ctx *CommandContext) []slashDoctorCheck {
 	} else {
 		checks = append(checks, slashDoctorCheck{Name: "go", Status: "ok", Message: strings.TrimSpace(string(out))})
 	}
+	checks = append(checks, slashDoctorRuntimeCostCheck())
 
 	if ctx != nil && ctx.MCPManager != nil {
 		snapshots := ctx.MCPManager.StatusSnapshots()
@@ -1066,6 +1317,38 @@ func collectSlashDoctorChecks(ctx *CommandContext) []slashDoctorCheck {
 	}
 
 	return checks
+}
+
+func slashDoctorRuntimeCostCheck() slashDoctorCheck {
+	var mem goruntime.MemStats
+	goruntime.ReadMemStats(&mem)
+	status := "ok"
+	if mem.Sys > 1024*1024*1024 || goruntime.NumGoroutine() > 1000 {
+		status = "warning"
+	}
+	return slashDoctorCheck{
+		Name:   "go-runtime-cost",
+		Status: status,
+		Message: fmt.Sprintf(
+			"%s %s/%s cpus=%d goroutines=%d heap=%s reserved=%s gc=%d",
+			goruntime.Version(),
+			goruntime.GOOS,
+			goruntime.GOARCH,
+			goruntime.NumCPU(),
+			goruntime.NumGoroutine(),
+			formatSlashDoctorBytes(mem.Alloc),
+			formatSlashDoctorBytes(mem.Sys),
+			mem.NumGC,
+		),
+	}
+}
+
+func formatSlashDoctorBytes(value uint64) string {
+	const mib = 1024 * 1024
+	if value < mib {
+		return fmt.Sprintf("%dB", value)
+	}
+	return fmt.Sprintf("%.1fMiB", float64(value)/mib)
 }
 
 func slashDoctorProviderCheck(cfg *config.RuntimeConfig) slashDoctorCheck {
