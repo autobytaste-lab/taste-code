@@ -238,6 +238,28 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 	return nil
 }
 
+func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, provider, model string) (monitorpkg.AgentConfig, bool) {
+	mon := feature.Monitor
+	if !mon.Enabled || strings.TrimSpace(mon.CoordinatorURL) == "" || strings.TrimSpace(mon.Token) == "" {
+		return monitorpkg.AgentConfig{}, false
+	}
+	interval := time.Duration(mon.SnapshotIntervalMS) * time.Millisecond
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	return monitorpkg.AgentConfig{
+		CoordinatorURL:   strings.TrimSpace(mon.CoordinatorURL),
+		Token:            mon.Token,
+		RuntimeID:        mon.RuntimeID,
+		Name:             mon.Name,
+		Workspace:        cwd,
+		Labels:           mon.Labels,
+		Provider:         provider,
+		Model:            model,
+		SnapshotInterval: interval,
+	}, true
+}
+
 func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
 	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
 }
@@ -1896,6 +1918,13 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		"autosave_path", handle.Path,
 		"log_path", monitor.Path(),
 	)
+	if agentCfg, ok := monitorAgentConfigFromFeature(cfg.FeatureConfig, cwd, client.Provider().String(), client.Model()); ok {
+		agent := monitorpkg.NewAgent(agentCfg)
+		monitorCtx, monitorCancel := context.WithCancel(context.Background())
+		defer monitorCancel()
+		go agent.Run(monitorCtx)
+		monitor.Info("monitor.agent_started", "session_id", sess.SessionID, "runtime_id", agentCfg.RuntimeID, "coordinator_url", agentCfg.CoordinatorURL)
+	}
 
 	interactiveTerminal := isInteractiveTerminal(os.Stdin)
 	webMode := webOptions != nil

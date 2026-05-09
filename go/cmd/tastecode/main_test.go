@@ -3086,3 +3086,31 @@ func TestNewGatewaySuperpowerService(t *testing.T) {
 		t.Fatalf("expected superpower service")
 	}
 }
+func TestMonitorAgentConfigFromFeatureConfig(t *testing.T) {
+	feature := config.RuntimeFeatureConfig{
+		Monitor: config.MonitorConfig{
+			Enabled:            true,
+			CoordinatorURL:     "ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream",
+			Token:              "secret",
+			RuntimeID:          "runtime-1",
+			Name:               "Runtime One",
+			Labels:             map[string]string{"team": "ops"},
+			SnapshotIntervalMS: 2500,
+		},
+	}
+	agentCfg, ok := monitorAgentConfigFromFeature(feature, "/tmp/work", "anthropic", "claude")
+	if !ok {
+		t.Fatal("ok = false")
+	}
+	if agentCfg.CoordinatorURL == "" || agentCfg.Token != "secret" || agentCfg.RuntimeID != "runtime-1" || agentCfg.Name != "Runtime One" || agentCfg.Workspace != "/tmp/work" || agentCfg.Provider != "anthropic" || agentCfg.Model != "claude" || agentCfg.SnapshotInterval != 2500*time.Millisecond || agentCfg.Labels["team"] != "ops" {
+		t.Fatalf("agentCfg = %+v", agentCfg)
+	}
+}
+
+func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
+	feature := config.RuntimeFeatureConfig{Monitor: config.MonitorConfig{Enabled: true, Token: "secret"}}
+	_, ok := monitorAgentConfigFromFeature(feature, "/tmp/work", "anthropic", "claude")
+	if ok {
+		t.Fatal("ok = true, want false without coordinator URL")
+	}
+}
