@@ -116,6 +116,29 @@ void main() {
     expect(store.detailFor('active'), isNotNull);
   });
 
+  test('ConversationStore handles ten background streams compactly', () {
+    final store = ConversationStore(
+      cachePolicy: ConversationDetailCachePolicy.forMobile(),
+    );
+    final active = ChatConversation(id: 'active', title: 'Active');
+    store.activateHydrated(active);
+
+    for (var chatIndex = 0; chatIndex < 10; chatIndex += 1) {
+      final chatId = 'background-$chatIndex';
+      store.upsertSummary(ConversationSummary(chatId: chatId, title: chatId));
+      for (var chunk = 0; chunk < 50; chunk += 1) {
+        store.applyBackgroundText(chatId, 'chunk-$chunk ');
+      }
+    }
+
+    expect(store.detailFor('active'), isNotNull);
+    for (var chatIndex = 0; chatIndex < 10; chatIndex += 1) {
+      final chatId = 'background-$chatIndex';
+      expect(store.detailFor(chatId), isNull);
+      expect(store.summaryFor(chatId)!.preview, isNotEmpty);
+    }
+  });
+
   test('ProjectChatHistoryItem parses live summary fields', () {
     final item = ProjectChatHistoryItem.fromJson({
       'chatId': 'chat-1',
