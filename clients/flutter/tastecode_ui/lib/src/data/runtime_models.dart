@@ -2890,8 +2890,8 @@ class ProjectChatHistoryItem {
       assistantCount: _int(json['assistantCount']),
       messageCount: _int(json['messageCount']),
       active: _bool(json['active']),
-      running: false,
-      status: '',
+      running: _bool(json['running']),
+      status: _string(json['status']),
     );
   }
 
@@ -2942,6 +2942,7 @@ class ProjectChatConversation {
     required this.chatId,
     required this.title,
     required this.messages,
+    this.loadedThrough = '',
   });
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
@@ -2952,12 +2953,14 @@ class ProjectChatConversation {
           .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
           .where((message) => message.text.trim().isNotEmpty)
           .toList(),
+      loadedThrough: _string(json['loadedThrough']),
     );
   }
 
   final String chatId;
   final String title;
   final List<ProjectChatMessage> messages;
+  final String loadedThrough;
 
   ChatConversation toChatConversation({
     RuntimeContext? context,
