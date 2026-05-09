@@ -147,14 +147,14 @@ func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
 
 // ─── Diagnostics ──────────────────────────────────────────────────────────────
 
-func TestParseArgsDiagnostics(t *testing.T) {
-	action, err := ParseArgs([]string{"diagnostics"})
+func TestParseArgsDoctor(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
-	d, ok := action.(*Diagnostics)
+	d, ok := action.(*Doctor)
 	if !ok {
-		t.Fatalf("action = %T, want *Diagnostics", action)
+		t.Fatalf("action = %T, want *Doctor", action)
 	}
 	if d.SessionID != "" {
 		t.Fatalf("SessionID = %q, want empty", d.SessionID)
@@ -164,42 +164,42 @@ func TestParseArgsDiagnostics(t *testing.T) {
 	}
 }
 
-func TestParseArgsDiagnosticsSessionPositional(t *testing.T) {
-	action, err := ParseArgs([]string{"diagnostics", "session-123"})
+func TestParseArgsDoctorSessionPositional(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
-	d, ok := action.(*Diagnostics)
+	d, ok := action.(*Doctor)
 	if !ok {
-		t.Fatalf("action = %T, want *Diagnostics", action)
+		t.Fatalf("action = %T, want *Doctor", action)
 	}
 	if d.SessionID != "session-123" {
 		t.Fatalf("SessionID = %q", d.SessionID)
 	}
 }
 
-func TestParseArgsDiagnosticsSessionFlag(t *testing.T) {
-	action, err := ParseArgs([]string{"diagnostics", "--session", "session-123"})
+func TestParseArgsDoctorSessionFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--session", "session-123"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
-	d, ok := action.(*Diagnostics)
+	d, ok := action.(*Doctor)
 	if !ok {
-		t.Fatalf("action = %T, want *Diagnostics", action)
+		t.Fatalf("action = %T, want *Doctor", action)
 	}
 	if d.SessionID != "session-123" {
 		t.Fatalf("SessionID = %q", d.SessionID)
 	}
 }
 
-func TestParseArgsDiagnosticsSessionEqualsFlag(t *testing.T) {
-	action, err := ParseArgs([]string{"diagnostics", "--session=session-123", "--json"})
+func TestParseArgsDoctorSessionEqualsFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--session=session-123", "--json"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
-	d, ok := action.(*Diagnostics)
+	d, ok := action.(*Doctor)
 	if !ok {
-		t.Fatalf("action = %T, want *Diagnostics", action)
+		t.Fatalf("action = %T, want *Doctor", action)
 	}
 	if d.SessionID != "session-123" {
 		t.Fatalf("SessionID = %q", d.SessionID)
@@ -209,17 +209,97 @@ func TestParseArgsDiagnosticsSessionEqualsFlag(t *testing.T) {
 	}
 }
 
-func TestParseArgsDiagnosticsMissingSessionFlagValue(t *testing.T) {
-	_, err := ParseArgs([]string{"diagnostics", "--session"})
+func TestParseArgsDoctorAgentAllow(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123", "--agent", "allow"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" || d.AgentMode != "allow" {
+		t.Fatalf("Doctor = %#v", d)
+	}
+}
+
+func TestParseArgsDoctorAgentAutoEquals(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--agent=auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.AgentMode != "auto" {
+		t.Fatalf("AgentMode = %q, want auto", d.AgentMode)
+	}
+}
+
+func TestParseArgsDoctorFixAutoEquals(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--fix=auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.FixMode != "auto" {
+		t.Fatalf("FixMode = %q, want auto", d.FixMode)
+	}
+}
+
+func TestParseArgsDoctorFixAllow(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123", "--fix", "allow"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" || d.FixMode != "allow" {
+		t.Fatalf("Doctor = %#v", d)
+	}
+}
+
+func TestParseArgsDoctorInvalidFixMode(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--fix", "deny"})
+	if err == nil || !strings.Contains(err.Error(), "expected allow or auto") {
+		t.Fatalf("expected invalid --fix value error, got %v", err)
+	}
+}
+
+func TestParseArgsDoctorInvalidAgentMode(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--agent", "deny"})
+	if err == nil || !strings.Contains(err.Error(), "expected allow or auto") {
+		t.Fatalf("expected invalid --agent value error, got %v", err)
+	}
+}
+
+func TestParseArgsDoctorMissingSessionFlagValue(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--session"})
 	if err == nil || !strings.Contains(err.Error(), "missing value for --session") {
 		t.Fatalf("expected missing --session value error, got %v", err)
 	}
 }
 
-func TestParseArgsDiagnosticsTooManySessionIDs(t *testing.T) {
-	_, err := ParseArgs([]string{"diagnostics", "session-1", "session-2"})
+func TestParseArgsDoctorTooManySessionIDs(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "session-1", "session-2"})
 	if err == nil || !strings.Contains(err.Error(), "at most one session id") {
 		t.Fatalf("expected too many session ids error, got %v", err)
+	}
+}
+
+func TestParseArgsDiagnosticsCommandRemoved(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics"})
+	if err != nil {
+		t.Fatalf("ParseArgs diagnostics shorthand should fall through to prompt, got error: %v", err)
+	}
+	if _, ok := action.(*Prompt); !ok {
+		t.Fatalf("diagnostics command should be removed and parsed as prompt, got %T", action)
 	}
 }
 

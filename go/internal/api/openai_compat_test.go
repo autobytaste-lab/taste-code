@@ -281,6 +281,29 @@ func TestTranslateMessage(t *testing.T) {
 		}
 	})
 
+	t.Run("user message with image", func(t *testing.T) {
+		imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
+		msg := types.NewUserText("Describe this\n\nAttached image: " + imagePath)
+		result := translateMessage(&msg, model)
+		if len(result) != 1 {
+			t.Fatalf("expected 1 result, got %d", len(result))
+		}
+		content, ok := result[0]["content"].([]map[string]interface{})
+		if !ok || len(content) != 2 {
+			t.Fatalf("content = %#v, want text + image_url", result[0]["content"])
+		}
+		if content[0]["type"] != "text" || content[0]["text"] != "Describe this" {
+			t.Fatalf("text content = %#v", content[0])
+		}
+		if content[1]["type"] != "image_url" {
+			t.Fatalf("image content = %#v", content[1])
+		}
+		imageURL := content[1]["image_url"].(map[string]interface{})["url"].(string)
+		if !strings.HasPrefix(imageURL, "data:image/png;base64,") {
+			t.Fatalf("image URL = %q", imageURL)
+		}
+	})
+
 	t.Run("empty assistant returns nil", func(t *testing.T) {
 		msg := types.ConversationMessage{
 			Role:   types.MessageRoleAssistant,
@@ -629,6 +652,15 @@ func TestParseChatCompletionResponse(t *testing.T) {
 	if !foundUsage {
 		t.Error("expected usage event")
 	}
+}
+
+func writeTempAttachment(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	path := t.TempDir() + string(os.PathSeparator) + name
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write temp attachment: %v", err)
+	}
+	return path
 }
 
 func TestParseChatCompletionResponseWithToolCalls(t *testing.T) {

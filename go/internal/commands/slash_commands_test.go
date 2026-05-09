@@ -2858,3 +2858,175 @@ func TestSuperpowerStatusRendersTransformerMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandRegistryDoctorIsRegistered(t *testing.T) {
+	workspace := t.TempDir()
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+
+	out, err := reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute /doctor: %v", err)
+	}
+	for _, want := range []string{"Doctor", "Summary", "Checks", "cwd", "config", "sessions"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(strings.ToLower(out), "unknown command") {
+		t.Fatalf("/doctor was not registered:\n%s", out)
+	}
+}
+
+func TestCommandRegistryDoctorChecksAllStoredSessionStatuses(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+
+	sess := session.New()
+	sess.SessionID = "session-doctor-test"
+	sess.WithWorkspaceRoot(workspace)
+	writeSlashDoctorIssuesForTest := func(sessionID string, totalEvents, issueCount int, issues []map[string]any) {
+		t.Helper()
+		issuesDir := filepath.Join(home, ".tastecode", "doctor", sessionID)
+		if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(map[string]any{
+			"session_id":     sessionID,
+			"workspace_root": workspace,
+			"updated_at":     "2026-05-09T00:00:00Z",
+			"total_events":   totalEvents,
+			"issue_count":    issueCount,
+			"issues":         issues,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSlashDoctorIssuesForTest("session-doctor-test", 4, 1, []map[string]any{{
+		"fingerprint":         "bash:exit-status-1",
+		"tool_name":           "bash",
+		"canonical_tool_name": "bash",
+		"normalized_error":    "exit status 1",
+		"count":               4,
+		"latest_error":        "exit status 1",
+	}})
+	writeSlashDoctorIssuesForTest("other-session", 0, 0, nil)
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute /doctor: %v", err)
+	}
+	for _, want := range []string{
+		"Session diagnostics",
+		"Sessions         2",
+		"Status by session",
+		"warning  session-doctor-test",
+		"1 grouped issues from 4 events",
+		"ok       other-session",
+		"no grouped tool-error issues",
+		"Detail           run /doctor <session-id>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	for _, notWant := range []string{"Top issues", "Fix plan", "bash:exit-status-1", "Issues file"} {
+		if strings.Contains(out, notWant) {
+			t.Fatalf("/doctor should report list status, not active-session details %q:\n%s", notWant, out)
+		}
+	}
+
+	reg = NewCommandRegistry(&CommandContext{
+		CWD: workspace,
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+	})
+	out, err = reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute active /doctor: %v", err)
+	}
+	for _, want := range []string{
+		"Session          session-doctor-test",
+		"Status           warning",
+		"Issues file",
+		"Raw events",
+		"Result           1 grouped tool-error issues from 4 events",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("active /doctor output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+
+	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		if !strings.Contains(job.Prompt, "Auto-fix TasteCode tool error diagnostics") {
+			t.Fatalf("fix prompt missing objective:\n%s", job.Prompt)
+		}
+		if !strings.Contains(job.Prompt, "bash:exit-status-1") {
+			t.Fatalf("fix prompt missing issue fingerprint:\n%s", job.Prompt)
+		}
+		return nil
+	})
+	defer restore()
+
+	issuesDir := filepath.Join(slashDoctorDiagnosticsRoot(&CommandContext{CWD: workspace}), "session-fix-test")
+	if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"session_id":     "session-fix-test",
+		"workspace_root": workspace,
+		"updated_at":     "2026-05-09T00:00:00Z",
+		"total_events":   3,
+		"issue_count":    1,
+		"issues": []map[string]any{{
+			"fingerprint":         "bash:exit-status-1",
+			"tool_name":           "bash",
+			"canonical_tool_name": "bash",
+			"normalized_error":    "exit status 1",
+			"count":               3,
+			"latest_error":        "exit status 1",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --fix session-fix-test")
+	if err != nil {
+		t.Fatalf("execute /doctor --fix: %v", err)
+	}
+	for _, want := range []string{
+		"Doctor auto-fix",
+		"Session          session-fix-test",
+		"Status           fix_started",
+		"Fixed issue      bash: bash:exit-status-1 (exit status 1)",
+		"Status file",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --fix output missing %q:\n%s", want, out)
+		}
+	}
+	statusData, err := os.ReadFile(filepath.Join(issuesDir, "fix_status.json"))
+	if err != nil {
+		t.Fatalf("expected fix_status.json: %v", err)
+	}
+	if !strings.Contains(string(statusData), `"status": "fix_started"`) {
+		t.Fatalf("unexpected fix status file:\n%s", string(statusData))
+	}
+}

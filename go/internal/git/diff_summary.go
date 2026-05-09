@@ -200,6 +200,22 @@ func mergeChangedFiles(groups ...[]ChangedFile) []ChangedFile {
 // TurnDiffSummary returns files changed between the start and end refs plus
 // working-tree changes made after endRef.
 func TurnDiffSummary(ctx context.Context, cwd, startRef, endRef string) (DiffSummary, error) {
+	return TurnDiffSummarySince(ctx, cwd, startRef, endRef, nil)
+}
+
+// WorkingTreeSummary returns files currently changed in the working tree relative to HEAD.
+func WorkingTreeSummary(ctx context.Context, cwd string) ([]ChangedFile, error) {
+	root, err := RepoRoot(ctx, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return workingTreeFiles(ctx, root, "HEAD"), nil
+}
+
+// TurnDiffSummarySince returns files changed in the latest turn. It includes
+// commits between startRef and endRef, plus working-tree changes after endRef
+// with unchanged pre-turn working-tree files filtered out.
+func TurnDiffSummarySince(ctx context.Context, cwd, startRef, endRef string, preTurnWorkingTree []ChangedFile) (DiffSummary, error) {
 	root, err := RepoRoot(ctx, cwd)
 	if err != nil {
 		return DiffSummary{}, err
@@ -221,13 +237,36 @@ func TurnDiffSummary(ctx context.Context, cwd, startRef, endRef string) (DiffSum
 	stagedStats := gitOutputStringAt(ctx, root, "diff", "--cached", "--numstat", endRef, "--")
 	untracked := untrackedChangedFiles(ctx, root)
 
-	files := mergeChangedFiles(
-		mergeChangedFiles(parseNameStatus(committedNames), parseNumstat(committedStats)),
+	committed := mergeChangedFiles(parseNameStatus(committedNames), parseNumstat(committedStats))
+	working := mergeChangedFiles(
 		mergeChangedFiles(parseNameStatus(unstagedNames), parseNumstat(unstagedStats)),
 		mergeChangedFiles(parseNameStatus(stagedNames), parseNumstat(stagedStats)),
 		untracked,
 	)
+	working = filterPreTurnWorkingTree(working, preTurnWorkingTree)
+	files := mergeChangedFiles(committed, working)
 	return DiffSummary{RepoRoot: root, BaseRef: startRef, HeadRef: endRef, Files: files}, nil
+}
+
+func filterPreTurnWorkingTree(files []ChangedFile, preTurn []ChangedFile) []ChangedFile {
+	if len(files) == 0 || len(preTurn) == 0 {
+		return files
+	}
+	pre := make(map[string]ChangedFile, len(preTurn))
+	for _, file := range preTurn {
+		if path := strings.TrimSpace(file.Path); path != "" {
+			pre[path] = file
+		}
+	}
+	out := make([]ChangedFile, 0, len(files))
+	for _, file := range files {
+		before, ok := pre[file.Path]
+		if ok && before.Added == file.Added && before.Removed == file.Removed && before.Status == file.Status {
+			continue
+		}
+		out = append(out, file)
+	}
+	return out
 }
 
 func untrackedChangedFiles(ctx context.Context, cwd string) []ChangedFile {

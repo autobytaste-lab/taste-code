@@ -18,8 +18,8 @@ import (
 // where <workspace_hash> is a stable 16-char hex digest of the canonical
 // workspace root.
 type SessionStore struct {
-	sessionsRoot   string
-	workspaceRoot  string
+	sessionsRoot  string
+	workspaceRoot string
 }
 
 // SessionHandle identifies a managed session by ID and on-disk path.
@@ -55,9 +55,9 @@ type ForkedManagedSession struct {
 
 // SessionControlError classifies errors from session control operations.
 type SessionControlError struct {
-	Kind   SessionControlErrorKind
-	Msg    string
-	Wrap   error
+	Kind     SessionControlErrorKind
+	Msg      string
+	Wrap     error
 	Expected string
 	Actual   string
 }
@@ -90,9 +90,10 @@ func (e *SessionControlError) Error() string {
 }
 
 const (
-	primarySessionExtension = "jsonl"
-	legacySessionExtension  = "json"
-	latestSessionReference  = "latest"
+	primarySessionExtension       = "jsonl"
+	legacySessionExtension        = "json"
+	latestSessionReference        = "latest"
+	defaultSessionHistoryRetained = 10
 )
 
 var sessionReferenceAliases = []string{latestSessionReference, "last", "recent"}
@@ -279,7 +280,7 @@ func (s *SessionStore) ForkSession(session *Session, branchName *string) (Forked
 	forked = forked.WithWorkspaceRoot(s.workspaceRoot)
 	handle := s.CreateHandle(forked.SessionID)
 	forked = forked.WithPersistencePath(handle.Path)
-	if err := forked.SaveToPath(handle.Path); err != nil {
+	if err := s.SaveSession(forked, handle); err != nil {
 		return ForkedManagedSession{}, &SessionControlError{
 			Kind: SessionControlErrorIO, Msg: "save forked session", Wrap: err,
 		}
@@ -290,6 +291,61 @@ func (s *SessionStore) ForkSession(session *Session, branchName *string) (Forked
 		Session:         forked,
 		BranchName:      branchName,
 	}, nil
+}
+
+// SaveSession writes a managed session and prunes old managed session history.
+// Each workspace keeps only the most recent 10 managed sessions on disk.
+func (s *SessionStore) SaveSession(sess *Session, handle SessionHandle) error {
+	if sess == nil {
+		return &SessionControlError{Kind: SessionControlErrorFormat, Msg: "session is nil"}
+	}
+	if handle.Path == "" {
+		handle = s.CreateHandle(sess.SessionID)
+	}
+	if err := sess.SaveToPath(handle.Path); err != nil {
+		return err
+	}
+	return s.PruneSessionHistory(defaultSessionHistoryRetained, handle.ID)
+}
+
+// PruneSessionHistory removes older managed session files, keeping the newest limit sessions.
+// keepSessionIDs are never removed, even if they would otherwise be pruned.
+func (s *SessionStore) PruneSessionHistory(limit int, keepSessionIDs ...string) error {
+	if limit <= 0 {
+		return nil
+	}
+	sessions, err := s.ListSessions()
+	if err != nil {
+		return err
+	}
+	keep := make(map[string]bool, len(keepSessionIDs)+limit)
+	for _, id := range keepSessionIDs {
+		if id != "" {
+			keep[id] = true
+		}
+	}
+	var firstErr error
+	for _, summary := range sessions {
+		if keep[summary.ID] {
+			continue
+		}
+		if len(keep) < limit {
+			keep[summary.ID] = true
+			continue
+		}
+		if err := os.Remove(summary.Path); err != nil && !os.IsNotExist(err) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return &SessionControlError{Kind: SessionControlErrorIO, Msg: "prune old sessions", Wrap: firstErr}
+	}
+	return nil
+}
+
+// DefaultSessionHistoryRetained returns the number of managed sessions retained per workspace.
+func DefaultSessionHistoryRetained() int {
+	return defaultSessionHistoryRetained
 }
 
 // --- Internal helpers ---
@@ -318,7 +374,7 @@ func (s *SessionStore) validateLoadedSession(sessionPath string, session *Sessio
 		return nil
 	}
 	return &SessionControlError{
-		Kind:   SessionControlErrorWorkspaceMismatch,
+		Kind:     SessionControlErrorWorkspaceMismatch,
 		Expected: s.workspaceRoot,
 		Actual:   wr,
 	}

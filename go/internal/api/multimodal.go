@@ -1,0 +1,198 @@
+package api
+
+import (
+	"encoding/base64"
+	"fmt"
+	"mime"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+type resolvedAttachmentBlock struct {
+	Kind      string
+	Path      string
+	FileName  string
+	MediaType string
+	Data      string
+}
+
+func anthropicContentFromBlocks(blocks []types.ContentBlock) interface{} {
+	content := make([]map[string]interface{}, 0, len(blocks))
+	for _, block := range blocks {
+		switch block.Type {
+		case "text":
+			if block.Text != "" {
+				content = append(content, map[string]interface{}{"type": "text", "text": block.Text})
+			}
+		case "image", "file":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			source := map[string]interface{}{
+				"type":       "base64",
+				"media_type": resolved.MediaType,
+				"data":       resolved.Data,
+			}
+			if resolved.Kind == "image" {
+				content = append(content, map[string]interface{}{"type": "image", "source": source})
+			} else {
+				item := map[string]interface{}{"type": "document", "source": source}
+				if resolved.FileName != "" {
+					item["title"] = resolved.FileName
+				}
+				content = append(content, item)
+			}
+		}
+	}
+	if len(content) == 0 {
+		return ""
+	}
+	return content
+}
+
+func openAIChatContentFromBlocks(blocks []types.ContentBlock) interface{} {
+	if !blocksHaveAttachments(blocks) {
+		return textFromBlocks(blocks)
+	}
+	content := make([]map[string]interface{}, 0, len(blocks))
+	for _, block := range blocks {
+		switch block.Type {
+		case "text":
+			if block.Text != "" {
+				content = append(content, map[string]interface{}{"type": "text", "text": block.Text})
+			}
+		case "image":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{
+				"type": "image_url",
+				"image_url": map[string]interface{}{
+					"url": dataURL(resolved.MediaType, resolved.Data),
+				},
+			})
+		case "file":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{
+				"type": "text",
+				"text": fmt.Sprintf("Attached file %s (%s), base64 data URL:\n%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)),
+			})
+		}
+	}
+	if len(content) == 0 {
+		return ""
+	}
+	return content
+}
+
+func openAIResponsesContentFromBlocks(blocks []types.ContentBlock) interface{} {
+	if !blocksHaveAttachments(blocks) {
+		return textFromBlocks(blocks)
+	}
+	content := make([]map[string]interface{}, 0, len(blocks))
+	for _, block := range blocks {
+		switch block.Type {
+		case "text":
+			if block.Text != "" {
+				content = append(content, map[string]interface{}{"type": "input_text", "text": block.Text})
+			}
+		case "image":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "input_text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{"type": "input_image", "image_url": dataURL(resolved.MediaType, resolved.Data)})
+		case "file":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "input_text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{
+				"type":      "input_file",
+				"filename":  resolved.FileName,
+				"file_data": dataURL(resolved.MediaType, resolved.Data),
+			})
+		}
+	}
+	if len(content) == 0 {
+		return ""
+	}
+	return content
+}
+
+func blocksHaveAttachments(blocks []types.ContentBlock) bool {
+	for _, block := range blocks {
+		if block.Type == "image" || block.Type == "file" {
+			return true
+		}
+	}
+	return false
+}
+
+func textFromBlocks(blocks []types.ContentBlock) string {
+	var out strings.Builder
+	for _, block := range blocks {
+		if block.Type == "text" {
+			out.WriteString(block.Text)
+		}
+	}
+	return out.String()
+}
+
+func resolveAttachmentBlock(block types.ContentBlock) (resolvedAttachmentBlock, error) {
+	path := strings.TrimSpace(block.Path)
+	if path == "" {
+		return resolvedAttachmentBlock{}, fmt.Errorf("missing path")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return resolvedAttachmentBlock{}, err
+	}
+	mediaType := strings.TrimSpace(block.MediaType)
+	if mediaType == "" {
+		mediaType = mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+	}
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	fileName := strings.TrimSpace(block.FileName)
+	if fileName == "" {
+		fileName = filepath.Base(path)
+	}
+	return resolvedAttachmentBlock{
+		Kind:      block.Type,
+		Path:      path,
+		FileName:  fileName,
+		MediaType: mediaType,
+		Data:      base64.StdEncoding.EncodeToString(data),
+	}, nil
+}
+
+func dataURL(mediaType, data string) string {
+	return "data:" + mediaType + ";base64," + data
+}
+
+func attachmentFallbackText(block types.ContentBlock, err error) string {
+	label := "file"
+	if block.Type == "image" {
+		label = "image"
+	}
+	path := strings.TrimSpace(block.Path)
+	if path == "" {
+		path = "<missing path>"
+	}
+	return fmt.Sprintf("Attached %s could not be loaded: %s (%v)", label, path, err)
+}

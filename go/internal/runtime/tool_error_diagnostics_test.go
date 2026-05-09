@@ -12,6 +12,7 @@ import (
 
 func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
 		WorkspaceRoot: root,
 		SessionID:     "session-test",
@@ -32,7 +33,7 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 		t.Fatalf("record failure: %v", err)
 	}
 
-	eventsPath := filepath.Join(root, ".tastecode", "diagnostics", "session-test", "events.jsonl")
+	eventsPath := filepath.Join(root, ".tastecode", "doctor", "session-test", "events.jsonl")
 	data, err := os.ReadFile(eventsPath)
 	if err != nil {
 		t.Fatalf("read events: %v", err)
@@ -60,6 +61,7 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 
 func TestToolErrorDiagnosticsRecorderGroupsVolatileFailures(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: "session-test"})
 	for _, exitStatus := range []string{"exit status 1", "exit status 2"} {
 		if err := recorder.RecordToolFailure(ToolErrorDiagnosticEvent{ToolName: "bash", Error: exitStatus, FailureOutput: exitStatus}); err != nil {
@@ -85,6 +87,7 @@ func TestToolErrorDiagnosticsRecorderGroupsVolatileFailures(t *testing.T) {
 
 func TestToolErrorDiagnosticsRecorderSeparatesDifferentTools(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: "session-test"})
 	for _, toolName := range []string{"bash", "read_file"} {
 		if err := recorder.RecordToolFailure(ToolErrorDiagnosticEvent{ToolName: toolName, Error: "exit status 1"}); err != nil {
@@ -117,6 +120,7 @@ func TestNormalizeToolErrorRemovesVolatileDetails(t *testing.T) {
 
 func TestToolErrorDiagnosticsRecorderPreservesRawEventFields(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: "session-test"})
 	rawError := fmt.Sprintf("open %s/file.txt: exit status 42", root)
 	if err := recorder.RecordToolFailure(ToolErrorDiagnosticEvent{
@@ -143,6 +147,7 @@ func TestToolErrorDiagnosticsRecorderPreservesRawEventFields(t *testing.T) {
 
 func TestToolErrorDiagnosticsRecorderConcurrentRecords(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: "session-test"})
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
@@ -183,6 +188,7 @@ func TestToolErrorDiagnosticsRecorderConcurrentRecords(t *testing.T) {
 
 func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	var notifications []ToolErrorDiagnosticNotification
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
 		WorkspaceRoot: root,
@@ -214,7 +220,7 @@ func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T
 		t.Fatalf("notification missing artifact paths: %#v", notification)
 	}
 
-	path := filepath.Join(root, ".tastecode", "diagnostics", "session-test", "notifications.jsonl")
+	path := filepath.Join(root, ".tastecode", "doctor", "session-test", "notifications.jsonl")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read notifications: %v", err)
@@ -234,6 +240,7 @@ func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T
 
 func TestToolErrorDiagnosticsRecorderCustomNotificationThreshold(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	var count int
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
 		WorkspaceRoot:         root,
@@ -260,7 +267,7 @@ func testBoolPtr(value bool) *bool {
 
 func readToolDiagnosticsSummaryForTest(t *testing.T, root, sessionID string) ToolErrorDiagnosticsSummary {
 	t.Helper()
-	path := filepath.Join(root, ".tastecode", "diagnostics", sessionID, "issues.json")
+	path := filepath.Join(root, ".tastecode", "doctor", sessionID, "issues.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read issues: %v", err)
@@ -274,7 +281,7 @@ func readToolDiagnosticsSummaryForTest(t *testing.T, root, sessionID string) Too
 
 func readToolDiagnosticEventsForTest(t *testing.T, root, sessionID string) []ToolErrorDiagnosticEvent {
 	t.Helper()
-	path := filepath.Join(root, ".tastecode", "diagnostics", sessionID, "events.jsonl")
+	path := filepath.Join(root, ".tastecode", "doctor", sessionID, "events.jsonl")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read events: %v", err)

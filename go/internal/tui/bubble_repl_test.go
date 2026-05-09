@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
 
 func stripANSI(s string) string {
@@ -203,6 +204,35 @@ func TestFitLineCountsANSISequencesAsZeroWidth(t *testing.T) {
 	}
 }
 
+func TestVisibleLineHelpersSkipTruecolorANSISequences(t *testing.T) {
+	styled := "\x1b[38;2;158;161;168mTasteCode\x1b[0m"
+	if got := visibleRuneLen(styled); got != len("TasteCode") {
+		t.Fatalf("visibleRuneLen should count truecolor ANSI as zero width, got %d", got)
+	}
+
+	fit := stripANSI(fitLine(styled+" beta", 12))
+	if fit != "TasteCode b~" {
+		t.Fatalf("fitLine should not leak truecolor ANSI fragments, got %q", fit)
+	}
+}
+
+func TestWrapVisibleLinePreservesTruecolorANSISequences(t *testing.T) {
+	styled := "\x1b[38;2;158;161;168mTasteCode\x1b[0m " + strings.Repeat("x", 16)
+	wrapped := strings.Join(wrapVisibleLine(styled, 10), "\n")
+	plain := stripANSI(wrapped)
+	if strings.Contains(plain, "158;161;168m") || strings.Contains(plain, "38;2;") {
+		t.Fatalf("wrapped truecolor text leaked ANSI fragments:\n%s", plain)
+	}
+	if plain != "TasteCode \nxxxxxxxxxx\nxxxxxx" {
+		t.Fatalf("wrapped text = %q", plain)
+	}
+	for _, line := range strings.Split(wrapped, "\n") {
+		if got := visibleRuneLen(line); got > 10 {
+			t.Fatalf("wrapped line width = %d, want <= 10: %q", got, stripANSI(line))
+		}
+	}
+}
+
 func TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done"}, nil
@@ -263,7 +293,8 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	if !strings.Contains(view, "Exploring") {
 		t.Fatalf("running tool section should show an animated phase spinner:\n%s", view)
 	}
-	if !strings.Contains(view, "Exploring running") {
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") || !strings.Contains(plain, "read README.md") {
 		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
 	}
 }
@@ -720,6 +751,40 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	view = strings.Join(renderToolBlock(entry, 100, true), "\n")
 	if !strings.Contains(view, "+   24 | line 24") || strings.Contains(view, "diff lines hidden (ctrl+o)") {
 		t.Fatalf("ctrl+o should expand full file change diff:\n%s", view)
+	}
+}
+
+func TestBubbleREPLToolRowsUseAvailableWidthBeyondLegacyCap(t *testing.T) {
+	longPath := "/Users/dev/autobytaste/taste-code/go/internal/tui/bubble_repl_test_full_width_fixture.go"
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "write_file",
+		ToolInput: fmt.Sprintf(`{"path":%q}`, longPath),
+		Content:   `{"type":"update","filePath":"` + longPath + `","content":"hello\n"}`,
+	}
+
+	view := stripANSI(strings.Join(renderToolBlock(entry, 160, false), "\n"))
+	if !strings.Contains(view, "bubble_repl_test_full_width_fixture.go") {
+		t.Fatalf("tool row should preserve long filename when width is available:\n%s", view)
+	}
+	if strings.Contains(view, "~fixture.go") || strings.Contains(view, "~") {
+		t.Fatalf("tool row should not apply fixed middle truncation before final width fit:\n%s", view)
+	}
+}
+
+func TestBubbleREPLAggregateToolRowUsesAvailableWidthBeyondLegacyCap(t *testing.T) {
+	entries := []bubbleEntry{
+		{Role: "tool", ToolName: "agent", ToolInput: `{"name":"design-agent-with-a-very-long-but-visible-name"}`},
+		{Role: "tool", ToolName: "task_create", ToolInput: `{"description":"implement-the-full-width-tool-row-rendering-regression-test"}`},
+	}
+
+	view := stripANSI(renderToolLoopAggregateRow(entries, 180, 0))
+	if !strings.Contains(view, "design-agent-with-a-very-long-but-visible-name") ||
+		!strings.Contains(view, "implement-the-full-width-tool-row-rendering-regression-test") {
+		t.Fatalf("aggregate row should use available width for multiple details:\n%s", view)
+	}
+	if strings.Contains(view, "~") {
+		t.Fatalf("aggregate row should not use legacy 72-column detail truncation when width remains:\n%s", view)
 	}
 }
 
@@ -1237,16 +1302,51 @@ func TestBubbleREPLDisplaysWorkforceStatusFromStream(t *testing.T) {
 
 	view := model.View()
 	for _, want := range []string{
-		"Team and agent work",
-		"team ship feature  running  agents:2",
+		"Team progress",
+		"team ship feature · running",
 		"researcher",
+		"researcher (research)",
 		"builder",
+		"builder (implement)",
 		"teams 1",
 		"agents 2 working",
 		"team ship feature running",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("workforce view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestBubbleREPLWorkforceFooterWrapsResponsively(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 42
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_create",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_1",
+			Name:       "ship feature",
+			Status:     "running",
+			AgentCount: 2,
+			Agents: []BubbleREPLAgentStatus{
+				{AgentID: "agent_1", Name: "researcher", Status: "running", Responsibility: "research"},
+				{AgentID: "agent_2", Name: "builder", Status: "running", Responsibility: "implement"},
+			},
+		}},
+	}})
+	model = next.(bubbleREPLModel)
+
+	footer := stripANSI(model.footer())
+	for _, want := range []string{"researcher (research)", "builder (implement)"} {
+		if !strings.Contains(footer, want) {
+			t.Fatalf("footer should include agent responsibility %q without fixed-width truncation:\n%s", want, footer)
+		}
+	}
+	for _, line := range strings.Split(footer, "\n") {
+		if len([]rune(line)) > model.width {
+			t.Fatalf("footer line exceeds responsive width %d: %q\n%s", model.width, line, footer)
 		}
 	}
 }
@@ -1499,10 +1599,11 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := model.View()
-	if !strings.Contains(view, "◆ bash") || strings.Contains(view, "output hidden (ctrl+o)") || strings.Contains(view, "created readme.md") || !strings.Contains(view, "● done") {
-		t.Fatalf("view should include hidden tool block and assistant response:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools done") || !strings.Contains(plain, "bash") || strings.Contains(plain, "output hidden (ctrl+o)") || strings.Contains(plain, "created readme.md") || !strings.Contains(plain, "● done") {
+		t.Fatalf("view should include hidden aggregate tool block and assistant response:\n%s", view)
 	}
-	if strings.Index(view, "● done") > strings.Index(view, "◆ bash") {
+	if strings.Index(plain, "● done") > strings.Index(plain, "◆ Tools done") {
 		t.Fatalf("tool block should render below assistant response:\n%s", view)
 	}
 
@@ -1521,6 +1622,57 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLSeparatesToolLoopsBetweenAssistantMessages(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.height = 80
+
+	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "I will inspect files."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "read-1",
+		Name:      "read_file",
+		Input:     `{"path":"README.md"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "grep-1",
+		Name:      "grep_search",
+		Input:     `{"pattern":"TODO"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "read-1",
+		Name:      "read_file",
+		Output:    `{"filePath":"README.md","content":"hello","numLines":1}`,
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "Now I will inspect tests."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "glob-1",
+		Name:      "glob_search",
+		Input:     `{"pattern":"*_test.go"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+
+	view := stripANSI(model.historyView())
+	firstAssistant := strings.Index(view, "● I will inspect files.")
+	firstTools := strings.Index(view, "◆ Tools running  ·  2 tools")
+	secondAssistant := strings.Index(view, "● Now I will inspect tests.")
+	secondTools := strings.LastIndex(view, "◆ Tools running  ·  1 tool")
+	if firstAssistant < 0 || firstTools < 0 || secondAssistant < 0 || secondTools < 0 || !(firstAssistant < firstTools && firstTools < secondAssistant && secondAssistant < secondTools) {
+		t.Fatalf("tool loops should render as separate aggregate lines between assistant messages:\n%s", view)
+	}
+	if strings.Contains(view, "3 tools") {
+		t.Fatalf("tool calls from separate assistant/tool loops must not be collapsed together:\n%s", view)
+	}
+}
+
 func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1535,27 +1687,138 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	}
 
 	view := model.historyView()
-	if strings.Contains(view, "Step  1") ||
-		!strings.Contains(view, "◆ Exploring") ||
-		!strings.Contains(view, "2 tools") ||
-		!strings.Contains(view, "read README.md") ||
-		!strings.Contains(view, "grep TODO") {
-		t.Fatalf("read/search tools should render as one exploring step:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools done") ||
+		!strings.Contains(plain, "2 tools") ||
+		!strings.Contains(plain, "read README.md") ||
+		!strings.Contains(plain, "grep TODO") {
+		t.Fatalf("read/search tools should render as one aggregate step:\n%s", view)
 	}
-	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ grep") {
-		t.Fatalf("compact exploring step should hide individual read/search rows:\n%s", view)
+	if strings.Contains(plain, "\n  ◆ read") || strings.Contains(plain, "\n  ◆ grep") {
+		t.Fatalf("collapsed aggregate step should hide individual read/search rows:\n%s", view)
 	}
-	if strings.Contains(view, "2 done") || strings.Contains(view, "concurrent") || strings.Contains(view, "parallel") {
+	if strings.Contains(plain, "2 done") || strings.Contains(plain, "concurrent") || strings.Contains(plain, "parallel") {
 		t.Fatalf("compact grouped tools should not show done/parallel words:\n%s", view)
 	}
-	if strings.Index(view, "◆ Exploring") > strings.Index(view, "● Done.") {
+	if strings.Index(plain, "◆ Tools done") > strings.Index(plain, "● Done.") {
 		t.Fatalf("tool section should preserve turn order:\n%s", view)
 	}
 
 	model.showToolOutput = true
 	view = model.historyView()
-	if !strings.Contains(view, "◆ read README.md") || !strings.Contains(view, "◆ grep TODO") {
-		t.Fatalf("ctrl+o expanded view should show tool details:\n%s", view)
+	plain = stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools done") || !strings.Contains(plain, "◆ read README.md") || !strings.Contains(plain, "◆ grep TODO") {
+		t.Fatalf("ctrl+o expanded view should show aggregate row and tool details:\n%s", view)
+	}
+}
+
+func TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 80
+	model.history = []bubbleEntry{
+		{Role: "assistant", Content: "I will inspect and test."},
+		{Role: "tool", ToolLoopID: 1, ToolName: "read_file", ToolUseID: "read-1", ToolInput: `{"path":"README.md"}`, Content: `{"filePath":"README.md","content":"hello","numLines":1}`},
+		{Role: "tool", ToolLoopID: 1, ToolName: "grep_search", ToolUseID: "grep-1", ToolInput: `{"pattern":"TODO"}`, Content: `{"numMatches":2,"numFiles":1}`},
+		{Role: "tool", ToolLoopID: 1, ToolName: "bash", ToolUseID: "bash-1", ToolInput: `{"command":"go test ./..."}`, Content: `{"exitCode":0,"stdout":"ok ./pkg\n","stderr":"","durationMs":1000}`},
+		{Role: "assistant", Content: "Done."},
+	}
+
+	view := stripANSI(model.historyView())
+	if !strings.Contains(view, "◆ Tools done") || !strings.Contains(view, "3 tools") {
+		t.Fatalf("collapsed view should show one aggregate tools row:\n%s", view)
+	}
+	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ grep") || strings.Contains(view, "\n  ◆ bash") {
+		t.Fatalf("collapsed view should not show individual tool rows:\n%s", view)
+	}
+	if strings.Contains(view, "{") || strings.Contains(view, "\"exitCode\"") {
+		t.Fatalf("collapsed aggregate row should not expose raw JSON:\n%s", view)
+	}
+	if count := strings.Count(view, "◆ Tools"); count != 1 {
+		t.Fatalf("collapsed view should contain exactly one aggregate tool row, got %d:\n%s", count, view)
+	}
+}
+
+func TestBubbleREPLExpandedToolLoopKeepsAggregateAndDetails(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 80
+	model.showToolOutput = true
+	model.history = []bubbleEntry{
+		{Role: "assistant", Content: "I will inspect and test."},
+		{Role: "tool", ToolLoopID: 1, ToolName: "read_file", ToolUseID: "read-1", ToolInput: `{"path":"README.md"}`, Content: `{"filePath":"README.md","content":"hello","numLines":1}`},
+		{Role: "tool", ToolLoopID: 1, ToolName: "bash", ToolUseID: "bash-1", ToolInput: `{"command":"go test ./..."}`, Content: `{"exitCode":0,"stdout":"ok ./pkg\n","stderr":"","durationMs":1000}`},
+		{Role: "assistant", Content: "Done."},
+	}
+
+	view := stripANSI(model.historyView())
+	if !strings.Contains(view, "◆ Tools done") || !strings.Contains(view, "2 tools") {
+		t.Fatalf("expanded view should keep aggregate tools row:\n%s", view)
+	}
+	if !strings.Contains(view, "◆ read README.md") || !strings.Contains(view, "◆ bash") || !strings.Contains(view, "$ go test ./...") {
+		t.Fatalf("expanded view should include individual tool details:\n%s", view)
+	}
+}
+
+func TestBubbleREPLRunningAggregateToolLoopUpdatesDetail(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 80
+
+	next, _ := model.Update(bubbleStreamDeltaMsg{Text: "I will run checks."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "read-1",
+		Name:      "read_file",
+		Input:     `{"path":"README.md"}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	view := stripANSI(model.historyView())
+	if !strings.Contains(view, "◆ Tools running") || !strings.Contains(view, "1 tool") || !strings.Contains(view, "read README.md") {
+		t.Fatalf("first running tool should render one aggregate row:\n%s", view)
+	}
+
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "bash-1",
+		Name:      "bash",
+		Input:     `{"command":"go test ./..."}`,
+		Running:   true,
+	}})
+	model = next.(bubbleREPLModel)
+	view = stripANSI(model.historyView())
+	if !strings.Contains(view, "◆ Tools running") || !strings.Contains(view, "2 tools") || !strings.Contains(view, "Executing $ go test ./...") {
+		t.Fatalf("second running tool should update aggregate detail:\n%s", view)
+	}
+	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ Executing") {
+		t.Fatalf("running collapsed loop should not add individual rows:\n%s", view)
+	}
+}
+
+func TestBubbleREPLAggregateToolLoopShowsFailureState(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 80
+	model.history = []bubbleEntry{
+		{Role: "assistant", Content: "I will run tests."},
+		{Role: "tool", ToolLoopID: 1, ToolName: "read_file", ToolUseID: "read-1", ToolInput: `{"path":"README.md"}`, Content: `{"filePath":"README.md","content":"hello","numLines":1}`},
+		{Role: "tool", ToolLoopID: 1, ToolName: "bash", ToolUseID: "bash-1", ToolInput: `{"command":"go test ./..."}`, Content: `{"exitCode":1,"stderr":"failed\n"}`, IsError: true},
+	}
+
+	view := stripANSI(model.historyView())
+	if !strings.Contains(view, "◆ Tools error") || !strings.Contains(view, "2 tools") || !strings.Contains(view, "1 failed") {
+		t.Fatalf("failed loop should render aggregate error state:\n%s", view)
+	}
+	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ bash") {
+		t.Fatalf("failed collapsed loop should not render individual rows:\n%s", view)
 	}
 }
 
@@ -1646,6 +1909,39 @@ func TestBubbleREPLTurnSummaryIncludesCommittedGitChanges(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLTurnSummaryShowsOnlyLatestTurnGitChanges(t *testing.T) {
+	ctx := context.Background()
+	repo := initBubbleTempGitRepo(t)
+	writeBubbleRepoFile(t, repo, "README.md", "base\n")
+	writeBubbleRepoFile(t, repo, "old.txt", "old\n")
+	bubbleGitCmd(t, repo, "add", "README.md", "old.txt")
+	bubbleGitCmd(t, repo, "commit", "-m", "base")
+	writeBubbleRepoFile(t, repo, "old.txt", "old\ndirty before turn\n")
+
+	model := newBubbleREPLModel(ctx, BubbleREPLConfig{CWD: repo}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		writeBubbleRepoFile(t, repo, "latest.txt", "new this turn\n")
+		return BubbleREPLSubmitResult{Output: "done"}, nil
+	})
+	model.height = 80
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("update latest")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := model.View()
+	if !strings.Contains(view, "file changed:") || !strings.Contains(view, "latest.txt") {
+		t.Fatalf("latest turn summary should include latest.txt:\n%s", view)
+	}
+	if strings.Contains(view, "old.txt") {
+		t.Fatalf("latest turn summary should not include pre-existing dirty old.txt:\n%s", view)
+	}
+}
+
 func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		emit(BubbleREPLStreamEvent{Text: "done"})
@@ -1681,11 +1977,12 @@ func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if strings.Index(view, "● done") > strings.Index(view, "◆ todo") {
+	plain := stripANSI(view)
+	if strings.Index(plain, "● done") > strings.Index(plain, "◆ Tools done") {
 		t.Fatalf("streamed tool block should render below assistant response:\n%s", view)
 	}
-	if !strings.Contains(view, "todos updated") || !strings.Contains(view, "✓ Write tests") {
-		t.Fatalf("todo state should be visible by default:\n%s", view)
+	if !strings.Contains(plain, "todo 1 tasks") || !strings.Contains(plain, "✓ Write tests") {
+		t.Fatalf("todo update should render independently in the collapsed tool group:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
@@ -1709,11 +2006,12 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "todo running") ||
-		!strings.Contains(view, "todos updated  2 tasks") ||
-		!strings.Contains(view, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
-		!strings.Contains(view, "○ Run tests") {
-		t.Fatalf("running todo state should show todo contents by default:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") ||
+		!strings.Contains(plain, "todo 2 tasks") ||
+		!strings.Contains(plain, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
+		!strings.Contains(plain, "○ Run tests") {
+		t.Fatalf("running todo state should render independently in the collapsed tool group:\n%s", view)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -1723,11 +2021,12 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "◆ todo") ||
-		!strings.Contains(view, "todos updated  2 tasks") ||
-		!strings.Contains(view, "✓ Implement TUI todo list") ||
-		!strings.Contains(view, "✓ Run tests") {
-		t.Fatalf("completed todo state should show todo contents by default:\n%s", view)
+	plain = stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools done") ||
+		!strings.Contains(plain, "todo 2 tasks") ||
+		!strings.Contains(plain, "✓ Implement TUI todo list") ||
+		!strings.Contains(plain, "✓ Run tests") {
+		t.Fatalf("completed todo state should render independently in the collapsed tool group:\n%s", view)
 	}
 
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
@@ -1775,8 +2074,9 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "Executing running") || !strings.Contains(view, "$ ls -la") || strings.Contains(view, "  $ ls -la") {
-		t.Fatalf("running tool block should be visible as compact single line:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") || !strings.Contains(plain, "Executing $ ls -la") || strings.Contains(plain, "\n  ◆ Executing") {
+		t.Fatalf("running tool block should be visible as aggregate single line:\n%s", view)
 	}
 	if !strings.Contains(view, "● I will inspect the workspace.") {
 		t.Fatalf("tool use should keep assistant text above it:\n%s", view)
@@ -1790,11 +2090,12 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view = model.View()
-	if strings.Contains(view, "Executing running") || strings.Contains(view, "command=ls -la") {
+	plain = stripANSI(view)
+	if strings.Contains(plain, "Executing running") || strings.Contains(plain, "command=ls -la") {
 		t.Fatalf("tool result should replace running placeholder:\n%s", view)
 	}
-	if strings.Count(view, "◆ bash") != 1 || !strings.Contains(view, "$ ls -la") || !strings.Contains(view, "250ms") || !strings.Contains(view, "stdout 1 line") || strings.Contains(view, "    ok") || strings.Contains(view, " done") || strings.Contains(view, "output hidden (ctrl+o)") {
-		t.Fatalf("tool result should show command and metadata but not bash output by default:\n%s", view)
+	if strings.Count(plain, "◆ Tools") != 1 || !strings.Contains(plain, "bash") || strings.Contains(plain, "    ok") || strings.Contains(plain, "output hidden (ctrl+o)") {
+		t.Fatalf("tool result should show aggregate but not bash output by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	model = next.(bubbleREPLModel)
@@ -1856,11 +2157,12 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "Exploring running") ||
-		!strings.Contains(view, "2 tools") ||
-		!strings.Contains(view, "tools 2") ||
-		strings.Contains(view, "parallel") {
-		t.Fatalf("parallel running tools should be visible in body and footer:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") ||
+		!strings.Contains(plain, "2 tools") ||
+		!strings.Contains(plain, "tools 2") ||
+		strings.Contains(plain, "parallel") {
+		t.Fatalf("parallel running tools should be visible in aggregate body and footer:\n%s", view)
 	}
 
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
@@ -1870,8 +2172,9 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "Exploring running") || !strings.Contains(view, "2 tools") || strings.Contains(view, "parallel") {
-		t.Fatalf("completed result should preserve compact index without parallel wording:\n%s", view)
+	plain = stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") || !strings.Contains(plain, "2 tools") || strings.Contains(plain, "parallel") {
+		t.Fatalf("completed result should preserve aggregate row without parallel wording:\n%s", view)
 	}
 }
 
@@ -2040,13 +2343,13 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if !strings.Contains(view, "ask running") ||
-		!strings.Contains(view, "answer needed") ||
-		!strings.Contains(view, "type a choice below") ||
-		!strings.Contains(view, "? Which install target should I use?") ||
-		!strings.Contains(view, "1. local") ||
-		!strings.Contains(view, "2. global") {
-		t.Fatalf("ask_user_question running block should show question and options:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools running") ||
+		!strings.Contains(plain, "ask Which install target") ||
+		strings.Contains(plain, "? Which install target should I use?") ||
+		strings.Contains(plain, "1. local") ||
+		strings.Contains(plain, "2. global") {
+		t.Fatalf("ask_user_question running aggregate should summarize without detailed options:\n%s", view)
 	}
 	frame0 := strings.Join(renderToolBlockWithFrame(bubbleEntry{
 		Role:      "tool",
@@ -2084,11 +2387,13 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	if !strings.Contains(view, "◆ ask") ||
-		strings.Contains(view, "? Which install target should I use?") ||
-		strings.Contains(view, "answer: local") ||
-		strings.Contains(view, "type a choice below") ||
-		strings.Contains(view, "waiting for answer") {
+	plain = stripANSI(view)
+	if !strings.Contains(plain, "◆ Tools done") ||
+		!strings.Contains(plain, "ask") ||
+		strings.Contains(plain, "? Which install target should I use?") ||
+		strings.Contains(plain, "answer: local") ||
+		strings.Contains(plain, "type a choice below") ||
+		strings.Contains(plain, "waiting for answer") {
 		t.Fatalf("ask_user_question result should hide answered details by default:\n%s", view)
 	}
 	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
@@ -2252,12 +2557,58 @@ func TestBubbleREPLToolBlockOmitsNoOutputPlaceholder(t *testing.T) {
 	if strings.Contains(view, "(no output)") {
 		t.Fatalf("empty tool output should not render no-output placeholder:\n%s", view)
 	}
-	if !strings.Contains(view, "◆ bash") {
-		t.Fatalf("tool header should still render:\n%s", view)
+	if !strings.Contains(stripANSI(view), "◆ Tools done") || !strings.Contains(stripANSI(view), "bash") {
+		t.Fatalf("tool aggregate header should still render:\n%s", view)
 	}
 }
 
-func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
+func TestBubbleREPLStartupHeaderReservedInHistoryViewport(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:     "test-model",
+		Provider:  "test-provider",
+		SessionID: "session-test",
+		CWD:       "/tmp/taste-code",
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 24
+
+	expected := model.height - model.staticChromeHeight()
+	if expected < 1 {
+		expected = 1
+	}
+	if got := model.visibleHistoryLines(); got != expected {
+		t.Fatalf("visible history lines = %d, want terminal height minus rendered header/footer chrome = %d (header=%d footer=%d)", got, expected, renderedLineHeight(model.header()), renderedLineHeight(model.footer()))
+	}
+	if got, oldFixed := model.visibleHistoryLines(), visibleHistoryLines(model.height); got >= oldFixed {
+		t.Fatalf("startup banner/header should reduce history viewport below old fixed estimate: got %d old fixed %d", got, oldFixed)
+	}
+}
+
+func TestBubbleREPLStartupViewFitsTerminalHeight(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:     "test-model",
+		Provider:  "test-provider",
+		SessionID: "session-test",
+		CWD:       "/tmp/taste-code",
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 24
+	for i := 0; i < 40; i++ {
+		model.history = append(model.history, bubbleEntry{Role: "system", Content: fmt.Sprintf("message %02d", i)})
+	}
+	model.scrollToBottom()
+
+	view := model.View()
+	if got := lipgloss.Height(view); got > model.height {
+		t.Fatalf("startup view height = %d, want <= terminal height %d so history cannot hide under header/banner:\n%s", got, model.height, stripANSI(view))
+	}
+}
+
+func TestBubbleREPLMouseScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
@@ -2271,10 +2622,10 @@ func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 		t.Fatalf("test setup should require scrolling, bottom=%d", bottom)
 	}
 
-	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	next, _ := model.Update(tea.MouseMsg{Type: tea.MouseWheelUp})
 	model = next.(bubbleREPLModel)
 	if model.scroll >= bottom {
-		t.Fatalf("PageUp should scroll away from bottom: got %d, bottom %d", model.scroll, bottom)
+		t.Fatalf("mouse wheel up should scroll away from bottom: got %d, bottom %d", model.scroll, bottom)
 	}
 	if model.followTail {
 		t.Fatal("scrolling up should stop following the tail")
@@ -2293,11 +2644,51 @@ func TestBubbleREPLScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 		t.Fatalf("mouse wheel down should scroll toward bottom: got %d, previous %d", model.scroll, scrolled)
 	}
 	for !model.isScrolledToBottom() {
-		next, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+		next, _ = model.Update(tea.MouseMsg{Type: tea.MouseWheelDown})
 		model = next.(bubbleREPLModel)
 	}
 	if !model.followTail {
 		t.Fatal("scrolling back to bottom should resume following the tail")
+	}
+}
+
+func TestBubbleREPLPageUpPageDownRecallPromptHistoryWithoutScrolling(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.height = 14
+	model.promptHistory = []string{"first prompt", "second prompt"}
+	for i := 0; i < 12; i++ {
+		model.history = append(model.history, bubbleEntry{Role: "assistant", Content: fmt.Sprintf("message %02d", i)})
+	}
+	model.scrollToBottom()
+	bottom := model.scroll
+	if bottom <= 0 {
+		t.Fatalf("test setup should require scrolling, bottom=%d", bottom)
+	}
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	model = next.(bubbleREPLModel)
+	if got := string(model.input); got != "second prompt" {
+		t.Fatalf("PageUp should recall newest prompt, got %q", got)
+	}
+	if model.scroll != bottom {
+		t.Fatalf("PageUp should not scroll history, got %d want %d", model.scroll, bottom)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	model = next.(bubbleREPLModel)
+	if got := string(model.input); got != "first prompt" {
+		t.Fatalf("second PageUp should recall older prompt, got %q", got)
+	}
+
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	model = next.(bubbleREPLModel)
+	if got := string(model.input); got != "second prompt" {
+		t.Fatalf("PageDown should move toward newer prompt, got %q", got)
+	}
+	if model.scroll != bottom {
+		t.Fatalf("PageDown should not scroll history, got %d want %d", model.scroll, bottom)
 	}
 }
 
@@ -2308,14 +2699,43 @@ func TestBubbleREPLProgramOptionsDoNotEnableMouseTracking(t *testing.T) {
 	}
 }
 
-func TestBubbleREPLFooterDocumentsTerminalTextSelection(t *testing.T) {
+func TestBubbleREPLFooterDocumentsInputHistoryAndMouseScroll(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "session-test"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
 	model.width = 140
 	view := stripANSI(model.View())
-	if !strings.Contains(view, "drag to select/copy") {
-		t.Fatalf("footer should advertise terminal text selection after mouse tracking is disabled:\n%s", view)
+	if !strings.Contains(view, "pgup/pgdn input history") || !strings.Contains(view, "mouse scroll") {
+		t.Fatalf("footer should advertise input history and mouse scrolling:\n%s", view)
+	}
+}
+
+func TestBubbleREPLFooterWrapsLongLinesInsteadOfTruncating(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:     "very-long-model-name-that-should-wrap-without-hidden-content",
+		CWD:       "/Users/dev/autobytaste/taste-code/go/internal/tui/with/a/very/long/path",
+		SessionID: "session-with-a-long-id-that-should-remain-visible",
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 36
+
+	footer := stripANSI(model.footer())
+	unwrapped := strings.ReplaceAll(footer, "\n", "")
+	for _, want := range []string{
+		"very-long-model-name-that-should-wrap-without-hidden-content",
+		"/Users/dev/autobytaste/taste-code/go/internal/tui/with/a/very/long/path",
+		"session-with-a-long-id-that-should-remain-visible",
+		"ctrl+o details",
+		"pgup/pgdn input history",
+		"mouse scroll",
+	} {
+		if !strings.Contains(unwrapped, want) {
+			t.Fatalf("footer should keep %q visible when narrow:\n%s", want, footer)
+		}
+	}
+	if strings.Contains(footer, "~") {
+		t.Fatalf("footer should wrap instead of truncating with ~:\n%s", footer)
 	}
 }
 
@@ -2600,16 +3020,56 @@ func TestBubbleREPLDisplaysMarkdownToolOutput(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLLeavesPlainAssistantTextUnstyledByMarkdown(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	plainLine := "This should stay plain"
+	renderedPlain := renderAssistantTextLineWithMarkdown(plainLine, false)
+	if got, want := renderedPlain, responseStyle.Render(plainLine); got != want {
+		t.Fatalf("plain assistant text should use normal response style, got %q want %q", got, want)
+	}
+	if got := stripANSI(renderedPlain); got != plainLine {
+		t.Fatalf("plain assistant text changed, got %q want %q", got, plainLine)
+	}
+
+	markdownLine := "● Heading"
+	renderedMarkdown := renderAssistantTextLineWithMarkdown(markdownLine, true)
+	if got, want := renderedMarkdown, markdownHeadingStyle.Render(markdownLine); got != want {
+		t.Fatalf("markdown display line should keep heading color styling, got %q want %q", got, want)
+	}
+}
+
 func TestBubbleREPLRendersAssistantMarkdownAsFormattedDisplay(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
 	entry := bubbleEntry{Role: "assistant", Content: "# Plan\n\n- **Build** the thing\n- [x] Save `artifact`\n\n```go\nfmt.Println(\"hi\")\n```", Duration: time.Second}
-	view := stripANSI(strings.Join(renderAssistantBlock(entry, 80), "\n"))
-	for _, want := range []string{"● Plan", "• Build the thing", "☑ Save artifact", "Code (go)", "│ fmt.Println(\"hi\")"} {
+	rawView := strings.Join(renderAssistantBlock(entry, 80), "\n")
+	if !strings.Contains(rawView, "\x1b[") {
+		t.Fatalf("assistant markdown should include ANSI color styling:\n%s", rawView)
+	}
+	view := stripANSI(rawView)
+	for _, want := range []string{"● Plan", "• Build the thing", "☑ Save artifact", "│ fmt.Println(\"hi\")"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("formatted markdown missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "```") || strings.Contains(view, "**Build**") {
-		t.Fatalf("raw markdown markers should be normalized:\n%s", view)
+	if strings.Contains(view, "```") || strings.Contains(view, "**Build**") || strings.Contains(view, "Code (go)") || strings.Contains(view, "Code(go)") {
+		t.Fatalf("raw markdown markers and code labels should be normalized:\n%s", view)
+	}
+}
+
+func TestBubbleREPLMarkdownCodeFenceHidesCodeLabelAndColorsCode(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	raw := strings.Join(renderAssistantBlock(bubbleEntry{Role: "assistant", Content: "```go\nfunc main() {\n\tfmt.Println(\"hi\") // greet\n}\n```", Duration: time.Second}, 80), "\n")
+	plain := stripANSI(raw)
+	if strings.Contains(plain, "Code(go)") || strings.Contains(plain, "Code (go)") || strings.Contains(plain, "```") {
+		t.Fatalf("code fence should not render code labels or raw fences:\n%s", plain)
+	}
+	for _, want := range []string{"│ func main() {", "│     fmt.Println(\"hi\") // greet"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("rendered code missing %q:\n%s", want, plain)
+		}
+	}
+	if !strings.Contains(raw, "\x1b[") {
+		t.Fatalf("rendered code should include ANSI color styling:\n%s", raw)
 	}
 }
 
@@ -2648,5 +3108,59 @@ func TestBubbleREPLCodeReviewDiffLinesRenderWithBackgroundColors(t *testing.T) {
 	}
 	if visibleRuneLen(added) != 42 || visibleRuneLen(removed) != 42 {
 		t.Fatalf("added/removed diff lines should be rendered as full-width colored rows, got widths %d and %d", visibleRuneLen(added), visibleRuneLen(removed))
+	}
+}
+
+func TestBubbleREPLViewFitsTerminalSize(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		Model:     "very-long-model-name-for-fit-test",
+		Provider:  "very-long-provider-name-for-fit-test",
+		CWD:       "/a/very/long/workspace/path/that/should/not/overflow/the/terminal",
+		SessionID: "session-with-a-very-long-identifier",
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 32
+	model.height = 10
+	model.history = []bubbleEntry{
+		{Role: "user", Content: strings.Repeat("user message ", 20)},
+		{Role: "assistant", Content: strings.Repeat("assistant response ", 30), Duration: time.Second},
+		{Role: "system", Content: strings.Repeat("system notice ", 20)},
+	}
+	model.input = []rune(strings.Repeat("typed input ", 8))
+	model.cursor = len(model.input)
+	model.scrollToBottom()
+
+	view := model.View()
+	plain := stripANSI(view)
+	lines := strings.Split(plain, "\n")
+	if len(lines) > model.height {
+		t.Fatalf("view height = %d, want <= %d:\n%s", len(lines), model.height, plain)
+	}
+	for i, line := range strings.Split(view, "\n") {
+		if got := visibleRuneLen(line); got > model.width {
+			t.Fatalf("line %d width = %d, want <= %d: %q\nview:\n%s", i, got, model.width, stripANSI(line), plain)
+		}
+	}
+}
+
+func TestFitViewportDefaultsInvalidSize(t *testing.T) {
+	view := strings.Join([]string{"alpha", "beta", strings.Repeat("x", 100)}, "\n")
+	fit := fitViewport(view, 0, 0)
+	lines := strings.Split(stripANSI(fit), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("default viewport should wrap long input without exceeding default height, got %d lines", len(lines))
+	}
+	unwrapped := strings.ReplaceAll(stripANSI(fit), "\n", "")
+	if !strings.Contains(unwrapped, strings.Repeat("x", 100)) {
+		t.Fatalf("default viewport should preserve long visible content instead of truncating:\n%s", stripANSI(fit))
+	}
+	if strings.Contains(stripANSI(fit), "~") {
+		t.Fatalf("default viewport should not mark preserved wrapped content as truncated:\n%s", stripANSI(fit))
+	}
+	for _, line := range strings.Split(fit, "\n") {
+		if got := visibleRuneLen(line); got > 80 {
+			t.Fatalf("default viewport line width = %d, want <= 80", got)
+		}
 	}
 }

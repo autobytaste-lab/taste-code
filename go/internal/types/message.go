@@ -3,6 +3,7 @@ package types
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 )
 
@@ -38,13 +39,17 @@ func (r MessageRole) MarshalJSON() ([]byte, error) {
 
 // ContentBlock represents structured message content stored inside a Session.
 type ContentBlock struct {
-	Type string `json:"type"` // "text", "tool_use", "tool_result"
+	Type string `json:"type"` // "text", "tool_use", "tool_result", "image", "file"
 	// Text block fields
 	Text string `json:"text,omitempty"`
+	// Attachment block fields
+	Path      string `json:"path,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	FileName  string `json:"file_name,omitempty"`
 	// ToolUse block fields
-	ToolUseID   string `json:"tool_use_id,omitempty"`
-	ToolName    string `json:"tool_name,omitempty"`
-	ToolInput   string `json:"input,omitempty"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	ToolName  string `json:"tool_name,omitempty"`
+	ToolInput string `json:"input,omitempty"`
 	// ToolResult block fields
 	Output  string `json:"output,omitempty"`
 	IsError bool   `json:"is_error,omitempty"`
@@ -53,6 +58,18 @@ type ContentBlock struct {
 // NewTextBlock creates a new text content block.
 func NewTextBlock(text string) ContentBlock {
 	return ContentBlock{Type: "text", Text: text}
+}
+
+// NewImageBlock creates a new image attachment block.
+func NewImageBlock(path string) ContentBlock {
+	path = strings.TrimSpace(path)
+	return ContentBlock{Type: "image", Path: path, FileName: filepath.Base(path)}
+}
+
+// NewFileBlock creates a new file attachment block.
+func NewFileBlock(path string) ContentBlock {
+	path = strings.TrimSpace(path)
+	return ContentBlock{Type: "file", Path: path, FileName: filepath.Base(path)}
 }
 
 // NewToolUseBlock creates a new tool use content block.
@@ -67,16 +84,20 @@ func NewToolResultBlock(toolUseID, toolName, output string, isError bool) Conten
 
 // ConversationMessage represents one conversation message with optional token-usage metadata.
 type ConversationMessage struct {
-	Role  MessageRole   `json:"role"`
+	Role   MessageRole    `json:"role"`
 	Blocks []ContentBlock `json:"blocks"`
-	Usage *TokenUsage    `json:"usage,omitempty"`
+	Usage  *TokenUsage    `json:"usage,omitempty"`
 }
 
 // NewUserText creates a new user text message.
 func NewUserText(text string) ConversationMessage {
+	blocks := parseUserTextBlocks(text)
+	if len(blocks) == 0 {
+		blocks = []ContentBlock{{Type: "text", Text: text}}
+	}
 	return ConversationMessage{
-		Role: MessageRoleUser,
-		Blocks: []ContentBlock{{Type: "text", Text: text}},
+		Role:   MessageRoleUser,
+		Blocks: blocks,
 	}
 }
 
@@ -147,6 +168,16 @@ func (m ConversationMessage) TextContent() string {
 	return strings.Join(parts, "")
 }
 
+// HasAttachment returns true when the message carries an image or file block.
+func (m ConversationMessage) HasAttachment() bool {
+	for _, b := range m.Blocks {
+		if b.Type == "image" || b.Type == "file" {
+			return true
+		}
+	}
+	return false
+}
+
 // ToolUses returns all tool use blocks from this message.
 func (m ConversationMessage) ToolUses() []ContentBlock {
 	var uses []ContentBlock
@@ -177,3 +208,33 @@ func (m ConversationMessage) IsAssistant() bool { return m.Role == MessageRoleAs
 
 // IsTool returns true if this message has the tool role.
 func (m ConversationMessage) IsTool() bool { return m.Role == MessageRoleTool }
+
+func parseUserTextBlocks(text string) []ContentBlock {
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	attachments := make([]ContentBlock, 0)
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		switch {
+		case strings.HasPrefix(lower, "attached image:"):
+			if path := strings.TrimSpace(trimmed[len("attached image:"):]); path != "" {
+				attachments = append(attachments, NewImageBlock(path))
+				continue
+			}
+		case strings.HasPrefix(lower, "attached file:"):
+			if path := strings.TrimSpace(trimmed[len("attached file:"):]); path != "" {
+				attachments = append(attachments, NewFileBlock(path))
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	body := strings.TrimSpace(strings.Join(kept, "\n"))
+	blocks := make([]ContentBlock, 0, 1+len(attachments))
+	if body != "" || len(attachments) == 0 {
+		blocks = append(blocks, NewTextBlock(body))
+	}
+	blocks = append(blocks, attachments...)
+	return blocks
+}

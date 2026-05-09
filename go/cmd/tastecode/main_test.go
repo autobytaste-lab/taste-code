@@ -23,6 +23,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
 
@@ -44,19 +45,20 @@ func setupSessionFile(t *testing.T) (sessionPath string, cleanup func()) {
 	return path, func() { os.RemoveAll(tmpDir) }
 }
 
-func TestMainDispatchIncludesDiagnosticsAction(t *testing.T) {
+func TestMainDispatchIncludesDoctorAction(t *testing.T) {
 	data, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := string(data)
-	if !strings.Contains(source, "case *cli.Diagnostics:") || !strings.Contains(source, "runDiagnostics(a.SessionID, a.OutputFormat)") {
-		t.Fatalf("main action switch must dispatch *cli.Diagnostics to runDiagnostics")
+	if !strings.Contains(source, "case *cli.Doctor:") || !strings.Contains(source, "runDoctor(a.SessionID, a.AgentMode, a.FixMode, a.OutputFormat)") {
+		t.Fatalf("main action switch must dispatch *cli.Doctor to runDoctor")
 	}
 }
 
 func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
 	origWd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +89,7 @@ func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
 		}},
 	})
 
-	output := captureStdoutForTest(t, func() { runDiagnostics("session-1", cli.OutputText) })
+	output := captureStdoutForTest(t, func() { runDoctor("session-1", "", "", cli.OutputText) })
 	for _, want := range []string{"Tool Error Diagnostics", "session-1", "bash", "2", "exit status 1", "events.jsonl"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
@@ -100,6 +102,7 @@ func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
 
 func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
 	origWd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +112,8 @@ func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
 	}
 	defer os.Chdir(origWd)
 
-	output := captureStdoutForTest(t, func() { runDiagnostics("missing-session", cli.OutputText) })
-	for _, want := range []string{"No diagnostics found", "missing-session", "issues.json", "tastecode diagnostics"} {
+	output := captureStdoutForTest(t, func() { runDoctor("missing-session", "", "", cli.OutputText) })
+	for _, want := range []string{"No diagnostics found", "missing-session", "issues.json", "tastecode doctor"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}
@@ -119,6 +122,7 @@ func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
 
 func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
 	origWd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -131,8 +135,8 @@ func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 	writeDiagnosticsSummaryForTest(t, tmpDir, "session-a", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-a"})
 	writeDiagnosticsSummaryForTest(t, tmpDir, "session-b", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-b"})
 
-	output := captureStdoutForTest(t, func() { runDiagnostics("", cli.OutputText) })
-	for _, want := range []string{"Available sessions", "session-a", "session-b", "tastecode diagnostics <session-id>"} {
+	output := captureStdoutForTest(t, func() { runDoctor("", "", "", cli.OutputText) })
+	for _, want := range []string{"Available sessions", "session-a", "session-b", "tastecode doctor <session-id>"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}
@@ -141,6 +145,7 @@ func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 
 func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
 	origWd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +161,7 @@ func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 		IssueCount:  1,
 	})
 
-	output := captureStdoutForTest(t, func() { runDiagnostics("session-json", cli.OutputJSON) })
+	output := captureStdoutForTest(t, func() { runDoctor("session-json", "", "", cli.OutputJSON) })
 	var got runtimepkg.ToolErrorDiagnosticsSummary
 	if err := json.Unmarshal([]byte(output), &got); err != nil {
 		t.Fatalf("invalid json output %q: %v", output, err)
@@ -166,9 +171,169 @@ func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 	}
 }
 
+func TestRunDiagnosticsAgentAllowStartsPlanningAgent(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	var capturedPrompt string
+	done := make(chan struct{})
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		capturedPrompt = job.Prompt
+		job.Result = "planned"
+		close(done)
+		return nil
+	})
+	defer restore()
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-plan", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:   "session-plan",
+		TotalEvents: 2,
+		IssueCount:  1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:     "bash:exit status <number>",
+			ToolName:        "bash",
+			Count:           2,
+			LatestError:     "exit status 1",
+			NormalizedError: "exit status <number>",
+		}},
+	})
+
+	output := captureStdoutForTest(t, func() { runDoctor("session-plan", "allow", "", cli.OutputText) })
+	waitForDiagnosticsAgentForTest(t, done)
+	for _, want := range []string{"Diagnostics planning agent started", "Agent ID", "Plan output", "session-plan"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+	if !strings.Contains(capturedPrompt, "write a concrete plan") || !strings.Contains(capturedPrompt, "bash:exit status") || strings.Contains(capturedPrompt, "LatestInput") {
+		t.Fatalf("unexpected planning prompt:\n%s", capturedPrompt)
+	}
+}
+
+func TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	var capturedPrompt string
+	done := make(chan struct{})
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		capturedPrompt = job.Prompt
+		job.Result = "fixed"
+		close(done)
+		return nil
+	})
+	defer restore()
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-fix", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:   "session-fix",
+		TotalEvents: 1,
+		IssueCount:  1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint: "bash:bash command failed with exit_code:1",
+			ToolName:    "bash",
+			Count:       1,
+			LatestError: "bash command failed with exit_code:1",
+		}},
+	})
+
+	output := captureStdoutForTest(t, func() { runDoctor("session-fix", "", "allow", cli.OutputText) })
+	waitForDiagnosticsAgentForTest(t, done)
+	for _, want := range []string{"Doctor auto-fix", "fix_started", "Fixed issue", "bash:bash command failed", "fix_status.json"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+	if !strings.Contains(capturedPrompt, "Auto-fix") || !strings.Contains(capturedPrompt, "Status file to update") {
+		t.Fatalf("unexpected fix prompt:\n%s", capturedPrompt)
+	}
+	statusPath := filepath.Join(tmpDir, ".tastecode", "doctor", "session-fix", "fix_status.json")
+	data, err := os.ReadFile(statusPath)
+	if err != nil {
+		t.Fatalf("read fix status: %v", err)
+	}
+	var status diagnosticsFixStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		t.Fatalf("unmarshal fix status: %v\n%s", err, data)
+	}
+	if status.SessionID != "session-fix" || status.Status != "fix_started" || !strings.Contains(status.FixedIssue, "bash") {
+		t.Fatalf("unexpected fix status: %#v", status)
+	}
+
+	second := captureStdoutForTest(t, func() { runDoctor("session-fix", "", "", cli.OutputText) })
+	if !strings.Contains(second, "Fix status: fix_started") || !strings.Contains(second, "Fixed issue:") {
+		t.Fatalf("doctor summary should include recorded fix status, got: %s", second)
+	}
+}
+
+func TestRunDiagnosticsAgentAutoUsesOnlyAvailableSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	done := make(chan struct{})
+	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		job.Result = "planned"
+		close(done)
+		return nil
+	})
+	defer restore()
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "only-session", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "only-session"})
+
+	output := captureStdoutForTest(t, func() { runDoctor("", "auto", "", cli.OutputText) })
+	waitForDiagnosticsAgentForTest(t, done)
+	if !strings.Contains(output, "only-session") || !strings.Contains(output, "Diagnostics planning agent started") {
+		t.Fatalf("expected auto mode to start agent for only session, got: %s", output)
+	}
+}
+
+func TestRunDiagnosticsAgentAutoWithMultipleSessionsAsksForSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-a", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-a"})
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-b", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-b"})
+
+	output := captureStdoutForTest(t, func() { runDoctor("", "auto", "", cli.OutputText) })
+	if !strings.Contains(output, "Choose a session id") || strings.Contains(output, "Diagnostics planning agent started") {
+		t.Fatalf("expected auto mode to ask for session, got: %s", output)
+	}
+}
+
 func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
 	t.Helper()
-	dir := filepath.Join(root, ".tastecode", "diagnostics", sessionID)
+	dir := filepath.Join(root, ".tastecode", "doctor", sessionID)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +343,15 @@ func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summar
 	}
 	if err := os.WriteFile(filepath.Join(dir, "issues.json"), data, 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func waitForDiagnosticsAgentForTest(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for diagnostics planning agent")
 	}
 }
 
@@ -632,6 +806,60 @@ func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
 	}
 	if shouldRunGSDCodebaseMapLive("/gsd map", "GSD search\n  Matches         0") {
 		t.Fatal("non-codebase output should not trigger live codebase mapping")
+	}
+}
+
+func TestShouldRunDoctorLive(t *testing.T) {
+	output := `Doctor
+  Summary          4 ok, 1 warnings, 0 failures
+
+Session diagnostics
+  Session          session-123
+  Status           warning
+  Workspace        /tmp/project
+  Issues           1 grouped from 3 events
+  Issues file      /Users/dev/.tastecode/doctor/session-123/issues.json
+  Raw events       /Users/dev/.tastecode/doctor/session-123/events.jsonl
+
+  Result           1 grouped tool-error issues from 3 events`
+	if !shouldRunDoctorLive("/doctor session-123", output) {
+		t.Fatal("expected /doctor session-id warning output to trigger live diagnostics repair")
+	}
+	if !shouldRunDoctorLive("/doctor", output) {
+		t.Fatal("plain /doctor with active warning session details should trigger live diagnostics repair")
+	}
+	if shouldRunDoctorLive("/doctor", "Session diagnostics\n  Sessions         2\n  Status by session\n    warning  session-123 1 grouped issues from 3 events") {
+		t.Fatal("plain /doctor session list without an issues file should remain static output")
+	}
+	if shouldRunDoctorLive("/doctor help", output) {
+		t.Fatal("/doctor help should remain static output")
+	}
+	if shouldRunDoctorLive("/doctor missing", strings.Replace(output, "Status           warning", "Status           missing", 1)) {
+		t.Fatal("missing diagnostics should remain static output")
+	}
+	if shouldRunDoctorLive("/doctor session-123", strings.Replace(output, "1 grouped tool-error issues from 3 events", "no grouped tool-error issues recorded", 1)) {
+		t.Fatal("clean diagnostics should remain static output")
+	}
+}
+
+func TestBuildDoctorLivePrompt(t *testing.T) {
+	output := `Session diagnostics
+  Session          session-123
+  Status           warning
+  Issues file      /Users/dev/.tastecode/doctor/session-123/issues.json
+  Raw events       /Users/dev/.tastecode/doctor/session-123/events.jsonl`
+	prompt := buildDoctorLivePrompt("/doctor session-123", output)
+	for _, want := range []string{
+		"Start live TasteCode doctor diagnostics repair now",
+		"Move the reported ~/.tastecode/doctor session issue into the active conversation",
+		"issues.json and events.jsonl",
+		"fix_status.json",
+		"safe, local, targeted fixes",
+		"/doctor session-123",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
 	}
 }
 
@@ -1656,7 +1884,7 @@ func TestRunDoctor_Text(t *testing.T) {
 	defer os.Chdir(origWd)
 
 	output := captureStdout(func() {
-		runDoctor(0)
+		runLocalDoctor(cli.OutputText)
 	}, t)
 	if !strings.Contains(output, "Doctor") {
 		t.Errorf("expected 'Doctor' in output, got: %s", output)
@@ -1682,7 +1910,7 @@ func TestRunDoctor_JSON(t *testing.T) {
 	defer os.Chdir(origWd)
 
 	output := captureStdout(func() {
-		runDoctor(1)
+		runLocalDoctor(cli.OutputJSON)
 	}, t)
 	if !strings.Contains(output, `"kind":"doctor"`) {
 		t.Errorf("expected JSON kind in output, got: %s", output)
