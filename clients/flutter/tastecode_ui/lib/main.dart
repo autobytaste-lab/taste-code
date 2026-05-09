@@ -24,6 +24,7 @@ part 'src/components/mobile_workspace.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 part 'src/data/mobile_runtime_models.dart';
+part 'src/data/ios_push_bridge.dart';
 
 const _defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
