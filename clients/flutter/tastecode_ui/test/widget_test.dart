@@ -90,4 +90,19 @@ void main() {
     expect(find.text('Read-only output'), findsWidgets);
     expect(find.text('New Terminal'), findsNothing);
   });
+
+  testWidgets('server control shows mobile diagnostics and push status',
+      (tester) async {
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Server control').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mobile Diagnostics'), findsOneWidget);
+    expect(find.textContaining('Push'), findsWidgets);
+    expect(find.textContaining('Public URL'), findsWidgets);
+  });
 }
