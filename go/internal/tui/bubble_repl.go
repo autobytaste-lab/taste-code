@@ -2511,6 +2511,8 @@ var (
 	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#B9FBC0")).Background(lipgloss.Color("#123D24"))
 	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD6D6")).Background(lipgloss.Color("#4A1518"))
+	diffAddBgColor                = lipgloss.Color("#123D24")
+	diffRemoveBgColor             = lipgloss.Color("#4A1518")
 	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
@@ -3901,19 +3903,21 @@ func renderToolDiffLine(line string, compact bool, width int) string {
 
 func renderCompactDiffChangedLine(line string, kind byte, width int) string {
 	gutterFg := lipgloss.Color("#18B35E")
+	bg := diffAddBgColor
 	if kind == '-' {
 		gutterFg = lipgloss.Color("#E04C4C")
+		bg = diffRemoveBgColor
 	}
 	prefix, code, ok := splitNumberedDiffCode(line)
 	if !ok {
-		return compactDiffRowStyle(gutterFg, true).Width(max(1, width)).Render(line)
+		return compactDiffRowStyle(gutterFg, bg, true).Width(max(1, width)).Render(line)
 	}
 	padding := strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
 	var out strings.Builder
-	out.WriteString(compactDiffRowStyle(gutterFg, true).Render(prefix))
-	out.WriteString(renderCompactCodeSyntax(code))
+	out.WriteString(compactDiffRowStyle(gutterFg, bg, true).Render(prefix))
+	out.WriteString(renderCompactCodeSyntaxWithBackground(code, bg))
 	if padding != "" {
-		out.WriteString(compactDiffRowStyle(lipgloss.Color("#F3F4F8"), false).Render(padding))
+		out.WriteString(compactDiffRowStyle(lipgloss.Color("#F3F4F8"), bg, false).Render(padding))
 	}
 	return out.String()
 }
@@ -3930,8 +3934,8 @@ func splitNumberedDiffCode(line string) (string, string, bool) {
 	return line[:codeStart], line[codeStart:], true
 }
 
-func compactDiffRowStyle(fg lipgloss.Color, bold bool) lipgloss.Style {
-	style := lipgloss.NewStyle().Foreground(fg)
+func compactDiffRowStyle(fg lipgloss.Color, bg lipgloss.Color, bold bool) lipgloss.Style {
+	style := lipgloss.NewStyle().Foreground(fg).Background(bg)
 	if bold {
 		style = style.Bold(true)
 	}
@@ -3939,6 +3943,10 @@ func compactDiffRowStyle(fg lipgloss.Color, bold bool) lipgloss.Style {
 }
 
 func renderCompactCodeSyntax(code string) string {
+	return renderCompactCodeSyntaxWithBackground(code, "")
+}
+
+func renderCompactCodeSyntaxWithBackground(code string, bg lipgloss.Color) string {
 	var out strings.Builder
 	runes := []rune(code)
 	for i := 0; i < len(runes); {
@@ -3948,15 +3956,15 @@ func renderCompactCodeSyntax(code string) string {
 			for i < len(runes) && isCodeWhitespace(runes[i]) {
 				i++
 			}
-			out.WriteString(compactSyntaxStyle("#F3F4F8", false, false).Render(string(runes[start:i])))
+			out.WriteString(compactSyntaxStyleWithBackground("#F3F4F8", bg, false, false).Render(string(runes[start:i])))
 			continue
 		}
 		if ch == '/' && i+1 < len(runes) && runes[i+1] == '/' {
-			out.WriteString(compactSyntaxStyle("#9EA1A8", false, true).Render(string(runes[i:])))
+			out.WriteString(compactSyntaxStyleWithBackground("#9EA1A8", bg, false, true).Render(string(runes[i:])))
 			break
 		}
 		if ch == '#' {
-			out.WriteString(compactSyntaxStyle("#9EA1A8", false, true).Render(string(runes[i:])))
+			out.WriteString(compactSyntaxStyleWithBackground("#9EA1A8", bg, false, true).Render(string(runes[i:])))
 			break
 		}
 		if ch == '"' || ch == '\'' || ch == '`' {
@@ -3979,7 +3987,7 @@ func renderCompactCodeSyntax(code string) string {
 					break
 				}
 			}
-			out.WriteString(compactSyntaxStyle("#65D98A", false, false).Render(string(runes[start:i])))
+			out.WriteString(compactSyntaxStyleWithBackground("#65D98A", bg, false, false).Render(string(runes[start:i])))
 			continue
 		}
 		if isCodeDigit(ch) {
@@ -3987,7 +3995,7 @@ func renderCompactCodeSyntax(code string) string {
 			for i < len(runes) && (isCodeDigit(runes[i]) || runes[i] == '.' || runes[i] == '_' || isCodeAlpha(runes[i])) {
 				i++
 			}
-			out.WriteString(compactSyntaxStyle("#7DD3FC", false, false).Render(string(runes[start:i])))
+			out.WriteString(compactSyntaxStyleWithBackground("#7DD3FC", bg, false, false).Render(string(runes[start:i])))
 			continue
 		}
 		if isCodeIdentStart(ch) {
@@ -4004,21 +4012,28 @@ func renderCompactCodeSyntax(code string) string {
 				fg = "#B778FF"
 				bold = true
 			}
-			out.WriteString(compactSyntaxStyle(fg, bold, false).Render(token))
+			out.WriteString(compactSyntaxStyleWithBackground(fg, bg, bold, false).Render(token))
 			continue
 		}
 		fg := "#C9CDD6"
 		if strings.ContainsRune("=:+-*/%!<>|&.", ch) {
 			fg = "#F59E0B"
 		}
-		out.WriteString(compactSyntaxStyle(fg, false, false).Render(string(ch)))
+		out.WriteString(compactSyntaxStyleWithBackground(fg, bg, false, false).Render(string(ch)))
 		i++
 	}
 	return out.String()
 }
 
 func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
+	return compactSyntaxStyleWithBackground(fg, "", bold, italic)
+}
+
+func compactSyntaxStyleWithBackground(fg string, bg lipgloss.Color, bold bool, italic bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
+	if bg != "" {
+		style = style.Background(bg)
+	}
 	if bold {
 		style = style.Bold(true)
 	}

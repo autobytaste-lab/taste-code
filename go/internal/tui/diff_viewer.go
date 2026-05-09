@@ -9,6 +9,8 @@ const (
 	dim      = "\x1b[2m"
 	green    = "\x1b[38;5;70m"
 	red      = "\x1b[38;5;203m"
+	greenBg  = "\x1b[48;2;18;61;36m"
+	redBg    = "\x1b[48;2;74;21;24m"
 	cyanBold = "\x1b[1;36m"
 )
 
@@ -36,10 +38,10 @@ func diffLineStyle(line string) string {
 		return cyanBold + line + reset
 	}
 	if len(line) > 0 && line[0] == '+' {
-		return green + "+" + line[1:] + reset
+		return greenBg + green + "+" + line[1:] + reset
 	}
 	if len(line) > 0 && line[0] == '-' {
-		return red + "-" + line[1:] + reset
+		return redBg + red + "-" + line[1:] + reset
 	}
 	return dim + line + reset
 }
