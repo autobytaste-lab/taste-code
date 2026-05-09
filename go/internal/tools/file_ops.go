@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -435,29 +436,16 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 
 	isContent := outputMode == "content"
 
-	// Collect candidate files
-	candidates, err := f.collectSearchFiles(basePath)
+	// Collect candidate files. Apply path-level filters during the walk so
+	// large workspaces avoid building and re-filtering a full file list.
+	filtered, err := f.collectSearchFiles(basePath, globFilter, fileType)
 	if err != nil {
 		return nil, fmt.Errorf("collect search files: %w", err)
 	}
 
-	// Filter candidates early
-	var filtered []string
-	for _, p := range candidates {
-		if !f.matchesFilters(p, globFilter, fileType) {
-			continue
-		}
-		filtered = append(filtered, p)
-	}
-
-	type fileResult struct {
-		filename     string
-		matchCount   int
-		contentLines []string
-	}
-
 	var mu sync.Mutex
-	var results []fileResult
+	var results []grepFileResult
+	multiline := input.Multiline != nil && *input.Multiline
 
 	// Process files in parallel with bounded worker fanout so large
 	// repositories do not create one goroutine per candidate file.
@@ -478,66 +466,18 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 		go func() {
 			defer wg.Done()
 			for fp := range jobs {
-				data, err2 := os.ReadFile(fp)
-				if err2 != nil {
-					continue
-				}
-
-				fileContent := string(data)
-				lines := strings.Split(fileContent, "\n")
-				if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
-					lines = lines[:len(lines)-1]
-				}
-
-				var matchedIndices []int
-				for i, line := range lines {
-					if re.MatchString(line) {
-						matchedIndices = append(matchedIndices, i)
-					}
-				}
-
-				if len(matchedIndices) == 0 {
-					continue
-				}
-
-				var contentLines []string
-				if isContent {
-					for _, idx := range matchedIndices {
-						start := idx - int(beforeCtx)
-						if start < 0 {
-							start = 0
-						}
-						end := idx + int(afterCtx) + 1
-						if end > len(lines) {
-							end = len(lines)
-						}
-
-						for j := start; j < end; j++ {
-							prefix := ""
-							if lineNumbers {
-								prefix = fmt.Sprintf("%s:%d:", fp, j+1) // 1-indexed
-							} else {
-								prefix = fmt.Sprintf("%s:", fp)
-							}
-
-							var marker string
-							if j == idx {
-								marker = ">>>"
-							} else if j >= idx-int(beforeCtx) && j <= idx+int(afterCtx) {
-								marker = "   "
-							}
-
-							contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
-						}
-					}
-				}
-
-				mu.Lock()
-				results = append(results, fileResult{
-					filename:     fp,
-					matchCount:   len(matchedIndices),
-					contentLines: contentLines,
+				result, ok := f.grepFile(fp, re, grepFileOptions{
+					isContent:   isContent,
+					lineNumbers: lineNumbers,
+					beforeCtx:   beforeCtx,
+					afterCtx:    afterCtx,
+					multiline:   multiline,
 				})
+				if !ok {
+					continue
+				}
+				mu.Lock()
+				results = append(results, result)
 				mu.Unlock()
 			}
 		}()
@@ -547,6 +487,9 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	}
 	close(jobs)
 	wg.Wait()
+	sort.SliceStable(results, func(i, j int) bool {
+		return results[i].filename < results[j].filename
+	})
 
 	var filenames []string
 	var totalMatches uint
@@ -688,7 +631,7 @@ func canonicalizePathForBoundary(path string) string {
 }
 
 // collectSearchFiles walks the base directory and returns all file paths.
-func (f *FileOps) collectSearchFiles(basePath string) ([]string, error) {
+func (f *FileOps) collectSearchFiles(basePath string, globFilter glob.Glob, fileType *string) ([]string, error) {
 	info, err := os.Stat(basePath)
 	if err != nil {
 		return nil, fmt.Errorf("stat search path: %w", err)
@@ -700,7 +643,13 @@ func (f *FileOps) collectSearchFiles(basePath string) ([]string, error) {
 			if err != nil {
 				return nil // skip errors during walk
 			}
-			if !info.IsDir() {
+			if info.IsDir() {
+				if path != basePath && shouldSkipSearchDir(info.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if f.matchesFilters(basePath, path, globFilter, fileType) {
 				files = append(files, path)
 			}
 			return nil
@@ -708,13 +657,24 @@ func (f *FileOps) collectSearchFiles(basePath string) ([]string, error) {
 		return files, err
 	}
 
+	if !f.matchesFilters(filepath.Dir(basePath), basePath, globFilter, fileType) {
+		return nil, nil
+	}
 	return []string{basePath}, nil
 }
 
 // matchesFilters checks if a path matches optional glob and file type filters.
-func (f *FileOps) matchesFilters(path string, globFilter glob.Glob, fileType *string) bool {
-	if globFilter != nil && !globFilter.Match(path) {
-		return false
+func (f *FileOps) matchesFilters(basePath, path string, globFilter glob.Glob, fileType *string) bool {
+	if globFilter != nil {
+		rel, err := filepath.Rel(basePath, path)
+		if err != nil {
+			rel = path
+		}
+		slashPath := filepath.ToSlash(path)
+		slashRel := filepath.ToSlash(rel)
+		if !globFilter.Match(path) && !globFilter.Match(slashPath) && !globFilter.Match(rel) && !globFilter.Match(slashRel) {
+			return false
+		}
 	}
 
 	if fileType != nil && *fileType != "" {
@@ -725,6 +685,128 @@ func (f *FileOps) matchesFilters(path string, globFilter glob.Glob, fileType *st
 	}
 
 	return true
+}
+
+func shouldSkipSearchDir(name string) bool {
+	switch name {
+	case ".git", ".hg", ".svn", "node_modules", ".next", ".cache", "dist", "build", "target":
+		return true
+	default:
+		return false
+	}
+}
+
+type grepFileOptions struct {
+	isContent   bool
+	lineNumbers bool
+	beforeCtx   uint
+	afterCtx    uint
+	multiline   bool
+}
+
+type grepFileResult struct {
+	filename     string
+	matchCount   int
+	contentLines []string
+}
+
+func (f *FileOps) grepFile(path string, re *regexp.Regexp, opts grepFileOptions) (grepFileResult, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Size() > MaxReadSize || f.isBinaryFile(path) {
+		return grepFileResult{}, false
+	}
+	if opts.isContent || opts.multiline {
+		return f.grepFileWithContent(path, re, opts)
+	}
+	return f.grepFileLineCount(path, re)
+}
+
+func (f *FileOps) grepFileLineCount(path string, re *regexp.Regexp) (grepFileResult, bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return grepFileResult{}, false
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), MaxReadSize+1)
+	matchCount := 0
+	for scanner.Scan() {
+		if re.MatchString(scanner.Text()) {
+			matchCount++
+		}
+	}
+	if scanner.Err() != nil || matchCount == 0 {
+		return grepFileResult{}, false
+	}
+	return grepFileResult{filename: path, matchCount: matchCount}, true
+}
+
+func (f *FileOps) grepFileWithContent(path string, re *regexp.Regexp, opts grepFileOptions) (grepFileResult, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return grepFileResult{}, false
+	}
+	fileContent := string(data)
+	lines := strings.Split(fileContent, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
+		lines = lines[:len(lines)-1]
+	}
+
+	var matchedIndices []int
+	if opts.multiline && !opts.isContent {
+		count := len(re.FindAllString(fileContent, -1))
+		if count == 0 {
+			return grepFileResult{}, false
+		}
+		return grepFileResult{filename: path, matchCount: count}, true
+	}
+	for i, line := range lines {
+		if re.MatchString(line) {
+			matchedIndices = append(matchedIndices, i)
+		}
+	}
+	if len(matchedIndices) == 0 {
+		return grepFileResult{}, false
+	}
+
+	var contentLines []string
+	if opts.isContent {
+		for _, idx := range matchedIndices {
+			start := idx - int(opts.beforeCtx)
+			if start < 0 {
+				start = 0
+			}
+			end := idx + int(opts.afterCtx) + 1
+			if end > len(lines) {
+				end = len(lines)
+			}
+
+			for j := start; j < end; j++ {
+				prefix := ""
+				if opts.lineNumbers {
+					prefix = fmt.Sprintf("%s:%d:", path, j+1) // 1-indexed
+				} else {
+					prefix = fmt.Sprintf("%s:", path)
+				}
+
+				var marker string
+				if j == idx {
+					marker = ">>>"
+				} else if j >= idx-int(opts.beforeCtx) && j <= idx+int(opts.afterCtx) {
+					marker = "   "
+				}
+
+				contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+			}
+		}
+	}
+
+	return grepFileResult{
+		filename:     path,
+		matchCount:   len(matchedIndices),
+		contentLines: contentLines,
+	}, true
 }
 
 // globSinglePattern matches a single glob pattern against the base directory.
@@ -758,6 +840,9 @@ func applyLimit(items []string, limit uint, offset uint) ([]string, *uint, *uint
 		appliedOffset = &offset
 	}
 
+	if offset >= uint(len(items)) {
+		return []string{}, nil, appliedOffset
+	}
 	items = items[offset:]
 
 	if limit == 0 {

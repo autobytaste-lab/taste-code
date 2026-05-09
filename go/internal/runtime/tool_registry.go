@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 )
+
+var builtinAPIToolSchemaCache sync.Map
 
 // SearchableToolSpec is a lightweight spec for tool search indexing.
 type SearchableToolSpec struct {
@@ -105,12 +108,11 @@ func NewGlobalToolRegistry() *GlobalToolRegistry {
 
 // WithPluginTools creates a registry with plugin tools, validating no name conflicts.
 func (r *GlobalToolRegistry) WithPluginTools(pluginTools []PluginTool) (*GlobalToolRegistry, error) {
-	builtinNames := mvpToolSpecsByName()
 	seenPluginNames := make(map[string]struct{})
 
 	for _, tool := range pluginTools {
 		name := tool.Definition().Name
-		if _, ok := builtinNames[name]; ok {
+		if isMVPToolName(name) {
 			return nil, fmt.Errorf("plugin tool `%s` conflicts with a built-in tool name", name)
 		}
 		if _, seen := seenPluginNames[name]; seen {
@@ -257,7 +259,7 @@ func (r *GlobalToolRegistry) Definitions(allowedTools *map[string]struct{}) []To
 func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 	result := make([]api.ToolDef, 0, len(defs))
 	for _, def := range defs {
-		schema, err := json.Marshal(def.InputSchema)
+		schema, err := marshaledAPIToolSchema(def)
 		if err != nil {
 			continue
 		}
@@ -268,6 +270,24 @@ func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 		})
 	}
 	return result
+}
+
+func marshaledAPIToolSchema(def ToolDefinition) (json.RawMessage, error) {
+	if isMVPToolName(def.Name) {
+		if cached, ok := builtinAPIToolSchemaCache.Load(def.Name); ok {
+			raw := cached.(json.RawMessage)
+			return append(json.RawMessage(nil), raw...), nil
+		}
+	}
+	schema, err := json.Marshal(def.InputSchema)
+	if err != nil {
+		return nil, err
+	}
+	raw := json.RawMessage(schema)
+	if isMVPToolName(def.Name) {
+		builtinAPIToolSchemaCache.Store(def.Name, append(json.RawMessage(nil), raw...))
+	}
+	return raw, nil
 }
 
 // PermissionSpecs returns (name, required_permission) pairs for all tools.

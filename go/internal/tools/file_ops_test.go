@@ -235,6 +235,58 @@ func main() {
 	}
 }
 
+func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:   "package",
+		Path:      ptrString(dir),
+		Glob:      ptrString("**/*.go"),
+		Offset:    ptrUint(10),
+		HeadLimit: ptrUint(10),
+	})
+	if err != nil {
+		t.Fatalf("grep should not fail with high offset: %v", err)
+	}
+	if out.NumFiles != 0 || len(out.Filenames) != 0 {
+		t.Fatalf("grep with high offset returned files = %v, want none", out.Filenames)
+	}
+	if out.AppliedOffset == nil || *out.AppliedOffset != 10 {
+		t.Fatalf("applied offset = %v, want 10", out.AppliedOffset)
+	}
+}
+
+func TestGrepSearchSkipsHeavyGeneratedDirectories(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("needle\n"), 0o644); err != nil {
+		t.Fatalf("write .git config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n// needle\n"), 0o644); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern: "needle",
+		Path:    ptrString(dir),
+	})
+	if err != nil {
+		t.Fatalf("grep should succeed: %v", err)
+	}
+	if len(out.Filenames) != 1 || !strings.HasSuffix(out.Filenames[0], "main.go") {
+		t.Fatalf("filenames = %v, want only main.go", out.Filenames)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // expand_braces tests (5 Rust tests → 5 Go tests)
 // ---------------------------------------------------------------------------

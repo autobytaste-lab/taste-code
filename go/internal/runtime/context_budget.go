@@ -80,12 +80,10 @@ func compactToolOutput(toolName, output string, maxTokens int) (string, bool) {
 		headChars = available - tailChars
 	}
 
-	runes := []rune(output)
-	if headChars+tailChars >= len(runes) {
+	if headChars+tailChars >= originalChars {
 		return output, false
 	}
-	head := string(runes[:headChars])
-	tail := string(runes[len(runes)-tailChars:])
+	head, tail := splitHeadTailByRunes(output, originalChars, headChars, tailChars)
 	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
@@ -93,30 +91,29 @@ func messagesForProviderContext(messages []types.ConversationMessage) ([]types.C
 	if len(messages) == 0 {
 		return nil, false
 	}
-	projected := make([]types.ConversationMessage, len(messages))
-	changed := false
 	for i, msg := range messages {
 		providerMsg, ok := compactMessageForProviderContext(msg)
-		projected[i] = providerMsg
 		if ok {
-			changed = true
+			projected := make([]types.ConversationMessage, len(messages))
+			copy(projected, messages[:i])
+			projected[i] = providerMsg
+			for j := i + 1; j < len(messages); j++ {
+				nextMsg, _ := compactMessageForProviderContext(messages[j])
+				projected[j] = nextMsg
+			}
+			return projected, true
 		}
 	}
-	if !changed {
-		return messages, false
-	}
-	return projected, true
+	return messages, false
 }
 
 func compactMessageForProviderContext(msg types.ConversationMessage) (types.ConversationMessage, bool) {
 	if len(msg.Blocks) == 0 {
 		return msg, false
 	}
-	compacted := msg
-	compacted.Blocks = append([]types.ContentBlock(nil), msg.Blocks...)
-	changed := false
-	for i := range compacted.Blocks {
-		block := &compacted.Blocks[i]
+	var compactedBlocks []types.ContentBlock
+	for i := range msg.Blocks {
+		block := msg.Blocks[i]
 		switch block.Type {
 		case "tool_result":
 			if block.Output == "" {
@@ -124,8 +121,10 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 			}
 			output, ok := compactToolOutput(block.ToolName, block.Output, toolResultContextBudgetTokens(block.ToolName))
 			if ok {
-				block.Output = output
-				changed = true
+				if compactedBlocks == nil {
+					compactedBlocks = append([]types.ContentBlock(nil), msg.Blocks...)
+				}
+				compactedBlocks[i].Output = output
 			}
 		case "text":
 			if block.Text == "" {
@@ -133,12 +132,19 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 			}
 			text, ok := compactTextBlockForProviderContext(msg.Role, block.Text, defaultTextContextBudgetTokens)
 			if ok {
-				block.Text = text
-				changed = true
+				if compactedBlocks == nil {
+					compactedBlocks = append([]types.ContentBlock(nil), msg.Blocks...)
+				}
+				compactedBlocks[i].Text = text
 			}
 		}
 	}
-	return compacted, changed
+	if compactedBlocks == nil {
+		return msg, false
+	}
+	compacted := msg
+	compacted.Blocks = compactedBlocks
+	return compacted, true
 }
 
 func compactTextBlockForProviderContext(role types.MessageRole, text string, maxTokens int) (string, bool) {
@@ -170,11 +176,32 @@ func compactTextBlockForProviderContext(role types.MessageRole, text string, max
 		headChars = available - tailChars
 	}
 
-	runes := []rune(text)
-	if headChars+tailChars >= len(runes) {
+	if headChars+tailChars >= originalChars {
 		return text, false
 	}
-	head := string(runes[:headChars])
-	tail := string(runes[len(runes)-tailChars:])
+	head, tail := splitHeadTailByRunes(text, originalChars, headChars, tailChars)
 	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
+}
+
+func splitHeadTailByRunes(text string, totalRunes, headRunes, tailRunes int) (string, string) {
+	if totalRunes == len(text) {
+		return text[:headRunes], text[len(text)-tailRunes:]
+	}
+	headEnd := byteIndexAfterRunes(text, headRunes)
+	tailStart := byteIndexAfterRunes(text, totalRunes-tailRunes)
+	return text[:headEnd], text[tailStart:]
+}
+
+func byteIndexAfterRunes(text string, runeCount int) int {
+	if runeCount <= 0 {
+		return 0
+	}
+	count := 0
+	for idx := range text {
+		if count == runeCount {
+			return idx
+		}
+		count++
+	}
+	return len(text)
 }

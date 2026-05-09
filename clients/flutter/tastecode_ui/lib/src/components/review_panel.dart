@@ -15,6 +15,13 @@ class _ReviewPanel extends StatelessWidget {
     required this.reviewDiffScope,
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.gsdTabAvailable,
+    required this.gsdTabOpen,
+    required this.projectName,
+    required this.workspacePath,
+    required this.projectRoot,
+    required this.onInsertGsdPrompt,
+    required this.onRunGsdPrompt,
     required this.superpowerState,
     required this.superpowerConnected,
     required this.superpowerBusy,
@@ -50,6 +57,13 @@ class _ReviewPanel extends StatelessWidget {
   final ReviewDiffScope reviewDiffScope;
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool gsdTabAvailable;
+  final bool gsdTabOpen;
+  final String projectName;
+  final String workspacePath;
+  final FileEntry? projectRoot;
+  final ValueChanged<String> onInsertGsdPrompt;
+  final Future<void> Function(String) onRunGsdPrompt;
   final ProjectSuperpowerState superpowerState;
   final bool superpowerConnected;
   final bool superpowerBusy;
@@ -96,6 +110,8 @@ class _ReviewPanel extends StatelessWidget {
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
+      gsdTabAvailable: gsdTabAvailable,
+      gsdTabOpen: gsdTabOpen,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty,
       superpowerTabAvailable: superpowerTabAvailable,
@@ -107,9 +123,11 @@ class _ReviewPanel extends StatelessWidget {
             : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
+    final gsdVisible = gsdTabAvailable && gsdTabOpen;
     final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
     final hasOpenTabs = todosTabOpen ||
         reviewTabOpen ||
+        gsdVisible ||
         superpowerVisible ||
         markdownTabs.isNotEmpty ||
         browserTabs.isNotEmpty;
@@ -158,8 +176,19 @@ class _ReviewPanel extends StatelessWidget {
                                 onClose: () =>
                                     onCloseMode(ReviewPanelMode.review),
                               ),
-                            if (superpowerVisible) ...[
+                            if (gsdVisible) ...[
                               if (todosTabOpen || reviewTabOpen)
+                                const SizedBox(width: 8),
+                              _ReviewModeTab(
+                                label: 'GSD',
+                                icon: Icons.route_outlined,
+                                selected: effectiveMode == ReviewPanelMode.gsd,
+                                onTap: () => onModeChanged(ReviewPanelMode.gsd),
+                                onClose: () => onCloseMode(ReviewPanelMode.gsd),
+                              ),
+                            ],
+                            if (superpowerVisible) ...[
+                              if (todosTabOpen || reviewTabOpen || gsdVisible)
                                 const SizedBox(width: 8),
                               _ReviewModeTab(
                                 label: 'Superpower',
@@ -205,6 +234,8 @@ class _ReviewPanel extends StatelessWidget {
                     _ReviewRestoreTabsButton(
                       todosTabOpen: todosTabOpen,
                       reviewTabOpen: reviewTabOpen,
+                      gsdTabAvailable: gsdTabAvailable,
+                      gsdTabOpen: gsdTabOpen,
                       superpowerTabAvailable: superpowerTabAvailable,
                       superpowerTabOpen: superpowerTabOpen,
                       onRestoreMode: onRestoreMode,
@@ -252,6 +283,26 @@ class _ReviewPanel extends StatelessWidget {
                         '-${headerTotals.removed}',
                         style: const TextStyle(
                             color: _red, fontWeight: FontWeight.w400),
+                      ),
+                    ],
+                  )
+                else if (effectiveMode == ReviewPanelMode.gsd)
+                  const Row(
+                    children: [
+                      Icon(Icons.route_outlined, size: 16, color: _yellow),
+                      SizedBox(width: 8),
+                      Text(
+                        'GSD Product Builder',
+                        style: TextStyle(
+                          color: _text,
+                          fontWeight: FontWeight.w400,
+                          fontSize: 14,
+                        ),
+                      ),
+                      Spacer(),
+                      Text(
+                        'plan • build • ship',
+                        style: TextStyle(color: _muted, fontSize: 12),
                       ),
                     ],
                   )
@@ -305,29 +356,43 @@ class _ReviewPanel extends StatelessWidget {
                             selectedArtifactPath: selectedArtifactPath,
                             onRefresh: onRefresh,
                           )
-                        : effectiveMode == ReviewPanelMode.superpower
-                            ? SuperpowerPanel(
-                                state: superpowerState,
-                                connected: superpowerConnected,
-                                busy: superpowerBusy,
-                                onStart: onStartSuperpower,
-                                onStartTransformer:
-                                    onStartTransformerSuperpower,
-                                onRequestMilestone:
-                                    onRequestSuperpowerMilestone,
-                                onApprove: onApproveSuperpower,
-                                onRefresh: onRefreshSuperpower,
+                        : effectiveMode == ReviewPanelMode.gsd
+                            ? SingleChildScrollView(
+                                key: const ValueKey('gsd-sidebar-body'),
+                                padding: const EdgeInsets.all(16),
+                                child: _GSDProductBuilderLanding(
+                                  projectName: projectName,
+                                  workspacePath: workspacePath,
+                                  projectRoot: projectRoot,
+                                  onInsertPrompt: onInsertGsdPrompt,
+                                  onRunPrompt: onRunGsdPrompt,
+                                  compact: true,
+                                ),
                               )
-                            : effectiveMode == ReviewPanelMode.browser
-                                ? selectedBrowserTab == null
-                                    ? const _EmptyRightPanelTabsView()
-                                    : _BrowserPanelView(tab: selectedBrowserTab)
-                                : selectedMarkdownTab == null
-                                    ? const _EmptyRightPanelTabsView()
-                                    : _MarkdownArtifactView(
-                                        tab: selectedMarkdownTab,
-                                        onRead: onReadMarkdownArtifact,
-                                      ),
+                            : effectiveMode == ReviewPanelMode.superpower
+                                ? SuperpowerPanel(
+                                    state: superpowerState,
+                                    connected: superpowerConnected,
+                                    busy: superpowerBusy,
+                                    onStart: onStartSuperpower,
+                                    onStartTransformer:
+                                        onStartTransformerSuperpower,
+                                    onRequestMilestone:
+                                        onRequestSuperpowerMilestone,
+                                    onApprove: onApproveSuperpower,
+                                    onRefresh: onRefreshSuperpower,
+                                  )
+                                : effectiveMode == ReviewPanelMode.browser
+                                    ? selectedBrowserTab == null
+                                        ? const _EmptyRightPanelTabsView()
+                                        : _BrowserPanelView(
+                                            tab: selectedBrowserTab)
+                                    : selectedMarkdownTab == null
+                                        ? const _EmptyRightPanelTabsView()
+                                        : _MarkdownArtifactView(
+                                            tab: selectedMarkdownTab,
+                                            onRead: onReadMarkdownArtifact,
+                                          ),
           ),
         ],
       ),
@@ -335,7 +400,7 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review, markdown, browser, superpower }
+enum ReviewPanelMode { todos, review, gsd, markdown, browser, superpower }
 
 enum ReviewDiffScope { latestTurn, defaultBranch }
 
@@ -411,16 +476,22 @@ ReviewPanelMode effectiveReviewPanelMode({
   required ReviewPanelMode mode,
   required bool todosTabOpen,
   required bool reviewTabOpen,
+  required bool gsdTabAvailable,
+  required bool gsdTabOpen,
   required bool hasMarkdownTabs,
   required bool hasBrowserTabs,
   required bool superpowerTabAvailable,
   required bool superpowerTabOpen,
 }) {
+  final gsdVisible = gsdTabAvailable && gsdTabOpen;
   final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
   if (mode == ReviewPanelMode.todos && todosTabOpen) {
     return mode;
   }
   if (mode == ReviewPanelMode.review && reviewTabOpen) {
+    return mode;
+  }
+  if (mode == ReviewPanelMode.gsd && gsdVisible) {
     return mode;
   }
   if (mode == ReviewPanelMode.superpower && superpowerVisible) {
@@ -437,6 +508,9 @@ ReviewPanelMode effectiveReviewPanelMode({
   }
   if (reviewTabOpen) {
     return ReviewPanelMode.review;
+  }
+  if (gsdVisible) {
+    return ReviewPanelMode.gsd;
   }
   if (superpowerVisible) {
     return ReviewPanelMode.superpower;
@@ -792,6 +866,7 @@ class _ReviewModeTab extends StatelessWidget {
             if (onClose != null) ...[
               const SizedBox(width: 5),
               InkResponse(
+                key: ValueKey('review-tab-close-$label'),
                 radius: 12,
                 onTap: onClose,
                 child: Icon(
@@ -812,6 +887,8 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
   const _ReviewRestoreTabsButton({
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.gsdTabAvailable,
+    required this.gsdTabOpen,
     required this.superpowerTabAvailable,
     required this.superpowerTabOpen,
     required this.onRestoreMode,
@@ -819,6 +896,8 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
 
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool gsdTabAvailable;
+  final bool gsdTabOpen;
   final bool superpowerTabAvailable;
   final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
@@ -827,6 +906,7 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasClosedTabs = !todosTabOpen ||
         !reviewTabOpen ||
+        (gsdTabAvailable && !gsdTabOpen) ||
         (superpowerTabAvailable && !superpowerTabOpen);
     return PopupMenuButton<ReviewPanelMode>(
       tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
@@ -848,6 +928,14 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
             child: _ArtifactMenuRow(
               icon: Icons.fact_check_outlined,
               label: 'Open Review',
+            ),
+          ),
+        if (gsdTabAvailable && !gsdTabOpen)
+          const PopupMenuItem(
+            value: ReviewPanelMode.gsd,
+            child: _ArtifactMenuRow(
+              icon: Icons.route_outlined,
+              label: 'Open GSD',
             ),
           ),
         if (superpowerTabAvailable && !superpowerTabOpen)

@@ -4,7 +4,13 @@ package runtime
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
+
+var mvpToolSpecCache struct {
+	once   sync.Once
+	byName map[string]ToolSpec
+}
 
 // mvpToolSpecs returns all built-in MVP tool specifications.
 func mvpToolSpecs() []ToolSpec {
@@ -1394,12 +1400,29 @@ func mvpToolSpecs() []ToolSpec {
 
 // mvpToolSpecsByName returns a map of tool name to spec for fast lookup.
 func mvpToolSpecsByName() map[string]ToolSpec {
-	specs := mvpToolSpecs()
-	m := make(map[string]ToolSpec, len(specs))
-	for _, s := range specs {
-		m[s.Name] = s
+	ensureMVPToolSpecCache()
+	m := make(map[string]ToolSpec, len(mvpToolSpecCache.byName))
+	for name, spec := range mvpToolSpecCache.byName {
+		m[name] = spec
 	}
 	return m
+}
+
+func isMVPToolName(name string) bool {
+	ensureMVPToolSpecCache()
+	_, ok := mvpToolSpecCache.byName[name]
+	return ok
+}
+
+func ensureMVPToolSpecCache() {
+	mvpToolSpecCache.once.Do(func() {
+		specs := mvpToolSpecs()
+		byName := make(map[string]ToolSpec, len(specs))
+		for _, spec := range specs {
+			byName[spec.Name] = spec
+		}
+		mvpToolSpecCache.byName = byName
+	})
 }
 
 // --- Tool search output types ---

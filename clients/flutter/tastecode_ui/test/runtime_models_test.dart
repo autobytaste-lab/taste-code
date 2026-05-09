@@ -2577,6 +2577,152 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(summary.filePath, 'docs/README.md');
   });
 
+  test('buildTurnActivitySummaryDisplay uses latest tool as loop label', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input:
+              '{"path":"clients/flutter/tastecode_ui/lib/src/components/conversation.dart"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'grep-1',
+          name: 'grep_search',
+          input: '{"pattern":"TurnActivitySummary"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'edit-1',
+          name: 'edit_file',
+          input:
+              '{"path":"clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart"}',
+          output:
+              '{"changedFiles":[{"path":"clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart","addedLines":5,"removedLines":1}],"status":"ok"}',
+          isError: false,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.toolCount, 3);
+    expect(display.changedFileCount, 1);
+    expect(display.status, TurnActivityStatus.success);
+    expect(
+      display.collapsedLabel,
+      'edited presentation_helpers.dart · 3 tools · 1 file changed · +5 -1 · success',
+    );
+    expect(display.tools.map((tool) => tool.title), [
+      'read conversation.dart',
+      'search TurnActivitySummary',
+      'edited presentation_helpers.dart',
+    ]);
+  });
+
+  test('buildTurnActivitySummaryDisplay keeps one display for running loop',
+      () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input: '{"path":"README.md"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'bash-1',
+          name: 'bash',
+          input: '{"command":"flutter test"}',
+          output: '',
+          isError: false,
+          running: true,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 2);
+    expect(display.status, TurnActivityStatus.running);
+    expect(display.collapsedLabel, 'running flutter test · 2 tools · running');
+  });
+
+  test('buildTurnActivitySummaryDisplay reports failed loop status', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input: '{"path":"README.md"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'bash-1',
+          name: 'bash',
+          input: '{"command":"false"}',
+          output: '{"exitCode":1}',
+          isError: true,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.toolCount, 2);
+    expect(display.status, TurnActivityStatus.failed);
+    expect(display.collapsedLabel, 'run false · 2 tools · failed');
+  });
+
+  test('buildTurnActivitySummaryDisplay safely labels malformed loop tools',
+      () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'bad-1',
+          name: 'custom_tool',
+          input: '{not-json',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 1);
+    expect(display.collapsedLabel, isNotEmpty);
+    expect(display.collapsedLabel, isNot(contains('{not-json')));
+  });
+
+  test('buildTurnActivitySummaryDisplay handles file-only activity', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: const [],
+      summary: const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/a.dart', added: 3, removed: 0),
+          DiffFileSummary(path: 'lib/b.dart', added: 0, removed: 2),
+        ],
+      ),
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 0);
+    expect(display.changedFileCount, 2);
+    expect(display.status, TurnActivityStatus.none);
+    expect(display.collapsedLabel, '2 files changed · +3 -2');
+  });
+
   test('groupToolDisplayItems keeps execution and file changes independent',
       () {
     final groups = groupToolDisplayItems([
