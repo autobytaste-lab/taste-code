@@ -790,11 +790,17 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
   }
 
   String _pairingErrorText(Object error) {
+    if (error is TasteCodeApiException) {
+      return error.userMessage;
+    }
     final text = error.toString();
+    final lower = text.toLowerCase();
     if (error is TimeoutException ||
         error is io.SocketException ||
-        text.toLowerCase().contains('timed out')) {
-      return 'Cannot reach the Mac runtime. Confirm the iPhone and Mac are on the same Wi-Fi, iOS Local Network permission is allowed for TasteCode, macOS firewall allows port 8765, and the URL is http://192.168.100.214:8765.';
+        lower.contains('timed out') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('connection refused')) {
+      return TasteCodeApiException(0, text).userMessage;
     }
     return text;
   }
@@ -821,8 +827,9 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
     try {
       nextApi = TasteCodeApi(baseUrl: baseUrl);
       final verified = await nextApi.verifyPairing(code);
+      final pairedUrl = preferredMobileRuntimeUrl(verified, fallback: baseUrl);
       final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(_pairedRuntimeUrlKey, baseUrl);
+      await preferences.setString(_pairedRuntimeUrlKey, pairedUrl);
       await preferences.setString(_pairedRuntimeTokenKey, verified.token);
       nextApi.dispose();
       nextApi = null;
@@ -831,7 +838,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
       }
       FocusManager.instance.primaryFocus?.unfocus();
       Navigator.of(context).pop(_PairedRuntimeResult(
-        baseUrl: baseUrl,
+        baseUrl: pairedUrl,
         token: verified.token,
       ));
     } catch (error) {

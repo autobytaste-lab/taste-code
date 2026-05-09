@@ -2914,6 +2914,19 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(result.turnSummary, isNotNull);
     expect(result.turnSummary!.changedFiles.single.path, 'README.md');
   });
+
+  test('TasteCodeApiException userMessage maps pairing failures', () {
+    expect(
+      TasteCodeApiException(401, '{"error":"pairing code expired"}')
+          .userMessage,
+      contains('Pairing code expired'),
+    );
+    expect(
+      TasteCodeApiException(401, '{"error":"runtime pairing token required"}')
+          .userMessage,
+      contains('pair again'),
+    );
+  });
 }
 
 Future<void> _runTestGit(String cwd, List<String> args) async {

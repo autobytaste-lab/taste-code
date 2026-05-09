@@ -1807,6 +1807,26 @@ class TasteCodeApiException implements Exception {
   final int statusCode;
   final String body;
 
+  String get userMessage {
+    final lower = body.toLowerCase();
+    if (lower.contains('pairing code expired')) {
+      return 'Pairing code expired. Refresh Server Control on your Mac and enter the current code.';
+    }
+    if (lower.contains('invalid pairing code')) {
+      return 'Invalid pairing code. Check the code shown on your Mac and try again.';
+    }
+    if (lower.contains('runtime pairing token required') || statusCode == 401) {
+      return 'This runtime rejected the saved pairing token. Forget this runtime and pair again.';
+    }
+    if (lower.contains('failed host lookup') ||
+        lower.contains('connection refused')) {
+      return 'Runtime unreachable. Check that your Mac is awake, the runtime is running, and the public tunnel is active.';
+    }
+    return body.trim().isEmpty
+        ? 'TasteCode request failed with status $statusCode.'
+        : body;
+  }
+
   @override
   String toString() => 'HTTP $statusCode: $body';
 }
