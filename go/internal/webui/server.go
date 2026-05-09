@@ -608,13 +608,16 @@ type chatHistoryDTO struct {
 	AssistantCount int    `json:"assistantCount,omitempty"`
 	MessageCount   int    `json:"messageCount,omitempty"`
 	Active         bool   `json:"active,omitempty"`
+	Running        bool   `json:"running"`
+	Status         string `json:"status"`
 }
 
 type chatConversationResponse struct {
-	ChatID   string           `json:"chatId"`
-	Title    string           `json:"title"`
-	Messages []chatMessageDTO `json:"messages"`
-	Error    string           `json:"error,omitempty"`
+	ChatID        string           `json:"chatId"`
+	Title         string           `json:"title"`
+	Messages      []chatMessageDTO `json:"messages"`
+	LoadedThrough string           `json:"loadedThrough,omitempty"`
+	Error         string           `json:"error,omitempty"`
 }
 
 type chatMessageDTO struct {
@@ -2082,6 +2085,12 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		item.Active = filepath.Clean(path) == filepath.Clean(s.cfg.AutosavePath)
+		item.Running = item.Active
+		if item.Active {
+			item.Status = "active"
+		} else if strings.TrimSpace(item.Status) == "" {
+			item.Status = "saved"
+		}
 		item.Updated = info.ModTime().Format(time.RFC3339)
 		history = append(history, item)
 	}
@@ -2153,10 +2162,15 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = chatID
 	}
+	loadedThrough := time.Now().UTC().Format(time.RFC3339Nano)
+	if info, statErr := os.Stat(path); statErr == nil {
+		loadedThrough = info.ModTime().UTC().Format(time.RFC3339Nano)
+	}
 	writeJSON(w, http.StatusOK, chatConversationResponse{
-		ChatID:   chatID,
-		Title:    title,
-		Messages: chatMessagesFromSession(loaded),
+		ChatID:        chatID,
+		Title:         title,
+		Messages:      chatMessagesFromSession(loaded),
+		LoadedThrough: loadedThrough,
 	})
 }
 
