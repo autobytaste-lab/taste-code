@@ -19,13 +19,42 @@ class _ServerControlDialog extends StatefulWidget {
 class _ServerControlDialogState extends State<_ServerControlDialog> {
   RuntimeSession? _session;
   RuntimePairing? _pairing;
+  MobilePushStatus? _pushStatus;
   String _status = 'checking runtime';
   String _errorText = '';
+  String _pushErrorText = '';
+  bool _pushLoading = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refreshRuntime());
+    unawaited(_refreshPushStatus());
+  }
+
+  Future<void> _refreshPushStatus() async {
+    setState(() {
+      _pushLoading = true;
+      _pushErrorText = '';
+    });
+    try {
+      final status = await widget.api.fetchMobilePushStatus();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pushStatus = status;
+        _pushLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pushLoading = false;
+        _pushErrorText = error.toString();
+      });
+    }
   }
 
   Future<void> _refreshRuntime() async {
@@ -127,6 +156,10 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
   Widget build(BuildContext context) {
     final pairing = _pairing;
     final publicUrl = pairing?.publicUrl.trim() ?? '';
+    final diagnosticsUrl = preferredMobileRuntimeUrl(
+      pairing,
+      fallback: widget.api.baseUrl,
+    );
     final urls = <String>[
       if (publicUrl.isNotEmpty) publicUrl,
       widget.api.baseUrl,
@@ -181,6 +214,23 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
                   fallbackUrl: widget.api.baseUrl,
                   onCopy: _copy,
                 ),
+              const SizedBox(height: 18),
+              _ServerSectionHeader(
+                icon: Icons.monitor_heart_outlined,
+                title: 'Mobile Diagnostics',
+                actionLabel: _pushLoading ? null : 'Refresh',
+                onAction: _pushLoading ? null : _refreshPushStatus,
+              ),
+              const SizedBox(height: 8),
+              _MobileDiagnosticsPanel(
+                pairing: pairing,
+                pushStatus: _pushStatus,
+                pushLoading: _pushLoading,
+                pushErrorText: _pushErrorText,
+                publicUrl: publicUrl,
+                preferredUrl: diagnosticsUrl,
+                fallbackUrl: widget.api.baseUrl,
+              ),
               const SizedBox(height: 18),
               const _ServerSectionHeader(
                 icon: Icons.link,
@@ -247,6 +297,165 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
           child: const Text('Close'),
         ),
       ],
+    );
+  }
+}
+
+class _MobileDiagnosticsPanel extends StatelessWidget {
+  const _MobileDiagnosticsPanel({
+    required this.pairing,
+    required this.pushStatus,
+    required this.pushLoading,
+    required this.pushErrorText,
+    required this.publicUrl,
+    required this.preferredUrl,
+    required this.fallbackUrl,
+  });
+
+  final RuntimePairing? pairing;
+  final MobilePushStatus? pushStatus;
+  final bool pushLoading;
+  final String pushErrorText;
+  final String publicUrl;
+  final String preferredUrl;
+  final String fallbackUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = pushStatus;
+    final hasPublicUrl = publicUrl.trim().isNotEmpty;
+    final pushLabel = pushLoading
+        ? 'checking'
+        : status == null
+            ? 'unavailable'
+            : !status.enabled
+                ? 'disabled'
+                : status.registered
+                    ? 'registered'
+                    : 'not registered';
+    final pushColor = pushLoading
+        ? _yellow
+        : status == null
+            ? _muted
+            : status.degraded
+                ? _yellow
+                : status.enabled && status.registered
+                    ? _green
+                    : _muted;
+    final details = <Widget>[
+      _MobileDiagnosticRow(
+        label: 'Public URL',
+        value: hasPublicUrl ? publicUrl : 'not advertised',
+        ok: hasPublicUrl,
+      ),
+      _MobileDiagnosticRow(
+        label: 'Preferred mobile URL',
+        value: preferredUrl.trim().isEmpty ? fallbackUrl : preferredUrl,
+        ok: preferredUrl.trim().isNotEmpty || fallbackUrl.trim().isNotEmpty,
+      ),
+      _MobileDiagnosticRow(
+        label: 'Pairing',
+        value: pairing == null ? 'unavailable' : 'code ${pairing!.code}',
+        ok: pairing != null,
+      ),
+      _MobileDiagnosticRow(
+        label: 'Push',
+        value: pushLabel,
+        ok: status != null && status.enabled && !status.degraded,
+        valueColor: pushColor,
+      ),
+    ];
+    if (status != null && status.relayUrl.trim().isNotEmpty) {
+      details.add(_MobileDiagnosticRow(
+        label: 'Push relay',
+        value: status.relayUrl,
+        ok: true,
+      ));
+    }
+    if (status != null && status.lastEvent.trim().isNotEmpty) {
+      details.add(_MobileDiagnosticRow(
+        label: 'Last push event',
+        value: status.lastEvent,
+        ok: true,
+      ));
+    }
+    final pushError = status?.lastError.trim() ?? '';
+    if (pushError.isNotEmpty || pushErrorText.trim().isNotEmpty) {
+      details.add(_MobileDiagnosticRow(
+        label: 'Push issue',
+        value: pushError.isNotEmpty ? pushError : pushErrorText,
+        ok: false,
+      ));
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Use these checks before pairing an iPhone for public runtime access and push wakeups.',
+            style: TextStyle(color: _muted, fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          ...details,
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileDiagnosticRow extends StatelessWidget {
+  const _MobileDiagnosticRow({
+    required this.label,
+    required this.value,
+    required this.ok,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final bool ok;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok ? Icons.check_circle_outline : Icons.info_outline,
+            color: ok ? _green : _yellow,
+            size: 16,
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 150,
+            child: Text(
+              label,
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value.trim().isEmpty ? '—' : value.trim(),
+              style: TextStyle(
+                color: valueColor ?? _text,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
