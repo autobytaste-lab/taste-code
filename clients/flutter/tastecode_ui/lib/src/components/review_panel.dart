@@ -114,10 +114,7 @@ class _ReviewPanel extends StatelessWidget {
         markdownTabs.isNotEmpty ||
         browserTabs.isNotEmpty;
     return Container(
-      decoration: const BoxDecoration(
-        color: _sidebarBackground,
-        border: Border(left: BorderSide(color: _line)),
-      ),
+      color: _sidebarBackground,
       child: Column(
         children: [
           Padding(

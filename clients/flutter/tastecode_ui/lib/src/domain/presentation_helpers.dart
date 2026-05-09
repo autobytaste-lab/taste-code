@@ -1679,9 +1679,7 @@ Future<void> copyChatMessageText(
 ) async {
   final text = formatChatMessageCopyText(message).trimRight();
   if (text.trim().isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Nothing to copy')),
-    );
+    showTasteCodeToast(context, 'Nothing to copy');
     return;
   }
   await Clipboard.setData(ClipboardData(text: text));
@@ -1690,7 +1688,7 @@ Future<void> copyChatMessageText(
   }
   final label =
       message.role == MessageRole.user ? 'Prompt copied' : 'Response copied';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+  showTasteCodeToast(context, label);
 }
 
 bool _chatMessageHasTranscriptContent(ChatMessage message) {
@@ -1776,9 +1774,7 @@ Future<void> copyToolFullData(BuildContext context, RuntimeTool tool) async {
   if (!context.mounted) {
     return;
   }
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Tool details copied')),
-  );
+  showTasteCodeToast(context, 'Tool details copied');
 }
 
 String formatToolFriendlyDetails(RuntimeTool tool) {
@@ -1804,9 +1800,7 @@ Future<void> copyDeveloperLogEntry(
   if (!context.mounted) {
     return;
   }
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Log line copied')),
-  );
+  showTasteCodeToast(context, 'Log line copied');
 }
 
 Future<void> copyDeveloperLogs(
@@ -1817,9 +1811,7 @@ Future<void> copyDeveloperLogs(
   if (!context.mounted) {
     return;
   }
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('${logs.length} log lines copied')),
-  );
+  showTasteCodeToast(context, '${logs.length} log lines copied');
 }
 
 String formatDeveloperLogs(List<RuntimeLogEntry> logs) {
