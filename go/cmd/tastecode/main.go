@@ -30,6 +30,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -120,6 +121,12 @@ func main() {
 	case *cli.Web:
 		runWeb(a)
 
+	case *cli.Monitor:
+		if err := runMonitor(context.Background(), a); err != nil {
+			fmt.Fprintf(os.Stderr, "monitor error: %v\n", err)
+			os.Exit(1)
+		}
+
 	case *cli.Prompt:
 		runPrompt(a)
 
@@ -194,6 +201,37 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		_ = httpServer.Shutdown(context.Background())
 	}()
 	fmt.Printf("TasteCode gateway\n  URL http://%s/api/gateway/health\n", addr)
+	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+func runMonitor(ctx context.Context, action *cli.Monitor) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	storePath := strings.TrimSpace(action.StorePath)
+	if storePath == "" {
+		storePath = monitorpkg.DefaultStorePath(cwd)
+	}
+	store, err := monitorpkg.OpenStore(storePath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	coord := monitorpkg.NewCoordinator(monitorpkg.CoordinatorConfig{Store: store, AdminToken: action.Token, MaxPayloadBytes: 1024 * 1024})
+	addr := net.JoinHostPort(action.Host, strconv.Itoa(action.Port))
+	httpServer := &http.Server{Addr: addr, Handler: coord, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = httpServer.Shutdown(context.Background())
+	}()
+	fmt.Printf("TasteCode runtime monitor\n  URL http://%s/admin/monitor\n", addr)
+	if action.RetentionDays > 0 {
+		_, _ = store.CleanupBefore(time.Now().UTC().Add(-time.Duration(action.RetentionDays) * 24 * time.Hour))
+	}
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}
