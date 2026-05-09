@@ -303,11 +303,25 @@ bool chatHasWorkforceTracking(ChatConversation chat) {
   return workforce != null && !workforce.isEmpty;
 }
 
-bool shouldApplyPolledWorkforceToChat({
+bool shouldApplyWorkforceUpdateToChat({
   required ChatConversation chat,
   required RuntimeWorkforce workforce,
 }) {
   return chatHasWorkforceTracking(chat) && !workforce.isEmpty;
+}
+
+RuntimeWorkforce scopedWorkforceForChatUpdate({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  final tracked = chat.activeAssistant?.workforce;
+  if (tracked == null ||
+      tracked.isEmpty ||
+      workforce.isEmpty ||
+      isDirectWorkforceEvent(workforce)) {
+    return workforce;
+  }
+  return workforce.filterToTracked(tracked);
 }
 
 bool isDirectWorkforceEvent(RuntimeWorkforce workforce) {
@@ -1530,6 +1544,44 @@ class TasteCodeApi {
     return streamProjectSuperpowerEvents(projectId)
         .where((event) => event.state != null)
         .map((event) => event.state!);
+  }
+
+  Stream<RuntimeEvent> streamWorkforceEvents({
+    String? chatId,
+    String? cwd,
+  }) async* {
+    final client = _streamClientFactory();
+    final request = http.Request(
+      'GET',
+      _uri(_withQuery('/api/workforce/events', {
+        if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
+        if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+      })),
+    );
+    try {
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw TasteCodeApiException(
+          response.statusCode,
+          await response.stream.bytesToString(),
+        );
+      }
+      var buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (buffer.contains('\n\n')) {
+          final index = buffer.indexOf('\n\n');
+          final frame = buffer.substring(0, index);
+          buffer = buffer.substring(index + 2);
+          if (frame.trim().isEmpty) {
+            continue;
+          }
+          yield RuntimeEvent.fromSseFrame(frame);
+        }
+      }
+    } finally {
+      client.close();
+    }
   }
 
   Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
@@ -3828,6 +3880,31 @@ class RuntimeEvent {
   factory RuntimeEvent.fromJson(Map<String, dynamic> json) =>
       RuntimeEvent(json);
 
+  factory RuntimeEvent.fromSseFrame(String frame) {
+    var eventName = '';
+    final dataLines = <String>[];
+    for (final rawLine in frame.split('\n')) {
+      final line = rawLine.trimRight();
+      if (line.startsWith('event:')) {
+        eventName = line.substring('event:'.length).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.add(line.substring('data:'.length).trimLeft());
+      }
+    }
+    if (dataLines.isEmpty) {
+      return RuntimeEvent({'type': eventName});
+    }
+    try {
+      final map = _jsonMap(jsonDecode(dataLines.join('\n')));
+      if (_string(map['type']).isEmpty && eventName.isNotEmpty) {
+        map['type'] = eventName;
+      }
+      return RuntimeEvent.fromJson(map);
+    } catch (_) {
+      return RuntimeEvent({'type': eventName, 'text': dataLines.join('\n')});
+    }
+  }
+
   final Map<String, dynamic> data;
 
   String get type => _string(data['type']);
@@ -4626,6 +4703,79 @@ class RuntimeWorkforce {
     }
     return false;
   }
+
+  RuntimeWorkforce filterToTracked(RuntimeWorkforce tracked) {
+    final trackedTeamIds = <String>{};
+    final trackedAgentIds = <String>{};
+    for (final team in tracked.teams) {
+      final teamId = team.teamId.trim();
+      if (teamId.isNotEmpty) {
+        trackedTeamIds.add(teamId);
+      }
+      for (final agent in team.agents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          trackedAgentIds.add(agentId);
+        }
+      }
+    }
+    for (final agent in tracked.agents) {
+      final agentId = agent.agentId.trim();
+      if (agentId.isNotEmpty) {
+        trackedAgentIds.add(agentId);
+      }
+    }
+    if (trackedTeamIds.isEmpty && trackedAgentIds.isEmpty) {
+      return RuntimeWorkforce(
+          source: source, teams: const [], agents: const []);
+    }
+
+    final includedAgentIds = <String>{};
+    final filteredTeams = <RuntimeWorkforceTeam>[];
+    for (final team in teams) {
+      final teamId = team.teamId.trim();
+      if (teamId.isNotEmpty && trackedTeamIds.contains(teamId)) {
+        filteredTeams.add(team);
+        for (final agent in team.agents) {
+          final agentId = agent.agentId.trim();
+          if (agentId.isNotEmpty) {
+            includedAgentIds.add(agentId);
+          }
+        }
+        continue;
+      }
+      final teamAgents = team.agents
+          .where((agent) => trackedAgentIds.contains(agent.agentId.trim()))
+          .toList(growable: false);
+      if (teamAgents.isEmpty) {
+        continue;
+      }
+      filteredTeams.add(team.copyWith(
+        agentCount: teamAgents.length,
+        summary: RuntimeWorkforceSummary.fromAgents(teamAgents),
+        agents: teamAgents,
+      ));
+      for (final agent in teamAgents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          includedAgentIds.add(agentId);
+        }
+      }
+    }
+
+    final filteredAgents = agents.where((agent) {
+      final agentId = agent.agentId.trim();
+      return agentId.isNotEmpty &&
+          trackedAgentIds.contains(agentId) &&
+          !includedAgentIds.contains(agentId);
+    }).toList(growable: false);
+
+    return RuntimeWorkforce(
+      source: source,
+      teams: filteredTeams,
+      agents: filteredAgents,
+    );
+  }
 }
 
 class RuntimeWorkforceTeam {
@@ -4675,6 +4825,26 @@ class RuntimeWorkforceTeam {
   final RuntimeWorkforceSummary summary;
   final List<RuntimeWorkforceAgent> agents;
 
+  RuntimeWorkforceTeam copyWith({
+    String? teamId,
+    String? name,
+    String? status,
+    int? taskCount,
+    int? agentCount,
+    RuntimeWorkforceSummary? summary,
+    List<RuntimeWorkforceAgent>? agents,
+  }) {
+    return RuntimeWorkforceTeam(
+      teamId: teamId ?? this.teamId,
+      name: name ?? this.name,
+      status: status ?? this.status,
+      taskCount: taskCount ?? this.taskCount,
+      agentCount: agentCount ?? this.agentCount,
+      summary: summary ?? this.summary,
+      agents: agents ?? this.agents,
+    );
+  }
+
   String get displayName {
     if (name.trim().isNotEmpty) {
       return name.trim();
@@ -4702,6 +4872,37 @@ class RuntimeWorkforceSummary {
       completed: _int(json['Completed'] ?? json['completed']),
       failed: _int(json['Failed'] ?? json['failed']),
       unknown: _int(json['Unknown'] ?? json['unknown']),
+    );
+  }
+
+  factory RuntimeWorkforceSummary.fromAgents(
+      List<RuntimeWorkforceAgent> agents) {
+    var running = 0;
+    var completed = 0;
+    var failed = 0;
+    var unknown = 0;
+    for (final agent in agents) {
+      final status = normalizeWorkforceStatus(agent.status);
+      if (agent.error.trim().isNotEmpty ||
+          agent.blocker.trim().isNotEmpty ||
+          status == 'failed' ||
+          status == 'error') {
+        failed++;
+      } else if (isActiveWorkforceStatus(status)) {
+        running++;
+      } else if (status == 'completed' ||
+          status == 'complete' ||
+          status == 'done') {
+        completed++;
+      } else {
+        unknown++;
+      }
+    }
+    return RuntimeWorkforceSummary(
+      running: running,
+      completed: completed,
+      failed: failed,
+      unknown: unknown,
     );
   }
 

@@ -2475,41 +2475,36 @@ func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
 	}
 }
 
-func TestTurnEndpointPollsWorkforceStatusWhileRuntimeIsBusy(t *testing.T) {
-	oldHeartbeat := turnStreamHeartbeatInterval
-	turnStreamHeartbeatInterval = 20 * time.Millisecond
+func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
+	oldInterval := workforcePubSubInterval
+	workforcePubSubInterval = 20 * time.Millisecond
 	t.Cleanup(func() {
-		turnStreamHeartbeatInterval = oldHeartbeat
+		workforcePubSubInterval = oldInterval
 	})
 
-	entered := make(chan struct{})
-	release := make(chan struct{})
 	polls := 0
 	handler := NewHandler(Config{
-		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-			close(entered)
-			select {
-			case <-release:
-				return tui.BubbleREPLSubmitResult{}, nil
-			case <-ctx.Done():
-				return tui.BubbleREPLSubmitResult{}, ctx.Err()
-			}
-		},
 		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
 			polls++
+			status := "running"
+			activity := "writing response"
+			if polls > 1 {
+				status = "completed"
+				activity = "done"
+			}
 			return &tui.BubbleREPLWorkforceEvent{
 				Source: "team_list",
 				Teams: []tui.BubbleREPLTeamStatus{{
 					TeamID:     "team-a",
 					Name:       "team-a",
-					Status:     "running",
+					Status:     status,
 					AgentCount: 1,
 					Summary:    tui.BubbleREPLTeamSummary{Running: 1},
 					Agents: []tui.BubbleREPLAgentStatus{{
 						AgentID:  "agent-a",
 						Name:     "agent-a",
-						Status:   "running",
-						Activity: "writing response",
+						Status:   status,
+						Activity: activity,
 						Conversation: []tui.BubbleREPLAgentConversationLine{{
 							Role: "assistant",
 							Text: "I am checking the code now.",
@@ -2522,9 +2517,15 @@ func TestTurnEndpointPollsWorkforceStatusWhileRuntimeIsBusy(t *testing.T) {
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
-	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"input":"wait"}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/workforce/events?workspaceRoot="+url.QueryEscape(t.TempDir()), nil)
 	if err != nil {
-		t.Fatalf("post turn: %v", err)
+		t.Fatalf("create request: %v", err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("subscribe workforce events: %v", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -2535,48 +2536,54 @@ func TestTurnEndpointPollsWorkforceStatusWhileRuntimeIsBusy(t *testing.T) {
 	scanErr := make(chan error, 1)
 	go func() {
 		defer close(events)
-		scanErr <- scanNDJSON(res.Body, func(event streamEvent) error {
-			events <- event
+		scanErr <- scanSSE(res.Body, func(_ string, data string) error {
+			var event streamEvent
+			if err := json.Unmarshal([]byte(data), &event); err != nil {
+				return err
+			}
+			if event.Type != "" {
+				events <- event
+			}
 			return nil
 		})
 	}()
 
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for turn submit")
-	}
-
-	var workforce *workforceDTO
-	for workforce == nil {
+	var workforceEvents []*workforceDTO
+	for len(workforceEvents) < 2 {
 		select {
 		case event, ok := <-events:
 			if !ok {
 				t.Fatal("stream closed before workforce event")
 			}
 			if event.Type == "workforce" {
-				workforce = event.Workforce
+				workforceEvents = append(workforceEvents, event.Workforce)
 			}
 		case <-time.After(time.Second):
 			t.Fatal("timed out waiting for workforce event")
 		}
 	}
-	if polls == 0 {
+	if polls < 2 {
 		t.Fatal("workforce status provider was not polled")
 	}
-	if workforce.Source != "team_list" || len(workforce.Teams) != 1 || len(workforce.Teams[0].Agents) != 1 {
-		t.Fatalf("unexpected workforce payload: %#v", workforce)
+	first := workforceEvents[0]
+	second := workforceEvents[1]
+	if first.Source != "team_list" || len(first.Teams) != 1 || len(first.Teams[0].Agents) != 1 {
+		t.Fatalf("unexpected workforce payload: %#v", first)
 	}
-	conversation := workforce.Teams[0].Agents[0].Conversation
+	if first.Teams[0].Status != "running" || second.Teams[0].Status != "completed" {
+		t.Fatalf("expected changed workforce snapshots, got first=%#v second=%#v", first.Teams[0], second.Teams[0])
+	}
+	conversation := first.Teams[0].Agents[0].Conversation
 	if len(conversation) != 1 || !strings.Contains(conversation[0].Text, "checking the code") {
-		t.Fatalf("workforce conversation not streamed: %#v", conversation)
+		t.Fatalf("workforce conversation not published: %#v", conversation)
 	}
 
-	close(release)
-	for range events {
-	}
-	if err := <-scanErr; err != nil {
-		t.Fatalf("scan stream: %v", err)
+	cancel()
+	res.Body.Close()
+	select {
+	case <-scanErr:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for workforce stream scanner to stop")
 	}
 }
 
@@ -2981,6 +2988,42 @@ func scanNDJSON(r io.Reader, handle func(streamEvent) error) error {
 		if err := handle(event); err != nil {
 			return err
 		}
+	}
+	return scanner.Err()
+}
+
+func scanSSE(r io.Reader, handle func(event string, data string) error) error {
+	scanner := bufio.NewScanner(r)
+	eventName := ""
+	dataLines := []string{}
+	flush := func() error {
+		if eventName == "" && len(dataLines) == 0 {
+			return nil
+		}
+		event := eventName
+		data := strings.Join(dataLines, "\n")
+		eventName = ""
+		dataLines = nil
+		return handle(event, data)
+	}
+	for scanner.Scan() {
+		line := strings.TrimRight(scanner.Text(), "\r")
+		if strings.TrimSpace(line) == "" {
+			if err := flush(); err != nil {
+				return err
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			eventName = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimLeft(strings.TrimPrefix(line, "data:"), " "))
+		}
+	}
+	if err := flush(); err != nil {
+		return err
 	}
 	return scanner.Err()
 }
