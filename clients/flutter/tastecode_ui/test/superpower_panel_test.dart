@@ -29,6 +29,7 @@ void main() {
           connected: true,
           busy: false,
           onStart: () async {},
+          onStartTransformer: (_) async {},
           onRequestMilestone: (milestone) async {
             requested = milestone;
           },
@@ -77,6 +78,7 @@ void main() {
           connected: true,
           busy: false,
           onStart: () async {},
+          onStartTransformer: (_) async {},
           onRequestMilestone: (_) async {},
           onApprove: () async {},
           onRefresh: () async {},
@@ -89,5 +91,40 @@ void main() {
     expect(find.text('Requirement: build pairing recovery'), findsOneWidget);
     expect(
         find.text('Transformer auto-clears final spec review'), findsOneWidget);
+  });
+
+  testWidgets('Superpower panel starts transformer mode with requirement',
+      (tester) async {
+    const state = ProjectSuperpowerState.inactive();
+    var startedRequirement = '';
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SuperpowerPanel(
+          state: state,
+          connected: true,
+          busy: false,
+          onStart: () async {},
+          onStartTransformer: (requirement) async {
+            startedRequirement = requirement;
+          },
+          onRequestMilestone: (_) async {},
+          onApprove: () async {},
+          onRefresh: () async {},
+        ),
+      ),
+    ));
+
+    expect(find.text('Start brainstorming'), findsOneWidget);
+    expect(find.text('Start Transformer mode'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('superpower-transformer-requirement')),
+      'build pairing recovery',
+    );
+    await tester.pump();
+    await tester.tap(find.text('Start Transformer mode'));
+    await tester.pump();
+
+    expect(startedRequirement, 'build pairing recovery');
   });
 }
