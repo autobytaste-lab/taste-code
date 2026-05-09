@@ -1568,3 +1568,43 @@ func isolateConfigHome(t *testing.T) string {
 
 func strPtr(s string) *string                  { return &s }
 func ptrPerm(p PermissionMode) *PermissionMode { return &p }
+
+func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir settings: %v", err)
+	}
+	settings := `{
+		"monitor": {
+			"enabled": true,
+			"coordinatorURL": "ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream",
+			"token": "secret",
+			"runtimeID": "runtime-a",
+			"name": "Runtime A",
+			"labels": {"team": "ops"},
+			"snapshotIntervalMs": 2500,
+			"queueSize": 16
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	monitor := cfg.FeatureConfig.Monitor
+	if !monitor.Enabled || monitor.CoordinatorURL != "ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream" || monitor.Token != "secret" {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+	if monitor.RuntimeID != "runtime-a" || monitor.Name != "Runtime A" || monitor.Labels["team"] != "ops" {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+	if monitor.SnapshotIntervalMS != 2500 || monitor.QueueSize != 16 {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+}

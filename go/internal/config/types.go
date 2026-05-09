@@ -38,6 +38,16 @@ const DefaultSettingsJSON = `{
     "fileTreeMaxDepth": 5,
     "chatHistoryLimit": 80
   },
+  "monitor": {
+    "enabled": false,
+    "coordinatorURL": "",
+    "token": "",
+    "runtimeID": "",
+    "name": "",
+    "labels": {},
+    "snapshotIntervalMs": 5000,
+    "queueSize": 128
+  },
   "performance": {
     "auto": true,
     "toolReadParallelism": 0,
@@ -861,6 +871,9 @@ const (
 	DefaultWebUIFileTreeDepth       = 2
 	DefaultWebUIFileTreeMaxDepth    = 5
 	DefaultWebUIChatHistoryLimit    = 80
+
+	DefaultMonitorSnapshotIntervalMS = 5000
+	DefaultMonitorQueueSize          = 128
 )
 
 // WebUIConfig holds browser/mac app runtime server and workspace panel settings.
@@ -881,6 +894,25 @@ func DefaultWebUIConfig() WebUIConfig {
 		FileTreeDefaultDepth: DefaultWebUIFileTreeDepth,
 		FileTreeMaxDepth:     DefaultWebUIFileTreeMaxDepth,
 		ChatHistoryLimit:     DefaultWebUIChatHistoryLimit,
+	}
+}
+
+// MonitorConfig holds runtime-to-coordinator monitor client settings.
+type MonitorConfig struct {
+	Enabled            bool              `json:"enabled,omitempty"`
+	CoordinatorURL     string            `json:"coordinatorURL,omitempty"`
+	Token              string            `json:"token,omitempty"`
+	RuntimeID          string            `json:"runtimeID,omitempty"`
+	Name               string            `json:"name,omitempty"`
+	Labels             map[string]string `json:"labels,omitempty"`
+	SnapshotIntervalMS int               `json:"snapshotIntervalMs,omitempty"`
+	QueueSize          int               `json:"queueSize,omitempty"`
+}
+
+func DefaultMonitorConfig() MonitorConfig {
+	return MonitorConfig{
+		SnapshotIntervalMS: DefaultMonitorSnapshotIntervalMS,
+		QueueSize:          DefaultMonitorQueueSize,
 	}
 }
 
@@ -990,6 +1022,7 @@ type RuntimeFeatureConfig struct {
 	Compaction        CompactionConfig
 	HTTPClient        HTTPClientConfig
 	WebUI             WebUIConfig
+	Monitor           MonitorConfig
 	Performance       PerformanceConfig
 	KnowledgeGraph    KnowledgeGraphConfig
 	PlanMode          PlanModeConfig
@@ -1292,6 +1325,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	}
 
 	featureConfig.WebUI = DefaultWebUIConfig()
+	featureConfig.Monitor = DefaultMonitorConfig()
 	if webRaw, ok := merged["webUI"]; ok {
 		if web, ok := webRaw.(map[string]interface{}); ok {
 			cfg := featureConfig.WebUI
@@ -1320,6 +1354,42 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth
 			}
 			featureConfig.WebUI = cfg
+		}
+	}
+
+	if monitorRaw, ok := merged["monitor"]; ok {
+		if monitor, ok := monitorRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.Monitor
+			if enabled, ok := monitor["enabled"].(bool); ok {
+				cfg.Enabled = enabled
+			}
+			if coordinatorURL := firstStringValue(monitor, "coordinatorURL", "coordinator_url"); coordinatorURL != "" {
+				cfg.CoordinatorURL = coordinatorURL
+			}
+			if token := firstStringValue(monitor, "token"); token != "" {
+				cfg.Token = token
+			}
+			if runtimeID := firstStringValue(monitor, "runtimeID", "runtime_id"); runtimeID != "" {
+				cfg.RuntimeID = runtimeID
+			}
+			if name := firstStringValue(monitor, "name"); name != "" {
+				cfg.Name = name
+			}
+			if labelsRaw, ok := monitor["labels"].(map[string]interface{}); ok {
+				cfg.Labels = map[string]string{}
+				for key, value := range labelsRaw {
+					if s, ok := value.(string); ok {
+						cfg.Labels[key] = s
+					}
+				}
+			}
+			if n, ok := firstNumberMapValue(monitor, "snapshotIntervalMs", "snapshot_interval_ms"); ok && n > 0 {
+				cfg.SnapshotIntervalMS = int(n)
+			}
+			if n, ok := firstNumberMapValue(monitor, "queueSize", "queue_size"); ok && n > 0 {
+				cfg.QueueSize = int(n)
+			}
+			featureConfig.Monitor = cfg
 		}
 	}
 
@@ -2068,6 +2138,27 @@ func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, 
 		}
 	}
 	return nil, false
+}
+
+func firstNumberMapValue(values map[string]interface{}, keys ...string) (float64, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return 0, false
+	}
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
+	default:
+		return 0, false
+	}
 }
 
 func firstStringMapValue(values map[string]interface{}, keys ...string) (string, bool) {

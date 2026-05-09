@@ -1,0 +1,155 @@
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	goruntime "runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// AgentConfig controls the opt-in runtime-side monitor reporter.
+type AgentConfig struct {
+	CoordinatorURL   string
+	Token            string
+	RuntimeID        string
+	Name             string
+	Version          string
+	Workspace        string
+	Labels           map[string]string
+	Provider         string
+	Model            string
+	SnapshotInterval time.Duration
+	BackoffInitial   time.Duration
+	BackoffMax       time.Duration
+}
+
+// Agent streams runtime monitor envelopes to a central coordinator.
+type Agent struct {
+	cfg      AgentConfig
+	started  time.Time
+	sequence atomic.Uint64
+}
+
+// NewAgent creates a runtime monitor agent with safe defaults.
+func NewAgent(cfg AgentConfig) *Agent {
+	if cfg.SnapshotInterval <= 0 {
+		cfg.SnapshotInterval = 5 * time.Second
+	}
+	if cfg.BackoffInitial <= 0 {
+		cfg.BackoffInitial = 250 * time.Millisecond
+	}
+	if cfg.BackoffMax <= 0 {
+		cfg.BackoffMax = 30 * time.Second
+	}
+	if strings.TrimSpace(cfg.RuntimeID) == "" {
+		host, _ := os.Hostname()
+		host = strings.TrimSpace(host)
+		if host == "" {
+			host = "unknown"
+		}
+		cfg.RuntimeID = "runtime-" + host
+	}
+	return &Agent{cfg: cfg, started: time.Now().UTC()}
+}
+
+// Enabled reports whether the agent has the minimum config needed to connect.
+func (a *Agent) Enabled() bool {
+	if a == nil {
+		return false
+	}
+	return strings.TrimSpace(a.cfg.CoordinatorURL) != "" && strings.TrimSpace(a.cfg.Token) != ""
+}
+
+// Run connects to the coordinator and streams hello/snapshot/shutdown messages.
+// Connection failures are retried with exponential backoff until ctx is done.
+func (a *Agent) Run(ctx context.Context) {
+	if !a.Enabled() {
+		return
+	}
+	backoff := a.cfg.BackoffInitial
+	for ctx.Err() == nil {
+		if err := a.runOnce(ctx); err == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff *= 2
+		if backoff > a.cfg.BackoffMax {
+			backoff = a.cfg.BackoffMax
+		}
+	}
+}
+
+func (a *Agent) runOnce(ctx context.Context) error {
+	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}}
+	conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.cfg.CoordinatorURL, header)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.WriteJSON(a.helloEnvelope()); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(a.cfg.SnapshotInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = conn.WriteJSON(a.shutdownEnvelope())
+			return nil
+		case <-ticker.C:
+			if err := conn.WriteJSON(a.snapshotEnvelope()); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (a *Agent) helloEnvelope() Envelope {
+	host, _ := os.Hostname()
+	return a.envelope(MessageRuntimeHello, RuntimeHelloPayload{
+		Name:         a.cfg.Name,
+		Version:      a.cfg.Version,
+		Host:         host,
+		Workspace:    a.cfg.Workspace,
+		Labels:       a.cfg.Labels,
+		Capabilities: []string{"runtime_snapshot", "events", "logs"},
+	})
+}
+
+func (a *Agent) snapshotEnvelope() Envelope {
+	var mem goruntime.MemStats
+	goruntime.ReadMemStats(&mem)
+	return a.envelope(MessageRuntimeSnapshot, RuntimeSnapshotPayload{
+		MemoryBytes:   mem.Alloc,
+		Goroutines:    goruntime.NumGoroutine(),
+		UptimeSeconds: int64(time.Since(a.started).Seconds()),
+		Provider:      a.cfg.Provider,
+		Model:         a.cfg.Model,
+	})
+}
+
+func (a *Agent) shutdownEnvelope() Envelope {
+	return a.envelope(MessageRuntimeShutdown, EventPayload{Kind: "shutdown", Message: "runtime monitor agent stopped", OccurredAt: time.Now().UTC()})
+}
+
+func (a *Agent) envelope(kind string, payload any) Envelope {
+	raw, _ := json.Marshal(payload)
+	return Envelope{
+		Version:   ProtocolVersion,
+		RuntimeID: a.cfg.RuntimeID,
+		Sequence:  a.sequence.Add(1),
+		SentAt:    time.Now().UTC(),
+		Type:      kind,
+		Payload:   raw,
+	}
+}
