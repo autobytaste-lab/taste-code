@@ -972,8 +972,12 @@ class TasteCodeApi {
     String chatId, {
     String? cwd,
   }) async {
+    final trimmedChatId = chatId.trim();
+    if (trimmedChatId.isEmpty) {
+      throw TasteCodeApiException(400, 'chat id is required');
+    }
     final response = await _client.get(_uri(_withWorkspaceQuery(
-        '/api/chat-history/${Uri.encodeComponent(chatId)}', cwd)));
+        '/api/chat-history/${Uri.encodeComponent(trimmedChatId)}', cwd)));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
