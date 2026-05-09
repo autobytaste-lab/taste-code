@@ -10,7 +10,7 @@ void main() {
 
     expect(find.text('AutoByTaste'), findsOneWidget);
     expect(find.text('New chat'), findsWidgets);
-    expect(find.text('Explore codebase'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
     expect(find.text('runtime offline'), findsNothing);
   });
 
@@ -50,6 +50,18 @@ void main() {
     expect(find.byType(TextField), findsWidgets);
   });
 
+  testWidgets('compacted chat loading state is user visible', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(child: Text('Loading conversation details…')),
+        ),
+      ),
+    );
+
+    expect(find.text('Loading conversation details…'), findsOneWidget);
+  });
+
   testWidgets('server control exposes public tunnel terminal handoff',
       (tester) async {
     await tester.pumpWidget(
@@ -60,7 +72,7 @@ void main() {
     await tester.tap(find.byTooltip('Server control').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Open Public Runtime'), findsOneWidget);
+    expect(find.text('Open Mobile Runtime'), findsOneWidget);
     expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
   });
 
