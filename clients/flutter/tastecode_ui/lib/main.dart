@@ -35,6 +35,7 @@ const _defaultApiBaseUrl = String.fromEnvironment(
 const _blue = Color(0xff7dd3fc);
 const _appBackground = Color(0xff151923);
 const _surface = Color(0xff202635);
+const _conversationBackground = Color(0xff000000);
 const _sidebarBackground = Color(0xff171c28);
 const _line = Color(0xff3b4352);
 const _text = Color(0xfff2f4f8);
@@ -4792,7 +4793,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   Widget _buildNewChatLanding() {
     return Container(
-      color: _surface,
+      color: _conversationBackground,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final minHeight =
@@ -4853,7 +4854,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final hydrationError = _chatHydrationErrors[_activeChatId];
     if (hydrationError != null) {
       return Container(
-        color: _surface,
+        color: _conversationBackground,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -4878,7 +4879,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     if (_hydratingChatIds.contains(_activeChatId)) {
       return Container(
-        color: _surface,
+        color: _conversationBackground,
         child: const Center(
           child: Text(
             'Loading conversation details…',
@@ -4889,7 +4890,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     if (_messages.isEmpty) {
       return Container(
-        color: _surface,
+        color: _conversationBackground,
         child: const Center(
           child: Text(
             'Start a TasteCode turn or run a slash command.',
@@ -4899,7 +4900,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       );
     }
     return Container(
-      color: _surface,
+      color: _conversationBackground,
       child: ListView.builder(
         controller: _scrollController,
         padding: EdgeInsets.fromLTRB(

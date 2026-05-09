@@ -33,10 +33,8 @@ func RenderHelp() string {
 	b.WriteString("      Show the current local workspace status snapshot\n")
 	b.WriteString("  tastecode sandbox\n")
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
-	b.WriteString("  tastecode doctor\n")
-	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
-	b.WriteString("  tastecode diagnostics [session-id|--session SESSION]\n")
-	b.WriteString("      Inspect grouped failed tool-call diagnostics for a session\n")
+	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto]\n")
+	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor\n")
 	b.WriteString("  tastecode auth [status|login|refresh]\n")
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
 	b.WriteString("  tastecode acp [serve]\n")
@@ -107,10 +105,14 @@ func RenderHelpTopic(topic string) string {
 
 	case "doctor":
 		return `Doctor
-  Usage            tastecode doctor
-  Purpose          diagnose local auth, config, workspace, sandbox, and build metadata
-  Output           local-only health report; no provider request or session resume required
-  Related          /doctor · tastecode --resume latest /doctor`
+  Usage            tastecode doctor [session-id]
+                   tastecode doctor --session <session-id>
+                   tastecode doctor [session-id] --agent allow|auto
+  Purpose          inspect grouped failed tool-call diagnostics stored under ~/.tastecode/doctor/
+  Output           session list when no session is provided; grouped issues for a selected session
+  Agent            --agent allow starts a planning agent; --fix allow starts an auto-fix agent and writes fix_status.json
+  Auto             --agent auto/--fix auto only starts when exactly one session exists
+  Related          failed tool calls · ~/.tastecode/doctor/<session-id>/issues.json · fix_status.json`
 
 	case "acp":
 		return `ACP / Zed
@@ -146,14 +148,6 @@ func RenderHelpTopic(topic string) string {
   Lookup roots     project .claude/.tastecode/.codex/.agents/.omc, then user/global compatibility roots
   Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
   Related          /skills · Skill tool`
-
-	case "diagnostics":
-		return `Diagnostics
-  Usage            tastecode diagnostics [session-id]
-                   tastecode diagnostics --session <session-id>
-  Purpose          inspect grouped failed tool-call diagnostics stored under .tastecode/diagnostics/
-  Output           issue fingerprints, counts, latest errors, and events.jsonl location
-  Related          failed tool calls · .tastecode/diagnostics/<session-id>/issues.json`
 
 	case "monitor":
 		return `Monitor

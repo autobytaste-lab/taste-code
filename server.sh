@@ -156,7 +156,11 @@ echo "Building TasteCode runtime"
 
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
 if [[ "$ENABLE_TUNNEL" == "1" ]]; then
-  runtime_args+=(--cloudflare-tunnel)
+  if [[ "$TUNNEL_MODE" == "auto" ]]; then
+    runtime_args+=(--auto-tunnel)
+  else
+    runtime_args+=(--cloudflare-tunnel)
+  fi
 fi
 
 echo "Starting TasteCode runtime on ${WEB_HOST}:${WEB_PORT}"
@@ -176,7 +180,11 @@ if [[ "$WEB_HOST" == "0.0.0.0" || "$WEB_HOST" == "::" || "$WEB_HOST" == "[::]" ]
   fi
 fi
 if [[ "$ENABLE_TUNNEL" == "1" ]]; then
-  echo "Cloudflare tunnel enabled; log: $SERVER_LOG"
+  if [[ "$TUNNEL_MODE" == "auto" ]]; then
+    echo "Cloudflare tunnel auto mode enabled; log: $SERVER_LOG"
+  else
+    echo "Cloudflare tunnel enabled; log: $SERVER_LOG"
+  fi
 else
   echo "Runtime log: $SERVER_LOG"
 fi
@@ -233,13 +241,22 @@ if [[ "$ENABLE_TUNNEL" == "1" ]]; then
     sleep 0.5
   done
   if [[ "$tunnel_ready" != "1" ]]; then
-    echo "server.sh: timed out waiting for Cloudflare tunnel URL. Log: $SERVER_LOG" >&2
-    tail -120 "$SERVER_LOG" >&2 || true
-    exit 1
+    if [[ "$TUNNEL_MODE" == "auto" ]]; then
+      echo "server.sh: Cloudflare tunnel was not ready; continuing with localhost + LAN only. Log: $SERVER_LOG" >&2
+      tail -120 "$SERVER_LOG" >&2 || true
+    else
+      echo "server.sh: timed out waiting for Cloudflare tunnel URL. Log: $SERVER_LOG" >&2
+      tail -120 "$SERVER_LOG" >&2 || true
+      exit 1
+    fi
   fi
 fi
 
 echo "TasteCode runtime is ready at $DISPLAY_BASE"
-echo "Use a LAN URL on the same Wi-Fi, or the Cloudflare URL for public network access."
+if [[ "$ENABLE_TUNNEL" == "1" && "${tunnel_ready:-0}" == "1" ]]; then
+  echo "Use a LAN URL on the same Wi-Fi, or the Cloudflare URL for public network access."
+else
+  echo "Use a LAN URL on the same Wi-Fi for mobile access."
+fi
 echo "Press Ctrl+C to stop the server."
 wait "$SERVER_PID"

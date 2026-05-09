@@ -86,10 +86,7 @@ func main() {
 		printSandboxStatus(a.OutputFormat)
 
 	case *cli.Doctor:
-		runDoctor(a.OutputFormat)
-
-	case *cli.Diagnostics:
-		runDiagnostics(a.SessionID, a.OutputFormat)
+		runDoctor(a.SessionID, a.AgentMode, a.FixMode, a.OutputFormat)
 
 	case *cli.Auth:
 		if err := runAuthCommand(a.Args, a.OutputFormat); err != nil {
@@ -264,16 +261,39 @@ func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.A
 	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
 }
 
-func runDiagnostics(sessionID string, format cli.OutputFormat) {
+func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
 		return
 	}
 	sessionID = strings.TrimSpace(sessionID)
+	agentMode = strings.ToLower(strings.TrimSpace(agentMode))
+	fixMode = strings.ToLower(strings.TrimSpace(fixMode))
 	if sessionID == "" {
-		printAvailableDiagnosticSessions(cwd, format)
-		return
+		if agentMode == "auto" || agentMode == "allow" || fixMode == "auto" || fixMode == "allow" {
+			sessions, err := availableDiagnosticSessions(cwd)
+			if err != nil {
+				if format == cli.OutputJSON {
+					_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"kind": "diagnostics_sessions", "sessions": sessions, "error": err.Error()})
+					return
+				}
+				fmt.Printf("Could not list diagnostics: %v\n", err)
+				return
+			}
+			if len(sessions) == 1 {
+				sessionID = sessions[0]
+			} else {
+				printAvailableDiagnosticSessions(cwd, format)
+				if format != cli.OutputJSON && len(sessions) > 1 {
+					fmt.Println("Choose a session id before running doctor with --agent.")
+				}
+				return
+			}
+		} else {
+			runLocalDoctorWithDiagnosticSessions(cwd, format)
+			return
+		}
 	}
 	summary, issuesPath, err := loadDiagnosticsSummary(cwd, sessionID)
 	if err != nil {
@@ -288,7 +308,48 @@ func runDiagnostics(sessionID string, format cli.OutputFormat) {
 		}
 		fmt.Printf("No diagnostics found for session %s\n", sessionID)
 		fmt.Printf("Expected: %s\n", issuesPath)
-		fmt.Println("Run `tastecode diagnostics` to list sessions with diagnostics.")
+		fmt.Println("Run `tastecode doctor` to list sessions with doctor diagnostics.")
+		return
+	}
+	if fixMode == "allow" || fixMode == "auto" {
+		fix, err := startDiagnosticsFixAgent(cwd, summary, issuesPath)
+		if format == cli.OutputJSON {
+			payload := map[string]any{"kind": "diagnostics_fix", "summary": summary, "fix_status": fix}
+			if err != nil {
+				payload["error"] = err.Error()
+			}
+			_ = json.NewEncoder(os.Stdout).Encode(payload)
+			return
+		}
+		printDiagnosticsSummary(summary, issuesPath)
+		fmt.Println()
+		printDiagnosticsFixStatus(fix, err)
+		return
+	}
+	if agentMode == "allow" || agentMode == "auto" {
+		agent, err := startDiagnosticsPlanningAgent(cwd, summary, issuesPath)
+		if format == cli.OutputJSON {
+			payload := map[string]any{"kind": "diagnostics_agent", "summary": summary}
+			if agent != nil {
+				payload["agent"] = agent
+			}
+			if err != nil {
+				payload["error"] = err.Error()
+			}
+			_ = json.NewEncoder(os.Stdout).Encode(payload)
+			return
+		}
+		printDiagnosticsSummary(summary, issuesPath)
+		fmt.Println()
+		if err != nil {
+			fmt.Printf("Diagnostics planning agent failed to start: %v\n", err)
+			return
+		}
+		fmt.Println("Diagnostics planning agent started")
+		fmt.Printf("  Agent ID       %s\n", agent.AgentID)
+		fmt.Printf("  Status         %s\n", agent.Status)
+		fmt.Printf("  Manifest       %s\n", agent.ManifestFile)
+		fmt.Printf("  Plan output    %s\n", agent.OutputFile)
 		return
 	}
 	if format == cli.OutputJSON {
@@ -298,8 +359,209 @@ func runDiagnostics(sessionID string, format cli.OutputFormat) {
 	printDiagnosticsSummary(summary, issuesPath)
 }
 
+type diagnosticsFixStatus struct {
+	Kind        string                `json:"kind"`
+	SessionID   string                `json:"session_id"`
+	Status      string                `json:"status"`
+	FixedIssue  string                `json:"fixed_issue,omitempty"`
+	FixedIssues []string              `json:"fixed_issues,omitempty"`
+	Agent       *toolspkg.AgentOutput `json:"agent,omitempty"`
+	Error       string                `json:"error,omitempty"`
+	UpdatedAt   string                `json:"updated_at"`
+	IssuesPath  string                `json:"issues_path"`
+	StatusPath  string                `json:"status_path"`
+}
+
+func startDiagnosticsFixAgent(cwd string, summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) (diagnosticsFixStatus, error) {
+	status := diagnosticsFixStatus{
+		Kind:       "diagnostics_fix_status",
+		SessionID:  summary.SessionID,
+		Status:     "starting",
+		UpdatedAt:  time.Now().UTC().Format(time.RFC3339Nano),
+		IssuesPath: issuesPath,
+		StatusPath: filepath.Join(filepath.Dir(issuesPath), "fix_status.json"),
+	}
+	status.FixedIssues = diagnosticsFixedIssueLabels(summary)
+	if len(status.FixedIssues) > 0 {
+		status.FixedIssue = status.FixedIssues[0]
+	}
+	agent, err := startDiagnosticsAgent(cwd, "diagnostics-fix", "implement", "Attempt to fix TasteCode tool diagnostics and report exactly what issue was fixed", buildDiagnosticsFixPrompt(summary, issuesPath))
+	status.Agent = agent
+	if err != nil {
+		status.Status = "failed"
+		status.Error = err.Error()
+	} else {
+		status.Status = "fix_started"
+	}
+	if writeErr := writeDiagnosticsFixStatus(status); writeErr != nil && err == nil {
+		status.Status = "failed"
+		status.Error = writeErr.Error()
+		err = writeErr
+	}
+	return status, err
+}
+
+func writeDiagnosticsFixStatus(status diagnosticsFixStatus) error {
+	if status.StatusPath == "" {
+		return fmt.Errorf("doctor fix status path is empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(status.StatusPath), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(status, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(status.StatusPath, append(data, '\n'), 0644)
+}
+
+func readDiagnosticsFixStatus(issuesPath string) (diagnosticsFixStatus, bool) {
+	statusPath := filepath.Join(filepath.Dir(issuesPath), "fix_status.json")
+	data, err := os.ReadFile(statusPath)
+	if err != nil {
+		return diagnosticsFixStatus{}, false
+	}
+	var status diagnosticsFixStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		return diagnosticsFixStatus{}, false
+	}
+	if status.StatusPath == "" {
+		status.StatusPath = statusPath
+	}
+	return status, true
+}
+
+func diagnosticsFixedIssueLabels(summary runtimepkg.ToolErrorDiagnosticsSummary) []string {
+	issues := append([]runtimepkg.ToolErrorDiagnosticIssue{}, summary.Issues...)
+	sort.SliceStable(issues, func(i, j int) bool {
+		if issues[i].Count == issues[j].Count {
+			return issues[i].Fingerprint < issues[j].Fingerprint
+		}
+		return issues[i].Count > issues[j].Count
+	})
+	labels := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		tool := firstNonEmptyString(issue.ToolName, issue.CanonicalToolName)
+		if tool == "" {
+			tool = "tool"
+		}
+		label := fmt.Sprintf("%s: %s", tool, issue.Fingerprint)
+		if issue.LatestError != "" {
+			label = fmt.Sprintf("%s (%s)", label, issue.LatestError)
+		}
+		labels = append(labels, label)
+	}
+	return labels
+}
+
+func printDiagnosticsFixStatus(status diagnosticsFixStatus, err error) {
+	fmt.Println("Doctor auto-fix")
+	if err != nil {
+		fmt.Printf("  Status         failed\n")
+		fmt.Printf("  Error          %v\n", err)
+		if status.StatusPath != "" {
+			fmt.Printf("  Status file    %s\n", status.StatusPath)
+		}
+		return
+	}
+	fmt.Printf("  Status         %s\n", status.Status)
+	if status.FixedIssue != "" {
+		fmt.Printf("  Fixed issue    %s\n", status.FixedIssue)
+	}
+	if status.Agent != nil {
+		fmt.Printf("  Agent ID       %s\n", status.Agent.AgentID)
+		fmt.Printf("  Agent status   %s\n", status.Agent.Status)
+		fmt.Printf("  Output         %s\n", status.Agent.OutputFile)
+	}
+	fmt.Printf("  Status file    %s\n", status.StatusPath)
+}
+
+func startDiagnosticsPlanningAgent(cwd string, summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) (*toolspkg.AgentOutput, error) {
+	return startDiagnosticsAgent(cwd, "diagnostics-plan", "plan", "Analyze TasteCode tool diagnostics and write a fix plan", buildDiagnosticsPlanningPrompt(summary, issuesPath))
+}
+
+func startDiagnosticsAgent(cwd, name, responsibility, description, prompt string) (*toolspkg.AgentOutput, error) {
+	subagentType := "Plan"
+	if responsibility == "implement" {
+		subagentType = "Implement"
+	}
+	privacy := "allow_cloud"
+	workspaceDir := cwd
+	isolateWorkspace := false
+	store := toolspkg.NewAgentStore(filepath.Join(cwd, ".tastecode", "agents"))
+	return store.ExecuteAgent(toolspkg.AgentInput{
+		Description:      description,
+		Prompt:           prompt,
+		SubagentType:     &subagentType,
+		Name:             &name,
+		Responsibility:   &responsibility,
+		Privacy:          &privacy,
+		WorkspaceDir:     &workspaceDir,
+		IsolateWorkspace: &isolateWorkspace,
+	})
+}
+
+func buildDiagnosticsPlanningPrompt(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Analyze TasteCode tool error diagnostics and write a concrete plan to fix the issue.\n\n")
+	fmt.Fprintf(&b, "Session: %s\n", summary.SessionID)
+	if summary.WorkspaceRoot != "" {
+		fmt.Fprintf(&b, "Workspace: %s\n", summary.WorkspaceRoot)
+	}
+	fmt.Fprintf(&b, "Issues file: %s\n", issuesPath)
+	fmt.Fprintf(&b, "Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	fmt.Fprintf(&b, "Total events: %d\nIssue count: %d\n\n", summary.TotalEvents, summary.IssueCount)
+	if len(summary.Issues) == 0 {
+		b.WriteString("No grouped issues are present. Inspect the diagnostics files and explain whether this is expected.\n")
+	} else {
+		b.WriteString("Grouped issues:\n")
+		for i, issue := range summary.Issues {
+			fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q\n",
+				i+1,
+				issue.Fingerprint,
+				firstNonEmptyString(issue.ToolName, issue.CanonicalToolName),
+				issue.Count,
+				issue.LatestError,
+				issue.NormalizedError,
+			)
+		}
+	}
+	b.WriteString("\nDeliverables:\n")
+	b.WriteString("- Identify the most likely root cause from the grouped diagnostics.\n")
+	b.WriteString("- Name the files or commands that should be inspected next.\n")
+	b.WriteString("- Write a step-by-step fix plan with verification commands.\n")
+	b.WriteString("- Do not modify files; this agent should only produce a plan.\n")
+	return b.String()
+}
+
+func buildDiagnosticsFixPrompt(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Auto-fix TasteCode tool error diagnostics when a safe local fix is possible.\n\n")
+	fmt.Fprintf(&b, "Session: %s\n", summary.SessionID)
+	if summary.WorkspaceRoot != "" {
+		fmt.Fprintf(&b, "Workspace: %s\n", summary.WorkspaceRoot)
+	}
+	fmt.Fprintf(&b, "Issues file: %s\n", issuesPath)
+	fmt.Fprintf(&b, "Status file to update: %s\n", filepath.Join(filepath.Dir(issuesPath), "fix_status.json"))
+	fmt.Fprintf(&b, "Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	fmt.Fprintf(&b, "Total events: %d\nIssue count: %d\n\n", summary.TotalEvents, summary.IssueCount)
+	for i, issue := range summary.Issues {
+		fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q\n", i+1, issue.Fingerprint, firstNonEmptyString(issue.ToolName, issue.CanonicalToolName), issue.Count, issue.LatestError, issue.NormalizedError)
+	}
+	b.WriteString("\nInstructions:\n")
+	b.WriteString("- Inspect the diagnostics files and repository.\n")
+	b.WriteString("- Apply only safe, local, targeted fixes for the reported issue.\n")
+	b.WriteString("- If the issue is user command failure/no-op or cannot be safely fixed, do not change code; explain why.\n")
+	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, and remaining work.\n")
+	b.WriteString("- Re-run relevant tests or commands when practical.\n")
+	return b.String()
+}
+
 func diagnosticsRoot(cwd string) string {
-	return filepath.Join(cwd, ".tastecode", "diagnostics")
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".tastecode", "doctor")
+	}
+	return filepath.Join(cwd, ".tastecode", "doctor")
 }
 
 func loadDiagnosticsSummary(cwd, sessionID string) (runtimepkg.ToolErrorDiagnosticsSummary, string, error) {
@@ -368,14 +630,14 @@ func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 		return
 	}
 	if len(sessions) == 0 {
-		fmt.Printf("No diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
+		fmt.Printf("No doctor diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
 		return
 	}
 	fmt.Println("Available sessions:")
 	for _, sessionID := range sessions {
 		fmt.Printf("  %s\n", sessionID)
 	}
-	fmt.Println("Run: tastecode diagnostics <session-id>")
+	fmt.Println("Run: tastecode doctor <session-id>")
 }
 
 func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) {
@@ -391,6 +653,13 @@ func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, iss
 	fmt.Printf("Issues: %d\n", summary.IssueCount)
 	fmt.Printf("Issues file: %s\n", issuesPath)
 	fmt.Printf("Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	if status, ok := readDiagnosticsFixStatus(issuesPath); ok {
+		fmt.Printf("Fix status: %s\n", status.Status)
+		if status.FixedIssue != "" {
+			fmt.Printf("Fixed issue: %s\n", status.FixedIssue)
+		}
+		fmt.Printf("Fix status file: %s\n", status.StatusPath)
+	}
 	if len(summary.Issues) == 0 {
 		return
 	}
@@ -561,7 +830,7 @@ func sandboxStatusOutputFromTools(status toolspkg.SandboxStatus) sandboxStatusOu
 	}
 }
 
-func runDoctor(format cli.OutputFormat) {
+func runLocalDoctor(format cli.OutputFormat) {
 	checks := collectDoctorChecks()
 	summary := summarizeDoctorChecks(checks)
 	if format == cli.OutputJSON {
@@ -585,6 +854,53 @@ func runDoctor(format cli.OutputFormat) {
 	for _, check := range checks {
 		fmt.Printf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message)
 	}
+}
+
+func runLocalDoctorWithDiagnosticSessions(cwd string, format cli.OutputFormat) {
+	checks := collectDoctorChecks()
+	summary := summarizeDoctorChecks(checks)
+	sessions, sessionsErr := availableDiagnosticSessions(cwd)
+	if format == cli.OutputJSON {
+		payload := map[string]interface{}{
+			"kind":                "doctor",
+			"checks":              checks,
+			"summary":             summary,
+			"diagnostic_sessions": sessions,
+			"diagnostics_root":    diagnosticsRoot(cwd),
+		}
+		if sessionsErr != nil {
+			payload["diagnostic_sessions_error"] = sessionsErr.Error()
+		}
+		data, err := json.Marshal(payload)
+		if err != nil {
+			fmt.Println(`{"kind":"doctor","checks":[],"summary":{"total":0,"ok":0,"warnings":0,"failures":1},"error":"marshal doctor output"}`)
+			return
+		}
+		fmt.Println(string(data))
+		return
+	}
+
+	fmt.Println("Doctor")
+	fmt.Printf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures)
+	fmt.Println("  Checks")
+	for _, check := range checks {
+		fmt.Printf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message)
+	}
+	fmt.Println()
+	fmt.Println("Tool Error Diagnostics")
+	if sessionsErr != nil {
+		fmt.Printf("  Could not list diagnostics: %v\n", sessionsErr)
+		return
+	}
+	if len(sessions) == 0 {
+		fmt.Printf("  No doctor diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
+		return
+	}
+	fmt.Println("  Available sessions:")
+	for _, sessionID := range sessions {
+		fmt.Printf("    %s\n", sessionID)
+	}
+	fmt.Println("  Run: tastecode doctor <session-id>")
 }
 
 func runAuthCommand(args string, format cli.OutputFormat) error {
@@ -2241,10 +2557,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			return handle.Path
 		},
 		SaveSession: func() error {
-			return sess.SaveToPath(handle.Path)
+			return saveManagedSessionWithRetention(store, sess, handle)
 		},
 		LoadSession: func(reference string) (*session.Session, string, error) {
-			if err := sess.SaveToPath(handle.Path); err != nil {
+			if err := saveManagedSessionWithRetention(store, sess, handle); err != nil {
 				return nil, "", fmt.Errorf("save current session: %w", err)
 			}
 			loaded, err := store.LoadSession(reference)
@@ -2290,7 +2606,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			return store.ListSessions()
 		},
 		ForkSession: func(branchName string) (*session.Session, string, error) {
-			if err := sess.SaveToPath(handle.Path); err != nil {
+			if err := saveManagedSessionWithRetention(store, sess, handle); err != nil {
 				return nil, "", fmt.Errorf("save current session: %w", err)
 			}
 			branchName = strings.TrimSpace(branchName)
@@ -2631,6 +2947,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
 					return runAssistantTurn(ctx, buildSuperpowerLivePrompt(input, output), emit)
 				}
+				if shouldRunDoctorLive(input, output) {
+					return runAssistantTurn(ctx, buildDoctorLivePrompt(input, output), emit)
+				}
 				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
 						ContextWindow: estimatedTUIContextWindow(rt, client.Model(), len(input)+len(output)),
@@ -2832,10 +3151,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				return state.handle.Path
 			},
 			SaveSession: func() error {
-				return state.session.SaveToPath(state.handle.Path)
+				return saveManagedSessionWithRetention(chatStore, state.session, state.handle)
 			},
 			LoadSession: func(reference string) (*session.Session, string, error) {
-				if err := state.session.SaveToPath(state.handle.Path); err != nil {
+				if err := saveManagedSessionWithRetention(chatStore, state.session, state.handle); err != nil {
 					return nil, "", fmt.Errorf("save current session: %w", err)
 				}
 				loaded, err := chatStore.LoadSession(reference)
@@ -2863,7 +3182,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				return chatStore.ListSessions()
 			},
 			ForkSession: func(branchName string) (*session.Session, string, error) {
-				if err := state.session.SaveToPath(state.handle.Path); err != nil {
+				if err := saveManagedSessionWithRetention(chatStore, state.session, state.handle); err != nil {
 					return nil, "", fmt.Errorf("save current session: %w", err)
 				}
 				branchName = strings.TrimSpace(branchName)
@@ -3084,6 +3403,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					}
 					tunnelURL, cleanup, tunnelErr := startCloudflareQuickTunnel(context.Background(), localURL, os.Stdout)
 					if tunnelErr != nil {
+						if webOptions.AutoTunnel {
+							fmt.Fprintf(os.Stdout, "Cloudflare tunnel failed; continuing with localhost + LAN only: %v\n", tunnelErr)
+							return "", nil, nil
+						}
 						return "", nil, fmt.Errorf("Cloudflare tunnel failed: %w", tunnelErr)
 					}
 					return tunnelURL, cleanup, nil
@@ -3148,6 +3471,11 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						return runtimepkg.SuperpowerState{}.PublicStatus()
 					}
 					return rt.SuperpowerState().PublicStatus()
+				},
+				SetSuperpower: func(state runtimepkg.SuperpowerState) {
+					if rt != nil {
+						rt.SetSuperpowerState(state)
+					}
 				},
 
 				Addr:              addr,
@@ -3298,12 +3626,22 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		printLegacyReplBanner(client.Model(), firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()), sess.SessionID, handle.Path, reasoningEffort, theme, baseCommit, allowBroadCwd)
 		runLegacyReplLoop(context.Background(), submit)
 	}
-	if saveErr := sess.SaveToPath(handle.Path); saveErr != nil {
+	if saveErr := saveManagedSessionWithRetention(store, sess, handle); saveErr != nil {
 		monitor.Error("repl.session_save_failed", saveErr, "session_id", sess.SessionID, "path", handle.Path)
 		fmt.Fprintf(os.Stderr, "error saving session: %v\n", saveErr)
 	} else {
 		monitor.Info("repl.session_saved", "session_id", sess.SessionID, "path", handle.Path)
 	}
+}
+
+func saveManagedSessionWithRetention(store *session.SessionStore, sess *session.Session, handle session.SessionHandle) error {
+	if store == nil || sess == nil {
+		if sess != nil {
+			return sess.SaveToPath(handle.Path)
+		}
+		return fmt.Errorf("session is nil")
+	}
+	return store.SaveSession(sess, handle)
 }
 
 func isInteractiveTerminal(f *os.File) bool {
@@ -3972,6 +4310,43 @@ func gsdInternalAnswerCommand(answer string) string {
 func gsdOutputHasInteractivePrompt(output string) bool {
 	_, ok := parseGSDDiscoveryPrompt(output)
 	return ok
+}
+
+func shouldRunDoctorLive(input string, output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	if !strings.HasPrefix(lower, "/doctor") {
+		return false
+	}
+	fields := strings.Fields(lower)
+	if len(fields) >= 2 && (fields[1] == "help" || fields[1] == "--help" || fields[1] == "-h") {
+		return false
+	}
+	trimmed := strings.TrimSpace(output)
+	if !strings.Contains(trimmed, "Session diagnostics") || !strings.Contains(trimmed, "Issues file") {
+		return false
+	}
+	if strings.Contains(trimmed, "Status           missing") || strings.Contains(trimmed, "no grouped tool-error issues") {
+		return false
+	}
+	return strings.Contains(trimmed, "Status           warning") || strings.Contains(trimmed, "grouped tool-error issues")
+}
+
+func buildDoctorLivePrompt(command string, output string) string {
+	var b strings.Builder
+	b.WriteString("Start live TasteCode doctor diagnostics repair now.\n\n")
+	b.WriteString("The user ran: ")
+	b.WriteString(strings.TrimSpace(command))
+	b.WriteString("\n\nDoctor returned this diagnostics status:\n")
+	b.WriteString(strings.TrimSpace(output))
+	b.WriteString("\n\nYour task:\n")
+	b.WriteString("- Do not only summarize the doctor output. Move the reported ~/.tastecode/doctor session issue into the active conversation and start fixing it now.\n")
+	b.WriteString("- Read the referenced issues.json and events.jsonl files, then inspect the current repository/workspace paths implicated by the tool error.\n")
+	b.WriteString("- Identify the repeated failure's root cause from the latest input, latest output, normalized error, fingerprint, tool name, and workspace root.\n")
+	b.WriteString("- Apply only safe, local, targeted fixes when the cause is in this repository or TasteCode command/runtime code. If the issue is credentials, unavailable external service, a user command error, or unsafe to auto-fix, explain exactly why and provide the next command/user action.\n")
+	b.WriteString("- Update the doctor fix_status.json file in the same diagnostics directory with status, fixed_issue/fixed_issues, updated_at, verification evidence, changed files, and remaining work when possible.\n")
+	b.WriteString("- Run focused verification commands or tests for any code changes. Re-run /doctor or explain how the user can confirm the issue count stops increasing.\n")
+	b.WriteString("- Finish with what was fixed, files changed, verification results, and any residual manual steps.\n")
+	return b.String()
 }
 
 func shouldRunSuperpowerLive(input string, output string) bool {
@@ -5471,7 +5846,7 @@ func handleReplSlashCommand(
 		}
 		switch subcommand {
 		case "new", "n":
-			if err := (*sess).SaveToPath(handle.Path); err != nil {
+			if err := saveManagedSessionWithRetention(store, *sess, *handle); err != nil {
 				return fmt.Sprintf("error saving session: %v", err), true
 			}
 			cwd := store.WorkspaceRoot()

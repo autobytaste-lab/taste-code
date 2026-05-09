@@ -69,7 +69,9 @@ type InputContentBlock struct {
 	Text       *string              `json:"text,omitempty"`
 	ID         *string              `json:"id,omitempty"`
 	Name       *string              `json:"name,omitempty"`
+	Title      *string              `json:"title,omitempty"`
 	Input      *json.RawMessage     `json:"input,omitempty"`
+	Source     *json.RawMessage     `json:"source,omitempty"`
 	ToolUseID  *string              `json:"tool_use_id,omitempty"`
 	ToolResult *[]ToolResultContent `json:"content,omitempty"`
 	IsError    *bool                `json:"is_error,omitempty"`

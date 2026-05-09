@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
@@ -183,47 +184,51 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 }
 
 type bubbleREPLModel struct {
-	ctx               context.Context
-	cancel            context.CancelFunc
-	cfg               BubbleREPLConfig
-	submit            BubbleREPLSubmit
-	width             int
-	height            int
-	input             []rune
-	cursor            int
-	queuedInputs      []bubbleQueuedInput
-	nextQueueID       int
-	history           []bubbleEntry
-	status            string
-	busy              bool
-	frame             int
-	finish            string
-	streamCh          chan tea.Msg
-	ctxUsed           uint32
-	ctxMax            uint32
-	llmOutputTokens   uint32
-	llmTokenSpeed     float64
-	llmPromptTime     time.Duration
-	llmTTFT           time.Duration
-	llmDecodeTime     time.Duration
-	turnChangedFiles  []string
-	turnChangedStats  []changedFileSummary
-	turnSummaryIndex  int
-	compactionNotice  string
-	copyNotice        string
-	workforceTeams    map[string]BubbleREPLTeamStatus
-	workforceAgents   map[string]BubbleREPLAgentStatus
-	lastWorkforcePoll time.Time
-	superpowerStatus  *runtimepkg.SuperpowerPublicStatus
-	scroll            int
-	followTail        bool
-	showToolOutput    bool
-	askPrompt         *BubbleREPLAskPrompt
-	askSelected       int
-	askMultiSelected  map[int]bool
-	slashSelected     int
-	errText           string
-	quitting          bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	cfg                BubbleREPLConfig
+	submit             BubbleREPLSubmit
+	width              int
+	height             int
+	input              []rune
+	cursor             int
+	promptHistory      []string
+	promptHistoryPos   int
+	promptHistoryDraft string
+	queuedInputs       []bubbleQueuedInput
+	nextQueueID        int
+	history            []bubbleEntry
+	status             string
+	busy               bool
+	frame              int
+	finish             string
+	streamCh           chan tea.Msg
+	ctxUsed            uint32
+	ctxMax             uint32
+	llmOutputTokens    uint32
+	llmTokenSpeed      float64
+	llmPromptTime      time.Duration
+	llmTTFT            time.Duration
+	llmDecodeTime      time.Duration
+	turnChangedFiles   []string
+	turnChangedStats   []changedFileSummary
+	turnSummaryIndex   int
+	currentToolLoop    int
+	compactionNotice   string
+	copyNotice         string
+	workforceTeams     map[string]BubbleREPLTeamStatus
+	workforceAgents    map[string]BubbleREPLAgentStatus
+	lastWorkforcePoll  time.Time
+	superpowerStatus   *runtimepkg.SuperpowerPublicStatus
+	scroll             int
+	followTail         bool
+	showToolOutput     bool
+	askPrompt          *BubbleREPLAskPrompt
+	askSelected        int
+	askMultiSelected   map[int]bool
+	slashSelected      int
+	errText            string
+	quitting           bool
 }
 
 type bubbleQueuedInput struct {
@@ -238,6 +243,7 @@ type bubbleEntry struct {
 	ToolUseID     string
 	ToolName      string
 	ToolInput     string
+	ToolLoopID    int
 	IsError       bool
 	Running       bool
 	Parallel      bool
@@ -334,8 +340,8 @@ const workforcePollInterval = 2 * time.Second
 func bubbleREPLProgramOptions() []tea.ProgramOption {
 	// Do not enable Bubble Tea mouse tracking here. Terminal mouse tracking
 	// captures drag events, which prevents the terminal emulator from scanning
-	// and selecting conversation text for copy/paste. Keyboard PageUp/PageDown
-	// remain available for scrollback inside the alt-screen UI.
+	// and selecting conversation text for copy/paste. Scrollback is handled by
+	// terminal/native mouse scrolling; PageUp/PageDown recall input history.
 	return []tea.ProgramOption{tea.WithAltScreen()}
 }
 
@@ -351,6 +357,7 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 		ctxMax:           cfg.ContextMax,
 		followTail:       true,
 		history:          nil,
+		promptHistoryPos: -1,
 		nextQueueID:      1,
 		turnSummaryIndex: -1,
 		workforceTeams:   map[string]BubbleREPLTeamStatus{},
@@ -420,6 +427,9 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bubbleStreamDeltaMsg:
 		if msg.Text == "" {
 			return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
+		}
+		if m.lastHistoryRole() == "tool" {
+			m.currentToolLoop = 0
 		}
 		m.appendStreamingAssistant(msg.Text)
 		m.scrollAfterHistoryChange()
@@ -604,6 +614,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.slashSelected = 0
 				return m, m.prepareClipboardCopy(m.copyCommandText(text), copyCommandLabel(text))
 			}
+			m.rememberPrompt(displayText)
 			if m.busy {
 				m.enqueueInput(submittedText, displayText)
 				m.input = nil
@@ -619,6 +630,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor == 0 || len(m.input) == 0 {
 				return m, nil
 			}
+			m.resetPromptHistoryNavigation()
 			m.input = append(m.input[:m.cursor-1], m.input[m.cursor:]...)
 			m.cursor--
 			m.clampSlashSelection()
@@ -640,10 +652,10 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = len(m.input)
 			return m, nil
 		case tea.KeyPgUp:
-			m.scrollBy(-m.visibleHistoryLines())
+			m.recallPromptHistory(-1)
 			return m, nil
 		case tea.KeyPgDown:
-			m.scrollBy(m.visibleHistoryLines())
+			m.recallPromptHistory(1)
 			return m, nil
 		case tea.KeyUp:
 			if m.askPrompt != nil && m.moveAskSelection(-1) {
@@ -669,6 +681,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case tea.KeyRunes:
+			m.resetPromptHistoryNavigation()
 			m.insertRunes(msg.Runes)
 			m.clampSlashSelection()
 			return m, nil
@@ -677,6 +690,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toggleAskSelection()
 				return m, nil
 			}
+			m.resetPromptHistoryNavigation()
 			m.insertRunes([]rune{' '})
 			m.clampSlashSelection()
 			return m, nil
@@ -720,6 +734,55 @@ func isBubbleMouseEscapeSequence(seq string) bool {
 		}
 	}
 	return false
+}
+
+func (m *bubbleREPLModel) recallPromptHistory(direction int) {
+	if len(m.promptHistory) == 0 {
+		return
+	}
+	if direction < 0 {
+		if m.promptHistoryPos == -1 {
+			m.promptHistoryDraft = string(m.input)
+			m.promptHistoryPos = len(m.promptHistory) - 1
+		} else if m.promptHistoryPos > 0 {
+			m.promptHistoryPos--
+		}
+	} else if direction > 0 {
+		if m.promptHistoryPos == -1 {
+			return
+		}
+		if m.promptHistoryPos < len(m.promptHistory)-1 {
+			m.promptHistoryPos++
+		} else {
+			m.input = []rune(m.promptHistoryDraft)
+			m.cursor = len(m.input)
+			m.promptHistoryPos = -1
+			m.promptHistoryDraft = ""
+			m.clampSlashSelection()
+			return
+		}
+	}
+	if m.promptHistoryPos >= 0 && m.promptHistoryPos < len(m.promptHistory) {
+		m.input = []rune(m.promptHistory[m.promptHistoryPos])
+		m.cursor = len(m.input)
+		m.clampSlashSelection()
+	}
+}
+
+func (m *bubbleREPLModel) rememberPrompt(prompt string) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return
+	}
+	if len(m.promptHistory) == 0 || m.promptHistory[len(m.promptHistory)-1] != prompt {
+		m.promptHistory = append(m.promptHistory, prompt)
+	}
+	m.resetPromptHistoryNavigation()
+}
+
+func (m *bubbleREPLModel) resetPromptHistoryNavigation() {
+	m.promptHistoryPos = -1
+	m.promptHistoryDraft = ""
 }
 
 func (m *bubbleREPLModel) insertRunes(runes []rune) {
@@ -1041,8 +1104,9 @@ func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string,
 	return func() tea.Msg {
 		started := time.Now()
 		startRef, _ := gitpkg.HeadRef(ctx, cwd)
+		preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
 		result, err := submit(ctx, input, func(BubbleREPLStreamEvent) {})
-		turnDiff := collectTurnDiff(ctx, cwd, startRef)
+		turnDiff := collectTurnDiff(ctx, cwd, startRef, preTurnWorkingTree)
 		return bubbleResponseMsg{Input: input, Result: result, Err: err, Duration: time.Since(started), TurnDiff: turnDiff}
 	}
 }
@@ -1052,6 +1116,7 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 		go func() {
 			started := time.Now()
 			startRef, _ := gitpkg.HeadRef(ctx, cwd)
+			preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
 			output, err := submit(ctx, input, func(event BubbleREPLStreamEvent) {
 				if event.Text != "" {
 					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: event.Text}) {
@@ -1104,7 +1169,7 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 					}
 				}
 			})
-			turnDiff := collectTurnDiff(ctx, cwd, startRef)
+			turnDiff := collectTurnDiff(ctx, cwd, startRef, preTurnWorkingTree)
 			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started), TurnDiff: turnDiff})
 			close(streamCh)
 		}()
@@ -1172,16 +1237,25 @@ func (m bubbleREPLModel) View() string {
 	}
 	b.WriteString("\n")
 	b.WriteString(appStyle.Render(m.footer()))
-	return appStyle.Render(b.String())
+	return fitViewport(appStyle.Render(b.String()), m.width, m.height)
 }
 
 func (m bubbleREPLModel) header() string {
-	logo := pixelRobotTigerLogo()
 	title := titleStyle.Render("TasteCode") + mutedStyle.Render(" v0.1.0")
 	modelLine := mutedStyle.Render(defaultString(m.cfg.Model, "unknown model") + " • " + defaultString(m.cfg.Provider, "provider"))
 	cwdLine := mutedStyle.Render(defaultString(m.cfg.CWD, "."))
+	if m.width < 64 {
+		return strings.Join([]string{
+			fitLine(title+" "+modelLine, max(1, m.width)),
+			fitLine(cwdLine, max(1, m.width)),
+		}, "\n")
+	}
+	logo := pixelRobotTigerLogo()
+	bodyWidth := max(20, m.width-lipgloss.Width(logo)-2)
+	modelLine = mutedStyle.Render(fitLine(defaultString(m.cfg.Model, "unknown model")+" • "+defaultString(m.cfg.Provider, "provider"), bodyWidth))
+	cwdLine = mutedStyle.Render(fitLine(defaultString(m.cfg.CWD, "."), bodyWidth))
 	body := title + "\n" + modelLine + "\n" + cwdLine
-	return lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body)
+	return fitMultiline(lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body), max(1, m.width))
 }
 
 func pixelRobotTigerLogo() string {
@@ -1243,10 +1317,10 @@ func (m bubbleREPLModel) historyLines() []string {
 			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
 		case "tool":
 			j := i + 1
-			for j < len(m.history) && m.history[j].Role == "tool" {
+			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
 				j++
 			}
-			lines = append(lines, renderToolSectionWithFrame(m.history[i:j], max(20, m.width-4), m.showToolOutput, m.frame)...)
+			lines = append(lines, renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)...)
 			i = j - 1
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
@@ -1380,18 +1454,18 @@ func (m bubbleREPLModel) footer() string {
 	lines = append(lines,
 		inputLine,
 		rule,
-		fitLine("  "+topStatus, m.width),
 	)
+	lines = append(lines, wrapFooterLine("  "+topStatus, m.width)...)
 	for _, contextStatus := range m.contextWindowFooterLines() {
-		lines = append(lines, fitLine("  "+contextStatus, m.width))
+		lines = append(lines, wrapFooterLine("  "+contextStatus, m.width)...)
 	}
 	for _, workforceStatus := range m.workforceFooterLines() {
-		lines = append(lines, fitLine("  "+workforceStatus, m.width))
+		lines = append(lines, wrapFooterLine("  "+workforceStatus, m.width)...)
 	}
 	if superpowerStatus := m.superpowerFooterLine(); superpowerStatus != "" {
-		lines = append(lines, fitLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width))
+		lines = append(lines, wrapFooterLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width)...)
 	}
-	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn scroll · drag to select/copy"), m.width))
+	lines = append(lines, wrapFooterLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn input history · mouse scroll"), m.width)...)
 	return strings.Join(lines, "\n")
 }
 
@@ -1775,12 +1849,27 @@ func (m *bubbleREPLModel) appendSystemNotice(content string) {
 }
 
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
+	if len(tools) == 0 {
+		return
+	}
+	loopID := m.ensureToolLoopID()
 	for _, tool := range tools {
-		m.upsertToolEntry(tool, duration)
+		m.upsertToolEntryInLoop(tool, duration, loopID)
 	}
 }
 
 func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration time.Duration) {
+	loopID := m.currentToolLoop
+	if existingLoopID := m.toolLoopIDForUse(tool.ToolUseID); existingLoopID != 0 {
+		loopID = existingLoopID
+	}
+	if loopID == 0 {
+		loopID = m.ensureToolLoopID()
+	}
+	m.upsertToolEntryInLoop(tool, duration, loopID)
+}
+
+func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, duration time.Duration, loopID int) {
 	if m.hasStreamingAssistant() {
 		if m.streamingAssistantContentEmpty() {
 			m.removeEmptyStreamingAssistant()
@@ -1804,20 +1893,24 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 		}
 	}
 	entry := bubbleEntry{
-		Role:      "tool",
-		Content:   content,
-		ToolUseID: tool.ToolUseID,
-		ToolName:  name,
-		ToolInput: tool.Input,
-		IsError:   tool.IsError,
-		Running:   running,
-		Duration:  duration,
+		Role:       "tool",
+		Content:    content,
+		ToolUseID:  tool.ToolUseID,
+		ToolName:   name,
+		ToolInput:  tool.Input,
+		ToolLoopID: loopID,
+		IsError:    tool.IsError,
+		Running:    running,
+		Duration:   duration,
 	}
 	if tool.ToolUseID != "" {
 		for i := len(m.history) - 1; i >= 0; i-- {
 			if m.history[i].Role == "tool" && m.history[i].ToolUseID == tool.ToolUseID {
 				if entry.ToolInput == "" {
 					entry.ToolInput = m.history[i].ToolInput
+				}
+				if m.history[i].ToolLoopID != 0 {
+					entry.ToolLoopID = m.history[i].ToolLoopID
 				}
 				if !entry.Running && m.history[i].Running && duration > m.history[i].Duration {
 					entry.Duration = duration - m.history[i].Duration
@@ -1837,7 +1930,57 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 	m.markParallelRunningTools()
 }
 
-func collectTurnDiff(ctx context.Context, cwd string, startRef string) *gitpkg.DiffSummary {
+func (m bubbleREPLModel) toolLoopIDForUse(toolUseID string) int {
+	if strings.TrimSpace(toolUseID) == "" {
+		return 0
+	}
+	for i := len(m.history) - 1; i >= 0; i-- {
+		entry := m.history[i]
+		if entry.Role == "tool" && entry.ToolUseID == toolUseID {
+			return entry.ToolLoopID
+		}
+	}
+	return 0
+}
+
+func (m *bubbleREPLModel) ensureToolLoopID() int {
+	if m.currentToolLoop == 0 {
+		m.currentToolLoop = m.nextToolLoopID()
+	}
+	return m.currentToolLoop
+}
+
+func (m bubbleREPLModel) nextToolLoopID() int {
+	maxID := m.currentToolLoop
+	for _, entry := range m.history {
+		if entry.ToolLoopID > maxID {
+			maxID = entry.ToolLoopID
+		}
+	}
+	return maxID + 1
+}
+
+func (m bubbleREPLModel) lastHistoryRole() string {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		if m.history[i].Role != "" {
+			return m.history[i].Role
+		}
+	}
+	return ""
+}
+
+func sameToolLoop(a, b bubbleEntry) bool {
+	return toolLoopIDForGrouping(a) == toolLoopIDForGrouping(b)
+}
+
+func toolLoopIDForGrouping(entry bubbleEntry) int {
+	if entry.ToolLoopID != 0 {
+		return entry.ToolLoopID
+	}
+	return -1
+}
+
+func collectTurnDiff(ctx context.Context, cwd string, startRef string, preTurnWorkingTree []gitpkg.ChangedFile) *gitpkg.DiffSummary {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
 		return nil
 	}
@@ -1845,7 +1988,7 @@ func collectTurnDiff(ctx context.Context, cwd string, startRef string) *gitpkg.D
 	if err != nil {
 		return nil
 	}
-	summary, err := gitpkg.TurnDiffSummary(ctx, cwd, startRef, endRef)
+	summary, err := gitpkg.TurnDiffSummarySince(ctx, cwd, startRef, endRef, preTurnWorkingTree)
 	if err != nil {
 		return nil
 	}
@@ -2040,6 +2183,17 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 			break
 		}
 		lines = append(lines, workforceStatusStyle.Render(formatWorkforceTeamFooter(team)))
+		shownAgents := 0
+		for _, agent := range team.Agents {
+			if !isActiveWorkforceStatus(agent.Status) {
+				continue
+			}
+			if shownAgents >= 3 {
+				break
+			}
+			lines = append(lines, workforceStatusStyle.Render("agent "+workforceAgentFooterLabel(agent)))
+			shownAgents++
+		}
 	}
 	if len(activeAgents) > 0 {
 		names := make([]string, 0, min(3, len(activeAgents)))
@@ -2047,13 +2201,19 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 			if i >= 3 {
 				break
 			}
-			names = append(names, workforceAgentLabel(agent))
+			names = append(names, workforceAgentFooterLabel(agent))
 		}
 		suffix := ""
 		if len(activeAgents) > len(names) {
 			suffix = fmt.Sprintf(" +%d", len(activeAgents)-len(names))
 		}
 		lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("agents working %d · %s%s", len(activeAgents), strings.Join(names, ", "), suffix)))
+		for i, agent := range activeAgents {
+			if i >= 3 {
+				break
+			}
+			lines = append(lines, workforceStatusStyle.Render("agent "+workforceAgentFooterLabel(agent)))
+		}
 	}
 	return lines
 }
@@ -2438,14 +2598,32 @@ func (m bubbleREPLModel) isScrolledToBottom() bool {
 }
 
 func (m bubbleREPLModel) visibleHistoryLines() int {
-	visible := visibleHistoryLines(m.height)
+	visible := m.height - m.staticChromeHeight()
+	if status := m.activeMainContentStatus(); status != "" {
+		visible -= renderedLineHeight(status) + 1
+	}
 	if workforce := m.liveWorkforceView(); workforce != "" {
-		visible -= strings.Count(workforce, "\n") + 2
+		visible -= renderedLineHeight(workforce) + 1
 	}
 	if visible < 1 {
 		return 1
 	}
 	return visible
+}
+
+func (m bubbleREPLModel) staticChromeHeight() int {
+	// View renders the startup/header banner, then a newline, then the history,
+	// then a newline before the footer. Use the actual rendered heights instead
+	// of a fixed constant so the conversation viewport cannot extend underneath
+	// the header/banner or footer when either grows.
+	return renderedLineHeight(m.header()) + 1 + renderedLineHeight(m.footer()) + 1
+}
+
+func renderedLineHeight(s string) int {
+	if s == "" {
+		return 0
+	}
+	return lipgloss.Height(s)
 }
 
 func visibleHistoryLines(height int) int {
@@ -2485,6 +2663,18 @@ var (
 	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
 	guideLabelStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	markdownHeadingStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	markdownBulletStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
+	markdownNumberedStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E8B0"))
+	markdownTaskPendingStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	markdownTaskDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
+	markdownQuoteStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Italic(true)
+	markdownCodeStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#A7F3D0"))
+	markdownCodeHeaderStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
+	markdownCodeKeywordStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
+	markdownCodeStringStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E8B0"))
+	markdownCodeCommentStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8")).Italic(true)
+	markdownCodeNumberStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
 	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
@@ -2530,9 +2720,9 @@ var (
 )
 
 func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
-	content := markdownDisplayContent(strings.TrimRight(entry.Content, "\n"))
-	if strings.TrimSpace(content) == "" {
-		content = strings.TrimRight(entry.Content, "\n")
+	content := strings.TrimRight(entry.Content, "\n")
+	if looksLikeMarkdownContent(content) {
+		content = markdownDisplayContent(content)
 	}
 	wrapped := wrapText(content, max(1, contentWidth))
 	if len(wrapped) == 0 {
@@ -2569,7 +2759,10 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		entry.Content = content
 		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
 	}
-	content = markdownDisplayContent(content)
+	markdownFormatted := looksLikeMarkdownContent(content)
+	if markdownFormatted {
+		content = markdownDisplayContent(content)
+	}
 	entry.Content = content
 	var lines []string
 	statusRenderedFirst := entry.Streaming && entry.Finish == ""
@@ -2578,7 +2771,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		lines = append(lines, "")
 	}
 	contentWidth := max(1, width-2)
-	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame)
+	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame, markdownFormatted)
 	for i, line := range wrapped {
 		if i == 0 && !statusRenderedFirst {
 			lines = append(lines, assistantBullet(entry, frame)+" "+line)
@@ -2602,21 +2795,18 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 }
 
 func renderAssistantTextLine(line string) string {
+	return renderAssistantTextLineWithMarkdown(line, true)
+}
+
+func renderAssistantTextLineWithMarkdown(line string, markdownFormatted bool) string {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
 		return responseStyle.Render(line)
 	}
-	if isMarkdownRuleLine(trimmed) {
-		return ruleStyle.Render(line)
-	}
-	if isMarkdownCodeAddedLine(trimmed) {
-		return diffAddStyle.Render(line)
-	}
-	if isMarkdownCodeRemovedLine(trimmed) {
-		return diffRemoveStyle.Render(line)
-	}
-	if isMarkdownCodeDisplayLine(trimmed) {
-		return mutedStyle.Render(line)
+	if markdownFormatted {
+		if styled, ok := renderMarkdownDisplayStyledLine(line); ok {
+			return styled
+		}
 	}
 	if isGuideLabelLine(trimmed) {
 		return guideLabelStyle.Render(line)
@@ -2627,7 +2817,7 @@ func renderAssistantTextLine(line string) string {
 	return responseStyle.Render(line)
 }
 
-func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int) []string {
+func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int, markdownFormatted bool) []string {
 	if width <= 0 {
 		width = 80
 	}
@@ -2655,26 +2845,31 @@ func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, 
 					break
 				}
 			}
-			out = append(out, renderAssistantDisplayRunes(paragraphRunes[:cut], position, freshStart, freshEnd, animateFresh, freshAge))
+			out = append(out, renderAssistantDisplayRunes(paragraphRunes[:cut], position, freshStart, freshEnd, animateFresh, freshAge, markdownFormatted))
 			position += cut
 			paragraphRunes = []rune(strings.TrimLeft(string(paragraphRunes[cut:]), " \t"))
 		}
-		out = append(out, renderAssistantDisplayRunes(paragraphRunes, position, freshStart, freshEnd, animateFresh, freshAge))
+		out = append(out, renderAssistantDisplayRunes(paragraphRunes, position, freshStart, freshEnd, animateFresh, freshAge, markdownFormatted))
 		position += len(paragraphRunes) + 1
 	}
 	return out
 }
 
-func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, freshEnd int, animateFresh bool, freshAge int) string {
+func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, freshEnd int, animateFresh bool, freshAge int, markdownFormatted bool) string {
 	if len(runes) == 0 {
 		return ""
 	}
 	line := string(runes)
 	if !animateFresh || freshEnd <= lineStart || freshStart >= lineStart+len(runes) {
-		return renderAssistantTextLine(line)
+		return renderAssistantTextLineWithMarkdown(line, markdownFormatted)
 	}
 	trimmed := strings.TrimSpace(line)
 	baseStyle := responseStyle
+	if markdownFormatted {
+		if styled, ok := markdownDisplayBaseStyle(line); ok {
+			baseStyle = styled
+		}
+	}
 	if isGuideLabelLine(trimmed) {
 		baseStyle = guideLabelStyle
 	} else if containsSlashCommand(trimmed) {
@@ -2761,6 +2956,49 @@ func containsSlashCommand(line string) bool {
 	return false
 }
 
+func looksLikeMarkdownContent(content string) bool {
+	content = strings.ReplaceAll(strings.TrimRight(content, "\r\n"), "\r\n", "\n")
+	if strings.TrimSpace(content) == "" {
+		return false
+	}
+	inFence := false
+	for _, raw := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			return true
+		}
+		if inFence {
+			continue
+		}
+		if markdownHeadingText(trimmed) != "" || isMarkdownRuleSource(trimmed) {
+			return true
+		}
+		if strings.HasPrefix(trimmed, ">") {
+			return true
+		}
+		if _, ok := markdownTaskItem(trimmed); ok {
+			return true
+		}
+		if _, ok := markdownBulletItem(trimmed); ok {
+			return true
+		}
+		if hasMarkdownInlineEmphasis(trimmed) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasMarkdownInlineEmphasis(text string) bool {
+	if strings.Contains(text, "`") || strings.Contains(text, "**") || strings.Contains(text, "__") {
+		return true
+	}
+	if strings.Contains(text, "](") && strings.Contains(text, "[") {
+		return true
+	}
+	return false
+}
+
 func markdownDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
@@ -2771,17 +3009,11 @@ func markdownDisplayContent(content string) string {
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			if inFence {
-				inFence = false
-				continue
-			}
-			inFence = true
-			lang := strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
-			if lang == "" {
-				out = append(out, "Code")
-			} else {
-				out = append(out, "Code ("+lang+")")
-			}
+			// Fenced code blocks should render as colored code, not as a visible
+			// "Code (lang)" banner. The fence language is useful for future
+			// highlighters, but the compact TUI display keeps the code itself as
+			// the only visible content.
+			inFence = !inFence
 			continue
 		}
 		if inFence {
@@ -2912,6 +3144,172 @@ func isMarkdownCodeAddedLine(trimmed string) bool {
 
 func isMarkdownCodeRemovedLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "│ -") && !strings.HasPrefix(trimmed, "│ ---")
+}
+
+func markdownDisplayBaseStyle(line string) (lipgloss.Style, bool) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return responseStyle, false
+	}
+	switch {
+	case isMarkdownRuleLine(trimmed):
+		return ruleStyle, true
+	case isMarkdownCodeAddedLine(trimmed):
+		return diffAddStyle, true
+	case isMarkdownCodeRemovedLine(trimmed):
+		return diffRemoveStyle, true
+	case trimmed == "Code" || strings.HasPrefix(trimmed, "Code (") || trimmed == "┄" || strings.HasPrefix(trimmed, "┄ "):
+		return markdownCodeHeaderStyle, true
+	case strings.HasPrefix(trimmed, "│"):
+		return markdownQuoteStyle, true
+	case strings.HasPrefix(trimmed, "  "):
+		return markdownCodeStyle, true
+	case strings.HasPrefix(trimmed, "● ") || looksLikeMarkdownDisplayHeading(trimmed):
+		return markdownHeadingStyle, true
+	case strings.HasPrefix(trimmed, "• "):
+		return markdownBulletStyle, true
+	case strings.HasPrefix(trimmed, "☐ "):
+		return markdownTaskPendingStyle, true
+	case strings.HasPrefix(trimmed, "☑ "):
+		return markdownTaskDoneStyle, true
+	case isMarkdownNumberedDisplayLine(trimmed):
+		return markdownNumberedStyle, true
+	default:
+		return responseStyle, false
+	}
+}
+
+func renderMarkdownDisplayStyledLine(line string) (string, bool) {
+	trimmed := strings.TrimSpace(line)
+	if strings.HasPrefix(trimmed, "│") && !isMarkdownCodeAddedLine(trimmed) && !isMarkdownCodeRemovedLine(trimmed) {
+		return renderMarkdownCodeLine(line), true
+	}
+	style, ok := markdownDisplayBaseStyle(line)
+	if !ok {
+		return "", false
+	}
+	return style.Render(line), true
+}
+
+func renderMarkdownCodeLine(line string) string {
+	idx := strings.Index(line, "│")
+	if idx < 0 {
+		return markdownCodeStyle.Render(line)
+	}
+	prefix := line[:idx] + "│"
+	rest := line[idx+len("│"):]
+	leading := ""
+	for len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+		leading += rest[:1]
+		rest = rest[1:]
+	}
+	return markdownCodeHeaderStyle.Render(prefix) + markdownCodeStyle.Render(leading) + syntaxColorMarkdownCode(rest)
+}
+
+func syntaxColorMarkdownCode(code string) string {
+	if code == "" {
+		return markdownCodeStyle.Render(code)
+	}
+	goKeywords := map[string]bool{
+		"break": true, "case": true, "chan": true, "const": true, "continue": true, "default": true,
+		"defer": true, "else": true, "fallthrough": true, "for": true, "func": true, "go": true,
+		"goto": true, "if": true, "import": true, "interface": true, "map": true, "package": true,
+		"range": true, "return": true, "select": true, "struct": true, "switch": true, "type": true, "var": true,
+		"nil": true, "true": true, "false": true,
+	}
+	var b strings.Builder
+	for i := 0; i < len(code); {
+		if strings.HasPrefix(code[i:], "//") {
+			b.WriteString(markdownCodeCommentStyle.Render(code[i:]))
+			break
+		}
+		ch := code[i]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			end := i + 1
+			escaped := false
+			for end < len(code) {
+				c := code[end]
+				end++
+				if escaped {
+					escaped = false
+					continue
+				}
+				if c == '\\' && ch != '`' {
+					escaped = true
+					continue
+				}
+				if c == ch {
+					break
+				}
+			}
+			b.WriteString(markdownCodeStringStyle.Render(code[i:end]))
+			i = end
+			continue
+		}
+		if isASCIIIdentStart(ch) {
+			end := i + 1
+			for end < len(code) && isASCIIIdentPart(code[end]) {
+				end++
+			}
+			word := code[i:end]
+			if goKeywords[word] {
+				b.WriteString(markdownCodeKeywordStyle.Render(word))
+			} else {
+				b.WriteString(markdownCodeStyle.Render(word))
+			}
+			i = end
+			continue
+		}
+		if ch >= '0' && ch <= '9' {
+			end := i + 1
+			for end < len(code) && ((code[end] >= '0' && code[end] <= '9') || code[end] == '.') {
+				end++
+			}
+			b.WriteString(markdownCodeNumberStyle.Render(code[i:end]))
+			i = end
+			continue
+		}
+		b.WriteString(markdownCodeStyle.Render(code[i : i+1]))
+		i++
+	}
+	return b.String()
+}
+
+func isASCIIIdentStart(ch byte) bool {
+	return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'
+}
+
+func isASCIIIdentPart(ch byte) bool {
+	return isASCIIIdentStart(ch) || (ch >= '0' && ch <= '9')
+}
+
+func renderMarkdownToolDisplayLine(line string) string {
+	if styled, ok := renderMarkdownDisplayStyledLine(line); ok {
+		return styled
+	}
+	return toolDoneBodyStyle.Render(line)
+}
+
+func isMarkdownNumberedDisplayLine(trimmed string) bool {
+	idx := 0
+	for idx < len(trimmed) && trimmed[idx] >= '0' && trimmed[idx] <= '9' {
+		idx++
+	}
+	return idx > 0 && idx+1 < len(trimmed) && trimmed[idx] == '.' && trimmed[idx+1] == ' '
+}
+
+func looksLikeMarkdownDisplayHeading(trimmed string) bool {
+	if trimmed == "" || strings.ContainsAny(trimmed, "\t") {
+		return false
+	}
+	if strings.HasPrefix(trimmed, "• ") || strings.HasPrefix(trimmed, "☐ ") || strings.HasPrefix(trimmed, "☑ ") || strings.HasPrefix(trimmed, "│") {
+		return false
+	}
+	if isMarkdownRuleLine(trimmed) || isMarkdownNumberedDisplayLine(trimmed) || strings.HasPrefix(trimmed, "Code") {
+		return false
+	}
+	words := strings.Fields(trimmed)
+	return len(words) <= 6 && len([]rune(trimmed)) <= 72
 }
 
 func normalizeAssistantDisplayContent(content string) string {
@@ -3066,12 +3464,14 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	if len(entries) == 0 {
 		return nil
 	}
-	groups := groupToolEntries(entries)
-	lines := make([]string, 0, len(groups)*4+2)
-	if header := renderToolSectionHeader(entries, groups, frame); header != "" {
-		lines = append(lines, header)
-	}
 	innerWidth := max(20, width-2)
+	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
+	if !showOutput {
+		lines = append(lines, renderCollapsedTodoToolRows(entries, innerWidth, frame)...)
+		lines = append(lines, "")
+		return lines
+	}
+	groups := groupToolEntries(entries)
 	for idx, group := range groups {
 		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
 		for _, line := range block {
@@ -3082,9 +3482,179 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	return lines
 }
 
+func renderCollapsedTodoToolRows(entries []bubbleEntry, width int, frame int) []string {
+	var lines []string
+	todoIndex := 0
+	todoTotal := 0
+	for _, entry := range entries {
+		if isTodoToolName(entry.ToolName) {
+			todoTotal++
+		}
+	}
+	for _, entry := range entries {
+		if !isTodoToolName(entry.ToolName) {
+			continue
+		}
+		todoIndex++
+		block := trimTrailingBlankLines(renderToolBlockRowWithFrame(entry, max(20, width-2), false, frame, todoIndex, todoTotal))
+		for _, line := range block {
+			lines = append(lines, "  "+line)
+		}
+	}
+	return lines
+}
+
 type toolEntryGroup struct {
 	Entries   []bubbleEntry
 	Exploring bool
+}
+
+type toolLoopAggregateSummary struct {
+	Total       int
+	Running     int
+	Failed      int
+	Completed   int
+	Status      string
+	Phase       string
+	Detail      string
+	DetailEntry *bubbleEntry
+}
+
+func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSummary {
+	summary := toolLoopAggregateSummary{Total: len(entries), Status: "done", Phase: "Tools"}
+	if len(entries) == 0 {
+		return summary
+	}
+	var latestRunning *bubbleEntry
+	var latestFailed *bubbleEntry
+	var latestAny *bubbleEntry
+	for i := range entries {
+		entry := entries[i]
+		latestAny = &entries[i]
+		if entry.Running {
+			summary.Running++
+			latestRunning = &entries[i]
+			continue
+		}
+		if entry.IsError {
+			summary.Failed++
+			latestFailed = &entries[i]
+			continue
+		}
+		summary.Completed++
+	}
+	if summary.Running > 0 {
+		summary.Status = "running"
+		summary.DetailEntry = latestRunning
+	} else if summary.Failed > 0 {
+		summary.Status = "error"
+		summary.DetailEntry = latestFailed
+	} else {
+		summary.Status = "done"
+		summary.DetailEntry = latestAny
+	}
+	if summary.DetailEntry != nil {
+		summary.Phase = aggregateToolPhase(*summary.DetailEntry, summary.Status)
+	}
+	if detail := aggregateToolDetail(entries, summary); detail != "" {
+		summary.Detail = detail
+	}
+	return summary
+}
+
+func aggregateToolPhase(entry bubbleEntry, status string) string {
+	return "Tools"
+}
+
+func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary) string {
+	if summary.DetailEntry != nil {
+		if detail := aggregateToolEntryLabel(*summary.DetailEntry); detail != "" {
+			if summary.Status == "running" && isBashToolName(summary.DetailEntry.ToolName) {
+				return detail
+			}
+			if summary.Status == "error" {
+				return detail
+			}
+		}
+	}
+	labels := make([]string, 0, min(3, len(entries)))
+	for _, entry := range entries {
+		label := aggregateToolEntryLabel(entry)
+		if label == "" {
+			continue
+		}
+		labels = append(labels, label)
+		if len(labels) == 3 {
+			break
+		}
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	detail := strings.Join(labels, ", ")
+	if extra := len(entries) - len(labels); extra > 0 {
+		detail += fmt.Sprintf(", +%d", extra)
+	}
+	return detail
+}
+
+func aggregateToolEntryLabel(entry bubbleEntry) string {
+	name := displayToolName(entry.ToolName)
+	if entry.Running && isBashToolName(entry.ToolName) {
+		if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
+			return "Executing " + detail
+		}
+		return "Executing"
+	}
+	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
+		return strings.TrimSpace(name + " " + detail)
+	}
+	return name
+}
+
+func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) string {
+	summary := buildToolLoopAggregateSummary(entries)
+	glyph := "◆"
+	glyphStyle := toolDoneHeaderStyle
+	nameStyle := toolDoneHeaderStyle
+	metaStyle := toolDoneMetaStyle
+	detailStyle := toolDoneDetailStyle
+	label := defaultString(summary.Phase, "Tools")
+	status := " " + summary.Status
+	if summary.Status == "running" {
+		glyphStyle = toolHeaderStyle
+		nameStyle = toolHeaderStyle
+		metaStyle = mutedStyle
+		detailStyle = toolHeaderDetailStyle
+		label = animatedToolName(label, frame, true)
+	} else if summary.Status == "error" {
+		glyphStyle = toolErrorHeaderStyle
+		nameStyle = toolErrorHeaderStyle
+		metaStyle = toolErrorHeaderStyle
+		detailStyle = toolErrorHeaderStyle
+	}
+	parts := []string{toolCountLabel(summary.Total)}
+	if summary.Running > 0 {
+		parts = append(parts, fmt.Sprintf("%d running", summary.Running))
+	}
+	if summary.Failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", summary.Failed))
+	}
+	line := glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
+	if len(parts) > 0 {
+		line += metaStyle.Render("  ·  " + strings.Join(parts, "  ·  "))
+	}
+	if summary.Detail != "" {
+		line += detailStyle.Render("  ·  " + summary.Detail)
+	}
+	return fitLine(line, max(1, width))
+}
+
+func toolCountLabel(count int) string {
+	if count == 1 {
+		return "1 tool"
+	}
+	return fmt.Sprintf("%d tools", count)
 }
 
 func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
@@ -3285,7 +3855,7 @@ func exploringGroupDetail(entries []bubbleEntry) string {
 	if extra := len(entries) - len(labels); extra > 0 {
 		detail += fmt.Sprintf(", +%d", extra)
 	}
-	return shortenMiddle(detail, 72)
+	return detail
 }
 
 func explorationToolDetail(entry bubbleEntry) string {
@@ -3351,6 +3921,7 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
 		header += mutedStyle.Render("  ·  ctrl+o details")
 	}
+	header = fitLine(header, max(1, width))
 	lines := []string{header}
 	if entry.Running && isBashToolName(rawName) {
 		lines = append(lines, "")
@@ -3372,6 +3943,8 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 			lines = append(lines, renderBashToolLine(rendered, width))
 		} else if isTodoToolName(rawName) {
 			lines = append(lines, renderTodoToolLine(rendered))
+		} else if isMarkdownToolOutputEntry(entry) {
+			lines = append(lines, responseStyle.Render("  ")+renderMarkdownToolDisplayLine(line))
 		} else if !entry.Running {
 			lines = append(lines, toolDoneBodyStyle.Render(rendered))
 		} else {
@@ -3526,29 +4099,29 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit":
 		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
 	case "grep_search", "grep":
-		return shortenMiddle(firstToolHeaderString(input, output, "pattern", "query"), 48)
+		return firstToolHeaderString(input, output, "pattern", "query")
 	case "glob_search", "glob":
-		return shortenMiddle(firstToolHeaderString(input, output, "pattern", "path"), 48)
+		return firstToolHeaderString(input, output, "pattern", "path")
 	case "web_fetch", "fetch_url", "fetch":
-		return shortenMiddle(firstToolHeaderString(input, output, "url"), 56)
+		return firstToolHeaderString(input, output, "url")
 	case "web_search", "tool_search", "search":
-		return shortenMiddle(firstToolHeaderString(input, output, "query", "pattern"), 56)
+		return firstToolHeaderString(input, output, "query", "pattern")
 	case "bash", "run_shell_command", "shell", "powershell":
 		if command := bashCommandForDisplay(output, entry.ToolInput); command != "" {
-			return "$ " + shortenMiddle(command, 56)
+			return "$ " + command
 		}
 	case "todo_write", "todowrite", "todo":
 		if count := toolHeaderTodoCount(input, output); count > 0 {
 			return fmt.Sprintf("%d tasks", count)
 		}
 	case "ask_user_question", "askuserquestion":
-		return shortenMiddle(firstToolHeaderString(input, output, "question"), 56)
+		return firstToolHeaderString(input, output, "question")
 	case "team_create", "team_get", "team_status", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist":
-		return shortenMiddle(firstToolHeaderString(input, output, "teamName", "team_name", "name", "teamID", "team_id"), 48)
+		return firstToolHeaderString(input, output, "teamName", "team_name", "name", "teamID", "team_id")
 	case "video":
 		return videoToolHeaderDetail(input, output, entry.Running)
 	case "agent", "task_create":
-		return shortenMiddle(firstToolHeaderString(input, output, "name", "task", "objective", "description"), 56)
+		return firstToolHeaderString(input, output, "name", "task", "objective", "description")
 	}
 	return ""
 }
@@ -3578,7 +4151,7 @@ func compactToolHeaderPath(value string) string {
 	if idx := strings.LastIndexAny(value, `/\`); idx >= 0 && idx+1 < len(value) {
 		value = value[idx+1:]
 	}
-	return shortenMiddle(value, 48)
+	return value
 }
 
 func toolHeaderTodoCount(input, output map[string]interface{}) int {
@@ -4152,6 +4725,17 @@ func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame in
 	result := append([]string{}, wrapped[:toolOutputPreviewLineLimit]...)
 	result = append(result, fmt.Sprintf("... %d lines hidden (ctrl+o for details)", hidden))
 	return result
+}
+
+func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
+	content := strings.TrimSpace(entry.Content)
+	if content == "" {
+		return false
+	}
+	if parsed, ok := parseJSONMap(content); ok {
+		return strings.TrimSpace(markdownToolText(parsed)) != ""
+	}
+	return false
 }
 
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
@@ -5098,7 +5682,7 @@ func renderMarkdownToolLine(line string) string {
 			level++
 		}
 		if level > 0 && level < len(trimmed) && trimmed[level] == ' ' {
-			return strings.TrimSpace(trimmed[level:])
+			return "● " + strings.TrimSpace(trimmed[level:])
 		}
 	}
 	if strings.HasPrefix(trimmed, ">") {
@@ -5506,6 +6090,24 @@ func wrapText(text string, width int) []string {
 	return out
 }
 
+func fitViewport(view string, width int, height int) string {
+	if width <= 0 {
+		width = 80
+	}
+	if height <= 0 {
+		height = 24
+	}
+	sourceLines := strings.Split(view, "\n")
+	lines := make([]string, 0, len(sourceLines))
+	for _, line := range sourceLines {
+		lines = append(lines, wrapVisibleLine(line, width)...)
+	}
+	if len(lines) > height {
+		lines = lines[len(lines)-height:]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func fitLine(line string, width int) string {
 	if width <= 0 {
 		width = 80
@@ -5519,21 +6121,139 @@ func fitLine(line string, width int) string {
 	return truncateVisibleRunes(line, width-1) + "~"
 }
 
+func fitMultiline(text string, width int) string {
+	if text == "" {
+		return ""
+	}
+	if width <= 0 {
+		width = 80
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = fitLine(line, width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func wrapFooterLine(line string, width int) []string {
+	return wrapVisibleLine(line, width)
+}
+
+func wrapVisibleLine(line string, width int) []string {
+	if width <= 0 {
+		width = 80
+	}
+	if width < 1 {
+		width = 1
+	}
+	if line == "" {
+		return []string{""}
+	}
+	if visibleRuneLen(line) <= width {
+		return []string{line}
+	}
+	var lines []string
+	remaining := line
+	for visibleRuneLen(remaining) > width {
+		chunk, rest := splitVisibleLineAtWidth(remaining, width)
+		lines = append(lines, chunk)
+		remaining = rest
+		if remaining == "" {
+			break
+		}
+	}
+	if remaining != "" {
+		lines = append(lines, remaining)
+	}
+	return lines
+}
+
+func splitVisibleLineAtWidth(s string, width int) (string, string) {
+	if width <= 0 {
+		return "", s
+	}
+	visible := 0
+	var chunk strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' {
+			if end, ok := ansiEscapeSequenceEnd(s, i); ok {
+				chunk.WriteString(s[i:end])
+				i = end
+				continue
+			}
+		}
+		if visible >= width {
+			return chunk.String(), strings.TrimLeft(s[i:], " \t")
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 0 {
+			break
+		}
+		chunk.WriteString(s[i : i+size])
+		visible++
+		i += size
+	}
+	return chunk.String(), ""
+}
+
+func ansiEscapeSequenceEnd(s string, start int) (int, bool) {
+	if start < 0 || start >= len(s) || s[start] != '\x1b' {
+		return start, false
+	}
+	if start+1 >= len(s) {
+		return len(s), true
+	}
+	switch s[start+1] {
+	case '[':
+		for i := start + 2; i < len(s); i++ {
+			if isANSIFinalByte(s[i]) {
+				return i + 1, true
+			}
+		}
+		return len(s), true
+	case ']':
+		return ansiStringTerminatorEnd(s, start+2), true
+	case 'P', 'X', '^', '_':
+		return ansiStringTerminatorEnd(s, start+2), true
+	default:
+		if start+2 < len(s) {
+			return start + 2, true
+		}
+		return len(s), true
+	}
+}
+
+func ansiStringTerminatorEnd(s string, start int) int {
+	for i := start; i < len(s); i++ {
+		if s[i] == '\a' {
+			return i + 1
+		}
+		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '\\' {
+			return i + 2
+		}
+	}
+	return len(s)
+}
+
+func isANSIFinalByte(b byte) bool {
+	return b >= 0x40 && b <= 0x7e
+}
+
 func visibleRuneLen(s string) int {
 	count := 0
-	inEscape := false
-	for _, r := range s {
-		if inEscape {
-			if isANSISequenceTerminator(r) {
-				inEscape = false
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' {
+			if end, ok := ansiEscapeSequenceEnd(s, i); ok {
+				i = end
+				continue
 			}
-			continue
 		}
-		if r == '\x1b' {
-			inEscape = true
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if size == 0 {
 			continue
 		}
 		count++
+		i += size
 	}
 	return count
 }
@@ -5543,32 +6263,27 @@ func truncateVisibleRunes(s string, width int) string {
 		return ""
 	}
 	visible := 0
-	inEscape := false
 	var b strings.Builder
-	for _, r := range s {
-		if inEscape {
-			b.WriteRune(r)
-			if isANSISequenceTerminator(r) {
-				inEscape = false
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' {
+			if end, ok := ansiEscapeSequenceEnd(s, i); ok {
+				b.WriteString(s[i:end])
+				i = end
+				continue
 			}
-			continue
-		}
-		if r == '\x1b' {
-			inEscape = true
-			b.WriteRune(r)
-			continue
 		}
 		if visible >= width {
 			break
 		}
-		b.WriteRune(r)
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 0 {
+			break
+		}
+		b.WriteString(s[i : i+size])
 		visible++
+		i += size
 	}
 	return b.String()
-}
-
-func isANSISequenceTerminator(r rune) bool {
-	return r >= '@' && r <= '~'
 }
 
 func shortenMiddle(s string, width int) string {

@@ -151,20 +151,15 @@ type Prompt struct {
 
 func (*Prompt) isCliAction() {}
 
-// Doctor runs diagnostics on local auth, config, workspace, and sandbox.
+// Doctor runs diagnostics on local auth, config, workspace, sandbox, and stored tool errors.
 type Doctor struct {
+	SessionID    string
+	AgentMode    string
+	FixMode      string
 	OutputFormat OutputFormat
 }
 
 func (*Doctor) isCliAction() {}
-
-// Diagnostics inspects grouped failed tool-call diagnostics for a session.
-type Diagnostics struct {
-	SessionID    string
-	OutputFormat OutputFormat
-}
-
-func (*Diagnostics) isCliAction() {}
 
 // Acp shows ACP/Zed editor integration status.
 type Acp struct {
@@ -589,8 +584,8 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "auth":
 		return &Auth{Args: joinOptionalArgs(rest[1:]), OutputFormat: outputFormat}, nil
 
-	case "diagnostics":
-		return parseDiagnosticsArgs(rest[1:], outputFormat)
+	case "doctor":
+		return parseDoctorArgs(rest[1:], outputFormat)
 
 	case "system-prompt":
 		return parseSystemPromptArgs(rest[1:], outputFormat)
@@ -667,7 +662,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "diagnostics", "acpx", "monitor", "web", "gateway", "desktop":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -677,7 +672,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "diagnostics", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "monitor", "web", "gateway", "desktop":
+		"auth", "doctor", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -711,8 +706,6 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "skills"}, nil
 	case "auth":
 		return &HelpTopic{Topic: "auth"}, nil
-	case "diagnostics":
-		return &HelpTopic{Topic: "diagnostics"}, nil
 	case "monitor":
 		return &HelpTopic{Topic: "monitor"}, nil
 	case "web":
@@ -755,8 +748,10 @@ func parseSingleWordCommandAlias(
 	}
 }
 
-func parseDiagnosticsArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	var sessionID string
+	var agentMode string
+	var fixMode string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -765,18 +760,56 @@ func parseDiagnosticsArgs(args []string, outputFormat OutputFormat) (CliAction, 
 				return nil, fmt.Errorf("missing value for --session")
 			}
 			if sessionID != "" {
-				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+				return nil, fmt.Errorf("doctor accepts at most one session id")
 			}
 			sessionID = args[i+1]
 			i++
 		case strings.HasPrefix(arg, "--session="):
 			if sessionID != "" {
-				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+				return nil, fmt.Errorf("doctor accepts at most one session id")
 			}
 			sessionID = arg[len("--session="):]
 			if sessionID == "" {
 				return nil, fmt.Errorf("missing value for --session")
 			}
+		case arg == "--agent":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --agent")
+			}
+			mode := strings.ToLower(strings.TrimSpace(args[i+1]))
+			if mode != "allow" && mode != "auto" {
+				return nil, fmt.Errorf("unsupported value for --agent: %s (expected allow or auto)", args[i+1])
+			}
+			agentMode = mode
+			i++
+		case strings.HasPrefix(arg, "--agent="):
+			mode := strings.ToLower(strings.TrimSpace(arg[len("--agent="):]))
+			if mode == "" {
+				return nil, fmt.Errorf("missing value for --agent")
+			}
+			if mode != "allow" && mode != "auto" {
+				return nil, fmt.Errorf("unsupported value for --agent: %s (expected allow or auto)", mode)
+			}
+			agentMode = mode
+		case arg == "--fix":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --fix")
+			}
+			mode := strings.ToLower(strings.TrimSpace(args[i+1]))
+			if mode != "allow" && mode != "auto" {
+				return nil, fmt.Errorf("unsupported value for --fix: %s (expected allow or auto)", args[i+1])
+			}
+			fixMode = mode
+			i++
+		case strings.HasPrefix(arg, "--fix="):
+			mode := strings.ToLower(strings.TrimSpace(arg[len("--fix="):]))
+			if mode == "" {
+				return nil, fmt.Errorf("missing value for --fix")
+			}
+			if mode != "allow" && mode != "auto" {
+				return nil, fmt.Errorf("unsupported value for --fix: %s (expected allow or auto)", mode)
+			}
+			fixMode = mode
 		case arg == "--json":
 			outputFormat = OutputJSON
 		default:
@@ -784,12 +817,12 @@ func parseDiagnosticsArgs(args []string, outputFormat OutputFormat) (CliAction, 
 				return nil, fmtUnknownOption(arg)
 			}
 			if sessionID != "" {
-				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+				return nil, fmt.Errorf("doctor accepts at most one session id")
 			}
 			sessionID = arg
 		}
 	}
-	return &Diagnostics{SessionID: sessionID, OutputFormat: outputFormat}, nil
+	return &Doctor{SessionID: sessionID, AgentMode: agentMode, FixMode: fixMode, OutputFormat: outputFormat}, nil
 }
 
 func parseMonitorArgs(args []string) (CliAction, error) {

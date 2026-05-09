@@ -19,6 +19,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
+	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -108,6 +109,7 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "help", Description: "Show available slash commands", Handler: reg.handleHelp})
 	reg.Register(&SlashCommand{Name: "status", Description: "Show current session status", Handler: reg.handleStatus})
 	reg.Register(&SlashCommand{Name: "sandbox", Description: "Show sandbox isolation status", Handler: reg.handleSandbox})
+	reg.Register(&SlashCommand{Name: "doctor", Description: "Run local diagnostics for auth, config, workspace, and tools", Handler: reg.handleDoctor})
 	reg.Register(&SlashCommand{Name: "compact", Description: "Compact local session history", Handler: reg.handleCompact})
 	reg.Register(&SlashCommand{Name: "model", Description: "Show or switch the active model", Handler: reg.handleModel})
 	reg.Register(&SlashCommand{Name: "models", Description: "Inspect model routing and preview model assignment", Handler: reg.handleModels})
@@ -328,6 +330,703 @@ func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string
 
 func (r *CommandRegistry) handleSandbox(args string, ctx *CommandContext) (string, error) {
 	return "Sandbox isolation: not configured\nNote: sandbox mode requires additional configuration.", nil
+}
+
+func (r *CommandRegistry) handleDoctor(args string, ctx *CommandContext) (string, error) {
+	if slashDoctorHelpArg(args) {
+		return strings.Join([]string{
+			"Doctor",
+			"  /doctor                    run local diagnostics and list status for every stored tool-error session",
+			"  /doctor <session-id>       run local diagnostics and show status for a specific stored tool-error session",
+			"  /doctor fix [session-id]   attempt an auto-fix for the active or named diagnostics session",
+			"  /doctor --fix [session-id] attempt an auto-fix for the active or named diagnostics session",
+			"  Diagnostics store         ~/.tastecode/doctor/<session-id>/issues.json",
+		}, "\n"), nil
+	}
+
+	checks := collectSlashDoctorChecks(ctx)
+	summary := summarizeSlashDoctorChecks(checks)
+	var sb strings.Builder
+	sb.WriteString("Doctor\n")
+	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures))
+	sb.WriteString("  Checks\n")
+	for _, check := range checks {
+		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message))
+		if check.Detail != "" {
+			sb.WriteString(fmt.Sprintf("      %s\n", check.Detail))
+		}
+	}
+	if slashDoctorFixRequested(args) {
+		return r.handleDoctorFix(args, ctx, checks)
+	}
+	if diagnostics := renderSlashDoctorSessionDiagnostics(ctx, args); diagnostics != "" {
+		sb.WriteString("\n")
+		sb.WriteString(diagnostics)
+	}
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, checks []slashDoctorCheck) (string, error) {
+	root := slashDoctorDiagnosticsRoot(ctx)
+	sessionID := slashDoctorFixSessionID(ctx, root, args)
+	if sessionID == "" {
+		var sb strings.Builder
+		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
+		sb.WriteString("\n\n")
+		sb.WriteString(renderSlashDoctorAllSessionStatuses(root))
+		sb.WriteString("\n  Auto-fix         choose a session: /doctor --fix <session-id>")
+		return strings.TrimRight(sb.String(), "\n"), nil
+	}
+
+	issuesPath := filepath.Join(root, sessionID, "issues.json")
+	summary, err := readSlashDoctorDiagnosticSession(issuesPath)
+	if err != nil {
+		var sb strings.Builder
+		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
+		sb.WriteString("\n\n")
+		sb.WriteString(fmt.Sprintf("Session diagnostics\n  Session          %s\n  Status           missing\n  Result           no stored tool-error issues found\n  Expected         %s", sessionID, issuesPath))
+		return strings.TrimRight(sb.String(), "\n"), nil
+	}
+
+	status, fixErr := startSlashDoctorFixAgent(ctx, summary, issuesPath)
+	var sb strings.Builder
+	sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
+	sb.WriteString("\n\n")
+	sb.WriteString(renderSlashDoctorDiagnosticStatus(summary, issuesPath))
+	sb.WriteString("\n\n")
+	sb.WriteString(renderSlashDoctorFixStatus(status, fixErr))
+	return strings.TrimRight(sb.String(), "\n"), nil
+}
+
+type slashDoctorCheck struct {
+	Name    string
+	Status  string
+	Message string
+	Detail  string
+}
+
+type slashDoctorSummary struct {
+	OK       int
+	Warnings int
+	Failures int
+}
+
+type slashDoctorDiagnosticSession struct {
+	SessionID     string                       `json:"session_id"`
+	WorkspaceRoot string                       `json:"workspace_root"`
+	UpdatedAt     string                       `json:"updated_at"`
+	TotalEvents   int                          `json:"total_events"`
+	IssueCount    int                          `json:"issue_count"`
+	Issues        []slashDoctorDiagnosticIssue `json:"issues"`
+}
+
+type slashDoctorFixStatus struct {
+	SessionID   string   `json:"session_id"`
+	Status      string   `json:"status"`
+	FixedIssue  string   `json:"fixed_issue"`
+	FixedIssues []string `json:"fixed_issues"`
+	UpdatedAt   string   `json:"updated_at"`
+	StatusPath  string   `json:"status_path"`
+}
+
+type slashDoctorDiagnosticIssue struct {
+	Fingerprint       string `json:"fingerprint"`
+	ToolName          string `json:"tool_name"`
+	CanonicalToolName string `json:"canonical_tool_name"`
+	NormalizedError   string `json:"normalized_error"`
+	FirstSeen         string `json:"first_seen"`
+	LastSeen          string `json:"last_seen"`
+	Count             int    `json:"count"`
+	LatestError       string `json:"latest_error"`
+	LatestInput       string `json:"latest_input"`
+	LatestOutput      string `json:"latest_output"`
+}
+
+func slashDoctorHelpArg(args string) bool {
+	arg := strings.ToLower(strings.TrimSpace(args))
+	return arg == "help" || arg == "--help" || arg == "-h"
+}
+
+func renderSlashDoctorSessionDiagnostics(ctx *CommandContext, args string) string {
+	root := slashDoctorDiagnosticsRoot(ctx)
+	if sessionID := slashDoctorRequestedSessionID(args); sessionID != "" {
+		issuesPath := filepath.Join(root, sessionID, "issues.json")
+		summary, err := readSlashDoctorDiagnosticSession(issuesPath)
+		if err != nil {
+			return fmt.Sprintf("Session diagnostics\n  Session          %s\n  Status           missing\n  Result           no stored tool-error issues found\n  Expected         %s", sessionID, issuesPath)
+		}
+		return renderSlashDoctorDiagnosticStatus(summary, issuesPath)
+	}
+	if strings.TrimSpace(args) == "" {
+		if sessionID := slashDoctorActiveWarningSessionID(ctx, root); sessionID != "" {
+			issuesPath := filepath.Join(root, sessionID, "issues.json")
+			if summary, err := readSlashDoctorDiagnosticSession(issuesPath); err == nil {
+				return renderSlashDoctorDiagnosticStatus(summary, issuesPath)
+			}
+		}
+	}
+	return renderSlashDoctorAllSessionStatuses(root)
+}
+
+func slashDoctorActiveWarningSessionID(ctx *CommandContext, root string) string {
+	sess := activeSession(ctx)
+	if sess == nil || strings.TrimSpace(sess.SessionID) == "" {
+		return ""
+	}
+	issuesPath := filepath.Join(root, sess.SessionID, "issues.json")
+	summary, err := readSlashDoctorDiagnosticSession(issuesPath)
+	if err != nil {
+		return ""
+	}
+	if summary.IssueCount > 0 || len(summary.Issues) > 0 {
+		return sess.SessionID
+	}
+	return ""
+}
+
+func slashDoctorRequestedSessionID(args string) string {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) == 0 {
+		return ""
+	}
+	first := strings.ToLower(fields[0])
+	switch first {
+	case "auto", "check", "session", "--agent", "--json", "--format":
+		if (first == "session" || first == "--agent" || first == "--format") && len(fields) > 1 {
+			return strings.TrimSpace(fields[1])
+		}
+		return ""
+	default:
+		if strings.HasPrefix(first, "-") {
+			return ""
+		}
+		return strings.TrimSpace(fields[0])
+	}
+}
+
+func slashDoctorDiagnosticsRoot(ctx *CommandContext) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".tastecode", "doctor")
+	}
+	if cwd := slashDoctorCWD(ctx); cwd != "" {
+		return filepath.Join(cwd, ".tastecode", "doctor")
+	}
+	return filepath.Join(".", ".tastecode", "doctor")
+}
+
+type slashDoctorDiagnosticCandidate struct {
+	id      string
+	path    string
+	modTime time.Time
+}
+
+func listSlashDoctorDiagnosticSessions(root string) ([]slashDoctorDiagnosticCandidate, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var candidates []slashDoctorDiagnosticCandidate
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		issuesPath := filepath.Join(root, entry.Name(), "issues.json")
+		info, err := os.Stat(issuesPath)
+		if err != nil {
+			continue
+		}
+		candidates = append(candidates, slashDoctorDiagnosticCandidate{id: entry.Name(), path: issuesPath, modTime: info.ModTime()})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].modTime.Equal(candidates[j].modTime) {
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].modTime.After(candidates[j].modTime)
+	})
+	return candidates, nil
+}
+
+func renderSlashDoctorAllSessionStatuses(root string) string {
+	sessions, err := listSlashDoctorDiagnosticSessions(root)
+	var sb strings.Builder
+	sb.WriteString("Session diagnostics\n")
+	sb.WriteString(fmt.Sprintf("  Store            %s\n", root))
+	if err != nil {
+		sb.WriteString(fmt.Sprintf("  Status           failure\n  Result           could not list diagnostics: %v", err))
+		return strings.TrimRight(sb.String(), "\n")
+	}
+	if len(sessions) == 0 {
+		sb.WriteString("  Status           ok\n")
+		sb.WriteString("  Result           no stored diagnostics sessions found")
+		return strings.TrimRight(sb.String(), "\n")
+	}
+	sb.WriteString(fmt.Sprintf("  Sessions         %d\n", len(sessions)))
+	sb.WriteString("  Status by session\n")
+	for _, candidate := range sessions {
+		summary, err := readSlashDoctorDiagnosticSession(candidate.path)
+		if err != nil {
+			sb.WriteString(fmt.Sprintf("    failure  %-36s unreadable issues.json (%v)\n", candidate.id, err))
+			continue
+		}
+		status := "ok"
+		message := "no grouped tool-error issues"
+		if summary.IssueCount > 0 || len(summary.Issues) > 0 {
+			status = "warning"
+			message = fmt.Sprintf("%d grouped issues from %d events", summary.IssueCount, summary.TotalEvents)
+		}
+		updated := ""
+		if summary.UpdatedAt != "" {
+			updated = " updated=" + summary.UpdatedAt
+		}
+		sb.WriteString(fmt.Sprintf("    %-8s %-36s %s%s\n", status, summary.SessionID, message, updated))
+	}
+	sb.WriteString("  Detail           run /doctor <session-id> or tastecode doctor <session-id> --agent auto for an agent-written plan")
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderSlashDoctorDiagnosticStatus(summary slashDoctorDiagnosticSession, issuesPath string) string {
+	var sb strings.Builder
+	sb.WriteString("Session diagnostics\n")
+	sb.WriteString(fmt.Sprintf("  Session          %s\n", summary.SessionID))
+	status := "ok"
+	result := "no grouped tool-error issues recorded"
+	if summary.IssueCount > 0 || len(summary.Issues) > 0 {
+		status = "warning"
+		result = fmt.Sprintf("%d grouped tool-error issues from %d events", summary.IssueCount, summary.TotalEvents)
+	}
+	sb.WriteString(fmt.Sprintf("  Status           %s\n", status))
+	if summary.WorkspaceRoot != "" {
+		sb.WriteString(fmt.Sprintf("  Workspace        %s\n", summary.WorkspaceRoot))
+	}
+	if summary.UpdatedAt != "" {
+		sb.WriteString(fmt.Sprintf("  Updated          %s\n", summary.UpdatedAt))
+	}
+	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events\n", summary.IssueCount, summary.TotalEvents))
+	sb.WriteString(fmt.Sprintf("  Issues file      %s\n", issuesPath))
+	sb.WriteString(fmt.Sprintf("  Raw events       %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
+	if fix, ok := readSlashDoctorFixStatus(issuesPath); ok {
+		sb.WriteString(fmt.Sprintf("  Fix status       %s\n", fix.Status))
+		if fix.FixedIssue != "" {
+			sb.WriteString(fmt.Sprintf("  Fixed issue      %s\n", fix.FixedIssue))
+		}
+		sb.WriteString(fmt.Sprintf("  Fix status file  %s\n", fix.StatusPath))
+	}
+	sb.WriteString(fmt.Sprintf("\n  Result           %s", result))
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func readSlashDoctorFixStatus(issuesPath string) (slashDoctorFixStatus, bool) {
+	statusPath := filepath.Join(filepath.Dir(issuesPath), "fix_status.json")
+	data, err := os.ReadFile(statusPath)
+	if err != nil {
+		return slashDoctorFixStatus{}, false
+	}
+	var status slashDoctorFixStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		return slashDoctorFixStatus{}, false
+	}
+	if status.StatusPath == "" {
+		status.StatusPath = statusPath
+	}
+	return status, true
+}
+
+func slashDoctorFixRequested(args string) bool {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) == 0 {
+		return false
+	}
+	for _, field := range fields {
+		lower := strings.ToLower(strings.TrimSpace(field))
+		if lower == "fix" || lower == "auto-fix" || lower == "autofix" || lower == "--fix" || lower == "--fix=allow" || lower == "--fix=auto" {
+			return true
+		}
+	}
+	return false
+}
+
+func slashDoctorFixSessionID(ctx *CommandContext, root string, args string) string {
+	fields := strings.Fields(strings.TrimSpace(args))
+	for i := 0; i < len(fields); i++ {
+		field := strings.TrimSpace(fields[i])
+		lower := strings.ToLower(field)
+		switch {
+		case lower == "fix" || lower == "auto-fix" || lower == "autofix":
+			if i+1 < len(fields) && !strings.HasPrefix(fields[i+1], "-") {
+				return fields[i+1]
+			}
+		case lower == "--fix":
+			if i+1 < len(fields) {
+				next := strings.ToLower(strings.TrimSpace(fields[i+1]))
+				if next == "allow" || next == "auto" {
+					i++
+					if i+1 < len(fields) && !strings.HasPrefix(fields[i+1], "-") {
+						return fields[i+1]
+					}
+				} else if !strings.HasPrefix(fields[i+1], "-") {
+					return fields[i+1]
+				}
+			}
+		case strings.HasPrefix(lower, "--fix="):
+			// The value is the mode (allow/auto); keep looking for a session id.
+		default:
+			if !strings.HasPrefix(field, "-") && lower != "allow" && lower != "auto" && lower != "session" {
+				return field
+			}
+		}
+	}
+	if sessionID := slashDoctorActiveWarningSessionID(ctx, root); sessionID != "" {
+		return sessionID
+	}
+	sessions, err := listSlashDoctorDiagnosticSessions(root)
+	if err == nil && len(sessions) == 1 {
+		return sessions[0].id
+	}
+	return ""
+}
+
+func startSlashDoctorFixAgent(ctx *CommandContext, summary slashDoctorDiagnosticSession, issuesPath string) (slashDoctorFixStatus, error) {
+	status := slashDoctorFixStatus{
+		SessionID:   summary.SessionID,
+		Status:      "starting",
+		FixedIssues: slashDoctorFixedIssueLabels(summary),
+		UpdatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
+		StatusPath:  filepath.Join(filepath.Dir(issuesPath), "fix_status.json"),
+	}
+	if len(status.FixedIssues) > 0 {
+		status.FixedIssue = status.FixedIssues[0]
+	}
+	cwd := slashDoctorCWD(ctx)
+	if cwd == "" {
+		cwd = summary.WorkspaceRoot
+	}
+	if cwd == "" {
+		cwd = filepath.Dir(filepath.Dir(issuesPath))
+	}
+	agent, err := startSlashDoctorAgent(cwd, "diagnostics-fix", "implement", "Attempt to fix TasteCode tool diagnostics and report exactly what issue was fixed", buildSlashDoctorFixPrompt(summary, issuesPath))
+	if err != nil {
+		status.Status = "failed"
+	} else if agent != nil {
+		status.Status = "fix_started"
+	} else {
+		status.Status = "failed"
+		err = fmt.Errorf("fix agent did not return a manifest")
+	}
+	if writeErr := writeSlashDoctorFixStatus(status); writeErr != nil && err == nil {
+		status.Status = "failed"
+		err = writeErr
+	}
+	return status, err
+}
+
+func startSlashDoctorAgent(cwd, name, responsibility, description, prompt string) (*toolspkg.AgentOutput, error) {
+	subagentType := "Implement"
+	privacy := "allow_cloud"
+	workspaceDir := cwd
+	isolateWorkspace := false
+	store := toolspkg.NewAgentStore(filepath.Join(cwd, ".tastecode", "agents"))
+	return store.ExecuteAgent(toolspkg.AgentInput{
+		Description:      description,
+		Prompt:           prompt,
+		SubagentType:     &subagentType,
+		Name:             &name,
+		Responsibility:   &responsibility,
+		Privacy:          &privacy,
+		WorkspaceDir:     &workspaceDir,
+		IsolateWorkspace: &isolateWorkspace,
+	})
+}
+
+func writeSlashDoctorFixStatus(status slashDoctorFixStatus) error {
+	if strings.TrimSpace(status.StatusPath) == "" {
+		return fmt.Errorf("doctor fix status path is empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(status.StatusPath), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(status, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(status.StatusPath, append(data, '\n'), 0o644)
+}
+
+func renderSlashDoctorChecks(title string, checks []slashDoctorCheck) string {
+	summary := summarizeSlashDoctorChecks(checks)
+	var sb strings.Builder
+	sb.WriteString(title + "\n")
+	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures))
+	sb.WriteString("  Checks\n")
+	for _, check := range checks {
+		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message))
+		if check.Detail != "" {
+			sb.WriteString(fmt.Sprintf("      %s\n", check.Detail))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func renderSlashDoctorFixStatus(status slashDoctorFixStatus, err error) string {
+	var sb strings.Builder
+	sb.WriteString("Doctor auto-fix\n")
+	if err != nil {
+		sb.WriteString("  Status           failed\n")
+		sb.WriteString(fmt.Sprintf("  Error            %v\n", err))
+	} else {
+		sb.WriteString(fmt.Sprintf("  Status           %s\n", status.Status))
+	}
+	if status.FixedIssue != "" {
+		sb.WriteString(fmt.Sprintf("  Fixed issue      %s\n", status.FixedIssue))
+	}
+	if status.StatusPath != "" {
+		sb.WriteString(fmt.Sprintf("  Status file      %s\n", status.StatusPath))
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func slashDoctorFixedIssueLabels(summary slashDoctorDiagnosticSession) []string {
+	issues := append([]slashDoctorDiagnosticIssue{}, summary.Issues...)
+	sort.SliceStable(issues, func(i, j int) bool {
+		if issues[i].Count == issues[j].Count {
+			return issues[i].Fingerprint < issues[j].Fingerprint
+		}
+		return issues[i].Count > issues[j].Count
+	})
+	labels := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		tool := firstNonEmpty(issue.ToolName, issue.CanonicalToolName)
+		if tool == "" {
+			tool = "tool"
+		}
+		label := fmt.Sprintf("%s: %s", tool, issue.Fingerprint)
+		if issue.LatestError != "" {
+			label = fmt.Sprintf("%s (%s)", label, issue.LatestError)
+		}
+		labels = append(labels, label)
+	}
+	return labels
+}
+
+func buildSlashDoctorFixPrompt(summary slashDoctorDiagnosticSession, issuesPath string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Auto-fix TasteCode tool error diagnostics when a safe local fix is possible.\n\n")
+	fmt.Fprintf(&b, "Session: %s\n", summary.SessionID)
+	if summary.WorkspaceRoot != "" {
+		fmt.Fprintf(&b, "Workspace: %s\n", summary.WorkspaceRoot)
+	}
+	fmt.Fprintf(&b, "Issues file: %s\n", issuesPath)
+	fmt.Fprintf(&b, "Status file to update: %s\n", filepath.Join(filepath.Dir(issuesPath), "fix_status.json"))
+	fmt.Fprintf(&b, "Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	fmt.Fprintf(&b, "Total events: %d\nIssue count: %d\n\n", summary.TotalEvents, summary.IssueCount)
+	for i, issue := range summary.Issues {
+		fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q\n", i+1, issue.Fingerprint, firstNonEmpty(issue.ToolName, issue.CanonicalToolName), issue.Count, issue.LatestError, issue.NormalizedError)
+	}
+	b.WriteString("\nInstructions:\n")
+	b.WriteString("- Inspect the diagnostics files and repository.\n")
+	b.WriteString("- Apply only safe, local, targeted fixes for the reported issue.\n")
+	b.WriteString("- If the issue is user command failure/no-op or cannot be safely fixed, do not change code; explain why.\n")
+	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, and remaining work.\n")
+	b.WriteString("- Re-run relevant tests or commands when practical.\n")
+	return b.String()
+}
+
+func readSlashDoctorDiagnosticSession(path string) (slashDoctorDiagnosticSession, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return slashDoctorDiagnosticSession{}, err
+	}
+	var summary slashDoctorDiagnosticSession
+	if err := json.Unmarshal(data, &summary); err != nil {
+		return slashDoctorDiagnosticSession{}, err
+	}
+	if strings.TrimSpace(summary.SessionID) == "" {
+		summary.SessionID = filepath.Base(filepath.Dir(path))
+	}
+	if summary.IssueCount == 0 {
+		summary.IssueCount = len(summary.Issues)
+	}
+	return summary, nil
+}
+
+func renderSlashDoctorDiagnosticPlan(summary slashDoctorDiagnosticSession, issuesPath string) string {
+	var sb strings.Builder
+	sb.WriteString("Session diagnostics\n")
+	sb.WriteString(fmt.Sprintf("  Session          %s\n", summary.SessionID))
+	if summary.WorkspaceRoot != "" {
+		sb.WriteString(fmt.Sprintf("  Workspace        %s\n", summary.WorkspaceRoot))
+	}
+	if summary.UpdatedAt != "" {
+		sb.WriteString(fmt.Sprintf("  Updated          %s\n", summary.UpdatedAt))
+	}
+	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events\n", summary.IssueCount, summary.TotalEvents))
+	sb.WriteString(fmt.Sprintf("  Issues file      %s\n", issuesPath))
+	sb.WriteString(fmt.Sprintf("  Raw events       %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
+	if len(summary.Issues) == 0 {
+		sb.WriteString("  Result           no grouped tool-error issues recorded\n")
+		return strings.TrimRight(sb.String(), "\n")
+	}
+	sort.SliceStable(summary.Issues, func(i, j int) bool {
+		if summary.Issues[i].Count == summary.Issues[j].Count {
+			return summary.Issues[i].Fingerprint < summary.Issues[j].Fingerprint
+		}
+		return summary.Issues[i].Count > summary.Issues[j].Count
+	})
+	sb.WriteString("  Top issues\n")
+	limit := len(summary.Issues)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		issue := summary.Issues[i]
+		toolName := firstNonEmpty(issue.ToolName, issue.CanonicalToolName)
+		if toolName == "" {
+			toolName = "unknown"
+		}
+		sb.WriteString(fmt.Sprintf("    %d. %s (%s, count=%d)\n", i+1, issue.Fingerprint, toolName, issue.Count))
+		if issue.LatestError != "" {
+			sb.WriteString(fmt.Sprintf("       latest: %s\n", truncateForDisplay(issue.LatestError, 180)))
+		} else if issue.NormalizedError != "" {
+			sb.WriteString(fmt.Sprintf("       normalized: %s\n", truncateForDisplay(issue.NormalizedError, 180)))
+		}
+	}
+	sb.WriteString("  Fix plan\n")
+	top := summary.Issues[0]
+	sb.WriteString(fmt.Sprintf("    1. Inspect %s and %s for the repeated %q failure.\n", issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"), firstNonEmpty(top.ToolName, top.CanonicalToolName, "tool")))
+	sb.WriteString(fmt.Sprintf("    2. Reproduce the failing call using the latest input/output for fingerprint %s.\n", top.Fingerprint))
+	sb.WriteString("    3. Fix the root cause in the tool handler, command arguments, credentials, sandbox mount, or workspace path reported by the diagnostic event.\n")
+	sb.WriteString("    4. Re-run the original user action, then run /doctor again and confirm the issue count stops increasing.\n")
+	sb.WriteString(fmt.Sprintf("    5. For an agent-written plan, run: tastecode doctor %s --agent auto or --fix allow\n", summary.SessionID))
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func slashDoctorCWD(ctx *CommandContext) string {
+	if ctx != nil && strings.TrimSpace(ctx.CWD) != "" {
+		return strings.TrimSpace(ctx.CWD)
+	}
+	if sess := activeSession(ctx); sess != nil && strings.TrimSpace(sess.WorkspaceRoot()) != "" {
+		return strings.TrimSpace(sess.WorkspaceRoot())
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		return cwd
+	}
+	return ""
+}
+
+func collectSlashDoctorChecks(ctx *CommandContext) []slashDoctorCheck {
+	var checks []slashDoctorCheck
+	cwd := slashDoctorCWD(ctx)
+	if cwd == "" {
+		checks = append(checks, slashDoctorCheck{Name: "cwd", Status: "failure", Message: "cannot determine current working directory"})
+	} else {
+		checks = append(checks, slashDoctorCheck{Name: "cwd", Status: "ok", Message: cwd})
+	}
+
+	if cwd != "" {
+		cfg, err := config.LoadFromDir(cwd)
+		if err != nil {
+			checks = append(checks, slashDoctorCheck{Name: "config", Status: "failure", Message: "configuration failed to load", Detail: err.Error()})
+		} else {
+			checks = append(checks, slashDoctorCheck{Name: "config", Status: "ok", Message: fmt.Sprintf("%d config files loaded", len(cfg.LoadedEntries))})
+			checks = append(checks, slashDoctorProviderCheck(cfg))
+		}
+	}
+
+	if cwd != "" {
+		if store, err := session.FromCwd(cwd); err != nil {
+			checks = append(checks, slashDoctorCheck{Name: "sessions", Status: "failure", Message: "session directory is not writable", Detail: err.Error()})
+		} else {
+			checks = append(checks, slashDoctorCheck{Name: "sessions", Status: "ok", Message: store.SessionsDir()})
+		}
+	}
+
+	if path, err := exec.LookPath("git"); err != nil {
+		checks = append(checks, slashDoctorCheck{Name: "git", Status: "warning", Message: "git executable not found"})
+	} else if cwd == "" {
+		checks = append(checks, slashDoctorCheck{Name: "git", Status: "warning", Message: "working directory unavailable"})
+	} else if out, err := exec.Command("git", "-C", cwd, "rev-parse", "--is-inside-work-tree").CombinedOutput(); err != nil {
+		checks = append(checks, slashDoctorCheck{Name: "git", Status: "warning", Message: "current directory is not a git worktree", Detail: strings.TrimSpace(string(out))})
+	} else {
+		checks = append(checks, slashDoctorCheck{Name: "git", Status: "ok", Message: path})
+	}
+
+	if path, err := exec.LookPath("go"); err != nil {
+		checks = append(checks, slashDoctorCheck{Name: "go", Status: "warning", Message: "go executable not found"})
+	} else if out, err := exec.Command(path, "version").CombinedOutput(); err != nil {
+		checks = append(checks, slashDoctorCheck{Name: "go", Status: "warning", Message: "go version failed", Detail: strings.TrimSpace(string(out))})
+	} else {
+		checks = append(checks, slashDoctorCheck{Name: "go", Status: "ok", Message: strings.TrimSpace(string(out))})
+	}
+
+	if ctx != nil && ctx.MCPManager != nil {
+		snapshots := ctx.MCPManager.StatusSnapshots()
+		if len(snapshots) == 0 {
+			checks = append(checks, slashDoctorCheck{Name: "mcp", Status: "ok", Message: "no servers configured"})
+		} else {
+			failures := 0
+			for _, snapshot := range snapshots {
+				if snapshot.LastError != "" {
+					failures++
+				}
+			}
+			status := "ok"
+			message := fmt.Sprintf("%d servers configured", len(snapshots))
+			if failures > 0 {
+				status = "warning"
+				message = fmt.Sprintf("%d servers configured, %d with errors", len(snapshots), failures)
+			}
+			checks = append(checks, slashDoctorCheck{Name: "mcp", Status: status, Message: message})
+		}
+	}
+
+	return checks
+}
+
+func slashDoctorProviderCheck(cfg *config.RuntimeConfig) slashDoctorCheck {
+	provider := "anthropic"
+	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider) != "" {
+		provider = strings.ToLower(strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider))
+	}
+	envName := slashDoctorProviderAPIKeyEnv(provider)
+	if envName == "" {
+		return slashDoctorCheck{Name: "provider", Status: "warning", Message: fmt.Sprintf("unknown provider %q", provider)}
+	}
+	if strings.TrimSpace(os.Getenv(envName)) == "" {
+		return slashDoctorCheck{Name: "provider", Status: "warning", Message: fmt.Sprintf("%s is not set for provider %s", envName, provider)}
+	}
+	return slashDoctorCheck{Name: "provider", Status: "ok", Message: fmt.Sprintf("%s configured for %s", envName, provider)}
+}
+
+func slashDoctorProviderAPIKeyEnv(provider string) string {
+	switch provider {
+	case "anthropic":
+		return "ANTHROPIC_API_KEY"
+	case "openai":
+		return "OPENAI_API_KEY"
+	case "xai":
+		return "XAI_API_KEY"
+	case "dashscope":
+		return "DASHSCOPE_API_KEY"
+	default:
+		return ""
+	}
+}
+
+func summarizeSlashDoctorChecks(checks []slashDoctorCheck) slashDoctorSummary {
+	summary := slashDoctorSummary{}
+	for _, check := range checks {
+		switch check.Status {
+		case "ok":
+			summary.OK++
+		case "warning":
+			summary.Warnings++
+		case "failure":
+			summary.Failures++
+		}
+	}
+	return summary
 }
 
 func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (string, error) {

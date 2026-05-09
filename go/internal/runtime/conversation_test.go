@@ -1088,7 +1088,7 @@ func (h staticHookRunner) RunPostToolUseFailureWithContext(toolName, input, erro
 }
 
 func diagnosticsIssuesPath(root, sessionID string) string {
-	return filepath.Join(root, ".tastecode", "diagnostics", sessionID, "issues.json")
+	return filepath.Join(root, ".tastecode", "doctor", sessionID, "issues.json")
 }
 
 func assertNoDiagnosticsSummary(t *testing.T, root, sessionID string) {
@@ -1123,6 +1123,7 @@ func waitForToolResult(t *testing.T, results <-chan string) string {
 
 func TestConversationRuntimeRecordsToolErrorDiagnostics(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	sess := session.New().WithWorkspaceRoot(root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
 		WorkspaceRoot: root,
@@ -1158,6 +1159,7 @@ func TestConversationRuntimeRecordsToolErrorDiagnostics(t *testing.T) {
 
 func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	sess := session.New().WithWorkspaceRoot(root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
 	rt := New(sess, nil,
@@ -1181,6 +1183,7 @@ func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T)
 
 func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	sess := session.New().WithWorkspaceRoot(root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
 	rt := New(sess, nil,
@@ -1205,6 +1208,7 @@ func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.
 
 func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	sess := session.New().WithWorkspaceRoot(root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
 	rt := New(sess, nil,

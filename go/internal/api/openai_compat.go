@@ -431,15 +431,9 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 		return []map[string]interface{}{result}
 
 	default: // user, system
-		var content strings.Builder
-		for _, block := range msg.Blocks {
-			if block.Type == "text" {
-				content.WriteString(block.Text)
-			}
-		}
 		return []map[string]interface{}{{
 			"role":    string(msg.Role),
-			"content": content.String(),
+			"content": openAIChatContentFromBlocks(msg.Blocks),
 		}}
 	}
 }

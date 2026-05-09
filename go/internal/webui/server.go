@@ -80,6 +80,7 @@ type Config struct {
 	ContextMax        uint32
 	WorkforceStatus   func() *tui.BubbleREPLWorkforceEvent
 	SuperpowerStatus  func() runtimepkg.SuperpowerPublicStatus
+	SetSuperpower     func(runtimepkg.SuperpowerState)
 	Addr              string
 	Stdout            io.Writer
 	OpenURL           func(string) error
@@ -238,6 +239,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/", server.handleIndex)
 	mux.HandleFunc("/api/health", server.handleHealth)
 	mux.HandleFunc("/api/gateway/status", server.handleGatewayStatus)
+	mux.HandleFunc("/api/gateway/projects/", server.handleGatewayProjectAction)
 	mux.HandleFunc("/api/session", server.handleSession)
 	mux.HandleFunc("/api/pairing", server.handlePairing)
 	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
@@ -1356,6 +1358,127 @@ func (s *Server) handleGatewayStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.currentGatewayStatus(r))
 }
 
+func (s *Server) handleGatewayProjectAction(w http.ResponseWriter, r *http.Request) {
+	projectID, suffix, ok := parseGatewayProjectPath(r.URL.Path)
+	if !ok || !strings.HasPrefix(suffix, "superpower") {
+		http.NotFound(w, r)
+		return
+	}
+	switch suffix {
+	case "superpower":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.currentProjectSuperpowerState(projectID))
+	case "superpower/start":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleGatewaySuperpowerStart(w, r, projectID)
+	case "superpower/events":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		writeSSEEvent(w, "ready", map[string]any{"project_id": projectID})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func parseGatewayProjectPath(path string) (string, string, bool) {
+	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
+	parts := strings.SplitN(trimmed, "/", 2)
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+		return "", "", false
+	}
+	projectID, err := url.PathUnescape(parts[0])
+	if err != nil {
+		projectID = parts[0]
+	}
+	return projectID, strings.Trim(parts[1], "/"), true
+}
+
+type gatewaySuperpowerStartRequest struct {
+	Skill string `json:"skill"`
+	Args  string `json:"args,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+}
+
+func (s *Server) handleGatewaySuperpowerStart(w http.ResponseWriter, r *http.Request, projectID string) {
+	if s.cfg.SetSuperpower == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"code":       "superpower_unavailable",
+			"message":    "Superpower runtime state is not writable in this server",
+			"request_id": r.Header.Get("X-Request-ID"),
+		})
+		return
+	}
+	var input gatewaySuperpowerStartRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"code":       "bad_json",
+			"message":    "request body must be valid JSON",
+			"request_id": r.Header.Get("X-Request-ID"),
+		})
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(input.Mode))
+	skill := strings.ToLower(strings.TrimSpace(input.Skill))
+	if skill == "" {
+		skill = "brainstorming"
+	}
+	if skill == "transformer" || skill == "transform" || skill == "auto" || mode == "transform" || mode == "auto" {
+		mode = string(runtimepkg.SuperpowerModeTransformer)
+		skill = "brainstorming"
+	}
+	var state runtimepkg.SuperpowerState
+	switch {
+	case mode == string(runtimepkg.SuperpowerModeTransformer):
+		state = runtimepkg.NewTransformerSuperpowerState(input.Args)
+	case skill == "brainstorming":
+		state = runtimepkg.NewBundledBrainstormingSuperpowerState()
+	default:
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code":       "superpower_skill_unsupported",
+			"message":    "requested Superpower skill is not bundled or supported in v1",
+			"request_id": r.Header.Get("X-Request-ID"),
+		})
+		return
+	}
+	s.cfg.SetSuperpower(state)
+	writeJSON(w, http.StatusCreated, projectSuperpowerResponse(projectID, state.PublicStatus()))
+}
+
+func (s *Server) currentProjectSuperpowerState(projectID string) map[string]any {
+	state := runtimepkg.SuperpowerState{}.PublicStatus()
+	if s.cfg.SuperpowerStatus != nil {
+		state = s.cfg.SuperpowerStatus()
+	}
+	return projectSuperpowerResponse(projectID, state)
+}
+
+func projectSuperpowerResponse(projectID string, state runtimepkg.SuperpowerPublicStatus) map[string]any {
+	body := map[string]any{}
+	data, err := json.Marshal(state)
+	if err == nil {
+		_ = json.Unmarshal(data, &body)
+	}
+	body["project_id"] = projectID
+	if _, ok := body["status"]; !ok || strings.TrimSpace(fmt.Sprint(body["status"])) == "" {
+		body["status"] = string(runtimepkg.SuperpowerStatusInactive)
+	}
+	if _, ok := body["milestones"]; !ok || body["milestones"] == nil {
+		body["milestones"] = map[string]bool{}
+	}
+	if _, ok := body["available_actions"]; !ok || body["available_actions"] == nil {
+		body["available_actions"] = []any{}
+	}
+	return body
+}
+
 func (s *Server) currentGatewayStatus(r *http.Request) gatewayStatusResponse {
 	pairing := s.currentPairingResponse(r, false)
 	publicURL := strings.TrimSpace(pairing.PublicURL)
@@ -1884,10 +2007,65 @@ func (s *Server) recordUIError(req uiErrorRequest) (uiErrorDTO, error) {
 		"message", entry.Message,
 		"context", entry.Context,
 	)
+	s.recordUIErrorDiagnostics(entry)
 	return entry, nil
 }
 
+func (s *Server) uiErrorDiagnosticsSessionID(chatID string) string {
+	if s == nil {
+		return "tastecode_ui"
+	}
+	if sessionID := strings.TrimSpace(s.cfg.SessionID); sessionID != "" {
+		return sessionID
+	}
+	if sessionID := strings.TrimSpace(chatID); sessionID != "" {
+		return sessionID
+	}
+	return "tastecode_ui"
+}
+
+func (s *Server) recordUIErrorDiagnostics(entry uiErrorDTO) {
+	if s == nil || strings.TrimSpace(entry.Message) == "" {
+		return
+	}
+	workspaceRoot := strings.TrimSpace(s.cfg.CWD)
+	if workspaceRoot == "" {
+		return
+	}
+	sessionID := s.uiErrorDiagnosticsSessionID(entry.ChatID)
+	metadata, _ := json.Marshal(map[string]string{
+		"id":         entry.ID,
+		"kind":       entry.Kind,
+		"library":    entry.Library,
+		"context":    entry.Context,
+		"chat_id":    entry.ChatID,
+		"route":      entry.Route,
+		"user_agent": entry.UserAgent,
+	})
+	recorder := runtimepkg.NewToolErrorDiagnosticsRecorder(runtimepkg.ToolErrorDiagnosticsOptions{
+		WorkspaceRoot:   workspaceRoot,
+		SessionID:       sessionID,
+		DiagnosticsRoot: filepath.Join(workspaceRoot, ".tastecode", "diagnostics"),
+		Logger:          logger.Default(),
+	})
+	if err := recorder.RecordToolFailure(runtimepkg.ToolErrorDiagnosticEvent{
+		Source:            "tastecode_ui.app_error",
+		ToolName:          "tastecode_ui",
+		CanonicalToolName: "tastecode_ui",
+		Input:             string(metadata),
+		RawOutput:         entry.Stack,
+		FailureOutput:     entry.Message,
+		Error:             entry.Message,
+		ErrorCategory:     "app_error",
+	}); err != nil {
+		logger.Default().Error("webui.ui_error_diagnostics_record_failed", err, "session_id", sessionID, "message", entry.Message)
+	}
+}
+
 func (s *Server) peekUIErrors() []uiErrorDTO {
+	if errors, _ := s.peekUIErrorsFromDiagnostics(50); len(errors) > 0 {
+		return errors
+	}
 	if s.runtimeStore != nil {
 		records, err := s.runtimeStore.ListUIErrors(50)
 		if err != nil {
@@ -1901,7 +2079,109 @@ func (s *Server) peekUIErrors() []uiErrorDTO {
 	return append([]uiErrorDTO(nil), s.uiErrors...)
 }
 
+func (s *Server) peekUIErrorsFromDiagnostics(limit int) ([]uiErrorDTO, uint64) {
+	if s == nil || limit == 0 {
+		return nil, 0
+	}
+	workspaceRoot := strings.TrimSpace(s.cfg.CWD)
+	if workspaceRoot == "" {
+		return nil, 0
+	}
+	sessionID := s.uiErrorDiagnosticsSessionID("")
+	dir := filepath.Join(workspaceRoot, ".tastecode", "diagnostics", sessionID)
+	drainedThrough, hasDrainMarker := readUIErrorDiagnosticsDrainedThrough(dir)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	data, err := os.ReadFile(eventsPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			logger.Default().Error("webui.ui_error_diagnostics_read_failed", err, "session_id", sessionID)
+		}
+		return nil, drainedThrough
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) == 1 && strings.TrimSpace(lines[0]) == "" {
+		return nil, drainedThrough
+	}
+	errors := make([]uiErrorDTO, 0, len(lines))
+	maxSequence := drainedThrough
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var event runtimepkg.ToolErrorDiagnosticEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			logger.Default().Error("webui.ui_error_diagnostics_decode_failed", err, "session_id", sessionID)
+			continue
+		}
+		if event.Source != "tastecode_ui.app_error" || event.CanonicalToolName != "tastecode_ui" {
+			continue
+		}
+		if hasDrainMarker && event.Sequence <= drainedThrough {
+			continue
+		}
+		if event.Sequence > maxSequence {
+			maxSequence = event.Sequence
+		}
+		errors = append(errors, uiErrorDTOFromDiagnosticEvent(event))
+	}
+	if limit > 0 && len(errors) > limit {
+		errors = errors[len(errors)-limit:]
+	}
+	return errors, maxSequence
+}
+
+func readUIErrorDiagnosticsDrainedThrough(dir string) (uint64, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, "ui_errors_drained_through"))
+	if err != nil {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return value, true
+}
+
+func writeUIErrorDiagnosticsDrainedThrough(dir string, sequence uint64) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		logger.Default().Error("webui.ui_error_diagnostics_drain_marker_dir_failed", err, "dir", dir)
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ui_errors_drained_through"), []byte(strconv.FormatUint(sequence, 10)), 0644); err != nil {
+		logger.Default().Error("webui.ui_error_diagnostics_drain_marker_write_failed", err, "dir", dir)
+	}
+}
+
+func uiErrorDTOFromDiagnosticEvent(event runtimepkg.ToolErrorDiagnosticEvent) uiErrorDTO {
+	metadata := map[string]string{}
+	_ = json.Unmarshal([]byte(event.Input), &metadata)
+	message := strings.TrimSpace(event.Error)
+	if message == "" {
+		message = event.FailureOutput
+	}
+	return uiErrorDTO{
+		ID:        firstNonEmpty(metadata["id"], fmt.Sprintf("diagnostic-%d", event.Sequence)),
+		Kind:      metadata["kind"],
+		Message:   message,
+		Stack:     event.RawOutput,
+		Library:   metadata["library"],
+		Context:   metadata["context"],
+		ChatID:    metadata["chat_id"],
+		Route:     metadata["route"],
+		UserAgent: metadata["user_agent"],
+		Timestamp: event.Timestamp,
+	}
+}
+
 func (s *Server) drainUIErrorSummary() *uiErrorSummaryDTO {
+	if errors, maxSequence := s.peekUIErrorsFromDiagnostics(50); len(errors) > 0 {
+		workspaceRoot := strings.TrimSpace(s.cfg.CWD)
+		sessionID := s.uiErrorDiagnosticsSessionID("")
+		writeUIErrorDiagnosticsDrainedThrough(filepath.Join(workspaceRoot, ".tastecode", "diagnostics", sessionID), maxSequence)
+		s.discardLegacyUIErrors()
+		return summarizeUIErrors(errors)
+	}
 	if s.runtimeStore != nil {
 		records, err := s.runtimeStore.DrainUIErrors(50)
 		if err != nil {
@@ -1922,6 +2202,21 @@ func (s *Server) drainUIErrorSummary() *uiErrorSummaryDTO {
 		return nil
 	}
 	return summarizeUIErrors(errors)
+}
+
+func (s *Server) discardLegacyUIErrors() {
+	if s == nil {
+		return
+	}
+	if s.runtimeStore != nil {
+		if _, err := s.runtimeStore.DrainUIErrors(50); err != nil {
+			logger.Default().Error("webui.ui_errors_legacy_discard_failed", err)
+		}
+		return
+	}
+	s.uiErrorMu.Lock()
+	s.uiErrors = nil
+	s.uiErrorMu.Unlock()
 }
 
 func runtimeUIErrorFromDTO(entry uiErrorDTO) runtimepkg.RuntimeUIErrorRecord {
@@ -4742,6 +5037,20 @@ func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	data, err := json.Marshal(value)
+	if err != nil {
+		data = []byte(`{}`)
+	}
+	fmt.Fprintf(w, "event: %s\n", event)
+	fmt.Fprintf(w, "data: %s\n\n", data)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 func randomDigits(n int) string {

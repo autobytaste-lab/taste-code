@@ -69,6 +69,25 @@ func TestNewUserText(t *testing.T) {
 	}
 }
 
+func TestNewUserTextParsesAttachments(t *testing.T) {
+	msg := NewUserText("describe this\n\nAttached image: /tmp/screen.png\nAttached file: notes.pdf")
+	if msg.Role != MessageRoleUser || len(msg.Blocks) != 3 {
+		t.Fatalf("unexpected message: %+v", msg)
+	}
+	if msg.Blocks[0].Type != "text" || msg.Blocks[0].Text != "describe this" {
+		t.Fatalf("text block = %+v", msg.Blocks[0])
+	}
+	if msg.Blocks[1].Type != "image" || msg.Blocks[1].Path != "/tmp/screen.png" || msg.Blocks[1].FileName != "screen.png" {
+		t.Fatalf("image block = %+v", msg.Blocks[1])
+	}
+	if msg.Blocks[2].Type != "file" || msg.Blocks[2].Path != "notes.pdf" || msg.Blocks[2].FileName != "notes.pdf" {
+		t.Fatalf("file block = %+v", msg.Blocks[2])
+	}
+	if !msg.HasAttachment() {
+		t.Fatal("expected attachment")
+	}
+}
+
 func TestNewAssistant(t *testing.T) {
 	blocks := []ContentBlock{{Type: "text", Text: "hi"}}
 	msg := NewAssistant(blocks)

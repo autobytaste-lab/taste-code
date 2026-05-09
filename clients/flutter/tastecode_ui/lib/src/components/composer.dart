@@ -2483,7 +2483,7 @@ class _Composer extends StatelessWidget {
       return _buildMobileComposer(context, composerBorder);
     }
     final composer = Container(
-      color: _surface,
+      color: _conversationBackground,
       padding: padding,
       child: Center(
         child: ConstrainedBox(
@@ -2593,7 +2593,7 @@ class _Composer extends StatelessWidget {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final hasContextProgress = (contextWindow?.max ?? 0) > 0;
     return Container(
-      color: _surface,
+      color: _conversationBackground,
       padding: padding,
       child: Column(
         mainAxisSize: MainAxisSize.min,

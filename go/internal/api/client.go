@@ -929,7 +929,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 	switch c.provider {
 	case config.ProviderAnthropic:
 		reqBody["system"] = opts.SystemPrompt
-		reqBody["messages"] = messages
+		reqBody["messages"] = messagesToInputMessages(messages)
 		if len(opts.Tools) > 0 {
 			reqBody["tools"] = opts.Tools
 		}
@@ -1042,12 +1042,12 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 				})
 			}
 		default:
-			if text := msg.TextContent(); text != "" {
+			if content := openAIResponsesContentFromBlocks(msg.Blocks); content != "" {
 				role := string(msg.Role)
 				if role == "" {
 					role = "user"
 				}
-				input = append(input, map[string]interface{}{"role": role, "content": text})
+				input = append(input, map[string]interface{}{"role": role, "content": content})
 			}
 		}
 	}
@@ -1491,6 +1491,32 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 		case "text":
 			t := b.Text
 			blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
+		case "image", "file":
+			resolved, err := resolveAttachmentBlock(b)
+			if err != nil {
+				t := attachmentFallbackText(b, err)
+				blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
+				continue
+			}
+			if b.Type == "image" {
+				source := map[string]interface{}{
+					"type":       "base64",
+					"media_type": resolved.MediaType,
+					"data":       resolved.Data,
+				}
+				raw, _ := json.Marshal(source)
+				rj := json.RawMessage(raw)
+				blocks = append(blocks, InputContentBlock{Type: "image", Source: &rj})
+			} else {
+				source := map[string]interface{}{
+					"type":       "base64",
+					"media_type": resolved.MediaType,
+					"data":       resolved.Data,
+				}
+				raw, _ := json.Marshal(source)
+				rj := json.RawMessage(raw)
+				blocks = append(blocks, InputContentBlock{Type: "document", Title: &resolved.FileName, Source: &rj})
+			}
 		case "tool_use":
 			var input *json.RawMessage
 			if b.ToolInput != "" {

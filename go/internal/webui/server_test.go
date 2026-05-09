@@ -1930,6 +1930,85 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+func TestUIErrorsEndpointRecordsAppErrorInDiagnosticsArtifacts(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	handler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       workspaceRoot,
+		SessionID: "session-ui-diagnostics",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"RenderFlex overflowed by 42 pixels","stack":"stack trace","context":"conversation"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	eventsPath := filepath.Join(workspaceRoot, ".tastecode", "diagnostics", "session-ui-diagnostics", "events.jsonl")
+	data, err := os.ReadFile(eventsPath)
+	if err != nil {
+		t.Fatalf("read diagnostics events: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("diagnostics event count = %d, want 1: %s", len(lines), data)
+	}
+	var event runtimepkg.ToolErrorDiagnosticEvent
+	if err := json.Unmarshal([]byte(lines[0]), &event); err != nil {
+		t.Fatalf("decode diagnostics event: %v", err)
+	}
+	if event.Source != "tastecode_ui.app_error" || event.ToolName != "tastecode_ui" || event.Error != "RenderFlex overflowed by 42 pixels" {
+		t.Fatalf("unexpected diagnostics event: %#v", event)
+	}
+
+	issuesPath := filepath.Join(workspaceRoot, ".tastecode", "diagnostics", "session-ui-diagnostics", "issues.json")
+	issuesData, err := os.ReadFile(issuesPath)
+	if err != nil {
+		t.Fatalf("read diagnostics issues: %v", err)
+	}
+	var summary runtimepkg.ToolErrorDiagnosticsSummary
+	if err := json.Unmarshal(issuesData, &summary); err != nil {
+		t.Fatalf("decode diagnostics issues: %v", err)
+	}
+	if summary.TotalEvents != 1 || summary.IssueCount != 1 || summary.Issues[0].CanonicalToolName != "tastecode_ui" {
+		t.Fatalf("unexpected diagnostics summary: %#v", summary)
+	}
+}
+
+func TestUIErrorsEndpointReadsAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	firstHandler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       workspaceRoot,
+		SessionID: "session-ui-diagnostics",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"setState called after dispose","stack":"stack trace","context":"sidebar"}`))
+	rec := httptest.NewRecorder()
+	firstHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	freshHandler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       workspaceRoot,
+		SessionID: "session-ui-diagnostics",
+	})
+	req = httptest.NewRequest(http.MethodGet, "/api/ui/errors", nil)
+	rec = httptest.NewRecorder()
+	freshHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body uiErrorListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode ui errors: %v", err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Message != "setState called after dispose" || body.Errors[0].Context != "sidebar" {
+		t.Fatalf("expected diagnostics-backed UI errors, got %+v", body.Errors)
+	}
+}
+
 func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
 	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"RenderFlex overflow","stack":"stack trace","context":"conversation"}`))
@@ -1958,6 +2037,47 @@ func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
 	}
 	if len(body.Errors) != 1 || body.Errors[0].Message != "RenderFlex overflow" {
 		t.Fatalf("unexpected ui errors: %+v", body.Errors)
+	}
+}
+
+func TestTurnEndpointSummarizesAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	firstHandler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       workspaceRoot,
+		SessionID: "session-ui-diagnostics",
+	})
+	reportReq := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"diagnostics backed turn error","context":"conversation"}`))
+	reportRec := httptest.NewRecorder()
+	firstHandler.ServeHTTP(reportRec, reportReq)
+	if reportRec.Code != http.StatusCreated {
+		t.Fatalf("report status = %d, want 201: %s", reportRec.Code, reportRec.Body.String())
+	}
+
+	freshHandler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD:       workspaceRoot,
+		SessionID: "session-ui-diagnostics",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello"}`))
+	rec := httptest.NewRecorder()
+	freshHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var summary *uiErrorSummaryDTO
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		if event.Type == "ui_error_summary" {
+			summary = event.UIErrors
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if summary == nil || summary.Count != 1 || summary.Errors[0].Message != "diagnostics backed turn error" {
+		t.Fatalf("expected diagnostics-backed turn UI error summary, got %#v", summary)
 	}
 }
 
@@ -2900,5 +3020,45 @@ func TestEmitPushEventSendsAfterDeviceRegistration(t *testing.T) {
 	server.pushMu.Unlock()
 	if lastEvent != string(pushEventApprovalNeeded) {
 		t.Fatalf("lastEvent = %q", lastEvent)
+	}
+}
+
+func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) {
+	var saved runtimepkg.SuperpowerState
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+			return saved.PublicStatus()
+		},
+		SetSuperpower: func(state runtimepkg.SuperpowerState) {
+			saved = state
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj%201/superpower/start", strings.NewReader(`{"skill":"brainstorming","mode":"transformer","args":"build pairing recovery"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body["project_id"] != "proj 1" || body["mode"] != "transformer" || body["requirement"] != "build pairing recovery" {
+		t.Fatalf("unexpected transformer response: %#v", body)
+	}
+	if saved.Mode != runtimepkg.SuperpowerModeTransformer || saved.Requirement != "build pairing recovery" || !saved.AutoClearSpecGate {
+		t.Fatalf("unexpected saved state: %+v", saved)
+	}
+}
+
+func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit})
+	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/superpower/start", strings.NewReader(`{"skill":"brainstorming"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
 }

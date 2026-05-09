@@ -17,8 +17,12 @@ const toolErrorDiagnosticsSource = "conversation_runtime.execute_tool"
 
 // ToolErrorDiagnosticsOptions configures local per-session tool error diagnostics.
 type ToolErrorDiagnosticsOptions struct {
-	WorkspaceRoot         string
-	SessionID             string
+	WorkspaceRoot string
+	SessionID     string
+	// DiagnosticsRoot overrides the default diagnostics artifact root. When set,
+	// events are written under DiagnosticsRoot/<session_id>/ instead of the
+	// default user-level doctor directory.
+	DiagnosticsRoot       string
 	Now                   func() time.Time
 	Logger                *logger.Logger
 	NotificationThreshold int
@@ -29,6 +33,7 @@ type ToolErrorDiagnosticsOptions struct {
 type ToolErrorDiagnosticsRecorder struct {
 	workspaceRoot         string
 	sessionID             string
+	diagnosticsRoot       string
 	now                   func() time.Time
 	logger                *logger.Logger
 	notificationThreshold int
@@ -119,6 +124,7 @@ func NewToolErrorDiagnosticsRecorder(opts ToolErrorDiagnosticsOptions) *ToolErro
 	return &ToolErrorDiagnosticsRecorder{
 		workspaceRoot:         root,
 		sessionID:             strings.TrimSpace(opts.SessionID),
+		diagnosticsRoot:       strings.TrimSpace(opts.DiagnosticsRoot),
 		now:                   now,
 		logger:                opts.Logger,
 		notificationThreshold: threshold,
@@ -254,7 +260,13 @@ func (r *ToolErrorDiagnosticsRecorder) completeEvent(event ToolErrorDiagnosticEv
 }
 
 func (r *ToolErrorDiagnosticsRecorder) dir(sessionID string) string {
-	return filepath.Join(r.workspaceRoot, ".tastecode", "diagnostics", sessionID)
+	if root := strings.TrimSpace(r.diagnosticsRoot); root != "" {
+		return filepath.Join(root, sessionID)
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".tastecode", "doctor", sessionID)
+	}
+	return filepath.Join(r.workspaceRoot, ".tastecode", "doctor", sessionID)
 }
 
 func appendToolErrorDiagnosticEvent(path string, event ToolErrorDiagnosticEvent) error {

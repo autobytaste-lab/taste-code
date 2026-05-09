@@ -325,6 +325,15 @@ func workforceAgentLabel(agent BubbleREPLAgentStatus) string {
 	return "agent"
 }
 
+func workforceAgentFooterLabel(agent BubbleREPLAgentStatus) string {
+	agent = normalizeWorkforceAgent(agent)
+	label := workforceAgentLabel(agent)
+	if agent.Responsibility == "" || strings.EqualFold(agent.Responsibility, label) {
+		return label
+	}
+	return label + " (" + agent.Responsibility + ")"
+}
+
 func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 	team = normalizeWorkforceTeam(team)
 	total := team.AgentCount
@@ -340,7 +349,7 @@ func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 		if !isActiveWorkforceStatus(agent.Status) {
 			continue
 		}
-		names = append(names, workforceAgentLabel(agent))
+		names = append(names, workforceAgentFooterLabel(agent))
 		if len(names) >= 3 {
 			break
 		}

@@ -70,12 +70,17 @@ func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 
 	now := time.Unix(1700000000, 0).UTC()
 	state := SuperpowerProjectState{
-		ProjectID:    ProjectID("proj-1"),
-		Active:       true,
-		Skill:        "brainstorming",
-		Status:       SuperpowerStatusActive,
-		Blocked:      true,
-		NextRequired: "context_explored",
+		ProjectID:         ProjectID("proj-1"),
+		Active:            true,
+		Skill:             "brainstorming",
+		Mode:              "transformer",
+		Requirement:       "build pairing recovery",
+		AutoClearSpecGate: true,
+		WorkflowStage:     "spec",
+		SelectedSkills:    []string{"using-superpowers", "brainstorming", "writing-plans"},
+		Status:            SuperpowerStatusActive,
+		Blocked:           true,
+		NextRequired:      "context_explored",
 		Milestones: map[string]bool{
 			"context_explored": true,
 			"spec_written":     false,
@@ -99,6 +104,17 @@ func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 	}
 	if got.ProjectID != state.ProjectID || got.Skill != state.Skill || got.Status != state.Status || got.SpecPath != state.SpecPath || got.SpecCommit != state.SpecCommit {
 		t.Fatalf("state mismatch: %#v", got)
+	}
+	if got.Mode != state.Mode || got.Requirement != state.Requirement || got.AutoClearSpecGate != state.AutoClearSpecGate || got.WorkflowStage != state.WorkflowStage {
+		t.Fatalf("transformer metadata mismatch: %#v", got)
+	}
+	if len(got.SelectedSkills) != len(state.SelectedSkills) {
+		t.Fatalf("selected skills mismatch: %#v", got.SelectedSkills)
+	}
+	for i, skill := range state.SelectedSkills {
+		if got.SelectedSkills[i] != skill {
+			t.Fatalf("selected skills mismatch: %#v", got.SelectedSkills)
+		}
 	}
 	if !got.Milestones["context_explored"] || got.Milestones["spec_written"] {
 		t.Fatalf("milestones mismatch: %#v", got.Milestones)

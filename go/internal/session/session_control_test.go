@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -574,4 +575,42 @@ func mustFromCwd(t *testing.T, cwd string) *SessionStore {
 		t.Fatalf("FromCwd(%q): %v", cwd, err)
 	}
 	return store
+}
+
+func TestSessionStoreSaveSessionPrunesOldHistory(t *testing.T) {
+	workspace := tempDir(t)
+	store, err := FromCwd(workspace)
+	if err != nil {
+		t.Fatalf("FromCwd: %v", err)
+	}
+
+	for i := 0; i < DefaultSessionHistoryRetained()+2; i++ {
+		sess := New().WithWorkspaceRoot(workspace)
+		sess.SessionID = fmt.Sprintf("session-%02d", i)
+		sess.CreatedAtMS = uint64(i + 1)
+		sess.UpdatedAtMS = uint64(i + 1)
+		handle := store.CreateHandle(sess.SessionID)
+		if err := store.SaveSession(sess, handle); err != nil {
+			t.Fatalf("SaveSession(%d): %v", i, err)
+		}
+	}
+
+	summaries, err := store.ListSessions()
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if got, want := len(summaries), DefaultSessionHistoryRetained(); got != want {
+		t.Fatalf("expected %d retained sessions, got %d: %#v", want, got, summaries)
+	}
+	for i, summary := range summaries {
+		want := fmt.Sprintf("session-%02d", DefaultSessionHistoryRetained()+1-i)
+		if summary.ID != want {
+			t.Fatalf("summary[%d] ID = %q, want %q", i, summary.ID, want)
+		}
+	}
+	for _, oldID := range []string{"session-00", "session-01"} {
+		if _, err := store.ResolveManagedPath(oldID); err == nil {
+			t.Fatalf("old session %s should have been pruned", oldID)
+		}
+	}
 }

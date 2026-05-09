@@ -680,6 +680,42 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	}
 }
 
+func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
+	filePath := writeTempAttachment(t, "notes.txt", []byte("hello file"))
+
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("Review these\n\nAttached image: " + imagePath + "\nAttached file: " + filePath),
+	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	input := req["input"].([]interface{})
+	content := input[0].(map[string]interface{})["content"].([]interface{})
+	if len(content) != 3 {
+		t.Fatalf("content len = %d, want text + image + file: %#v", len(content), content)
+	}
+	if content[0].(map[string]interface{})["type"] != "input_text" {
+		t.Fatalf("text content = %#v", content[0])
+	}
+	if got := content[1].(map[string]interface{})["type"]; got != "input_image" {
+		t.Fatalf("second content type = %v, want input_image", got)
+	}
+	file := content[2].(map[string]interface{})
+	if file["type"] != "input_file" || file["filename"] != "notes.txt" {
+		t.Fatalf("file content = %#v", file)
+	}
+	if !strings.HasPrefix(file["file_data"].(string), "data:text/plain") {
+		t.Fatalf("file_data = %q", file["file_data"])
+	}
+}
+
 func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
