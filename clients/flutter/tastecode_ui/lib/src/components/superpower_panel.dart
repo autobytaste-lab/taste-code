@@ -108,6 +108,27 @@ class SuperpowerPanel extends StatelessWidget {
             state.skill.isEmpty ? 'No active workflow' : state.skill,
             style: const TextStyle(color: _text, fontSize: 14),
           ),
+          if (state.isTransformer) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Mode: transformer',
+              style: TextStyle(color: _blue, fontSize: 12),
+            ),
+          ],
+          if (state.workflowStage.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Stage: ${state.workflowStage}',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
+          if (state.requirement.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Requirement: ${state.requirement}',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
           const SizedBox(height: 6),
           Text(
             superpowerStatusLabel(state.status),
@@ -121,6 +142,13 @@ class SuperpowerPanel extends StatelessWidget {
             Text(
               'Next: ${_milestoneLabels[state.nextRequired] ?? state.nextRequired}',
               style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ],
+          if (state.isTransformer && state.autoClearSpecGate) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Transformer auto-clears final spec review',
+              style: TextStyle(color: _green, fontSize: 12),
             ),
           ],
         ],
@@ -137,7 +165,8 @@ class SuperpowerPanel extends StatelessWidget {
   }
 
   Widget _activeActions() {
-    final canApprove = state.nextRequired == 'user_review_approved';
+    final canApprove =
+        state.nextRequired == 'user_review_approved' && !state.isTransformer;
     return Row(
       children: [
         Expanded(

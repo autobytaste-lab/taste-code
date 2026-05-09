@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:xterm/xterm.dart';
 
 part 'src/components/conversation.dart';
@@ -237,6 +238,26 @@ bool shouldInjectSuperpowerBootstrap({
     return false;
   }
   return !isSuperpowerSlashPrompt(trimmed);
+}
+
+bool shouldShowSuperpowerTurnGuide({
+  required TasteCodeUIMode mode,
+  required ChatMessage message,
+  required bool isLatestMessage,
+  required bool chatBusy,
+}) {
+  if (mode != TasteCodeUIMode.superpower ||
+      message.role != MessageRole.assistant ||
+      isLatestMessage ||
+      !chatBusy) {
+    return false;
+  }
+  for (final ask in message.asks) {
+    if (!ask.answered) {
+      return false;
+    }
+  }
+  return message.text.trim().isNotEmpty || message.tools.isNotEmpty;
 }
 
 String superpowerWorkflowPrompt(String action) {
@@ -985,6 +1006,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   String _modelError = '';
   String _selectedArtifactPath = '';
   String _selectedMarkdownArtifactPath = '';
+  String _selectedBrowserTabId = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
@@ -1000,6 +1022,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _reviewTabOpen = true;
   bool _superpowerTabOpen = false;
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
+  final _browserTabs = <_BrowserPanelTab>[];
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
   bool _serverOnline = false;
   String _serverStatusDetail = 'Checking runtime';
@@ -2858,7 +2881,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   void _resetRightPanelTabsForWorkspace() {
     _selectedArtifactPath = '';
     _selectedMarkdownArtifactPath = '';
+    _selectedBrowserTabId = '';
     _markdownArtifactTabs.clear();
+    _browserTabs.clear();
     _todosTabOpen = true;
     _reviewTabOpen = true;
     _superpowerTabOpen = false;
@@ -2884,6 +2909,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
+      hasBrowserTabs: _browserTabs.isNotEmpty,
       superpowerTabAvailable: _superpowerTabAvailable,
       superpowerTabOpen: _superpowerTabOpen,
     );
@@ -2891,6 +2917,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _markdownArtifactTabs.isNotEmpty &&
         _selectedMarkdownArtifactPath.isEmpty) {
       _selectedMarkdownArtifactPath = _markdownArtifactTabs.last.reviewPath;
+    }
+    if (_reviewMode == ReviewPanelMode.browser &&
+        _browserTabs.isNotEmpty &&
+        _selectedBrowserTabId.isEmpty) {
+      _selectedBrowserTabId = _browserTabs.last.id;
     }
   }
 
@@ -4318,6 +4349,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       selectedArtifactPath: _selectedArtifactPath,
       selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
       markdownTabs: List.unmodifiable(_markdownArtifactTabs),
+      browserTabs: List.unmodifiable(_browserTabs),
+      selectedBrowserTabId: _selectedBrowserTabId,
       mode: _reviewMode,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
@@ -4343,6 +4376,28 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           _selectedMarkdownArtifactPath = path;
           _reviewMode = ReviewPanelMode.markdown;
         });
+      },
+      onSelectBrowserTab: (id) {
+        setState(() {
+          _selectedBrowserTabId = id;
+          _reviewMode = ReviewPanelMode.browser;
+        });
+      },
+      onCloseBrowserTab: (id) {
+        setState(() {
+          _browserTabs.removeWhere((tab) => tab.id == id);
+          if (_selectedBrowserTabId == id) {
+            _selectedBrowserTabId =
+                _browserTabs.isEmpty ? '' : _browserTabs.last.id;
+          }
+          if (_reviewMode == ReviewPanelMode.browser &&
+              _selectedBrowserTabId.isEmpty) {
+            _selectFirstOpenRightPanelTab();
+          }
+        });
+      },
+      onOpenBrowserTabExternally: (tab) {
+        unawaited(_openExternalBrowserTarget(tab.uri.toString()));
       },
       onCloseMode: (mode) {
         setState(() {
@@ -4652,6 +4707,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       onStopTurn: _stopActiveChatTurn,
                       workspacePath: _workspacePath,
                       onShowArtifactInReview: _showArtifactInReview,
+                      onOpenBrowserTarget: _showBrowserInRightPanel,
                       onOpenArtifact: _openArtifact,
                       isLatestAssistant:
                           message.role == MessageRole.assistant &&
@@ -4675,24 +4731,55 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   bool _shouldShowSuperpowerTurnGuide(int index, ChatMessage message) {
-    if (_uiMode != TasteCodeUIMode.superpower ||
-        message.role != MessageRole.assistant ||
-        !message.turnDone ||
-        _activeChat.busy ||
-        index != _messages.length - 1) {
-      return false;
+    return shouldShowSuperpowerTurnGuide(
+      mode: _uiMode,
+      message: message,
+      isLatestMessage: index == _messages.length - 1,
+      chatBusy: _activeChat.busy,
+    );
+  }
+
+  void _showBrowserInRightPanel(String target) {
+    if (!isBrowserPreviewableTarget(target)) {
+      return;
     }
-    for (final ask in message.asks) {
-      if (!ask.answered) {
-        return false;
+    final tab = _BrowserPanelTab.fromTarget(target, _workspacePath);
+    setState(() {
+      _browserTabs
+        ..removeWhere((item) => item.id == tab.id)
+        ..add(tab);
+      _selectedBrowserTabId = tab.id;
+      _rightPanelVisible = true;
+      _reviewMode = ReviewPanelMode.browser;
+    });
+  }
+
+  Future<void> _openExternalBrowserTarget(String target) async {
+    try {
+      await openExternalBrowser(target);
+      if (!mounted) {
+        return;
       }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Opened in external browser')),
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Open browser failed: $error')),
+      );
     }
-    return message.text.trim().isNotEmpty || message.tools.isNotEmpty;
   }
 
   void _showArtifactInReview(String path) {
     final reviewPath = artifactReviewPath(path, _workspacePath);
     if (reviewPath.trim().isEmpty) {
+      return;
+    }
+    if (isBrowserPreviewablePath(reviewPath)) {
+      _showBrowserInRightPanel(reviewPath);
       return;
     }
     if (_isMarkdownArtifactPath(reviewPath)) {
@@ -4728,6 +4815,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   ) async {
     final absolutePath = artifactAbsolutePath(path, _workspacePath);
     if (absolutePath.trim().isEmpty) {
+      return;
+    }
+    if (action == ArtifactOpenAction.browserTab) {
+      _showBrowserInRightPanel(path);
+      return;
+    }
+    if (action == ArtifactOpenAction.externalBrowser) {
+      await _openExternalBrowserTarget(Uri.file(absolutePath).toString());
       return;
     }
     if (action == ArtifactOpenAction.copyPath) {

@@ -3980,15 +3980,33 @@ class _QueuedInputPopup extends StatelessWidget {
   }
 }
 
-class _TodoPopup extends StatelessWidget {
+class _TodoPopup extends StatefulWidget {
   const _TodoPopup({required this.todos});
 
   final List<TodoListItem> todos;
 
   @override
+  State<_TodoPopup> createState() => _TodoPopupState();
+}
+
+class _TodoPopupState extends State<_TodoPopup> {
+  late final ScrollController _scrollController;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final visible = todos.take(6).toList();
-    final progress = buildTodoProgress(todos);
+    final progress = buildTodoProgress(widget.todos);
     final percent = (progress.percent * 100).round();
     final progressColor =
         progress.completed >= progress.total ? _green : _yellow;
@@ -4032,54 +4050,60 @@ class _TodoPopup extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: visible.length,
-                itemBuilder: (context, index) {
-                  final todo = visible[index];
-                  final done = todo.status == TodoStatus.completed;
-                  final active = todo.status == TodoStatus.inProgress;
-                  final color = done
-                      ? _green
-                      : active
-                          ? _yellow
-                          : _muted;
-                  final textColor = done ? _muted : _text;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          done
-                              ? Icons.check_circle
-                              : active
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                          size: 15,
-                          color: color,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            todo.content,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: 12,
-                              fontWeight:
-                                  active ? FontWeight.w400 : FontWeight.w400,
-                              decoration: done
-                                  ? TextDecoration.lineThrough
-                                  : TextDecoration.none,
+              child: Scrollbar(
+                controller: _scrollController,
+                thumbVisibility: widget.todos.length > 6,
+                child: ListView.builder(
+                  controller: _scrollController,
+                  primary: false,
+                  shrinkWrap: true,
+                  itemCount: widget.todos.length,
+                  itemBuilder: (context, index) {
+                    final todo = widget.todos[index];
+                    final done = todo.status == TodoStatus.completed;
+                    final active = todo.status == TodoStatus.inProgress;
+                    final color = done
+                        ? _green
+                        : active
+                            ? _yellow
+                            : _muted;
+                    final textColor = done ? _muted : _text;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            done
+                                ? Icons.check_circle
+                                : active
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                            size: 15,
+                            color: color,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              todo.content,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textColor,
+                                fontSize: 12,
+                                fontWeight:
+                                    active ? FontWeight.w400 : FontWeight.w400,
+                                decoration: done
+                                    ? TextDecoration.lineThrough
+                                    : TextDecoration.none,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],

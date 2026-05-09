@@ -17,6 +17,7 @@ type SuperpowerMilestoneRequest struct {
 type SuperpowerRunRequest struct {
 	Skill string `json:"skill"`
 	Args  string `json:"args,omitempty"`
+	Mode  string `json:"mode,omitempty"`
 }
 
 type SuperpowerEvent struct {
@@ -61,7 +62,23 @@ func (s *SuperpowerService) GetProjectState(ctx context.Context, projectID Proje
 }
 
 func (s *SuperpowerService) StartProjectWorkflow(ctx context.Context, projectID ProjectID, skill, args string) (SuperpowerProjectState, error) {
-	workflow, ok := s.catalog.Workflow(strings.TrimSpace(skill))
+	return s.StartProjectWorkflowWithMode(ctx, projectID, skill, args, "")
+}
+
+func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, projectID ProjectID, skill, args, requestedMode string) (SuperpowerProjectState, error) {
+	trimmedSkill := strings.TrimSpace(skill)
+	mode := strings.TrimSpace(strings.ToLower(requestedMode))
+	if trimmedSkill == "transformer" || trimmedSkill == "transform" || trimmedSkill == "auto" {
+		mode = "transformer"
+		trimmedSkill = "brainstorming"
+	}
+	if mode == "transform" || mode == "auto" {
+		mode = "transformer"
+	}
+	if mode == "transformer" && trimmedSkill == "" {
+		trimmedSkill = "brainstorming"
+	}
+	workflow, ok := s.catalog.Workflow(trimmedSkill)
 	if !ok {
 		return SuperpowerProjectState{}, SuperpowerValidationError{Code: "superpower_skill_unsupported", Message: "requested Superpower skill is not bundled or supported in v1"}
 	}
@@ -80,6 +97,23 @@ func (s *SuperpowerService) StartProjectWorkflow(ctx context.Context, projectID 
 		NextRequired:     workflow.Milestones[0].ID,
 		AvailableActions: s.catalog.Actions(),
 		UpdatedAt:        now,
+	}
+	if mode == "transformer" {
+		state.Mode = "transformer"
+		state.Requirement = strings.TrimSpace(args)
+		state.AutoClearSpecGate = true
+		state.WorkflowStage = "spec"
+		state.SelectedSkills = []string{
+			"using-superpowers",
+			"brainstorming",
+			"writing-plans",
+			"test-driven-development",
+			"requesting-code-review",
+			"receiving-code-review",
+			"systematic-debugging",
+			"verification-before-completion",
+			"finishing-a-development-branch",
+		}
 	}
 	if err := s.repo.SaveSuperpowerState(ctx, state); err != nil {
 		return SuperpowerProjectState{}, err
@@ -221,6 +255,15 @@ func hasEvidence(milestone string, req SuperpowerMilestoneRequest) bool {
 }
 
 func recomputeSuperpowerState(state *SuperpowerProjectState, workflow SuperpowerWorkflow) {
+	if state.Mode == "transformer" && state.AutoClearSpecGate && state.Milestones["spec_written"] && state.Milestones["spec_committed"] && state.Milestones["spec_self_reviewed"] {
+		state.Milestones["user_review_approved"] = true
+		state.Milestones["writing_plans_ready"] = true
+		state.Status = SuperpowerStatusCleared
+		state.Blocked = false
+		state.NextRequired = "writing_plans_ready"
+		state.WorkflowStage = "planning"
+		return
+	}
 	if state.Milestones["user_review_approved"] {
 		state.Milestones["writing_plans_ready"] = true
 		state.Status = SuperpowerStatusCleared

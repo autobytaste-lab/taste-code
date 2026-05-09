@@ -2074,6 +2074,11 @@ class ProjectSuperpowerState {
     required this.projectId,
     required this.active,
     required this.skill,
+    this.mode = '',
+    this.requirement = '',
+    this.autoClearSpecGate = false,
+    this.workflowStage = '',
+    this.selectedSkills = const [],
     required this.status,
     required this.blocked,
     required this.nextRequired,
@@ -2089,6 +2094,11 @@ class ProjectSuperpowerState {
       : projectId = '',
         active = false,
         skill = '',
+        mode = '',
+        requirement = '',
+        autoClearSpecGate = false,
+        workflowStage = '',
+        selectedSkills = const [],
         status = 'inactive',
         blocked = false,
         nextRequired = '',
@@ -2106,6 +2116,11 @@ class ProjectSuperpowerState {
       projectId: _string(data['project_id']),
       active: data['active'] == true,
       skill: _string(data['skill']),
+      mode: _string(data['mode']),
+      requirement: _string(data['requirement']),
+      autoClearSpecGate: data['auto_clear_spec_gate'] == true,
+      workflowStage: _string(data['workflow_stage']),
+      selectedSkills: _list(data['selected_skills']).map(_string).toList(),
       status: status.isEmpty ? 'inactive' : status,
       blocked: data['blocked'] == true,
       nextRequired: _string(data['next_required']),
@@ -2128,6 +2143,11 @@ class ProjectSuperpowerState {
   final String projectId;
   final bool active;
   final String skill;
+  final String mode;
+  final String requirement;
+  final bool autoClearSpecGate;
+  final String workflowStage;
+  final List<String> selectedSkills;
   final String status;
   final bool blocked;
   final String nextRequired;
@@ -2142,6 +2162,11 @@ class ProjectSuperpowerState {
     String? projectId,
     bool? active,
     String? skill,
+    String? mode,
+    String? requirement,
+    bool? autoClearSpecGate,
+    String? workflowStage,
+    List<String>? selectedSkills,
     String? status,
     bool? blocked,
     String? nextRequired,
@@ -2157,6 +2182,11 @@ class ProjectSuperpowerState {
       projectId: projectId ?? this.projectId,
       active: active ?? this.active,
       skill: skill ?? this.skill,
+      mode: mode ?? this.mode,
+      requirement: requirement ?? this.requirement,
+      autoClearSpecGate: autoClearSpecGate ?? this.autoClearSpecGate,
+      workflowStage: workflowStage ?? this.workflowStage,
+      selectedSkills: selectedSkills ?? this.selectedSkills,
       status: status ?? this.status,
       blocked: blocked ?? this.blocked,
       nextRequired: nextRequired ?? this.nextRequired,
@@ -2168,6 +2198,8 @@ class ProjectSuperpowerState {
       lastError: clearLastError ? null : lastError ?? this.lastError,
     );
   }
+
+  bool get isTransformer => mode == 'transformer';
 
   ProjectSuperpowerState withError(SuperpowerValidationError error) {
     return copyWith(lastError: error);
@@ -2325,6 +2357,10 @@ class RuntimeSuperpowerStatus {
   const RuntimeSuperpowerStatus({
     required this.active,
     required this.skill,
+    required this.mode,
+    required this.requirement,
+    required this.autoClearSpecGate,
+    required this.workflowStage,
     required this.gate,
     required this.status,
     required this.nextRequired,
@@ -2336,6 +2372,10 @@ class RuntimeSuperpowerStatus {
   const RuntimeSuperpowerStatus.inactive()
       : active = false,
         skill = '',
+        mode = '',
+        requirement = '',
+        autoClearSpecGate = false,
+        workflowStage = '',
         gate = '',
         status = 'inactive',
         nextRequired = '',
@@ -2350,6 +2390,10 @@ class RuntimeSuperpowerStatus {
     return RuntimeSuperpowerStatus(
       active: json['active'] == true,
       skill: _string(json['skill']),
+      mode: _string(json['mode']),
+      requirement: _string(json['requirement']),
+      autoClearSpecGate: json['auto_clear_spec_gate'] == true,
+      workflowStage: _string(json['workflow_stage']),
       gate: _string(json['gate']),
       status: _string(json['status'], fallback: 'inactive'),
       nextRequired: _string(json['next_required']),
@@ -2361,6 +2405,10 @@ class RuntimeSuperpowerStatus {
 
   final bool active;
   final String skill;
+  final String mode;
+  final String requirement;
+  final bool autoClearSpecGate;
+  final String workflowStage;
   final String gate;
   final String status;
   final String nextRequired;
@@ -2378,6 +2426,9 @@ class RuntimeSuperpowerStatus {
       _ => 'gate active',
     };
     final name = skill.trim().isEmpty ? 'Superpower' : skill.trim();
+    if (mode == 'transformer') {
+      return '$name · transformer · $stateLabel';
+    }
     return '$name · $stateLabel';
   }
 }

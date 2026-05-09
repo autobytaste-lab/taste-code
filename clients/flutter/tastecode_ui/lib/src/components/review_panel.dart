@@ -9,6 +9,8 @@ class _ReviewPanel extends StatelessWidget {
     required this.selectedArtifactPath,
     required this.selectedMarkdownArtifactPath,
     required this.markdownTabs,
+    required this.browserTabs,
+    required this.selectedBrowserTabId,
     required this.mode,
     required this.todosTabOpen,
     required this.reviewTabOpen,
@@ -19,6 +21,9 @@ class _ReviewPanel extends StatelessWidget {
     required this.superpowerTabOpen,
     required this.onModeChanged,
     required this.onSelectMarkdown,
+    required this.onSelectBrowserTab,
+    required this.onCloseBrowserTab,
+    required this.onOpenBrowserTabExternally,
     required this.onCloseMode,
     required this.onRestoreMode,
     required this.onStartSuperpower,
@@ -36,6 +41,8 @@ class _ReviewPanel extends StatelessWidget {
   final String selectedArtifactPath;
   final String selectedMarkdownArtifactPath;
   final List<_MarkdownArtifactTab> markdownTabs;
+  final List<_BrowserPanelTab> browserTabs;
+  final String selectedBrowserTabId;
   final ReviewPanelMode mode;
   final bool todosTabOpen;
   final bool reviewTabOpen;
@@ -46,6 +53,9 @@ class _ReviewPanel extends StatelessWidget {
   final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<String> onSelectMarkdown;
+  final ValueChanged<String> onSelectBrowserTab;
+  final ValueChanged<String> onCloseBrowserTab;
+  final ValueChanged<_BrowserPanelTab> onOpenBrowserTabExternally;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
   final Future<void> Function() onStartSuperpower;
@@ -73,11 +83,16 @@ class _ReviewPanel extends StatelessWidget {
       markdownTabs,
       selectedMarkdownArtifactPath,
     );
+    final selectedBrowserTab = _selectedBrowserTab(
+      browserTabs,
+      selectedBrowserTabId,
+    );
     final effectiveMode = effectiveReviewPanelMode(
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
+      hasBrowserTabs: browserTabs.isNotEmpty,
       superpowerTabAvailable: superpowerTabAvailable,
       superpowerTabOpen: superpowerTabOpen,
     );
@@ -89,7 +104,8 @@ class _ReviewPanel extends StatelessWidget {
     final hasOpenTabs = todosTabOpen ||
         reviewTabOpen ||
         superpowerVisible ||
-        markdownTabs.isNotEmpty;
+        markdownTabs.isNotEmpty ||
+        browserTabs.isNotEmpty;
     return Container(
       decoration: const BoxDecoration(
         color: _sidebarBackground,
@@ -163,6 +179,18 @@ class _ReviewPanel extends StatelessWidget {
                                             selectedMarkdownTab?.reviewPath,
                                 onTap: () => onSelectMarkdown(tab.reviewPath),
                                 onClose: () => onCloseMarkdown(tab.reviewPath),
+                              ),
+                            ],
+                            for (final tab in browserTabs) ...[
+                              const SizedBox(width: 8),
+                              _ReviewModeTab(
+                                label: tab.title,
+                                icon: Icons.web_asset_outlined,
+                                selected:
+                                    effectiveMode == ReviewPanelMode.browser &&
+                                        tab.id == selectedBrowserTab?.id,
+                                onTap: () => onSelectBrowserTab(tab.id),
+                                onClose: () => onCloseBrowserTab(tab.id),
                               ),
                             ],
                           ],
@@ -250,6 +278,13 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.browser &&
+                    selectedBrowserTab != null)
+                  _BrowserPanelHeader(
+                    tab: selectedBrowserTab,
+                    onOpenExternal: () =>
+                        onOpenBrowserTabExternally(selectedBrowserTab),
+                  )
                 else if (selectedMarkdownTab != null)
                   _MarkdownArtifactHeader(tab: selectedMarkdownTab)
                 else
@@ -281,12 +316,16 @@ class _ReviewPanel extends StatelessWidget {
                                 onApprove: onApproveSuperpower,
                                 onRefresh: onRefreshSuperpower,
                               )
-                            : selectedMarkdownTab == null
-                                ? const _EmptyRightPanelTabsView()
-                                : _MarkdownArtifactView(
-                                    tab: selectedMarkdownTab,
-                                    onRead: onReadMarkdownArtifact,
-                                  ),
+                            : effectiveMode == ReviewPanelMode.browser
+                                ? selectedBrowserTab == null
+                                    ? const _EmptyRightPanelTabsView()
+                                    : _BrowserPanelView(tab: selectedBrowserTab)
+                                : selectedMarkdownTab == null
+                                    ? const _EmptyRightPanelTabsView()
+                                    : _MarkdownArtifactView(
+                                        tab: selectedMarkdownTab,
+                                        onRead: onReadMarkdownArtifact,
+                                      ),
           ),
         ],
       ),
@@ -294,7 +333,31 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review, markdown, superpower }
+enum ReviewPanelMode { todos, review, markdown, browser, superpower }
+
+class _BrowserPanelTab {
+  const _BrowserPanelTab({
+    required this.id,
+    required this.uri,
+    required this.title,
+  });
+
+  factory _BrowserPanelTab.fromTarget(String target, String workspacePath) {
+    final uri = browserUriForTarget(target, workspacePath);
+    final title = isHttpUrl(target)
+        ? (uri.host.isEmpty ? target : uri.host)
+        : _basename(target).trim();
+    return _BrowserPanelTab(
+      id: uri.toString(),
+      uri: uri,
+      title: title.isEmpty ? 'Browser' : title,
+    );
+  }
+
+  final String id;
+  final Uri uri;
+  final String title;
+}
 
 class _MarkdownArtifactTab {
   const _MarkdownArtifactTab({
@@ -325,6 +388,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   required bool todosTabOpen,
   required bool reviewTabOpen,
   required bool hasMarkdownTabs,
+  required bool hasBrowserTabs,
   required bool superpowerTabAvailable,
   required bool superpowerTabOpen,
 }) {
@@ -341,6 +405,9 @@ ReviewPanelMode effectiveReviewPanelMode({
   if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
     return mode;
   }
+  if (mode == ReviewPanelMode.browser && hasBrowserTabs) {
+    return mode;
+  }
   if (todosTabOpen) {
     return ReviewPanelMode.todos;
   }
@@ -350,7 +417,25 @@ ReviewPanelMode effectiveReviewPanelMode({
   if (superpowerVisible) {
     return ReviewPanelMode.superpower;
   }
-  return ReviewPanelMode.markdown;
+  if (hasMarkdownTabs) {
+    return ReviewPanelMode.markdown;
+  }
+  return ReviewPanelMode.browser;
+}
+
+_BrowserPanelTab? _selectedBrowserTab(
+  List<_BrowserPanelTab> tabs,
+  String selectedId,
+) {
+  if (tabs.isEmpty) {
+    return null;
+  }
+  for (final tab in tabs) {
+    if (tab.id == selectedId) {
+      return tab;
+    }
+  }
+  return tabs.last;
 }
 
 _MarkdownArtifactTab? _selectedMarkdownTab(
@@ -697,6 +782,77 @@ class _ReviewRestoreTabsButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _BrowserPanelHeader extends StatelessWidget {
+  const _BrowserPanelHeader({
+    required this.tab,
+    required this.onOpenExternal,
+  });
+
+  final _BrowserPanelTab tab;
+  final VoidCallback onOpenExternal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(Icons.web_asset_outlined, size: 16, color: _blue),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            tab.uri.toString(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: _text,
+              fontWeight: FontWeight.w400,
+              fontSize: 13,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Open in external browser',
+          onPressed: onOpenExternal,
+          icon: const Icon(Icons.open_in_browser, size: 18, color: _muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _BrowserPanelView extends StatefulWidget {
+  const _BrowserPanelView({required this.tab});
+
+  final _BrowserPanelTab tab;
+
+  @override
+  State<_BrowserPanelView> createState() => _BrowserPanelViewState();
+}
+
+class _BrowserPanelViewState extends State<_BrowserPanelView> {
+  late final WebViewController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(widget.tab.uri);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BrowserPanelView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab.uri != widget.tab.uri) {
+      _controller.loadRequest(widget.tab.uri);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WebViewWidget(controller: _controller);
   }
 }
 

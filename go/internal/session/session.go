@@ -49,22 +49,27 @@ type SessionPromptEntry struct {
 
 // SuperpowerState stores runtime Superpower workflow gate state in session JSON without importing runtime.
 type SuperpowerState struct {
-	Active         bool            `json:"active"`
-	Skill          string          `json:"skill,omitempty"`
-	SourceType     string          `json:"source_type,omitempty"`
-	SourcePath     string          `json:"source_path,omitempty"`
-	Gate           string          `json:"gate,omitempty"`
-	Status         string          `json:"status"`
-	Blocked        bool            `json:"blocked"`
-	Milestones     map[string]bool `json:"milestones,omitempty"`
-	NextRequired   string          `json:"next_required,omitempty"`
-	SpecPath       string          `json:"spec_path,omitempty"`
-	SpecCommit     string          `json:"spec_commit,omitempty"`
-	Message        string          `json:"message,omitempty"`
-	ActivatedAtMS  uint64          `json:"activated_at_ms,omitempty"`
-	UpdatedAtMS    uint64          `json:"updated_at_ms,omitempty"`
-	Degraded       bool            `json:"degraded,omitempty"`
-	DegradedReason string          `json:"degraded_reason,omitempty"`
+	Active            bool            `json:"active"`
+	Skill             string          `json:"skill,omitempty"`
+	SourceType        string          `json:"source_type,omitempty"`
+	SourcePath        string          `json:"source_path,omitempty"`
+	Gate              string          `json:"gate,omitempty"`
+	Mode              string          `json:"mode,omitempty"`
+	Requirement       string          `json:"requirement,omitempty"`
+	AutoClearSpecGate bool            `json:"auto_clear_spec_gate,omitempty"`
+	WorkflowStage     string          `json:"workflow_stage,omitempty"`
+	SelectedSkills    []string        `json:"selected_skills,omitempty"`
+	Status            string          `json:"status"`
+	Blocked           bool            `json:"blocked"`
+	Milestones        map[string]bool `json:"milestones,omitempty"`
+	NextRequired      string          `json:"next_required,omitempty"`
+	SpecPath          string          `json:"spec_path,omitempty"`
+	SpecCommit        string          `json:"spec_commit,omitempty"`
+	Message           string          `json:"message,omitempty"`
+	ActivatedAtMS     uint64          `json:"activated_at_ms,omitempty"`
+	UpdatedAtMS       uint64          `json:"updated_at_ms,omitempty"`
+	Degraded          bool            `json:"degraded,omitempty"`
+	DegradedReason    string          `json:"degraded_reason,omitempty"`
 }
 
 // SessionError represents errors during session loading, parsing, or saving.

@@ -139,16 +139,21 @@ type SuperpowerValidationError struct {
 }
 
 type SuperpowerProjectState struct {
-	ProjectID        ProjectID                  `json:"project_id"`
-	Active           bool                       `json:"active"`
-	Skill            string                     `json:"skill"`
-	Status           SuperpowerStatus           `json:"status"`
-	Blocked          bool                       `json:"blocked"`
-	NextRequired     string                     `json:"next_required,omitempty"`
-	Milestones       map[string]bool            `json:"milestones"`
-	AvailableActions []SuperpowerAction         `json:"available_actions,omitempty"`
-	SpecPath         string                     `json:"spec_path,omitempty"`
-	SpecCommit       string                     `json:"spec_commit,omitempty"`
-	LastError        *SuperpowerValidationError `json:"last_error,omitempty"`
-	UpdatedAt        time.Time                  `json:"updated_at"`
+	ProjectID         ProjectID                  `json:"project_id"`
+	Active            bool                       `json:"active"`
+	Skill             string                     `json:"skill"`
+	Mode              string                     `json:"mode,omitempty"`
+	Requirement       string                     `json:"requirement,omitempty"`
+	AutoClearSpecGate bool                       `json:"auto_clear_spec_gate,omitempty"`
+	WorkflowStage     string                     `json:"workflow_stage,omitempty"`
+	SelectedSkills    []string                   `json:"selected_skills,omitempty"`
+	Status            SuperpowerStatus           `json:"status"`
+	Blocked           bool                       `json:"blocked"`
+	NextRequired      string                     `json:"next_required,omitempty"`
+	Milestones        map[string]bool            `json:"milestones"`
+	AvailableActions  []SuperpowerAction         `json:"available_actions,omitempty"`
+	SpecPath          string                     `json:"spec_path,omitempty"`
+	SpecCommit        string                     `json:"spec_commit,omitempty"`
+	LastError         *SuperpowerValidationError `json:"last_error,omitempty"`
+	UpdatedAt         time.Time                  `json:"updated_at"`
 }

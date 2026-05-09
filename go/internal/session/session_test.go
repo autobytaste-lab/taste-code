@@ -672,14 +672,19 @@ func TestSessionPersistsSuperpowerState(t *testing.T) {
 	path := filepath.Join(dir, "session.jsonl")
 	sess := New()
 	sess.Superpower = &SuperpowerState{
-		Active:       true,
-		Skill:        "brainstorming",
-		SourceType:   "bundled",
-		SourcePath:   "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
-		Gate:         "brainstorming_hard_gate",
-		Status:       "active",
-		Blocked:      true,
-		NextRequired: "context_explored",
+		Active:            true,
+		Skill:             "brainstorming",
+		SourceType:        "bundled",
+		SourcePath:        "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
+		Gate:              "brainstorming_hard_gate",
+		Mode:              "transformer",
+		Requirement:       "build pairing recovery",
+		AutoClearSpecGate: true,
+		WorkflowStage:     "planning",
+		SelectedSkills:    []string{"using-superpowers", "brainstorming", "writing-plans"},
+		Status:            "active",
+		Blocked:           true,
+		NextRequired:      "context_explored",
 		Milestones: map[string]bool{
 			"context_explored": false,
 		},
@@ -696,5 +701,14 @@ func TestSessionPersistsSuperpowerState(t *testing.T) {
 	}
 	if loaded.Superpower.Skill != "brainstorming" || !loaded.Superpower.Blocked {
 		t.Fatalf("unexpected state: %+v", loaded.Superpower)
+	}
+	if loaded.Superpower.Mode != "transformer" ||
+		loaded.Superpower.Requirement != "build pairing recovery" ||
+		!loaded.Superpower.AutoClearSpecGate ||
+		loaded.Superpower.WorkflowStage != "planning" {
+		t.Fatalf("transformer metadata not preserved: %+v", loaded.Superpower)
+	}
+	if got := strings.Join(loaded.Superpower.SelectedSkills, ","); got != "using-superpowers,brainstorming,writing-plans" {
+		t.Fatalf("selected skills = %q", got)
 	}
 }

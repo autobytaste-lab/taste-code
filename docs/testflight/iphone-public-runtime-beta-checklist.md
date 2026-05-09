@@ -1,5 +1,8 @@
 # iPhone Public Runtime TestFlight beta Checklist
 
+For the full deployment walkthrough, see
+[`Deploy the TasteCode iOS App to TestFlight`](./deploy-ios-app-to-testflight.md).
+
 ## Build Identity
 
 - App display name is `TasteCode`.

@@ -22,6 +22,18 @@ GATED_SKILLS = {
     "brainstorming": "brainstorming_hard_gate",
 }
 
+TRANSFORMER_SKILLS = [
+    "using-superpowers",
+    "brainstorming",
+    "writing-plans",
+    "test-driven-development",
+    "requesting-code-review",
+    "receiving-code-review",
+    "systematic-debugging",
+    "verification-before-completion",
+    "finishing-a-development-branch",
+]
+
 
 def fail(message: str) -> None:
     print(json.dumps({"ok": False, "error": message}, ensure_ascii=False))
@@ -161,6 +173,38 @@ def run_prompt(name: str, args: str) -> dict:
     return {**skill, "prompt": prompt}
 
 
+def transformer_workflow(args: str) -> dict:
+    requirement = re.sub(r"\s+", " ", str(args or "")).strip()
+    prompt = "\n".join(
+        [
+            "Start Superpower Transformer mode for this requirement.",
+            "",
+            f"Requirement: {requirement or '[missing requirement]'}",
+            "",
+            "Policy:",
+            "- Do not use GSD, ROADMAP.md, /gsd, /automation, or /autonomous for this workflow.",
+            "- Use bundled Superpower skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
+            "- Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.",
+            "- After the spec is written, committed, and self-reviewed, Transformer mode auto-clears the final spec-review gate.",
+            "- Verification before completion is required.",
+        ]
+    )
+    return {
+        "type": "superpower_transformer",
+        "requirement": requirement,
+        "mode": "transformer",
+        "auto_clear_spec_gate": True,
+        "skills": TRANSFORMER_SKILLS,
+        "policy": {
+            "use_gsd": False,
+            "ask_user_for_final_spec_review": False,
+            "ask_user_for_blockers_only": True,
+            "verification_required": True,
+        },
+        "prompt": prompt,
+    }
+
+
 def guide() -> str:
     names = [
         "using-superpowers",
@@ -197,6 +241,8 @@ def main() -> None:
         ok({"guide": guide(), "bootstrap_skill": read_skill("using-superpowers")})
     elif action == "bootstrap":
         ok({"guide": guide(), "skill": run_prompt("using-superpowers", str(data.get("args") or ""))})
+    elif action in {"transformer", "transform", "auto"}:
+        ok({"workflow": transformer_workflow(str(data.get("args") or data.get("objective") or data.get("requirement") or ""))})
     elif action == "list":
         ok({"skills": iter_skills()[:max_results]})
     elif action == "status":

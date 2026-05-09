@@ -14,7 +14,8 @@ ProjectSuperpowerState activeBrainstormingState() {
 }
 
 void main() {
-  test('applySuperpowerRestState clears stale errors from successful state', () {
+  test('applySuperpowerRestState clears stale errors from successful state',
+      () {
     final previous = activeBrainstormingState().withError(
       const SuperpowerValidationError(
         code: 'superpower_refresh_failed',
@@ -28,7 +29,8 @@ void main() {
     expect(next.lastError, isNull);
   });
 
-  test('preserveSuperpowerStateOnFailure keeps active state and attaches error', () {
+  test('preserveSuperpowerStateOnFailure keeps active state and attaches error',
+      () {
     final previous = activeBrainstormingState();
 
     final next = preserveSuperpowerStateOnFailure(
@@ -46,6 +48,44 @@ void main() {
     expect(shouldOpenSuperpowerTabForState(activeBrainstormingState()), isTrue);
     expect(
       shouldOpenSuperpowerTabForState(const ProjectSuperpowerState.inactive()),
+      isFalse,
+    );
+  });
+
+  test('superpower turn guide is hidden after turn completion', () {
+    final completed = ChatMessage.assistant('Done with superpowers')
+      ..markTurnDone();
+
+    expect(
+      shouldShowSuperpowerTurnGuide(
+        mode: TasteCodeUIMode.superpower,
+        message: completed,
+        isLatestMessage: true,
+        chatBusy: false,
+      ),
+      isFalse,
+    );
+  });
+
+  test('superpower turn guide is visible only for non-latest busy turn', () {
+    final previous = ChatMessage.assistant('Use the brainstorming skill next');
+
+    expect(
+      shouldShowSuperpowerTurnGuide(
+        mode: TasteCodeUIMode.superpower,
+        message: previous,
+        isLatestMessage: false,
+        chatBusy: true,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldShowSuperpowerTurnGuide(
+        mode: TasteCodeUIMode.defaultMode,
+        message: previous,
+        isLatestMessage: false,
+        chatBusy: true,
+      ),
       isFalse,
     );
   });

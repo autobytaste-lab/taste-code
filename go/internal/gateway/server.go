@@ -357,7 +357,7 @@ func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
-	state, err := service.StartProjectWorkflow(r.Context(), projectID, input.Skill, input.Args)
+	state, err := service.StartProjectWorkflowWithMode(r.Context(), projectID, input.Skill, input.Args, input.Mode)
 	if err != nil {
 		s.writeSuperpowerError(w, r, err)
 		return
