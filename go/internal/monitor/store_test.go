@@ -1,0 +1,102 @@
+package monitor
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestStoreUpsertsRuntimeAndListsSummary(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+
+	hello := RuntimeHelloPayload{Name: "Prod One", Host: "host-a", Version: "v1", Labels: map[string]string{"team": "ops"}}
+	if err := store.UpsertRuntime("runtime-1", hello, time.Now().UTC()); err != nil {
+		t.Fatalf("UpsertRuntime: %v", err)
+	}
+	if err := store.MarkRuntimeStatus("runtime-1", RuntimeStatusOnline, time.Now().UTC()); err != nil {
+		t.Fatalf("MarkRuntimeStatus: %v", err)
+	}
+
+	runtimes, err := store.ListRuntimes()
+	if err != nil {
+		t.Fatalf("ListRuntimes: %v", err)
+	}
+	if len(runtimes) != 1 || runtimes[0].RuntimeID != "runtime-1" || runtimes[0].Status != RuntimeStatusOnline {
+		t.Fatalf("runtimes = %+v", runtimes)
+	}
+	if runtimes[0].Labels["team"] != "ops" {
+		t.Fatalf("labels = %+v", runtimes[0].Labels)
+	}
+}
+
+func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	now := time.Now().UTC()
+	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime"}, now); err != nil {
+		t.Fatalf("UpsertRuntime: %v", err)
+	}
+	if err := store.RecordSnapshot("runtime-1", RuntimeSnapshotPayload{CPUPercent: 11, MemoryBytes: 22, Goroutines: 3, ActiveSessions: 1}, now); err != nil {
+		t.Fatalf("RecordSnapshot: %v", err)
+	}
+	payload := json.RawMessage(`{"kind":"failed","message":"boom"}`)
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: now, Type: MessageToolEvent, Payload: payload}); err != nil {
+		t.Fatalf("RecordEvent: %v", err)
+	}
+
+	detail, err := store.GetRuntime("runtime-1")
+	if err != nil {
+		t.Fatalf("GetRuntime: %v", err)
+	}
+	if detail == nil || detail.LatestSnapshot.Goroutines != 3 || detail.LatestSnapshot.ActiveSessions != 1 {
+		t.Fatalf("detail = %+v", detail)
+	}
+	events, err := store.ListEvents(EventFilter{RuntimeID: "runtime-1", Limit: 10})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(events) != 1 || events[0].Type != MessageToolEvent || string(events[0].Payload) != string(payload) {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestStoreRetentionDeletesOldRows(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	old := time.Now().UTC().Add(-40 * 24 * time.Hour)
+	fresh := time.Now().UTC()
+	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime"}, fresh); err != nil {
+		t.Fatalf("UpsertRuntime: %v", err)
+	}
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: old, Type: MessageLogEvent, Payload: json.RawMessage(`{"line":"old"}`)}); err != nil {
+		t.Fatalf("RecordEvent old: %v", err)
+	}
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: fresh, Type: MessageLogEvent, Payload: json.RawMessage(`{"line":"fresh"}`)}); err != nil {
+		t.Fatalf("RecordEvent fresh: %v", err)
+	}
+	deleted, err := store.CleanupBefore(fresh.Add(-30 * 24 * time.Hour))
+	if err != nil {
+		t.Fatalf("CleanupBefore: %v", err)
+	}
+	if deleted == 0 {
+		t.Fatal("CleanupBefore deleted 0 rows, want at least 1")
+	}
+	events, err := store.ListEvents(EventFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(events) != 1 || events[0].Sequence != 2 {
+		t.Fatalf("events after cleanup = %+v", events)
+	}
+}
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "monitor.sqlite"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	return store
+}
