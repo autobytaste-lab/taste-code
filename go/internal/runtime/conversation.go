@@ -68,7 +68,16 @@ type ConversationRuntime struct {
 	currentIteration        int
 	preflightAutoCompaction *types.AutoCompactionEvent
 	sessionTracer           *SessionTracer // optional telemetry tracer
+	toolErrorDiagnostics    ToolErrorDiagnostics
 	logger                  *logger.Logger
+}
+
+type ToolErrorDiagnostics interface {
+	RecordToolFailure(ToolErrorDiagnosticEvent) error
+}
+
+type toolExecutionMetadata struct {
+	PluginTool bool
 }
 
 type promptContextInvalidator interface {
@@ -173,6 +182,11 @@ func WithPermissionPrompter(p PermissionPrompter) Option {
 // WithSessionTracer sets an optional session tracer for telemetry.
 func WithSessionTracer(t *SessionTracer) Option {
 	return func(r *ConversationRuntime) { r.sessionTracer = t }
+}
+
+// WithToolErrorDiagnostics sets an optional best-effort recorder for failed tool executions.
+func WithToolErrorDiagnostics(recorder ToolErrorDiagnostics) Option {
+	return func(r *ConversationRuntime) { r.toolErrorDiagnostics = recorder }
 }
 
 // WithLogger sets an optional operational logger for monitoring and tracing.
@@ -837,15 +851,17 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 	return toolUses
 }
 
-func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName string, input string) (string, error) {
+func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName string, input string) (string, toolExecutionMetadata, error) {
 	canonical := NormalizeToolName(toolName)
 	for _, tool := range r.currentPluginTools() {
 		def := tool.Definition()
 		if def.Name == toolName || NormalizeToolName(def.Name) == canonical {
-			return tool.Execute(input)
+			output, err := tool.Execute(input)
+			return output, toolExecutionMetadata{PluginTool: true}, err
 		}
 	}
-	return r.toolExecutor.Execute(ctx, toolName, input)
+	output, err := r.toolExecutor.Execute(ctx, toolName, input)
+	return output, toolExecutionMetadata{PluginTool: false}, err
 }
 
 func (r *ConversationRuntime) applyParallelismToToolExecutor() {
@@ -1112,7 +1128,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	}
 
 	// Execute the tool via the tool executor
-	output, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
+	output, meta, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
 	r.invalidatePromptContextIfMutating(tu.ToolName)
 	if err != nil {
 		// Record tool finished telemetry (error path)
@@ -1127,6 +1143,18 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		)
 
 		failureOutput := repairableToolFailureOutput(output, err)
+		pluginTool := meta.PluginTool
+		r.recordToolErrorDiagnostics(ToolErrorDiagnosticEvent{
+			ToolUseID:     tu.ToolUseID,
+			Iteration:     r.currentIteration,
+			ToolName:      tu.ToolName,
+			Input:         effectiveInput,
+			RawOutput:     output,
+			FailureOutput: failureOutput,
+			Error:         err.Error(),
+			DurationMs:    time.Since(started).Milliseconds(),
+			PluginTool:    &pluginTool,
+		})
 
 		// Post-failure hook: notify hooks about the error
 		if r.hookRunner != nil {
@@ -1753,6 +1781,27 @@ func (r *ConversationRuntime) recordTurnFailed(iteration int, errMsg string) {
 		"session_id", r.session.SessionID,
 		"iteration", iteration,
 	)
+}
+
+// recordToolErrorDiagnostics records failed tool execution details on a best-effort basis.
+func (r *ConversationRuntime) recordToolErrorDiagnostics(event ToolErrorDiagnosticEvent) {
+	if r == nil || r.toolErrorDiagnostics == nil {
+		return
+	}
+	if r.session != nil {
+		if event.SessionID == "" {
+			event.SessionID = r.session.SessionID
+		}
+		if event.WorkspaceRoot == "" {
+			event.WorkspaceRoot = r.session.WorkspaceRoot()
+		}
+	}
+	if err := r.toolErrorDiagnostics.RecordToolFailure(event); err != nil {
+		r.logError("tool.diagnostics_record_failed", err,
+			"session_id", event.SessionID,
+			"tool_name", event.ToolName,
+		)
+	}
 }
 
 func (r *ConversationRuntime) logInfo(msg string, args ...any) {

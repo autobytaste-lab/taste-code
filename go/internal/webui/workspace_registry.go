@@ -64,6 +64,33 @@ func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []W
 	return entry, entries, nil
 }
 
+func (r workspaceRegistry) Remove(path string) (WorkspaceEntry, []WorkspaceEntry, bool, error) {
+	cleanPath, err := normalizeWorkspaceRemovalPath(path)
+	if err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	file, err := r.read()
+	if err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	entries := sanitizeWorkspaceEntries(file.Workspaces)
+	next := make([]WorkspaceEntry, 0, len(entries))
+	var removedEntry WorkspaceEntry
+	removed := false
+	for _, existing := range entries {
+		if sameFilesystemPath(existing.Path, cleanPath) {
+			removedEntry = existing
+			removed = true
+			continue
+		}
+		next = append(next, existing)
+	}
+	if err := r.write(workspaceRegistryFile{Workspaces: next}); err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	return removedEntry, next, removed, nil
+}
+
 func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
 	path := workspaceRegistryPath(r.configHome)
 	data, err := os.ReadFile(path)
@@ -100,18 +127,10 @@ func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 }
 
 func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
-	cleanPath := strings.TrimSpace(path)
-	if cleanPath == "" {
-		return WorkspaceEntry{}, fmt.Errorf("workspace path is required")
-	}
-	if !filepath.IsAbs(cleanPath) {
-		return WorkspaceEntry{}, fmt.Errorf("workspace path must be absolute")
-	}
-	abs, err := filepath.Abs(cleanPath)
+	abs, err := normalizeWorkspaceRemovalPath(path)
 	if err != nil {
-		return WorkspaceEntry{}, fmt.Errorf("resolve workspace path: %w", err)
+		return WorkspaceEntry{}, err
 	}
-	abs = filepath.Clean(abs)
 	info, err := os.Stat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -127,6 +146,21 @@ func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
 		cleanName = filepath.Base(abs)
 	}
 	return WorkspaceEntry{Name: cleanName, Path: abs}, nil
+}
+
+func normalizeWorkspaceRemovalPath(path string) (string, error) {
+	cleanPath := strings.TrimSpace(path)
+	if cleanPath == "" {
+		return "", fmt.Errorf("workspace path is required")
+	}
+	if !filepath.IsAbs(cleanPath) {
+		return "", fmt.Errorf("workspace path must be absolute")
+	}
+	abs, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace path: %w", err)
+	}
+	return filepath.Clean(abs), nil
 }
 
 func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {

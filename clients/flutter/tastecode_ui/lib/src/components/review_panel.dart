@@ -12,6 +12,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.browserTabs,
     required this.selectedBrowserTabId,
     required this.mode,
+    required this.reviewDiffScope,
     required this.todosTabOpen,
     required this.reviewTabOpen,
     required this.superpowerState,
@@ -20,6 +21,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.superpowerTabAvailable,
     required this.superpowerTabOpen,
     required this.onModeChanged,
+    required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
     required this.onSelectBrowserTab,
     required this.onCloseBrowserTab,
@@ -45,6 +47,7 @@ class _ReviewPanel extends StatelessWidget {
   final List<_BrowserPanelTab> browserTabs;
   final String selectedBrowserTabId;
   final ReviewPanelMode mode;
+  final ReviewDiffScope reviewDiffScope;
   final bool todosTabOpen;
   final bool reviewTabOpen;
   final ProjectSuperpowerState superpowerState;
@@ -53,6 +56,7 @@ class _ReviewPanel extends StatelessWidget {
   final bool superpowerTabAvailable;
   final bool superpowerTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
+  final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
   final ValueChanged<String> onSelectBrowserTab;
   final ValueChanged<String> onCloseBrowserTab;
@@ -73,7 +77,6 @@ class _ReviewPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final totals = _diffTotals(diff);
     final reviewSummary = latestTurnSummary;
-    final hasReviewSummaryChanges = reviewSummary?.hasChanges ?? false;
     final reviewTotals = reviewSummary == null
         ? const _DiffTotals(files: 0, added: 0, removed: 0)
         : _DiffTotals(
@@ -99,7 +102,9 @@ class _ReviewPanel extends StatelessWidget {
       superpowerTabOpen: superpowerTabOpen,
     );
     final headerTotals = effectiveMode == ReviewPanelMode.review
-        ? (hasReviewSummaryChanges ? reviewTotals : totals)
+        ? (reviewDiffScope == ReviewDiffScope.latestTurn
+            ? reviewTotals
+            : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
     final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
@@ -228,15 +233,10 @@ class _ReviewPanel extends StatelessWidget {
                 else if (effectiveMode == ReviewPanelMode.review)
                   Row(
                     children: [
-                      const Text(
-                        'Latest turn',
-                        style: TextStyle(
-                          color: _text,
-                          fontWeight: FontWeight.w400,
-                          fontSize: 14,
-                        ),
+                      _ReviewDiffScopeSelector(
+                        value: reviewDiffScope,
+                        onChanged: onReviewDiffScopeChanged,
                       ),
-                      const Icon(Icons.expand_more, size: 16, color: _muted),
                       const Spacer(),
                       const Icon(Icons.more_horiz, size: 18, color: _muted),
                       const SizedBox(width: 12),
@@ -301,7 +301,8 @@ class _ReviewPanel extends StatelessWidget {
                 : effectiveMode == ReviewPanelMode.todos
                     ? _TodoSidebarView(todos: todos, progress: todoProgress)
                     : effectiveMode == ReviewPanelMode.review
-                        ? _LatestTurnReviewView(
+                        ? _ReviewDiffView(
+                            scope: reviewDiffScope,
                             summary: reviewSummary,
                             diff: diff,
                             selectedArtifactPath: selectedArtifactPath,
@@ -338,6 +339,28 @@ class _ReviewPanel extends StatelessWidget {
 }
 
 enum ReviewPanelMode { todos, review, markdown, browser, superpower }
+
+enum ReviewDiffScope { latestTurn, defaultBranch }
+
+extension ReviewDiffScopePresentation on ReviewDiffScope {
+  String get label {
+    switch (this) {
+      case ReviewDiffScope.latestTurn:
+        return 'Latest turn';
+      case ReviewDiffScope.defaultBranch:
+        return 'Default branch';
+    }
+  }
+
+  String get tooltip {
+    switch (this) {
+      case ReviewDiffScope.latestTurn:
+        return 'Show file changes from the latest assistant turn';
+      case ReviewDiffScope.defaultBranch:
+        return 'Show workspace diff compared with the default branch';
+    }
+  }
+}
 
 class _BrowserPanelTab {
   const _BrowserPanelTab({
@@ -455,6 +478,68 @@ _MarkdownArtifactTab? _selectedMarkdownTab(
     }
   }
   return tabs.last;
+}
+
+class _ReviewDiffScopeSelector extends StatelessWidget {
+  const _ReviewDiffScopeSelector({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final ReviewDiffScope value;
+  final ValueChanged<ReviewDiffScope> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<ReviewDiffScope>(
+      tooltip: value.tooltip,
+      color: _surface,
+      initialValue: value,
+      onSelected: onChanged,
+      itemBuilder: (context) => [
+        for (final scope in ReviewDiffScope.values)
+          PopupMenuItem<ReviewDiffScope>(
+            value: scope,
+            child: Row(
+              children: [
+                Icon(
+                  scope == ReviewDiffScope.latestTurn
+                      ? Icons.history_toggle_off
+                      : Icons.account_tree_outlined,
+                  size: 16,
+                  color: scope == value ? _yellow : _muted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    scope.label,
+                    style: TextStyle(
+                      color: scope == value ? _text : _muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value.label,
+            style: const TextStyle(
+              color: _text,
+              fontWeight: FontWeight.w400,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(width: 2),
+          const Icon(Icons.expand_more, size: 16, color: _muted),
+        ],
+      ),
+    );
+  }
 }
 
 class _TodoProgressHeader extends StatelessWidget {
@@ -1465,14 +1550,16 @@ String _nodeLabel(_MermaidDiagram diagram, String id) {
   return id;
 }
 
-class _LatestTurnReviewView extends StatelessWidget {
-  const _LatestTurnReviewView({
+class _ReviewDiffView extends StatelessWidget {
+  const _ReviewDiffView({
+    required this.scope,
     required this.summary,
     required this.diff,
     required this.selectedArtifactPath,
     required this.onRefresh,
   });
 
+  final ReviewDiffScope scope;
   final TurnToolSummary? summary;
   final RuntimeDiff? diff;
   final String selectedArtifactPath;
@@ -1480,6 +1567,41 @@ class _LatestTurnReviewView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (scope == ReviewDiffScope.defaultBranch) {
+      final workspaceDiff = diff;
+      if (workspaceDiff == null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Default branch diff is not loaded yet.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _muted, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Refresh diff'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return _DiffCodeReviewView(
+        diff: workspaceDiff,
+        fallbackFiles: const [],
+        emptyLabel: 'No changes compared with the default branch.',
+        showFullFileNotice: false,
+        selectedArtifactPath: selectedArtifactPath,
+        onRefresh: onRefresh,
+      );
+    }
+
     final current = summary;
     final turnDiffText = current?.rawDiff.trim() ?? '';
     final currentDiff = turnDiffText.isNotEmpty
@@ -1489,7 +1611,7 @@ class _LatestTurnReviewView extends StatelessWidget {
             truncated: false,
             error: '',
           )
-        : diff;
+        : null;
     final diffFiles = parseReviewDiffFiles(currentDiff?.diff ?? '');
     if (currentDiff != null && diffFiles.isNotEmpty) {
       return _DiffCodeReviewView(

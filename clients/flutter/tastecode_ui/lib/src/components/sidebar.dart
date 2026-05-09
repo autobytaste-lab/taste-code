@@ -15,16 +15,14 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onAddProject,
     required this.onOpenProject,
     required this.onRevealProject,
+    required this.onCloseProject,
     required this.onToggleProjectHistory,
-    required this.onInsertCommand,
     required this.onOpenHistory,
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
     required this.onOpenPlugins,
-    required this.onOpenServerControl,
     required this.onRefresh,
-    required this.workspacePath,
     required this.settings,
   });
 
@@ -40,16 +38,14 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onAddProject;
   final ValueChanged<SidebarProject> onOpenProject;
   final ValueChanged<SidebarProject> onRevealProject;
+  final ValueChanged<SidebarProject> onCloseProject;
   final ValueChanged<SidebarProject> onToggleProjectHistory;
-  final ValueChanged<String> onInsertCommand;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
   final Future<void> Function() onOpenPlugins;
-  final VoidCallback onOpenServerControl;
   final Future<void> Function() onRefresh;
-  final String workspacePath;
   final RuntimeSettings? settings;
 
   @override
@@ -81,30 +77,13 @@ class _ProjectSidebar extends StatelessWidget {
                   label: 'Plugins',
                   onTap: () => unawaited(onOpenPlugins()),
                 ),
-                _SidebarAction(
-                  icon: Icons.dns_outlined,
-                  label: 'Server',
-                  onTap: onOpenServerControl,
-                ),
-                _SidebarAction(
-                  icon: Icons.settings_outlined,
-                  label: 'Settings',
-                  onTap: onOpenSettings,
-                ),
                 const SizedBox(height: 12),
                 _SidebarSearchField(
                   controller: searchController,
                   focusNode: searchFocusNode,
                   onChanged: onSearchChanged,
                 ),
-                const SizedBox(height: 12),
-                _QuickCommandGrid(onInsertCommand: onInsertCommand),
                 const SizedBox(height: 18),
-                _ProductBuilderSidebarSection(
-                  workspacePath: workspacePath,
-                  onInsertCommand: onInsertCommand,
-                ),
-                const SizedBox(height: 24),
                 _SidebarSectionHeader(
                   title: 'Projects',
                   onRefresh: onRefresh,
@@ -132,6 +111,7 @@ class _ProjectSidebar extends StatelessWidget {
                               ? () => onToggleProjectHistory(project)
                               : () => onOpenProject(project),
                           onRevealInFinder: () => onRevealProject(project),
+                          onCloseProject: () => onCloseProject(project),
                         ),
                         if (expanded)
                           _ProjectHistoryTree(
@@ -1403,108 +1383,6 @@ class _SidebarSearchField extends StatelessWidget {
   }
 }
 
-class _QuickCommandGrid extends StatelessWidget {
-  const _QuickCommandGrid({required this.onInsertCommand});
-
-  final ValueChanged<String> onInsertCommand;
-
-  @override
-  Widget build(BuildContext context) {
-    const commands = [
-      ('GSD map', '/gsd map'),
-      ('Explore', '/gsd explore'),
-      ('Debug', '/gsd debug '),
-      ('Diff', '/diff'),
-    ];
-    return Wrap(
-      spacing: 10,
-      runSpacing: 4,
-      children: [
-        for (final command in commands)
-          InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: () => onInsertCommand(command.$2),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-              child: Text(
-                command.$1,
-                style: const TextStyle(
-                  color: _muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ProductBuilderSidebarSection extends StatelessWidget {
-  const _ProductBuilderSidebarSection({
-    required this.workspacePath,
-    required this.onInsertCommand,
-  });
-
-  final String workspacePath;
-  final ValueChanged<String> onInsertCommand;
-
-  @override
-  Widget build(BuildContext context) {
-    final commands = [
-      (
-        'New Product',
-        gsdNewProductCommand(
-          idea: 'Build a useful product from this workspace',
-          productType: GsdProductType.notSure,
-          depth: GsdBuildDepth.mvp,
-          workspacePath: workspacePath,
-        ),
-      ),
-      ('Current Roadmap', gsdProductBuilderPrompt('roadmap')),
-      ('Build Session', gsdProductBuilderPrompt('continue')),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Text(
-            'Product Builder',
-            style: TextStyle(color: _muted, fontSize: 12),
-          ),
-        ),
-        const SizedBox(height: 4),
-        for (final command in commands)
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => onInsertCommand(command.$2),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: Row(
-                children: [
-                  const Icon(Icons.route_outlined, size: 15, color: _muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      command.$1,
-                      style: const TextStyle(
-                        color: _text,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _SidebarSectionHeader extends StatelessWidget {
   const _SidebarSectionHeader({
     required this.title,
@@ -1565,12 +1443,14 @@ class _ProjectRow extends StatelessWidget {
     required this.historyExpanded,
     required this.onTap,
     required this.onRevealInFinder,
+    required this.onCloseProject,
   });
 
   final SidebarProject project;
   final bool historyExpanded;
   final VoidCallback onTap;
   final VoidCallback onRevealInFinder;
+  final VoidCallback onCloseProject;
 
   @override
   Widget build(BuildContext context) {
@@ -1632,6 +1512,17 @@ class _ProjectRow extends StatelessWidget {
                       size: 15,
                       color: _muted,
                     ),
+                  ),
+                ),
+                Tooltip(
+                  message: 'Close project',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 26, height: 26),
+                    padding: EdgeInsets.zero,
+                    onPressed: onCloseProject,
+                    icon: const Icon(Icons.close, size: 15, color: _muted),
                   ),
                 ),
               ],
@@ -1739,7 +1630,9 @@ class _ProjectHistoryTree extends StatelessWidget {
 }
 
 class _AddProjectDialog extends StatefulWidget {
-  const _AddProjectDialog();
+  const _AddProjectDialog({this.validateLocalPath = true});
+
+  final bool validateLocalPath;
 
   @override
   State<_AddProjectDialog> createState() => _AddProjectDialogState();
@@ -1767,7 +1660,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       });
       return;
     }
-    if (!await io.Directory(path).exists()) {
+    if (widget.validateLocalPath && !await io.Directory(path).exists()) {
       if (!mounted) {
         return;
       }
@@ -1801,7 +1694,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
         });
         return;
       }
-      if (!await io.Directory(path).exists()) {
+      if (widget.validateLocalPath && !await io.Directory(path).exists()) {
         if (!mounted) {
           return;
         }
@@ -1854,24 +1747,35 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
               ),
               onSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _choosingFolder ? null : _chooseFolder,
-                icon: Icon(
-                  io.Platform.isMacOS
-                      ? Icons.folder_open_outlined
-                      : Icons.folder_outlined,
-                  size: 16,
+            if (widget.validateLocalPath) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _choosingFolder ? null : _chooseFolder,
+                  icon: Icon(
+                    io.Platform.isMacOS
+                        ? Icons.folder_open_outlined
+                        : Icons.folder_outlined,
+                    size: 16,
+                  ),
+                  label: Text(_choosingFolder
+                      ? 'Opening...'
+                      : io.Platform.isMacOS
+                          ? 'Choose in Finder'
+                          : 'Choose folder'),
                 ),
-                label: Text(_choosingFolder
-                    ? 'Opening...'
-                    : io.Platform.isMacOS
-                        ? 'Choose in Finder'
-                        : 'Choose folder'),
               ),
-            ),
+            ] else ...[
+              const SizedBox(height: 8),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Enter the absolute folder path on the paired Mac. The iPhone cannot browse or validate Mac folders locally.',
+                  style: TextStyle(color: _muted, fontSize: 12),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             TextField(
               controller: _nameController,

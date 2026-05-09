@@ -15,7 +15,7 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
-	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
+	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]\n")
 	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
@@ -33,13 +33,15 @@ func RenderHelp() string {
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
 	b.WriteString("  tastecode doctor\n")
 	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
+	b.WriteString("  tastecode diagnostics [session-id|--session SESSION]\n")
+	b.WriteString("      Inspect grouped failed tool-call diagnostics for a session\n")
 	b.WriteString("  tastecode auth [status|login|refresh]\n")
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
 	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
-	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open] [--public-url URL]\n")
+	b.WriteString("  tastecode web [--host 0.0.0.0] [--port 8765] [--open] [--public-url URL] [--no-tunnel]\n")
 	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
@@ -140,15 +142,23 @@ func RenderHelpTopic(topic string) string {
   Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
   Related          /skills · Skill tool`
 
+	case "diagnostics":
+		return `Diagnostics
+  Usage            tastecode diagnostics [session-id]
+                   tastecode diagnostics --session <session-id>
+  Purpose          inspect grouped failed tool-call diagnostics stored under .tastecode/diagnostics/
+  Output           issue fingerprints, counts, latest errors, and events.jsonl location
+  Related          failed tool calls · .tastecode/diagnostics/<session-id>/issues.json`
+
 	case "web":
 		return `Web UI / Gateway
-  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
+  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel] [--public-url URL]
   Purpose          run the same interactive runtime used by the TUI from a local browser or desktop app
   Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
-  Defaults         host 127.0.0.1 · port 8765
+  Defaults         host 0.0.0.0 · port 8765 · auto tunnel when cloudflared is installed
   Desktop          gateway and desktop are friendly aliases for non-technical macOS app/server-control flows
-  Mobile           --cloudflare-tunnel starts a quick tunnel and advertises the public URL for iOS pairing
-  Examples         tastecode web · tastecode gateway --open · tastecode desktop --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
+  Mobile           default LAN binding supports same-Wi-Fi iPhones; --tunnel forces Cloudflare; --no-tunnel is LAN/local only
+  Examples         tastecode web · tastecode gateway --open · tastecode desktop --tunnel · tastecode web --public-url https://tastecode.example.com`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)

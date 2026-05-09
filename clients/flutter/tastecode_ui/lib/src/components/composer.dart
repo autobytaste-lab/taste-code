@@ -12,7 +12,6 @@ class _ComposerQuickActions extends StatelessWidget {
       ('plan', 'Make a short implementation plan for the current task.'),
       ('review', 'Review current changes and list risks before commit.'),
       ('test', 'Run the most relevant tests for the current change.'),
-      ('gsd', '/gsd next'),
     ];
     return Align(
       alignment: Alignment.centerLeft,
@@ -2308,28 +2307,10 @@ class _NewChatGuide extends StatelessWidget {
 
   static const _actions = [
     _NewChatGuideAction(
-      icon: Icons.travel_explore,
-      title: 'Explore codebase',
-      description: 'Map structure and entry points',
-      prompt: '/gsd explore',
-    ),
-    _NewChatGuideAction(
-      icon: Icons.route_outlined,
-      title: 'Plan next work',
-      description: 'Load the current roadmap step',
-      prompt: '/gsd next',
-    ),
-    _NewChatGuideAction(
       icon: Icons.fact_check_outlined,
       title: 'Review changes',
       description: 'Check risks and changed files',
       prompt: 'Review current changes and list risks before commit.',
-    ),
-    _NewChatGuideAction(
-      icon: Icons.bug_report_outlined,
-      title: 'Debug issue',
-      description: 'Investigate a bug from symptoms',
-      prompt: '/gsd debug ',
     ),
   ];
 
@@ -2833,7 +2814,6 @@ class _MobileQuickActionScroller extends StatelessWidget {
       ('Plan', 'Make a short implementation plan for the current task.'),
       ('Review', 'Review current changes and list risks before commit.'),
       ('Test', 'Run the most relevant tests for the current change.'),
-      ('GSD', '/gsd next'),
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,

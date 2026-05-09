@@ -44,6 +44,163 @@ func setupSessionFile(t *testing.T) (sessionPath string, cleanup func()) {
 	return path, func() { os.RemoveAll(tmpDir) }
 }
 
+func TestMainDispatchIncludesDiagnosticsAction(t *testing.T) {
+	data, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	if !strings.Contains(source, "case *cli.Diagnostics:") || !strings.Contains(source, "runDiagnostics(a.SessionID, a.OutputFormat)") {
+		t.Fatalf("main action switch must dispatch *cli.Diagnostics to runDiagnostics")
+	}
+}
+
+func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-1", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "session-1",
+		WorkspaceRoot: tmpDir,
+		UpdatedAt:     "2026-05-09T12:00:00Z",
+		TotalEvents:   2,
+		IssueCount:    1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:         "bash:exit status <number>",
+			ToolName:            "bash",
+			CanonicalToolName:   "bash",
+			NormalizedError:     "exit status <number>",
+			FirstSeen:           "2026-05-09T11:00:00Z",
+			LastSeen:            "2026-05-09T12:00:00Z",
+			Count:               2,
+			LatestEventSequence: 1,
+			LatestError:         "exit status 1",
+			LatestInput:         `{"command":"secret"}`,
+			LatestOutput:        "raw secret output",
+		}},
+	})
+
+	output := captureStdoutForTest(t, func() { runDiagnostics("session-1", cli.OutputText) })
+	for _, want := range []string{"Tool Error Diagnostics", "session-1", "bash", "2", "exit status 1", "events.jsonl"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+	if strings.Contains(output, "secret") || strings.Contains(output, "raw secret output") {
+		t.Fatalf("human diagnostics output should not include raw input/output: %s", output)
+	}
+}
+
+func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	output := captureStdoutForTest(t, func() { runDiagnostics("missing-session", cli.OutputText) })
+	for _, want := range []string{"No diagnostics found", "missing-session", "issues.json", "tastecode diagnostics"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+}
+
+func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-a", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-a"})
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-b", runtimepkg.ToolErrorDiagnosticsSummary{SessionID: "session-b"})
+
+	output := captureStdoutForTest(t, func() { runDiagnostics("", cli.OutputText) })
+	for _, want := range []string{"Available sessions", "session-a", "session-b", "tastecode diagnostics <session-id>"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+}
+
+func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
+	tmpDir := t.TempDir()
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-json", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:   "session-json",
+		TotalEvents: 3,
+		IssueCount:  1,
+	})
+
+	output := captureStdoutForTest(t, func() { runDiagnostics("session-json", cli.OutputJSON) })
+	var got runtimepkg.ToolErrorDiagnosticsSummary
+	if err := json.Unmarshal([]byte(output), &got); err != nil {
+		t.Fatalf("invalid json output %q: %v", output, err)
+	}
+	if got.SessionID != "session-json" || got.TotalEvents != 3 || got.IssueCount != 1 {
+		t.Fatalf("unexpected summary: %#v", got)
+	}
+}
+
+func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
+	t.Helper()
+	dir := filepath.Join(root, ".tastecode", "diagnostics", sessionID)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.MarshalIndent(summary, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "issues.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func captureStdoutForTest(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	fn()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = orig
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
 	tmpDir := t.TempDir()
 

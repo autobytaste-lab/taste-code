@@ -87,6 +87,9 @@ func main() {
 	case *cli.Doctor:
 		runDoctor(a.OutputFormat)
 
+	case *cli.Diagnostics:
+		runDiagnostics(a.SessionID, a.OutputFormat)
+
 	case *cli.Auth:
 		if err := runAuthCommand(a.Args, a.OutputFormat); err != nil {
 			fmt.Fprintf(os.Stderr, "auth error: %v\n", err)
@@ -199,6 +202,153 @@ func runGatewayServer(ctx context.Context, addr string) error {
 
 func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
 	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
+}
+
+func runDiagnostics(sessionID string, format cli.OutputFormat) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		return
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		printAvailableDiagnosticSessions(cwd, format)
+		return
+	}
+	summary, issuesPath, err := loadDiagnosticsSummary(cwd, sessionID)
+	if err != nil {
+		if format == cli.OutputJSON {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"kind":       "diagnostics_missing",
+				"session_id": sessionID,
+				"path":       issuesPath,
+				"error":      err.Error(),
+			})
+			return
+		}
+		fmt.Printf("No diagnostics found for session %s\n", sessionID)
+		fmt.Printf("Expected: %s\n", issuesPath)
+		fmt.Println("Run `tastecode diagnostics` to list sessions with diagnostics.")
+		return
+	}
+	if format == cli.OutputJSON {
+		_ = json.NewEncoder(os.Stdout).Encode(summary)
+		return
+	}
+	printDiagnosticsSummary(summary, issuesPath)
+}
+
+func diagnosticsRoot(cwd string) string {
+	return filepath.Join(cwd, ".tastecode", "diagnostics")
+}
+
+func loadDiagnosticsSummary(cwd, sessionID string) (runtimepkg.ToolErrorDiagnosticsSummary, string, error) {
+	issuesPath := filepath.Join(diagnosticsRoot(cwd), sessionID, "issues.json")
+	data, err := os.ReadFile(issuesPath)
+	if err != nil {
+		return runtimepkg.ToolErrorDiagnosticsSummary{}, issuesPath, err
+	}
+	var summary runtimepkg.ToolErrorDiagnosticsSummary
+	if err := json.Unmarshal(data, &summary); err != nil {
+		return runtimepkg.ToolErrorDiagnosticsSummary{}, issuesPath, err
+	}
+	return summary, issuesPath, nil
+}
+
+func availableDiagnosticSessions(cwd string) ([]string, error) {
+	entries, err := os.ReadDir(diagnosticsRoot(cwd))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	type candidate struct {
+		id      string
+		modTime time.Time
+	}
+	var candidates []candidate
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		issuesPath := filepath.Join(diagnosticsRoot(cwd), entry.Name(), "issues.json")
+		info, err := os.Stat(issuesPath)
+		if err != nil {
+			continue
+		}
+		candidates = append(candidates, candidate{id: entry.Name(), modTime: info.ModTime()})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].modTime.Equal(candidates[j].modTime) {
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].modTime.After(candidates[j].modTime)
+	})
+	sessions := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		sessions = append(sessions, candidate.id)
+	}
+	return sessions, nil
+}
+
+func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
+	sessions, err := availableDiagnosticSessions(cwd)
+	if format == cli.OutputJSON {
+		payload := map[string]any{"kind": "diagnostics_sessions", "sessions": sessions}
+		if err != nil {
+			payload["error"] = err.Error()
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(payload)
+		return
+	}
+	fmt.Println("Tool Error Diagnostics")
+	if err != nil {
+		fmt.Printf("Could not list diagnostics: %v\n", err)
+		return
+	}
+	if len(sessions) == 0 {
+		fmt.Printf("No diagnostics sessions found under %s\n", diagnosticsRoot(cwd))
+		return
+	}
+	fmt.Println("Available sessions:")
+	for _, sessionID := range sessions {
+		fmt.Printf("  %s\n", sessionID)
+	}
+	fmt.Println("Run: tastecode diagnostics <session-id>")
+}
+
+func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) {
+	fmt.Println("Tool Error Diagnostics")
+	fmt.Printf("Session: %s\n", summary.SessionID)
+	if summary.WorkspaceRoot != "" {
+		fmt.Printf("Workspace: %s\n", summary.WorkspaceRoot)
+	}
+	if summary.UpdatedAt != "" {
+		fmt.Printf("Updated: %s\n", summary.UpdatedAt)
+	}
+	fmt.Printf("Total events: %d\n", summary.TotalEvents)
+	fmt.Printf("Issues: %d\n", summary.IssueCount)
+	fmt.Printf("Issues file: %s\n", issuesPath)
+	fmt.Printf("Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	if len(summary.Issues) == 0 {
+		return
+	}
+	fmt.Println()
+	for i, issue := range summary.Issues {
+		fmt.Printf("%d. %s\n", i+1, issue.Fingerprint)
+		fmt.Printf("   Tool: %s\n", firstNonEmptyString(issue.ToolName, issue.CanonicalToolName))
+		fmt.Printf("   Count: %d\n", issue.Count)
+		if issue.FirstSeen != "" || issue.LastSeen != "" {
+			fmt.Printf("   Seen: %s -> %s\n", issue.FirstSeen, issue.LastSeen)
+		}
+		if issue.LatestError != "" {
+			fmt.Printf("   Latest error: %s\n", issue.LatestError)
+		}
+		if issue.NormalizedError != "" {
+			fmt.Printf("   Normalized: %s\n", issue.NormalizedError)
+		}
+	}
 }
 
 func runSkillsCommand(args string, format cli.OutputFormat) error {
@@ -528,23 +678,70 @@ func openBrowserURL(rawURL string) error {
 	return cmd.Start()
 }
 
+func notifyMacOS(title, subtitle, message string) error {
+	if goruntime.GOOS != "darwin" {
+		return nil
+	}
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return nil
+	}
+	args := []string{"-e", fmt.Sprintf("display notification %s with title %s", appleScriptQuote(message), appleScriptQuote(title))}
+	if strings.TrimSpace(subtitle) != "" {
+		args[1] += " subtitle " + appleScriptQuote(subtitle)
+	}
+	cmd := exec.Command("osascript", args...)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("macOS notification failed: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func appleScriptQuote(value string) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return `""`
+	}
+	return string(data)
+}
+
 func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.File) (string, func(), error) {
 	if _, err := exec.LookPath("cloudflared"); err != nil {
 		return "", nil, fmt.Errorf("cloudflared is not installed or not on PATH")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--url", localURL)
+	configFile, err := os.CreateTemp("", "tastecode-cloudflared-*.yml")
+	if err != nil {
+		cancel()
+		return "", nil, err
+	}
+	configPath := configFile.Name()
+	if _, err := fmt.Fprintf(configFile, "url: %s\n", localURL); err != nil {
+		_ = configFile.Close()
+		_ = os.Remove(configPath)
+		cancel()
+		return "", nil, err
+	}
+	if err := configFile.Close(); err != nil {
+		_ = os.Remove(configPath)
+		cancel()
+		return "", nil, err
+	}
+	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--config", configPath, "--url", localURL)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = os.Remove(configPath)
 		cancel()
 		return "", nil, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		_ = os.Remove(configPath)
 		cancel()
 		return "", nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		_ = os.Remove(configPath)
 		cancel()
 		return "", nil, err
 	}
@@ -552,6 +749,7 @@ func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.Fi
 		cancel()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		_ = os.Remove(configPath)
 	}
 	urlCh := make(chan string, 1)
 	scanTunnelOutput := func(scanner *bufio.Scanner) {
@@ -1574,6 +1772,7 @@ type replWebOptions struct {
 	Open             bool
 	PublicURL        string
 	CloudflareTunnel bool
+	AutoTunnel       bool
 }
 
 // runRepl starts the interactive REPL with the given parameters.
@@ -1592,6 +1791,7 @@ func runWeb(action *cli.Web) {
 		Open:             action.Open,
 		PublicURL:        action.PublicURL,
 		CloudflareTunnel: action.CloudflareTunnel,
+		AutoTunnel:       action.AutoTunnel,
 	})
 }
 
@@ -1744,6 +1944,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		}
 	}
 	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
 	runtimeOptions = append(runtimeOptions, traceOptions...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	switchProvider := func(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
@@ -1894,6 +2095,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			nextMonitor = logger.Default()
 		}
 		nextRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+		nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
 		nextRuntimeOptions = append(nextRuntimeOptions, traceOptions...)
 		rt = runtimepkg.New(sess, client, nextRuntimeOptions...)
 		providerLabel := providerLabelFromFeature(cfg.FeatureConfig)
@@ -2004,11 +2206,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 			sess = loaded.Session
 			handle = loaded.Handle
-			rt = runtimepkg.New(
-				sess,
-				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
-			)
+			loadedRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+			loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
+			rt = runtimepkg.New(sess, client, loadedRuntimeOptions...)
 			nextMonitor.Info("repl.session_loaded",
 				"session_id", sess.SessionID,
 				"model", client.Model(),
@@ -2051,11 +2251,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			forked.Session.WithWorkspaceRoot(store.WorkspaceRoot()).WithPersistencePath(forked.Handle.Path)
 			sess = forked.Session
 			handle = forked.Handle
-			rt = runtimepkg.New(
-				sess,
-				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
-			)
+			forkRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+			forkRuntimeOptions = append(forkRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
+			rt = runtimepkg.New(sess, client, forkRuntimeOptions...)
 			nextMonitor.Info("repl.session_forked",
 				"session_id", sess.SessionID,
 				"parent_session_id", forked.ParentSessionID,
@@ -2524,6 +2722,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
 		}
 		chatRuntimeOptions := replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)
+		chatRuntimeOptions = append(chatRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, chatSession, chatMonitor))
 		state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
 		state.commandRegistry = commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 			PermissionMode:      runtimePermissionMode(mode),
@@ -2586,7 +2785,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
-					replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)...,
+					append(
+						replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
+						toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, state.monitor),
+					)...,
 				)
 				return state.session, state.handle.Path, nil
 			},
@@ -2614,7 +2816,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
-					replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)...,
+					append(
+						replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
+						toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, state.monitor),
+					)...,
 				)
 				return state.session, state.handle.Path, nil
 			},
@@ -2801,21 +3006,21 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				openURL = openBrowserURL
 			}
 			publicBaseURL := strings.TrimRight(strings.TrimSpace(webOptions.PublicURL), "/")
-			var tunnelCleanup func()
-			if webOptions.CloudflareTunnel {
-				localHost := host
-				if localHost == "" || localHost == "0.0.0.0" || localHost == "::" {
-					localHost = "127.0.0.1"
+			var startPublicTunnel func(string) (string, func(), error)
+			if webOptions.CloudflareTunnel || webOptions.AutoTunnel {
+				startPublicTunnel = func(localURL string) (string, func(), error) {
+					if webOptions.AutoTunnel {
+						if _, err := exec.LookPath("cloudflared"); err != nil {
+							fmt.Fprintln(os.Stdout, "cloudflared not found; continuing with localhost + LAN only. Install it with: brew install cloudflared")
+							return "", nil, nil
+						}
+					}
+					tunnelURL, cleanup, tunnelErr := startCloudflareQuickTunnel(context.Background(), localURL, os.Stdout)
+					if tunnelErr != nil {
+						return "", nil, fmt.Errorf("Cloudflare tunnel failed: %w", tunnelErr)
+					}
+					return tunnelURL, cleanup, nil
 				}
-				localURL := "http://" + net.JoinHostPort(localHost, strconv.Itoa(port))
-				tunnelURL, cleanup, tunnelErr := startCloudflareQuickTunnel(context.Background(), localURL, os.Stdout)
-				if tunnelErr != nil {
-					fmt.Fprintf(os.Stderr, "Cloudflare tunnel failed: %v\n", tunnelErr)
-					os.Exit(1)
-				}
-				publicBaseURL = tunnelURL
-				tunnelCleanup = cleanup
-				defer tunnelCleanup()
 			}
 			webTodoStorePath := func(chatID string, workspaceRoot string) (string, error) {
 				chatID = strings.TrimSpace(chatID)
@@ -2973,7 +3178,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						state.runtime = runtimepkg.New(
 							state.session,
 							client,
-							replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+							append(
+								replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
+								toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor),
+							)...,
 						)
 						state.mu.Unlock()
 					}
@@ -3006,7 +3214,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					commandRegistry.SetPermissionMode(runtimePermissionMode(mode))
 					return nil
 				},
-				PublicBaseURL: publicBaseURL,
+				PublicBaseURL:     publicBaseURL,
+				StartPublicTunnel: startPublicTunnel,
 			})
 		} else {
 			err = tui.RunBubbleREPL(context.Background(), uiConfig, submit)
@@ -4541,6 +4750,36 @@ func runtimeParallelismConfig(cfg *config.RuntimeFeatureConfig) runtimepkg.Paral
 
 const defaultMCPShutdownTimeout = 2 * time.Second
 
+func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monitor *logger.Logger) runtimepkg.Option {
+	workspaceRoot := strings.TrimSpace(cwd)
+	if sess != nil && strings.TrimSpace(sess.WorkspaceRoot()) != "" {
+		workspaceRoot = sess.WorkspaceRoot()
+	}
+	if monitor == nil {
+		monitor = logger.Default()
+	}
+	sessionID := ""
+	if sess != nil {
+		sessionID = sess.SessionID
+	}
+	return runtimepkg.WithToolErrorDiagnostics(runtimepkg.NewToolErrorDiagnosticsRecorder(runtimepkg.ToolErrorDiagnosticsOptions{
+		WorkspaceRoot: workspaceRoot,
+		SessionID:     sessionID,
+		Logger:        monitor,
+		Notify: func(notification runtimepkg.ToolErrorDiagnosticNotification) error {
+			message := strings.TrimSpace(notification.Message)
+			if message == "" {
+				message = "TasteCode diagnostics noticed repeated tool errors. Run systematic debugging."
+			}
+			fmt.Fprintf(os.Stderr, "\n⚠️  %s\n", message)
+			if err := notifyMacOS("TasteCode Diagnostics", "3 repeated tool errors", message); err != nil && monitor != nil {
+				monitor.Error("tool.diagnostics_macos_notification_failed", err, "session_id", notification.SessionID)
+			}
+			return nil
+		},
+	}))
+}
+
 func replRuntimeOptions(
 	cwd string,
 	mode config.PermissionMode,
@@ -5196,7 +5435,10 @@ func handleReplSlashCommand(
 			*rt = runtimepkg.New(
 				next,
 				client,
-				replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)...,
+				append(
+					replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
+					toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor),
+				)...,
 			)
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,

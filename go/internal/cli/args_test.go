@@ -145,6 +145,84 @@ func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
 	}
 }
 
+// ─── Diagnostics ──────────────────────────────────────────────────────────────
+
+func TestParseArgsDiagnostics(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Diagnostics)
+	if !ok {
+		t.Fatalf("action = %T, want *Diagnostics", action)
+	}
+	if d.SessionID != "" {
+		t.Fatalf("SessionID = %q, want empty", d.SessionID)
+	}
+	if d.OutputFormat != OutputText {
+		t.Fatalf("OutputFormat = %v, want text", d.OutputFormat)
+	}
+}
+
+func TestParseArgsDiagnosticsSessionPositional(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics", "session-123"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Diagnostics)
+	if !ok {
+		t.Fatalf("action = %T, want *Diagnostics", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+}
+
+func TestParseArgsDiagnosticsSessionFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics", "--session", "session-123"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Diagnostics)
+	if !ok {
+		t.Fatalf("action = %T, want *Diagnostics", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+}
+
+func TestParseArgsDiagnosticsSessionEqualsFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics", "--session=session-123", "--json"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Diagnostics)
+	if !ok {
+		t.Fatalf("action = %T, want *Diagnostics", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+	if d.OutputFormat != OutputJSON {
+		t.Fatalf("OutputFormat = %v, want json", d.OutputFormat)
+	}
+}
+
+func TestParseArgsDiagnosticsMissingSessionFlagValue(t *testing.T) {
+	_, err := ParseArgs([]string{"diagnostics", "--session"})
+	if err == nil || !strings.Contains(err.Error(), "missing value for --session") {
+		t.Fatalf("expected missing --session value error, got %v", err)
+	}
+}
+
+func TestParseArgsDiagnosticsTooManySessionIDs(t *testing.T) {
+	_, err := ParseArgs([]string{"diagnostics", "session-1", "session-2"})
+	if err == nil || !strings.Contains(err.Error(), "at most one session id") {
+		t.Fatalf("expected too many session ids error, got %v", err)
+	}
+}
+
 // ─── Argument Parsing — Model ─────────────────────────────────────────────────
 
 func TestParseArgs_Model(t *testing.T) {
@@ -558,8 +636,11 @@ func TestParseArgs_WebDefault(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *Web, got %T", action)
 	}
-	if w.Host != "127.0.0.1" || w.Port != 8765 {
-		t.Fatalf("host/port = %s/%d, want 127.0.0.1/8765", w.Host, w.Port)
+	if w.Host != "0.0.0.0" || w.Port != 8765 {
+		t.Fatalf("host/port = %s/%d, want 0.0.0.0/8765", w.Host, w.Port)
+	}
+	if !w.AutoTunnel || w.CloudflareTunnel || w.NoTunnel {
+		t.Fatalf("tunnel defaults = auto:%t cloudflare:%t no:%t, want auto only", w.AutoTunnel, w.CloudflareTunnel, w.NoTunnel)
 	}
 	if w.PermissionMode != config.PermissionDangerFullAccess {
 		t.Fatalf("permission mode = %v", w.PermissionMode)
@@ -610,13 +691,18 @@ func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
 			name: "gateway opens with public url",
 			args: []string{"gateway", "--open", "--public-url", "https://tastecode.example.com"},
 			want: func(w *Web) bool {
-				return w.Open && w.PublicURL == "https://tastecode.example.com" && !w.CloudflareTunnel
+				return w.Open && w.PublicURL == "https://tastecode.example.com" && w.AutoTunnel && !w.CloudflareTunnel
 			},
 		},
 		{
 			name: "desktop starts cloudflare tunnel",
 			args: []string{"desktop", "--cloudflare-tunnel", "--host", "0.0.0.0"},
-			want: func(w *Web) bool { return w.CloudflareTunnel && w.Host == "0.0.0.0" },
+			want: func(w *Web) bool { return w.CloudflareTunnel && !w.AutoTunnel && !w.NoTunnel && w.Host == "0.0.0.0" },
+		},
+		{
+			name: "web disables tunnel",
+			args: []string{"web", "--no-tunnel"},
+			want: func(w *Web) bool { return w.NoTunnel && !w.AutoTunnel && !w.CloudflareTunnel },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

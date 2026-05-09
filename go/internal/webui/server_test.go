@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,6 +62,30 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 	if body.ContextUsed != 12 || body.ContextMax != 256 {
 		t.Fatalf("unexpected context payload: %+v", body)
+	}
+}
+
+func TestServeDoesNotStartTunnelWhenAddressIsInUse(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+
+	startedTunnel := false
+	err = Serve(context.Background(), Config{
+		Submit: noopSubmit,
+		Addr:   listener.Addr().String(),
+		StartPublicTunnel: func(localURL string) (string, func(), error) {
+			startedTunnel = true
+			return "https://example.trycloudflare.com", func() {}, nil
+		},
+	})
+	if err == nil {
+		t.Fatal("Serve returned nil, want address-in-use error")
+	}
+	if startedTunnel {
+		t.Fatal("StartPublicTunnel was called before the address was bound")
 	}
 }
 
@@ -157,6 +182,47 @@ func TestWorkspacesEndpointAddsAndPersistsWorkspace(t *testing.T) {
 	}
 	if len(getBody.Workspaces) != 1 || getBody.Workspaces[0].Path != filepath.Clean(workspace) {
 		t.Fatalf("persisted workspaces = %+v", getBody.Workspaces)
+	}
+}
+
+func TestWorkspacesEndpointRemovesWorkspace(t *testing.T) {
+	configHome := t.TempDir()
+	workspace := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: configHome})
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(`{"name":"Demo","path":"`+filepath.ToSlash(workspace)+`"}`))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("post status = %d body=%s", postRec.Code, postRec.Body.String())
+	}
+
+	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/workspaces", strings.NewReader(`{"path":"`+filepath.ToSlash(workspace)+`"}`))
+	deleteRec := httptest.NewRecorder()
+	handler.ServeHTTP(deleteRec, deleteReq)
+	if deleteRec.Code != http.StatusOK {
+		t.Fatalf("delete status = %d body=%s", deleteRec.Code, deleteRec.Body.String())
+	}
+	var deleteBody workspacesResponse
+	if err := json.NewDecoder(deleteRec.Body).Decode(&deleteBody); err != nil {
+		t.Fatalf("decode delete workspaces: %v", err)
+	}
+	if deleteBody.Workspace.Path != filepath.Clean(workspace) {
+		t.Fatalf("workspace = %+v", deleteBody.Workspace)
+	}
+	if len(deleteBody.Workspaces) != 0 {
+		t.Fatalf("workspaces = %+v, want empty", deleteBody.Workspaces)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+	getRec := httptest.NewRecorder()
+	NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: configHome}).ServeHTTP(getRec, getReq)
+	var getBody workspacesResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&getBody); err != nil {
+		t.Fatalf("decode get workspaces: %v", err)
+	}
+	if len(getBody.Workspaces) != 0 {
+		t.Fatalf("persisted workspaces = %+v, want empty", getBody.Workspaces)
 	}
 }
 

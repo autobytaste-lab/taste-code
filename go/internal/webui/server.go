@@ -96,6 +96,7 @@ type Config struct {
 	SwitchProvider    func(ProviderSwitchRequest) (ProviderSwitchResult, error)
 	CodexOAuthLogin   func(context.Context) (ProviderAuthResult, error)
 	PublicBaseURL     string
+	StartPublicTunnel func(localURL string) (string, func(), error)
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -113,6 +114,17 @@ func Serve(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer listener.Close()
+	localURL := DisplayURL(listener.Addr().String())
+	if cfg.StartPublicTunnel != nil && strings.TrimSpace(cfg.PublicBaseURL) == "" {
+		publicURL, cleanup, tunnelErr := cfg.StartPublicTunnel(localURL)
+		if tunnelErr != nil {
+			return tunnelErr
+		}
+		cfg.PublicBaseURL = strings.TrimRight(strings.TrimSpace(publicURL), "/")
+		if cleanup != nil {
+			defer cleanup()
+		}
+	}
 
 	settings := normalizeWebUISettings(cfg.Settings)
 	var runtimeStoreToClose *runtimepkg.RuntimeSQLiteStore
@@ -132,7 +144,7 @@ func Serve(ctx context.Context, cfg Config) error {
 		Handler:           NewHandler(cfg),
 		ReadHeaderTimeout: time.Duration(settings.ReadHeaderTimeoutMS) * time.Millisecond,
 	}
-	url := DisplayURL(listener.Addr().String())
+	url := localURL
 	out := cfg.Stdout
 	if out == nil {
 		out = io.Discard
@@ -974,8 +986,24 @@ func (s *Server) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, workspacesResponse{Workspace: entry, Workspaces: workspaces})
+	case http.MethodDelete:
+		var req workspaceRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		entry, workspaces, removed, err := registry.Remove(req.Path)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if !removed {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "workspace not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, workspacesResponse{Workspace: entry, Workspaces: workspaces})
 	default:
-		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodDelete)
 	}
 }
 

@@ -158,6 +158,14 @@ type Doctor struct {
 
 func (*Doctor) isCliAction() {}
 
+// Diagnostics inspects grouped failed tool-call diagnostics for a session.
+type Diagnostics struct {
+	SessionID    string
+	OutputFormat OutputFormat
+}
+
+func (*Diagnostics) isCliAction() {}
+
 // Acp shows ACP/Zed editor integration status.
 type Acp struct {
 	OutputFormat OutputFormat
@@ -223,6 +231,8 @@ type Web struct {
 	Open             bool
 	PublicURL        string
 	CloudflareTunnel bool
+	AutoTunnel       bool
+	NoTunnel         bool
 }
 
 func (*Web) isCliAction() {}
@@ -568,6 +578,9 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "auth":
 		return &Auth{Args: joinOptionalArgs(rest[1:]), OutputFormat: outputFormat}, nil
 
+	case "diagnostics":
+		return parseDiagnosticsArgs(rest[1:], outputFormat)
+
 	case "system-prompt":
 		return parseSystemPromptArgs(rest[1:], outputFormat)
 
@@ -640,7 +653,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "web", "gateway", "desktop":
+	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "diagnostics", "acpx", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -650,7 +663,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web", "gateway", "desktop":
+		"auth", "diagnostics", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -684,6 +697,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "skills"}, nil
 	case "auth":
 		return &HelpTopic{Topic: "auth"}, nil
+	case "diagnostics":
+		return &HelpTopic{Topic: "diagnostics"}, nil
 	case "web":
 		return &HelpTopic{Topic: "web"}, nil
 	default:
@@ -724,12 +739,51 @@ func parseSingleWordCommandAlias(
 	}
 }
 
+func parseDiagnosticsArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
+	var sessionID string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--session":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("missing value for --session")
+			}
+			if sessionID != "" {
+				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+			}
+			sessionID = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--session="):
+			if sessionID != "" {
+				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+			}
+			sessionID = arg[len("--session="):]
+			if sessionID == "" {
+				return nil, fmt.Errorf("missing value for --session")
+			}
+		case arg == "--json":
+			outputFormat = OutputJSON
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return nil, fmtUnknownOption(arg)
+			}
+			if sessionID != "" {
+				return nil, fmt.Errorf("diagnostics accepts at most one session id")
+			}
+			sessionID = arg
+		}
+	}
+	return &Diagnostics{SessionID: sessionID, OutputFormat: outputFormat}, nil
+}
+
 func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {
-	host := config.DefaultWebUIHost
+	host := "0.0.0.0"
 	port := config.DefaultWebUIPort
 	open := false
 	publicURL := ""
 	cloudflareTunnel := false
+	autoTunnel := true
+	noTunnel := false
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -770,8 +824,18 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 			i++
 		case strings.HasPrefix(arg, "--public-url="):
 			publicURL = arg[len("--public-url="):]
-		case arg == "--cloudflare-tunnel":
+		case arg == "--cloudflare-tunnel" || arg == "--tunnel":
 			cloudflareTunnel = true
+			autoTunnel = false
+			noTunnel = false
+		case arg == "--auto-tunnel":
+			cloudflareTunnel = false
+			autoTunnel = true
+			noTunnel = false
+		case arg == "--no-tunnel" || arg == "--local-only":
+			cloudflareTunnel = false
+			autoTunnel = false
+			noTunnel = true
 		default:
 			return nil, fmt.Errorf("unknown web option: %s", arg)
 		}
@@ -792,6 +856,8 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 		Open:             open,
 		PublicURL:        publicURL,
 		CloudflareTunnel: cloudflareTunnel,
+		AutoTunnel:       autoTunnel,
+		NoTunnel:         noTunnel,
 	}, nil
 }
 
