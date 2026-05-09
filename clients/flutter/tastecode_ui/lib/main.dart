@@ -959,6 +959,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _chats = <ChatConversation>[];
 
   late TasteCodeApi _api;
+  late final ConversationStore _conversationStore;
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -1032,6 +1033,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   void initState() {
     super.initState();
     _api = widget.api;
+    _conversationStore = ConversationStore(
+      cachePolicy: io.Platform.isIOS
+          ? ConversationDetailCachePolicy.forMobile()
+          : ConversationDetailCachePolicy.forDesktop(),
+    );
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
     _loadSession();
@@ -1082,6 +1088,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       reusable.context = freshChatRuntimeContext(_session);
       if (activate || _activeChatId.isEmpty) {
         _activeChatId = reusable.id;
+        _conversationStore.activateHydrated(reusable);
       }
       return reusable;
     }
@@ -1097,6 +1104,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
     if (activate || _activeChatId.isEmpty) {
       _activeChatId = chat.id;
+      _conversationStore.activateHydrated(chat);
     }
     return chat;
   }

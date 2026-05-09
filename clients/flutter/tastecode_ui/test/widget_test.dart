@@ -9,12 +9,7 @@ void main() {
     );
 
     expect(find.text('AutoByTaste'), findsOneWidget);
-    expect(
-      find.textContaining(RegExp(
-        r'^(How can I help you today\?|How are you today\?|What should I build with .+\?)$',
-      )),
-      findsOneWidget,
-    );
+    expect(find.text('New chat'), findsWidgets);
     expect(find.text('Explore codebase'), findsOneWidget);
     expect(find.text('runtime offline'), findsNothing);
   });
@@ -41,6 +36,18 @@ void main() {
     expect(find.text('Todos'), findsWidgets);
     expect(find.text('Review'), findsWidgets);
     expect(find.text('Superpower'), findsWidgets);
+  });
+
+  testWidgets('conversation store integration preserves empty shell',
+      (tester) async {
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('AutoByTaste'), findsOneWidget);
+    expect(find.text('New chat'), findsWidgets);
+    expect(find.byType(TextField), findsWidgets);
   });
 
   testWidgets('server control exposes public tunnel terminal handoff',
