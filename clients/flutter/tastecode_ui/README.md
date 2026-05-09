@@ -43,6 +43,27 @@ controls in the right-side panel. The panel can start the bundled brainstorming
 workflow, mark the next validated milestone complete, approve user-review gates,
 and refresh or receive live updates from the gateway event stream.
 
+
+## iPhone TestFlight beta: public Mac runtime
+
+The first production iPhone beta connects to a TasteCode runtime running on your Mac.
+Start the runtime and Cloudflare Tunnel from the macOS Server Control panel with
+**Open Public Runtime**, or run:
+
+```sh
+./server.sh --tunnel
+```
+
+Pair the iPhone with the short-lived code shown in Server Control. When a public
+URL is available, the iPhone app prefers it over LAN URLs. The first beta supports
+chat, approvals, read-only file/diff review, read-only terminal/tool output, and
+Superpower/GSD status/actions. Direct file editing and interactive terminal input
+are intentionally out of scope.
+
+Push notifications use a TasteCode relay with privacy-minimal payloads. Full
+prompt text, file content, diffs, terminal output, command output, and secrets are
+not sent in push payloads.
+
 ## Platform folders
 
 This repository stores the app source and web bootstrap. If a Flutter checkout
