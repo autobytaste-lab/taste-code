@@ -70,6 +70,8 @@ type ConversationRuntime struct {
 	sessionTracer           *SessionTracer // optional telemetry tracer
 	toolErrorDiagnostics    ToolErrorDiagnostics
 	logger                  *logger.Logger
+	toolDefinitionCacheKey  string
+	toolDefinitionCache     []api.ToolDef
 }
 
 type ToolErrorDiagnostics interface {
@@ -666,20 +668,10 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			r.sessionTracer.RecordProviderContextProjection(originalTokens, projectedTokens, len(r.session.Messages), len(messages))
 		}
 	}
-	registry := NewGlobalToolRegistry()
-	pluginTools := r.currentPluginTools()
-	if len(pluginTools) > 0 {
-		withPlugins, err := registry.WithPluginTools(pluginTools)
-		if err != nil {
-			return nil, err
-		}
-		registry = withPlugins
-	}
-	allowedTools, err := registry.NormalizeAllowedTools(r.allowedTools)
+	tools, err := r.apiToolDefinitionsForSend()
 	if err != nil {
 		return nil, err
 	}
-	tools := apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools)))
 
 	opts := api.SendOptions{
 		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt, latestUserText(messages)),
@@ -758,6 +750,85 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	}
 
 	return nil, lastErr
+}
+
+func (r *ConversationRuntime) apiToolDefinitionsForSend() ([]api.ToolDef, error) {
+	if r == nil {
+		return nil, nil
+	}
+	if r.pluginToolProvider == nil {
+		key := r.staticToolDefinitionCacheKey()
+		r.mu.Lock()
+		if key != "" && key == r.toolDefinitionCacheKey && r.toolDefinitionCache != nil {
+			cached := cloneAPIToolDefs(r.toolDefinitionCache)
+			r.mu.Unlock()
+			return cached, nil
+		}
+		r.mu.Unlock()
+
+		tools, err := r.buildAPIToolDefinitionsForSend(r.pluginTools)
+		if err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		r.toolDefinitionCacheKey = key
+		r.toolDefinitionCache = cloneAPIToolDefs(tools)
+		r.mu.Unlock()
+		return tools, nil
+	}
+	return r.buildAPIToolDefinitionsForSend(r.currentPluginTools())
+}
+
+func (r *ConversationRuntime) buildAPIToolDefinitionsForSend(pluginTools []PluginTool) ([]api.ToolDef, error) {
+	registry := NewGlobalToolRegistry()
+	if len(pluginTools) > 0 {
+		withPlugins, err := registry.WithPluginTools(pluginTools)
+		if err != nil {
+			return nil, err
+		}
+		registry = withPlugins
+	}
+	allowedTools, err := registry.NormalizeAllowedTools(r.allowedTools)
+	if err != nil {
+		return nil, err
+	}
+	return apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools))), nil
+}
+
+func (r *ConversationRuntime) staticToolDefinitionCacheKey() string {
+	if r == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, toolName := range r.allowedTools {
+		b.WriteString(toolName)
+		b.WriteByte('\x00')
+	}
+	b.WriteByte('\x01')
+	for _, tool := range r.pluginTools {
+		def := tool.Definition()
+		b.WriteString(def.Name)
+		b.WriteByte('\x00')
+		if def.Description != nil {
+			b.WriteString(*def.Description)
+		}
+		b.WriteByte('\x00')
+	}
+	return b.String()
+}
+
+func cloneAPIToolDefs(defs []api.ToolDef) []api.ToolDef {
+	if len(defs) == 0 {
+		return nil
+	}
+	cloned := make([]api.ToolDef, len(defs))
+	for i, def := range defs {
+		cloned[i] = def
+		if def.InputSchema != nil {
+			cloned[i].InputSchema = append(json.RawMessage(nil), def.InputSchema...)
+		}
+	}
+	return cloned
 }
 
 func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.AssistantEvent) <-chan types.AssistantEvent {

@@ -419,9 +419,9 @@ class _HeaderIconButton extends StatelessWidget {
     final radius = mobile ? 10.0 : 8.0;
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(radius),
-        onTap: onPressed,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerUp: (_) => onPressed(),
         child: Container(
           width: size,
           height: size,
@@ -458,9 +458,9 @@ class _ServerStatusIndicator extends StatelessWidget {
     final radius = mobile ? 10.0 : 8.0;
     return Tooltip(
       message: message,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(radius),
-        onTap: onPressed,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerUp: (_) => onPressed(),
         child: Container(
           width: size,
           height: size,
@@ -496,9 +496,10 @@ class _ModeBadge extends StatelessWidget {
     };
     return Tooltip(
       message: tasteCodeUIModeTooltip(mode),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onPressed,
+      child: Listener(
+        key: const ValueKey('mode-toggle-badge'),
+        behavior: HitTestBehavior.opaque,
+        onPointerUp: (_) => onPressed(),
         child: Container(
           height: height,
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -755,6 +756,10 @@ class _MessageView extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = message.role == MessageRole.user;
     final now = DateTime.now();
+    final displayElements = message.displayElements;
+    final hasToolActivity = displayElements.any(
+      (element) => element.kind == ConversationElementKind.tool,
+    );
     final turnSummary = message.turnDone
         ? (message.turnSummary ??
             (message.tools.isNotEmpty
@@ -807,6 +812,12 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
+    final fileOnlyActivity = !hasToolActivity && turnSummary != null
+        ? buildTurnActivitySummaryDisplay(
+            tools: const [],
+            summary: turnSummary,
+          )
+        : null;
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
@@ -832,10 +843,10 @@ class _MessageView extends StatelessWidget {
                   ),
               ],
             ),
-            if (message.displayElements.isNotEmpty) ...[
+            if (displayElements.isNotEmpty) ...[
               const SizedBox(height: 10),
               ..._buildConversationElementWidgets(
-                message.displayElements,
+                displayElements,
                 onAnswerAsk: onAnswerAsk,
                 onStopTurn: onStopTurn,
                 selectableText: message.turnDone,
@@ -845,12 +856,13 @@ class _MessageView extends StatelessWidget {
                 onOpenArtifact: onOpenArtifact,
                 isLatestAssistant: isLatestAssistant,
                 assistantText: message.text,
+                turnSummary: hasToolActivity ? turnSummary : null,
               ),
             ] else if (!message.turnDone) ...[
               const SizedBox(height: 12),
               const _AssistantThinkingLine(),
             ],
-            if (!message.turnDone && message.displayElements.isNotEmpty) ...[
+            if (!message.turnDone && displayElements.isNotEmpty) ...[
               const SizedBox(height: 8),
               const _StreamingCursorLine(),
             ],
@@ -858,10 +870,11 @@ class _MessageView extends StatelessWidget {
               const SizedBox(height: 12),
               _WorkforceProgressBlock(workforce: message.workforce!),
             ],
-            if (turnSummary != null && turnSummary.hasChanges) ...[
+            if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
               const SizedBox(height: 12),
-              _TurnSummaryCard(
-                summary: turnSummary,
+              _TurnActivitySummary(
+                display: fileOnlyActivity,
+                onStopRunningTool: onStopTurn,
                 workspacePath: workspacePath,
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenBrowserTarget: onOpenBrowserTarget,
@@ -1899,9 +1912,11 @@ List<Widget> _buildConversationElementWidgets(
       onOpenArtifact,
   required bool isLatestAssistant,
   String assistantText = '',
+  TurnToolSummary? turnSummary,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
+  final toolLoopCount = _conversationToolLoopCount(elements);
   var blockIndex = 0;
 
   void addGap() {
@@ -1921,11 +1936,19 @@ List<Widget> _buildConversationElementWidgets(
     if (toolBuffer.isEmpty) {
       return;
     }
+    final tools = List<RuntimeTool>.unmodifiable(toolBuffer);
+    final display = buildTurnActivitySummaryDisplay(
+      tools: tools,
+      summary: toolLoopCount == 1 ? turnSummary : null,
+    );
+    if (!display.hasActivity) {
+      toolBuffer.clear();
+      return;
+    }
     addGap();
     addAnimatedBlock(
-      _ToolCallSection(
-        tools: List<RuntimeTool>.unmodifiable(toolBuffer),
-        showHeader: false,
+      _TurnActivitySummary(
+        display: display,
         onStopRunningTool: onStopTurn,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -1984,6 +2007,22 @@ List<Widget> _buildConversationElementWidgets(
   }
   flushTools();
   return widgets;
+}
+
+int _conversationToolLoopCount(List<ConversationElement> elements) {
+  var count = 0;
+  var inToolLoop = false;
+  for (final element in elements) {
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      if (!inToolLoop) {
+        count++;
+        inToolLoop = true;
+      }
+      continue;
+    }
+    inToolLoop = false;
+  }
+  return count;
 }
 
 class _AssistantTextBlock extends StatelessWidget {
@@ -2476,107 +2515,6 @@ Duration _streamingSectionDelay(int index) {
   return Duration(milliseconds: math.min(index * 45, 140));
 }
 
-class _TurnSummaryCard extends StatelessWidget {
-  const _TurnSummaryCard({
-    required this.summary,
-    required this.workspacePath,
-    required this.onShowArtifactInReview,
-    required this.onOpenBrowserTarget,
-    required this.onOpenArtifact,
-  });
-
-  final TurnToolSummary summary;
-  final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
-  final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action)
-      onOpenArtifact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0x18f0d35a),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x33f0d35a)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.difference_outlined, size: 14, color: _yellow),
-                  SizedBox(width: 6),
-                  Text(
-                    'Files changed',
-                    style: TextStyle(
-                      color: _yellow,
-                      fontWeight: FontWeight.w400,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-              _InlineSummaryStat(
-                label: 'files',
-                value: '${summary.changedFiles.length}',
-                color: _yellow,
-              ),
-              if (summary.added > 0)
-                _InlineSummaryStat(
-                  label: 'added',
-                  value: '+${summary.added}',
-                  color: _green,
-                ),
-              if (summary.removed > 0)
-                _InlineSummaryStat(
-                  label: 'removed',
-                  value: '-${summary.removed}',
-                  color: _red,
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: _sidebarBackground,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: _line),
-            ),
-            child: Column(
-              children: [
-                for (var index = 0;
-                    index < summary.changedFiles.take(8).length;
-                    index++) ...[
-                  _TurnSummaryFileRow(
-                    file: summary.changedFiles.take(8).elementAt(index),
-                    workspacePath: workspacePath,
-                    onShowArtifactInReview: onShowArtifactInReview,
-                    onOpenBrowserTarget: onOpenBrowserTarget,
-                    onOpenArtifact: onOpenArtifact,
-                  ),
-                  if (index != summary.changedFiles.take(8).length - 1)
-                    const SizedBox(height: 6),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TurnSummaryFileRow extends StatelessWidget {
   const _TurnSummaryFileRow({
     required this.file,
@@ -2632,25 +2570,179 @@ class _TurnSummaryFileRow extends StatelessWidget {
   }
 }
 
-class _InlineSummaryStat extends StatelessWidget {
-  const _InlineSummaryStat({
-    required this.label,
-    required this.value,
-    required this.color,
+class _TurnActivitySummary extends StatefulWidget {
+  const _TurnActivitySummary({
+    required this.display,
+    this.onStopRunningTool,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
   });
 
-  final String label;
-  final String value;
-  final Color color;
+  final TurnActivitySummaryDisplay display;
+  final VoidCallback? onStopRunningTool;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_TurnActivitySummary> createState() => _TurnActivitySummaryState();
+}
+
+class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      '$label $value',
-      style: TextStyle(
-        color: color,
-        fontSize: 11,
-        fontWeight: FontWeight.w400,
+    final display = widget.display;
+    if (!display.hasActivity) {
+      return const SizedBox.shrink();
+    }
+    final running = display.status == TurnActivityStatus.running;
+    final failed = display.status == TurnActivityStatus.failed;
+    final success = display.status == TurnActivityStatus.success;
+    final latestTool = display.tools.isEmpty ? null : display.tools.last.tool;
+    final statusColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : success
+                ? _green
+                : _muted;
+    final titleColor = failed
+        ? _red
+        : running
+            ? _toolRunningText
+            : success
+                ? _toolDoneText
+                : _muted;
+    final hasExpandedDetails =
+        display.tools.isNotEmpty || display.changedFiles.isNotEmpty;
+    final changedFiles = display.changedFiles.take(8).toList();
+    final extraFiles = display.changedFiles.length - changedFiles.length;
+    return InkWell(
+      key: const ValueKey('turn-activity-summary'),
+      onTap: !hasExpandedDetails
+          ? null
+          : () {
+              setState(() {
+                _expanded = !_expanded;
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: running
+              ? const Color(0x129ca3af)
+              : failed
+                  ? const Color(0x0fff6b8a)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  _expanded
+                      ? Icons.keyboard_arrow_down
+                      : Icons.keyboard_arrow_right,
+                  size: 16,
+                  color: _muted,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  latestTool == null
+                      ? Icons.difference_outlined
+                      : toolIcon(latestTool.name, latestTool.input),
+                  size: 15,
+                  color: titleColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: running
+                      ? _RunningToolRevealText(
+                          display.collapsedLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        )
+                      : Text(
+                          display.collapsedLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: _responsiveToolCallFontSize(context),
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                ),
+                if (running && widget.onStopRunningTool != null) ...[
+                  const SizedBox(width: 6),
+                  _ToolStopButton(onStop: widget.onStopRunningTool!),
+                ] else if (!running && latestTool == null) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    success ? Icons.check_rounded : Icons.circle,
+                    size: success ? 15 : 7,
+                    color: statusColor,
+                  ),
+                ],
+              ],
+            ),
+            if (_expanded) ...[
+              const SizedBox(height: 8),
+              for (final toolDisplay in display.tools) ...[
+                _ToolRow(
+                  tool: toolDisplay.tool,
+                  onStopRunningTool: widget.onStopRunningTool,
+                  workspacePath: widget.workspacePath,
+                  onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                  onOpenArtifact: widget.onOpenArtifact,
+                ),
+                const SizedBox(height: 4),
+              ],
+              if (changedFiles.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                for (var index = 0; index < changedFiles.length; index++) ...[
+                  _TurnSummaryFileRow(
+                    file: changedFiles[index],
+                    workspacePath: widget.workspacePath,
+                    onShowArtifactInReview: widget.onShowArtifactInReview,
+                    onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                    onOpenArtifact: widget.onOpenArtifact,
+                  ),
+                  if (index != changedFiles.length - 1)
+                    const SizedBox(height: 6),
+                ],
+                if (extraFiles > 0) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '+$extraFiles more files',
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: _responsiveToolCallFontSize(context),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -2676,402 +2768,6 @@ class _SummaryPill extends StatelessWidget {
         fontSize: 11,
         fontWeight: FontWeight.w400,
       ),
-    );
-  }
-}
-
-class _ToolCallSection extends StatelessWidget {
-  const _ToolCallSection({
-    required this.tools,
-    this.showHeader = true,
-    this.onStopRunningTool,
-    required this.workspacePath,
-    required this.onShowArtifactInReview,
-    required this.onOpenBrowserTarget,
-    required this.onOpenArtifact,
-  });
-
-  final List<RuntimeTool> tools;
-  final bool showHeader;
-  final VoidCallback? onStopRunningTool;
-  final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
-  final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action)
-      onOpenArtifact;
-
-  @override
-  Widget build(BuildContext context) {
-    final groups = groupToolDisplayItems(tools);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showHeader)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Tools',
-                    style: TextStyle(
-                      color: _muted,
-                      fontSize: _responsiveToolCallFontSize(context),
-                      fontWeight: FontWeight.w400,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${groups.length} steps',
-                  style: TextStyle(
-                    color: _muted,
-                    fontSize: _responsiveToolCallFontSize(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        for (final group in groups)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: group.exploring
-                  ? _ToolActivityBlock(
-                      tools: group.tools,
-                      title: 'Exploring',
-                      onStopRunningTool: onStopRunningTool,
-                      workspacePath: workspacePath,
-                      onShowArtifactInReview: onShowArtifactInReview,
-                      onOpenBrowserTarget: onOpenBrowserTarget,
-                      onOpenArtifact: onOpenArtifact,
-                    )
-                  : group.activity
-                      ? _ToolActivityBlock(
-                          tools: group.tools,
-                          title: 'Activity',
-                          onStopRunningTool: onStopRunningTool,
-                          workspacePath: workspacePath,
-                          onShowArtifactInReview: onShowArtifactInReview,
-                          onOpenBrowserTarget: onOpenBrowserTarget,
-                          onOpenArtifact: onOpenArtifact,
-                        )
-                      : _ToolRow(
-                          tool: group.tools.first,
-                          onStopRunningTool: onStopRunningTool,
-                          workspacePath: workspacePath,
-                          onShowArtifactInReview: onShowArtifactInReview,
-                          onOpenBrowserTarget: onOpenBrowserTarget,
-                          onOpenArtifact: onOpenArtifact,
-                        ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ToolActivityBlock extends StatefulWidget {
-  const _ToolActivityBlock({
-    required this.tools,
-    required this.title,
-    this.onStopRunningTool,
-    required this.workspacePath,
-    required this.onShowArtifactInReview,
-    required this.onOpenBrowserTarget,
-    required this.onOpenArtifact,
-  });
-
-  final List<RuntimeTool> tools;
-  final String title;
-  final VoidCallback? onStopRunningTool;
-  final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
-  final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action)
-      onOpenArtifact;
-
-  @override
-  State<_ToolActivityBlock> createState() => _ToolActivityBlockState();
-}
-
-class _ToolActivityBlockState extends State<_ToolActivityBlock> {
-  static const _rowHeight = 30.0;
-  static const _collapsedHeight = 114.0;
-
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final tools = widget.tools;
-    final running = tools.where((tool) => tool.running).length;
-    final failed = tools.where(toolLineFailed).length;
-    final success = tools.isNotEmpty && running == 0 && failed == 0;
-    final statusColor = failed > 0
-        ? _red
-        : running > 0
-            ? _toolRunningText
-            : _green;
-    final titleColor = failed > 0
-        ? _red
-        : running > 0
-            ? _text
-            : _toolDoneText;
-    final labels = tools.map(activityToolLabel).where((label) {
-      return label.trim().isNotEmpty;
-    }).toList();
-    final compactDisplay = widget.title.toLowerCase() == 'exploring';
-    final naturalHeight = tools.length * _rowHeight;
-    final canExpandCompact = compactDisplay && tools.isNotEmpty;
-    final overflows = canExpandCompact || naturalHeight > _collapsedHeight;
-    final visibleFactor = !compactDisplay && !_expanded && overflows
-        ? _collapsedHeight / naturalHeight
-        : 1.0;
-    final metaParts = <String>[
-      '${tools.length} tools',
-      if (labels.isNotEmpty) labels.take(3).join(' · '),
-    ];
-    if (labels.length > 3) {
-      metaParts.add('+${labels.length - 3}');
-    }
-    final statusText = failed > 0
-        ? 'failed'
-        : running > 0
-            ? 'running'
-            : success
-                ? 'success'
-                : '';
-    return InkWell(
-      onTap: () {
-        if (!overflows) {
-          return;
-        }
-        setState(() {
-          _expanded = !_expanded;
-        });
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: running > 0
-              ? const Color(0x129ca3af)
-              : failed > 0
-                  ? const Color(0x0fff6b8a)
-                  : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _ToolGroupIcon(
-                  tools: tools,
-                  title: widget.title,
-                  color: titleColor,
-                ),
-                const SizedBox(width: 7),
-                running > 0
-                    ? _RunningToolRevealText(
-                        widget.title,
-                        style: TextStyle(
-                          fontSize: _responsiveToolCallFontSize(context),
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0,
-                        ),
-                      )
-                    : Text(
-                        widget.title,
-                        style: TextStyle(
-                          color: titleColor,
-                          fontSize: _responsiveToolCallFontSize(context),
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    metaParts.join(' · '),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _muted,
-                      fontSize: _responsiveToolCallFontSize(context),
-                    ),
-                  ),
-                ),
-                if (overflows) ...[
-                  const SizedBox(width: 4),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    size: 16,
-                    color: _muted,
-                  ),
-                ],
-                if (statusText.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  _ToolStatusIndicator(
-                    text: statusText,
-                    success: success,
-                    color: statusColor,
-                  ),
-                ],
-                if (running > 0 && widget.onStopRunningTool != null) ...[
-                  const SizedBox(width: 6),
-                  _ToolStopButton(onStop: widget.onStopRunningTool!),
-                ],
-              ],
-            ),
-            if (tools.isNotEmpty && (!compactDisplay || _expanded)) ...[
-              const SizedBox(height: 6),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (bounds) {
-                    if (_expanded || !overflows) {
-                      return const LinearGradient(
-                        colors: [Colors.white, Colors.white],
-                      ).createShader(bounds);
-                    }
-                    return const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white,
-                        Colors.white,
-                        Colors.transparent,
-                      ],
-                      stops: [0, 0.72, 1],
-                    ).createShader(bounds);
-                  },
-                  child: ClipRect(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      heightFactor: visibleFactor,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final tool in tools)
-                            SizedBox(
-                              height: _rowHeight,
-                              child: _ActivityToolLine(
-                                tool: tool,
-                                workspacePath: widget.workspacePath,
-                                onShowArtifactInReview:
-                                    widget.onShowArtifactInReview,
-                                onOpenBrowserTarget: widget.onOpenBrowserTarget,
-                                onOpenArtifact: widget.onOpenArtifact,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActivityToolLine extends StatelessWidget {
-  const _ActivityToolLine({
-    required this.tool,
-    required this.workspacePath,
-    required this.onShowArtifactInReview,
-    required this.onOpenBrowserTarget,
-    required this.onOpenArtifact,
-  });
-
-  final RuntimeTool tool;
-  final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
-  final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action)
-      onOpenArtifact;
-
-  @override
-  Widget build(BuildContext context) {
-    final failed = toolLineFailed(tool);
-    final statusColor = failed
-        ? _red
-        : tool.running
-            ? _toolRunningText
-            : _green;
-    final statusText = toolLineStatusText(tool);
-    final success = toolLineSucceeded(tool);
-    final titleColor = failed
-        ? _red
-        : tool.running
-            ? _muted
-            : _toolDoneText;
-    final summary = buildToolLineSummary(tool);
-    final artifactLink = summary.filePath.trim().isEmpty
-        ? null
-        : ArtifactFileLink.fromPath(summary.filePath, workspacePath);
-    return Row(
-      children: [
-        _ToolIcon(
-          tool: tool,
-          color: titleColor,
-          size: 15,
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: artifactLink != null && !tool.running
-              ? _InlineArtifactFileLink(
-                  link: artifactLink,
-                  onShowArtifactInReview: onShowArtifactInReview,
-                  onOpenBrowserTarget: onOpenBrowserTarget,
-                  onOpenArtifact: onOpenArtifact,
-                  color: titleColor,
-                  fontSize: _responsiveToolCallFontSize(context),
-                )
-              : tool.running
-                  ? _RunningToolRevealText(
-                      activityToolLabel(tool),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: _responsiveToolCallFontSize(context),
-                        fontWeight: FontWeight.w400,
-                        letterSpacing: 0,
-                      ),
-                    )
-                  : Text(
-                      activityToolLabel(tool),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: titleColor,
-                        fontSize: _responsiveToolCallFontSize(context),
-                        fontWeight: FontWeight.w400,
-                        letterSpacing: 0,
-                      ),
-                    ),
-        ),
-        if (statusText.isNotEmpty || success) ...[
-          const SizedBox(width: 8),
-          _ToolStatusIndicator(
-            text: statusText,
-            success: success,
-            color: statusColor,
-          ),
-        ],
-      ],
     );
   }
 }
@@ -3340,54 +3036,14 @@ class _ToolRowState extends State<_ToolRow> {
   }
 }
 
-class _ToolGroupIcon extends StatelessWidget {
-  const _ToolGroupIcon({
-    required this.tools,
-    required this.title,
-    required this.color,
-  });
-
-  final List<RuntimeTool> tools;
-  final String title;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    RuntimeTool? activeTool;
-    for (final tool in tools.reversed) {
-      if (tool.running) {
-        activeTool = tool;
-        break;
-      }
-    }
-    final icon = activeTool != null
-        ? toolIcon(activeTool.name, activeTool.input)
-        : title.toLowerCase() == 'exploring'
-            ? Icons.manage_search_outlined
-            : tools.length == 1
-                ? toolIcon(tools.first.name, tools.first.input)
-                : Icons.auto_awesome_motion_outlined;
-    return Tooltip(
-      message: title,
-      child: Icon(
-        icon,
-        size: 15,
-        color: color,
-      ),
-    );
-  }
-}
-
 class _ToolIcon extends StatelessWidget {
   const _ToolIcon({
     required this.tool,
     required this.color,
-    this.size = 16,
   });
 
   final RuntimeTool tool;
   final Color color;
-  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -3396,7 +3052,7 @@ class _ToolIcon extends StatelessWidget {
       message: label,
       child: Icon(
         toolIcon(tool.name, tool.input),
-        size: size,
+        size: 16,
         color: color,
       ),
     );

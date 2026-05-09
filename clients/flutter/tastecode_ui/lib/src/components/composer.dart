@@ -103,6 +103,7 @@ class _GSDProductBuilderLanding extends StatefulWidget {
     required this.projectRoot,
     required this.onInsertPrompt,
     required this.onRunPrompt,
+    this.compact = false,
   });
 
   final String projectName;
@@ -110,6 +111,7 @@ class _GSDProductBuilderLanding extends StatefulWidget {
   final FileEntry? projectRoot;
   final ValueChanged<String> onInsertPrompt;
   final Future<void> Function(String) onRunPrompt;
+  final bool compact;
 
   @override
   State<_GSDProductBuilderLanding> createState() =>
@@ -180,10 +182,15 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _GSDProductBuilderHeader(projectName: widget.projectName),
-          const SizedBox(height: 22),
-          const _GSDWorkflowRail(),
-          const SizedBox(height: 18),
+          _GSDProductBuilderHeader(
+            projectName: widget.projectName,
+            compact: widget.compact,
+          ),
+          SizedBox(height: widget.compact ? 16 : 22),
+          if (!widget.compact) ...[
+            const _GSDWorkflowRail(),
+            const SizedBox(height: 18),
+          ],
           _GSDPlanningStatusStrip(
             files: planningFiles,
             onReviewRoadmap: () => _run(gsdProductBuilderPrompt('roadmap')),
@@ -924,9 +931,13 @@ IconData _superpowerGuideIcon(String id) {
 }
 
 class _GSDProductBuilderHeader extends StatelessWidget {
-  const _GSDProductBuilderHeader({required this.projectName});
+  const _GSDProductBuilderHeader({
+    required this.projectName,
+    this.compact = false,
+  });
 
   final String projectName;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2007,9 +2018,13 @@ class _GSDPlanPromptPanel extends StatelessWidget {
             children: [
               Icon(Icons.edit_note_outlined, size: 18, color: _yellow),
               SizedBox(width: 8),
-              Text(
-                'Start with a stronger product brief',
-                style: TextStyle(color: _text, fontSize: 13),
+              Expanded(
+                child: Text(
+                  'Start with a stronger product brief',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: _text, fontSize: 13),
+                ),
               ),
             ],
           ),

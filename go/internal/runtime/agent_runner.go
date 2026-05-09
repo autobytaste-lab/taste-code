@@ -20,6 +20,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+const agentLiveConversationPreviewMinInterval = 200 * time.Millisecond
+
 func init() {
 	installRuntimeAgentRunner()
 }
@@ -168,6 +170,25 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	)
 
 	var streamed strings.Builder
+	lastPreviewWrite := time.Time{}
+	writeLivePreview := func(force bool) {
+		if liveConversationPath == "" {
+			return
+		}
+		now := time.Now()
+		if !force && !lastPreviewWrite.IsZero() && now.Sub(lastPreviewWrite) < agentLiveConversationPreviewMinInterval {
+			return
+		}
+		lastPreviewWrite = now
+		assistantText := streamed.String()
+		if strings.TrimSpace(assistantText) == "" {
+			assistantText = job.Result
+		}
+		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
+			{Role: "user", Text: compactAgentConversationText(job.Prompt)},
+			{Role: "assistant", Text: compactAgentConversationText(assistantText)},
+		})
+	}
 	summary, err := rt.RunTurn(context.Background(), job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
@@ -178,10 +199,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			logRuntimeAgentProgressEvent(job.Manifest.AgentID, event, streamed.Len())
 			if event.IsText() {
 				streamed.WriteString(event.TextDelta)
-				writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
-					{Role: "user", Text: compactAgentConversationText(job.Prompt)},
-					{Role: "assistant", Text: compactAgentConversationText(streamed.String())},
-				})
+				writeLivePreview(false)
 			}
 		}),
 	)
@@ -207,6 +225,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		result = "Agent completed without text output."
 	}
 	job.Result = result
+	writeLivePreview(true)
 	updateAgentCurrentActivity(&job.Manifest, "writing result")
 	logger.Default().Debug("runtime agent turn completed",
 		"agent_id", job.Manifest.AgentID,

@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -98,5 +101,34 @@ func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	}
 	if rt.preflightAutoCompaction == nil || rt.preflightAutoCompaction.RemovedMessageCount != 2 {
 		t.Fatalf("preflight event = %#v, want removed count 2", rt.preflightAutoCompaction)
+	}
+}
+
+func TestJsonlTelemetrySinkFlushesBufferedRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	sink, err := NewJsonlTelemetrySink(path)
+	if err != nil {
+		t.Fatalf("NewJsonlTelemetrySink: %v", err)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+
+	event := NewSessionTraceTelemetryEvent(SessionTraceRecord{
+		SessionID: "session-1",
+		Sequence:  1,
+		Name:      "test_event",
+	})
+	if err := sink.Record(event); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	if err := sink.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read trace: %v", err)
+	}
+	if !strings.Contains(string(data), "test_event") {
+		t.Fatalf("trace file = %q, want test_event", string(data))
 	}
 }

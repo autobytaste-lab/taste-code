@@ -588,6 +588,12 @@ func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 	if offset != nil {
 		offsetValue = *offset
 	}
+	if offsetValue < 0 {
+		offsetValue = 0
+	}
+	if offsetValue > len(items) {
+		offsetValue = len(items)
+	}
 	var filtered []string
 	for _, item := range items[offsetValue:] {
 		filtered = append(filtered, item)

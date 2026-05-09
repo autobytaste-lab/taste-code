@@ -1148,6 +1148,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
+  bool _gsdTabOpen = false;
   bool _superpowerTabOpen = false;
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   final _browserTabs = <_BrowserPanelTab>[];
@@ -3077,9 +3078,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _browserTabs.clear();
     _todosTabOpen = true;
     _reviewTabOpen = true;
+    _gsdTabOpen = false;
     _superpowerTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
+
+  bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
   bool get _superpowerTabAvailable =>
       _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
@@ -3111,6 +3115,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       mode: _reviewMode,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      gsdTabAvailable: _gsdTabAvailable,
+      gsdTabOpen: _gsdTabOpen,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
       superpowerTabAvailable: _superpowerTabAvailable,
@@ -4294,7 +4300,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                     TasteCodeUIMode.superpower => 'superpower mode',
                     TasteCodeUIMode.defaultMode => 'default mode',
                   };
-                  if (_uiMode == TasteCodeUIMode.superpower) {
+                  if (_uiMode == TasteCodeUIMode.gsd) {
+                    _rightPanelVisible = true;
+                    _gsdTabOpen = true;
+                    _reviewMode = ReviewPanelMode.gsd;
+                  } else if (_uiMode == TasteCodeUIMode.superpower) {
                     _rightPanelVisible = true;
                     _superpowerTabOpen = true;
                     _reviewMode = ReviewPanelMode.superpower;
@@ -4650,6 +4660,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       reviewDiffScope: _reviewDiffScope,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      gsdTabAvailable: _gsdTabAvailable,
+      gsdTabOpen: _gsdTabOpen,
+      projectName: _projectName,
+      workspacePath: _workspacePath,
+      projectRoot: _projectRoot,
+      onInsertGsdPrompt: _insertPrompt,
+      onRunGsdPrompt: _submitPrompt,
       superpowerState: _projectSuperpower,
       superpowerConnected: _superpowerConnected,
       superpowerBusy: _superpowerBusy,
@@ -4662,6 +4679,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.gsd) {
+            _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.superpower) {
             _superpowerTabOpen = true;
           }
@@ -4712,6 +4731,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = false;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = false;
+          } else if (mode == ReviewPanelMode.gsd) {
+            _gsdTabOpen = false;
           } else if (mode == ReviewPanelMode.superpower) {
             _superpowerTabOpen = false;
           }
@@ -4726,6 +4747,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.gsd) {
+            _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.superpower) {
             _superpowerTabOpen = true;
           }

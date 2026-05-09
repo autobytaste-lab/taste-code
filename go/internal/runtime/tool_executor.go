@@ -235,11 +235,11 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 
 func canonicalExecutorToolName(toolName string) string {
 	trimmed := strings.TrimSpace(toolName)
-	if _, ok := mvpToolSpecsByName()[trimmed]; ok {
+	if isMVPToolName(trimmed) {
 		return trimmed
 	}
 	normalized := NormalizeToolName(trimmed)
-	if _, ok := mvpToolSpecsByName()[normalized]; ok {
+	if isMVPToolName(normalized) {
 		return normalized
 	}
 	legacyAliases := map[string]string{

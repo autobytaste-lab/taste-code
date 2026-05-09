@@ -63,3 +63,18 @@ func TestIsBinaryFileDetectsNullInsideProbeWindow(t *testing.T) {
 		t.Fatal("null byte inside the probe window should mark file as binary")
 	}
 }
+
+func TestApplyLimitIntsClampsOffset(t *testing.T) {
+	result := applyLimitInts([]string{"one", "two"}, intPtr(10), intPtr(5))
+	if len(result.items) != 0 {
+		t.Fatalf("items = %v, want empty", result.items)
+	}
+	if result.aappliedOffset == nil || *result.aappliedOffset != 2 {
+		t.Fatalf("applied offset = %v, want clamped offset 2", result.aappliedOffset)
+	}
+
+	result = applyLimitInts([]string{"one", "two"}, nil, intPtr(-4))
+	if strings.Join(result.items, ",") != "one,two" {
+		t.Fatalf("negative offset items = %v, want original items", result.items)
+	}
+}

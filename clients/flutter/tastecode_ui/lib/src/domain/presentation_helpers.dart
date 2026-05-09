@@ -363,6 +363,52 @@ class ToolDisplayGroup {
 
 enum ToolDisplayGroupKind { exploring, activity, independent }
 
+enum TurnActivityStatus { none, running, failed, success }
+
+class TurnActivityToolDisplay {
+  const TurnActivityToolDisplay({
+    required this.tool,
+    required this.summary,
+    required this.title,
+    required this.meta,
+    required this.statusText,
+    required this.status,
+    required this.details,
+  });
+
+  final RuntimeTool tool;
+  final ToolLineSummary summary;
+  final String title;
+  final String meta;
+  final String statusText;
+  final TurnActivityStatus status;
+  final List<ToolFriendlyDetail> details;
+}
+
+class TurnActivitySummaryDisplay {
+  const TurnActivitySummaryDisplay({
+    required this.tools,
+    required this.changedFiles,
+    required this.toolCount,
+    required this.changedFileCount,
+    required this.added,
+    required this.removed,
+    required this.status,
+    required this.collapsedLabel,
+  });
+
+  final List<TurnActivityToolDisplay> tools;
+  final List<DiffFileSummary> changedFiles;
+  final int toolCount;
+  final int changedFileCount;
+  final int added;
+  final int removed;
+  final TurnActivityStatus status;
+  final String collapsedLabel;
+
+  bool get hasActivity => toolCount > 0 || changedFileCount > 0;
+}
+
 List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
   final groups = <ToolDisplayGroup>[];
   var pending = <RuntimeTool>[];
@@ -405,6 +451,122 @@ List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
   }
   flushPending();
   return groups;
+}
+
+TurnActivitySummaryDisplay buildTurnActivitySummaryDisplay({
+  required List<RuntimeTool> tools,
+  required TurnToolSummary? summary,
+}) {
+  final toolDisplays = tools.map(_turnActivityToolDisplay).toList();
+  final effectiveSummary =
+      summary ?? (tools.isEmpty ? null : buildTurnToolSummary(tools));
+  final changedFiles =
+      effectiveSummary?.changedFiles ?? const <DiffFileSummary>[];
+  final added = effectiveSummary?.added ?? 0;
+  final removed = effectiveSummary?.removed ?? 0;
+  final status = _turnActivityStatus(tools);
+  final collapsedLabel = _turnActivityCollapsedLabel(
+    tools: toolDisplays,
+    changedFileCount: changedFiles.length,
+    added: added,
+    removed: removed,
+    status: status,
+  );
+  return TurnActivitySummaryDisplay(
+    tools: List<TurnActivityToolDisplay>.unmodifiable(toolDisplays),
+    changedFiles: List<DiffFileSummary>.unmodifiable(changedFiles),
+    toolCount: tools.length,
+    changedFileCount: changedFiles.length,
+    added: added,
+    removed: removed,
+    status: status,
+    collapsedLabel: collapsedLabel,
+  );
+}
+
+TurnActivityToolDisplay _turnActivityToolDisplay(RuntimeTool tool) {
+  final summary = buildToolLineSummary(tool);
+  final status = _turnActivityToolStatus(tool);
+  return TurnActivityToolDisplay(
+    tool: tool,
+    summary: summary,
+    title: activityToolLabel(tool),
+    meta: toolLineSecondaryMeta(tool, summary),
+    statusText: toolLineStatusText(tool),
+    status: status,
+    details:
+        List<ToolFriendlyDetail>.unmodifiable(buildToolFriendlyDetails(tool)),
+  );
+}
+
+TurnActivityStatus _turnActivityStatus(List<RuntimeTool> tools) {
+  if (tools.any((tool) => tool.running)) {
+    return TurnActivityStatus.running;
+  }
+  if (tools.any(toolLineFailed)) {
+    return TurnActivityStatus.failed;
+  }
+  if (tools.any(toolLineSucceeded)) {
+    return TurnActivityStatus.success;
+  }
+  return TurnActivityStatus.none;
+}
+
+TurnActivityStatus _turnActivityToolStatus(RuntimeTool tool) {
+  if (tool.running) {
+    return TurnActivityStatus.running;
+  }
+  if (toolLineFailed(tool)) {
+    return TurnActivityStatus.failed;
+  }
+  if (toolLineSucceeded(tool)) {
+    return TurnActivityStatus.success;
+  }
+  return TurnActivityStatus.none;
+}
+
+String _turnActivityCollapsedLabel({
+  required List<TurnActivityToolDisplay> tools,
+  required int changedFileCount,
+  required int added,
+  required int removed,
+  required TurnActivityStatus status,
+}) {
+  final parts = <String>[];
+  if (tools.isNotEmpty) {
+    final latest = tools.last.title.trim();
+    parts.add(latest.isEmpty ? 'tool activity' : latest);
+  }
+  if (tools.length > 1) {
+    parts.add(_countLabel(tools.length, 'tool', 'tools'));
+  }
+  if (changedFileCount > 0) {
+    parts.add(_countLabel(changedFileCount, 'file changed', 'files changed'));
+  }
+  if (added > 0 || removed > 0) {
+    parts.add('+$added -$removed');
+  }
+  final statusLabel = _turnActivityStatusLabel(status);
+  if (statusLabel.isNotEmpty) {
+    parts.add(statusLabel);
+  }
+  if (parts.isEmpty) {
+    return '';
+  }
+  return parts.join(' · ');
+}
+
+String _turnActivityStatusLabel(TurnActivityStatus status) {
+  return switch (status) {
+    TurnActivityStatus.none => '',
+    TurnActivityStatus.running => 'running',
+    TurnActivityStatus.failed => 'failed',
+    TurnActivityStatus.success => 'success',
+  };
+}
+
+String _countLabel(int count, String singular, String plural) {
+  return count == 1 ? '1 $singular' : '$count $plural';
 }
 
 bool isExplorationTool(String name) {
@@ -529,22 +691,24 @@ String toolHumanLabel(RuntimeTool tool) {
   final outputMap = _decodeToolMap(tool.output);
   final target = _toolTargetLabel(tool, inputMap, outputMap);
   final running = tool.running;
-  final failed = toolLineFailed(tool);
-  final action = switch (simple) {
-    'read' => running ? 'Reading' : 'Read',
-    'edit' => running ? 'Editing' : 'Edited',
-    'write' => running ? 'Writing' : 'Wrote',
-    'create' => running ? 'Creating' : 'Created',
-    'terminal' => running
-        ? 'Running'
-        : failed
-            ? 'Command failed'
-            : 'Ran',
-    'search' => running ? 'Searching' : 'Searched',
-    'todo' => running ? 'Updating plan' : 'Updated plan',
-    _ => running ? 'Working' : 'Used tool',
-  };
-  if (target.isEmpty || action == 'Updated plan' || action == 'Updating plan') {
+  final patchVerb = _patchToolVerb(tool.input);
+  final patchPath = _patchToolFilePath(tool.input).trim().isNotEmpty ||
+      _patchToolFilePath(tool.output).trim().isNotEmpty;
+  final patchChange =
+      patchVerb.isNotEmpty || patchPath || _hasPatchChangeInput(tool.input);
+  final action = patchChange
+      ? (patchVerb.isNotEmpty ? patchVerb : 'edited')
+      : switch (simple) {
+          'read' => running ? 'reading' : 'read',
+          'edit' => running ? 'editing' : 'edited',
+          'write' => running ? 'writing' : 'wrote',
+          'create' => running ? 'creating' : 'created',
+          'terminal' => running ? 'running' : 'run',
+          'search' => running ? 'searching' : 'search',
+          'todo' => running ? 'updating plan' : 'updated plan',
+          _ => running ? 'working' : 'used tool',
+        };
+  if (target.isEmpty || action == 'updated plan' || action == 'updating plan') {
     return action;
   }
   return '$action $target';
