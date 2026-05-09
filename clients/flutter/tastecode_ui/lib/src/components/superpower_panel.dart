@@ -1,12 +1,13 @@
 part of '../../main.dart';
 
-class SuperpowerPanel extends StatelessWidget {
+class SuperpowerPanel extends StatefulWidget {
   const SuperpowerPanel({
     super.key,
     required this.state,
     required this.connected,
     required this.busy,
     required this.onStart,
+    this.onStartTransformer,
     required this.onRequestMilestone,
     required this.onApprove,
     required this.onRefresh,
@@ -16,11 +17,12 @@ class SuperpowerPanel extends StatelessWidget {
   final bool connected;
   final bool busy;
   final Future<void> Function() onStart;
+  final Future<void> Function(String requirement)? onStartTransformer;
   final Future<void> Function(String milestone) onRequestMilestone;
   final Future<void> Function() onApprove;
   final Future<void> Function() onRefresh;
 
-  static const _milestoneLabels = <String, String>{
+  static const milestoneLabels = <String, String>{
     'context_explored': 'Context explored',
     'visual_companion_decided': 'Visual companion decided',
     'clarifying_questions_complete': 'Clarifying questions complete',
@@ -34,11 +36,25 @@ class SuperpowerPanel extends StatelessWidget {
   };
 
   @override
+  State<SuperpowerPanel> createState() => _SuperpowerPanelState();
+}
+
+class _SuperpowerPanelState extends State<SuperpowerPanel> {
+  final TextEditingController _transformerRequirementController =
+      TextEditingController();
+
+  @override
+  void dispose() {
+    _transformerRequirementController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final milestones = state.milestones.keys.isEmpty
-        ? _milestoneLabels.keys.toList()
-        : _milestoneLabels.keys
-            .where((key) => state.milestones.containsKey(key))
+    final milestones = widget.state.milestones.keys.isEmpty
+        ? SuperpowerPanel.milestoneLabels.keys.toList()
+        : SuperpowerPanel.milestoneLabels.keys
+            .where((key) => widget.state.milestones.containsKey(key))
             .toList();
     return Container(
       color: _surface,
@@ -61,7 +77,8 @@ class SuperpowerPanel extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Refresh',
-                onPressed: busy ? null : () => unawaited(onRefresh()),
+                onPressed:
+                    widget.busy ? null : () => unawaited(widget.onRefresh()),
                 icon: const Icon(Icons.refresh, color: _muted, size: 18),
               ),
             ],
@@ -69,19 +86,19 @@ class SuperpowerPanel extends StatelessWidget {
           const SizedBox(height: 12),
           _statusCard(),
           const SizedBox(height: 14),
-          if (!state.active) _startCard() else _activeActions(),
+          if (!widget.state.active) _startCard() else _activeActions(),
           const SizedBox(height: 14),
           for (final milestone in milestones) _milestoneTile(milestone),
-          if (state.specPath.trim().isNotEmpty ||
-              state.specCommit.trim().isNotEmpty) ...[
+          if (widget.state.specPath.trim().isNotEmpty ||
+              widget.state.specCommit.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
             _evidenceCard(),
           ],
-          if (state.lastError != null) ...[
+          if (widget.state.lastError != null) ...[
             const SizedBox(height: 14),
-            _warningCard(state.lastError!),
+            _warningCard(widget.state.lastError!),
           ],
-          if (!connected) ...[
+          if (!widget.connected) ...[
             const SizedBox(height: 14),
             const Text(
               'Live updates disconnected. Use refresh to reload state.',
@@ -94,6 +111,7 @@ class SuperpowerPanel extends StatelessWidget {
   }
 
   Widget _statusCard() {
+    final state = widget.state;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -140,7 +158,7 @@ class SuperpowerPanel extends StatelessWidget {
           if (state.nextRequired.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              'Next: ${_milestoneLabels[state.nextRequired] ?? state.nextRequired}',
+              'Next: ${SuperpowerPanel.milestoneLabels[state.nextRequired] ?? state.nextRequired}',
               style: const TextStyle(color: _muted, fontSize: 12),
             ),
           ],
@@ -157,22 +175,57 @@ class SuperpowerPanel extends StatelessWidget {
   }
 
   Widget _startCard() {
-    return ElevatedButton.icon(
-      onPressed: busy ? null : () => unawaited(onStart()),
-      icon: const Icon(Icons.play_arrow),
-      label: const Text('Start brainstorming'),
+    final canStartTransformer = !widget.busy &&
+        widget.onStartTransformer != null &&
+        _transformerRequirementController.text.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ElevatedButton.icon(
+          onPressed: widget.busy ? null : () => unawaited(widget.onStart()),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Start brainstorming'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('superpower-transformer-requirement'),
+          controller: _transformerRequirementController,
+          enabled: !widget.busy,
+          minLines: 1,
+          maxLines: 3,
+          style: const TextStyle(color: _text, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'Transformer requirement',
+            hintText: 'Describe what Transformer mode should build',
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: canStartTransformer
+              ? () => unawaited(widget.onStartTransformer!(
+                    _transformerRequirementController.text.trim(),
+                  ))
+              : null,
+          icon: const Icon(Icons.auto_awesome),
+          label: const Text('Start Transformer mode'),
+        ),
+      ],
     );
   }
 
   Widget _activeActions() {
+    final state = widget.state;
     final canApprove =
         state.nextRequired == 'user_review_approved' && !state.isTransformer;
     return Row(
       children: [
         Expanded(
           child: OutlinedButton(
-            onPressed:
-                canApprove && !busy ? () => unawaited(onApprove()) : null,
+            onPressed: canApprove && !widget.busy
+                ? () => unawaited(widget.onApprove())
+                : null,
             child: const Text('Approve review'),
           ),
         ),
@@ -181,8 +234,9 @@ class SuperpowerPanel extends StatelessWidget {
   }
 
   Widget _milestoneTile(String milestone) {
+    final state = widget.state;
     final done = state.milestones[milestone] == true;
-    final enabled = canRequestSuperpowerMilestone(state, milestone) && !busy;
+    final enabled = canRequestSuperpowerMilestone(state, milestone) && !widget.busy;
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -192,14 +246,14 @@ class SuperpowerPanel extends StatelessWidget {
         size: 18,
       ),
       title: Text(
-        _milestoneLabels[milestone] ?? milestone,
+        SuperpowerPanel.milestoneLabels[milestone] ?? milestone,
         style: const TextStyle(color: _text, fontSize: 13),
       ),
       trailing: done
           ? null
           : TextButton(
               onPressed: enabled
-                  ? () => unawaited(onRequestMilestone(milestone))
+                  ? () => unawaited(widget.onRequestMilestone(milestone))
                   : null,
               child: const Text('Mark complete'),
             ),
@@ -207,6 +261,7 @@ class SuperpowerPanel extends StatelessWidget {
   }
 
   Widget _evidenceCard() {
+    final state = widget.state;
     return Text(
       [
         if (state.specPath.isNotEmpty) 'Spec: ${state.specPath}',
