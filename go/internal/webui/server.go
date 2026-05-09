@@ -217,6 +217,8 @@ func NewHandler(cfg Config) http.Handler {
 		terminals:    make(map[string]*terminalSession),
 		pairedTokens: make(map[string]time.Time),
 		runtimeStore: cfg.RuntimeStore,
+		pushRelay:    noopPushRelay{},
+		pushStatus:   pushStatus{Enabled: true},
 	}
 	server.rotatePairingLocked(time.Now())
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
@@ -227,6 +229,8 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/session", server.handleSession)
 	mux.HandleFunc("/api/pairing", server.handlePairing)
 	mux.HandleFunc("/api/pairing/verify", server.handlePairingVerify)
+	mux.HandleFunc("/api/mobile/push/register", server.handlePushRegister)
+	mux.HandleFunc("/api/mobile/push/status", server.handlePushStatus)
 	mux.HandleFunc("/api/settings", server.handleSettings)
 	mux.HandleFunc("/api/workspaces", server.handleWorkspaces)
 	mux.HandleFunc("/api/providers", server.handleProviders)
@@ -277,6 +281,11 @@ type Server struct {
 	pairingToken   string
 	pairingExpires time.Time
 	pairedTokens   map[string]time.Time
+
+	pushMu          sync.Mutex
+	pushRelay       pushRelay
+	pushStatus      pushStatus
+	pushDeviceToken string
 
 	runtimeStore  *runtimepkg.RuntimeSQLiteStore
 	uiErrorMu     sync.Mutex
@@ -1363,6 +1372,56 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ContextMax:      s.cfg.ContextMax,
 		Superpower:      superpower,
 	})
+}
+
+func (s *Server) handlePushRegister(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req pushDeviceRegistration
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid push registration request"})
+		return
+	}
+	req.DeviceToken = strings.TrimSpace(req.DeviceToken)
+	req.Platform = strings.ToLower(strings.TrimSpace(req.Platform))
+	if req.DeviceToken == "" || req.Platform != "ios" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ios deviceToken is required"})
+		return
+	}
+	if err := s.pushRelay.RegisterDevice(r.Context(), req); err != nil {
+		s.setPushError(err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	s.pushMu.Lock()
+	s.pushDeviceToken = req.DeviceToken
+	s.pushStatus.Enabled = true
+	s.pushStatus.Registered = true
+	s.pushStatus.LastError = ""
+	s.pushStatus.RegisteredAt = time.Now().UTC().Format(time.RFC3339)
+	status := s.pushStatus
+	s.pushMu.Unlock()
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handlePushStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	s.pushMu.Lock()
+	status := s.pushStatus
+	s.pushMu.Unlock()
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) setPushError(err error) {
+	s.pushMu.Lock()
+	defer s.pushMu.Unlock()
+	s.pushStatus.Enabled = true
+	s.pushStatus.LastError = err.Error()
 }
 
 func (s *Server) handlePairing(w http.ResponseWriter, r *http.Request) {

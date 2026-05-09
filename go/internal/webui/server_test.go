@@ -2665,3 +2665,64 @@ func scanNDJSON(r io.Reader, handle func(streamEvent) error) error {
 	}
 	return scanner.Err()
 }
+
+func TestPushEndpointsRequirePairingAuthOnPublicRuntime(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.com",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/mobile/push/status", nil)
+	req.Host = "tastecode.example.com"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body=%s, want 401", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPushRegistrationAcceptsPairedToken(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:        noopSubmit,
+		CWD:           t.TempDir(),
+		PublicBaseURL: "https://tastecode.example.com",
+	})
+	pairReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	pairReq.Host = "tastecode.example.com"
+	pairRec := httptest.NewRecorder()
+	handler.ServeHTTP(pairRec, pairReq)
+	var pair pairingResponse
+	if err := json.NewDecoder(pairRec.Body).Decode(&pair); err != nil {
+		t.Fatalf("decode pair: %v", err)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pair.Code+`"}`))
+	verifyReq.Host = "tastecode.example.com"
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verify: %v", err)
+	}
+	if verified.Token == "" {
+		t.Fatalf("verify token empty")
+	}
+
+	body := `{"deviceToken":"device-token-1","platform":"ios","runtimeId":"runtime-1","projectId":"project-1"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/mobile/push/register", strings.NewReader(body))
+	req.Host = "tastecode.example.com"
+	req.Header.Set("Authorization", "Bearer "+verified.Token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var status pushStatus
+	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if !status.Registered {
+		t.Fatalf("status = %+v, want registered", status)
+	}
+}
