@@ -571,6 +571,8 @@ const _pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 const _sidebarProjectsKey = 'tastecode.sidebarProjects.v1';
 
 TasteCodeApi? _uiErrorReportingApi;
+OverlayEntry? _activeToastEntry;
+Timer? _activeToastTimer;
 
 Future<void> main() async {
   await runZonedGuarded<Future<void>>(() async {
@@ -722,6 +724,109 @@ TextTheme _tasteCodeTextTheme(TextTheme base) {
     labelMedium: regular(colored.labelMedium, 12),
     labelSmall: regular(colored.labelSmall, 11),
   );
+}
+
+void showTasteCodeToast(
+  BuildContext context,
+  String message, {
+  bool error = false,
+}) {
+  final text = message.trim();
+  if (text.isEmpty || !context.mounted) {
+    return;
+  }
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) {
+    return;
+  }
+  _activeToastTimer?.cancel();
+  _activeToastEntry?.remove();
+  _activeToastEntry = OverlayEntry(
+    builder: (context) {
+      final media = MediaQuery.of(context);
+      final compact = media.size.width < _mobileBreakpoint;
+      final horizontal = compact ? 14.0 : 18.0;
+      return Positioned(
+        top: media.padding.top + (compact ? 12 : 14),
+        right: horizontal,
+        left: compact ? horizontal : null,
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) {
+              return Opacity(
+                opacity: value,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - value) * -8),
+                  child: child,
+                ),
+              );
+            },
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: compact ? double.infinity : 420,
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: const Color(0xf20b0d12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: error
+                        ? const Color(0x88ff6b8a)
+                        : const Color(0x443b4352),
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 22,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      error
+                          ? Icons.error_outline_rounded
+                          : Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: error ? _red : _green,
+                    ),
+                    const SizedBox(width: 9),
+                    Flexible(
+                      child: Text(
+                        text,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _text,
+                          fontSize: 12,
+                          height: 1.3,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+  overlay.insert(_activeToastEntry!);
+  _activeToastTimer = Timer(const Duration(milliseconds: 2600), () {
+    _activeToastEntry?.remove();
+    _activeToastEntry = null;
+    _activeToastTimer = null;
+  });
 }
 
 class TasteCodeHome extends StatefulWidget {
@@ -1796,14 +1901,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
       ]);
       if (result.exitCode != 0 && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unable to open System Settings: $result')),
+        showTasteCodeToast(
+          context,
+          'Unable to open System Settings: $result',
+          error: true,
         );
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unable to open System Settings: $error')),
+        showTasteCodeToast(
+          context,
+          'Unable to open System Settings: $error',
+          error: true,
         );
       }
     }
@@ -2246,9 +2355,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       final detail = result.message.trim().isNotEmpty
           ? '${runtimeGitActionDoneLabel(action)}: ${result.message.trim()}'
           : runtimeGitActionDoneLabel(action);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(detail)),
-      );
+      showTasteCodeToast(context, detail);
     } catch (error) {
       if (!mounted) {
         return;
@@ -2256,9 +2363,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       setState(() {
         _status = '${runtimeGitActionLabel(action).toLowerCase()} failed';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text('${runtimeGitActionLabel(action)} failed: $error')),
+      showTasteCodeToast(
+        context,
+        '${runtimeGitActionLabel(action)} failed: $error',
+        error: true,
       );
     }
   }
@@ -4085,18 +4193,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final chat = _activeChat;
     final transcript = formatChatConversationTranscript(chat);
     if (transcript.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No conversation to copy')),
-      );
+      showTasteCodeToast(context, 'No conversation to copy');
       return;
     }
     await Clipboard.setData(ClipboardData(text: transcript));
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${chat.messageCount} messages copied')),
-    );
+    showTasteCodeToast(context, '${chat.messageCount} messages copied');
   }
 
   Future<void> _showPairRuntimeDialog() async {
@@ -4130,9 +4234,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     oldApi.dispose();
     unawaited(_loadSession());
     unawaited(_loadWorkspaces());
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Paired with ${result.baseUrl}')),
-    );
+    showTasteCodeToast(context, 'Paired with ${result.baseUrl}');
   }
 
   Future<void> _showServerControlDialog() async {
@@ -4312,6 +4414,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                     ),
                                   if (showLeft)
                                     _SidebarResizeHandle(
+                                      showInactiveLine: false,
                                       onDragDelta: (delta) {
                                         setState(() {
                                           _leftSidebarWidth =
@@ -4384,6 +4487,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                   ),
                                   if (showRight)
                                     _SidebarResizeHandle(
+                                      showInactiveLine: false,
                                       onDragDelta: (delta) {
                                         setState(() {
                                           _rightPanelWidth =
@@ -5001,15 +5105,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Opened in external browser')),
-      );
+      showTasteCodeToast(context, 'Opened in external browser');
     } catch (error) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Open browser failed: $error')),
+      showTasteCodeToast(
+        context,
+        'Open browser failed: $error',
+        error: true,
       );
     }
   }
@@ -5069,9 +5173,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (action == ArtifactOpenAction.copyPath) {
       await Clipboard.setData(ClipboardData(text: absolutePath));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Artifact path copied')),
-        );
+        showTasteCodeToast(context, 'Artifact path copied');
       }
       return;
     }
@@ -5084,16 +5186,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       if (result.trim().isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result)),
-        );
+        showTasteCodeToast(context, result);
       }
     } catch (error) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Open artifact failed: $error')),
+      showTasteCodeToast(
+        context,
+        'Open artifact failed: $error',
+        error: true,
       );
     }
   }

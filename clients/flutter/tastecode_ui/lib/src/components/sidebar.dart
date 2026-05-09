@@ -52,10 +52,7 @@ class _ProjectSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final query = searchQuery.trim().toLowerCase();
     return Container(
-      decoration: const BoxDecoration(
-        color: _sidebarBackground,
-        border: Border(right: BorderSide(color: _line)),
-      ),
+      color: _sidebarBackground,
       child: Column(
         children: [
           Expanded(
@@ -1232,10 +1229,12 @@ class _SidebarResizeHandle extends StatefulWidget {
   const _SidebarResizeHandle({
     required this.onDragDelta,
     required this.onReset,
+    this.showInactiveLine = true,
   });
 
   final ValueChanged<double> onDragDelta;
   final VoidCallback onReset;
+  final bool showInactiveLine;
 
   @override
   State<_SidebarResizeHandle> createState() => _SidebarResizeHandleState();
@@ -1290,7 +1289,11 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
               height: double.infinity,
               margin: const EdgeInsets.symmetric(vertical: 8),
               decoration: BoxDecoration(
-                color: active ? _yellow : _line,
+                color: active
+                    ? _yellow
+                    : widget.showInactiveLine
+                        ? _line
+                        : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
@@ -1437,7 +1440,30 @@ class _SidebarSectionHeader extends StatelessWidget {
   }
 }
 
-class _ProjectRow extends StatelessWidget {
+class _HoverReveal extends StatelessWidget {
+  const _HoverReveal({
+    required this.visible,
+    required this.child,
+  });
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _ProjectRow extends StatefulWidget {
   const _ProjectRow({
     required this.project,
     required this.historyExpanded,
@@ -1453,80 +1479,108 @@ class _ProjectRow extends StatelessWidget {
   final VoidCallback onCloseProject;
 
   @override
+  State<_ProjectRow> createState() => _ProjectRowState();
+}
+
+class _ProjectRowState extends State<_ProjectRow> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final project = widget.project;
     final active = project.active;
-    return Tooltip(
-      message: active
-          ? 'Click to ${historyExpanded ? 'hide' : 'show'} chat history'
-          : 'Click to open project and show chat history',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Row(
-            children: [
-              Icon(
-                active ? Icons.folder_open_outlined : Icons.folder_outlined,
-                size: 16,
-                color: _muted,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  project.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-              if (active) ...[
-                const SizedBox(width: 6),
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Tooltip(
+        message: active
+            ? 'Click to ${widget.historyExpanded ? 'hide' : 'show'} chat history'
+            : 'Click to open project and show chat history',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              children: [
                 Icon(
-                  historyExpanded
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_right,
+                  active ? Icons.folder_open_outlined : Icons.folder_outlined,
+                  size: 16,
                   color: _muted,
-                  size: 18,
                 ),
-              ],
-              if (project.path.trim().isNotEmpty) ...[
-                const SizedBox(width: 2),
-                Tooltip(
-                  message:
-                      io.Platform.isMacOS ? 'Open in Finder' : 'Open folder',
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 26, height: 26),
-                    padding: EdgeInsets.zero,
-                    onPressed: onRevealInFinder,
-                    icon: Icon(
-                      io.Platform.isMacOS
-                          ? Icons.folder_open_outlined
-                          : Icons.open_in_new,
-                      size: 15,
-                      color: _muted,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    project.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ),
-                Tooltip(
-                  message: 'Close project',
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 26, height: 26),
-                    padding: EdgeInsets.zero,
-                    onPressed: onCloseProject,
-                    icon: const Icon(Icons.close, size: 15, color: _muted),
+                if (active) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    widget.historyExpanded
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
+                    color: _muted,
+                    size: 18,
                   ),
-                ),
+                ],
+                if (project.path.trim().isNotEmpty) ...[
+                  const SizedBox(width: 2),
+                  _HoverReveal(
+                    visible: _hovered,
+                    child: Tooltip(
+                      message: io.Platform.isMacOS
+                          ? 'Open in Finder'
+                          : 'Open folder',
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                            width: 26, height: 26),
+                        padding: EdgeInsets.zero,
+                        onPressed: widget.onRevealInFinder,
+                        icon: Icon(
+                          io.Platform.isMacOS
+                              ? Icons.folder_open_outlined
+                              : Icons.open_in_new,
+                          size: 15,
+                          color: _muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _HoverReveal(
+                    visible: _hovered,
+                    child: Tooltip(
+                      message: 'Close project',
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                            width: 26, height: 26),
+                        padding: EdgeInsets.zero,
+                        onPressed: widget.onCloseProject,
+                        icon: const Icon(Icons.close, size: 15, color: _muted),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1534,7 +1588,7 @@ class _ProjectRow extends StatelessWidget {
   }
 }
 
-class _ProjectHistoryTree extends StatelessWidget {
+class _ProjectHistoryTree extends StatefulWidget {
   const _ProjectHistoryTree({
     required this.history,
     required this.filteredHistory,
@@ -1552,76 +1606,102 @@ class _ProjectHistoryTree extends StatelessWidget {
   final VoidCallback onArchiveAllHistory;
 
   @override
+  State<_ProjectHistoryTree> createState() => _ProjectHistoryTreeState();
+}
+
+class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 22, bottom: 8),
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(left: BorderSide(color: _line)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 10, top: 2),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 0, 2, 2),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Chat history',
-                        style: TextStyle(color: _muted, fontSize: 12),
-                      ),
-                    ),
-                    if (history.isNotEmpty)
-                      Tooltip(
-                        message: 'Archive project chat history',
-                        child: IconButton(
-                          visualDensity: VisualDensity.compact,
-                          constraints: const BoxConstraints.tightFor(
-                              width: 28, height: 28),
-                          padding: EdgeInsets.zero,
-                          onPressed: onArchiveAllHistory,
-                          icon: const Icon(Icons.archive_outlined,
-                              size: 16, color: _muted),
+    final history = widget.history;
+    final filteredHistory = widget.filteredHistory;
+    final loading = widget.loading;
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 22, bottom: 8),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: _line)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 10, top: 2),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 0, 2, 2),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Chat history',
+                          style: TextStyle(color: _muted, fontSize: 12),
                         ),
                       ),
-                  ],
+                      if (history.isNotEmpty)
+                        Tooltip(
+                          message: 'Archive project chat history',
+                          child: _HoverReveal(
+                            visible: _hovered,
+                            child: IconButton(
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                  width: 28, height: 28),
+                              padding: EdgeInsets.zero,
+                              onPressed: widget.onArchiveAllHistory,
+                              icon: const Icon(Icons.archive_outlined,
+                                  size: 16, color: _muted),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              if (loading && history.isEmpty)
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 0, vertical: 4),
-                    child: Text(
-                      'Loading chat history...',
-                      style: TextStyle(color: _muted, fontSize: 13),
+                if (loading && history.isEmpty)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+                      child: Text(
+                        'Loading chat history...',
+                        style: TextStyle(color: _muted, fontSize: 13),
+                      ),
                     ),
-                  ),
-                )
-              else if (history.isEmpty || filteredHistory.isEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
-                    child: Text(
-                      history.isEmpty
-                          ? 'No project chat history yet.'
-                          : 'No matching project chats.',
-                      style: const TextStyle(color: _muted, fontSize: 13),
+                  )
+                else if (history.isEmpty || filteredHistory.isEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 0, vertical: 4),
+                      child: Text(
+                        history.isEmpty
+                            ? 'No project chat history yet.'
+                            : 'No matching project chats.',
+                        style: const TextStyle(color: _muted, fontSize: 13),
+                      ),
                     ),
-                  ),
-                )
-              else
-                for (final item in filteredHistory)
-                  _ProjectHistoryRow(
-                    item: item,
-                    onTap: onOpenHistory,
-                    onArchive: onArchiveHistory,
-                  ),
-            ],
+                  )
+                else
+                  for (final item in filteredHistory)
+                    _ProjectHistoryRow(
+                      item: item,
+                      onTap: widget.onOpenHistory,
+                      onArchive: widget.onArchiveHistory,
+                    ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2116,7 +2196,7 @@ class _PluginBadge extends StatelessWidget {
   }
 }
 
-class _ProjectHistoryRow extends StatelessWidget {
+class _ProjectHistoryRow extends StatefulWidget {
   const _ProjectHistoryRow({
     required this.item,
     required this.onTap,
@@ -2128,73 +2208,99 @@ class _ProjectHistoryRow extends StatelessWidget {
   final ValueChanged<ProjectChatHistoryItem> onArchive;
 
   @override
+  State<_ProjectHistoryRow> createState() => _ProjectHistoryRowState();
+}
+
+class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => onTap(item),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _text,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  if (item.preview.trim().isNotEmpty) ...[
-                    const SizedBox(height: 3),
+    final item = widget.item;
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => widget.onTap(item),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      item.preview,
+                      item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 12),
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
+                    if (item.preview.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            if (item.running) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                message:
-                    item.status.trim().isEmpty ? 'Running' : item.status.trim(),
-                child: const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: _yellow,
-                    backgroundColor: Color(0x223b4352),
+              if (item.running) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: item.status.trim().isEmpty
+                      ? 'Running'
+                      : item.status.trim(),
+                  child: const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _yellow,
+                      backgroundColor: Color(0x223b4352),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
+              _HoverReveal(
+                visible: _hovered,
+                child: Tooltip(
+                  message: item.running ? 'Chat is running' : 'Archive chat',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 28, height: 28),
+                    padding: EdgeInsets.zero,
+                    onPressed:
+                        item.running ? null : () => widget.onArchive(item),
+                    icon: Icon(
+                      Icons.archive_outlined,
+                      size: 15,
+                      color: item.running ? _line : _muted,
+                    ),
                   ),
                 ),
               ),
             ],
-            const SizedBox(width: 4),
-            Tooltip(
-              message: item.running ? 'Chat is running' : 'Archive chat',
-              child: IconButton(
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints.tightFor(width: 28, height: 28),
-                padding: EdgeInsets.zero,
-                onPressed: item.running ? null : () => onArchive(item),
-                icon: Icon(
-                  Icons.archive_outlined,
-                  size: 15,
-                  color: item.running ? _line : _muted,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

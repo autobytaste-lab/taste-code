@@ -95,9 +95,7 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Copied')),
-    );
+    showTasteCodeToast(context, 'Copied');
   }
 
   Future<void> _open(String value) async {
