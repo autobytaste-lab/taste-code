@@ -863,6 +863,18 @@ func TestBuildDoctorLivePrompt(t *testing.T) {
 	}
 }
 
+func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
+	data, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	needle := "if shouldRunDoctorLive(input, output) {\n\t\t\t\t\treturn runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)\n\t\t\t\t}"
+	if !strings.Contains(source, needle) {
+		t.Fatalf("web chat slash-command path must trigger live doctor repair; missing snippet:\n%s", needle)
+	}
+}
+
 func TestShouldRunSuperpowerLive(t *testing.T) {
 	output := `{"ok":true,"skill":{"name":"systematic-debugging","prompt":"Use systematic debugging now."}}`
 	if !shouldRunSuperpowerLive(`/superpower run systematic-debugging "login fails"`, output) {

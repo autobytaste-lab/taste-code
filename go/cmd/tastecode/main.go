@@ -3319,6 +3319,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
 					return runAssistantTurnFor(ctx, buildSuperpowerLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
 				}
+				if shouldRunDoctorLive(input, output) {
+					return runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)
+				}
 				if shouldSuppressGSDStaticTUIOutput(input, supportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
 						ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),

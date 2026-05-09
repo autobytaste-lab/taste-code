@@ -166,6 +166,9 @@ class ChatMessage {
   final elements = <ConversationElement>[];
   RuntimeWorkforce? workforce;
   TurnToolSummary? turnSummary;
+  bool turnChangesReverted = false;
+  bool turnChangeActionRunning = false;
+  String turnChangeActionError = '';
 
   Duration elapsed([DateTime? now]) {
     final end = completedAt ?? now ?? DateTime.now();
@@ -348,129 +351,6 @@ String superpowerBackendCompatibilityMessage() {
   return 'Superpower mode needs a newer TasteCode runtime with the bundled '
       'Superpower plugin enabled. Restart the TasteCode runtime from this '
       'workspace, then try Superpower mode again.';
-}
-
-class SuperpowerGuideAction {
-  const SuperpowerGuideAction({
-    required this.id,
-    required this.title,
-    required this.description,
-    required this.prompt,
-    required this.displayText,
-  });
-
-  final String id;
-  final String title;
-  final String description;
-  final String prompt;
-  final String displayText;
-}
-
-List<SuperpowerGuideAction> superpowerTurnGuideActions(String assistantText) {
-  final lower = assistantText.toLowerCase();
-  final actions = <SuperpowerGuideAction>[
-    SuperpowerGuideAction(
-      id: 'continue',
-      title: 'Continue',
-      description: 'Let Superpowers choose the next workflow.',
-      prompt: superpowerRunPrompt(
-        'using-superpowers',
-        'Continue from the last assistant response and guide the next step.',
-      ),
-      displayText: 'Continue with Superpower guide',
-    ),
-  ];
-
-  if (_textSuggestsPlanning(lower)) {
-    actions.add(_superpowerGuideAction(
-      id: 'plan',
-      title: 'Make a plan',
-      description: 'Turn the approved design into implementation steps.',
-      skill: 'writing-plans',
-    ));
-  } else if (_textSuggestsTesting(lower)) {
-    actions.add(_superpowerGuideAction(
-      id: 'tdd',
-      title: 'Write tests',
-      description: 'Add a failing test, implement, then verify.',
-      skill: 'test-driven-development',
-    ));
-  } else if (_textSuggestsReview(lower)) {
-    actions.add(_superpowerGuideAction(
-      id: 'review',
-      title: 'Review work',
-      description: 'Check the implementation before finishing.',
-      skill: 'requesting-code-review',
-    ));
-  } else if (_textSuggestsFinish(lower)) {
-    actions.add(_superpowerGuideAction(
-      id: 'finish',
-      title: 'Finish safely',
-      description: 'Verify, summarize, and choose the branch outcome.',
-      skill: 'finishing-a-development-branch',
-    ));
-  } else {
-    actions.add(_superpowerGuideAction(
-      id: 'brainstorm',
-      title: 'Clarify idea',
-      description: 'Shape the request into a clear design first.',
-      skill: 'brainstorming',
-    ));
-  }
-
-  actions.add(_superpowerGuideAction(
-    id: 'debug',
-    title: 'Debug issue',
-    description: 'Reproduce and find root cause before changing code.',
-    skill: 'systematic-debugging',
-  ));
-  return actions;
-}
-
-SuperpowerGuideAction _superpowerGuideAction({
-  required String id,
-  required String title,
-  required String description,
-  required String skill,
-}) {
-  return SuperpowerGuideAction(
-    id: id,
-    title: title,
-    description: description,
-    prompt: superpowerRunPrompt(
-      skill,
-      'Continue from the last assistant response.',
-    ),
-    displayText: '$title with Superpowers',
-  );
-}
-
-bool _textSuggestsPlanning(String lower) {
-  return lower.contains('design approved') ||
-      lower.contains('approved design') ||
-      lower.contains('spec written') ||
-      lower.contains('implementation plan') ||
-      lower.contains('write the plan');
-}
-
-bool _textSuggestsTesting(String lower) {
-  return lower.contains('test-driven') ||
-      lower.contains('failing test') ||
-      lower.contains('write tests') ||
-      lower.contains('implement the smallest');
-}
-
-bool _textSuggestsReview(String lower) {
-  return lower.contains('review') ||
-      lower.contains('diff') ||
-      lower.contains('changes are ready');
-}
-
-bool _textSuggestsFinish(String lower) {
-  return lower.contains('all tests passed') ||
-      lower.contains('ready to finish') ||
-      lower.contains('finish the branch') ||
-      lower.contains('merge');
 }
 
 String composePromptWithAttachments(
@@ -1168,6 +1048,37 @@ class TasteCodeApi {
     return RuntimeGitActionResult.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeGitActionResult> applyGitPatch(
+    String patch, {
+    required bool reverse,
+    String? fallbackCwd,
+    String? cwd,
+  }) async {
+    final effectivePatch = gitPatchForApply(patch);
+    if (effectivePatch.trim().isEmpty) {
+      throw TasteCodeApiException(
+        400,
+        'No reversible patch is available for the latest turn.',
+      );
+    }
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/git/apply-patch', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'patch': effectivePatch, 'reverse': reverse}),
+    );
+    if (response.statusCode == 404 && fallbackCwd != null) {
+      return applyGitPatchViaRuntimeTerminal(
+        fallbackCwd,
+        effectivePatch,
+        reverse: reverse,
+      );
+    }
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeGitActionResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<List<GitReviewComment>> addGitReviewComment(
     GitReviewCommentDraft draft, {
     String? fallbackCwd,
@@ -1325,6 +1236,49 @@ class TasteCodeApi {
     return RuntimeGitActionResult(
       action: action.apiValue,
       message: resolvedMessage,
+      output: output,
+      status: status,
+    );
+  }
+
+  Future<RuntimeGitActionResult> applyGitPatchViaRuntimeTerminal(
+    String cwd,
+    String patch, {
+    required bool reverse,
+  }) async {
+    final effectivePatch = gitPatchForApply(patch);
+    if (effectivePatch.trim().isEmpty) {
+      throw TasteCodeApiException(
+        400,
+        'No reversible patch is available for the latest turn.',
+      );
+    }
+    final root = (await runGitViaRuntimeTerminal(
+      cwd,
+      ['rev-parse', '--show-toplevel'],
+    ))
+        .trim();
+    final delimiter = heredocDelimiterForPatch(effectivePatch);
+    final applyArgs = reverse
+        ? 'git apply --whitespace=nowarn --reverse "\$patch_file"'
+        : 'git apply --whitespace=nowarn "\$patch_file"';
+    final script = [
+      r'patch_file=$(mktemp "${TMPDIR:-/tmp}/tastecode-turn-patch.XXXXXX")',
+      'cat > "\$patch_file" <<\'$delimiter\'',
+      effectivePatch.trimRight(),
+      delimiter,
+      applyArgs,
+      'status=\$?',
+      'rm -f "\$patch_file"',
+      'exit "\$status"',
+    ].join('\n');
+    final output = await runShellViaRuntimeTerminal(root, script);
+    final status = await fetchGitStatusViaRuntimeTerminal(root);
+    return RuntimeGitActionResult(
+      action: reverse ? 'undo_turn' : 'reapply_turn',
+      message: reverse
+          ? 'Latest turn changes undone'
+          : 'Latest turn changes reapplied',
       output: output,
       status: status,
     );
@@ -3823,6 +3777,30 @@ String shellQuote(String value) {
     return "''";
   }
   return "'${value.replaceAll("'", "'\"'\"'")}'";
+}
+
+String gitPatchForApply(String rawPatch) {
+  final normalized = rawPatch.replaceAll('\r\n', '\n');
+  final lines = normalized.split('\n');
+  final start = lines.indexWhere((line) {
+    return line.startsWith('diff --git ') ||
+        line.startsWith('--- ') ||
+        line.startsWith('Index: ');
+  });
+  final patch =
+      (start < 0 ? normalized : lines.sublist(start).join('\n')).trimRight();
+  return patch.trim().isEmpty ? '' : '$patch\n';
+}
+
+String heredocDelimiterForPatch(String patch) {
+  var delimiter = 'TASTECODE_TURN_PATCH';
+  final lines = patch.split('\n').map((line) => line.trim()).toSet();
+  var suffix = 0;
+  while (lines.contains(delimiter)) {
+    suffix++;
+    delimiter = 'TASTECODE_TURN_PATCH_$suffix';
+  }
+  return delimiter;
 }
 
 String localGitReviewCommentsPath(String cwd) {

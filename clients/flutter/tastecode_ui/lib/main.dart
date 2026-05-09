@@ -40,6 +40,10 @@ const _conversationBackground = Color(0xff000000);
 const _sidebarBackground = Color(0xff05070b);
 const _line = Color(0xff3b4352);
 const _text = Color(0xfff2f4f8);
+const _conversationText = Color(0xffd6dce7);
+const _appFontWeight = FontWeight.w300;
+const _appStrongFontWeight = FontWeight.w400;
+const _conversationFontWeight = _appFontWeight;
 const _muted = Color(0xffa8b0c0);
 const _toolRunningText = Color(0xff6f7787);
 const _toolDoneText = Color(0xff6f7787);
@@ -225,41 +229,6 @@ bool isSuperpowerSlashPrompt(String input) {
       trimmed.startsWith('/superpower ') ||
       trimmed == '/superpowers' ||
       trimmed.startsWith('/superpowers ');
-}
-
-bool shouldInjectSuperpowerBootstrap({
-  required TasteCodeUIMode mode,
-  required bool alreadyBootstrapped,
-  required String input,
-}) {
-  if (mode != TasteCodeUIMode.superpower || alreadyBootstrapped) {
-    return false;
-  }
-  final trimmed = input.trim();
-  if (trimmed.isEmpty) {
-    return false;
-  }
-  return !isSuperpowerSlashPrompt(trimmed);
-}
-
-bool shouldShowSuperpowerTurnGuide({
-  required TasteCodeUIMode mode,
-  required ChatMessage message,
-  required bool isLatestMessage,
-  required bool chatBusy,
-}) {
-  if (mode != TasteCodeUIMode.superpower ||
-      message.role != MessageRole.assistant ||
-      isLatestMessage ||
-      !chatBusy) {
-    return false;
-  }
-  for (final ask in message.asks) {
-    if (!ask.answered) {
-      return false;
-    }
-  }
-  return message.text.trim().isNotEmpty || message.tools.isNotEmpty;
 }
 
 String superpowerWorkflowPrompt(String action) {
@@ -682,17 +651,17 @@ class TasteCodeApp extends StatelessWidget {
         textTheme: _tasteCodeTextTheme(ThemeData.dark().textTheme),
         textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
-            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+            textStyle: const TextStyle(fontWeight: _appFontWeight),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+            textStyle: const TextStyle(fontWeight: _appFontWeight),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            textStyle: const TextStyle(fontWeight: FontWeight.w400),
+            textStyle: const TextStyle(fontWeight: _appFontWeight),
           ),
         ),
       ),
@@ -704,7 +673,7 @@ class TasteCodeApp extends StatelessWidget {
 TextTheme _tasteCodeTextTheme(TextTheme base) {
   final colored = base.apply(bodyColor: _text, displayColor: _text);
   TextStyle? regular(TextStyle? style, double size) {
-    return style?.copyWith(fontWeight: FontWeight.w400, fontSize: size);
+    return style?.copyWith(fontWeight: _appFontWeight, fontSize: size);
   }
 
   return colored.copyWith(
@@ -808,7 +777,7 @@ void showTasteCodeToast(
                           color: _text,
                           fontSize: 12,
                           height: 1.3,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: _appFontWeight,
                         ),
                       ),
                     ),
@@ -1022,7 +991,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
                   color: _yellow,
                   fontSize: 30,
                   letterSpacing: 0,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: _appStrongFontWeight,
                 ),
               ),
               const SizedBox(height: 10),
@@ -2372,6 +2341,114 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _toggleTurnChangePatch(ChatMessage message) async {
+    if (_activeChat.busy) {
+      showTasteCodeToast(
+        context,
+        'Wait for the active turn to finish before changing files.',
+        error: true,
+      );
+      return;
+    }
+    if (!identical(message, _latestAssistantMessage)) {
+      showTasteCodeToast(
+        context,
+        'Only the latest assistant turn can be changed.',
+        error: true,
+      );
+      return;
+    }
+    final summary = message.turnSummary ??
+        (message.tools.isEmpty
+            ? null
+            : buildTurnToolSummary(message.tools.values.toList()));
+    final patch = buildTurnPatchForApply(
+      summary: summary,
+      tools: message.tools.values.toList(),
+      workspacePath: _workspacePath,
+    );
+    if (patch.trim().isEmpty) {
+      showTasteCodeToast(
+        context,
+        'No reversible patch is available for the latest turn.',
+        error: true,
+      );
+      return;
+    }
+    final reverse = !message.turnChangesReverted;
+    setState(() {
+      message.turnChangeActionRunning = true;
+      message.turnChangeActionError = '';
+      _status = reverse ? 'undoing latest turn' : 'reapplying latest turn';
+    });
+    try {
+      final workspacePath = _workspacePath;
+      final result = await _api.applyGitPatch(
+        patch,
+        reverse: reverse,
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      RuntimeDiff? diff;
+      try {
+        diff = await _api.fetchDiff(cwd: workspacePath);
+      } catch (_) {}
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        message.turnChangesReverted = reverse;
+        message.turnChangeActionRunning = false;
+        message.turnChangeActionError = '';
+        _gitStatus = result.status;
+        if (diff != null) {
+          _diff = diff;
+        }
+        _reviewDiffScope = ReviewDiffScope.latestTurn;
+        _reviewTabOpen = true;
+        _status = reverse ? 'latest turn undone' : 'latest turn reapplied';
+      });
+      showTasteCodeToast(
+        context,
+        reverse
+            ? 'Latest turn changes undone'
+            : 'Latest turn changes reapplied',
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final detail = _turnChangePatchErrorText(error);
+      setState(() {
+        message.turnChangeActionRunning = false;
+        message.turnChangeActionError = detail;
+        _status =
+            reverse ? 'latest turn undo failed' : 'latest turn reapply failed';
+      });
+      showTasteCodeToast(
+        context,
+        reverse
+            ? 'Undo latest turn failed: $detail'
+            : 'Reapply latest turn failed: $detail',
+        error: true,
+      );
+    }
+  }
+
+  String _turnChangePatchErrorText(Object error) {
+    if (error is TasteCodeApiException) {
+      try {
+        final body = _jsonMap(jsonDecode(error.body));
+        final message = _string(body['error']).trim();
+        if (message.isNotEmpty) {
+          return message;
+        }
+      } catch (_) {}
+      return error.userMessage;
+    }
+    return error.toString();
+  }
+
   Future<void> _refreshTodos() async {
     try {
       final activeChatId = _activeChat.id;
@@ -3070,6 +3147,58 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return latestTurnChangeSummary(_activeChat.messages);
   }
 
+  ChatMessage? get _latestAssistantMessage {
+    for (final message in _activeChat.messages.reversed) {
+      if (message.role == MessageRole.assistant) {
+        return message;
+      }
+    }
+    return null;
+  }
+
+  TurnChangeSummaryControls? get _latestTurnChangeControls {
+    final message = _latestAssistantMessage;
+    if (message == null) {
+      return null;
+    }
+    return _turnChangeControlsForMessage(message);
+  }
+
+  TurnChangeSummaryControls? _turnChangeControlsForMessage(
+    ChatMessage message,
+  ) {
+    if (_activeChat.busy) {
+      return null;
+    }
+    if (!identical(message, _latestAssistantMessage)) {
+      return null;
+    }
+    if (!message.turnDone) {
+      return null;
+    }
+    final summary = message.turnSummary ??
+        (message.tools.isEmpty
+            ? null
+            : buildTurnToolSummary(message.tools.values.toList()));
+    if (!(summary?.hasChanges ?? false)) {
+      return null;
+    }
+    final patch = buildTurnPatchForApply(
+      summary: summary,
+      tools: message.tools.values.toList(),
+      workspacePath: _workspacePath,
+    );
+    if (patch.trim().isEmpty) {
+      return null;
+    }
+    return TurnChangeSummaryControls(
+      reverted: message.turnChangesReverted,
+      busy: message.turnChangeActionRunning,
+      error: message.turnChangeActionError,
+      onPressed: () => unawaited(_toggleTurnChangePatch(message)),
+    );
+  }
+
   void _resetRightPanelTabsForWorkspace() {
     _selectedArtifactPath = '';
     _selectedMarkdownArtifactPath = '';
@@ -3591,21 +3720,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     final rawInput = composePromptWithAttachments(typedInput, attachments);
-    var input = rawInput;
-    var displayText = rawInput;
-    if (shouldInjectSuperpowerBootstrap(
-      mode: _uiMode,
-      alreadyBootstrapped: chat.superpowerBootstrapped,
-      input: rawInput,
-    )) {
-      input = superpowerBootstrapPrompt(rawInput);
-      chat.superpowerBootstrapped = true;
-    } else if (isSuperpowerSlashPrompt(rawInput)) {
+    if (isSuperpowerSlashPrompt(rawInput)) {
       chat.superpowerBootstrapped = true;
     }
     await _queueInputForActiveChat(
-      input: input,
-      displayText: displayText,
+      input: rawInput,
+      displayText: rawInput,
       attachments: attachments,
     );
   }
@@ -4651,6 +4771,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       diff: _diff,
       todos: _visibleTodos,
       latestTurnSummary: _latestTurnChangeSummary,
+      latestTurnChangeControls: _latestTurnChangeControls,
       selectedArtifactPath: _selectedArtifactPath,
       selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
       markdownTabs: List.unmodifiable(_markdownArtifactTabs),
@@ -4971,11 +5092,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                             onRunPrompt: _submitPrompt,
                           ),
                         TasteCodeUIMode.superpower =>
-                          _SuperpowerWorkflowLanding(
-                            projectName: _projectName,
-                            bootstrapped: _activeChat.superpowerBootstrapped,
-                            onRunPrompt: _submitPrompt,
-                          ),
+                          _NewChatWelcomeBanner(projectName: _projectName),
                         TasteCodeUIMode.defaultMode =>
                           _NewChatWelcomeBanner(projectName: _projectName),
                       },
@@ -5077,17 +5194,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       onShowArtifactInReview: _showArtifactInReview,
                       onOpenBrowserTarget: _showBrowserInRightPanel,
                       onOpenArtifact: _openArtifact,
+                      turnChangeControls:
+                          _turnChangeControlsForMessage(message),
                       isLatestAssistant:
                           message.role == MessageRole.assistant &&
                               index == _messages.length - 1,
                     ),
-                    if (_shouldShowSuperpowerTurnGuide(index, message)) ...[
-                      const SizedBox(height: 12),
-                      _SuperpowerTurnGuide(
-                        assistantText: message.text,
-                        onRunPrompt: _submitPrompt,
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -5095,15 +5207,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           );
         },
       ),
-    );
-  }
-
-  bool _shouldShowSuperpowerTurnGuide(int index, ChatMessage message) {
-    return shouldShowSuperpowerTurnGuide(
-      mode: _uiMode,
-      message: message,
-      isLatestMessage: index == _messages.length - 1,
-      chatBusy: _activeChat.busy,
     );
   }
 

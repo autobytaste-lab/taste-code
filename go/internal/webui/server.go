@@ -263,6 +263,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/git/status", server.handleGitStatus)
 	mux.HandleFunc("/api/git/checkout", server.handleGitCheckout)
 	mux.HandleFunc("/api/git/action", server.handleGitAction)
+	mux.HandleFunc("/api/git/apply-patch", server.handleGitApplyPatch)
 	mux.HandleFunc("/api/git/comments", server.handleGitComments)
 	mux.HandleFunc("/api/logs", server.handleLogs)
 	mux.HandleFunc("/api/ui/errors", server.handleUIErrors)
@@ -675,6 +676,11 @@ type gitActionRequest struct {
 	Message string `json:"message,omitempty"`
 	Target  string `json:"target,omitempty"`
 	Tag     string `json:"tag,omitempty"`
+}
+
+type gitApplyPatchRequest struct {
+	Patch   string `json:"patch"`
+	Reverse bool   `json:"reverse,omitempty"`
 }
 
 type gitActionResponse struct {
@@ -2611,6 +2617,40 @@ func (s *Server) handleGitAction(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleGitApplyPatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req gitApplyPatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	output, err := applyWorkspaceGitPatch(r.Context(), workspaceRoot, req.Patch, req.Reverse)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "output": output})
+		return
+	}
+	status, statusErr := workspaceGitStatus(r.Context(), workspaceRoot)
+	if statusErr != nil {
+		status.Error = statusErr.Error()
+	}
+	action := "reapply_turn"
+	message := "Latest turn changes reapplied"
+	if req.Reverse {
+		action = "undo_turn"
+		message = "Latest turn changes undone"
+	}
+	writeJSON(w, http.StatusOK, gitActionResponse{
+		Action:  action,
+		Message: message,
+		Output:  output,
+		Status:  status,
+	})
+}
+
 func (s *Server) handleGitComments(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -4350,6 +4390,33 @@ func runWorkspaceGitAction(ctx context.Context, cwd string, req gitActionRequest
 	default:
 		return "", "", fmt.Errorf("unsupported git action %q", req.Action)
 	}
+}
+
+func applyWorkspaceGitPatch(ctx context.Context, cwd string, patch string, reverse bool) (string, error) {
+	if strings.TrimSpace(patch) == "" {
+		return "", fmt.Errorf("patch is required")
+	}
+	root, err := gitOutput(ctx, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("git repository not found: %w", err)
+	}
+	root = strings.TrimSpace(root)
+	args := []string{"apply", "--whitespace=nowarn"}
+	if reverse {
+		args = append(args, "--reverse")
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(patch)
+	data, err := cmd.CombinedOutput()
+	output := strings.TrimSpace(string(data))
+	if err != nil {
+		if output != "" {
+			return output, fmt.Errorf("git apply failed: %s", output)
+		}
+		return output, fmt.Errorf("git apply failed: %w", err)
+	}
+	return output, nil
 }
 
 func commitWorkspaceChanges(ctx context.Context, root string, message string) (string, string, error) {

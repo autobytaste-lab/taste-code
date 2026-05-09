@@ -196,7 +196,7 @@ class _Header extends StatelessWidget {
                       'AutoByTaste',
                       style: TextStyle(
                         color: const Color(0xff171c28),
-                        fontWeight: FontWeight.w400,
+                        fontWeight: _appFontWeight,
                         fontSize: titleBarLabelSize,
                       ),
                     ),
@@ -217,7 +217,7 @@ class _Header extends StatelessWidget {
                       style: const TextStyle(
                         color: _text,
                         fontSize: 14,
-                        fontWeight: FontWeight.w400,
+                        fontWeight: _appFontWeight,
                       ),
                     ),
                   ),
@@ -236,7 +236,7 @@ class _Header extends StatelessWidget {
                           style: const TextStyle(
                             color: _yellow,
                             fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: _appStrongFontWeight,
                           ),
                         ),
                       ),
@@ -388,7 +388,7 @@ class _SuperpowerGateBadge extends StatelessWidget {
               style: TextStyle(
                 color: _yellow,
                 fontSize: fontSize,
-                fontWeight: FontWeight.w500,
+                fontWeight: _appStrongFontWeight,
               ),
             ),
           ],
@@ -525,7 +525,7 @@ class _ModeBadge extends StatelessWidget {
                 style: TextStyle(
                   color: selected ? _yellow : _muted,
                   fontSize: fontSize,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: _appFontWeight,
                 ),
               ),
             ],
@@ -637,7 +637,7 @@ class _CommitButton extends StatelessWidget {
             SizedBox(width: mobile ? 7 : 5),
             const Text(
               'Commit',
-              style: TextStyle(color: _text, fontWeight: FontWeight.w400),
+              style: TextStyle(color: _text, fontWeight: _appFontWeight),
             ),
             SizedBox(width: mobile ? 4 : 3),
             Icon(Icons.expand_more, size: chevronSize, color: _muted),
@@ -715,12 +715,12 @@ class _DiffBadge extends StatelessWidget {
         children: [
           Text(
             '+${totals.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
+            style: const TextStyle(color: _green, fontWeight: _appFontWeight),
           ),
           const SizedBox(width: 4),
           Text(
             '-${totals.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
+            style: const TextStyle(color: _red, fontWeight: _appFontWeight),
           ),
           SizedBox(width: mobile ? 7 : 5),
           Icon(Icons.vertical_split_outlined, size: iconSize, color: _muted),
@@ -739,6 +739,7 @@ class _MessageView extends StatelessWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
+    this.turnChangeControls,
     this.isLatestAssistant = false,
   });
 
@@ -750,6 +751,7 @@ class _MessageView extends StatelessWidget {
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
+  final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
 
   @override
@@ -801,7 +803,11 @@ class _MessageView extends StatelessWidget {
                       ),
                       child: SelectableText(
                         message.text,
-                        style: const TextStyle(color: _text, height: 1.35),
+                        style: const TextStyle(
+                          color: _conversationText,
+                          fontWeight: _conversationFontWeight,
+                          height: 1.35,
+                        ),
                       ),
                     ),
                   ),
@@ -857,6 +863,7 @@ class _MessageView extends StatelessWidget {
                 isLatestAssistant: isLatestAssistant,
                 assistantText: message.text,
                 turnSummary: hasToolActivity ? turnSummary : null,
+                turnChangeControls: turnChangeControls,
               ),
             ] else if (!message.turnDone) ...[
               const SizedBox(height: 12),
@@ -875,6 +882,7 @@ class _MessageView extends StatelessWidget {
               _TurnActivitySummary(
                 display: fileOnlyActivity,
                 onStopRunningTool: onStopTurn,
+                turnChangeControls: turnChangeControls,
                 workspacePath: workspacePath,
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenBrowserTarget: onOpenBrowserTarget,
@@ -956,7 +964,7 @@ class _AssistantTurnStatusLine extends StatelessWidget {
             style: const TextStyle(
               color: _muted,
               fontSize: 12,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
             ),
           ),
         ],
@@ -980,7 +988,7 @@ class _AssistantThinkingLine extends StatelessWidget {
           style: TextStyle(
             color: _muted,
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
           ),
         ),
       ],
@@ -1078,7 +1086,7 @@ class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                             letterSpacing: 0,
                           ),
                         )
@@ -1089,7 +1097,7 @@ class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
                           style: TextStyle(
                             color: titleColor,
                             fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                           ),
                         ),
                 ),
@@ -1245,7 +1253,7 @@ class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
                           ? _toolRunningText
                           : color,
                       fontSize: _responsiveToolCallFontSize(context),
-                      fontWeight: FontWeight.w400,
+                      fontWeight: _appFontWeight,
                     ),
                   ),
                 ),
@@ -1703,7 +1711,7 @@ class _ArtifactLinkChip extends StatelessWidget {
                     style: const TextStyle(
                       color: _text,
                       fontSize: 12,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: _appFontWeight,
                     ),
                   ),
                 ),
@@ -1754,7 +1762,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
           style: TextStyle(
             color: color,
             fontSize: fontSize,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
             decoration: TextDecoration.underline,
             decorationColor: color,
           ),
@@ -1913,6 +1921,7 @@ List<Widget> _buildConversationElementWidgets(
   required bool isLatestAssistant,
   String assistantText = '',
   TurnToolSummary? turnSummary,
+  TurnChangeSummaryControls? turnChangeControls,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -1950,6 +1959,7 @@ List<Widget> _buildConversationElementWidgets(
       _TurnActivitySummary(
         display: display,
         onStopRunningTool: onStopTurn,
+        turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
@@ -2044,7 +2054,8 @@ class _AssistantTextBlock extends StatelessWidget {
       onOpenArtifact;
 
   static const _style = TextStyle(
-    color: _text,
+    color: _conversationText,
+    fontWeight: _conversationFontWeight,
     height: 1.55,
     fontSize: _assistantBodyFontSize,
   );
@@ -2246,8 +2257,8 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
   TextStyle baseStyle,
 ) {
   final body = baseStyle.copyWith(
-    color: _text,
-    fontWeight: FontWeight.w400,
+    color: _conversationText,
+    fontWeight: _conversationFontWeight,
     fontSize: _assistantBodyFontSize,
   );
   final compact = body.copyWith(fontSize: 13);
@@ -2264,15 +2275,15 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     pPadding: const EdgeInsets.only(bottom: 7),
     a: body.copyWith(color: _blue, decoration: TextDecoration.underline),
     em: body.copyWith(color: _muted, fontStyle: FontStyle.italic),
-    strong: body.copyWith(fontWeight: FontWeight.w400, color: _text),
+    strong: body.copyWith(fontWeight: _appFontWeight, color: _conversationText),
     del: body.copyWith(
       color: _muted,
       decoration: TextDecoration.lineThrough,
     ),
     h1: body.copyWith(fontSize: 14, color: _yellow),
     h2: body.copyWith(fontSize: 14, color: _yellow),
-    h3: body.copyWith(fontSize: 13, color: _text),
-    h4: body.copyWith(fontSize: 13, color: _text),
+    h3: body.copyWith(fontSize: 13, color: _conversationText),
+    h4: body.copyWith(fontSize: 13, color: _conversationText),
     h5: compact,
     h6: compact.copyWith(color: _muted),
     h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
@@ -2316,11 +2327,11 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
 
 class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
   static const _base = TextStyle(
-    color: Color(0xfff2f4f8),
+    color: _conversationText,
     fontFamily: 'Menlo',
     fontSize: 12,
     height: 1.45,
-    fontWeight: FontWeight.w400,
+    fontWeight: _conversationFontWeight,
   );
 
   @override
@@ -2515,6 +2526,58 @@ Duration _streamingSectionDelay(int index) {
   return Duration(milliseconds: math.min(index * 45, 140));
 }
 
+class TurnChangeSummaryControls {
+  const TurnChangeSummaryControls({
+    required this.reverted,
+    required this.busy,
+    required this.error,
+    required this.onPressed,
+  });
+
+  final bool reverted;
+  final bool busy;
+  final String error;
+  final VoidCallback onPressed;
+
+  String get tooltip =>
+      reverted ? 'Reapply latest turn changes' : 'Undo latest turn changes';
+
+  IconData get icon => reverted ? Icons.redo : Icons.undo;
+}
+
+class _TurnChangeSummaryButton extends StatelessWidget {
+  const _TurnChangeSummaryButton({required this.controls});
+
+  final TurnChangeSummaryControls controls;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: controls.busy ? 'Applying latest turn patch' : controls.tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: controls.busy ? null : controls.onPressed,
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: Center(
+            child: controls.busy
+                ? const SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: _yellow,
+                    ),
+                  )
+                : Icon(controls.icon, size: 16, color: _yellow),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TurnSummaryFileRow extends StatelessWidget {
   const _TurnSummaryFileRow({
     required this.file,
@@ -2553,7 +2616,7 @@ class _TurnSummaryFileRow extends StatelessWidget {
           style: const TextStyle(
             color: _green,
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
           ),
         ),
         const SizedBox(width: 6),
@@ -2562,7 +2625,7 @@ class _TurnSummaryFileRow extends StatelessWidget {
           style: const TextStyle(
             color: _red,
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
           ),
         ),
       ],
@@ -2574,6 +2637,7 @@ class _TurnActivitySummary extends StatefulWidget {
   const _TurnActivitySummary({
     required this.display,
     this.onStopRunningTool,
+    this.turnChangeControls,
     required this.workspacePath,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
@@ -2582,6 +2646,7 @@ class _TurnActivitySummary extends StatefulWidget {
 
   final TurnActivitySummaryDisplay display;
   final VoidCallback? onStopRunningTool;
+  final TurnChangeSummaryControls? turnChangeControls;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
@@ -2623,6 +2688,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         display.tools.isNotEmpty || display.changedFiles.isNotEmpty;
     final changedFiles = display.changedFiles.take(8).toList();
     final extraFiles = display.changedFiles.length - changedFiles.length;
+    final controls = widget.turnChangeControls;
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
       onTap: !hasExpandedDetails
@@ -2674,7 +2740,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                             letterSpacing: 0,
                           ),
                         )
@@ -2685,7 +2751,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                           style: TextStyle(
                             color: titleColor,
                             fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                             letterSpacing: 0,
                           ),
                         ),
@@ -2693,6 +2759,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 if (running && widget.onStopRunningTool != null) ...[
                   const SizedBox(width: 6),
                   _ToolStopButton(onStop: widget.onStopRunningTool!),
+                ] else if (controls != null) ...[
+                  const SizedBox(width: 6),
+                  _TurnChangeSummaryButton(controls: controls),
                 ] else if (!running && latestTool == null) ...[
                   const SizedBox(width: 8),
                   Icon(
@@ -2703,6 +2772,19 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 ],
               ],
             ),
+            if ((controls?.error.trim().isNotEmpty ?? false)) ...[
+              const SizedBox(height: 6),
+              Text(
+                controls!.error,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _red,
+                  fontSize: 12,
+                  height: 1.25,
+                ),
+              ),
+            ],
             if (_expanded) ...[
               const SizedBox(height: 8),
               for (final toolDisplay in display.tools) ...[
@@ -2766,7 +2848,7 @@ class _SummaryPill extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 11,
-        fontWeight: FontWeight.w400,
+        fontWeight: _appFontWeight,
       ),
     );
   }
@@ -2812,7 +2894,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
   Widget build(BuildContext context) {
     final effectiveStyle = widget.style.copyWith(
       color: Colors.white,
-      fontWeight: widget.style.fontWeight ?? FontWeight.w400,
+      fontWeight: widget.style.fontWeight ?? _appFontWeight,
       letterSpacing: widget.style.letterSpacing ?? 0,
     );
     return AnimatedBuilder(
@@ -2935,7 +3017,7 @@ class _ToolRowState extends State<_ToolRow> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: _responsiveToolCallFontSize(context),
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                             letterSpacing: 0,
                           ),
                         )
@@ -2955,7 +3037,7 @@ class _ToolRowState extends State<_ToolRow> {
                               style: TextStyle(
                                 color: titleColor,
                                 fontSize: _responsiveToolCallFontSize(context),
-                                fontWeight: FontWeight.w400,
+                                fontWeight: _appFontWeight,
                                 letterSpacing: 0,
                               ),
                             ),
@@ -3121,7 +3203,7 @@ class _ToolStatusIndicator extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: _responsiveToolCallFontSize(context),
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                     letterSpacing: 0,
                   ),
                 )
@@ -3131,7 +3213,7 @@ class _ToolStatusIndicator extends StatelessWidget {
                   style: TextStyle(
                     color: success ? _muted : color,
                     fontSize: _responsiveToolCallFontSize(context),
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                     letterSpacing: 0,
                   ),
                 ),
@@ -3154,7 +3236,7 @@ class _ToolDeltaChip extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: _responsiveToolCallFontSize(context),
-        fontWeight: FontWeight.w400,
+        fontWeight: _appFontWeight,
       ),
     );
   }
@@ -3431,7 +3513,7 @@ class _PatchPreviewLine extends StatelessWidget {
           fontSize: _responsiveToolCallDetailFontSize(context),
           height: 1.25,
           fontFamily: 'monospace',
-          fontWeight: added || removed ? FontWeight.w400 : FontWeight.w400,
+          fontWeight: added || removed ? _appFontWeight : _appFontWeight,
         ),
       ),
     );
@@ -3465,7 +3547,7 @@ class _ShortDetailLine extends StatelessWidget {
               style: TextStyle(
                 color: _muted,
                 fontSize: _responsiveToolCallFontSize(context),
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -3577,7 +3659,7 @@ class _AskPromptViewState extends State<_AskPromptView> {
                     answered ? 'Answered: ${ask.answer}' : ask.question,
                     style: const TextStyle(
                       color: _text,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: _appFontWeight,
                       height: 1.35,
                     ),
                   ),
@@ -3843,7 +3925,7 @@ class _QuickAskAnswerRow extends StatelessWidget {
                 style: const TextStyle(
                   color: _text,
                   fontSize: 12,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: _appFontWeight,
                   height: 1.1,
                 ),
               ),
@@ -3919,7 +4001,7 @@ class _AskOptionButton extends StatelessWidget {
                             ? _blue
                             : _muted,
                     fontSize: 11,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: _appStrongFontWeight,
                   ),
                 ),
               ),

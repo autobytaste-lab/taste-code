@@ -51,42 +51,4 @@ void main() {
       isFalse,
     );
   });
-
-  test('superpower turn guide is hidden after turn completion', () {
-    final completed = ChatMessage.assistant('Done with superpowers')
-      ..markTurnDone();
-
-    expect(
-      shouldShowSuperpowerTurnGuide(
-        mode: TasteCodeUIMode.superpower,
-        message: completed,
-        isLatestMessage: true,
-        chatBusy: false,
-      ),
-      isFalse,
-    );
-  });
-
-  test('superpower turn guide is visible only for non-latest busy turn', () {
-    final previous = ChatMessage.assistant('Use the brainstorming skill next');
-
-    expect(
-      shouldShowSuperpowerTurnGuide(
-        mode: TasteCodeUIMode.superpower,
-        message: previous,
-        isLatestMessage: false,
-        chatBusy: true,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldShowSuperpowerTurnGuide(
-        mode: TasteCodeUIMode.defaultMode,
-        message: previous,
-        isLatestMessage: false,
-        chatBusy: true,
-      ),
-      isFalse,
-    );
-  });
 }

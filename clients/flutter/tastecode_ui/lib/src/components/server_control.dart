@@ -457,7 +457,7 @@ class _MobileDiagnosticRow extends StatelessWidget {
               style: TextStyle(
                 color: valueColor ?? _text,
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: _appStrongFontWeight,
               ),
             ),
           ),

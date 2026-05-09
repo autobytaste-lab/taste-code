@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
@@ -3028,5 +3029,85 @@ func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
 	}
 	if !strings.Contains(string(statusData), `"status": "fix_started"`) {
 		t.Fatalf("unexpected fix status file:\n%s", string(statusData))
+	}
+}
+
+func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+	root := slashDoctorDiagnosticsRoot(&CommandContext{CWD: workspace})
+
+	writeIssues := func(sessionID string, issueCount int, issues []map[string]any) {
+		t.Helper()
+		issuesDir := filepath.Join(root, sessionID)
+		if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(map[string]any{
+			"session_id":     sessionID,
+			"workspace_root": workspace,
+			"updated_at":     "2026-05-09T00:00:00Z",
+			"total_events":   issueCount,
+			"issue_count":    issueCount,
+			"issues":         issues,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeIssues("needs-fix-a", 1, []map[string]any{{"fingerprint": "bash:a", "tool_name": "bash", "count": 1, "latest_error": "exit status 1"}})
+	writeIssues("clean-session", 0, nil)
+	writeIssues("needs-fix-b", 1, []map[string]any{{"fingerprint": "browser:b", "tool_name": "browser", "count": 1, "latest_error": "timeout"}})
+
+	var prompts []string
+	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		prompts = append(prompts, job.Prompt)
+		return nil
+	})
+	defer restore()
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --fix all")
+	if err != nil {
+		t.Fatalf("execute /doctor --fix all: %v", err)
+	}
+	for _, want := range []string{
+		"Doctor auto-fix all",
+		"Sessions         3 total, 2 started, 1 skipped, 0 failed",
+		"Approval         explicit /doctor --fix all",
+		"Verification     each fix agent must re-check",
+		"started  needs-fix-a",
+		"skipped  clean-session",
+		"started  needs-fix-b",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --fix all output missing %q:\n%s", want, out)
+		}
+	}
+	if len(prompts) != 2 {
+		deadline := time.Now().Add(2 * time.Second)
+		for len(prompts) != 2 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if len(prompts) != 2 {
+		t.Fatalf("expected 2 fix agents, got %d", len(prompts))
+	}
+	for _, prompt := range prompts {
+		if !strings.Contains(prompt, "Research the diagnostics files") || !strings.Contains(prompt, "Check whether the issue is fixed") {
+			t.Fatalf("fix prompt missing research/verification instructions:\n%s", prompt)
+		}
+	}
+	for _, sessionID := range []string{"needs-fix-a", "needs-fix-b"} {
+		if _, err := os.Stat(filepath.Join(root, sessionID, "fix_status.json")); err != nil {
+			t.Fatalf("expected fix_status for %s: %v", sessionID, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "clean-session", "fix_status.json")); !os.IsNotExist(err) {
+		t.Fatalf("clean session should not get fix_status.json, err=%v", err)
 	}
 }

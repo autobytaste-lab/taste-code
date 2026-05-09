@@ -2,13 +2,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
+Future<void> pumpUiTick(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 120));
+}
+
+Finder modeToggleFinder(WidgetTester tester) {
+  final badge = find.byKey(const ValueKey('mode-toggle-badge'));
+  if (badge.evaluate().isNotEmpty) {
+    return badge.first;
+  }
+  final tooltips = [
+    find.byTooltip('Switch to GSD Product Builder mode'),
+    find.byTooltip('Switch to Superpower workflow mode'),
+    find.byTooltip('Switch to default chat mode'),
+  ];
+  for (final tooltip in tooltips) {
+    if (tooltip.evaluate().isNotEmpty) {
+      return tooltip.first;
+    }
+  }
+  return badge.first;
+}
+
 Future<void> switchToGsdMode(WidgetTester tester) async {
   for (var i = 0; i < 4; i += 1) {
     if (find.text('GSD Product Builder').evaluate().isNotEmpty) {
       return;
     }
-    await tester.tap(find.byKey(const ValueKey('mode-toggle-badge')).first);
-    await tester.pumpAndSettle();
+    await tester.tap(modeToggleFinder(tester));
+    await pumpUiTick(tester);
+  }
+}
+
+Future<void> switchToSuperpowerMode(WidgetTester tester) async {
+  for (var i = 0; i < 4; i += 1) {
+    if (find.text('Superpower workflow').evaluate().isNotEmpty ||
+        find.byTooltip('Switch to default chat mode').evaluate().isNotEmpty) {
+      return;
+    }
+    await tester.tap(modeToggleFinder(tester));
+    await pumpUiTick(tester);
   }
 }
 
@@ -33,7 +67,8 @@ void main() {
     expect(find.text('runtime offline'), findsNothing);
   });
 
-  testWidgets('superpower mode keeps Todos and Review tabs visible on desktop',
+  testWidgets(
+      'superpower mode opens right sidebar tab and keeps default new-chat composer',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -44,15 +79,20 @@ void main() {
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
     await tester.pumpAndSettle();
+    await openFreshNewChat(tester);
 
-    await tester.tap(find.byKey(const ValueKey('mode-toggle-badge')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mode-toggle-badge')).first);
-    await tester.pumpAndSettle();
+    await switchToSuperpowerMode(tester);
 
     expect(find.text('Todos'), findsWidgets);
     expect(find.text('Review'), findsWidgets);
     expect(find.text('Superpower'), findsWidgets);
+    expect(find.text('Superpower workflow'), findsOneWidget);
+    expect(find.text('No active workflow'), findsOneWidget);
+
+    expect(find.text('Superpower Mode'), findsNothing);
+    expect(find.textContaining('Run Superpowers workflows'), findsNothing);
+    expect(find.text('Start brainstorming'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
   });
 
   testWidgets('gsd mode opens a closable and restorable right-panel tab',
@@ -198,6 +238,34 @@ void main() {
 
     expect(find.text('Read-only output'), findsWidgets);
     expect(find.text('New Terminal'), findsNothing);
+  });
+
+  testWidgets(
+      'mobile superpower mode keeps composer default and uses review drawer tab',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+    await openFreshNewChat(tester);
+
+    await switchToSuperpowerMode(tester);
+
+    expect(find.text('Superpower Mode'), findsNothing);
+    expect(find.textContaining('Run Superpowers workflows'), findsNothing);
+    expect(find.byType(TextField), findsWidgets);
+
+    await tester.tap(find.byTooltip('Open review panel').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Superpower workflow'), findsOneWidget);
+    expect(find.text('No active workflow'), findsOneWidget);
+    expect(find.text('Start brainstorming'), findsOneWidget);
   });
 
   testWidgets('server control shows mobile diagnostics and push status',

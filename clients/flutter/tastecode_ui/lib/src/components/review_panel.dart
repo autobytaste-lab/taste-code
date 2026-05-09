@@ -6,6 +6,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.diff,
     required this.todos,
     required this.latestTurnSummary,
+    required this.latestTurnChangeControls,
     required this.selectedArtifactPath,
     required this.selectedMarkdownArtifactPath,
     required this.markdownTabs,
@@ -48,6 +49,7 @@ class _ReviewPanel extends StatelessWidget {
   final RuntimeDiff? diff;
   final List<TodoListItem> todos;
   final TurnToolSummary? latestTurnSummary;
+  final TurnChangeSummaryControls? latestTurnChangeControls;
   final String selectedArtifactPath;
   final String selectedMarkdownArtifactPath;
   final List<_MarkdownArtifactTab> markdownTabs;
@@ -265,6 +267,13 @@ class _ReviewPanel extends StatelessWidget {
                         value: reviewDiffScope,
                         onChanged: onReviewDiffScopeChanged,
                       ),
+                      if (reviewDiffScope == ReviewDiffScope.latestTurn &&
+                          latestTurnChangeControls != null) ...[
+                        const SizedBox(width: 8),
+                        _TurnChangeSummaryButton(
+                          controls: latestTurnChangeControls!,
+                        ),
+                      ],
                       const Spacer(),
                       const Icon(Icons.more_horiz, size: 18, color: _muted),
                       const SizedBox(width: 12),
@@ -276,13 +285,13 @@ class _ReviewPanel extends StatelessWidget {
                       Text(
                         '+${headerTotals.added}',
                         style: const TextStyle(
-                            color: _green, fontWeight: FontWeight.w400),
+                            color: _green, fontWeight: _appFontWeight),
                       ),
                       const SizedBox(width: 4),
                       Text(
                         '-${headerTotals.removed}',
                         style: const TextStyle(
-                            color: _red, fontWeight: FontWeight.w400),
+                            color: _red, fontWeight: _appFontWeight),
                       ),
                     ],
                   )
@@ -291,18 +300,27 @@ class _ReviewPanel extends StatelessWidget {
                     children: [
                       Icon(Icons.route_outlined, size: 16, color: _yellow),
                       SizedBox(width: 8),
-                      Text(
-                        'GSD Product Builder',
-                        style: TextStyle(
-                          color: _text,
-                          fontWeight: FontWeight.w400,
-                          fontSize: 14,
+                      Expanded(
+                        child: Text(
+                          'GSD Product Builder',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _text,
+                            fontWeight: _appFontWeight,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
-                      Spacer(),
-                      Text(
-                        'plan • build • ship',
-                        style: TextStyle(color: _muted, fontSize: 12),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'plan • build • ship',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(color: _muted, fontSize: 12),
+                        ),
                       ),
                     ],
                   )
@@ -311,20 +329,29 @@ class _ReviewPanel extends StatelessWidget {
                     children: [
                       const Icon(Icons.bolt, size: 16, color: _blue),
                       const SizedBox(width: 8),
-                      const Text(
-                        'Superpower workflow',
-                        style: TextStyle(
-                          color: _text,
-                          fontWeight: FontWeight.w400,
-                          fontSize: 14,
+                      const Expanded(
+                        child: Text(
+                          'Superpower workflow',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _text,
+                            fontWeight: _appFontWeight,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        superpowerState.active
-                            ? superpowerState.status
-                            : 'inactive',
-                        style: const TextStyle(color: _muted, fontSize: 12),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          superpowerState.active
+                              ? superpowerState.status
+                              : 'inactive',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(color: _muted, fontSize: 12),
+                        ),
                       ),
                     ],
                   )
@@ -601,7 +628,7 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
             value.label,
             style: const TextStyle(
               color: _text,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
               fontSize: 14,
             ),
           ),
@@ -627,7 +654,7 @@ class _TodoProgressHeader extends StatelessWidget {
           'Todo progress',
           style: TextStyle(
             color: _text,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
             fontSize: 14,
           ),
         ),
@@ -637,7 +664,7 @@ class _TodoProgressHeader extends StatelessWidget {
           style: const TextStyle(
             color: _green,
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
           ),
         ),
         const _TerminalSplitDivider(axis: Axis.vertical),
@@ -711,7 +738,7 @@ class _TodoProgressCard extends StatelessWidget {
                   'Current plan',
                   style: TextStyle(
                     color: _text,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                     fontSize: 12,
                   ),
                 ),
@@ -721,7 +748,7 @@ class _TodoProgressCard extends StatelessWidget {
                 style: TextStyle(
                   color: progressColor,
                   fontSize: 12,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: _appFontWeight,
                 ),
               ),
             ],
@@ -792,8 +819,8 @@ class _TodoSidebarTile extends StatelessWidget {
                     fontSize: 12,
                     height: 1.35,
                     fontWeight: todo.status == TodoStatus.inProgress
-                        ? FontWeight.w400
-                        : FontWeight.w400,
+                        ? _appFontWeight
+                        : _appFontWeight,
                     decoration: todo.status == TodoStatus.completed
                         ? TextDecoration.lineThrough
                         : TextDecoration.none,
@@ -809,7 +836,7 @@ class _TodoSidebarTile extends StatelessWidget {
                       color: _muted,
                       fontSize: 11,
                       height: 1.25,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: _appFontWeight,
                     ),
                   ),
                 ],
@@ -859,7 +886,7 @@ class _ReviewModeTab extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: selected ? _text : _muted,
-                fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
+                fontWeight: selected ? _appFontWeight : _appFontWeight,
                 fontSize: 13,
               ),
             ),
@@ -981,7 +1008,7 @@ class _BrowserPanelHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: _text,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
               fontSize: 13,
             ),
           ),
@@ -1048,7 +1075,7 @@ class _MarkdownArtifactHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: _text,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
               fontSize: 13,
             ),
           ),
@@ -1306,7 +1333,7 @@ class _MermaidDiagramCard extends StatelessWidget {
                 style: const TextStyle(
                   color: _yellow,
                   fontSize: 12,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: _appFontWeight,
                 ),
               ),
             ],
@@ -1934,7 +1961,7 @@ class _ReviewDiffBaselineNotice extends StatelessWidget {
               style: const TextStyle(
                 color: _muted,
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
                 height: 1.25,
               ),
             ),
@@ -1978,7 +2005,7 @@ class _ReviewDiffNotice extends StatelessWidget {
               style: TextStyle(
                 color: color,
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
                 height: 1.3,
               ),
             ),
@@ -2025,7 +2052,7 @@ class _SelectedArtifactNotice extends StatelessWidget {
               style: TextStyle(
                 color: matched ? _blue : _muted,
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -2090,7 +2117,7 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
                           style: TextStyle(
                             color: widget.selected ? _blue : _text,
                             fontSize: 13,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: _appFontWeight,
                           ),
                         ),
                       ),
@@ -2100,7 +2127,7 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
                         style: const TextStyle(
                           color: Color(0xff35df8c),
                           fontSize: 13,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: _appFontWeight,
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -2109,7 +2136,7 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
                         style: const TextStyle(
                           color: Color(0xffff4f61),
                           fontSize: 13,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: _appFontWeight,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2157,7 +2184,7 @@ class _DiffFullFileNotice extends StatelessWidget {
             style: TextStyle(
               color: _muted,
               fontSize: 13,
-              fontWeight: FontWeight.w400,
+              fontWeight: _appFontWeight,
             ),
           ),
         ),
@@ -2177,7 +2204,7 @@ class _DiffFullFileNotice extends StatelessWidget {
               style: TextStyle(
                 color: _text,
                 fontSize: 13,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -2258,7 +2285,7 @@ class _DiffCodeLineView extends StatelessWidget {
           style: const TextStyle(
             color: _muted,
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: _appFontWeight,
           ),
         ),
       );
@@ -2313,7 +2340,7 @@ class _DiffCodeLineView extends StatelessWidget {
                 fontFamily: 'Menlo',
                 fontSize: _reviewDiffFontSize,
                 height: _reviewDiffLineHeight,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
@@ -2329,7 +2356,7 @@ class _DiffCodeLineView extends StatelessWidget {
                     fontFamily: 'Menlo',
                     fontSize: _reviewDiffFontSize,
                     height: _reviewDiffLineHeight,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: _appFontWeight,
                   ),
                   children: _diffCodeSpans(line.text),
                 ),
@@ -2381,19 +2408,19 @@ class _DiffFileCard extends StatelessWidget {
               style: TextStyle(
                 color: selected ? _blue : _text,
                 fontSize: 12,
-                fontWeight: FontWeight.w400,
+                fontWeight: _appFontWeight,
               ),
             ),
           ),
           const SizedBox(width: 8),
           Text(
             '+${file.added}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w400),
+            style: const TextStyle(color: _green, fontWeight: _appFontWeight),
           ),
           const SizedBox(width: 6),
           Text(
             '-${file.removed}',
-            style: const TextStyle(color: _red, fontWeight: FontWeight.w400),
+            style: const TextStyle(color: _red, fontWeight: _appFontWeight),
           ),
         ],
       ),
