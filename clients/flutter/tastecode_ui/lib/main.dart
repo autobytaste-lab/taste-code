@@ -20,6 +20,7 @@ part 'src/components/terminal_panel.dart';
 part 'src/components/composer.dart';
 part 'src/components/server_control.dart';
 part 'src/components/superpower_panel.dart';
+part 'src/components/mobile_workspace.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 part 'src/data/mobile_runtime_models.dart';
@@ -4122,6 +4123,28 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                                     20,
                                                   ),
                                             mobileLayout: mobileLayout,
+                                          ),
+                                        if (mobileLayout)
+                                          _MobileWorkspaceSections(
+                                            projectPanel:
+                                                _buildProjectSidebar(),
+                                            reviewPanel: _buildReviewPanel(),
+                                            terminalPanel: _TerminalPanel(
+                                              terminals: _embeddedTerminals,
+                                              activeTerminalId:
+                                                  _activeEmbeddedTerminal?.id,
+                                              onSelectTerminal: (id) {
+                                                setState(() {
+                                                  _activeEmbeddedTerminalId =
+                                                      id;
+                                                });
+                                              },
+                                              onCreateTerminal: _createTerminal,
+                                              onCloseTerminal: _closeTerminal,
+                                              onClear:
+                                                  _clearActiveTerminalHistory,
+                                              onResizeHeight: (_) {},
+                                            ),
                                           ),
                                       ],
                                     ),

@@ -56,4 +56,23 @@ void main() {
     expect(find.text('Open Public Runtime'), findsOneWidget);
     expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
   });
+
+  testWidgets(
+      'mobile layout keeps current panels as inline expandable sections',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Workspace panels'), findsOneWidget);
+    expect(find.text('Project'), findsOneWidget);
+    expect(find.text('Review'), findsWidgets);
+    expect(find.text('Terminal output'), findsOneWidget);
+  });
 }
