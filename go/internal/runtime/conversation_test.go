@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"sync/atomic"
@@ -1049,6 +1050,57 @@ func (e releaseByToolExecutor) Execute(ctx context.Context, toolName string, inp
 	return "ok " + toolName, nil
 }
 
+type failingToolDiagnosticsRecorder struct{}
+
+func (f failingToolDiagnosticsRecorder) RecordToolFailure(ToolErrorDiagnosticEvent) error {
+	return fmt.Errorf("diagnostics write failed")
+}
+
+type staticHookRunner struct {
+	pre *HookResult
+}
+
+func (h staticHookRunner) RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult {
+	if h.pre == nil {
+		return &HookResult{}
+	}
+	return h.pre
+}
+
+func (h staticHookRunner) RunPostToolUse(toolName, input, output string, abortSignal *HookAbortSignal) *HookResult {
+	return &HookResult{}
+}
+
+func (h staticHookRunner) RunPostToolUseFailure(toolName, input, errorOutput string, abortSignal *HookAbortSignal) *HookResult {
+	return &HookResult{}
+}
+
+func (h staticHookRunner) RunPreToolUseWithContext(toolName, input string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
+	return h.RunPreToolUse(toolName, input, abortSignal)
+}
+
+func (h staticHookRunner) RunPostToolUseWithContext(toolName, input, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
+	return h.RunPostToolUse(toolName, input, output, abortSignal)
+}
+
+func (h staticHookRunner) RunPostToolUseFailureWithContext(toolName, input, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
+	return h.RunPostToolUseFailure(toolName, input, errorOutput, abortSignal)
+}
+
+func diagnosticsIssuesPath(root, sessionID string) string {
+	return filepath.Join(root, ".tastecode", "diagnostics", sessionID, "issues.json")
+}
+
+func assertNoDiagnosticsSummary(t *testing.T, root, sessionID string) {
+	t.Helper()
+	path := diagnosticsIssuesPath(root, sessionID)
+	if _, err := os.Stat(path); err == nil {
+		t.Fatalf("diagnostics summary exists at %s", path)
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("stat diagnostics summary: %v", err)
+	}
+}
+
 func waitForToolStart(t *testing.T, started <-chan string) {
 	t.Helper()
 	select {
@@ -1066,6 +1118,160 @@ func waitForToolResult(t *testing.T, results <-chan string) string {
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for streamed tool result")
 		return ""
+	}
+}
+
+func TestConversationRuntimeRecordsToolErrorDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(root)
+	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
+		WorkspaceRoot: root,
+		SessionID:     sess.SessionID,
+	})
+	rt := New(sess, nil,
+		WithToolExecutor(fakeToolExecutor{output: "partial output", err: fmt.Errorf("exit status 1")}),
+		WithToolErrorDiagnostics(recorder),
+	)
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		Type:      types.EventToolUse,
+		ToolUseID: "toolu_diag",
+		ToolName:  "bash",
+		ToolInput: `{"command":"false"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool returned error: %v", err)
+	}
+	blocks := result.ToolResults()
+	if len(blocks) != 1 || !blocks[0].IsError {
+		t.Fatalf("expected model-visible tool error, got %#v", result)
+	}
+
+	issues := readToolDiagnosticsSummaryForTest(t, root, sess.SessionID)
+	if issues.TotalEvents != 1 || len(issues.Issues) != 1 {
+		t.Fatalf("unexpected diagnostics: %#v", issues)
+	}
+	if issues.Issues[0].ToolName != "bash" || issues.Issues[0].LatestOutput == "" {
+		t.Fatalf("unexpected issue: %#v", issues.Issues[0])
+	}
+}
+
+func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(root)
+	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
+	rt := New(sess, nil,
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+		WithToolErrorDiagnostics(recorder),
+	)
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "read_file",
+		ToolInput: `{"path":"a.txt"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if blocks := result.ToolResults(); len(blocks) != 1 || blocks[0].IsError {
+		t.Fatalf("expected successful tool result, got %#v", result)
+	}
+	assertNoDiagnosticsSummary(t, root, sess.SessionID)
+}
+
+func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(root)
+	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
+	rt := New(sess, nil,
+		WithPermissionPolicy(NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)),
+		WithToolExecutor(fakeToolExecutor{output: "should not run", err: fmt.Errorf("should not record")}),
+		WithToolErrorDiagnostics(recorder),
+	)
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"a.txt","content":"x"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if blocks := result.ToolResults(); len(blocks) != 1 || !blocks[0].IsError {
+		t.Fatalf("expected permission error tool result, got %#v", result)
+	}
+	assertNoDiagnosticsSummary(t, root, sess.SessionID)
+}
+
+func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(root)
+	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
+	rt := New(sess, nil,
+		WithHookRunner(staticHookRunner{pre: &HookResult{Deny: true, Messages: []string{"blocked by hook"}}}),
+		WithToolExecutor(fakeToolExecutor{output: "should not run", err: fmt.Errorf("should not record")}),
+		WithToolErrorDiagnostics(recorder),
+	)
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "bash",
+		ToolInput: `{"command":"false"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if blocks := result.ToolResults(); len(blocks) != 1 || !blocks[0].IsError {
+		t.Fatalf("expected hook denied tool result, got %#v", result)
+	}
+	assertNoDiagnosticsSummary(t, root, sess.SessionID)
+}
+
+func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(root)
+	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
+	rt := New(sess, nil,
+		WithPermissionPolicy(NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)),
+		WithToolExecutor(fakeToolExecutor{output: "should not run", err: fmt.Errorf("should not record")}),
+		WithToolErrorDiagnostics(recorder),
+	)
+	rt.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"docs/superpowers/plans/demo.md","content":"x"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	if blocks := result.ToolResults(); len(blocks) != 1 || !blocks[0].IsError {
+		t.Fatalf("expected superpower gate tool result, got %#v", result)
+	}
+	assertNoDiagnosticsSummary(t, root, sess.SessionID)
+}
+
+func TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult(t *testing.T) {
+	rt := New(session.New(), nil,
+		WithToolExecutor(fakeToolExecutor{output: "partial output", err: fmt.Errorf("exit status 1")}),
+		WithToolErrorDiagnostics(failingToolDiagnosticsRecorder{}),
+	)
+
+	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
+		ToolUseID: "tool-1",
+		ToolName:  "bash",
+		ToolInput: `{"command":"false"}`,
+	}, NewHookAbortSignal())
+	if err != nil {
+		t.Fatalf("executeTool: %v", err)
+	}
+	blocks := result.ToolResults()
+	if len(blocks) != 1 || !blocks[0].IsError {
+		t.Fatalf("expected failed tool result, got %#v", result)
+	}
+	if !strings.Contains(blocks[0].Output, "exit status 1") {
+		t.Fatalf("tool output changed after diagnostics failure: %q", blocks[0].Output)
 	}
 }
 

@@ -331,6 +331,28 @@ void main() {
     expect(event.state?.skill, 'brainstorming');
   });
 
+  test('Superpower stream connection helper treats state events as connected',
+      () {
+    final stateEvent = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: superpower_state_changed\n'
+      'data: {"state":{"project_id":"proj-1","active":true,"status":"active"}}',
+    );
+    const namedEvent = ProjectSuperpowerStreamEvent(
+      type: 'heartbeat',
+      projectId: 'proj-1',
+      connected: false,
+    );
+    const emptyEvent = ProjectSuperpowerStreamEvent(
+      type: '',
+      projectId: '',
+      connected: false,
+    );
+
+    expect(shouldMarkSuperpowerStreamConnected(stateEvent), isTrue);
+    expect(shouldMarkSuperpowerStreamConnected(namedEvent), isTrue);
+    expect(shouldMarkSuperpowerStreamConnected(emptyEvent), isFalse);
+  });
+
   test('TasteCodeApi sends Superpower milestone requests to project endpoint',
       () async {
     final client = _CaptureJsonClient(
@@ -3008,6 +3030,44 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(state.workflowStage, 'planning');
     expect(state.selectedSkills, ['brainstorming', 'writing-plans']);
     expect(state.isTransformer, isTrue);
+  });
+
+  test('Runtime superpower status converts to active project panel state', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'systematic-debugging',
+      'mode': 'guided',
+      'requirement': 'fix sidebar inactive status',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'debugging',
+      'gate': 'debug_gate',
+      'status': 'active',
+      'next_required': 'hypothesis_tested',
+      'blocked': true,
+      'spec_path': 'docs/spec.md',
+      'spec_commit': 'abc123',
+      'message': 'Running systematic debugging',
+      'milestones': {'context_explored': true, 'hypothesis_tested': false},
+      'selected_skills': ['systematic-debugging'],
+    });
+
+    final state = projectSuperpowerStateFromRuntimeStatus(
+      status,
+      projectId: 'proj-1',
+    );
+
+    expect(state.active, isTrue);
+    expect(state.projectId, 'proj-1');
+    expect(state.skill, 'systematic-debugging');
+    expect(state.status, 'active');
+    expect(state.nextRequired, 'hypothesis_tested');
+    expect(state.blocked, isTrue);
+    expect(state.specPath, 'docs/spec.md');
+    expect(state.specCommit, 'abc123');
+    expect(state.message, 'Running systematic debugging');
+    expect(state.milestones['context_explored'], isTrue);
+    expect(state.milestones['hypothesis_tested'], isFalse);
+    expect(state.selectedSkills, ['systematic-debugging']);
   });
 
   test('RuntimeSuperpowerStatus parses transformer metadata', () {

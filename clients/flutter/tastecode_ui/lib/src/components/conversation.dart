@@ -208,14 +208,20 @@ class _Header extends StatelessWidget {
                 if (!narrow) ...[
                   const SizedBox(width: 8),
                   Flexible(
-                    child: Text(
-                      projectName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _muted,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        projectName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _yellow,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -1562,19 +1568,29 @@ class _ArtifactLinkWrap extends StatelessWidget {
     if (links.isEmpty) {
       return const SizedBox.shrink();
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final link in links.take(10)) ...[
-          _ArtifactLinkChip(
-            link: link,
-            onShowArtifactInReview: onShowArtifactInReview,
-            onOpenBrowserTarget: onOpenBrowserTarget,
-            onOpenArtifact: onOpenArtifact,
-          ),
-          if (link != links.take(10).last) const SizedBox(height: 6),
+    final visibleLinks = links.take(10).toList(growable: false);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0x0df0d35a),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x22f0d35a)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < visibleLinks.length; index++) ...[
+            _ArtifactLinkChip(
+              link: visibleLinks[index],
+              onShowArtifactInReview: onShowArtifactInReview,
+              onOpenBrowserTarget: onOpenBrowserTarget,
+              onOpenArtifact: onOpenArtifact,
+            ),
+            if (index != visibleLinks.length - 1) const SizedBox(height: 4),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -1608,14 +1624,8 @@ class _ArtifactLinkChip extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: Tooltip(
           message: 'Left click to review, right click for actions',
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: _sidebarBackground,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: _line),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             child: Row(
               children: [
                 const Icon(
@@ -2485,60 +2495,89 @@ class _TurnSummaryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Column(
-            children: [
-              for (final file in summary.changedFiles.take(8)) ...[
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: _sidebarBackground,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: _line),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: _sidebarBackground,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _line),
+            ),
+            child: Column(
+              children: [
+                for (var index = 0;
+                    index < summary.changedFiles.take(8).length;
+                    index++) ...[
+                  _TurnSummaryFileRow(
+                    file: summary.changedFiles.take(8).elementAt(index),
+                    workspacePath: workspacePath,
+                    onShowArtifactInReview: onShowArtifactInReview,
+                    onOpenBrowserTarget: onOpenBrowserTarget,
+                    onOpenArtifact: onOpenArtifact,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _InlineArtifactFileLink(
-                          link: ArtifactFileLink.fromPath(
-                            file.path,
-                            workspacePath,
-                          ),
-                          onShowArtifactInReview: onShowArtifactInReview,
-                          onOpenBrowserTarget: onOpenBrowserTarget,
-                          onOpenArtifact: onOpenArtifact,
-                          color: _text,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '+${file.added}',
-                        style: const TextStyle(
-                          color: _green,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '-${file.removed}',
-                        style: const TextStyle(
-                          color: _red,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (file != summary.changedFiles.take(8).last)
-                  const SizedBox(height: 6),
+                  if (index != summary.changedFiles.take(8).length - 1)
+                    const SizedBox(height: 6),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TurnSummaryFileRow extends StatelessWidget {
+  const _TurnSummaryFileRow({
+    required this.file,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final DiffFileSummary file;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _InlineArtifactFileLink(
+            link: ArtifactFileLink.fromPath(
+              file.path,
+              workspacePath,
+            ),
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            color: _text,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '+${file.added}',
+          style: const TextStyle(
+            color: _green,
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '-${file.removed}',
+          style: const TextStyle(
+            color: _red,
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
     );
   }
 }

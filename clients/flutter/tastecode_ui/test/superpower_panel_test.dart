@@ -2,6 +2,58 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
+ProjectSuperpowerState activeSuperpowerState({
+  String nextRequired = 'context_explored',
+  Map<String, bool>? milestones,
+  SuperpowerValidationError? error,
+}) {
+  var state = ProjectSuperpowerState.fromJson({
+    'project_id': 'proj-1',
+    'active': true,
+    'skill': 'brainstorming',
+    'status': 'active',
+    'blocked': true,
+    'next_required': nextRequired,
+    'milestones': milestones ??
+        {
+          'context_explored': false,
+          'visual_companion_decided': false,
+          'clarifying_questions_complete': false,
+        },
+  });
+  if (error != null) {
+    state = state.withError(error);
+  }
+  return state;
+}
+
+Future<void> pumpSuperpowerPanel(
+  WidgetTester tester, {
+  required ProjectSuperpowerState state,
+  bool connected = true,
+  bool busy = false,
+  Future<void> Function()? onStart,
+  Future<void> Function(String requirement)? onStartTransformer,
+  Future<void> Function(String milestone)? onRequestMilestone,
+  Future<void> Function()? onApprove,
+  Future<void> Function()? onRefresh,
+}) async {
+  await tester.pumpWidget(MaterialApp(
+    home: Scaffold(
+      body: SuperpowerPanel(
+        state: state,
+        connected: connected,
+        busy: busy,
+        onStart: onStart ?? () async {},
+        onStartTransformer: onStartTransformer ?? (_) async {},
+        onRequestMilestone: onRequestMilestone ?? (_) async {},
+        onApprove: onApprove ?? () async {},
+        onRefresh: onRefresh ?? () async {},
+      ),
+    ),
+  ));
+}
+
 void main() {
   testWidgets('Superpower panel renders status, milestone, and action',
       (tester) async {
@@ -22,22 +74,13 @@ void main() {
       ]
     });
     var requested = '';
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: SuperpowerPanel(
-          state: state,
-          connected: true,
-          busy: false,
-          onStart: () async {},
-          onStartTransformer: (_) async {},
-          onRequestMilestone: (milestone) async {
-            requested = milestone;
-          },
-          onApprove: () async {},
-          onRefresh: () async {},
-        ),
-      ),
-    ));
+    await pumpSuperpowerPanel(
+      tester,
+      state: state,
+      onRequestMilestone: (milestone) async {
+        requested = milestone;
+      },
+    );
 
     expect(find.text('Superpower'), findsOneWidget);
     expect(find.text('brainstorming'), findsOneWidget);
@@ -71,20 +114,7 @@ void main() {
           'Transformer mode auto-cleared the spec gate; writing-plans is allowed.',
     });
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: SuperpowerPanel(
-          state: state,
-          connected: true,
-          busy: false,
-          onStart: () async {},
-          onStartTransformer: (_) async {},
-          onRequestMilestone: (_) async {},
-          onApprove: () async {},
-          onRefresh: () async {},
-        ),
-      ),
-    ));
+    await pumpSuperpowerPanel(tester, state: state);
 
     expect(find.text('Mode: transformer'), findsOneWidget);
     expect(find.text('Stage: planning'), findsOneWidget);
@@ -98,22 +128,13 @@ void main() {
     const state = ProjectSuperpowerState.inactive();
     var startedRequirement = '';
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: SuperpowerPanel(
-          state: state,
-          connected: true,
-          busy: false,
-          onStart: () async {},
-          onStartTransformer: (requirement) async {
-            startedRequirement = requirement;
-          },
-          onRequestMilestone: (_) async {},
-          onApprove: () async {},
-          onRefresh: () async {},
-        ),
-      ),
-    ));
+    await pumpSuperpowerPanel(
+      tester,
+      state: state,
+      onStartTransformer: (requirement) async {
+        startedRequirement = requirement;
+      },
+    );
 
     expect(find.text('Start brainstorming'), findsOneWidget);
     expect(find.text('Start Transformer mode'), findsOneWidget);
@@ -126,5 +147,76 @@ void main() {
     await tester.pump();
 
     expect(startedRequirement, 'build pairing recovery');
+  });
+
+  testWidgets('Superpower panel shows current milestone before full checklist',
+      (tester) async {
+    final state = activeSuperpowerState(
+      nextRequired: 'visual_companion_decided',
+      milestones: {
+        'context_explored': true,
+        'visual_companion_decided': false,
+        'clarifying_questions_complete': false,
+      },
+    );
+
+    await pumpSuperpowerPanel(tester, state: state);
+
+    expect(find.text('Current milestone'), findsOneWidget);
+    expect(find.text('Visual companion decided'), findsOneWidget);
+    expect(find.text('Show all milestones'), findsOneWidget);
+    expect(find.text('Context explored'), findsNothing);
+    expect(find.text('Clarifying questions complete'), findsNothing);
+
+    await tester.tap(find.text('Show all milestones'));
+    await tester.pump();
+
+    expect(find.text('Hide milestones'), findsOneWidget);
+    expect(find.text('Context explored'), findsOneWidget);
+    expect(find.text('Clarifying questions complete'), findsOneWidget);
+  });
+
+  testWidgets('Superpower panel hides disconnected warning when connected',
+      (tester) async {
+    await pumpSuperpowerPanel(
+      tester,
+      state: activeSuperpowerState(),
+      connected: true,
+    );
+
+    expect(
+      find.text('Live updates disconnected. Use refresh to reload state.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Superpower panel shows disconnected warning when disconnected',
+      (tester) async {
+    await pumpSuperpowerPanel(
+      tester,
+      state: activeSuperpowerState(),
+      connected: false,
+    );
+
+    expect(
+      find.text('Live updates disconnected. Use refresh to reload state.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Superpower panel renders validation errors inline',
+      (tester) async {
+    await pumpSuperpowerPanel(
+      tester,
+      state: activeSuperpowerState(
+        error: const SuperpowerValidationError(
+          code: 'superpower_refresh_failed',
+          message: 'Superpower refresh failed',
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    expect(find.text('Superpower refresh failed'), findsOneWidget);
   });
 }

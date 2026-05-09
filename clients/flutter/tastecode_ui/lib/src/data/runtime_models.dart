@@ -2346,6 +2346,10 @@ ProjectSuperpowerState preserveSuperpowerStateOnFailure(
   ));
 }
 
+bool shouldMarkSuperpowerStreamConnected(ProjectSuperpowerStreamEvent event) {
+  return event.connected || event.state != null || event.type.trim().isNotEmpty;
+}
+
 bool shouldOpenSuperpowerTabForState(ProjectSuperpowerState state) {
   return state.active;
 }
@@ -2372,6 +2376,33 @@ bool canRequestSuperpowerMilestone(
           state.milestones[milestone] == false);
 }
 
+ProjectSuperpowerState projectSuperpowerStateFromRuntimeStatus(
+  RuntimeSuperpowerStatus status, {
+  required String projectId,
+}) {
+  if (!status.active) {
+    return const ProjectSuperpowerState.inactive();
+  }
+  return ProjectSuperpowerState(
+    projectId: projectId.trim(),
+    active: status.active,
+    skill: status.skill,
+    mode: status.mode,
+    requirement: status.requirement,
+    autoClearSpecGate: status.autoClearSpecGate,
+    workflowStage: status.workflowStage,
+    selectedSkills: status.selectedSkills,
+    status: status.status.trim().isEmpty ? 'active' : status.status,
+    blocked: status.blocked,
+    nextRequired: status.nextRequired,
+    milestones: status.milestones,
+    availableActions: const [],
+    specPath: status.specPath,
+    specCommit: status.specCommit,
+    message: status.message,
+  );
+}
+
 class RuntimeSuperpowerStatus {
   const RuntimeSuperpowerStatus({
     required this.active,
@@ -2385,7 +2416,10 @@ class RuntimeSuperpowerStatus {
     required this.nextRequired,
     required this.blocked,
     required this.specPath,
+    required this.specCommit,
     required this.message,
+    this.milestones = const {},
+    this.selectedSkills = const [],
   });
 
   const RuntimeSuperpowerStatus.inactive()
@@ -2400,7 +2434,10 @@ class RuntimeSuperpowerStatus {
         nextRequired = '',
         blocked = false,
         specPath = '',
-        message = '';
+        specCommit = '',
+        message = '',
+        milestones = const {},
+        selectedSkills = const [];
 
   factory RuntimeSuperpowerStatus.fromJson(Object? json) {
     if (json is! Map) {
@@ -2418,7 +2455,13 @@ class RuntimeSuperpowerStatus {
       nextRequired: _string(json['next_required']),
       blocked: json['blocked'] == true,
       specPath: _string(json['spec_path']),
+      specCommit: _string(json['spec_commit']),
       message: _string(json['message']),
+      milestones: {
+        for (final entry in _jsonMap(json['milestones']).entries)
+          entry.key: entry.value == true,
+      },
+      selectedSkills: _list(json['selected_skills']).map(_string).toList(),
     );
   }
 
@@ -2433,7 +2476,10 @@ class RuntimeSuperpowerStatus {
   final String nextRequired;
   final bool blocked;
   final String specPath;
+  final String specCommit;
   final String message;
+  final Map<String, bool> milestones;
+  final List<String> selectedSkills;
 
   String get label {
     if (!active) {

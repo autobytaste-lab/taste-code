@@ -136,8 +136,11 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     return '$workspace/.tastecode/server-control.log';
   }
 
-  String get _localCommand =>
+  String get _defaultCommand =>
       'cd ${shellQuote(widget.workspacePath)} && ./server.sh';
+
+  String get _localOnlyCommand =>
+      'cd ${shellQuote(widget.workspacePath)} && ./server.sh --no-tunnel';
 
   String get _tunnelCommand =>
       'cd ${shellQuote(widget.workspacePath)} && ./server.sh --tunnel';
@@ -251,23 +254,29 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
               ),
               const SizedBox(height: 8),
               _ServerCommandRow(
-                icon: Icons.play_arrow,
-                label: 'Local server',
-                command: _localCommand,
+                icon: Icons.cloud_done_outlined,
+                label: 'Default mobile server',
+                command: _defaultCommand,
                 onCopy: _copy,
               ),
               FilledButton.icon(
                 onPressed: () => unawaited(
-                  _openTerminalWithCommand(_tunnelCommand),
+                  _openTerminalWithCommand(_defaultCommand),
                 ),
                 icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Open Public Runtime'),
+                label: const Text('Open Mobile Runtime'),
               ),
               const SizedBox(height: 8),
               _ServerCommandRow(
                 icon: Icons.cloud_outlined,
-                label: 'Cloudflare tunnel',
+                label: 'Force public tunnel',
                 command: _tunnelCommand,
+                onCopy: _copy,
+              ),
+              _ServerCommandRow(
+                icon: Icons.wifi_tethering_off_outlined,
+                label: 'LAN/local only',
+                command: _localOnlyCommand,
                 onCopy: _copy,
               ),
               _ServerCommandRow(
