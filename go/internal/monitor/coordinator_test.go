@@ -104,3 +104,18 @@ func newTestCoordinator(t *testing.T, token string) *Coordinator {
 	t.Cleanup(func() { _ = store.Close() })
 	return NewCoordinator(CoordinatorConfig{Store: store, AdminToken: token, MaxPayloadBytes: 64 * 1024})
 }
+
+func TestCoordinatorServesDashboardHTML(t *testing.T) {
+	coord := newTestCoordinator(t, "secret")
+	req := httptest.NewRequest(http.MethodGet, "/admin/monitor", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	coord.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "TasteCode Runtime Monitor") || !strings.Contains(body, "/admin/monitor/v1/runtimes") {
+		t.Fatalf("dashboard body = %s", body)
+	}
+}
