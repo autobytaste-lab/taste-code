@@ -101,6 +101,38 @@ void main() {
     expect(store.activeChatId, 'chat-3');
   });
 
+  test('ProjectChatHistoryItem parses live summary fields', () {
+    final item = ProjectChatHistoryItem.fromJson({
+      'chatId': 'chat-1',
+      'title': 'Live chat',
+      'preview': 'still running',
+      'turnCount': 2,
+      'userCount': 2,
+      'assistantCount': 1,
+      'messageCount': 3,
+      'active': false,
+      'running': true,
+      'status': 'running',
+    });
+
+    expect(item.running, isTrue);
+    expect(item.status, 'running');
+    expect(item.messageCount, 3);
+  });
+
+  test('ProjectChatConversation parses loadedThrough metadata', () {
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'chat-1',
+      'title': 'Hydrated',
+      'loadedThrough': '2026-05-09T00:00:00Z',
+      'messages': [
+        {'role': 'user', 'text': 'hello'},
+      ],
+    });
+
+    expect(conversation.loadedThrough, '2026-05-09T00:00:00Z');
+  });
+
   test('projectNameFromPath derives readable project names', () {
     expect(
         projectNameFromPath('/Users/dev/workspace/taste-code'), 'taste-code');
