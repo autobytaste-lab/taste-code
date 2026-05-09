@@ -3687,12 +3687,30 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  bool _chatIsActive(ChatConversation chat) => chat.id == _activeChatId;
+
+  void _applyBackgroundTextToSummary(ChatConversation chat, String text) {
+    _conversationStore.applyBackgroundText(chat.id, text);
+  }
+
+  void _upsertSummaryForChat(ChatConversation chat) {
+    _conversationStore.upsertSummary(
+      ConversationSummary.fromChat(
+        chat,
+        active: _chatIsActive(chat),
+      ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null),
+    );
+  }
+
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     if (event.type == 'text') {
       _queueAssistantText(chat, event.text);
       return;
     }
     _flushPendingAssistantText(chat: chat);
+    if (!mounted) {
+      return;
+    }
     setState(() {
       switch (event.type) {
         case 'queued':
@@ -3846,6 +3864,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           break;
       }
     });
+    _upsertSummaryForChat(chat);
     if (_eventShouldRefreshDiff(event)) {
       _scheduleAutoDiffRefresh();
     }
@@ -3854,6 +3873,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _queueAssistantText(ChatConversation chat, String text) {
     if (text.isEmpty) {
+      return;
+    }
+    if (!_chatIsActive(chat)) {
+      _applyBackgroundTextToSummary(chat, text);
+      if (mounted) {
+        setState(() {});
+      }
       return;
     }
     final buffer = _pendingAssistantText.putIfAbsent(
