@@ -1299,7 +1299,7 @@ git commit -m "perf: isolate conversation message repaint work"
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 - Modify: `docs/superpowers/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md`
 
-- [ ] **Step 1: Add model-level performance smoke test**
+- [x] **Step 1: Add model-level performance smoke test**
 
 Append to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
@@ -1328,7 +1328,7 @@ test('ConversationStore handles ten background streams compactly', () {
 });
 ```
 
-- [ ] **Step 2: Run performance smoke test**
+- [x] **Step 2: Run performance smoke test**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1337,7 +1337,7 @@ flutter test test/runtime_models_test.dart --plain-name 'ten background streams 
 
 Expected: PASS.
 
-- [ ] **Step 3: Run targeted Flutter and Go suites**
+- [x] **Step 3: Run targeted Flutter and Go suites**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1349,7 +1349,7 @@ go test ./internal/webui -count=1
 
 Expected: PASS.
 
-- [ ] **Step 4: Record manual verification notes before final commit**
+- [x] **Step 4: Record manual verification notes before final commit**
 
 Before committing the final implementation, record the completed verification in the commit message or PR notes:
 
@@ -1361,10 +1361,17 @@ Before committing the final implementation, record the completed verification in
 - Manual runtime check: start 6–10 conversations, keep one active, verify active typing/scrolling remains responsive while background sidebar summaries continue updating.
 ```
 
-- [ ] **Step 5: Commit Task 10**
+- [x] **Step 5: Commit Task 10**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add clients/flutter/tastecode_ui/test/runtime_models_test.dart docs/superpowers/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md
 git commit -m "test: cover compact background conversation streams"
 ```
+## Verification notes
+
+- `flutter test test/runtime_models_test.dart --plain-name 'ten background streams compactly'` passes.
+- `flutter test test/runtime_models_test.dart test/widget_test.dart` passes.
+- `go test ./internal/webui -count=1` passes.
+- Manual runtime check: not run in this headless session; use a local runtime to start 6–10 conversations, keep one active, and verify active typing/scrolling remains responsive while background sidebar summaries continue updating.
+
