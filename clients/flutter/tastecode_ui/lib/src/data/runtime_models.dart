@@ -2732,6 +2732,140 @@ class ConversationSummary {
   }
 }
 
+class ConversationDetailCachePolicy {
+  const ConversationDetailCachePolicy({required this.maxHydratedInactive});
+
+  final int maxHydratedInactive;
+
+  static ConversationDetailCachePolicy forMobile() {
+    return const ConversationDetailCachePolicy(maxHydratedInactive: 1);
+  }
+
+  static ConversationDetailCachePolicy forDesktop() {
+    return const ConversationDetailCachePolicy(maxHydratedInactive: 3);
+  }
+}
+
+class ConversationDetail {
+  ConversationDetail({
+    required this.chat,
+    String? hydratedThrough,
+    DateTime? lastAccessedAt,
+  })  : hydratedThrough = hydratedThrough ?? DateTime.now().toIso8601String(),
+        lastAccessedAt = lastAccessedAt ?? DateTime.now();
+
+  factory ConversationDetail.fromProjectConversation(
+    ProjectChatConversation conversation, {
+    String workspacePath = '',
+    RuntimeContext? context,
+    String? hydratedThrough,
+  }) {
+    return ConversationDetail(
+      chat: conversation.toChatConversation(
+        workspacePath: workspacePath,
+        context: context,
+      ),
+      hydratedThrough: hydratedThrough,
+    );
+  }
+
+  final ChatConversation chat;
+  final String hydratedThrough;
+  final DateTime lastAccessedAt;
+
+  ConversationDetail markAccessed() {
+    return ConversationDetail(
+      chat: chat,
+      hydratedThrough: hydratedThrough,
+      lastAccessedAt: DateTime.now(),
+    );
+  }
+}
+
+class ConversationStore {
+  ConversationStore({
+    this.cachePolicy = const ConversationDetailCachePolicy(
+      maxHydratedInactive: 1,
+    ),
+  });
+
+  final ConversationDetailCachePolicy cachePolicy;
+  final summaries = <String, ConversationSummary>{};
+  final _details = <String, ConversationDetail>{};
+  String activeChatId = '';
+
+  ConversationDetail? detailFor(String chatId) => _details[chatId];
+
+  ConversationSummary? summaryFor(String chatId) => summaries[chatId];
+
+  void upsertSummary(ConversationSummary summary) {
+    summaries[summary.chatId] = summary;
+  }
+
+  void activateHydrated(ChatConversation chat) {
+    activeChatId = chat.id;
+    _details[chat.id] = ConversationDetail(chat: chat);
+    summaries[chat.id] = ConversationSummary.fromChat(chat, active: true)
+        .copyWith(hydrated: true);
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void hydrate(ConversationDetail detail) {
+    activeChatId = detail.chat.id;
+    _details[detail.chat.id] = detail.markAccessed();
+    summaries[detail.chat.id] = ConversationSummary.fromChat(
+      detail.chat,
+      active: true,
+    ).copyWith(hydrated: true);
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void applyBackgroundText(String chatId, String text) {
+    final current = summaries[chatId] ??
+        ConversationSummary(chatId: chatId, title: 'Chat history');
+    summaries[chatId] = current.applyBackgroundText(text).copyWith(
+          running: true,
+          active: chatId == activeChatId,
+          hydrated: _details.containsKey(chatId),
+        );
+  }
+
+  void compact(String chatId) {
+    if (chatId == activeChatId) {
+      return;
+    }
+    _details.remove(chatId);
+    final summary = summaries[chatId];
+    if (summary != null) {
+      summaries[chatId] = summary.copyWith(hydrated: false, active: false);
+    }
+  }
+
+  void _markInactiveSummaries() {
+    for (final entry in summaries.entries.toList()) {
+      if (entry.key != activeChatId && entry.value.active) {
+        summaries[entry.key] = entry.value.copyWith(active: false);
+      }
+    }
+  }
+
+  void _compactInactiveDetailsIfNeeded() {
+    final inactive = _details.values
+        .where((detail) => detail.chat.id != activeChatId)
+        .toList()
+      ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
+    final excess = inactive.length - cachePolicy.maxHydratedInactive;
+    if (excess <= 0) {
+      return;
+    }
+    for (final detail in inactive.take(excess)) {
+      compact(detail.chat.id);
+    }
+  }
+}
+
 class ProjectChatHistoryItem {
   ProjectChatHistoryItem({
     required this.chatId,
