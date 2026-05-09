@@ -967,6 +967,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   RuntimeGitStatus? _gitStatus;
   final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
+  final _hydratingChatIds = <String>{};
+  final _chatHydrationErrors = <String, String>{};
   final _expandedProjectPaths = <String>{};
   List<RuntimeProviderChoice> _providerChoices = const [];
   List<String> _modelChoices = const [];
@@ -2513,16 +2515,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         setState(() {
           _activeChatId = chatId;
           _workspaceTodos = const [];
+          _chatHydrationErrors.remove(chatId);
         });
         unawaited(_refreshTodos());
         _focusNode.requestFocus();
         return;
       }
-      setState(() {
-        _status = 'loading chat';
-        _workspaceTodos = const [];
-      });
-      unawaited(_loadProjectHistoryConversation(item));
+      unawaited(_hydrateProjectChat(item));
       _focusNode.requestFocus();
       return;
     }
@@ -2531,40 +2530,50 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
-  Future<void> _loadProjectHistoryConversation(
-    ProjectChatHistoryItem item,
-  ) async {
+  Future<void> _hydrateProjectChat(ProjectChatHistoryItem item) async {
+    final chatId = item.chatId.trim();
+    if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
+      return;
+    }
+    setState(() {
+      _hydratingChatIds.add(chatId);
+      _chatHydrationErrors.remove(chatId);
+      _activeChatId = chatId;
+      _status = 'loading chat';
+      _workspaceTodos = const [];
+    });
     try {
       final conversation = await _api.fetchProjectChatConversation(
-        item.chatId,
+        chatId,
         cwd: _workspacePath,
       );
       if (!mounted) {
         return;
       }
-      final loaded = conversation.toChatConversation(
-        context: freshChatRuntimeContext(_session),
+      final detail = ConversationDetail.fromProjectConversation(
+        conversation,
         workspacePath: _workspacePath,
+        context: freshChatRuntimeContext(_session),
       );
       setState(() {
-        final index = _chats.indexWhere((chat) => chat.id == loaded.id);
-        if (index >= 0) {
-          _chats[index] = loaded;
-        } else {
-          _chats.insert(0, loaded);
-        }
-        _activeChatId = loaded.id;
+        _chats.removeWhere((chat) => chat.id == chatId);
+        _chats.insert(0, detail.chat);
+        _conversationStore.hydrate(detail);
+        _activeChatId = chatId;
+        _hydratingChatIds.remove(chatId);
         _workspaceTodos = const [];
         _status = 'ready';
       });
       unawaited(_refreshTodos());
       _scrollToBottom();
       _focusNode.requestFocus();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
+        _hydratingChatIds.remove(chatId);
+        _chatHydrationErrors[chatId] = error.toString();
         _status = 'chat load failed';
       });
     }
@@ -4841,6 +4850,43 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Widget _buildConversation() {
+    final hydrationError = _chatHydrationErrors[_activeChatId];
+    if (hydrationError != null) {
+      return Container(
+        color: _surface,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Couldn’t load conversation details.',
+                  style: TextStyle(color: _text),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hydrationError,
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (_hydratingChatIds.contains(_activeChatId)) {
+      return Container(
+        color: _surface,
+        child: const Center(
+          child: Text(
+            'Loading conversation details…',
+            style: TextStyle(color: _muted),
+          ),
+        ),
+      );
+    }
     if (_messages.isEmpty) {
       return Container(
         color: _surface,
