@@ -182,13 +182,23 @@ func (c *Coordinator) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	kindCounts, err := c.store.CountEventsByRuntimeTypeKind()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	durations, err := c.store.ListEventDurationMeasurements()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	tokenUsage, err := c.store.SumLLMTokenUsage()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	WritePrometheusMetrics(w, runtimes, counts, durations)
+	WritePrometheusMetrics(w, runtimes, counts, kindCounts, durations, tokenUsage)
 }
 
 func (c *Coordinator) handlePprof(w http.ResponseWriter, r *http.Request) {

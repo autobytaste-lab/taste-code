@@ -57,3 +57,45 @@ func TestMonitorPayloadFromTelemetryEventMapsToolEvent(t *testing.T) {
 		t.Fatalf("payload = %+v", payload)
 	}
 }
+
+func TestMonitorPayloadFromSessionTraceMapsLLMUsageToTurnEvent(t *testing.T) {
+	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
+		SessionID: "session-1",
+		Name:      "llm_usage",
+		Attributes: map[string]interface{}{
+			"provider":     "openai",
+			"model":        "gpt-test",
+			"total_tokens": uint32(150),
+		},
+	}, "/tmp/work")
+	if !ok {
+		t.Fatal("payload not produced")
+	}
+	if messageType != monitorpkg.MessageTurnEvent {
+		t.Fatalf("message type = %q, want turn_event", messageType)
+	}
+	if payload.Kind != "llm_usage" || payload.Attributes["total_tokens"] != uint32(150) {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestMonitorPayloadFromSessionTraceMarksDeniedPermissionWarning(t *testing.T) {
+	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
+		SessionID: "session-1",
+		Name:      "permission_decision",
+		Attributes: map[string]interface{}{
+			"tool_name": "bash",
+			"allowed":   false,
+			"reason":    "permission denied",
+		},
+	}, "/tmp/work")
+	if !ok {
+		t.Fatal("payload not produced")
+	}
+	if messageType != monitorpkg.MessageToolEvent {
+		t.Fatalf("message type = %q, want tool_event", messageType)
+	}
+	if payload.Severity != "warning" || payload.ToolName != "bash" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}

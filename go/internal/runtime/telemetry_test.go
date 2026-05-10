@@ -122,6 +122,57 @@ func TestSessionTracerRecordsToolDuration(t *testing.T) {
 	}
 }
 
+func TestSessionTracerRecordsLLMUsage(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordLLMUsage(2, "anthropic", "claude-test", types.TokenUsage{
+		InputTokens:    100,
+		OutputTokens:   40,
+		CacheCreation:  10,
+		CacheReadInput: 5,
+	})
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "llm_usage" {
+		t.Fatalf("trace record = %#v, want llm_usage", record)
+	}
+	if got := record.Attributes["total_tokens"]; got != uint32(155) {
+		t.Fatalf("total_tokens = %v, want 155", got)
+	}
+	if got := record.Attributes["provider"]; got != "anthropic" {
+		t.Fatalf("provider = %v, want anthropic", got)
+	}
+}
+
+func TestConversationRuntimeRecordsFeatureTelemetry(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithSessionTracer(tracer))
+
+	rt.RecordFeatureTelemetry("command", "handled", map[string]interface{}{"command": "/status"})
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "feature_event" {
+		t.Fatalf("trace record = %#v, want feature_event", record)
+	}
+	if got := record.Attributes["namespace"]; got != "command" {
+		t.Fatalf("namespace = %v, want command", got)
+	}
+	if got := record.Attributes["command"]; got != "/status" {
+		t.Fatalf("command = %v, want /status", got)
+	}
+}
+
 func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)

@@ -4,8 +4,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
 type multiTelemetrySink struct {
@@ -42,6 +44,78 @@ func (s monitorTelemetrySink) Record(event runtimepkg.TelemetryEvent) error {
 	return nil
 }
 
+type closeableTelemetrySink interface {
+	runtimepkg.TelemetrySink
+	Close() error
+}
+
+type runtimeTelemetryHandle struct {
+	options []runtimepkg.Option
+	closers []closeableTelemetrySink
+}
+
+type runtimeTelemetryOptionsProvider func(*session.Session, *logger.Logger, string) []runtimepkg.Option
+
+func telemetryOptionsForSession(provider runtimeTelemetryOptionsProvider, sess *session.Session, monitor *logger.Logger, workspace string) []runtimepkg.Option {
+	if provider == nil {
+		return nil
+	}
+	return provider(sess, monitor, workspace)
+}
+
+func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, agent *monitorpkg.Agent, workspace string) runtimeTelemetryHandle {
+	if sess == nil {
+		return runtimeTelemetryHandle{}
+	}
+	var sinks []runtimepkg.TelemetrySink
+	var closers []closeableTelemetrySink
+	if monitor != nil && monitor.Enabled() {
+		tracePath := monitor.TracePath(sess.SessionID)
+		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
+		if traceErr != nil {
+			monitor.Error("telemetry.trace_sink_failed", traceErr, "session_id", sess.SessionID, "trace_path", tracePath)
+		} else {
+			sinks = append(sinks, traceSink)
+			closers = append(closers, traceSink)
+			monitor.Info("telemetry.trace_enabled", "session_id", sess.SessionID, "trace_path", tracePath)
+		}
+	}
+	if agent != nil && agent.Enabled() {
+		sinks = append(sinks, monitorTelemetrySink{agent: agent, workspace: workspace})
+	}
+	if len(sinks) == 0 {
+		return runtimeTelemetryHandle{}
+	}
+	var sink runtimepkg.TelemetrySink = sinks[0]
+	if len(sinks) > 1 {
+		sink = multiTelemetrySink{sinks: sinks}
+	}
+	return runtimeTelemetryHandle{
+		options: []runtimepkg.Option{runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, sink))},
+		closers: closers,
+	}
+}
+
+func (h runtimeTelemetryHandle) Options() []runtimepkg.Option {
+	if len(h.options) == 0 {
+		return nil
+	}
+	return append([]runtimepkg.Option(nil), h.options...)
+}
+
+func (h *runtimeTelemetryHandle) Close() {
+	if h == nil {
+		return
+	}
+	for _, closer := range h.closers {
+		if closer != nil {
+			_ = closer.Close()
+		}
+	}
+	h.options = nil
+	h.closers = nil
+}
+
 func monitorPayloadFromTelemetryEvent(event runtimepkg.TelemetryEvent, workspace string) (string, monitorpkg.EventPayload, bool) {
 	if event.SessionTraceRecord == nil {
 		return "", monitorpkg.EventPayload{}, false
@@ -71,18 +145,22 @@ func monitorPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, worksp
 		payload.Severity = "error"
 	} else if strings.Contains(strings.ToLower(record.Name), "failed") {
 		payload.Severity = "error"
+	} else if allowed, ok := boolAttribute(attrs, "allowed"); ok && !allowed {
+		payload.Severity = "warning"
+	} else if outcome, ok := stringAttribute(attrs, "outcome"); ok && isMonitorWarningOutcome(outcome) {
+		payload.Severity = "warning"
 	}
 	return monitorMessageTypeForTrace(record.Name), payload, true
 }
 
 func monitorMessageTypeForTrace(name string) string {
 	switch name {
-	case "tool_execution_started", "tool_execution_finished":
+	case "tool_execution_started", "tool_execution_finished", "permission_decision", "hook_result":
 		return monitorpkg.MessageToolEvent
 	case "turn_started", "assistant_iteration_completed", "turn_completed", "turn_failed",
-		"http_request_started", "http_request_succeeded", "http_request_failed":
+		"http_request_started", "http_request_succeeded", "http_request_failed", "llm_usage":
 		return monitorpkg.MessageTurnEvent
-	case "context_compaction", "provider_context_projection", "analytics":
+	case "context_compaction", "provider_context_projection", "analytics", "feature_event":
 		return monitorpkg.MessageSessionEvent
 	default:
 		return monitorpkg.MessageSessionEvent
@@ -141,6 +219,15 @@ func boolAttribute(attrs map[string]any, key string) (bool, bool) {
 	}
 	v, ok := value.(bool)
 	return v, ok
+}
+
+func isMonitorWarningOutcome(outcome string) bool {
+	switch strings.ToLower(strings.TrimSpace(outcome)) {
+	case "cancel", "deny", "fail":
+		return true
+	default:
+		return false
+	}
 }
 
 func timeFromUnixMillis(ms int64) time.Time {

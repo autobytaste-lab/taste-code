@@ -100,6 +100,76 @@ func (t *SessionTracer) RecordTurnCompleted(iterations int, assistantMsgCount in
 	t.record("turn_completed", attrs)
 }
 
+// RecordLLMUsage records provider token usage observed during an assistant iteration.
+func (t *SessionTracer) RecordLLMUsage(iteration int, provider string, model string, usage types.TokenUsage) {
+	if t.sink == nil {
+		return
+	}
+	totalTokens := usage.TotalTokens
+	if totalTokens == 0 {
+		totalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheCreation + usage.CacheReadInput
+	}
+	attrs := map[string]interface{}{
+		"iteration":               iteration,
+		"provider":                provider,
+		"model":                   model,
+		"input_tokens":            usage.InputTokens,
+		"output_tokens":           usage.OutputTokens,
+		"cache_creation_tokens":   usage.CacheCreation,
+		"cache_read_input_tokens": usage.CacheReadInput,
+		"total_tokens":            totalTokens,
+	}
+	t.record("llm_usage", attrs)
+}
+
+// RecordFeatureEvent records a safe feature-level event for operational monitoring.
+func (t *SessionTracer) RecordFeatureEvent(namespace, action string, attributes map[string]interface{}) {
+	if t.sink == nil {
+		return
+	}
+	attrs := cloneTraceAttributes(attributes)
+	if attrs == nil {
+		attrs = map[string]interface{}{}
+	}
+	attrs["namespace"] = namespace
+	attrs["action"] = action
+	t.record("feature_event", attrs)
+}
+
+// RecordHookResult records hook outcomes without raw tool input or output.
+func (t *SessionTracer) RecordHookResult(iteration int, phase string, toolName string, outcome string, messageCount int, modifiedInput bool, permissionOverride bool) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"iteration":           iteration,
+		"phase":               phase,
+		"tool_name":           toolName,
+		"outcome":             outcome,
+		"message_count":       messageCount,
+		"modified_input":      modifiedInput,
+		"permission_override": permissionOverride,
+	}
+	t.record("hook_result", attrs)
+}
+
+// RecordPermissionDecision records a tool authorization decision.
+func (t *SessionTracer) RecordPermissionDecision(iteration int, toolName string, activeMode string, allowed bool, reason string) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"iteration":   iteration,
+		"tool_name":   toolName,
+		"active_mode": activeMode,
+		"allowed":     allowed,
+	}
+	if reason != "" {
+		attrs["reason"] = truncateTraceString(reason, 256)
+	}
+	t.record("permission_decision", attrs)
+}
+
 // RecordTurnFailed records that a turn has failed.
 func (t *SessionTracer) RecordTurnFailed(iteration int, errMsg string) {
 	t.RecordTurnFailedWithStage(iteration, "", errMsg)
@@ -192,6 +262,22 @@ func cloneTraceAttributes(attrs map[string]interface{}) map[string]interface{} {
 		cloned[k] = v
 	}
 	return cloned
+}
+
+func truncateTraceString(value string, maxLen int) string {
+	if maxLen <= 0 || len(value) <= maxLen {
+		return value
+	}
+	return value[:maxLen]
+}
+
+// RecordFeatureTelemetry records a safe feature-level event on the runtime's
+// configured telemetry tracer, when telemetry is enabled.
+func (r *ConversationRuntime) RecordFeatureTelemetry(namespace, action string, attributes map[string]interface{}) {
+	if r == nil || r.sessionTracer == nil {
+		return
+	}
+	r.sessionTracer.RecordFeatureEvent(namespace, action, attributes)
 }
 
 // RecordHTTPRequestStarted records an HTTP request that has begun.

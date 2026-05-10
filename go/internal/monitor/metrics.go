@@ -10,7 +10,7 @@ import (
 
 var eventDurationBucketsMS = []float64{10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000}
 
-func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts []EventTypeCount, eventDurations []EventDurationMeasurement) {
+func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts []EventTypeCount, eventKindCounts []EventKindCount, eventDurations []EventDurationMeasurement, tokenUsage []TokenUsageTotal) {
 	sort.SliceStable(runtimes, func(i, j int) bool {
 		return runtimes[i].RuntimeID < runtimes[j].RuntimeID
 	})
@@ -19,6 +19,18 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 			return eventCounts[i].Type < eventCounts[j].Type
 		}
 		return eventCounts[i].RuntimeID < eventCounts[j].RuntimeID
+	})
+	sort.SliceStable(eventKindCounts, func(i, j int) bool {
+		if eventKindCounts[i].RuntimeID != eventKindCounts[j].RuntimeID {
+			return eventKindCounts[i].RuntimeID < eventKindCounts[j].RuntimeID
+		}
+		if eventKindCounts[i].Type != eventKindCounts[j].Type {
+			return eventKindCounts[i].Type < eventKindCounts[j].Type
+		}
+		if eventKindCounts[i].Kind != eventKindCounts[j].Kind {
+			return eventKindCounts[i].Kind < eventKindCounts[j].Kind
+		}
+		return eventKindCounts[i].Severity < eventKindCounts[j].Severity
 	})
 
 	writeMetricHelp(w, "tastecode_monitor_runtimes", "Number of runtimes known to the monitor, labeled by status.")
@@ -69,7 +81,20 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 		fmt.Fprintf(w, "tastecode_monitor_events_total{runtime_id=%s,type=%s} %d\n", quoteLabel(count.RuntimeID), quoteLabel(count.Type), count.Count)
 	}
 
+	writeMetricHelp(w, "tastecode_monitor_event_kinds_total", "Total monitor events stored, labeled by runtime, event type, event kind, and severity.")
+	writeMetricType(w, "tastecode_monitor_event_kinds_total", "counter")
+	for _, count := range eventKindCounts {
+		fmt.Fprintf(w, "tastecode_monitor_event_kinds_total{runtime_id=%s,type=%s,kind=%s,severity=%s} %d\n",
+			quoteLabel(count.RuntimeID),
+			quoteLabel(count.Type),
+			quoteLabel(count.Kind),
+			quoteLabel(count.Severity),
+			count.Count,
+		)
+	}
+
 	writeEventDurationHistogram(w, eventDurations)
+	writeLLMTokenUsage(w, tokenUsage)
 }
 
 func writeRuntimeGauge(w io.Writer, name, help string, runtimes []RuntimeRecord, value func(RuntimeSnapshotPayload) float64) {
@@ -145,6 +170,40 @@ func writeEventDurationHistogram(w io.Writer, measurements []EventDurationMeasur
 		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_sum{%s} %s\n", baseLabels, strconv.FormatFloat(hist.Sum, 'f', -1, 64))
 		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_count{%s} %d\n", baseLabels, hist.Count)
 	}
+}
+
+func writeLLMTokenUsage(w io.Writer, totals []TokenUsageTotal) {
+	writeMetricHelp(w, "tastecode_monitor_llm_tokens_total", "Retained LLM token usage reported by runtime telemetry, labeled by runtime, provider, model, and direction.")
+	writeMetricType(w, "tastecode_monitor_llm_tokens_total", "counter")
+	if len(totals) == 0 {
+		return
+	}
+	sort.SliceStable(totals, func(i, j int) bool {
+		if totals[i].RuntimeID != totals[j].RuntimeID {
+			return totals[i].RuntimeID < totals[j].RuntimeID
+		}
+		if totals[i].Provider != totals[j].Provider {
+			return totals[i].Provider < totals[j].Provider
+		}
+		return totals[i].Model < totals[j].Model
+	})
+	for _, total := range totals {
+		writeLLMTokenMetric(w, total, "input", total.InputTokens)
+		writeLLMTokenMetric(w, total, "output", total.OutputTokens)
+		writeLLMTokenMetric(w, total, "cache_creation", total.CacheCreationTokens)
+		writeLLMTokenMetric(w, total, "cache_read", total.CacheReadTokens)
+		writeLLMTokenMetric(w, total, "total", total.TotalTokens)
+	}
+}
+
+func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, value float64) {
+	fmt.Fprintf(w, "tastecode_monitor_llm_tokens_total{runtime_id=%s,provider=%s,model=%s,direction=%s} %s\n",
+		quoteLabel(total.RuntimeID),
+		quoteLabel(total.Provider),
+		quoteLabel(total.Model),
+		quoteLabel(direction),
+		strconv.FormatFloat(value, 'f', -1, 64),
+	)
 }
 
 func eventDurationLabels(key durationHistogramKey) string {

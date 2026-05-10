@@ -339,4 +339,31 @@ void main() {
       );
     });
   });
+
+  group('upsertBrowserPanelTab', () {
+    test('replaces an existing tab for the same URL instead of duplicating',
+        () {
+      final first = BrowserPanelTabData(
+        id: 'http://localhost:3000/',
+        uri: Uri.parse('http://localhost:3000/'),
+        title: 'localhost',
+      );
+      final second = BrowserPanelTabData(
+        id: 'http://localhost:3000/',
+        uri: Uri.parse('http://localhost:3000/'),
+        title: 'localhost:3000',
+      );
+      final other = BrowserPanelTabData(
+        id: 'http://localhost:5173/',
+        uri: Uri.parse('http://localhost:5173/'),
+        title: 'localhost:5173',
+      );
+
+      final tabs = upsertBrowserPanelTab([first, other], second);
+
+      expect(tabs, hasLength(2));
+      expect(tabs.where((tab) => tab.id == second.id), hasLength(1));
+      expect(tabs.last.id, second.id);
+    });
+  });
 }

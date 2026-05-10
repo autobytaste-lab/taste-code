@@ -244,11 +244,16 @@ func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, pro
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
+	version := strings.TrimSpace(os.Getenv("TASTECODE_VERSION"))
+	if version == "" {
+		version = "0.1.0"
+	}
 	return monitorpkg.AgentConfig{
 		CoordinatorURL:   strings.TrimSpace(mon.CoordinatorURL),
 		Token:            mon.Token,
 		RuntimeID:        mon.RuntimeID,
 		Name:             mon.Name,
+		Version:          version,
 		Workspace:        cwd,
 		Labels:           mon.Labels,
 		Provider:         provider,
@@ -2674,28 +2679,12 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), cwd)
 	}
 	hookConfigs := hookConfigsFromFeatureConfig(cfg.FeatureConfig.Hooks, pluginManager)
-	var traceOptions []runtimepkg.Option
-	var telemetrySinks []runtimepkg.TelemetrySink
-	if monitor.Enabled() {
-		tracePath := monitor.TracePath(sess.SessionID)
-		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
-		if traceErr != nil {
-			monitor.Error("repl.trace_sink_failed", traceErr, "session_id", sess.SessionID, "trace_path", tracePath)
-		} else {
-			defer traceSink.Close()
-			telemetrySinks = append(telemetrySinks, traceSink)
-			monitor.Info("repl.trace_enabled", "session_id", sess.SessionID, "trace_path", tracePath)
-		}
-	}
-	if monitorAgent != nil && monitorAgent.Enabled() {
-		telemetrySinks = append(telemetrySinks, monitorTelemetrySink{agent: monitorAgent, workspace: cwd})
-	}
-	if len(telemetrySinks) > 0 {
-		var sink runtimepkg.TelemetrySink = telemetrySinks[0]
-		if len(telemetrySinks) > 1 {
-			sink = multiTelemetrySink{sinks: telemetrySinks}
-		}
-		traceOptions = append(traceOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, sink)))
+	var mainTelemetry runtimeTelemetryHandle
+	defer mainTelemetry.Close()
+	refreshMainTelemetry := func(nextSession *session.Session, nextMonitor *logger.Logger) []runtimepkg.Option {
+		mainTelemetry.Close()
+		mainTelemetry = newRuntimeTelemetryHandle(nextSession, nextMonitor, monitorAgent, cwd)
+		return mainTelemetry.Options()
 	}
 	var askHandler runtimepkg.AskUserQuestionHandler
 	var permissionPrompter runtimepkg.PermissionPrompter
@@ -2719,7 +2708,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	}
 	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
-	runtimeOptions = append(runtimeOptions, traceOptions...)
+	runtimeOptions = append(runtimeOptions, refreshMainTelemetry(sess, monitor)...)
 	rt := runtimepkg.New(sess, client, runtimeOptions...)
 	switchProvider := func(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
 		nextFeature := cfg.FeatureConfig
@@ -2870,7 +2859,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		}
 		nextRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 		nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
-		nextRuntimeOptions = append(nextRuntimeOptions, traceOptions...)
+		nextRuntimeOptions = append(nextRuntimeOptions, mainTelemetry.Options()...)
 		rt = runtimepkg.New(sess, client, nextRuntimeOptions...)
 		providerLabel := providerLabelFromFeature(cfg.FeatureConfig)
 		if providerLabel == "" {
@@ -2899,6 +2888,13 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			settingsPath = state.SettingsPath
 		}
 		monitor.Info("repl.provider_switched", "model", client.Model(), "provider", providerLabel, "base_url", client.BaseURL())
+		if rt != nil {
+			rt.RecordFeatureTelemetry("provider", "switched", map[string]interface{}{
+				"provider": providerLabel,
+				"model":    client.Model(),
+				"auth":     cfg.FeatureConfig.Auth,
+			})
+		}
 		return commandspkg.ProviderSwitchResult{
 			ID:           providerLabel,
 			Label:        providerLabel,
@@ -2982,7 +2978,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			handle = loaded.Handle
 			loadedRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 			loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
+			loadedRuntimeOptions = append(loadedRuntimeOptions, refreshMainTelemetry(sess, nextMonitor)...)
 			rt = runtimepkg.New(sess, client, loadedRuntimeOptions...)
+			rt.RecordFeatureTelemetry("session", "loaded", map[string]interface{}{"message_count": sess.MessageCount()})
 			nextMonitor.Info("repl.session_loaded",
 				"session_id", sess.SessionID,
 				"model", client.Model(),
@@ -3027,7 +3025,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			handle = forked.Handle
 			forkRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 			forkRuntimeOptions = append(forkRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, nextMonitor))
+			forkRuntimeOptions = append(forkRuntimeOptions, refreshMainTelemetry(sess, nextMonitor)...)
 			rt = runtimepkg.New(sess, client, forkRuntimeOptions...)
+			rt.RecordFeatureTelemetry("session", "forked", map[string]interface{}{"parent_session_id": forked.ParentSessionID})
 			nextMonitor.Info("repl.session_forked",
 				"session_id", sess.SessionID,
 				"parent_session_id", forked.ParentSessionID,
@@ -3076,7 +3076,18 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		var firstTokenAt time.Time
 		var decodeDoneAt time.Time
 		llmTaskOutputTokens := uint32(0)
-		emitContextWindow := func(used uint32) {
+		const liveStatusEmitInterval = 200 * time.Millisecond
+		var lastContextWindowEmit time.Time
+		var lastLLMMetricsEmit time.Time
+		shouldEmitLiveStatus := func(last time.Time, now time.Time, force bool) bool {
+			return force || last.IsZero() || now.Sub(last) >= liveStatusEmitInterval
+		}
+		emitContextWindow := func(used uint32, force bool) {
+			now := time.Now()
+			if !shouldEmitLiveStatus(lastContextWindowEmit, now, force) {
+				return
+			}
+			lastContextWindowEmit = now
 			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{
 				Used: used,
 				Max:  contextWindowMaxForModel(client.Model()),
@@ -3088,10 +3099,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 			return d
 		}
-		emitLLMMetrics := func() {
+		emitLLMMetrics := func(force bool) {
 			if llmRequestStarted.IsZero() {
 				return
 			}
+			now := time.Now()
+			if !shouldEmitLiveStatus(lastLLMMetricsEmit, now, force) {
+				return
+			}
+			lastLLMMetricsEmit = now
 
 			var promptProcessingTime time.Duration
 			if promptProcessingSeen {
@@ -3139,6 +3155,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			promptProcessingDoneAt = time.Time{}
 			firstTokenAt = time.Time{}
 			decodeDoneAt = time.Time{}
+			lastLLMMetricsEmit = now
 			llmTaskOutputTokens = 0
 			emit(tui.BubbleREPLStreamEvent{TokenSpeed: &tui.BubbleREPLTokenSpeed{}})
 		}
@@ -3153,7 +3170,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			if promptProcessingStartedAt.IsZero() {
 				promptProcessingStartedAt = now
 			}
-			emitLLMMetrics()
+			emitLLMMetrics(false)
 		}
 		markPromptProcessingDone := func(now time.Time) {
 			ensureLLMMetricsStarted(now)
@@ -3162,7 +3179,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				promptProcessingStartedAt = llmRequestStarted
 			}
 			promptProcessingDoneAt = now
-			emitLLMMetrics()
+			emitLLMMetrics(true)
 		}
 		markDecodeProgress := func(chars int) {
 			now := time.Now()
@@ -3175,19 +3192,19 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 			decodeDoneAt = now
 			if chars <= 0 {
-				emitLLMMetrics()
+				emitLLMMetrics(false)
 				return
 			}
 			llmTaskOutputTokens = saturatingAddUint32(llmTaskOutputTokens, uint32FromNonNegativeInt(estimateTextTokens(chars)))
-			emitLLMMetrics()
+			emitLLMMetrics(false)
 		}
 		finalizeDecode := func(now time.Time) {
 			if firstTokenAt.IsZero() {
-				emitLLMMetrics()
+				emitLLMMetrics(true)
 				return
 			}
 			decodeDoneAt = now
-			emitLLMMetrics()
+			emitLLMMetrics(true)
 		}
 		liveContextUsed := func() uint32 {
 			base := uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens())
@@ -3197,7 +3214,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		emitContextWindow(saturatingAddUint32(
 			uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens()),
 			uint32FromNonNegativeInt(estimateTextTokens(len(input))),
-		))
+		), true)
 		summary, err := turnRT.RunTurn(ctx, input,
 			runtimepkg.WithSystemPrompt(sysPrompt),
 			runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
@@ -3217,7 +3234,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					liveGeneratedChars += len(event.TextDelta)
 					markDecodeProgress(len(event.TextDelta))
 					emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
-					emitContextWindow(liveContextUsed())
+					emitContextWindow(liveContextUsed(), false)
 				}
 				if event.Type == types.EventToolUse {
 					liveGeneratedChars += len(event.ToolInput)
@@ -3228,7 +3245,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						Input:     event.ToolInput,
 						Running:   true,
 					}})
-					emitContextWindow(liveContextUsed())
+					emitContextWindow(liveContextUsed(), true)
 				}
 				if event.Type == types.EventToolResult {
 					streamedToolResults = true
@@ -3243,18 +3260,18 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					if workforce, ok := tui.WorkforceEventFromToolResult(event.ToolName, event.ToolOutput); ok {
 						emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
 					}
-					emitContextWindow(liveContextUsed())
+					emitContextWindow(liveContextUsed(), true)
 				}
 				if event.Type == types.EventUsage && event.Usage != nil {
 					if event.Usage.OutputTokens > 0 {
 						llmTaskOutputTokens = event.Usage.OutputTokens
-						emitLLMMetrics()
+						emitLLMMetrics(true)
 					}
 					usageUsed := event.Usage.TotalTokens
 					if usageUsed == 0 {
 						usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
 					}
-					emitContextWindow(maxUint32(liveContextUsed(), usageUsed))
+					emitContextWindow(maxUint32(liveContextUsed(), usageUsed), true)
 				}
 				if event.Type == types.EventMessageStop {
 					flushStreamedAssistantText()
@@ -3304,9 +3321,14 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		}
 		if strings.HasPrefix(input, "/") {
 			emitEstimatedContextWindow(len(input))
-			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs); handled {
+			if output, handled := handleReplSlashCommand(input, store, &sess, &handle, &rt, client, commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &monitor, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
+				return refreshMainTelemetry(nextSession, nextMonitor)
+			}); handled {
 				emitEstimatedContextWindow(len(input) + len(output))
 				monitor.Info("repl.command_handled", "session_id", sess.SessionID, "command", slashCommandName(input))
+				if rt != nil {
+					rt.RecordFeatureTelemetry("command", "handled", map[string]interface{}{"command": slashCommandName(input)})
+				}
 				isGSDCommand := isGSDSlashCommand(input)
 				if isGSDCommand {
 					liveGSDChars := 0
@@ -3378,6 +3400,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		handle          session.SessionHandle
 		runtime         *runtimepkg.ConversationRuntime
 		monitor         *logger.Logger
+		telemetry       runtimeTelemetryHandle
 		store           *session.SessionStore
 		commandRegistry *commandspkg.CommandRegistry
 		askHandler      runtimepkg.AskUserQuestionHandler
@@ -3389,7 +3412,11 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		webChatsMu.Lock()
 		defer webChatsMu.Unlock()
 		for _, state := range webChats {
-			if state != nil && state.monitor != nil && state.monitor != processMonitor {
+			if state == nil {
+				continue
+			}
+			state.telemetry.Close()
+			if state.monitor != nil && state.monitor != processMonitor {
 				_ = state.monitor.Close()
 			}
 		}
@@ -3499,9 +3526,12 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		webPluginToolProvider := func() []runtimepkg.PluginTool {
 			return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
 		}
+		state.telemetry = newRuntimeTelemetryHandle(chatSession, chatMonitor, monitorAgent, workspaceRoot)
 		chatRuntimeOptions := replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs)
 		chatRuntimeOptions = append(chatRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, chatSession, chatMonitor))
+		chatRuntimeOptions = append(chatRuntimeOptions, state.telemetry.Options()...)
 		state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
+		state.runtime.RecordFeatureTelemetry("web_chat", "started", map[string]interface{}{"chat_id": chatID})
 		state.commandRegistry = commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 			PermissionMode:      runtimePermissionMode(mode),
 			Config:              &cfg.FeatureConfig,
@@ -3557,17 +3587,38 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				if loaded.Session.Model == "" {
 					loaded.Session.Model = client.Model()
 				}
+				nextMonitor := state.monitor
+				if nextMonitor == nil {
+					nextMonitor = processMonitor
+				}
+				if processMonitor != nil {
+					if sessionMonitor, logErr := processMonitor.ForSession(loaded.Session.SessionID); logErr != nil {
+						processMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", chatID, "session_id", loaded.Session.SessionID)
+					} else {
+						if state.monitor != nil && state.monitor != processMonitor {
+							_ = state.monitor.Close()
+						}
+						state.monitor = sessionMonitor
+						nextMonitor = sessionMonitor
+					}
+				}
 				state.session = loaded.Session
 				state.handle = loaded.Handle
 				persistWebChatReference(chatID, workspaceRoot, state)
+				state.telemetry.Close()
+				state.telemetry = newRuntimeTelemetryHandle(state.session, nextMonitor, monitorAgent, workspaceRoot)
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
 					append(
-						replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
-						toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, state.monitor),
+						append(
+							replRuntimeOptions(workspaceRoot, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
+							toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor),
+						),
+						state.telemetry.Options()...,
 					)...,
 				)
+				state.runtime.RecordFeatureTelemetry("session", "loaded", map[string]interface{}{"chat_id": chatID, "message_count": state.session.MessageCount()})
 				return state.session, state.handle.Path, nil
 			},
 			ListSessions: func() ([]session.ManagedSessionSummary, error) {
@@ -3586,19 +3637,40 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				if err != nil {
 					return nil, "", err
 				}
+				nextMonitor := state.monitor
+				if nextMonitor == nil {
+					nextMonitor = processMonitor
+				}
+				if processMonitor != nil {
+					if sessionMonitor, logErr := processMonitor.ForSession(forked.Session.SessionID); logErr != nil {
+						processMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", chatID, "session_id", forked.Session.SessionID)
+					} else {
+						if state.monitor != nil && state.monitor != processMonitor {
+							_ = state.monitor.Close()
+						}
+						state.monitor = sessionMonitor
+						nextMonitor = sessionMonitor
+					}
+				}
 				forked.Session.Model = client.Model()
 				forked.Session.WithWorkspaceRoot(chatStore.WorkspaceRoot()).WithPersistencePath(forked.Handle.Path)
 				state.session = forked.Session
 				state.handle = forked.Handle
 				persistWebChatReference(chatID, workspaceRoot, state)
+				state.telemetry.Close()
+				state.telemetry = newRuntimeTelemetryHandle(state.session, nextMonitor, monitorAgent, workspaceRoot)
 				state.runtime = runtimepkg.New(
 					state.session,
 					client,
 					append(
-						replRuntimeOptions(workspaceRoot, mode, allowedTools, state.monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
-						toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, state.monitor),
+						append(
+							replRuntimeOptions(workspaceRoot, mode, allowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs),
+							toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor),
+						),
+						state.telemetry.Options()...,
 					)...,
 				)
+				state.runtime.RecordFeatureTelemetry("session", "forked", map[string]interface{}{"chat_id": chatID, "parent_session_id": forked.ParentSessionID})
 				return state.session, state.handle.Path, nil
 			},
 			ListProviders: func() []commandspkg.ProviderChoice {
@@ -3674,10 +3746,17 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			webPluginToolProvider := func() []runtimepkg.PluginTool {
 				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(pluginManager), workspaceRoot)
 			}
-			if output, handled := handleReplSlashCommand(input, state.store, &state.session, &state.handle, &state.runtime, client, state.commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &state.monitor, state.askHandler, state.prompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs); handled {
+			if output, handled := handleReplSlashCommand(input, state.store, &state.session, &state.handle, &state.runtime, client, state.commandRegistry, mode, allowedTools, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), processMonitor, &state.monitor, state.askHandler, state.prompter, mcpManager, webPluginTools, webPluginToolProvider, hookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
+				state.telemetry.Close()
+				state.telemetry = newRuntimeTelemetryHandle(nextSession, nextMonitor, monitorAgent, workspace)
+				return state.telemetry.Options()
+			}); handled {
 				emitEstimatedContextWindow(len(input) + len(output))
 				if state.monitor != nil {
 					state.monitor.Info("webui.command_handled", "chat_id", chatID, "session_id", state.session.SessionID, "command", slashCommandName(input), "cwd", workspaceRoot)
+				}
+				if state.runtime != nil {
+					state.runtime.RecordFeatureTelemetry("command", "handled", map[string]interface{}{"command": slashCommandName(input), "chat_id": chatID})
 				}
 				isGSDCommand := isGSDSlashCommand(input)
 				if isGSDCommand {
@@ -3970,10 +4049,18 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 							state.session,
 							client,
 							append(
-								replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
-								toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor),
+								append(
+									replRuntimeOptions(workspaceRoot, mode, allowedTools, chatMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), chatAskHandler, chatPermissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
+									toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor),
+								),
+								state.telemetry.Options()...,
 							)...,
 						)
+						state.runtime.RecordFeatureTelemetry("provider", "switched", map[string]interface{}{
+							"provider": result.Provider,
+							"model":    result.Model,
+							"chat_id":  state.chatID,
+						})
 						state.mu.Unlock()
 					}
 					webChatsMu.Unlock()
@@ -6246,6 +6333,7 @@ func handleReplSlashCommand(
 	pluginTools []runtimepkg.PluginTool,
 	pluginToolProvider func() []runtimepkg.PluginTool,
 	hookConfigs []runtimepkg.HookConfig,
+	telemetryOptions runtimeTelemetryOptionsProvider,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -6291,10 +6379,16 @@ func handleReplSlashCommand(
 				next,
 				client,
 				append(
-					replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
-					toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor),
+					append(
+						replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs),
+						toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor),
+					),
+					telemetryOptionsForSession(telemetryOptions, next, nextMonitor, cwd)...,
 				)...,
 			)
+			if *rt != nil {
+				(*rt).RecordFeatureTelemetry("session", "started", map[string]interface{}{"title_set": title != ""})
+			}
 			nextMonitor.Info("repl.session_started",
 				"session_id", next.SessionID,
 				"model", client.Model(),

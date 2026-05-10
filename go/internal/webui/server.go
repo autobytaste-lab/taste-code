@@ -2661,7 +2661,11 @@ func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, err
 		return s.cfg.TodoStorePath(chatID, workspaceRoot)
 	}
 	root := firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	return todoStorePath(root, strings.TrimSpace(s.cfg.SessionID), strings.TrimSpace(s.cfg.AutosavePath))
+	sessionID := strings.TrimSpace(chatID)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(s.cfg.SessionID)
+	}
+	return todoStorePath(root, sessionID, strings.TrimSpace(s.cfg.AutosavePath))
 }
 
 func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {

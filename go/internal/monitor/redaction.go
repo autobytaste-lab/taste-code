@@ -56,7 +56,7 @@ func redactAny(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for key, item := range v {
-			if isSecretKey(key) {
+			if isSecretKey(key) && !isTelemetryTokenCountKey(key, item) {
 				out[key] = redactedValue
 				continue
 			}
@@ -91,4 +91,20 @@ func isSecretKey(key string) bool {
 		strings.Contains(normalized, "password") ||
 		strings.Contains(normalized, "api_key") ||
 		normalized == "authorization"
+}
+
+func isTelemetryTokenCountKey(key string, value any) bool {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", "_"), " ", "_"))
+	if !(strings.HasSuffix(normalized, "_tokens") ||
+		strings.HasSuffix(normalized, "_token_count") ||
+		strings.HasSuffix(normalized, "_token_counts") ||
+		strings.HasSuffix(normalized, "tokens_total")) {
+		return false
+	}
+	switch value.(type) {
+	case float64, float32, int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8, json.Number:
+		return true
+	default:
+		return false
+	}
 }

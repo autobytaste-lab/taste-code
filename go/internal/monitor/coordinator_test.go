@@ -74,6 +74,9 @@ func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "tool_execution_finished", ToolName: "bash", Message: "exit status 1", Attributes: map[string]any{"duration_ms": float64(42), "is_error": true}})}); err != nil {
 		t.Fatalf("event: %v", err)
 	}
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 4, SentAt: time.Now().UTC(), Type: MessageTurnEvent, Payload: mustRawMessage(t, EventPayload{Kind: "llm_usage", Attributes: map[string]any{"provider": "openai", "model": "gpt", "input_tokens": float64(100), "output_tokens": float64(50), "total_tokens": float64(150)}})}); err != nil {
+		t.Fatalf("usage event: %v", err)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/monitor/v1/runtimes/runtime-1", nil)
 	req.Header.Set("Authorization", "Bearer secret")
@@ -109,6 +112,9 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "tool_execution_finished", ToolName: "bash", Message: "exit status 1", Attributes: map[string]any{"duration_ms": float64(42), "is_error": true}})}); err != nil {
 		t.Fatalf("event: %v", err)
 	}
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 4, SentAt: time.Now().UTC(), Type: MessageTurnEvent, Payload: mustRawMessage(t, EventPayload{Kind: "llm_usage", Attributes: map[string]any{"provider": "openai", "model": "gpt", "input_tokens": float64(100), "output_tokens": float64(50), "total_tokens": float64(150)}})}); err != nil {
+		t.Fatalf("usage event: %v", err)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/monitor/metrics", nil)
 	req.Header.Set("Authorization", "Bearer secret")
@@ -123,8 +129,10 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 		"tastecode_runtime_heap_sys_bytes{runtime_id=\"runtime-1\"} 2048",
 		"tastecode_runtime_active_tools{runtime_id=\"runtime-1\"} 2",
 		"tastecode_monitor_events_total{runtime_id=\"runtime-1\",type=\"tool_event\"} 1",
+		"tastecode_monitor_event_kinds_total{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",severity=\"error\"} 1",
 		"tastecode_monitor_event_duration_ms_bucket{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\",le=\"50\"} 1",
 		"tastecode_monitor_event_duration_ms_sum{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\"} 42",
+		"tastecode_monitor_llm_tokens_total{runtime_id=\"runtime-1\",provider=\"openai\",model=\"gpt\",direction=\"total\"} 150",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics missing %q:\n%s", want, body)

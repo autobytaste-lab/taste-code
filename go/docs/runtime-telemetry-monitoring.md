@@ -184,6 +184,11 @@ The local Prometheus config in `deploy/monitor/prometheus.yml` scrapes
 `host.docker.internal:8775` with the bearer token `tastecode-local-monitor`.
 If you use a different monitor token, update the `bearer_token` there to match.
 Prometheus will listen at `http://127.0.0.1:9090`.
+Grafana will listen at `http://127.0.0.1:3000` with `admin` /
+`tastecode-local-monitor` for the local stack. The provisioned
+`TasteCode Runtime Monitor` dashboard covers runtime health, active work,
+memory, goroutines, feature warnings/errors, LLM token usage, tool latency, and
+dropped monitor events.
 
 Exported metric families:
 
@@ -201,9 +206,11 @@ Exported metric families:
 - `tastecode_runtime_active_tools{runtime_id}`: active tool executions.
 - `tastecode_runtime_dropped_monitor_events{runtime_id}`: runtime-side monitor events dropped because the bounded queue was full.
 - `tastecode_monitor_events_total{runtime_id,type}`: monitor events stored by runtime and event type.
+- `tastecode_monitor_event_kinds_total{runtime_id,type,kind,severity}`: monitor events stored by event kind and severity for alerts on turn failures, provider failures, denied permissions, and hook outcomes.
 - `tastecode_monitor_event_duration_ms_bucket{runtime_id,type,kind,tool_name,status,le}`: histogram buckets for monitor events that report `duration_ms`.
 - `tastecode_monitor_event_duration_ms_sum{runtime_id,type,kind,tool_name,status}`: summed event durations.
 - `tastecode_monitor_event_duration_ms_count{runtime_id,type,kind,tool_name,status}`: counted event durations.
+- `tastecode_monitor_llm_tokens_total{runtime_id,provider,model,direction}`: retained LLM token usage from `llm_usage` telemetry events, split into `input`, `output`, `cache_creation`, `cache_read`, and `total`.
 
 Optional pprof endpoints are available only when the coordinator is started with `--pprof`:
 
@@ -245,9 +252,10 @@ The monitor agent sends these envelope types:
 - `runtime_shutdown`
 
 The runtime-side monitor agent emits `runtime_hello`, periodic
-`runtime_snapshot`, queued session/turn/tool telemetry events, and
-`runtime_shutdown`. The protocol and coordinator can also ingest diagnostic and
-log envelopes for richer integrations.
+`runtime_snapshot`, queued session/turn/tool telemetry events, LLM usage,
+permission/hook decisions, feature events, and `runtime_shutdown`. The protocol
+and coordinator can also ingest diagnostic and log envelopes for richer
+integrations.
 
 Current snapshots include CPU percent placeholder, memory allocation, heap allocation, heap reservation, heap objects, GC cycles, last GC pause, goroutine count, uptime, active sessions, active turn/tool counters, provider, and model. These are enough to catch obvious process growth, stuck goroutines, reconnect loops, and offline runtimes.
 
@@ -585,7 +593,7 @@ The monitor coordinator redacts event, diagnostic, and log payloads before writi
 
 Current redaction behavior:
 
-- Replaces map values whose key contains `token`, `secret`, `password`, or `api_key`, or whose normalized key is exactly `authorization`.
+- Replaces map values whose key contains `token`, `secret`, `password`, or `api_key`, or whose normalized key is exactly `authorization`; numeric telemetry counters such as `input_tokens` and `total_tokens` are preserved for metrics.
 - Replaces bearer tokens in strings such as `Authorization: Bearer <value>` with `Bearer [REDACTED]`.
 - Replaces common assignment forms such as `TOKEN=value`, `api_key: value`, `password=value`, and `secret: value`.
 - Walks nested objects and arrays in JSON payloads.
@@ -617,22 +625,26 @@ Verified feature telemetry coverage:
 - `tastecode monitor` serves authenticated dashboard, runtime ingest, runtime/event APIs, metrics, and optional coordinator pprof.
 - The runtime monitor agent is best-effort and currently starts from normal REPL/web runtime setup when monitor config is enabled.
 - Prometheus metrics are derived from coordinator SQLite state and are covered by monitor package tests.
-- Local Prometheus deployment now exists under `deploy/monitor` with scrape config and starter alert rules for scrape health, offline runtimes, high goroutines, and long-running active tools.
+- Local Prometheus and Grafana deployment now exists under `deploy/monitor` with scrape config, provisioned dashboard, and starter alert rules for scrape health, offline runtimes, high goroutines, long-running active tools, turn/provider failures, token spikes, and dropped events.
 - The runtime monitor agent forwards session, turn, and tool trace events through a bounded best-effort queue and reports dropped event count in snapshots.
 - `tastecode web` exposes runtime-process pprof under `/admin/runtime/debug/pprof/` when monitor config is enabled.
 - Monitor metrics now include duration histograms for telemetry events with `duration_ms`.
+- Monitor metrics now include event-kind counters and LLM token counters from runtime telemetry.
 
 Implemented gap closures:
 
 - `/admin/monitor/metrics` exposes Prometheus-style gauges and counters from monitor state.
-- `deploy/monitor/prometheus.compose.yml` provides a local Prometheus deployment for the monitor metrics endpoint.
-- Runtime trace events are forwarded into the monitor coordinator as session, turn, and tool events.
+- `deploy/monitor/prometheus.compose.yml` provides a local Prometheus and Grafana deployment for the monitor metrics endpoint.
+- Runtime trace events are forwarded into the monitor coordinator as session, turn, and tool events across REPL sessions, resumed/forked sessions, and web chat runtimes.
 - `tastecode_monitor_event_duration_ms` exposes Prometheus histogram series for duration-bearing events such as tool execution completion.
+- `tastecode_monitor_event_kinds_total` exposes feature event counts by kind and severity.
+- `tastecode_monitor_llm_tokens_total` exposes LLM token usage by runtime, provider, model, and token direction.
 - The monitor agent uses the configured bounded queue size and reports dropped events as `tastecode_runtime_dropped_monitor_events`.
 - `runtime_snapshot` includes heap, GC, goroutine, uptime, active turn, and active tool fields.
 - `tastecode monitor --pprof` exposes authenticated pprof routes under `/admin/monitor/debug/pprof/`.
 - `tastecode web` exposes authenticated runtime-process pprof routes under `/admin/runtime/debug/pprof/` when monitor config is enabled.
 - `tool_execution_finished` includes `duration_ms` when runtime code records elapsed tool time.
+- Runtime telemetry now records provider request attempts, `llm_usage`, `permission_decision`, `hook_result`, and `feature_event` records without raw prompts, tool inputs, or command output.
 - Monitor event payloads redact common secret keys and token-like assignments before storage.
 
 Remaining gaps:

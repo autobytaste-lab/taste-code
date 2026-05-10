@@ -4104,6 +4104,14 @@ class RuntimeEvent {
   RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
       ? null
       : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));
+  RightPanelCommand? get uiCommand {
+    final raw = data['uiCommand'] ?? data['ui_command'];
+    if (raw == null) {
+      return null;
+    }
+    return RightPanelCommand.fromJson(_jsonMap(raw));
+  }
+
   RuntimeSubmitResult? get result => data['result'] == null
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
