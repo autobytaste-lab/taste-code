@@ -17,6 +17,7 @@ import 'package:xterm/xterm.dart';
 
 part 'src/components/conversation.dart';
 part 'src/components/sidebar.dart';
+part 'src/components/right_sidebar.dart';
 part 'src/components/review_panel.dart';
 part 'src/components/terminal_panel.dart';
 part 'src/components/composer.dart';
@@ -1067,6 +1068,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<String> _modelChoices = const [];
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
+  List<PluginSummaryItem> _plugins = const [];
   List<ChatAttachment> _pendingAttachments = const [];
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
@@ -1103,6 +1105,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   String _selectedArtifactPath = '';
   String _selectedMarkdownArtifactPath = '';
   String _selectedBrowserTabId = '';
+  String _selectedPluginTabId = '';
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
@@ -1117,8 +1120,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
+  bool _settingsTabOpen = false;
   bool _gsdTabOpen = false;
   bool _superpowerTabOpen = false;
+  final _openPluginTabIds = <String>{};
+  final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   final _browserTabs = <_BrowserPanelTab>[];
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
@@ -1375,15 +1381,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _scrollToBottomIfActive(_activeChat);
   }
 
-  ChatConversation? _findChat(String id) {
-    for (final chat in _chats) {
-      if (chat.id == id) {
-        return chat;
-      }
-    }
-    return null;
-  }
-
   @override
   void dispose() {
     _inputController.dispose();
@@ -1453,6 +1450,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       unawaited(_loadWorkspacePanels());
       unawaited(_loadSettings());
       unawaited(_loadProviders());
+      unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
       unawaited(_loadWorkspaces());
     } catch (error) {
       if (!mounted) {
@@ -1464,6 +1462,59 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _messages
             .add(ChatMessage.assistant('Runtime connection failed: $error'));
       });
+    }
+  }
+
+  Future<List<PluginSummaryItem>> _loadPlugins() async {
+    final plugins = await _api.fetchPlugins();
+    if (!mounted) {
+      return plugins;
+    }
+    setState(() => _applyPluginSummaries(plugins));
+    return plugins;
+  }
+
+  Future<List<PluginSummaryItem>> _setPluginEnabled(
+    String id,
+    bool enabled,
+  ) async {
+    final plugins = await _api.setPluginEnabled(id, enabled);
+    if (!mounted) {
+      return plugins;
+    }
+    setState(() => _applyPluginSummaries(plugins));
+    return plugins;
+  }
+
+  void _applyPluginSummaries(List<PluginSummaryItem> plugins) {
+    _plugins = plugins;
+    final validKeys = <String>{};
+    final defaultOpenKeys = <String>{};
+    for (final plugin in plugins) {
+      if (!plugin.enabled) {
+        continue;
+      }
+      for (final tab in plugin.ui.rightSidebarTabs) {
+        final key = pluginRightSidebarTabKey(plugin, tab);
+        validKeys.add(key);
+        if (tab.defaultOpen && !_knownPluginTabIds.contains(key)) {
+          defaultOpenKeys.add(key);
+        }
+      }
+    }
+    _openPluginTabIds
+      ..removeWhere((key) => !validKeys.contains(key))
+      ..addAll(defaultOpenKeys);
+    _knownPluginTabIds
+      ..clear()
+      ..addAll(validKeys);
+    if (!validKeys.contains(_selectedPluginTabId) ||
+        !_openPluginTabIds.contains(_selectedPluginTabId)) {
+      _selectedPluginTabId =
+          _openPluginTabIds.isEmpty ? '' : _openPluginTabIds.first;
+    }
+    if (_reviewMode == ReviewPanelMode.plugin && _selectedPluginTabId.isEmpty) {
+      _selectFirstOpenRightPanelTab();
     }
   }
 
@@ -2015,14 +2066,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
-  Future<void> _startProjectSuperpower() async {
+  Future<void> _startProjectSuperpower(String requirement) async {
     final projectID = _selectedGatewayProjectID();
+    final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty) {
       return;
     }
     setState(() => _superpowerBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(projectID);
+      final state = await _api.startProjectSuperpower(
+        projectID,
+        args: trimmedRequirement,
+      );
       if (!mounted) {
         return;
       }
@@ -2034,8 +2089,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       _subscribeProjectSuperpower(projectID);
       unawaited(_submitPrompt(
-        superpowerWorkflowPrompt('brainstorm'),
-        displayText: 'Start brainstorming',
+        trimmedRequirement.isEmpty
+            ? superpowerWorkflowPrompt('brainstorm')
+            : superpowerRunPrompt('brainstorming', trimmedRequirement),
+        displayText: trimmedRequirement.isEmpty
+            ? 'Start brainstorming'
+            : 'Start brainstorming: $trimmedRequirement',
       ));
     } catch (_) {
       if (!mounted) {
@@ -2206,6 +2265,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       unawaited(_loadProjectSuperpower());
+      unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
       setState(() {
         _projectRoot = files;
         _setSavedChatHistoryForWorkspace(workspacePath, chatHistory);
@@ -3287,10 +3347,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _selectedArtifactPath = '';
     _selectedMarkdownArtifactPath = '';
     _selectedBrowserTabId = '';
+    _selectedPluginTabId = '';
     _markdownArtifactTabs.clear();
     _browserTabs.clear();
+    _openPluginTabIds.clear();
+    _knownPluginTabIds.clear();
+    _plugins = const [];
     _todosTabOpen = true;
     _reviewTabOpen = true;
+    _settingsTabOpen = false;
     _gsdTabOpen = false;
     _superpowerTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
@@ -3328,8 +3393,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       mode: _reviewMode,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      settingsTabOpen: _settingsTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
+      hasPluginTabs: _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
       superpowerTabAvailable: _superpowerTabAvailable,
@@ -3345,6 +3412,78 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _selectedBrowserTabId.isEmpty) {
       _selectedBrowserTabId = _browserTabs.last.id;
     }
+    if (_reviewMode == ReviewPanelMode.plugin &&
+        _openPluginTabIds.isNotEmpty &&
+        !_openPluginTabIds.contains(_selectedPluginTabId)) {
+      _selectedPluginTabId = _openPluginTabIds.first;
+    }
+  }
+
+  void _openSettingsTab() {
+    setState(() {
+      _settingsTabOpen = true;
+      _reviewMode = ReviewPanelMode.settings;
+      _rightPanelVisible = true;
+    });
+    if (_isMobileLayout(context)) {
+      _scaffoldKey.currentState?.openEndDrawer();
+    }
+  }
+
+  void _selectPluginSidebarTab(String key) {
+    if (key.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _openPluginTabIds.add(key);
+      _selectedPluginTabId = key;
+      _reviewMode = ReviewPanelMode.plugin;
+      _rightPanelVisible = true;
+    });
+  }
+
+  void _closePluginSidebarTab(String key) {
+    setState(() {
+      _openPluginTabIds.remove(key);
+      if (_selectedPluginTabId == key) {
+        _selectedPluginTabId =
+            _openPluginTabIds.isEmpty ? '' : _openPluginTabIds.first;
+      }
+      if (_reviewMode == ReviewPanelMode.plugin &&
+          !_openPluginTabIds.contains(_selectedPluginTabId)) {
+        _selectFirstOpenRightPanelTab();
+      }
+    });
+  }
+
+  void _restorePluginSidebarTab(String key) {
+    if (key.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _openPluginTabIds.add(key);
+      _selectedPluginTabId = key;
+      _reviewMode = ReviewPanelMode.plugin;
+      _rightPanelVisible = true;
+    });
+  }
+
+  Future<void> _runPluginSidebarAction(
+    PluginSummaryItem plugin,
+    PluginRightSidebarTabItem tab,
+    PluginRightSidebarActionItem action,
+    String input,
+  ) {
+    final prompt = pluginSidebarActionPrompt(
+      plugin: plugin,
+      tab: tab,
+      action: action,
+      input: input,
+    );
+    final display = action.label.trim().isEmpty
+        ? '${plugin.name} action'
+        : '${plugin.name}: ${action.label}';
+    return _submitPrompt(prompt, displayText: display);
   }
 
   void _toggleProjectHistory(SidebarProject project) {
@@ -3590,24 +3729,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _openSettingsDialog() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => _SettingsDialog(
-        settings: _settings,
-        permissionMode: _activePermissionMode,
-        onReload: _fetchAndApplySettings,
-        onSaveRawSettings: _saveRawSettingsJSON,
-      ),
-    );
-  }
-
   Future<void> _openPluginManagerDialog() async {
     setState(() {
       _status = 'loading plugins';
     });
     try {
-      final plugins = await _api.fetchPlugins();
+      final plugins = await _loadPlugins();
       if (!mounted) {
         return;
       }
@@ -3618,8 +3745,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         context: context,
         builder: (context) => _PluginManagerDialog(
           initialPlugins: plugins,
-          onRefresh: _api.fetchPlugins,
-          onSetEnabled: _api.setPluginEnabled,
+          onRefresh: _loadPlugins,
+          onSetEnabled: _setPluginEnabled,
         ),
       );
     } catch (error) {
@@ -4856,7 +4983,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onOpenHistory: _openProjectHistory,
       onArchiveHistory: _archiveProjectChatHistory,
       onArchiveAllHistory: _archiveAllProjectChatHistory,
-      onOpenSettings: _openSettingsDialog,
+      onOpenSettings: _openSettingsTab,
       onOpenPlugins: _openPluginManagerDialog,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
@@ -4874,15 +5001,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       markdownTabs: List.unmodifiable(_markdownArtifactTabs),
       browserTabs: List.unmodifiable(_browserTabs),
       selectedBrowserTabId: _selectedBrowserTabId,
+      plugins: List.unmodifiable(_plugins),
+      openPluginTabIds: Set.unmodifiable(_openPluginTabIds),
+      selectedPluginTabId: _selectedPluginTabId,
       mode: _reviewMode,
       reviewDiffScope: _reviewDiffScope,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      settingsTabOpen: _settingsTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       projectName: _projectName,
       workspacePath: _workspacePath,
       projectRoot: _projectRoot,
+      settings: _settings,
+      permissionMode: _activePermissionMode,
+      onReloadSettings: _fetchAndApplySettings,
+      onSaveRawSettings: _saveRawSettingsJSON,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
       superpowerState: _projectSuperpower,
@@ -4897,6 +5032,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.settings) {
+            _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.superpower) {
@@ -4927,6 +5064,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           _reviewMode = ReviewPanelMode.browser;
         });
       },
+      onSelectPluginTab: _selectPluginSidebarTab,
       onCloseBrowserTab: (id) {
         setState(() {
           _browserTabs.removeWhere((tab) => tab.id == id);
@@ -4940,6 +5078,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           }
         });
       },
+      onClosePluginTab: _closePluginSidebarTab,
+      onRestorePluginTab: _restorePluginSidebarTab,
       onOpenBrowserTabExternally: (tab) {
         unawaited(_openExternalBrowserTarget(tab.uri.toString()));
       },
@@ -4949,10 +5089,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = false;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = false;
+          } else if (mode == ReviewPanelMode.settings) {
+            _settingsTabOpen = false;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = false;
           } else if (mode == ReviewPanelMode.superpower) {
             _superpowerTabOpen = false;
+          } else if (mode == ReviewPanelMode.plugin) {
+            _openPluginTabIds.remove(_selectedPluginTabId);
           }
           if (_reviewMode == mode) {
             _selectFirstOpenRightPanelTab();
@@ -4965,10 +5109,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.settings) {
+            _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.superpower) {
             _superpowerTabOpen = true;
+          } else if (mode == ReviewPanelMode.plugin &&
+              _selectedPluginTabId.isNotEmpty) {
+            _openPluginTabIds.add(_selectedPluginTabId);
           }
           _reviewMode = mode;
           _rightPanelVisible = true;
@@ -4979,6 +5128,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
       onApproveSuperpower: _approveProjectSuperpower,
       onRefreshSuperpower: _loadProjectSuperpower,
+      onRunPluginAction: _runPluginSidebarAction,
       onCloseMarkdown: (path) {
         setState(() {
           _markdownArtifactTabs.removeWhere((tab) => tab.reviewPath == path);

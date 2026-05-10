@@ -12,15 +12,23 @@ class _ReviewPanel extends StatelessWidget {
     required this.markdownTabs,
     required this.browserTabs,
     required this.selectedBrowserTabId,
+    required this.plugins,
+    required this.openPluginTabIds,
+    required this.selectedPluginTabId,
     required this.mode,
     required this.reviewDiffScope,
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.settingsTabOpen,
     required this.gsdTabAvailable,
     required this.gsdTabOpen,
     required this.projectName,
     required this.workspacePath,
     required this.projectRoot,
+    required this.settings,
+    required this.permissionMode,
+    required this.onReloadSettings,
+    required this.onSaveRawSettings,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
     required this.superpowerState,
@@ -32,7 +40,10 @@ class _ReviewPanel extends StatelessWidget {
     required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
     required this.onSelectBrowserTab,
+    required this.onSelectPluginTab,
     required this.onCloseBrowserTab,
+    required this.onClosePluginTab,
+    required this.onRestorePluginTab,
     required this.onOpenBrowserTabExternally,
     required this.onCloseMode,
     required this.onRestoreMode,
@@ -41,6 +52,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRequestSuperpowerMilestone,
     required this.onApproveSuperpower,
     required this.onRefreshSuperpower,
+    required this.onRunPluginAction,
     required this.onCloseMarkdown,
     required this.onRefresh,
     required this.onReadMarkdownArtifact,
@@ -55,15 +67,23 @@ class _ReviewPanel extends StatelessWidget {
   final List<_MarkdownArtifactTab> markdownTabs;
   final List<_BrowserPanelTab> browserTabs;
   final String selectedBrowserTabId;
+  final List<PluginSummaryItem> plugins;
+  final Set<String> openPluginTabIds;
+  final String selectedPluginTabId;
   final ReviewPanelMode mode;
   final ReviewDiffScope reviewDiffScope;
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool settingsTabOpen;
   final bool gsdTabAvailable;
   final bool gsdTabOpen;
   final String projectName;
   final String workspacePath;
   final FileEntry? projectRoot;
+  final RuntimeSettings? settings;
+  final String permissionMode;
+  final Future<RuntimeSettings?> Function() onReloadSettings;
+  final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
   final ProjectSuperpowerState superpowerState;
@@ -75,15 +95,24 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
   final ValueChanged<String> onSelectBrowserTab;
+  final ValueChanged<String> onSelectPluginTab;
   final ValueChanged<String> onCloseBrowserTab;
+  final ValueChanged<String> onClosePluginTab;
+  final ValueChanged<String> onRestorePluginTab;
   final ValueChanged<_BrowserPanelTab> onOpenBrowserTabExternally;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
-  final Future<void> Function() onStartSuperpower;
+  final Future<void> Function(String requirement) onStartSuperpower;
   final Future<void> Function(String requirement) onStartTransformerSuperpower;
   final Future<void> Function(String milestone) onRequestSuperpowerMilestone;
   final Future<void> Function() onApproveSuperpower;
   final Future<void> Function() onRefreshSuperpower;
+  final Future<void> Function(
+    PluginSummaryItem plugin,
+    PluginRightSidebarTabItem tab,
+    PluginRightSidebarActionItem action,
+    String input,
+  ) onRunPluginAction;
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
   final Future<String> Function(_MarkdownArtifactTab tab)
@@ -108,12 +137,22 @@ class _ReviewPanel extends StatelessWidget {
       browserTabs,
       selectedBrowserTabId,
     );
+    final pluginTabs = _pluginRightSidebarTabs(plugins);
+    final visiblePluginTabs = pluginTabs
+        .where((item) => openPluginTabIds.contains(item.key))
+        .toList();
+    final selectedPluginTab = _selectedPluginTab(
+      visiblePluginTabs,
+      selectedPluginTabId,
+    );
     final effectiveMode = effectiveReviewPanelMode(
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
+      settingsTabOpen: settingsTabOpen,
       gsdTabAvailable: gsdTabAvailable,
       gsdTabOpen: gsdTabOpen,
+      hasPluginTabs: visiblePluginTabs.isNotEmpty,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty,
       superpowerTabAvailable: superpowerTabAvailable,
@@ -125,14 +164,105 @@ class _ReviewPanel extends StatelessWidget {
             : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
-    final gsdVisible = gsdTabAvailable && gsdTabOpen;
-    final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
-    final hasOpenTabs = todosTabOpen ||
-        reviewTabOpen ||
-        gsdVisible ||
-        superpowerVisible ||
-        markdownTabs.isNotEmpty ||
-        browserTabs.isNotEmpty;
+    final rightSidebarTabs = <RightSidebarTabDescriptor<ReviewPanelMode>>[
+      RightSidebarTabDescriptor(
+        id: 'todos',
+        mode: ReviewPanelMode.todos,
+        label: 'Todos',
+        icon: Icons.task_alt,
+        open: todosTabOpen,
+        selected: effectiveMode == ReviewPanelMode.todos,
+        restorable: true,
+        onTap: () => onModeChanged(ReviewPanelMode.todos),
+        onClose: () => onCloseMode(ReviewPanelMode.todos),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'review',
+        mode: ReviewPanelMode.review,
+        label: 'Review',
+        icon: Icons.fact_check_outlined,
+        open: reviewTabOpen,
+        selected: effectiveMode == ReviewPanelMode.review,
+        restorable: true,
+        onTap: () => onModeChanged(ReviewPanelMode.review),
+        onClose: () => onCloseMode(ReviewPanelMode.review),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'settings',
+        mode: ReviewPanelMode.settings,
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        open: settingsTabOpen,
+        selected: effectiveMode == ReviewPanelMode.settings,
+        restorable: true,
+        onTap: () => onModeChanged(ReviewPanelMode.settings),
+        onClose: () => onCloseMode(ReviewPanelMode.settings),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'gsd',
+        mode: ReviewPanelMode.gsd,
+        label: 'GSD',
+        icon: Icons.route_outlined,
+        available: gsdTabAvailable,
+        open: gsdTabOpen,
+        selected: effectiveMode == ReviewPanelMode.gsd,
+        restorable: true,
+        onTap: () => onModeChanged(ReviewPanelMode.gsd),
+        onClose: () => onCloseMode(ReviewPanelMode.gsd),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'superpower',
+        mode: ReviewPanelMode.superpower,
+        label: 'Superpower',
+        icon: Icons.bolt,
+        available: superpowerTabAvailable,
+        open: superpowerTabOpen,
+        selected: effectiveMode == ReviewPanelMode.superpower,
+        restorable: true,
+        onTap: () => onModeChanged(ReviewPanelMode.superpower),
+        onClose: () => onCloseMode(ReviewPanelMode.superpower),
+      ),
+      for (final item in pluginTabs)
+        RightSidebarTabDescriptor(
+          id: item.key,
+          mode: ReviewPanelMode.plugin,
+          label: item.tab.title,
+          icon: pluginSidebarIcon(item.tab.icon),
+          available: item.plugin.enabled,
+          open: openPluginTabIds.contains(item.key),
+          selected: effectiveMode == ReviewPanelMode.plugin &&
+              item.key == selectedPluginTab?.key,
+          restorable: true,
+          onTap: () => onSelectPluginTab(item.key),
+          onClose: () => onClosePluginTab(item.key),
+          onRestore: () => onRestorePluginTab(item.key),
+        ),
+      for (final tab in markdownTabs)
+        RightSidebarTabDescriptor(
+          id: 'markdown:${tab.reviewPath}',
+          mode: ReviewPanelMode.markdown,
+          label: tab.title,
+          icon: Icons.description_outlined,
+          selected: effectiveMode == ReviewPanelMode.markdown &&
+              tab.reviewPath == selectedMarkdownTab?.reviewPath,
+          restorable: false,
+          onTap: () => onSelectMarkdown(tab.reviewPath),
+          onClose: () => onCloseMarkdown(tab.reviewPath),
+        ),
+      for (final tab in browserTabs)
+        RightSidebarTabDescriptor(
+          id: 'browser:${tab.id}',
+          mode: ReviewPanelMode.browser,
+          label: tab.title,
+          icon: Icons.web_asset_outlined,
+          selected: effectiveMode == ReviewPanelMode.browser &&
+              tab.id == selectedBrowserTab?.id,
+          restorable: false,
+          onTap: () => onSelectBrowserTab(tab.id),
+          onClose: () => onCloseBrowserTab(tab.id),
+        ),
+    ];
+    final hasOpenTabs = hasOpenRightSidebarTabs(rightSidebarTabs);
     return Container(
       color: _sidebarBackground,
       child: Column(
@@ -141,121 +271,10 @@ class _ReviewPanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.segment_outlined,
-                      size: 20,
-                      color: _muted,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            if (todosTabOpen)
-                              _ReviewModeTab(
-                                label: 'Todos',
-                                icon: Icons.task_alt,
-                                selected:
-                                    effectiveMode == ReviewPanelMode.todos,
-                                onTap: () =>
-                                    onModeChanged(ReviewPanelMode.todos),
-                                onClose: () =>
-                                    onCloseMode(ReviewPanelMode.todos),
-                              ),
-                            if (todosTabOpen && reviewTabOpen)
-                              const SizedBox(width: 8),
-                            if (reviewTabOpen)
-                              _ReviewModeTab(
-                                label: 'Review',
-                                icon: Icons.fact_check_outlined,
-                                selected:
-                                    effectiveMode == ReviewPanelMode.review,
-                                onTap: () =>
-                                    onModeChanged(ReviewPanelMode.review),
-                                onClose: () =>
-                                    onCloseMode(ReviewPanelMode.review),
-                              ),
-                            if (gsdVisible) ...[
-                              if (todosTabOpen || reviewTabOpen)
-                                const SizedBox(width: 8),
-                              _ReviewModeTab(
-                                label: 'GSD',
-                                icon: Icons.route_outlined,
-                                selected: effectiveMode == ReviewPanelMode.gsd,
-                                onTap: () => onModeChanged(ReviewPanelMode.gsd),
-                                onClose: () => onCloseMode(ReviewPanelMode.gsd),
-                              ),
-                            ],
-                            if (superpowerVisible) ...[
-                              if (todosTabOpen || reviewTabOpen || gsdVisible)
-                                const SizedBox(width: 8),
-                              _ReviewModeTab(
-                                label: 'Superpower',
-                                icon: Icons.bolt,
-                                selected:
-                                    effectiveMode == ReviewPanelMode.superpower,
-                                onTap: () =>
-                                    onModeChanged(ReviewPanelMode.superpower),
-                                onClose: () =>
-                                    onCloseMode(ReviewPanelMode.superpower),
-                              ),
-                            ],
-                            for (final tab in markdownTabs) ...[
-                              const SizedBox(width: 8),
-                              _ReviewModeTab(
-                                label: tab.title,
-                                icon: Icons.description_outlined,
-                                selected:
-                                    effectiveMode == ReviewPanelMode.markdown &&
-                                        tab.reviewPath ==
-                                            selectedMarkdownTab?.reviewPath,
-                                onTap: () => onSelectMarkdown(tab.reviewPath),
-                                onClose: () => onCloseMarkdown(tab.reviewPath),
-                              ),
-                            ],
-                            for (final tab in browserTabs) ...[
-                              const SizedBox(width: 8),
-                              _ReviewModeTab(
-                                label: tab.title,
-                                icon: Icons.web_asset_outlined,
-                                selected:
-                                    effectiveMode == ReviewPanelMode.browser &&
-                                        tab.id == selectedBrowserTab?.id,
-                                onTap: () => onSelectBrowserTab(tab.id),
-                                onClose: () => onCloseBrowserTab(tab.id),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _ReviewRestoreTabsButton(
-                      todosTabOpen: todosTabOpen,
-                      reviewTabOpen: reviewTabOpen,
-                      gsdTabAvailable: gsdTabAvailable,
-                      gsdTabOpen: gsdTabOpen,
-                      superpowerTabAvailable: superpowerTabAvailable,
-                      superpowerTabOpen: superpowerTabOpen,
-                      onRestoreMode: onRestoreMode,
-                    ),
-                    IconButton(
-                      tooltip: 'Refresh diff',
-                      onPressed: onRefresh,
-                      icon: const Icon(Icons.refresh, size: 18, color: _muted),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Icon(
-                        Icons.open_in_full,
-                        size: 17,
-                        color: Color(0xff6f7787),
-                      ),
-                    ),
-                  ],
+                _RightSidebarTabStrip<ReviewPanelMode>(
+                  tabs: rightSidebarTabs,
+                  onRestore: onRestoreMode,
+                  onRefresh: onRefresh,
                 ),
                 const SizedBox(height: 16),
                 if (effectiveMode == ReviewPanelMode.todos)
@@ -324,6 +343,35 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.settings)
+                  const Row(
+                    children: [
+                      Icon(Icons.settings_outlined, size: 16, color: _blue),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Settings',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _text,
+                            fontWeight: _appFontWeight,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'user • project',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(color: _muted, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  )
                 else if (effectiveMode == ReviewPanelMode.superpower)
                   Row(
                     children: [
@@ -355,6 +403,9 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.plugin &&
+                    selectedPluginTab != null)
+                  _PluginSidebarHeader(item: selectedPluginTab)
                 else if (effectiveMode == ReviewPanelMode.browser &&
                     selectedBrowserTab != null)
                   _BrowserPanelHeader(
@@ -396,30 +447,47 @@ class _ReviewPanel extends StatelessWidget {
                                   compact: true,
                                 ),
                               )
-                            : effectiveMode == ReviewPanelMode.superpower
-                                ? SuperpowerPanel(
-                                    state: superpowerState,
-                                    connected: superpowerConnected,
-                                    busy: superpowerBusy,
-                                    onStart: onStartSuperpower,
-                                    onStartTransformer:
-                                        onStartTransformerSuperpower,
-                                    onRequestMilestone:
-                                        onRequestSuperpowerMilestone,
-                                    onApprove: onApproveSuperpower,
-                                    onRefresh: onRefreshSuperpower,
+                            : effectiveMode == ReviewPanelMode.settings
+                                ? _SettingsDialog(
+                                    settings: settings,
+                                    permissionMode: permissionMode,
+                                    onReload: onReloadSettings,
+                                    onSaveRawSettings: onSaveRawSettings,
+                                    embedded: true,
                                   )
-                                : effectiveMode == ReviewPanelMode.browser
-                                    ? selectedBrowserTab == null
-                                        ? const _EmptyRightPanelTabsView()
-                                        : _BrowserPanelView(
-                                            tab: selectedBrowserTab)
-                                    : selectedMarkdownTab == null
-                                        ? const _EmptyRightPanelTabsView()
-                                        : _MarkdownArtifactView(
-                                            tab: selectedMarkdownTab,
-                                            onRead: onReadMarkdownArtifact,
-                                          ),
+                                : effectiveMode == ReviewPanelMode.superpower
+                                    ? SuperpowerPanel(
+                                        state: superpowerState,
+                                        connected: superpowerConnected,
+                                        busy: superpowerBusy,
+                                        onStart: onStartSuperpower,
+                                        onStartTransformer:
+                                            onStartTransformerSuperpower,
+                                        onRequestMilestone:
+                                            onRequestSuperpowerMilestone,
+                                        onApprove: onApproveSuperpower,
+                                        onRefresh: onRefreshSuperpower,
+                                      )
+                                    : effectiveMode == ReviewPanelMode.plugin
+                                        ? selectedPluginTab == null
+                                            ? const _EmptyRightPanelTabsView()
+                                            : _PluginWorkflowPanel(
+                                                item: selectedPluginTab,
+                                                onRunAction: onRunPluginAction,
+                                              )
+                                        : effectiveMode ==
+                                                ReviewPanelMode.browser
+                                            ? selectedBrowserTab == null
+                                                ? const _EmptyRightPanelTabsView()
+                                                : _BrowserPanelView(
+                                                    tab: selectedBrowserTab)
+                                            : selectedMarkdownTab == null
+                                                ? const _EmptyRightPanelTabsView()
+                                                : _MarkdownArtifactView(
+                                                    tab: selectedMarkdownTab,
+                                                    onRead:
+                                                        onReadMarkdownArtifact,
+                                                  ),
           ),
         ],
       ),
@@ -427,7 +495,16 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
-enum ReviewPanelMode { todos, review, gsd, markdown, browser, superpower }
+enum ReviewPanelMode {
+  todos,
+  review,
+  settings,
+  gsd,
+  markdown,
+  browser,
+  superpower,
+  plugin,
+}
 
 enum ReviewDiffScope { latestTurn, defaultBranch }
 
@@ -519,53 +596,156 @@ class _MarkdownArtifactTab {
   final String title;
 }
 
+class _PluginRightSidebarTabBinding {
+  const _PluginRightSidebarTabBinding({
+    required this.plugin,
+    required this.tab,
+    required this.key,
+  });
+
+  final PluginSummaryItem plugin;
+  final PluginRightSidebarTabItem tab;
+  final String key;
+}
+
+List<_PluginRightSidebarTabBinding> _pluginRightSidebarTabs(
+  List<PluginSummaryItem> plugins,
+) {
+  final items = <_PluginRightSidebarTabBinding>[];
+  for (final plugin in plugins) {
+    if (!plugin.enabled) {
+      continue;
+    }
+    for (final tab in plugin.ui.rightSidebarTabs) {
+      items.add(
+        _PluginRightSidebarTabBinding(
+          plugin: plugin,
+          tab: tab,
+          key: pluginRightSidebarTabKey(plugin, tab),
+        ),
+      );
+    }
+  }
+  return items;
+}
+
+_PluginRightSidebarTabBinding? _selectedPluginTab(
+  List<_PluginRightSidebarTabBinding> tabs,
+  String selectedId,
+) {
+  if (tabs.isEmpty) {
+    return null;
+  }
+  for (final tab in tabs) {
+    if (tab.key == selectedId) {
+      return tab;
+    }
+  }
+  return tabs.first;
+}
+
+IconData pluginSidebarIcon(String value) {
+  switch (value.trim().toLowerCase()) {
+    case 'movie':
+    case 'video':
+      return Icons.movie_outlined;
+    case 'mic':
+    case 'voice':
+      return Icons.mic_none_outlined;
+    case 'route':
+    case 'workflow':
+      return Icons.route_outlined;
+    case 'bolt':
+      return Icons.bolt_outlined;
+    case 'music':
+    case 'audio':
+      return Icons.graphic_eq;
+    case 'image':
+      return Icons.image_outlined;
+    case 'web':
+      return Icons.web_asset_outlined;
+    default:
+      return Icons.extension_outlined;
+  }
+}
+
 ReviewPanelMode effectiveReviewPanelMode({
   required ReviewPanelMode mode,
   required bool todosTabOpen,
   required bool reviewTabOpen,
+  bool settingsTabOpen = false,
   required bool gsdTabAvailable,
   required bool gsdTabOpen,
+  bool hasPluginTabs = false,
   required bool hasMarkdownTabs,
   required bool hasBrowserTabs,
   required bool superpowerTabAvailable,
   required bool superpowerTabOpen,
 }) {
-  final gsdVisible = gsdTabAvailable && gsdTabOpen;
-  final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
-  if (mode == ReviewPanelMode.todos && todosTabOpen) {
-    return mode;
-  }
-  if (mode == ReviewPanelMode.review && reviewTabOpen) {
-    return mode;
-  }
-  if (mode == ReviewPanelMode.gsd && gsdVisible) {
-    return mode;
-  }
-  if (mode == ReviewPanelMode.superpower && superpowerVisible) {
-    return mode;
-  }
-  if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
-    return mode;
-  }
-  if (mode == ReviewPanelMode.browser && hasBrowserTabs) {
-    return mode;
-  }
-  if (todosTabOpen) {
-    return ReviewPanelMode.todos;
-  }
-  if (reviewTabOpen) {
-    return ReviewPanelMode.review;
-  }
-  if (gsdVisible) {
-    return ReviewPanelMode.gsd;
-  }
-  if (superpowerVisible) {
-    return ReviewPanelMode.superpower;
-  }
-  if (hasMarkdownTabs) {
-    return ReviewPanelMode.markdown;
-  }
-  return ReviewPanelMode.browser;
+  return effectiveRightSidebarMode(
+    mode: mode,
+    fallback: ReviewPanelMode.browser,
+    tabs: [
+      RightSidebarTabDescriptor(
+        id: 'todos',
+        mode: ReviewPanelMode.todos,
+        label: 'Todos',
+        icon: Icons.task_alt,
+        open: todosTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'review',
+        mode: ReviewPanelMode.review,
+        label: 'Review',
+        icon: Icons.fact_check_outlined,
+        open: reviewTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'settings',
+        mode: ReviewPanelMode.settings,
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        open: settingsTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'gsd',
+        mode: ReviewPanelMode.gsd,
+        label: 'GSD',
+        icon: Icons.route_outlined,
+        available: gsdTabAvailable,
+        open: gsdTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'superpower',
+        mode: ReviewPanelMode.superpower,
+        label: 'Superpower',
+        icon: Icons.bolt,
+        available: superpowerTabAvailable,
+        open: superpowerTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'plugin',
+        mode: ReviewPanelMode.plugin,
+        label: 'Plugin',
+        icon: Icons.extension_outlined,
+        open: hasPluginTabs,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'markdown',
+        mode: ReviewPanelMode.markdown,
+        label: 'Markdown',
+        icon: Icons.description_outlined,
+        open: hasMarkdownTabs,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'browser',
+        mode: ReviewPanelMode.browser,
+        label: 'Browser',
+        icon: Icons.web_asset_outlined,
+        open: hasBrowserTabs,
+      ),
+    ],
+  );
 }
 
 _BrowserPanelTab? _selectedBrowserTab(
@@ -869,139 +1049,178 @@ class _TodoSidebarTile extends StatelessWidget {
   }
 }
 
-class _ReviewModeTab extends StatelessWidget {
-  const _ReviewModeTab({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    this.onClose,
-  });
+class _PluginSidebarHeader extends StatelessWidget {
+  const _PluginSidebarHeader({required this.item});
 
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback? onClose;
+  final _PluginRightSidebarTabBinding item;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(11),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xff242426) : Colors.transparent,
-          borderRadius: BorderRadius.circular(11),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: selected ? _text : _muted),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? _text : _muted,
-                fontWeight: selected ? _appFontWeight : _appFontWeight,
-                fontSize: 13,
-              ),
+    return Row(
+      children: [
+        Icon(pluginSidebarIcon(item.tab.icon), size: 16, color: _blue),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            item.tab.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: _text,
+              fontWeight: _appFontWeight,
+              fontSize: 14,
             ),
-            if (onClose != null) ...[
-              const SizedBox(width: 5),
-              InkResponse(
-                key: ValueKey('review-tab-close-$label'),
-                radius: 12,
-                onTap: onClose,
-                child: Icon(
-                  Icons.close,
-                  size: 13,
-                  color: selected ? _muted : const Color(0xff6f7787),
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            item.plugin.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: const TextStyle(color: _muted, fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _ReviewRestoreTabsButton extends StatelessWidget {
-  const _ReviewRestoreTabsButton({
-    required this.todosTabOpen,
-    required this.reviewTabOpen,
-    required this.gsdTabAvailable,
-    required this.gsdTabOpen,
-    required this.superpowerTabAvailable,
-    required this.superpowerTabOpen,
-    required this.onRestoreMode,
+class _PluginWorkflowPanel extends StatefulWidget {
+  const _PluginWorkflowPanel({
+    required this.item,
+    required this.onRunAction,
   });
 
-  final bool todosTabOpen;
-  final bool reviewTabOpen;
-  final bool gsdTabAvailable;
-  final bool gsdTabOpen;
-  final bool superpowerTabAvailable;
-  final bool superpowerTabOpen;
-  final ValueChanged<ReviewPanelMode> onRestoreMode;
+  final _PluginRightSidebarTabBinding item;
+  final Future<void> Function(
+    PluginSummaryItem plugin,
+    PluginRightSidebarTabItem tab,
+    PluginRightSidebarActionItem action,
+    String input,
+  ) onRunAction;
+
+  @override
+  State<_PluginWorkflowPanel> createState() => _PluginWorkflowPanelState();
+}
+
+class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
+  final _inputController = TextEditingController();
+  var _busyActionId = '';
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginWorkflowPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.key != widget.item.key) {
+      _busyActionId = '';
+      _inputController.clear();
+    }
+  }
+
+  Future<void> _run(PluginRightSidebarActionItem action) async {
+    setState(() => _busyActionId = action.id);
+    try {
+      await widget.onRunAction(
+        widget.item.plugin,
+        widget.item.tab,
+        action,
+        _inputController.text,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionId = '');
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final hasClosedTabs = !todosTabOpen ||
-        !reviewTabOpen ||
-        (gsdTabAvailable && !gsdTabOpen) ||
-        (superpowerTabAvailable && !superpowerTabOpen);
-    return PopupMenuButton<ReviewPanelMode>(
-      tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
-      enabled: hasClosedTabs,
-      color: _surface,
-      onSelected: onRestoreMode,
-      itemBuilder: (context) => [
-        if (!todosTabOpen)
-          const PopupMenuItem(
-            value: ReviewPanelMode.todos,
-            child: _ArtifactMenuRow(
-              icon: Icons.task_alt,
-              label: 'Open Todos',
+    final tab = widget.item.tab;
+    final actions = tab.actions.isEmpty
+        ? [
+            const PluginRightSidebarActionItem(
+              id: 'status',
+              label: 'Status',
+              description: '',
+              tool: '',
+              action: 'status',
+              promptTemplate: '',
+              primary: true,
             ),
+          ]
+        : tab.actions;
+    return ListView(
+      key: ValueKey('plugin-sidebar-body-${widget.item.key}'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (tab.description.trim().isNotEmpty) ...[
+          Text(
+            tab.description,
+            style: const TextStyle(color: _muted, fontSize: 13, height: 1.35),
           ),
-        if (!reviewTabOpen)
-          const PopupMenuItem(
-            value: ReviewPanelMode.review,
-            child: _ArtifactMenuRow(
-              icon: Icons.fact_check_outlined,
-              label: 'Open Review',
-            ),
-          ),
-        if (gsdTabAvailable && !gsdTabOpen)
-          const PopupMenuItem(
-            value: ReviewPanelMode.gsd,
-            child: _ArtifactMenuRow(
-              icon: Icons.route_outlined,
-              label: 'Open GSD',
-            ),
-          ),
-        if (superpowerTabAvailable && !superpowerTabOpen)
-          const PopupMenuItem(
-            value: ReviewPanelMode.superpower,
-            child: _ArtifactMenuRow(
-              icon: Icons.bolt,
-              label: 'Open Superpower',
-            ),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Icon(
-          Icons.add,
-          size: 18,
-          color: hasClosedTabs ? _muted : const Color(0xff4f596a),
+          const SizedBox(height: 14),
+        ],
+        Text(
+          tab.inputLabel,
+          style: const TextStyle(color: _muted, fontSize: 12),
         ),
-      ),
+        const SizedBox(height: 6),
+        TextField(
+          key: ValueKey('plugin-sidebar-input-${widget.item.key}'),
+          controller: _inputController,
+          minLines: 1,
+          maxLines: 4,
+          style: const TextStyle(color: _text, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: tab.inputHint.trim().isEmpty ? null : tab.inputHint,
+            border: const UnderlineInputBorder(),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 14),
+        for (final action in actions) ...[
+          if (action.primary)
+            ElevatedButton.icon(
+              onPressed:
+                  _busyActionId.isEmpty ? () => unawaited(_run(action)) : null,
+              icon: _busyActionId == action.id
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.play_arrow),
+              label: Text(action.label),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed:
+                  _busyActionId.isEmpty ? () => unawaited(_run(action)) : null,
+              icon: const Icon(Icons.playlist_play),
+              label: Text(action.label),
+            ),
+          if (action.description.trim().isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              action.description,
+              style: const TextStyle(color: _muted, fontSize: 11, height: 1.25),
+            ),
+          ],
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 8),
+        Text(
+          'Runs through ${widget.item.plugin.name} plugin tool `${tab.tool.isEmpty ? widget.item.plugin.name : tab.tool}`.',
+          style: const TextStyle(color: _muted, fontSize: 11, height: 1.3),
+        ),
+      ],
     );
   }
 }

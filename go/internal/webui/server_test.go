@@ -1152,7 +1152,7 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
 		t.Fatalf("mkdir plugin: %v", err)
 	}
-	manifest := `{"name":"demo","version":"1.0.0","description":"demo plugin","defaultEnabled":true}`
+	manifest := `{"name":"demo","version":"1.0.0","description":"demo plugin","defaultEnabled":true,"ui":{"rightSidebarTabs":[{"id":"demo","title":"Demo","icon":"extension","tool":"demo","defaultOpen":true,"actions":[{"label":"Run demo","action":"run","primary":true}]}]}}`
 	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write plugin manifest: %v", err)
 	}
@@ -1170,6 +1170,9 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	}
 	if len(body.Plugins) != 1 || body.Plugins[0].ID != "demo@bundled" || !body.Plugins[0].Enabled {
 		t.Fatalf("unexpected plugins response: %+v", body)
+	}
+	if body.Plugins[0].UI == nil || len(body.Plugins[0].UI.RightSidebarTabs) != 1 || body.Plugins[0].UI.RightSidebarTabs[0].ID != "demo" {
+		t.Fatalf("expected plugin UI metadata in response: %+v", body.Plugins[0].UI)
 	}
 
 	toggleReq := httptest.NewRequest(http.MethodPost, "/api/plugins/demo%40bundled/enabled", strings.NewReader(`{"enabled":false}`))
@@ -3239,6 +3242,99 @@ func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) 
 	if saved.Mode != runtimepkg.SuperpowerModeTransformer || saved.Requirement != "build pairing recovery" || !saved.AutoClearSpecGate {
 		t.Fatalf("unexpected saved state: %+v", saved)
 	}
+}
+
+func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
+	var saved runtimepkg.SuperpowerState
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+			return saved.PublicStatus()
+		},
+		SetSuperpower: func(state runtimepkg.SuperpowerState) {
+			saved = state
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/gateway/projects/proj-1/superpower/events", nil)
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("subscribe superpower events: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	type sseFrame struct {
+		event string
+		data  map[string]any
+	}
+	frames := make(chan sseFrame, 8)
+	scanErr := make(chan error, 1)
+	go func() {
+		scanErr <- scanSSE(res.Body, func(event string, data string) error {
+			var payload map[string]any
+			if strings.TrimSpace(data) != "" {
+				if err := json.Unmarshal([]byte(data), &payload); err != nil {
+					return err
+				}
+			}
+			frames <- sseFrame{event: event, data: payload}
+			return nil
+		})
+	}()
+
+	select {
+	case frame := <-frames:
+		if frame.event != "ready" || frame.data["project_id"] != "proj-1" {
+			t.Fatalf("unexpected ready frame: %#v", frame)
+		}
+	case err := <-scanErr:
+		t.Fatalf("stream closed before ready frame: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for ready frame")
+	}
+
+	select {
+	case err := <-scanErr:
+		t.Fatalf("stream closed after ready frame: %v", err)
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	startResp, err := http.Post(server.URL+"/api/gateway/projects/proj-1/superpower/start", "application/json", strings.NewReader(`{"skill":"brainstorming","args":"make sign-in easier"}`))
+	if err != nil {
+		t.Fatalf("start superpower: %v", err)
+	}
+	defer startResp.Body.Close()
+	if startResp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(startResp.Body)
+		t.Fatalf("start status = %d body=%s", startResp.StatusCode, string(body))
+	}
+
+	select {
+	case frame := <-frames:
+		if frame.event != "superpower_state_changed" || frame.data["project_id"] != "proj-1" {
+			t.Fatalf("unexpected state frame: %#v", frame)
+		}
+		state, ok := frame.data["state"].(map[string]any)
+		if !ok || state["active"] != true || state["skill"] != "brainstorming" || state["requirement"] != "make sign-in easier" {
+			t.Fatalf("unexpected state payload: %#v", frame.data["state"])
+		}
+	case err := <-scanErr:
+		t.Fatalf("stream closed before state frame: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for state frame")
+	}
+
+	cancel()
 }
 
 func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T) {

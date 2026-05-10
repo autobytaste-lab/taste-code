@@ -3057,6 +3057,7 @@ class PluginSummaryItem {
     required this.lastError,
     required this.toolCount,
     required this.root,
+    required this.ui,
   });
 
   factory PluginSummaryItem.fromJson(Map<String, dynamic> json) {
@@ -3071,6 +3072,7 @@ class PluginSummaryItem {
       lastError: _string(json['lastError']),
       toolCount: _int(json['toolCount']),
       root: _string(json['root']),
+      ui: PluginUIManifestItem.fromJson(_jsonMap(json['ui'])),
     );
   }
 
@@ -3084,6 +3086,140 @@ class PluginSummaryItem {
   final String lastError;
   final int toolCount;
   final String root;
+  final PluginUIManifestItem ui;
+
+  bool get hasRightSidebarTabs => ui.rightSidebarTabs.isNotEmpty;
+}
+
+class PluginUIManifestItem {
+  const PluginUIManifestItem({required this.rightSidebarTabs});
+
+  factory PluginUIManifestItem.fromJson(Map<String, dynamic> json) {
+    return PluginUIManifestItem(
+      rightSidebarTabs: _list(json['rightSidebarTabs'])
+          .map((item) => PluginRightSidebarTabItem.fromJson(_jsonMap(item)))
+          .where((tab) => tab.id.isNotEmpty && tab.title.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  static const empty = PluginUIManifestItem(rightSidebarTabs: []);
+
+  final List<PluginRightSidebarTabItem> rightSidebarTabs;
+}
+
+class PluginRightSidebarTabItem {
+  const PluginRightSidebarTabItem({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.description,
+    required this.renderer,
+    required this.tool,
+    required this.inputLabel,
+    required this.inputHint,
+    required this.defaultOpen,
+    required this.actions,
+  });
+
+  factory PluginRightSidebarTabItem.fromJson(Map<String, dynamic> json) {
+    final title = _string(json['title'], fallback: _string(json['id']));
+    return PluginRightSidebarTabItem(
+      id: _string(json['id']),
+      title: title,
+      icon: _string(json['icon'], fallback: 'extension'),
+      description: _string(json['description']),
+      renderer: _string(json['renderer'], fallback: 'workflowPanel'),
+      tool: _string(json['tool']),
+      inputLabel: _string(json['inputLabel'], fallback: 'Request'),
+      inputHint: _string(json['inputHint']),
+      defaultOpen: _bool(json['defaultOpen']),
+      actions: _list(json['actions'])
+          .map((item) => PluginRightSidebarActionItem.fromJson(_jsonMap(item)))
+          .where((action) => action.label.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String icon;
+  final String description;
+  final String renderer;
+  final String tool;
+  final String inputLabel;
+  final String inputHint;
+  final bool defaultOpen;
+  final List<PluginRightSidebarActionItem> actions;
+}
+
+class PluginRightSidebarActionItem {
+  const PluginRightSidebarActionItem({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.tool,
+    required this.action,
+    required this.promptTemplate,
+    required this.primary,
+  });
+
+  factory PluginRightSidebarActionItem.fromJson(Map<String, dynamic> json) {
+    final action = _string(json['action']);
+    return PluginRightSidebarActionItem(
+      id: _string(json['id'], fallback: action),
+      label: _string(json['label']),
+      description: _string(json['description']),
+      tool: _string(json['tool']),
+      action: action,
+      promptTemplate: _string(json['promptTemplate']),
+      primary: _bool(json['primary']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String description;
+  final String tool;
+  final String action;
+  final String promptTemplate;
+  final bool primary;
+}
+
+String pluginRightSidebarTabKey(
+  PluginSummaryItem plugin,
+  PluginRightSidebarTabItem tab,
+) {
+  return '${plugin.id}:${tab.id}';
+}
+
+String pluginSidebarActionPrompt({
+  required PluginSummaryItem plugin,
+  required PluginRightSidebarTabItem tab,
+  required PluginRightSidebarActionItem action,
+  required String input,
+}) {
+  final trimmedInput = input.trim();
+  final tool = (action.tool.trim().isNotEmpty ? action.tool : tab.tool).trim();
+  final actionName = action.action.trim();
+  final template = action.promptTemplate.trim();
+  if (template.isNotEmpty) {
+    return template
+        .replaceAll('{plugin}', plugin.name)
+        .replaceAll('{tool}', tool)
+        .replaceAll('{action}', actionName)
+        .replaceAll('{input}', trimmedInput);
+  }
+  final payload = <String, Object>{};
+  if (actionName.isNotEmpty) {
+    payload['action'] = actionName;
+  }
+  if (trimmedInput.isNotEmpty) {
+    payload['args'] = trimmedInput;
+    payload['objective'] = trimmedInput;
+  }
+  final encoded = jsonEncode(payload);
+  return '/plugin run ${tool.isEmpty ? plugin.name : tool} $encoded';
 }
 
 class RuntimeDiff {

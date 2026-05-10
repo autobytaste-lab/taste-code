@@ -32,7 +32,7 @@ Future<void> pumpSuperpowerPanel(
   required ProjectSuperpowerState state,
   bool connected = true,
   bool busy = false,
-  Future<void> Function()? onStart,
+  Future<void> Function(String requirement)? onStart,
   Future<void> Function(String requirement)? onStartTransformer,
   Future<void> Function(String milestone)? onRequestMilestone,
   Future<void> Function()? onApprove,
@@ -44,7 +44,7 @@ Future<void> pumpSuperpowerPanel(
         state: state,
         connected: connected,
         busy: busy,
-        onStart: onStart ?? () async {},
+        onStart: onStart ?? (_) async {},
         onStartTransformer: onStartTransformer ?? (_) async {},
         onRequestMilestone: onRequestMilestone ?? (_) async {},
         onApprove: onApprove ?? () async {},
@@ -128,20 +128,44 @@ void main() {
   testWidgets('Superpower panel invokes start callback from start button',
       (tester) async {
     const state = ProjectSuperpowerState.inactive();
-    var started = false;
+    var startedRequirement = '';
 
     await pumpSuperpowerPanel(
       tester,
       state: state,
-      onStart: () async {
-        started = true;
+      onStart: (requirement) async {
+        startedRequirement = requirement;
       },
     );
 
     await tester.tap(find.text('Start brainstorming'));
     await tester.pump();
 
-    expect(started, isTrue);
+    expect(startedRequirement, '');
+  });
+
+  testWidgets('Superpower panel passes requirement to brainstorming start',
+      (tester) async {
+    const state = ProjectSuperpowerState.inactive();
+    var startedRequirement = '';
+
+    await pumpSuperpowerPanel(
+      tester,
+      state: state,
+      onStart: (requirement) async {
+        startedRequirement = requirement;
+      },
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('superpower-transformer-requirement')),
+      'make sign-in easier',
+    );
+    await tester.pump();
+    await tester.tap(find.text('Start brainstorming'));
+    await tester.pump();
+
+    expect(startedRequirement, 'make sign-in easier');
   });
 
   testWidgets('Superpower panel starts transformer mode with requirement',

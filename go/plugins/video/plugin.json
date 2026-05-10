@@ -4,6 +4,39 @@
   "description": "Short-form video planning and production workflow plugin inspired by OpenShorts: clip generation, AI shorts, captions, hooks, render plans, QA, and publishing handoff.",
   "defaultEnabled": true,
   "permissions": ["read", "write"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "video",
+        "title": "Video",
+        "icon": "movie",
+        "description": "Plan and drive short-form video, clips, UGC, app demos, render plans, and publishing handoff.",
+        "renderer": "workflowPanel",
+        "tool": "video",
+        "inputLabel": "Video objective",
+        "inputHint": "Example: create a 30 second app demo for the new onboarding flow",
+        "defaultOpen": true,
+        "actions": [
+          {
+            "id": "new",
+            "label": "New Plan",
+            "action": "new",
+            "primary": true
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          },
+          {
+            "id": "storyboard",
+            "label": "Storyboard",
+            "action": "storyboard"
+          }
+        ]
+      }
+    ]
+  },
   "tools": [
     {
       "name": "video",

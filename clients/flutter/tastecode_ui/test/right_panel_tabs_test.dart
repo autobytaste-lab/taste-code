@@ -1,7 +1,92 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
+enum _RightSidebarTestMode { todos, plugin, review }
+
 void main() {
+  group('effectiveRightSidebarMode', () {
+    test('keeps a selected plugin-like tab when it is available and open', () {
+      expect(
+        effectiveRightSidebarMode(
+          mode: _RightSidebarTestMode.plugin,
+          fallback: _RightSidebarTestMode.review,
+          tabs: const [
+            RightSidebarTabDescriptor(
+              id: 'todos',
+              mode: _RightSidebarTestMode.todos,
+              label: 'Todos',
+              icon: Icons.task_alt,
+              open: true,
+            ),
+            RightSidebarTabDescriptor(
+              id: 'plugin:video',
+              mode: _RightSidebarTestMode.plugin,
+              label: 'Video',
+              icon: Icons.movie_outlined,
+              open: true,
+            ),
+          ],
+        ),
+        _RightSidebarTestMode.plugin,
+      );
+    });
+
+    test('falls back by descriptor order when a plugin-like tab is closed', () {
+      expect(
+        effectiveRightSidebarMode(
+          mode: _RightSidebarTestMode.plugin,
+          fallback: _RightSidebarTestMode.review,
+          tabs: const [
+            RightSidebarTabDescriptor(
+              id: 'todos',
+              mode: _RightSidebarTestMode.todos,
+              label: 'Todos',
+              icon: Icons.task_alt,
+              open: true,
+            ),
+            RightSidebarTabDescriptor(
+              id: 'plugin:video',
+              mode: _RightSidebarTestMode.plugin,
+              label: 'Video',
+              icon: Icons.movie_outlined,
+              open: false,
+            ),
+          ],
+        ),
+        _RightSidebarTestMode.todos,
+      );
+    });
+
+    test('reports whether any descriptors are visible', () {
+      expect(
+        hasOpenRightSidebarTabs(const [
+          RightSidebarTabDescriptor(
+            id: 'plugin:video',
+            mode: _RightSidebarTestMode.plugin,
+            label: 'Video',
+            icon: Icons.movie_outlined,
+            open: false,
+          ),
+        ]),
+        isFalse,
+      );
+      expect(
+        hasOpenRightSidebarTabs(const [
+          RightSidebarTabDescriptor(
+            id: 'plugin:video',
+            mode: _RightSidebarTestMode.plugin,
+            label: 'Video',
+            icon: Icons.movie_outlined,
+            available: true,
+            open: true,
+          ),
+        ]),
+        isTrue,
+      );
+    });
+  });
+
   group('effectiveReviewPanelMode', () {
     test('keeps selected GSD mode when the tab is available and open', () {
       expect(
@@ -27,6 +112,42 @@ void main() {
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: true,
+          gsdTabOpen: false,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          superpowerTabAvailable: false,
+          superpowerTabOpen: false,
+        ),
+        ReviewPanelMode.todos,
+      );
+    });
+
+    test('keeps selected Settings mode when the tab is open', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.settings,
+          todosTabOpen: true,
+          reviewTabOpen: true,
+          settingsTabOpen: true,
+          gsdTabAvailable: false,
+          gsdTabOpen: false,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          superpowerTabAvailable: false,
+          superpowerTabOpen: false,
+        ),
+        ReviewPanelMode.settings,
+      );
+    });
+
+    test('falls back to Todos when selected Settings is closed', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.settings,
+          todosTabOpen: true,
+          reviewTabOpen: true,
+          settingsTabOpen: false,
+          gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
@@ -179,6 +300,42 @@ void main() {
           superpowerTabOpen: true,
         ),
         ReviewPanelMode.superpower,
+      );
+    });
+
+    test('keeps selected plugin mode when plugin tabs are open', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.plugin,
+          todosTabOpen: true,
+          reviewTabOpen: true,
+          gsdTabAvailable: false,
+          gsdTabOpen: false,
+          hasPluginTabs: true,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          superpowerTabAvailable: false,
+          superpowerTabOpen: false,
+        ),
+        ReviewPanelMode.plugin,
+      );
+    });
+
+    test('falls back from plugin mode when no plugin tabs are open', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.plugin,
+          todosTabOpen: false,
+          reviewTabOpen: true,
+          gsdTabAvailable: false,
+          gsdTabOpen: false,
+          hasPluginTabs: false,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          superpowerTabAvailable: false,
+          superpowerTabOpen: false,
+        ),
+        ReviewPanelMode.review,
       );
     });
   });

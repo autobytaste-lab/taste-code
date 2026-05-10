@@ -33,7 +33,7 @@ func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
 
 func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
-	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming","args":"make sign-in easier"}`))
 	startReq.Header.Set("Authorization", "Bearer "+credential)
 	startRec := httptest.NewRecorder()
 	server.ServeHTTP(startRec, startReq)
@@ -44,7 +44,7 @@ func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}
-	if state.Skill != "brainstorming" || state.NextRequired != "context_explored" {
+	if state.Skill != "brainstorming" || state.NextRequired != "context_explored" || state.Requirement != "make sign-in easier" {
 		t.Fatalf("unexpected state: %#v", state)
 	}
 
