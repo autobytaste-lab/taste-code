@@ -1,7 +1,7 @@
-# TasteCode Local Prometheus Monitor
+# TasteCode Local Monitor Stack
 
-This directory runs a local Prometheus scraper for the TasteCode monitor
-coordinator. It expects the monitor to expose:
+This directory runs a local Prometheus and Grafana stack for the TasteCode
+monitor coordinator. It expects the monitor to expose:
 
 ```text
 http://127.0.0.1:8775/admin/monitor/metrics
@@ -9,7 +9,28 @@ http://127.0.0.1:8775/admin/monitor/metrics
 
 ## Start
 
-Use the token embedded in `prometheus.yml` for the local monitor process:
+From the repository root, start the full local stack with:
+
+```sh
+scripts/start_monitor_stack.sh
+```
+
+To restart only the Docker monitor infrastructure after changing Prometheus
+rules or Grafana dashboards/provisioning, run:
+
+```sh
+scripts/restart_monitor_infra.sh
+# or only Grafana
+scripts/restart_monitor_infra.sh --grafana-only
+```
+
+This starts the TasteCode monitor coordinator, Prometheus, Grafana, and a
+monitored `tastecode web` process. It temporarily writes monitor settings to
+`.tastecode/settings.local.json` for process startup, then restores the file
+unless `--keep-monitor-config` is passed.
+
+Use the token embedded in `prometheus.yml` for the local monitor process if you
+start the pieces manually:
 
 ```sh
 export TASTECODE_MONITOR_TOKEN=tastecode-local-monitor
@@ -22,7 +43,7 @@ go run ./cmd/tastecode monitor \
   --store ../.tastecode/monitor.sqlite
 ```
 
-In another terminal, start Prometheus from the repository root:
+In another terminal, start Prometheus and Grafana from the repository root:
 
 ```sh
 docker compose -f deploy/monitor/prometheus.compose.yml up -d
@@ -33,6 +54,17 @@ Prometheus is available at:
 ```text
 http://127.0.0.1:9090
 ```
+
+Grafana is available at:
+
+```text
+http://127.0.0.1:3000
+```
+
+The local Grafana login is `admin` / `tastecode-local-monitor`. The
+`TasteCode Runtime Monitor` dashboard is provisioned automatically with panels
+for runtime status, active work, memory, goroutines, telemetry warnings, LLM
+token usage, tool latency, and dropped monitor events.
 
 The TasteCode monitor dashboard is available at:
 
@@ -63,7 +95,8 @@ loaded by the runtime:
 
 Then start a normal TasteCode runtime or web server. The monitor agent sends
 runtime identity, process snapshots, queued session/turn/tool telemetry events,
-and shutdown status to the coordinator.
+LLM token usage, permission/hook decisions, feature events, and shutdown status
+to the coordinator.
 
 For `tastecode web`, the same token enables runtime-process pprof at:
 
@@ -86,5 +119,5 @@ Keep this deployment local; the checked-in token is only a development default.
 ## Stop
 
 ```sh
-docker compose -f deploy/monitor/prometheus.compose.yml down
+scripts/start_monitor_stack.sh --stop
 ```

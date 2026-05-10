@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 Future<void> pumpUiTick(WidgetTester tester) async {
@@ -113,6 +116,65 @@ void main() {
         findsOneWidget);
     expect(find.text('TasteCode settings'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('plugins opens in the main conversation surface', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Make TasteCode work your way'), findsOneWidget);
+    expect(find.text('Search plugins'), findsOneWidget);
+    expect(find.text('Try in chat'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('Try in chat'));
+    await pumpUiTick(tester);
+
+    expect(find.text('Make TasteCode work your way'), findsNothing);
+    expect(find.text('New chat'), findsWidgets);
+  });
+
+  testWidgets('plugin row opens marketplace detail page', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(
+        api: TasteCodeApi(
+          baseUrl: 'http://runtime.test',
+          client: _PluginMarketClient(),
+        ),
+      ),
+    );
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.text('Voice'), findsWidgets);
+    await tester.tap(find.text('Voice').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Features'), findsOneWidget);
+    expect(find.text('User Guide'), findsOneWidget);
+    expect(find.text('Use Cases'), findsOneWidget);
+    expect(find.text('Information'), findsOneWidget);
+    expect(find.text('Privacy'), findsOneWidget);
+    expect(find.text('Author'), findsOneWidget);
+    expect(find.text('Draft narration'), findsWidgets);
   });
 
   testWidgets('gsd mode opens a closable and restorable right-panel tab',
@@ -341,4 +403,67 @@ void main() {
       isNot(contains('RenderFlex overflowed')),
     );
   });
+}
+
+class _PluginMarketClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path == '/api/plugins') {
+      return _jsonResponse({
+        'plugins': [
+          {
+            'id': 'voice@bundled',
+            'name': 'Voice',
+            'version': '1.0.0',
+            'description': 'Draft narration and voice follow-ups.',
+            'kind': 'bundled',
+            'enabled': false,
+            'state': 'available',
+            'lastError': '',
+            'toolCount': 2,
+            'root': '/Users/dev/autobytaste/taste-code/go/plugins/voice',
+            'ui': {
+              'rightSidebarTabs': [
+                {
+                  'id': 'voice',
+                  'title': 'Voice',
+                  'icon': 'mic',
+                  'description': 'Plan and draft voice workflows.',
+                  'renderer': 'workflowPanel',
+                  'tool': 'voice',
+                  'inputLabel': 'Request',
+                  'inputHint': 'Describe the audio task',
+                  'defaultOpen': true,
+                  'actions': [
+                    {
+                      'id': 'draft',
+                      'label': 'Draft narration',
+                      'description': 'Create a voice script from chat context.',
+                      'tool': 'voice',
+                      'action': 'draft',
+                      'promptTemplate': '',
+                      'primary': true,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    return _jsonResponse({'error': 'offline'}, statusCode: 503);
+  }
+
+  http.StreamedResponse _jsonResponse(
+    Object body, {
+    int statusCode = 200,
+  }) {
+    final bytes = utf8.encode(jsonEncode(body));
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bytes),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
 }

@@ -966,6 +966,48 @@ func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	}
 }
 
+func TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver(t *testing.T) {
+	dir := t.TempDir()
+	chatPath, err := sessionpkg.TodoStorePath(dir, "chat-active", "")
+	if err != nil {
+		t.Fatalf("todo store path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(chatPath), 0o755); err != nil {
+		t.Fatalf("mkdir todo dir: %v", err)
+	}
+	if err := os.WriteFile(chatPath, []byte(`[{"content":"Active chat task","status":"completed"}]`), 0o644); err != nil {
+		t.Fatalf("write chat todo store: %v", err)
+	}
+	serverPath, err := sessionpkg.TodoStorePath(dir, "server-session", "")
+	if err != nil {
+		t.Fatalf("server todo store path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(serverPath), 0o755); err != nil {
+		t.Fatalf("mkdir server todo dir: %v", err)
+	}
+	if err := os.WriteFile(serverPath, []byte(`[{"content":"Wrong server session task","status":"pending"}]`), 0o644); err != nil {
+		t.Fatalf("write server todo store: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, SessionID: "server-session"})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos?chatId=chat-active", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 1 || body.Todos[0].Content != "Active chat task" || body.Todos[0].Status != "completed" {
+		t.Fatalf("expected active chat todos, got: %+v", body)
+	}
+	if body.Source != filepath.ToSlash(chatPath) {
+		t.Fatalf("source = %q, want %q", body.Source, filepath.ToSlash(chatPath))
+	}
+}
+
 func TestTodosEndpointCanResolveChatScopedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	chatPath, err := sessionpkg.TodoStorePath(dir, "session-chat-a", "")

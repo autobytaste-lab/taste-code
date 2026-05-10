@@ -45,3 +45,30 @@ groups:
         annotations:
           summary: TasteCode runtime monitor events are being dropped
           description: The runtime-side monitor queue is full often enough to drop telemetry events.
+
+      - alert: TasteCodeTurnFailures
+        expr: increase(tastecode_monitor_event_kinds_total{kind="turn_failed",severity="error"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode assistant turn failures detected
+          description: One or more monitored runtimes reported failed assistant turns in the last 5 minutes.
+
+      - alert: TasteCodeProviderRequestFailures
+        expr: increase(tastecode_monitor_event_kinds_total{kind="http_request_failed"}[5m]) > 3
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode provider request failures increased
+          description: Provider request failures are recurring across monitored runtime telemetry.
+
+      - alert: TasteCodeTokenUsageSpike
+        expr: sum(increase(tastecode_monitor_llm_tokens_total{direction="total"}[15m])) > 200000
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode LLM token usage spike
+          description: Monitored runtimes reported more than 200k LLM tokens in 15 minutes.

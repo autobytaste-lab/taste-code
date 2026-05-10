@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -47,6 +48,14 @@ type EventTypeCount struct {
 	Count     int64  `json:"count"`
 }
 
+type EventKindCount struct {
+	RuntimeID string `json:"runtimeId"`
+	Type      string `json:"type"`
+	Kind      string `json:"kind"`
+	Severity  string `json:"severity"`
+	Count     int64  `json:"count"`
+}
+
 type EventDurationMeasurement struct {
 	RuntimeID  string
 	Type       string
@@ -54,6 +63,17 @@ type EventDurationMeasurement struct {
 	ToolName   string
 	Status     string
 	DurationMS float64
+}
+
+type TokenUsageTotal struct {
+	RuntimeID           string
+	Provider            string
+	Model               string
+	InputTokens         float64
+	OutputTokens        float64
+	CacheCreationTokens float64
+	CacheReadTokens     float64
+	TotalTokens         float64
 }
 
 type EventFilter struct {
@@ -255,6 +275,144 @@ func (s *Store) CountEventsByRuntimeType() ([]EventTypeCount, error) {
 	return counts, nil
 }
 
+func (s *Store) CountEventsByRuntimeTypeKind() ([]EventKindCount, error) {
+	rows, err := s.db.Query(`SELECT runtime_id, type, payload_json FROM monitor_events ORDER BY runtime_id, type`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type key struct {
+		runtimeID string
+		eventType string
+		kind      string
+		severity  string
+	}
+	counts := map[key]int64{}
+	for rows.Next() {
+		var runtimeID string
+		var eventType string
+		var payloadJSON string
+		if err := rows.Scan(&runtimeID, &eventType, &payloadJSON); err != nil {
+			return nil, err
+		}
+		var payload EventPayload
+		if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
+			continue
+		}
+		kind := strings.TrimSpace(payload.Kind)
+		if kind == "" {
+			continue
+		}
+		severity := strings.TrimSpace(payload.Severity)
+		if severity == "" {
+			severity = eventStatus(payload)
+		}
+		counts[key{runtimeID: runtimeID, eventType: eventType, kind: kind, severity: severity}]++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	keys := make([]key, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.SliceStable(keys, func(i, j int) bool {
+		if keys[i].runtimeID != keys[j].runtimeID {
+			return keys[i].runtimeID < keys[j].runtimeID
+		}
+		if keys[i].eventType != keys[j].eventType {
+			return keys[i].eventType < keys[j].eventType
+		}
+		if keys[i].kind != keys[j].kind {
+			return keys[i].kind < keys[j].kind
+		}
+		return keys[i].severity < keys[j].severity
+	})
+	result := make([]EventKindCount, 0, len(keys))
+	for _, k := range keys {
+		result = append(result, EventKindCount{
+			RuntimeID: k.runtimeID,
+			Type:      k.eventType,
+			Kind:      k.kind,
+			Severity:  k.severity,
+			Count:     counts[k],
+		})
+	}
+	return result, nil
+}
+
+func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
+	rows, err := s.db.Query(`SELECT runtime_id, payload_json FROM monitor_events ORDER BY runtime_id, sent_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type key struct {
+		runtimeID string
+		provider  string
+		model     string
+	}
+	totals := map[key]*TokenUsageTotal{}
+	for rows.Next() {
+		var runtimeID string
+		var payloadJSON string
+		if err := rows.Scan(&runtimeID, &payloadJSON); err != nil {
+			return nil, err
+		}
+		var payload EventPayload
+		if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
+			continue
+		}
+		if payload.Kind != "llm_usage" || payload.Attributes == nil {
+			continue
+		}
+		provider, _ := stringPayloadAttribute(payload.Attributes, "provider")
+		model, _ := stringPayloadAttribute(payload.Attributes, "model")
+		k := key{runtimeID: runtimeID, provider: provider, model: model}
+		total := totals[k]
+		if total == nil {
+			total = &TokenUsageTotal{RuntimeID: runtimeID, Provider: provider, Model: model}
+			totals[k] = total
+		}
+		inputTokens, _ := numericAttribute(payload.Attributes, "input_tokens", "inputTokens")
+		outputTokens, _ := numericAttribute(payload.Attributes, "output_tokens", "outputTokens")
+		cacheCreationTokens, _ := numericAttribute(payload.Attributes, "cache_creation_tokens", "cacheCreationTokens", "cache_creation_input_tokens")
+		cacheReadTokens, _ := numericAttribute(payload.Attributes, "cache_read_input_tokens", "cacheReadInputTokens", "cache_read_tokens")
+		totalTokens, ok := numericAttribute(payload.Attributes, "total_tokens", "totalTokens")
+		if !ok {
+			totalTokens = inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens
+		}
+		total.InputTokens += inputTokens
+		total.OutputTokens += outputTokens
+		total.CacheCreationTokens += cacheCreationTokens
+		total.CacheReadTokens += cacheReadTokens
+		total.TotalTokens += totalTokens
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	keys := make([]key, 0, len(totals))
+	for k := range totals {
+		keys = append(keys, k)
+	}
+	sort.SliceStable(keys, func(i, j int) bool {
+		if keys[i].runtimeID != keys[j].runtimeID {
+			return keys[i].runtimeID < keys[j].runtimeID
+		}
+		if keys[i].provider != keys[j].provider {
+			return keys[i].provider < keys[j].provider
+		}
+		return keys[i].model < keys[j].model
+	})
+	result := make([]TokenUsageTotal, 0, len(keys))
+	for _, k := range keys {
+		result = append(result, *totals[k])
+	}
+	return result, nil
+}
+
 func (s *Store) ListEventDurationMeasurements() ([]EventDurationMeasurement, error) {
 	rows, err := s.db.Query(`SELECT runtime_id, type, payload_json FROM monitor_events ORDER BY runtime_id, type, sent_at`)
 	if err != nil {
@@ -302,12 +460,20 @@ func (s *Store) CleanupBefore(cutoff time.Time) (int64, error) {
 }
 
 func eventDurationMS(attrs map[string]any) (float64, bool) {
+	return numericAttribute(attrs, "duration_ms", "durationMs")
+}
+
+func numericAttribute(attrs map[string]any, keys ...string) (float64, bool) {
 	if attrs == nil {
 		return 0, false
 	}
-	value, ok := attrs["duration_ms"]
-	if !ok {
-		value, ok = attrs["durationMs"]
+	var value any
+	var ok bool
+	for _, key := range keys {
+		value, ok = attrs[key]
+		if ok {
+			break
+		}
 	}
 	if !ok {
 		return 0, false
@@ -327,6 +493,21 @@ func eventDurationMS(attrs map[string]any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func stringPayloadAttribute(attrs map[string]any, key string) (string, bool) {
+	if attrs == nil {
+		return "", false
+	}
+	value, ok := attrs[key]
+	if !ok {
+		return "", false
+	}
+	text, ok := value.(string)
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSpace(text), strings.TrimSpace(text) != ""
 }
 
 func eventStatus(payload EventPayload) string {

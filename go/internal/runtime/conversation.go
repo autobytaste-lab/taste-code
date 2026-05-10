@@ -527,6 +527,9 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			r.cumulativeUsage.Add(*usage)
 			r.usageTracker.Record(*usage)
 			summary.Usage = *usage
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordLLMUsage(r.currentIteration, r.apiClient.Provider().String(), r.apiClient.Model(), *usage)
+			}
 		}
 		summary.PromptCacheEvents = append(summary.PromptCacheEvents, promptCacheEvents...)
 
@@ -709,10 +712,20 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		if streamCallback != nil {
 			streamCallback(types.NewMessageStartEvent())
 		}
+		attemptNumber := uint32(attempt + 1)
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordHTTPRequestStarted(attemptNumber, "POST", "/provider/messages", r.providerRequestTelemetryAttrs())
+		}
 		eventsChan, err := r.apiClient.SendMessage(ctx, messages, opts)
 		if err != nil {
 			lastErr = err
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordHTTPRequestFailed(attemptNumber, "POST", "/provider/messages", err.Error(), attempt < r.emptyStreamRetries, r.providerRequestTelemetryAttrs())
+			}
 			continue
+		}
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordHTTPRequestSucceeded(attemptNumber, "POST", "/provider/messages", 200, nil, r.providerRequestTelemetryAttrs())
 		}
 
 		// Check if stream is empty (retry logic)
@@ -753,6 +766,16 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	}
 
 	return nil, lastErr
+}
+
+func (r *ConversationRuntime) providerRequestTelemetryAttrs() map[string]interface{} {
+	if r == nil || r.apiClient == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"provider": r.apiClient.Provider().String(),
+		"model":    r.apiClient.Model(),
+	}
 }
 
 func (r *ConversationRuntime) apiToolDefinitionsForSend() ([]api.ToolDef, error) {
@@ -1132,6 +1155,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		} else {
 			hookResult = r.hookRunner.RunPreToolUse(tu.ToolName, tu.ToolInput, abortSignal)
 		}
+		r.recordHookTelemetry("pre_tool_use", tu.ToolName, hookResult)
 
 		// Collect hook messages for feedback
 		preHookMessages = hookResult.Messages
@@ -1174,6 +1198,10 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	}
 
 	var permissionOutcome PermissionOutcome
+	activeMode := PermissionReadOnly
+	if r.permissionPolicy != nil {
+		activeMode = r.permissionPolicy.ActiveMode()
+	}
 	if r.permissionPolicy != nil {
 		permissionOutcome = r.permissionPolicy.AuthorizeWithContext(tu.ToolName, effectiveInput, permissionCtx, r.permissionPrompter)
 	} else {
@@ -1191,6 +1219,9 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 					"tool_name", tu.ToolName,
 					"reason", "rejected_by_user",
 				)
+				if r.sessionTracer != nil {
+					r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), false, "rejected_by_user")
+				}
 				return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, "Permission denied", true), true), nil
 			}
 			permissionOutcome = AllowOutcome("approved by user")
@@ -1201,15 +1232,19 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 				"tool_name", tu.ToolName,
 				"reason", permissionOutcome.Reason,
 			)
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), false, permissionOutcome.Reason)
+			}
 			return types.NewToolResult(tu.ToolUseID, tu.ToolName, mergeHookFeedback(preHookMessages, permissionOutcome.Reason, true), true), nil
 		}
 	}
-
-	activeMode := PermissionReadOnly
-	if r.permissionPolicy != nil {
-		activeMode = r.permissionPolicy.ActiveMode()
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), permissionOutcome.Allowed, permissionOutcome.Reason)
 	}
 	if result := r.SuperpowerState().CheckToolAllowed(tu.ToolName, effectiveInput, activeMode); result.Blocked {
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), false, "blocked by superpower")
+		}
 		data, _ := json.Marshal(result)
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, string(data), true), nil
 	}
@@ -1251,6 +1286,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 			} else {
 				postFailResult = r.hookRunner.RunPostToolUseFailure(tu.ToolName, effectiveInput, failureOutput, abortSignal)
 			}
+			r.recordHookTelemetry("post_tool_use_failure", tu.ToolName, postFailResult)
 
 			// Merge post-failure hook messages into error output
 			output = mergeHookFeedback(append(preHookMessages, postFailResult.Messages...), failureOutput, true)
@@ -1273,6 +1309,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		} else {
 			postHookResult = r.hookRunner.RunPostToolUse(tu.ToolName, effectiveInput, output, abortSignal)
 		}
+		r.recordHookTelemetry("post_tool_use", tu.ToolName, postHookResult)
 		postHookMessages = postHookResult.Messages
 	}
 
@@ -1293,6 +1330,30 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 
 	imagePaths := ImagePathsForToolResult(tu.ToolName, output)
 	return types.NewToolResultWithImages(tu.ToolUseID, tu.ToolName, output, false, imagePaths), nil
+}
+
+func (r *ConversationRuntime) recordHookTelemetry(phase string, toolName string, result *HookResult) {
+	if r == nil || r.sessionTracer == nil || result == nil {
+		return
+	}
+	outcome := "ok"
+	switch {
+	case result.Cancel:
+		outcome = "cancel"
+	case result.Deny:
+		outcome = "deny"
+	case result.Fail:
+		outcome = "fail"
+	}
+	r.sessionTracer.RecordHookResult(
+		r.currentIteration,
+		phase,
+		toolName,
+		outcome,
+		len(result.Messages),
+		result.ModifyInput != nil,
+		result.Permission != nil,
+	)
 }
 
 func repairableToolFailureOutput(output string, err error) string {

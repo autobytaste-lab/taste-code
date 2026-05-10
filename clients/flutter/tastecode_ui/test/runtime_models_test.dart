@@ -31,6 +31,118 @@ void main() {
         'https://example.com/page');
   });
 
+  test('RightPanelCommand parses valid open_url payloads', () {
+    final command = RightPanelCommand.fromJson({
+      'id': 'cmd-1',
+      'type': 'open_url',
+      'source': 'agent',
+      'payload': {'url': 'https://example.com/demo'},
+    });
+
+    expect(command.id, 'cmd-1');
+    expect(command.type, RightPanelCommandType.openUrl);
+    expect(command.source, RightPanelCommandSource.agent);
+    expect(command.payloadString('url'), 'https://example.com/demo');
+    expect(validateRightPanelCommand(command), isEmpty);
+  });
+
+  test('RightPanelCommand rejects unsupported URL schemes', () {
+    final command = RightPanelCommand.openUrl(
+      id: 'cmd-2',
+      source: RightPanelCommandSource.agent,
+      url: 'javascript:alert(1)',
+    );
+
+    expect(validateRightPanelCommand(command), 'unsupported URL scheme');
+  });
+
+  test('RightPanelCommandResult serializes command outcome', () {
+    final result = RightPanelCommandResult.ok(
+      commandId: 'cmd-3',
+      message: 'Opened browser tab: example.com',
+      selectedCapabilityId: 'browser',
+      openedTabId: 'https://example.com',
+    );
+
+    expect(result.toJson(), {
+      'commandId': 'cmd-3',
+      'ok': true,
+      'message': 'Opened browser tab: example.com',
+      'selectedCapabilityId': 'browser',
+      'openedTabId': 'https://example.com',
+    });
+  });
+
+  test('RuntimeEvent parses ui_command payloads', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'ui_command',
+      'uiCommand': {
+        'id': 'cmd-4',
+        'type': 'open_url',
+        'source': 'agent',
+        'payload': {'url': 'https://example.com/runtime'},
+      },
+    });
+
+    expect(event.type, 'ui_command');
+    expect(event.uiCommand?.id, 'cmd-4');
+    expect(event.uiCommand?.type, RightPanelCommandType.openUrl);
+    expect(event.uiCommand?.source, RightPanelCommandSource.agent);
+    expect(
+        event.uiCommand?.payloadString('url'), 'https://example.com/runtime');
+  });
+
+  test('formatRightPanelSnapshotForPrompt summarizes safe capabilities', () {
+    const snapshot = RightPanelSnapshot(
+      selectedCapabilityId: 'browser',
+      capabilities: [
+        RightPanelCapability(
+          id: 'browser',
+          title: 'Browser',
+          kind: RightPanelCapabilityKind.browser,
+          available: true,
+          open: true,
+          selected: true,
+          commands: [
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.openUrl,
+              label: 'Open URL',
+            ),
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.focusTab,
+              label: 'Focus tab',
+            ),
+          ],
+          summary: RightPanelCapabilitySummary(
+            status: 'ready',
+            detail: 'Open tabs: example.com',
+          ),
+        ),
+        RightPanelCapability(
+          id: 'settings',
+          title: 'Settings',
+          kind: RightPanelCapabilityKind.settings,
+          available: false,
+          open: false,
+          selected: false,
+          commands: [
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.showSettingsSection,
+              label: 'Show section',
+            ),
+          ],
+          summary: RightPanelCapabilitySummary(),
+        ),
+      ],
+    );
+
+    final summary = formatRightPanelSnapshotForPrompt(snapshot);
+
+    expect(summary, contains('browser: open_url, focus_tab'));
+    expect(summary, contains('ready'));
+    expect(summary, isNot(contains('settings')));
+  });
+
   test('summarizeToolInput extracts file paths from JSON input', () {
     expect(summarizeToolInput('{"path":"lib/main.dart"}'), 'lib/main.dart');
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');

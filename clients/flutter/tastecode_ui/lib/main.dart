@@ -24,6 +24,8 @@ part 'src/components/composer.dart';
 part 'src/components/server_control.dart';
 part 'src/components/superpower_panel.dart';
 part 'src/components/mobile_workspace.dart';
+part 'src/domain/right_panel_protocol.dart';
+part 'src/domain/browser_preview.dart';
 part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 part 'src/data/mobile_runtime_models.dart';
@@ -1091,6 +1093,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _terminalVisible = false;
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
+  bool _pluginsPageVisible = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
   bool _attachmentDropActive = false;
@@ -2789,6 +2792,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _startNewLocalChat() {
     setState(() {
+      _pluginsPageVisible = false;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
     });
@@ -2797,6 +2801,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _insertPrompt(String prompt) {
+    if (_pluginsPageVisible) {
+      setState(() {
+        _pluginsPageVisible = false;
+      });
+    }
     _inputController.text = prompt;
     _inputController.selection = TextSelection.collapsed(
       offset: _inputController.text.length,
@@ -2808,6 +2817,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty) {
       return;
+    }
+    if (_pluginsPageVisible) {
+      setState(() {
+        _pluginsPageVisible = false;
+      });
     }
     final display = displayText?.trim();
     if (display != null) {
@@ -2828,6 +2842,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     await _sendCurrentInput();
   }
 
+  Future<void> _submitBrowserElementPrompt(
+    String prompt,
+    BrowserElementContext context,
+  ) async {
+    final trimmed = prompt.trim();
+    if (trimmed.isEmpty || !context.hasMinimumSendContext) {
+      return;
+    }
+    final message = formatBrowserElementChatPrompt(
+      userRequest: trimmed,
+      context: context,
+    );
+    await _submitPrompt(message);
+  }
+
   ChatConversation? _chatById(String id) {
     final target = id.trim();
     if (target.isEmpty) {
@@ -2846,6 +2875,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (chatId.isNotEmpty) {
       if (_chatById(chatId) != null) {
         setState(() {
+          _pluginsPageVisible = false;
           _activeChatId = chatId;
           _workspaceTodos = const [];
           _chatHydrationErrors.remove(chatId);
@@ -2869,6 +2899,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     setState(() {
+      _pluginsPageVisible = false;
       _hydratingChatIds.add(chatId);
       _chatHydrationErrors.remove(chatId);
       _activeChatId = chatId;
@@ -3425,9 +3456,268 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _reviewMode = ReviewPanelMode.settings;
       _rightPanelVisible = true;
     });
+    _openMobileRightPanelIfNeeded();
+  }
+
+  void _openMobileRightPanelIfNeeded() {
     if (_isMobileLayout(context)) {
       _scaffoldKey.currentState?.openEndDrawer();
     }
+  }
+
+  void _handleRightPanelCommand(RightPanelCommand command) {
+    unawaited(_executeRightPanelCommand(command));
+  }
+
+  Future<RightPanelCommandResult> _executeRightPanelCommand(
+    RightPanelCommand command,
+  ) async {
+    final commandId = command.commandId;
+    final validationError = validateRightPanelCommand(command);
+    if (validationError.isNotEmpty) {
+      return RightPanelCommandResult.failed(
+        commandId: commandId,
+        message: validationError,
+      );
+    }
+    switch (command.type) {
+      case RightPanelCommandType.openUrl:
+        final url = command.payloadString('url');
+        final tab = _showBrowserInRightPanel(url);
+        if (tab == null) {
+          return RightPanelCommandResult.failed(
+            commandId: commandId,
+            message: 'URL cannot be opened in the right panel',
+          );
+        }
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened browser tab: ${tab.title}',
+          selectedCapabilityId: 'browser',
+          openedTabId: tab.id,
+        );
+      case RightPanelCommandType.openArtifact:
+        final path = command.payloadString('path');
+        final preferredSurface = command.payloadString('preferredSurface');
+        if (preferredSurface == 'browser' || isBrowserPreviewableTarget(path)) {
+          final tab = _showBrowserInRightPanel(path);
+          if (tab != null) {
+            return RightPanelCommandResult.ok(
+              commandId: commandId,
+              message: 'Opened browser tab: ${tab.title}',
+              selectedCapabilityId: 'browser',
+              openedTabId: tab.id,
+            );
+          }
+        }
+        final capabilityId = _showArtifactInReview(path);
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened artifact: $path',
+          selectedCapabilityId: capabilityId,
+        );
+      case RightPanelCommandType.openMarkdown:
+        final path = command.payloadString('path');
+        final capabilityId = _showArtifactInReview(path);
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened markdown artifact: $path',
+          selectedCapabilityId: capabilityId,
+        );
+      case RightPanelCommandType.showReviewFile:
+        final path = command.payloadString('path');
+        final capabilityId = _showArtifactInReview(path);
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened review file: $path',
+          selectedCapabilityId: capabilityId,
+        );
+      case RightPanelCommandType.openTab:
+      case RightPanelCommandType.focusTab:
+        final capabilityId = command.payloadString('capabilityId');
+        final tabId = command.payloadString('tabId');
+        final opened = _openRightPanelCapability(capabilityId, tabId: tabId);
+        if (!opened) {
+          return RightPanelCommandResult.failed(
+            commandId: commandId,
+            message: 'Unknown right-panel capability: $capabilityId',
+          );
+        }
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened right-panel tab: $capabilityId',
+          selectedCapabilityId: capabilityId,
+          openedTabId: tabId,
+        );
+      case RightPanelCommandType.showSettingsSection:
+        _openRightPanelCapability('settings');
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Opened settings',
+          selectedCapabilityId: 'settings',
+        );
+      case RightPanelCommandType.refreshPanel:
+        await _refreshDiff();
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Right panel refreshed',
+          selectedCapabilityId: _rightPanelCapabilityIdForMode(_reviewMode),
+        );
+      case RightPanelCommandType.startSuperpower:
+        final requirement = command.payloadString('requirement');
+        await _startProjectSuperpower(requirement);
+        return RightPanelCommandResult.ok(
+          commandId: commandId,
+          message: 'Started Superpower workflow',
+          selectedCapabilityId: 'superpower',
+        );
+      case RightPanelCommandType.runPluginAction:
+        final result =
+            await _executePluginRightPanelCommand(commandId, command);
+        return result;
+      case RightPanelCommandType.closeTab:
+        return RightPanelCommandResult.failed(
+          commandId: commandId,
+          message: 'close_tab is not implemented yet',
+        );
+      case RightPanelCommandType.unknown:
+        return RightPanelCommandResult.failed(
+          commandId: commandId,
+          message:
+              validationError.isEmpty ? 'unsupported command' : validationError,
+        );
+    }
+  }
+
+  bool _openRightPanelCapability(String capabilityId, {String tabId = ''}) {
+    final id = capabilityId.trim();
+    if (id.isEmpty) {
+      return false;
+    }
+    setState(() {
+      switch (id) {
+        case 'todos':
+          _todosTabOpen = true;
+          _reviewMode = ReviewPanelMode.todos;
+          break;
+        case 'review':
+          _reviewTabOpen = true;
+          _reviewMode = ReviewPanelMode.review;
+          break;
+        case 'settings':
+          _settingsTabOpen = true;
+          _reviewMode = ReviewPanelMode.settings;
+          break;
+        case 'gsd':
+          _gsdTabOpen = true;
+          _reviewMode = ReviewPanelMode.gsd;
+          break;
+        case 'superpower':
+          _superpowerTabOpen = true;
+          _reviewMode = ReviewPanelMode.superpower;
+          break;
+        case 'browser':
+          if (tabId.trim().isNotEmpty) {
+            _selectedBrowserTabId = tabId.trim();
+          } else if (_browserTabs.isNotEmpty) {
+            _selectedBrowserTabId = _browserTabs.last.id;
+          }
+          _reviewMode = ReviewPanelMode.browser;
+          break;
+        case 'markdown':
+          if (tabId.trim().isNotEmpty) {
+            _selectedMarkdownArtifactPath = tabId.trim();
+          } else if (_markdownArtifactTabs.isNotEmpty) {
+            _selectedMarkdownArtifactPath =
+                _markdownArtifactTabs.last.reviewPath;
+          }
+          _reviewMode = ReviewPanelMode.markdown;
+          break;
+        case 'plugin':
+          if (tabId.trim().isNotEmpty) {
+            _openPluginTabIds.add(tabId.trim());
+            _selectedPluginTabId = tabId.trim();
+          } else if (_openPluginTabIds.isNotEmpty) {
+            _selectedPluginTabId = _openPluginTabIds.first;
+          }
+          _reviewMode = ReviewPanelMode.plugin;
+          break;
+        default:
+          return;
+      }
+      _rightPanelVisible = true;
+    });
+    final opened = id == 'todos' ||
+        id == 'review' ||
+        id == 'settings' ||
+        id == 'gsd' ||
+        id == 'superpower' ||
+        (id == 'browser' && _browserTabs.isNotEmpty) ||
+        (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
+        (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
+    if (opened) {
+      _openMobileRightPanelIfNeeded();
+    }
+    return opened;
+  }
+
+  String _rightPanelCapabilityIdForMode(ReviewPanelMode mode) {
+    switch (mode) {
+      case ReviewPanelMode.todos:
+        return 'todos';
+      case ReviewPanelMode.review:
+        return 'review';
+      case ReviewPanelMode.settings:
+        return 'settings';
+      case ReviewPanelMode.gsd:
+        return 'gsd';
+      case ReviewPanelMode.markdown:
+        return 'markdown';
+      case ReviewPanelMode.browser:
+        return 'browser';
+      case ReviewPanelMode.superpower:
+        return 'superpower';
+      case ReviewPanelMode.plugin:
+        return 'plugin';
+    }
+  }
+
+  Future<RightPanelCommandResult> _executePluginRightPanelCommand(
+    String commandId,
+    RightPanelCommand command,
+  ) async {
+    final pluginId = command.payloadString('pluginId');
+    final tabId = command.payloadString('tabId');
+    final actionId = command.payloadString('actionId');
+    final input = command.payloadString('input');
+    for (final plugin in _plugins) {
+      if (!plugin.enabled || plugin.id != pluginId) {
+        continue;
+      }
+      for (final tab in plugin.ui.rightSidebarTabs) {
+        if (tab.id != tabId) {
+          continue;
+        }
+        for (final action in tab.actions) {
+          if (action.id != actionId) {
+            continue;
+          }
+          final key = pluginRightSidebarTabKey(plugin, tab);
+          _selectPluginSidebarTab(key);
+          await _runPluginSidebarAction(plugin, tab, action, input);
+          return RightPanelCommandResult.ok(
+            commandId: commandId,
+            message: 'Ran plugin action: ${action.label}',
+            selectedCapabilityId: 'plugin',
+            openedTabId: key,
+          );
+        }
+      }
+    }
+    return RightPanelCommandResult.failed(
+      commandId: commandId,
+      message: 'Unknown plugin right-panel action',
+    );
   }
 
   void _selectPluginSidebarTab(String key) {
@@ -3569,6 +3859,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             path: normalizeWorkspacePath(workspaceList.workspace!.path),
           );
     setState(() {
+      _pluginsPageVisible = false;
       _extraProjects = mergedSavedProjects;
       _activeWorkspacePath = selectedProject.path;
       _expandedProjectPaths
@@ -3608,6 +3899,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _chatHistoryByWorkspace.remove(path);
       _chatHistoryLoadingWorkspaces.remove(path);
       if (closingActive) {
+        _pluginsPageVisible = false;
         _activeWorkspacePath = '';
         _workspaceTodos = const [];
         _resetRightPanelTabsForWorkspace();
@@ -3664,6 +3956,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     setState(() {
+      _pluginsPageVisible = false;
       _activeWorkspacePath = path;
       _expandedProjectPaths
         ..clear()
@@ -3729,35 +4022,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  Future<void> _openPluginManagerDialog() async {
+  Future<void> _openPluginsPage() async {
     setState(() {
-      _status = 'loading plugins';
+      _pluginsPageVisible = true;
+      _status = 'plugins';
     });
-    try {
-      final plugins = await _loadPlugins();
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _status = 'ready';
-      });
-      await showDialog<void>(
-        context: context,
-        builder: (context) => _PluginManagerDialog(
-          initialPlugins: plugins,
-          onRefresh: _loadPlugins,
-          onSetEnabled: _setPluginEnabled,
-        ),
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _status = 'plugin load failed';
-        _messages.add(ChatMessage.assistant('Plugin manager failed: $error'));
-      });
-    }
   }
 
   Future<void> _pickAttachments() async {
@@ -3955,6 +4224,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
     _inputController.clear();
     setState(() {
+      _pluginsPageVisible = false;
       _pendingAttachments = const [];
       _attachmentDropActive = false;
       if (chat.busy) {
@@ -4186,6 +4456,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (!mounted) {
       return;
     }
+    if (event.type == 'ui_command') {
+      final command = event.uiCommand;
+      if (command == null) {
+        _appendRightPanelCommandResultToChat(
+          chat,
+          const RightPanelCommandResult(
+            commandId: '',
+            ok: false,
+            message: 'missing UI command payload',
+          ),
+        );
+        return;
+      }
+      unawaited(_executeRightPanelCommandForChat(chat, command));
+      return;
+    }
     setState(() {
       switch (event.type) {
         case 'queued':
@@ -4354,6 +4640,37 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       _scheduleAutoDiffRefresh();
     }
+    _scrollToBottomIfActive(chat);
+  }
+
+  Future<void> _executeRightPanelCommandForChat(
+    ChatConversation chat,
+    RightPanelCommand command,
+  ) async {
+    final result = await _executeRightPanelCommand(command);
+    if (!mounted) {
+      return;
+    }
+    _appendRightPanelCommandResultToChat(chat, result);
+  }
+
+  void _appendRightPanelCommandResultToChat(
+    ChatConversation chat,
+    RightPanelCommandResult result,
+  ) {
+    final message = result.ok
+        ? result.message.trim()
+        : 'Could not run panel command: ${result.message.trim()}';
+    if (message.isEmpty) {
+      return;
+    }
+    setState(() {
+      _ensureAssistantForChat(chat).appendText('\n[$message]\n');
+      if (!result.ok) {
+        chat.status = 'ui command failed';
+      }
+    });
+    _upsertSummaryForChat(chat);
     _scrollToBottomIfActive(chat);
   }
 
@@ -4606,7 +4923,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   @override
   Widget build(BuildContext context) {
-    final showNewChatLanding = _messages.isEmpty;
+    final showPluginsPage = _pluginsPageVisible;
+    final showNewChatLanding = !showPluginsPage && _messages.isEmpty;
     final mobileLayout = _isMobileLayout(context);
     final mobilePadding = MediaQuery.paddingOf(context);
     final appleMobile = _isAppleMobileDevice(context);
@@ -4622,7 +4940,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         child: Column(
           children: [
             _Header(
-              title: _activeChatTitle,
+              title: showPluginsPage ? 'Plugins' : _activeChatTitle,
               projectName: _projectName,
               diff: _diff,
               status: _status,
@@ -4716,7 +5034,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                   final showLeft = !mobileLayout &&
                       constraints.maxWidth >= _tabletBreakpoint &&
                       _leftSidebarVisible;
-                  final showRight = !mobileLayout &&
+                  final showRight = !showPluginsPage &&
+                      !mobileLayout &&
                       constraints.maxWidth >= _desktopReviewBreakpoint &&
                       _rightPanelVisible;
                   final maxSidebarWidth = _sidebarMaxWidth(
@@ -4794,9 +5113,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                         Expanded(
                                           child: showNewChatLanding
                                               ? _buildNewChatLanding()
-                                              : _buildConversation(),
+                                              : showPluginsPage
+                                                  ? _buildPluginsPage()
+                                                  : _buildConversation(),
                                         ),
-                                        if (!showNewChatLanding)
+                                        if (!showNewChatLanding &&
+                                            !showPluginsPage)
                                           _buildComposer(
                                             padding: mobileLayout
                                                 ? EdgeInsets.fromLTRB(
@@ -4813,7 +5135,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                                                   ),
                                             mobileLayout: mobileLayout,
                                           ),
-                                        if (mobileLayout && !appleMobile)
+                                        if (mobileLayout &&
+                                            !appleMobile &&
+                                            !showPluginsPage)
                                           _MobileWorkspaceSections(
                                             projectPanel:
                                                 _buildProjectSidebar(),
@@ -4984,9 +5308,24 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onArchiveHistory: _archiveProjectChatHistory,
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
-      onOpenPlugins: _openPluginManagerDialog,
+      onOpenPlugins: _openPluginsPage,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
+    );
+  }
+
+  Widget _buildPluginsPage() {
+    return _PluginMarketplacePage(
+      plugins: List.unmodifiable(_plugins),
+      onRefresh: _loadPlugins,
+      onSetEnabled: _setPluginEnabled,
+      onReturnToChat: () {
+        setState(() {
+          _pluginsPageVisible = false;
+          _status = _busy ? 'running' : 'ready';
+        });
+        _focusNode.requestFocus();
+      },
     );
   }
 
@@ -5083,6 +5422,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onOpenBrowserTabExternally: (tab) {
         unawaited(_openExternalBrowserTarget(tab.uri.toString()));
       },
+      onSubmitBrowserElementPrompt: _submitBrowserElementPrompt,
       onCloseMode: (mode) {
         setState(() {
           if (mode == ReviewPanelMode.todos) {
@@ -5427,8 +5767,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       onStopTurn: _stopActiveChatTurn,
                       workspacePath: _workspacePath,
                       runtimeBaseUrl: _api.baseUrl,
-                      onShowArtifactInReview: _showArtifactInReview,
-                      onOpenBrowserTarget: _showBrowserInRightPanel,
+                      onShowArtifactInReview: (path) =>
+                          _handleRightPanelCommand(
+                        RightPanelCommand.openArtifact(path: path),
+                      ),
+                      onOpenBrowserTarget: (target) => _handleRightPanelCommand(
+                        isHttpUrl(target)
+                            ? RightPanelCommand.openUrl(url: target)
+                            : RightPanelCommand.openArtifact(
+                                path: target,
+                                preferredSurface: 'browser',
+                              ),
+                      ),
                       onOpenArtifact: _openArtifact,
                       turnChangeControls:
                           _turnChangeControlsForMessage(message),
@@ -5446,19 +5796,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
-  void _showBrowserInRightPanel(String target) {
+  _BrowserPanelTab? _showBrowserInRightPanel(String target) {
     if (!isBrowserPreviewableTarget(target)) {
-      return;
+      return null;
     }
     final tab = _BrowserPanelTab.fromTarget(target, _workspacePath);
     setState(() {
+      final updatedTabs = upsertBrowserPanelTab(_browserTabs, tab);
       _browserTabs
-        ..removeWhere((item) => item.id == tab.id)
-        ..add(tab);
+        ..clear()
+        ..addAll(updatedTabs);
       _selectedBrowserTabId = tab.id;
       _rightPanelVisible = true;
       _reviewMode = ReviewPanelMode.browser;
     });
+    _openMobileRightPanelIfNeeded();
+    return tab;
   }
 
   Future<void> _openExternalBrowserTarget(String target) async {
@@ -5480,19 +5833,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  void _showArtifactInReview(String path) {
+  String _showArtifactInReview(String path) {
     final reviewPath = artifactReviewPath(path, _workspacePath);
     if (reviewPath.trim().isEmpty) {
-      return;
+      return '';
     }
     if (isBrowserPreviewablePath(reviewPath)) {
-      _showBrowserInRightPanel(reviewPath);
-      return;
+      return _showBrowserInRightPanel(reviewPath) == null ? '' : 'browser';
     }
     if (_isMarkdownArtifactPath(reviewPath)) {
       final absolutePath = artifactAbsolutePath(reviewPath, _workspacePath);
       if (absolutePath.trim().isEmpty) {
-        return;
+        return '';
       }
       setState(() {
         final tab = _MarkdownArtifactTab.fromPath(
@@ -5506,7 +5858,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _rightPanelVisible = true;
         _reviewMode = ReviewPanelMode.markdown;
       });
-      return;
+      _openMobileRightPanelIfNeeded();
+      return 'markdown';
     }
     setState(() {
       _selectedArtifactPath = reviewPath;
@@ -5519,6 +5872,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _reviewTabOpen = true;
       _reviewMode = ReviewPanelMode.review;
     });
+    _openMobileRightPanelIfNeeded();
+    return 'review';
   }
 
   Future<void> _openArtifact(
@@ -5530,7 +5885,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     if (action == ArtifactOpenAction.browserTab) {
-      _showBrowserInRightPanel(path);
+      await _executeRightPanelCommand(
+        RightPanelCommand.openArtifact(
+          path: path,
+          source: RightPanelCommandSource.userPanel,
+          preferredSurface: 'browser',
+        ),
+      );
       return;
     }
     if (action == ArtifactOpenAction.externalBrowser) {

@@ -67,6 +67,13 @@ func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
 	if len(counts) != 1 || counts[0].RuntimeID != "runtime-1" || counts[0].Type != MessageToolEvent || counts[0].Count != 1 {
 		t.Fatalf("counts = %+v", counts)
 	}
+	kindCounts, err := store.CountEventsByRuntimeTypeKind()
+	if err != nil {
+		t.Fatalf("CountEventsByRuntimeTypeKind: %v", err)
+	}
+	if len(kindCounts) != 1 || kindCounts[0].Kind != "failed" || kindCounts[0].Severity != "error" || kindCounts[0].Count != 1 {
+		t.Fatalf("kind counts = %+v", kindCounts)
+	}
 }
 
 func TestStoreListsEventDurationMeasurements(t *testing.T) {
@@ -101,6 +108,42 @@ func TestStoreListsEventDurationMeasurements(t *testing.T) {
 	got := measurements[0]
 	if got.RuntimeID != "runtime-1" || got.Type != MessageToolEvent || got.Kind != "tool_execution_finished" || got.ToolName != "bash" || got.Status != "error" || got.DurationMS != 42 {
 		t.Fatalf("measurement = %+v", got)
+	}
+}
+
+func TestStoreSumsLLMTokenUsage(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	now := time.Now().UTC()
+	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime"}, now); err != nil {
+		t.Fatalf("UpsertRuntime: %v", err)
+	}
+	payload := EventPayload{
+		Kind: "llm_usage",
+		Attributes: map[string]any{
+			"provider":                "anthropic",
+			"model":                   "claude-test",
+			"input_tokens":            float64(100),
+			"output_tokens":           float64(40),
+			"cache_creation_tokens":   float64(10),
+			"cache_read_input_tokens": float64(5),
+			"total_tokens":            float64(155),
+		},
+	}
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: now, Type: MessageTurnEvent, Payload: mustRawMessage(t, payload)}); err != nil {
+		t.Fatalf("RecordEvent: %v", err)
+	}
+
+	totals, err := store.SumLLMTokenUsage()
+	if err != nil {
+		t.Fatalf("SumLLMTokenUsage: %v", err)
+	}
+	if len(totals) != 1 {
+		t.Fatalf("totals = %+v, want one total", totals)
+	}
+	got := totals[0]
+	if got.RuntimeID != "runtime-1" || got.Provider != "anthropic" || got.Model != "claude-test" || got.InputTokens != 100 || got.OutputTokens != 40 || got.CacheCreationTokens != 10 || got.CacheReadTokens != 5 || got.TotalTokens != 155 {
+		t.Fatalf("total = %+v", got)
 	}
 }
 
