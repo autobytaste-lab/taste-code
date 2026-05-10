@@ -1464,6 +1464,29 @@ class _BrowserElementPromptCard extends StatelessWidget {
   }
 }
 
+Future<void> _loadBrowserPreviewUri(
+  WebViewController controller,
+  Uri uri,
+) {
+  if (uri.scheme.toLowerCase() == 'file') {
+    return controller.loadFile(uri.toFilePath());
+  }
+  return controller.loadRequest(uri);
+}
+
+WebViewController _createBrowserPreviewController() {
+  PlatformWebViewControllerCreationParams params =
+      const PlatformWebViewControllerCreationParams();
+  if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+    params = WebKitWebViewControllerCreationParams(
+      allowsInlineMediaPlayback: true,
+      mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+      javaScriptCanOpenWindowsAutomatically: true,
+    );
+  }
+  return WebViewController.fromPlatformCreationParams(params);
+}
+
 class _BrowserPanelView extends StatefulWidget {
   const _BrowserPanelView({
     required this.tab,
@@ -1493,7 +1516,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
+    _controller = _createBrowserPreviewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
         'BrowserElementSelected',
@@ -1524,8 +1547,8 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
             });
           },
         ),
-      )
-      ..loadRequest(widget.tab.uri);
+      );
+    unawaited(_loadBrowserPreviewUri(_controller, widget.tab.uri));
   }
 
   @override
@@ -1538,7 +1561,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   void didUpdateWidget(covariant _BrowserPanelView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tab.uri != widget.tab.uri) {
-      _controller.loadRequest(widget.tab.uri);
+      unawaited(_loadBrowserPreviewUri(_controller, widget.tab.uri));
     }
   }
 
@@ -1653,7 +1676,9 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
           busy: _bridgeBusy,
           statusText: _statusText,
           onToggleInspect: _toggleInspection,
-          onReload: () => _controller.loadRequest(widget.tab.uri),
+          onReload: () => unawaited(
+            _loadBrowserPreviewUri(_controller, widget.tab.uri),
+          ),
           onOpenExternal: widget.onOpenExternal,
         ),
         Expanded(

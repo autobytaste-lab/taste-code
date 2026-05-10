@@ -38,5 +38,5 @@ flutter config --enable-macos-desktop >/dev/null
 # Resolve dependencies if needed or if pubspec changed.
 flutter pub get
 
-# Run the macOS desktop app. Any arguments passed to client.sh are forwarded.
-exec flutter run -d macos --dart-define=TASTECODE_API_BASE="$API_BASE" "$@"
+# Run the macOS desktop app in release mode. Any arguments passed to client.sh are forwarded.
+exec flutter run -d macos --release --dart-define=TASTECODE_API_BASE="$API_BASE" "$@"
