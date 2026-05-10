@@ -141,8 +141,12 @@ class ConversationElement {
 }
 
 class ChatMessage {
-  ChatMessage.user(this.text, {DateTime? startedAt})
-      : role = MessageRole.user,
+  ChatMessage.user(
+    this.text, {
+    DateTime? startedAt,
+    List<ChatAttachment> attachments = const [],
+  })  : role = MessageRole.user,
+        attachments = List<ChatAttachment>.unmodifiable(attachments),
         turnDone = true,
         startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
@@ -150,6 +154,7 @@ class ChatMessage {
 
   ChatMessage.assistant(this.text, {this.turnDone = true, DateTime? startedAt})
       : role = MessageRole.assistant,
+        attachments = const [],
         startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
@@ -158,6 +163,7 @@ class ChatMessage {
 
   final MessageRole role;
   final DateTime startedAt;
+  final List<ChatAttachment> attachments;
   String text;
   bool turnDone;
   DateTime? completedAt;
@@ -462,6 +468,17 @@ Future<void> deleteTemporaryChatAttachments(
       // Temporary upload cleanup should never disrupt chat state.
     }
   }
+}
+
+List<ChatAttachment> chatTemporaryAttachments(ChatConversation chat) {
+  return [
+    for (final message in chat.messages) ...message.attachments,
+    for (final queued in chat.queuedInputs) ...queued.attachments,
+  ].where((attachment) => attachment.temporary).toList(growable: false);
+}
+
+Future<void> deleteTemporaryChatAttachmentsForChat(ChatConversation chat) {
+  return deleteTemporaryChatAttachments(chatTemporaryAttachments(chat));
 }
 
 bool isImageAttachmentPath(String path) {
@@ -4011,9 +4028,20 @@ class RuntimeTool {
     required this.name,
     required this.input,
     required this.output,
+    List<String>? imagePaths,
+    List<String>? imageUrls,
     required this.isError,
     required this.running,
-  });
+  })  : imagePaths = List<String>.unmodifiable(
+          (imagePaths ?? const <String>[])
+              .map((path) => path.trim())
+              .where((path) => path.isNotEmpty),
+        ),
+        imageUrls = List<String>.unmodifiable(
+          (imageUrls ?? const <String>[])
+              .map((url) => url.trim())
+              .where((url) => url.isNotEmpty),
+        );
 
   factory RuntimeTool.fromJson(Map<String, dynamic> json) {
     return RuntimeTool(
@@ -4021,6 +4049,12 @@ class RuntimeTool {
       name: _string(json['name'], fallback: 'tool'),
       input: _string(json['input']),
       output: _string(json['output']),
+      imagePaths: _stringList(json['imagePaths']).isNotEmpty
+          ? _stringList(json['imagePaths'])
+          : _stringList(json['image_paths']),
+      imageUrls: _stringList(json['imageUrls']).isNotEmpty
+          ? _stringList(json['imageUrls'])
+          : _stringList(json['image_urls']),
       isError: _bool(json['isError']),
       running: _bool(json['running']),
     );
@@ -4030,10 +4064,14 @@ class RuntimeTool {
   final String name;
   final String input;
   final String output;
+  final List<String> imagePaths;
+  final List<String> imageUrls;
   final bool isError;
   final bool running;
 
   String get key => id.isEmpty ? name : id;
+  bool get hasImageAssets => imagePaths.isNotEmpty || imageUrls.isNotEmpty;
+
   String get displayName {
     final meta = summarizeToolInput(input);
     return meta.isEmpty ? name : '$name $meta';
@@ -4076,6 +4114,11 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
         : previous.name,
     input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
     output: output,
+    imagePaths: incoming.imagePaths.isNotEmpty
+        ? incoming.imagePaths
+        : previous.imagePaths,
+    imageUrls:
+        incoming.imageUrls.isNotEmpty ? incoming.imageUrls : previous.imageUrls,
     isError: isError,
     running: running,
   );

@@ -161,6 +161,30 @@ Prometheus-style metrics endpoint:
 http://127.0.0.1:8775/admin/monitor/metrics
 ```
 
+Local Prometheus deployment:
+
+```sh
+export TASTECODE_MONITOR_TOKEN=tastecode-local-monitor
+
+cd go
+go run ./cmd/tastecode monitor \
+  --host 127.0.0.1 \
+  --port 8775 \
+  --token "$TASTECODE_MONITOR_TOKEN" \
+  --store ../.tastecode/monitor.sqlite
+```
+
+In another terminal from the repository root:
+
+```sh
+docker compose -f deploy/monitor/prometheus.compose.yml up -d
+```
+
+The local Prometheus config in `deploy/monitor/prometheus.yml` scrapes
+`host.docker.internal:8775` with the bearer token `tastecode-local-monitor`.
+If you use a different monitor token, update the `bearer_token` there to match.
+Prometheus will listen at `http://127.0.0.1:9090`.
+
 Exported metric families:
 
 - `tastecode_monitor_runtimes{status}`: number of known runtimes by status.
@@ -175,7 +199,11 @@ Exported metric families:
 - `tastecode_runtime_active_sessions{runtime_id}`: active sessions reported by the runtime.
 - `tastecode_runtime_active_turns{runtime_id}`: active runtime turns.
 - `tastecode_runtime_active_tools{runtime_id}`: active tool executions.
+- `tastecode_runtime_dropped_monitor_events{runtime_id}`: runtime-side monitor events dropped because the bounded queue was full.
 - `tastecode_monitor_events_total{runtime_id,type}`: monitor events stored by runtime and event type.
+- `tastecode_monitor_event_duration_ms_bucket{runtime_id,type,kind,tool_name,status,le}`: histogram buckets for monitor events that report `duration_ms`.
+- `tastecode_monitor_event_duration_ms_sum{runtime_id,type,kind,tool_name,status}`: summed event durations.
+- `tastecode_monitor_event_duration_ms_count{runtime_id,type,kind,tool_name,status}`: counted event durations.
 
 Optional pprof endpoints are available only when the coordinator is started with `--pprof`:
 
@@ -191,6 +219,20 @@ go run ./cmd/tastecode monitor \
 http://127.0.0.1:8775/admin/monitor/debug/pprof/
 ```
 
+When the runtime monitor config is enabled for `tastecode web`, the web/runtime
+process also exposes authenticated pprof for the runtime process itself:
+
+```text
+http://127.0.0.1:8765/admin/runtime/debug/pprof/
+```
+
+Use the same bearer token configured for the monitor agent:
+
+```sh
+curl -H "Authorization: Bearer $TASTECODE_MONITOR_TOKEN" \
+  http://127.0.0.1:8765/admin/runtime/debug/pprof/goroutine?debug=1
+```
+
 The monitor agent sends these envelope types:
 
 - `runtime_hello`
@@ -202,7 +244,10 @@ The monitor agent sends these envelope types:
 - `log_event`
 - `runtime_shutdown`
 
-The runtime-side monitor agent currently emits `runtime_hello`, periodic `runtime_snapshot`, and `runtime_shutdown`. The protocol and coordinator can also ingest event/log envelopes for richer integrations.
+The runtime-side monitor agent emits `runtime_hello`, periodic
+`runtime_snapshot`, queued session/turn/tool telemetry events, and
+`runtime_shutdown`. The protocol and coordinator can also ingest diagnostic and
+log envelopes for richer integrations.
 
 Current snapshots include CPU percent placeholder, memory allocation, heap allocation, heap reservation, heap objects, GC cycles, last GC pause, goroutine count, uptime, active sessions, active turn/tool counters, provider, and model. These are enough to catch obvious process growth, stuck goroutines, reconnect loops, and offline runtimes.
 
@@ -566,29 +611,45 @@ Do not treat monitor redaction as a DLP boundary. It is a local safety net for c
 
 The current telemetry is useful for local debugging and now has a monitor metrics surface, richer runtime snapshots, pprof for the monitor coordinator, trace-level tool duration, runtime active turn/tool counters, and basic monitor-event redaction.
 
+Verified feature telemetry coverage:
+
+- Runtime feature config has an opt-in `monitor` block with coordinator URL, token, runtime identity, labels, snapshot interval, and queue size fields.
+- `tastecode monitor` serves authenticated dashboard, runtime ingest, runtime/event APIs, metrics, and optional coordinator pprof.
+- The runtime monitor agent is best-effort and currently starts from normal REPL/web runtime setup when monitor config is enabled.
+- Prometheus metrics are derived from coordinator SQLite state and are covered by monitor package tests.
+- Local Prometheus deployment now exists under `deploy/monitor` with scrape config and starter alert rules for scrape health, offline runtimes, high goroutines, and long-running active tools.
+- The runtime monitor agent forwards session, turn, and tool trace events through a bounded best-effort queue and reports dropped event count in snapshots.
+- `tastecode web` exposes runtime-process pprof under `/admin/runtime/debug/pprof/` when monitor config is enabled.
+- Monitor metrics now include duration histograms for telemetry events with `duration_ms`.
+
 Implemented gap closures:
 
 - `/admin/monitor/metrics` exposes Prometheus-style gauges and counters from monitor state.
+- `deploy/monitor/prometheus.compose.yml` provides a local Prometheus deployment for the monitor metrics endpoint.
+- Runtime trace events are forwarded into the monitor coordinator as session, turn, and tool events.
+- `tastecode_monitor_event_duration_ms` exposes Prometheus histogram series for duration-bearing events such as tool execution completion.
+- The monitor agent uses the configured bounded queue size and reports dropped events as `tastecode_runtime_dropped_monitor_events`.
 - `runtime_snapshot` includes heap, GC, goroutine, uptime, active turn, and active tool fields.
 - `tastecode monitor --pprof` exposes authenticated pprof routes under `/admin/monitor/debug/pprof/`.
+- `tastecode web` exposes authenticated runtime-process pprof routes under `/admin/runtime/debug/pprof/` when monitor config is enabled.
 - `tool_execution_finished` includes `duration_ms` when runtime code records elapsed tool time.
 - Monitor event payloads redact common secret keys and token-like assignments before storage.
 
 Remaining gaps:
 
 - There is no OpenTelemetry OTLP exporter.
-- pprof currently profiles the monitor coordinator process. A separate authenticated pprof surface is still needed for every long-running runtime process that is not itself the coordinator.
 - Monitor snapshots are still mostly process-level. They include active turn/tool counters but do not yet attribute heap or goroutine growth to a session, MCP server, tool, or agent lane.
-- The monitor config has a queue size field, but the current runtime monitor agent streams snapshots directly.
+- Diagnostic and log event forwarding is supported by the protocol and agent but is not yet wired to every operational logger or diagnostics recorder.
+- Prometheus histograms depend on events carrying `duration_ms`; provider requests, MCP calls, and session saves still need consistent duration events.
 - Redaction is conservative and pattern-based; raw diagnostics can still contain sensitive data if written outside the monitor event path.
 
 Recommended next improvements:
 
 - Add an OpenTelemetry OTLP exporter alongside the Prometheus-style monitor metrics endpoint.
 - Add runtime gauges for subprocess count, active MCP requests, and active provider requests.
-- Add histogram timing for provider requests, tool calls, MCP calls, compaction, and session save.
+- Add consistent duration events for provider requests, MCP calls, compaction, and session save so they feed the existing monitor duration histogram.
+- Wire diagnostic and operational log forwarding into the monitor agent where the payload is already safe to forward.
 - Add session-safe redaction for prompts, paths, env vars, command lines, and tool output across diagnostics, traces, and logs.
-- Add authenticated pprof to each runtime server mode, not only the monitor coordinator.
 - Add per-tool and per-MCP-server circuit-breaker signals.
 
 ## Operator Flow

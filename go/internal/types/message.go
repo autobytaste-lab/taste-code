@@ -120,12 +120,24 @@ func NewAssistantWithUsage(blocks []ContentBlock, usage *TokenUsage) Conversatio
 
 // NewToolResult creates a new tool result message.
 func NewToolResult(toolUseID, toolName, output string, isError bool) ConversationMessage {
+	return NewToolResultWithImages(toolUseID, toolName, output, isError, nil)
+}
+
+// NewToolResultWithImages creates a tool result message followed by image asset blocks.
+func NewToolResultWithImages(toolUseID, toolName, output string, isError bool, imagePaths []string) ConversationMessage {
+	blocks := []ContentBlock{{
+		Type: "tool_result", ToolUseID: toolUseID,
+		ToolName: toolName, Output: output, IsError: isError,
+	}}
+	for _, path := range imagePaths {
+		path = strings.TrimSpace(path)
+		if path != "" {
+			blocks = append(blocks, NewImageBlock(path))
+		}
+	}
 	return ConversationMessage{
-		Role: MessageRoleTool,
-		Blocks: []ContentBlock{{
-			Type: "tool_result", ToolUseID: toolUseID,
-			ToolName: toolName, Output: output, IsError: isError,
-		}},
+		Role:   MessageRoleTool,
+		Blocks: blocks,
 	}
 }
 

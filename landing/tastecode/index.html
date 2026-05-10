@@ -49,86 +49,26 @@
           </dl>
         </div>
 
-        <div class="app-simulator" aria-label="TasteCode app simulator">
-          <div class="sim-window">
+        <figure class="real-app-stage" aria-label="Animated capture from the real tastecode_ui macOS app">
+          <div class="real-app-window">
             <div class="window-topbar">
               <span class="window-dot red"></span>
               <span class="window-dot yellow"></span>
               <span class="window-dot green"></span>
-              <span class="window-title">tastecode_ui · connected to tastecode web</span>
+              <span class="window-title">Real tastecode_ui macOS app capture</span>
             </div>
-            <div class="sim-tabs" role="tablist" aria-label="Simulator views">
-              <button class="sim-tab active" type="button" data-sim-tab="tui" role="tab" aria-selected="true">TUI</button>
-              <button class="sim-tab" type="button" data-sim-tab="macos" role="tab" aria-selected="false">macOS App</button>
-              <button class="sim-tab" type="button" data-sim-tab="review" role="tab" aria-selected="false">Review</button>
-              <button class="sim-tab" type="button" data-sim-tab="terminal" role="tab" aria-selected="false">Terminal</button>
-            </div>
-            <div class="sim-shell">
-              <aside class="sim-rail" aria-label="Workspace state">
-                <b>taste-code</b>
-                <span class="live-pill">runtime online</span>
-                <span>gpt-4.1</span>
-                <span>workspace-write</span>
-                <span>127.0.0.1:8765</span>
-              </aside>
-              <section class="sim-stage">
-                <article class="sim-pane active" data-sim-pane="tui">
-                  <div class="sim-pane-header">
-                    <b>TasteCode TUI</b>
-                    <small>keyboard-first agent loop</small>
-                  </div>
-                  <div class="terminal-card simulator-terminal">
-                    <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
-                    <code>openai-compatible · gpt-4.1</code>
-                    <code>cwd /Users/dev/autobytaste/taste-code</code>
-                    <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
-                    <code class="tool-activity" data-sim-activity>◆ Tools running · 3 tools · Executing $ npm run check</code>
-                    <code class="terminal-footer">↑ ready | gpt-4.1 | taste-code | workspace-write · ctrl+o details</code>
-                  </div>
-                </article>
-                <article class="sim-pane" data-sim-pane="macos">
-                  <div class="sim-pane-header">
-                    <b>macOS workspace</b>
-                    <small>visual state over the same runtime</small>
-                  </div>
-                  <div class="macos-mini-layout">
-                    <div class="mini-sidebar"><span class="active">Project chat</span><span>Explore codebase</span><span>Review changes</span><span>Server control</span></div>
-                    <div class="mini-chat">
-                      <div class="message user">Update the landing simulator.</div>
-                      <div class="message assistant">Reading landing files and app docs, then applying focused edits.</div>
-                      <div class="tool-row"><b>edit</b><span>landing/tastecode/index.html · styles.css · app.js</span></div>
-                    </div>
-                  </div>
-                </article>
-                <article class="sim-pane" data-sim-pane="review">
-                  <div class="sim-pane-header">
-                    <b>Review panel</b>
-                    <small>diffs, todos, checks, and risk summary</small>
-                  </div>
-                  <div class="review-sim-grid">
-                    <div><b>Changed files</b><span>index.html</span><span>styles.css</span><span>app.js</span></div>
-                    <div><b>Checks</b><span class="ok">npm run check</span><span class="ok">responsive scan</span><span class="warn">visual smoke</span></div>
-                    <div><b>Next action</b><p>Open the simulator, switch panes, confirm copy, and review mobile layout.</p></div>
-                  </div>
-                </article>
-                <article class="sim-pane" data-sim-pane="terminal">
-                  <div class="sim-pane-header">
-                    <b>Terminal + Server Control</b>
-                    <small>runtime health, pairing, logs, and commands</small>
-                  </div>
-                  <div class="server-sim-grid">
-                    <div class="status-list"><span>Runtime: online</span><span>LAN URL: available</span><span>Pairing: 04:58 left</span></div>
-                    <div class="terminal-card">
-                      <code>$ ./server.sh</code>
-                      <code>✓ TasteCode runtime is ready at http://127.0.0.1:8765</code>
-                      <code>✓ Flutter macOS app connected</code>
-                    </div>
-                  </div>
-                </article>
-              </section>
-            </div>
+            <picture>
+              <source srcset="assets/app/tastecode-ui-real-app.gif" type="image/gif" />
+              <img
+                src="assets/app/tastecode-ui-real-app.png"
+                alt="Animated capture of the real tastecode_ui macOS app showing chat, composer, todos, review, and Superpower panels."
+                width="960"
+                height="636"
+              />
+            </picture>
           </div>
-        </div>
+          <figcaption>Captured from the real Flutter macOS app connected to the local TasteCode runtime.</figcaption>
+        </figure>
       </section>
 
       <section id="features" class="section-shell reveal">
@@ -399,6 +339,7 @@
             <article><b>Review workspace</b><span>Inspect diffs, todos, generated artifacts, and risk summaries before commit.</span></article>
             <article><b>Integrated terminals</b><span>Run commands and watch tool output without leaving the coding conversation.</span></article>
             <article><b>Provider controls</b><span>Select provider, model, context window, and permission mode per coding session.</span></article>
+            <article><b>Server control</b><span>Check runtime health, copy launch commands, inspect logs, and pair mobile clients with the local runtime.</span></article>
           </div>
         </div>
       </section>

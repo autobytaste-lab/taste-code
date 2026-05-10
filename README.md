@@ -96,6 +96,27 @@ review and Superpower panels, and a bottom terminal panel. Empty chats use the
 shared new-chat welcome banner across default, GSD, and Superpower modes while
 workflow controls remain available through commands, tools, and side panels.
 
+## Run the local monitor with Prometheus
+
+Start the monitor coordinator:
+
+```bash
+export TASTECODE_MONITOR_TOKEN=tastecode-local-monitor
+cd go
+go run ./cmd/tastecode monitor --host 127.0.0.1 --port 8775 --token "$TASTECODE_MONITOR_TOKEN"
+```
+
+From the repository root, start Prometheus:
+
+```bash
+docker compose -f deploy/monitor/prometheus.compose.yml up -d
+```
+
+Prometheus listens on `http://127.0.0.1:9090` and scrapes the authenticated
+TasteCode monitor metrics endpoint. See
+[`deploy/monitor/README.md`](./deploy/monitor/README.md) for runtime-agent
+config and token notes.
+
 ## Common CLI commands
 
 | Command | Description |

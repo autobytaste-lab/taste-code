@@ -254,6 +254,43 @@ func TestSearchToolSpecsDescriptionMatch(t *testing.T) {
 	}
 }
 
+func TestSearchToolSpecsDoesNotMatchInsideDescriptionWord(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "browser_press", Description: "Send a keyboard key press to the active browser page."},
+		{Name: "board_search", Description: "Search issue boards."},
+	}
+	matches := searchToolSpecs("board", 5, specs)
+	if len(matches) != 1 || matches[0].Name != "board_search" {
+		t.Fatalf("expected only board_search for board query, got %#v", matches)
+	}
+}
+
+func TestSearchToolSpecsMultiTermQueryRequiresAllTerms(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "issue_board_search", Description: "Search issue boards."},
+		{Name: "issue_tracker", Description: "Search issues."},
+		{Name: "storyboard", Description: "Create storyboards."},
+	}
+	matches := searchToolSpecs("issue board", 5, specs)
+	if len(matches) != 1 || matches[0].Name != "issue_board_search" {
+		t.Fatalf("expected only issue_board_search for issue board query, got %#v", matches)
+	}
+}
+
+func TestSearchToolSpecsSortsHigherScoresFirst(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "helper", Description: "Alpha support helper."},
+		{Name: "alpha", Description: "Alpha support helper."},
+	}
+	matches := searchToolSpecs("alpha", 5, specs)
+	if len(matches) < 2 {
+		t.Fatalf("expected both alpha matches, got %#v", matches)
+	}
+	if matches[0].Name != "alpha" {
+		t.Fatalf("expected exact name match first, got %#v", matches)
+	}
+}
+
 func TestSearchToolSpecsMaxResults(t *testing.T) {
 	specs := make([]SearchableToolSpec, 20)
 	for i := range specs {

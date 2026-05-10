@@ -1088,9 +1088,20 @@ func emitToolResult(streamCallback func(types.AssistantEvent), result types.Conv
 	if streamCallback == nil {
 		return
 	}
+	imagePaths := imagePathsFromMessage(result)
 	for _, block := range result.ToolResults() {
-		streamCallback(types.NewToolResultEvent(block.ToolUseID, block.ToolName, block.Output, block.IsError))
+		streamCallback(types.NewToolResultEventWithImages(block.ToolUseID, block.ToolName, block.Output, block.IsError, imagePaths))
 	}
+}
+
+func imagePathsFromMessage(msg types.ConversationMessage) []string {
+	paths := make([]string, 0)
+	for _, block := range msg.Blocks {
+		if block.Type == "image" && strings.TrimSpace(block.Path) != "" {
+			paths = append(paths, strings.TrimSpace(block.Path))
+		}
+	}
+	return paths
 }
 
 // executeTool executes a single tool use event and returns the result message.
@@ -1280,7 +1291,8 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		"output_bytes", len(output),
 	)
 
-	return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, false), nil
+	imagePaths := ImagePathsForToolResult(tu.ToolName, output)
+	return types.NewToolResultWithImages(tu.ToolUseID, tu.ToolName, output, false, imagePaths), nil
 }
 
 func repairableToolFailureOutput(output string, err error) string {

@@ -2,8 +2,11 @@ package runtime
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 type macOSSystemProfilerInput struct {
@@ -46,6 +51,13 @@ type macOSScreenRecordInput struct {
 	CaptureCursor  *bool  `json:"capture_cursor,omitempty"`
 	OpenAfter      bool   `json:"open_after,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+}
+
+type macOSVMServiceScreenshotInput struct {
+	VMServiceURI   string `json:"vm_service_uri,omitempty"`
+	OutputPath     string `json:"output_path,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	OpenAfter      bool   `json:"open_after,omitempty"`
 }
 
 func handleMacOSSystemProfilerBuiltin(input string) (string, error) {
@@ -86,6 +98,16 @@ func handleMacOSScreenRecordBuiltin(input string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	return handleMacOSScreenRecord(ctx, input, cwd)
+}
+
+func handleMacOSVMServiceScreenshotBuiltin(input string) (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return handleMacOSVMServiceScreenshot(ctx, input, cwd)
 }
 
 func handleMacOSSystemProfiler(ctx context.Context, input string) (string, error) {
@@ -360,6 +382,301 @@ func handleMacOSScreenRecord(ctx context.Context, input string, baseDir string) 
 		"opened":      opened,
 		"success":     true,
 	})
+}
+
+func handleMacOSVMServiceScreenshot(ctx context.Context, input string, baseDir string) (string, error) {
+	if err := requireDarwinTool("macos_vm_service_screenshot"); err != nil {
+		return "", err
+	}
+	var params macOSVMServiceScreenshotInput
+	if strings.TrimSpace(input) != "" {
+		if err := json.Unmarshal([]byte(input), &params); err != nil {
+			params.VMServiceURI = strings.TrimSpace(input)
+		}
+	}
+	params.VMServiceURI = strings.TrimSpace(params.VMServiceURI)
+	if params.VMServiceURI == "" {
+		return "", fmt.Errorf("macos_vm_service_screenshot requires vm_service_uri")
+	}
+	wsURI, err := normalizeVMServiceWebSocketURI(params.VMServiceURI)
+	if err != nil {
+		return "", err
+	}
+	outputPath, err := resolveMacOSVMScreenshotOutputPath(baseDir, params.OutputPath)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
+		return "", err
+	}
+	timeout := boundedTimeout(params.TimeoutSeconds, 1, 120, 30)
+	rpcCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	client, err := newVMServiceRPCClient(rpcCtx, wsURI)
+	if err != nil {
+		return "", err
+	}
+	defer client.close()
+	vm, err := client.call(rpcCtx, "getVM", nil)
+	if err != nil {
+		return "", err
+	}
+	isolateID, err := firstVMServiceIsolateID(vm)
+	if err != nil {
+		return "", err
+	}
+	shot, err := client.call(rpcCtx, "ext.flutter.screenshot", map[string]interface{}{"isolateId": isolateID})
+	if err != nil {
+		return "", fmt.Errorf("Flutter VM service extension ext.flutter.screenshot is not available or failed: %w", err)
+	}
+	raw64, err := extractVMServiceScreenshotBase64(shot)
+	if err != nil {
+		return "", err
+	}
+	if idx := strings.Index(raw64, ","); strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw64)), "data:image/") && idx >= 0 {
+		raw64 = raw64[idx+1:]
+	}
+	pngBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw64))
+	if err != nil {
+		return "", fmt.Errorf("invalid VM Service screenshot base64 data: %w", err)
+	}
+	if len(pngBytes) == 0 {
+		return "", fmt.Errorf("VM Service screenshot data was empty")
+	}
+	if err := os.WriteFile(outputPath, pngBytes, 0o644); err != nil {
+		return "", err
+	}
+	opened := false
+	openStderr := ""
+	if params.OpenAfter {
+		_, openErrText, openErr := runMacOSCommand(ctx, 15*time.Second, "open", outputPath)
+		openStderr = openErrText
+		if openErr != nil {
+			return "", commandError("open", openErrText, openErr)
+		}
+		opened = true
+	}
+	return toJSON(map[string]interface{}{
+		"vm_service_uri": params.VMServiceURI,
+		"websocket_uri":  wsURI,
+		"output_path":    outputPath,
+		"bytes":          len(pngBytes),
+		"isolate_id":     isolateID,
+		"extension":      "ext.flutter.screenshot",
+		"open_stderr":    openStderr,
+		"opened":         opened,
+		"success":        true,
+	})
+}
+
+// ImagePathsForToolResult returns local image assets produced by tools whose outputs include displayable screenshots.
+func ImagePathsForToolResult(toolName string, output string) []string {
+	switch canonicalExecutorToolName(toolName) {
+	case "macos_vm_service_screenshot":
+		return imagePathsFromToolOutput(output, "output_path")
+	case "browser_screenshot":
+		return imagePathsFromToolOutput(output, "screenshot_path", "output_path")
+	default:
+		return nil
+	}
+}
+
+func imagePathsFromToolOutput(output string, keys ...string) []string {
+	output = strings.TrimSpace(output)
+	if output == "" {
+		return nil
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		return nil
+	}
+	if okValue, ok := parsed["success"].(bool); ok && !okValue {
+		return nil
+	}
+	var paths []string
+	seen := make(map[string]bool)
+	for _, key := range keys {
+		path, _ := parsed[key].(string)
+		path = strings.TrimSpace(path)
+		if path == "" || seen[path] || strings.ToLower(filepath.Ext(path)) != ".png" {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			continue
+		}
+		seen[path] = true
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func macOSVMServiceScreenshotImagePaths(output string) []string {
+	return imagePathsFromToolOutput(output, "output_path")
+}
+
+type vmServiceRPCClient struct {
+	conn   *websocket.Conn
+	nextID int64
+}
+
+func newVMServiceRPCClient(ctx context.Context, wsURI string) (*vmServiceRPCClient, error) {
+	conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURI, nil)
+	if err != nil {
+		return nil, fmt.Errorf("connect VM Service websocket: %w", err)
+	}
+	return &vmServiceRPCClient{conn: conn}, nil
+}
+
+func (c *vmServiceRPCClient) close() {
+	if c != nil && c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
+
+func (c *vmServiceRPCClient) call(ctx context.Context, method string, params map[string]interface{}) (map[string]interface{}, error) {
+	if c == nil || c.conn == nil {
+		return nil, fmt.Errorf("VM Service client is not connected")
+	}
+	c.nextID++
+	id := c.nextID
+	req := map[string]interface{}{"jsonrpc": "2.0", "id": id, "method": method}
+	if params != nil {
+		req["params"] = params
+	}
+	deadline, ok := ctx.Deadline()
+	if ok {
+		_ = c.conn.SetWriteDeadline(deadline)
+		_ = c.conn.SetReadDeadline(deadline)
+	}
+	if err := c.conn.WriteJSON(req); err != nil {
+		return nil, err
+	}
+	for {
+		var resp map[string]interface{}
+		if err := c.conn.ReadJSON(&resp); err != nil {
+			return nil, err
+		}
+		if respID, ok := jsonNumberInt64(resp["id"]); ok && respID != id {
+			continue
+		}
+		if errValue, ok := resp["error"]; ok && errValue != nil {
+			return nil, fmt.Errorf("VM Service %s error: %v", method, errValue)
+		}
+		result, ok := resp["result"].(map[string]interface{})
+		if !ok {
+			return nil, fmt.Errorf("VM Service %s response missing result", method)
+		}
+		return result, nil
+	}
+}
+
+func jsonNumberInt64(value interface{}) (int64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return int64(v), true
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	case json.Number:
+		n, err := v.Int64()
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func firstVMServiceIsolateID(vm map[string]interface{}) (string, error) {
+	is, ok := vm["isolates"].([]interface{})
+	if !ok || len(is) == 0 {
+		return "", fmt.Errorf("VM Service getVM returned no isolates")
+	}
+	for _, item := range is {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"id", "number"} {
+			if value, ok := m[key].(string); ok && strings.TrimSpace(value) != "" {
+				return value, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("VM Service getVM returned isolates without ids")
+}
+
+func extractVMServiceScreenshotBase64(result map[string]interface{}) (string, error) {
+	for _, key := range []string{"screenshot", "data", "image"} {
+		if value, ok := result[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value), nil
+		}
+	}
+	if nested, ok := result["result"].(map[string]interface{}); ok {
+		return extractVMServiceScreenshotBase64(nested)
+	}
+	return "", fmt.Errorf("VM Service screenshot response did not contain screenshot data")
+}
+
+func normalizeVMServiceWebSocketURI(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("vm_service_uri is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("invalid vm_service_uri %q", raw)
+	}
+	switch u.Scheme {
+	case "http":
+		u.Scheme = "ws"
+	case "https":
+		u.Scheme = "wss"
+	case "ws", "wss":
+	default:
+		return "", fmt.Errorf("vm_service_uri scheme must be http, https, ws, or wss")
+	}
+	host := u.Hostname()
+	if !isLoopbackHost(host) {
+		return "", fmt.Errorf("vm_service_uri host must be localhost or loopback")
+	}
+	path := strings.TrimRight(u.EscapedPath(), "/")
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasSuffix(path, "/ws") {
+		path = strings.TrimRight(path, "/") + "/ws"
+	}
+	u.Path = path
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.Trim(strings.ToLower(host), "[]")
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func resolveMacOSVMScreenshotOutputPath(baseDir string, outputPath string) (string, error) {
+	outputPath = strings.TrimSpace(outputPath)
+	if outputPath == "" {
+		outputPath = filepath.Join(".tastecode", "screenshots", fmt.Sprintf("vm-service-%s.png", time.Now().Format("20060102-150405")))
+	}
+	resolved, err := resolveMacOSPath(baseDir, outputPath)
+	if err != nil {
+		return "", err
+	}
+	ext := strings.TrimSpace(filepath.Ext(resolved))
+	if ext == "" {
+		resolved += ".png"
+	} else if strings.ToLower(ext) != ".png" {
+		return "", fmt.Errorf("VM Service screenshots must be saved as .png files")
+	}
+	return resolved, nil
 }
 
 func resolveMacOSRecordingOutputPath(baseDir string, outputPath string) (string, error) {

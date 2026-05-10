@@ -170,6 +170,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleMacOSOpen(ctx, input, t.baseDir)
 	case "macos_screen_record":
 		return handleMacOSScreenRecord(ctx, input, t.baseDir)
+	case "macos_vm_service_screenshot":
+		return handleMacOSVMServiceScreenshot(ctx, input, t.baseDir)
 	case "browser_start", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_press", "browser_close":
 		return t.handleBrowser(ctx, canonicalName, input)
 	case "agent":
@@ -287,6 +289,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"macosapplist":                 "macos_app_list",
 		"macosopen":                    "macos_open",
 		"macosscreenrecord":            "macos_screen_record",
+		"macosvmservicescreenshot":     "macos_vm_service_screenshot",
 		"macosspotlightsearch":         "macos_spotlight_search",
 		"macossystemprofiler":          "macos_system_profiler",
 		"remotetrigger":                "remote_trigger",

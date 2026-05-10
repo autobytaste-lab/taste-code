@@ -36,6 +36,56 @@ void main() {
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
   });
 
+  test('RuntimeTool parses camelCase and snake_case image asset fields', () {
+    final camel = RuntimeTool.fromJson({
+      'id': 'tool-1',
+      'name': 'browser_screenshot',
+      'imagePaths': ['/tmp/camel.png'],
+      'imageUrls': ['/api/image?path=%2Ftmp%2Fcamel.png'],
+    });
+    final snake = RuntimeTool.fromJson({
+      'id': 'tool-2',
+      'name': 'browser_screenshot',
+      'image_paths': ['/tmp/snake.png'],
+      'image_urls': ['/api/image?path=%2Ftmp%2Fsnake.png'],
+    });
+
+    expect(camel.imagePaths, ['/tmp/camel.png']);
+    expect(camel.imageUrls, ['/api/image?path=%2Ftmp%2Fcamel.png']);
+    expect(camel.hasImageAssets, isTrue);
+    expect(snake.imagePaths, ['/tmp/snake.png']);
+    expect(snake.imageUrls, ['/api/image?path=%2Ftmp%2Fsnake.png']);
+  });
+
+  test(
+      'RuntimeTool merge preserves screenshot image assets during result update',
+      () {
+    final running = RuntimeTool(
+      id: 'tool-1',
+      name: 'browser_screenshot',
+      input: '{}',
+      output: '',
+      imagePaths: const ['/tmp/shot.png'],
+      imageUrls: const ['/api/image?path=%2Ftmp%2Fshot.png'],
+      isError: false,
+      running: true,
+    );
+    final done = RuntimeTool(
+      id: 'tool-1',
+      name: 'browser_screenshot',
+      input: '{}',
+      output: '{"screenshot_path":"/tmp/shot.png"}',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(running, done);
+
+    expect(merged.imagePaths, ['/tmp/shot.png']);
+    expect(merged.imageUrls, ['/api/image?path=%2Ftmp%2Fshot.png']);
+    expect(merged.running, isFalse);
+  });
+
   test('ConversationSummary updates from chat without retaining detail', () {
     final chat = ChatConversation(
       id: 'chat-1',
@@ -2544,6 +2594,43 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(patch, contains('+new'));
   });
 
+  test('buildTurnToolSummary preserves structured patch diff lines', () {
+    final summary = buildTurnToolSummary(
+      [
+        RuntimeTool(
+          id: 'edit-1',
+          name: 'edit_file',
+          input: '{"path":"/repo/lib/main.dart"}',
+          output: jsonEncode({
+            'filePath': '/repo/lib/main.dart',
+            'type': 'update',
+            'structuredPatch': [
+              {
+                'oldStart': 10,
+                'oldLines': 2,
+                'newStart': 10,
+                'newLines': 3,
+                'lines': [' keep', '-old', '+new', '+more'],
+              },
+            ],
+          }),
+          isError: false,
+          running: false,
+        ),
+      ],
+      workspacePath: '/repo',
+    );
+
+    expect(summary.rawDiff,
+        contains('diff --git a/lib/main.dart b/lib/main.dart'));
+    final files = parseReviewDiffFiles(summary.rawDiff);
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/main.dart');
+    expect(files.single.added, 2);
+    expect(files.single.removed, 1);
+    expect(files.single.lines.any((line) => line.text == 'new'), isTrue);
+  });
+
   test('gitPatchForApply strips non-patch preamble', () {
     final patch = gitPatchForApply('''
 tool output
@@ -3688,6 +3775,29 @@ diff --git a/README.md b/README.md
     expect(summary!.changedFiles.single.path, 'lib/main.dart');
     expect(summary.totalAdded, 4);
     expect(summary.totalRemoved, 2);
+  });
+
+  test('RuntimeTool parses and merges image asset paths', () {
+    final tool = RuntimeTool.fromJson({
+      'id': 'shot-1',
+      'name': 'macos_vm_service_screenshot',
+      'input': '{"vm_service_uri":"http://127.0.0.1:1234"}',
+      'output': '{"success":true}',
+      'imagePaths': [' /tmp/tastecode-shot.png ', ''],
+      'running': false,
+    });
+    expect(tool.imagePaths, ['/tmp/tastecode-shot.png']);
+
+    final merged = mergeRuntimeTool(
+      tool,
+      RuntimeTool.fromJson({
+        'id': 'shot-1',
+        'name': 'macos_vm_service_screenshot',
+        'output': '{"success":true,"bytes":10}',
+        'running': false,
+      }),
+    );
+    expect(merged.imagePaths, ['/tmp/tastecode-shot.png']);
   });
 }
 

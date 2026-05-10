@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	httppprof "net/http/pprof"
 	"net/url"
 	"os"
 	"os/exec"
@@ -99,6 +100,7 @@ type Config struct {
 	CodexOAuthLogin   func(context.Context) (ProviderAuthResult, error)
 	PublicBaseURL     string
 	StartPublicTunnel func(localURL string) (string, func(), error)
+	RuntimePprofToken string
 }
 
 // Serve starts the web UI HTTP server and blocks until the context is cancelled
@@ -255,6 +257,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/providers/codex/oauth/login", server.handleCodexOAuthLogin)
 	mux.HandleFunc("/api/files", server.handleFiles)
 	mux.HandleFunc("/api/file", server.handleFileContent)
+	mux.HandleFunc("/api/image", server.handleImageAsset)
 	mux.HandleFunc("/api/todos", server.handleTodos)
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
 	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
@@ -276,6 +279,10 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/ask/", server.handleAsk)
 	mux.HandleFunc("/api/terminals", server.handleTerminals)
 	mux.HandleFunc("/api/terminals/", server.handleTerminalAction)
+	if strings.TrimSpace(cfg.RuntimePprofToken) != "" {
+		mux.HandleFunc("/admin/runtime/debug/pprof", server.handleRuntimePprof)
+		mux.HandleFunc("/admin/runtime/debug/pprof/", server.handleRuntimePprof)
+	}
 	return withRuntimeAPICORS(server.withPairingAuth(mux))
 }
 
@@ -807,12 +814,14 @@ type streamEvent struct {
 }
 
 type toolDTO struct {
-	ID      string `json:"id,omitempty"`
-	Name    string `json:"name"`
-	Input   string `json:"input,omitempty"`
-	Output  string `json:"output,omitempty"`
-	IsError bool   `json:"isError,omitempty"`
-	Running bool   `json:"running,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	Name       string   `json:"name"`
+	Input      string   `json:"input,omitempty"`
+	Output     string   `json:"output,omitempty"`
+	ImagePaths []string `json:"imagePaths,omitempty"`
+	ImageURLs  []string `json:"imageUrls,omitempty"`
+	IsError    bool     `json:"isError,omitempty"`
+	Running    bool     `json:"running,omitempty"`
 }
 
 type askDTO struct {
@@ -905,10 +914,25 @@ type uiErrorListResponse struct {
 }
 
 type submitResultDTO struct {
-	Output   string       `json:"output,omitempty"`
-	Tools    []toolDTO    `json:"tools,omitempty"`
-	Context  contextDTO   `json:"context"`
-	Provider *providerDTO `json:"provider,omitempty"`
+	Output      string          `json:"output,omitempty"`
+	Tools       []toolDTO       `json:"tools,omitempty"`
+	Context     contextDTO      `json:"context"`
+	Provider    *providerDTO    `json:"provider,omitempty"`
+	TurnSummary *turnSummaryDTO `json:"turnSummary,omitempty"`
+}
+
+type turnSummaryDTO struct {
+	ChangedFiles []turnChangedFileDTO `json:"changedFiles,omitempty"`
+	GitDiff      string               `json:"gitDiff,omitempty"`
+	Truncated    bool                 `json:"truncated,omitempty"`
+	Error        string               `json:"error,omitempty"`
+}
+
+type turnChangedFileDTO struct {
+	Path    string `json:"path"`
+	Status  string `json:"status,omitempty"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -922,6 +946,28 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = indexTemplate.Execute(w, nil)
+}
+
+func (s *Server) handleRuntimePprof(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(s.cfg.RuntimePprofToken) == "" || bearerToken(r) != strings.TrimSpace(s.cfg.RuntimePprofToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	suffix := strings.TrimPrefix(r.URL.Path, "/admin/runtime/debug/pprof")
+	switch suffix {
+	case "", "/":
+		httppprof.Index(w, r)
+	case "/cmdline":
+		httppprof.Cmdline(w, r)
+	case "/profile":
+		httppprof.Profile(w, r)
+	case "/symbol":
+		httppprof.Symbol(w, r)
+	case "/trace":
+		httppprof.Trace(w, r)
+	default:
+		httppprof.Handler(strings.TrimPrefix(suffix, "/")).ServeHTTP(w, r)
+	}
 }
 
 func withRuntimeAPICORS(next http.Handler) http.Handler {
@@ -1937,6 +1983,77 @@ func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 		Path:    filepath.ToSlash(path),
 		Content: string(data),
 	})
+}
+
+func (s *Server) handleImageAsset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	root := s.requestWorkspaceRoot(r)
+	if root == "" {
+		http.Error(w, "workspace cwd is not configured", http.StatusInternalServerError)
+		return
+	}
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawPath == "" {
+		http.Error(w, "path is required", http.StatusBadRequest)
+		return
+	}
+	path := rawPath
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !pathWithinRoot(absPath, root) {
+		http.Error(w, "path is outside workspace root", http.StatusForbidden)
+		return
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	realPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if !pathWithinRoot(realPath, realRoot) {
+		http.Error(w, "path is outside workspace root", http.StatusForbidden)
+		return
+	}
+	info, err := os.Stat(realPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if info.IsDir() {
+		http.Error(w, "path is a directory", http.StatusBadRequest)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(realPath))
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" && ext != ".webp" {
+		http.Error(w, "unsupported image type", http.StatusUnsupportedMediaType)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, realPath)
+}
+
+func imageAssetURLs(paths []string) []string {
+	urls := make([]string, 0, len(paths))
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path != "" {
+			urls = append(urls, "/api/image?path="+url.QueryEscape(path))
+		}
+	}
+	return urls
 }
 
 func pathWithinRoot(path string, root string) bool {
@@ -3063,6 +3180,8 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	writer.Write(streamEvent{Type: "start"})
 	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
 	defer stopHeartbeat()
+	workspaceRoot := firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), s.requestWorkspaceRoot(r))
+	turnGit := captureTurnGitSnapshot(r.Context(), workspaceRoot)
 
 	emit := func(event tui.BubbleREPLStreamEvent) {
 		for _, outbound := range s.convertStreamEvent(event) {
@@ -3094,6 +3213,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		result, err = s.cfg.Submit(turnCtx, req.Input, emit)
 	}
+	turnSummary := finishTurnGitSnapshot(r.Context(), turnGit)
 	if err != nil {
 		stopHeartbeat()
 		if summary := s.drainUIErrorSummary(); summary != nil {
@@ -3102,7 +3222,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		writer.Write(streamEvent{
 			Type:       "error",
 			Error:      err.Error(),
-			Result:     submitResultFromTUI(result),
+			Result:     submitResultFromTUI(result, turnSummary),
 			DurationMS: time.Since(start).Milliseconds(),
 		})
 		return
@@ -3113,7 +3233,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	writer.Write(streamEvent{
 		Type:       "done",
-		Result:     submitResultFromTUI(result),
+		Result:     submitResultFromTUI(result, turnSummary),
 		DurationMS: time.Since(start).Milliseconds(),
 	})
 }
@@ -3678,16 +3798,17 @@ func (w *streamWriter) Write(event streamEvent) {
 	w.flusher.Flush()
 }
 
-func submitResultFromTUI(result tui.BubbleREPLSubmitResult) *submitResultDTO {
+func submitResultFromTUI(result tui.BubbleREPLSubmitResult, turnSummary *turnSummaryDTO) *submitResultDTO {
 	tools := make([]toolDTO, 0, len(result.Tools))
 	for _, tool := range result.Tools {
 		tools = append(tools, *toolFromTUI(tool))
 	}
 	return &submitResultDTO{
-		Output:   result.Output,
-		Tools:    tools,
-		Context:  contextFromTUI(result.ContextWindow),
-		Provider: providerFromTUI(result.Provider),
+		Output:      result.Output,
+		Tools:       tools,
+		Context:     contextFromTUI(result.ContextWindow),
+		Provider:    providerFromTUI(result.Provider),
+		TurnSummary: turnSummary,
 	}
 }
 
@@ -3713,12 +3834,14 @@ func toolFromTUI(tool tui.BubbleREPLToolBlock) *toolDTO {
 		name = "tool"
 	}
 	return &toolDTO{
-		ID:      tool.ToolUseID,
-		Name:    name,
-		Input:   tool.Input,
-		Output:  tool.Output,
-		IsError: tool.IsError,
-		Running: tool.Running,
+		ID:         tool.ToolUseID,
+		Name:       name,
+		Input:      tool.Input,
+		Output:     tool.Output,
+		ImagePaths: append([]string(nil), tool.ImagePaths...),
+		ImageURLs:  imageAssetURLs(tool.ImagePaths),
+		IsError:    tool.IsError,
+		Running:    tool.Running,
 	}
 }
 
@@ -4344,6 +4467,156 @@ func shouldSkipFileTreeEntry(name string) bool {
 	}
 }
 
+type turnGitSnapshot struct {
+	CWD                string
+	StartRef           string
+	PreTurnWorkingTree []gitpkg.ChangedFile
+}
+
+func captureTurnGitSnapshot(ctx context.Context, cwd string) turnGitSnapshot {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return turnGitSnapshot{}
+	}
+	startRef, err := gitpkg.HeadRef(ctx, cwd)
+	if err != nil {
+		return turnGitSnapshot{}
+	}
+	preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
+	return turnGitSnapshot{
+		CWD:                cwd,
+		StartRef:           startRef,
+		PreTurnWorkingTree: preTurnWorkingTree,
+	}
+}
+
+func finishTurnGitSnapshot(ctx context.Context, snapshot turnGitSnapshot) *turnSummaryDTO {
+	if strings.TrimSpace(snapshot.CWD) == "" || strings.TrimSpace(snapshot.StartRef) == "" {
+		return nil
+	}
+	summary, diff, truncated, err := workspaceTurnGitDiff(ctx, snapshot.CWD, snapshot.StartRef, snapshot.PreTurnWorkingTree)
+	if err != nil && len(summary.Files) == 0 && strings.TrimSpace(diff) == "" {
+		return nil
+	}
+	if len(summary.Files) == 0 && strings.TrimSpace(diff) == "" {
+		return nil
+	}
+	dto := turnSummaryFromGit(summary, diff, truncated)
+	if err != nil {
+		dto.Error = err.Error()
+	}
+	return dto
+}
+
+func turnSummaryFromGit(summary gitpkg.DiffSummary, diff string, truncated bool) *turnSummaryDTO {
+	files := make([]turnChangedFileDTO, 0, len(summary.Files))
+	for _, file := range summary.Files {
+		path := strings.TrimSpace(file.Path)
+		if path == "" {
+			continue
+		}
+		files = append(files, turnChangedFileDTO{
+			Path:    path,
+			Status:  file.Status,
+			Added:   file.Added,
+			Removed: file.Removed,
+		})
+	}
+	return &turnSummaryDTO{
+		ChangedFiles: files,
+		GitDiff:      diff,
+		Truncated:    truncated,
+	}
+}
+
+func workspaceTurnGitDiff(ctx context.Context, cwd string, startRef string, preTurnWorkingTree []gitpkg.ChangedFile) (gitpkg.DiffSummary, string, bool, error) {
+	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
+		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("turn git snapshot is not configured")
+	}
+	endRef, err := gitpkg.HeadRef(ctx, cwd)
+	if err != nil {
+		return gitpkg.DiffSummary{}, "", false, err
+	}
+	summary, err := gitpkg.TurnDiffSummarySince(ctx, cwd, startRef, endRef, preTurnWorkingTree)
+	if err != nil {
+		return summary, "", false, err
+	}
+	root := summary.RepoRoot
+	if strings.TrimSpace(root) == "" {
+		root = cwd
+	}
+	paths := trackedTurnDiffPaths(summary.Files)
+	var out strings.Builder
+	var firstErr error
+	parts := []struct {
+		Title string
+		Args  []string
+		Paths []string
+	}{
+		{Title: "Committed changes", Args: []string{"diff", "--no-ext-diff", startRef, endRef, "--"}},
+		{Title: "Unstaged changes", Args: []string{"diff", "--no-ext-diff", endRef, "--"}, Paths: paths},
+		{Title: "Staged changes", Args: []string{"diff", "--cached", "--no-ext-diff", endRef, "--"}, Paths: paths},
+	}
+	for _, part := range parts {
+		if len(part.Paths) == 0 && part.Title != "Committed changes" {
+			continue
+		}
+		args := append([]string(nil), part.Args...)
+		args = append(args, part.Paths...)
+		data, err := gitCombinedOutput(ctx, root, args...)
+		if err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: %w", part.Title, err)
+		}
+		if strings.TrimSpace(string(data)) == "" {
+			continue
+		}
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString("## ")
+		out.WriteString(part.Title)
+		out.WriteString("\n")
+		out.Write(data)
+	}
+	untracked := gitUntrackedDiffSection(ctx, root, summary.Files)
+	if untracked != "" {
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString(untracked)
+	}
+	diff := out.String()
+	const maxDiffBytes = 512 * 1024
+	if len(diff) > maxDiffBytes {
+		return summary, diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
+	}
+	return summary, diff, false, firstErr
+}
+
+func trackedTurnDiffPaths(files []gitpkg.ChangedFile) []string {
+	seen := map[string]bool{}
+	var paths []string
+	for _, file := range files {
+		if file.Status == "untracked" {
+			continue
+		}
+		path := strings.TrimSpace(file.Path)
+		if path == "" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func gitCombinedOutput(ctx context.Context, cwd string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = cwd
+	return cmd.CombinedOutput()
+}
+
 func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, string, bool, error) {
 	if strings.TrimSpace(cwd) == "" {
 		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("workspace cwd is not configured")
@@ -4431,10 +4704,15 @@ func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.Ch
 		out.WriteString("+++ b/")
 		out.WriteString(path)
 		out.WriteString("\n")
-		for _, line := range strings.Split(string(data), "\n") {
-			if line == "" {
-				continue
-			}
+		lines := strings.Split(string(data), "\n")
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		out.WriteString(fmt.Sprintf("@@ -0,0 +1,%d @@\n", len(lines)))
+		for _, line := range lines {
 			out.WriteString("+")
 			out.WriteString(line)
 			out.WriteString("\n")
@@ -5764,6 +6042,26 @@ const indexHTML = `<!doctype html>
       el.querySelector('.tool-title span:first-child').textContent = toolLabel(tool);
       el.querySelector('.tool-title span:last-child').textContent = tool.running ? 'running' : (tool.isError ? 'error' : formatToolOutput(tool.output));
       el.querySelector('.tool-meta').textContent = tool.input ? summarizeToolInput(tool.input) : '';
+      let images = el.querySelector('.tool-images');
+      const imageUrls = tool.imageUrls || [];
+      if (imageUrls.length) {
+        if (!images) {
+          images = document.createElement('div');
+          images.className = 'tool-images';
+          el.appendChild(images);
+        }
+        images.innerHTML = '';
+        imageUrls.forEach((src, idx) => {
+          const img = document.createElement('img');
+          img.className = 'tool-image-preview';
+          img.src = src;
+          img.alt = (tool.name || 'tool') + ' image preview ' + (idx + 1);
+          img.loading = 'lazy';
+          images.appendChild(img);
+        });
+      } else if (images) {
+        images.remove();
+      }
       if (tool.output && tool.isError) {
         let out = el.querySelector('.tool-output');
         if (!out) {

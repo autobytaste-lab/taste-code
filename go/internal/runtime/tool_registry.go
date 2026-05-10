@@ -564,6 +564,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleMacOSOpenBuiltin(input)
 	case "macos_screen_record":
 		return handleMacOSScreenRecordBuiltin(input)
+	case "macos_vm_service_screenshot":
+		return handleMacOSVMServiceScreenshotBuiltin(input)
 
 	// User interaction
 	case "ask_user_question":

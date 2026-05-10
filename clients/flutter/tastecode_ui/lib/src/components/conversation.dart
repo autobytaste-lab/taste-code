@@ -736,6 +736,7 @@ class _MessageView extends StatelessWidget {
     required this.onAnswerAsk,
     required this.onStopTurn,
     required this.workspacePath,
+    required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
@@ -747,6 +748,7 @@ class _MessageView extends StatelessWidget {
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
   final VoidCallback onStopTurn;
   final String workspacePath;
+  final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
@@ -765,7 +767,10 @@ class _MessageView extends StatelessWidget {
     final turnSummary = message.turnDone
         ? (message.turnSummary ??
             (message.tools.isNotEmpty
-                ? buildTurnToolSummary(message.tools.values.toList())
+                ? buildTurnToolSummary(
+                    message.tools.values.toList(),
+                    workspacePath: workspacePath,
+                  )
                 : null))
         : null;
     final copyText = formatChatMessageCopyText(message);
@@ -801,13 +806,28 @@ class _MessageView extends StatelessWidget {
                         color: _softGrey,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: SelectableText(
-                        message.text,
-                        style: const TextStyle(
-                          color: _conversationText,
-                          fontWeight: _conversationFontWeight,
-                          height: 1.35,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (message.text.trim().isNotEmpty)
+                            SelectableText(
+                              message.text,
+                              style: const TextStyle(
+                                color: _conversationText,
+                                fontWeight: _conversationFontWeight,
+                                height: 1.35,
+                              ),
+                            ),
+                          if (message.attachments.isNotEmpty) ...[
+                            if (message.text.trim().isNotEmpty)
+                              const SizedBox(height: 10),
+                            _UserMessageAttachmentsPreview(
+                              attachments: message.attachments,
+                              onOpenArtifact: onOpenArtifact,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
@@ -857,6 +877,7 @@ class _MessageView extends StatelessWidget {
                 onStopTurn: onStopTurn,
                 selectableText: message.turnDone,
                 workspacePath: workspacePath,
+                runtimeBaseUrl: runtimeBaseUrl,
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
@@ -884,6 +905,7 @@ class _MessageView extends StatelessWidget {
                 onStopRunningTool: onStopTurn,
                 turnChangeControls: turnChangeControls,
                 workspacePath: workspacePath,
+                runtimeBaseUrl: runtimeBaseUrl,
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
@@ -891,6 +913,210 @@ class _MessageView extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _UserMessageAttachmentsPreview extends StatelessWidget {
+  const _UserMessageAttachmentsPreview({
+    required this.attachments,
+    required this.onOpenArtifact,
+  });
+
+  final List<ChatAttachment> attachments;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = attachments
+        .where((attachment) => attachment.path.trim().isNotEmpty)
+        .toList(growable: false);
+    if (visible.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final attachment in visible)
+          attachment.isImage
+              ? _UserMessageImageAttachmentCard(
+                  attachment: attachment,
+                  onOpenArtifact: onOpenArtifact,
+                )
+              : _UserMessageFileAttachmentChip(
+                  attachment: attachment,
+                  onOpenArtifact: onOpenArtifact,
+                ),
+      ],
+    );
+  }
+}
+
+class _UserMessageImageAttachmentCard extends StatelessWidget {
+  const _UserMessageImageAttachmentCard({
+    required this.attachment,
+    required this.onOpenArtifact,
+  });
+
+  final ChatAttachment attachment;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = attachment.path.trim();
+    final file = io.File(path);
+    final exists = file.existsSync();
+    final label =
+        attachment.name.trim().isEmpty ? path : attachment.name.trim();
+    return Container(
+      width: 190,
+      decoration: BoxDecoration(
+        color: const Color(0x16000000),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x303b4352)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: exists
+                ? () => onOpenArtifact(path, ArtifactOpenAction.finder)
+                : null,
+            child: SizedBox(
+              width: double.infinity,
+              height: 128,
+              child: exists
+                  ? Image.file(
+                      file,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _UserMessageAttachmentFallback(
+                        icon: Icons.broken_image_outlined,
+                        label: label,
+                      ),
+                    )
+                  : _UserMessageAttachmentFallback(
+                      icon: Icons.image_not_supported_outlined,
+                      label: label,
+                    ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            child: Row(
+              children: [
+                const Icon(Icons.image_outlined, size: 14, color: _blue),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 11,
+                      fontWeight: _appFontWeight,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UserMessageFileAttachmentChip extends StatelessWidget {
+  const _UserMessageFileAttachmentChip({
+    required this.attachment,
+    required this.onOpenArtifact,
+  });
+
+  final ChatAttachment attachment;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = attachment.path.trim();
+    final label =
+        attachment.name.trim().isEmpty ? path : attachment.name.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: path.isEmpty
+          ? null
+          : () => onOpenArtifact(path, ArtifactOpenAction.finder),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 260),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0x16000000),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0x303b4352)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.attach_file, size: 14, color: _yellow),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _conversationText,
+                  fontSize: 11,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UserMessageAttachmentFallback extends StatelessWidget {
+  const _UserMessageAttachmentFallback({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: _terminalBackground,
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: _muted, size: 24),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 10,
+              fontWeight: _appFontWeight,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1914,6 +2140,7 @@ List<Widget> _buildConversationElementWidgets(
   required VoidCallback onStopTurn,
   required bool selectableText,
   required String workspacePath,
+  required String runtimeBaseUrl,
   required ValueChanged<String> onShowArtifactInReview,
   required ValueChanged<String> onOpenBrowserTarget,
   required Future<void> Function(String path, ArtifactOpenAction action)
@@ -1949,6 +2176,7 @@ List<Widget> _buildConversationElementWidgets(
     final display = buildTurnActivitySummaryDisplay(
       tools: tools,
       summary: toolLoopCount == 1 ? turnSummary : null,
+      workspacePath: workspacePath,
     );
     if (!display.hasActivity) {
       toolBuffer.clear();
@@ -1961,6 +2189,7 @@ List<Widget> _buildConversationElementWidgets(
         onStopRunningTool: onStopTurn,
         turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
         workspacePath: workspacePath,
+        runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
@@ -2741,6 +2970,7 @@ class _TurnActivitySummary extends StatefulWidget {
     this.onStopRunningTool,
     this.turnChangeControls,
     required this.workspacePath,
+    required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
@@ -2750,6 +2980,7 @@ class _TurnActivitySummary extends StatefulWidget {
   final VoidCallback? onStopRunningTool;
   final TurnChangeSummaryControls? turnChangeControls;
   final String workspacePath;
+  final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
@@ -2790,6 +3021,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         display.tools.isNotEmpty || display.changedFiles.isNotEmpty;
     final changedFiles = display.changedFiles.take(8).toList();
     final extraFiles = display.changedFiles.length - changedFiles.length;
+    final imageRefs = _toolImageAssetRefs(
+      display.tools.map((toolDisplay) => toolDisplay.tool),
+    );
     final controls = widget.turnChangeControls;
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
@@ -2887,6 +3121,15 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 ),
               ),
             ],
+            if (!_expanded && imageRefs.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _ToolImageAssetsPreview(
+                imageRefs: imageRefs.take(6).toList(growable: false),
+                runtimeBaseUrl: widget.runtimeBaseUrl,
+                compact: true,
+                onOpenArtifact: widget.onOpenArtifact,
+              ),
+            ],
             if (_expanded) ...[
               const SizedBox(height: 8),
               for (final toolDisplay in display.tools) ...[
@@ -2894,6 +3137,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   tool: toolDisplay.tool,
                   onStopRunningTool: widget.onStopRunningTool,
                   workspacePath: widget.workspacePath,
+                  runtimeBaseUrl: widget.runtimeBaseUrl,
                   onShowArtifactInReview: widget.onShowArtifactInReview,
                   onOpenBrowserTarget: widget.onOpenBrowserTarget,
                   onOpenArtifact: widget.onOpenArtifact,
@@ -3036,6 +3280,7 @@ class _ToolRow extends StatefulWidget {
     required this.tool,
     this.onStopRunningTool,
     required this.workspacePath,
+    required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
@@ -3044,6 +3289,7 @@ class _ToolRow extends StatefulWidget {
   final RuntimeTool tool;
   final VoidCallback? onStopRunningTool;
   final String workspacePath;
+  final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
@@ -3079,8 +3325,9 @@ class _ToolRowState extends State<_ToolRow> {
             ? _toolRunningText
             : _toolDoneText;
     final success = toolLineSucceeded(tool);
-    final hasDetails =
-        tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
+    final hasDetails = tool.input.trim().isNotEmpty ||
+        tool.output.trim().isNotEmpty ||
+        tool.hasImageAssets;
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -3199,7 +3446,7 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
-            if (_expanded) ...[
+            if (_expanded || tool.hasImageAssets) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')
                 _RunToolShellDetail(tool: tool)
@@ -3208,6 +3455,7 @@ class _ToolRowState extends State<_ToolRow> {
                   tool: tool,
                   summary: summary,
                   workspacePath: widget.workspacePath,
+                  runtimeBaseUrl: widget.runtimeBaseUrl,
                   onShowArtifactInReview: widget.onShowArtifactInReview,
                   onOpenBrowserTarget: widget.onOpenBrowserTarget,
                   onOpenArtifact: widget.onOpenArtifact,
@@ -3490,6 +3738,7 @@ class _CompactToolDetail extends StatelessWidget {
     required this.tool,
     required this.summary,
     required this.workspacePath,
+    required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
@@ -3498,6 +3747,7 @@ class _CompactToolDetail extends StatelessWidget {
   final RuntimeTool tool;
   final ToolLineSummary summary;
   final String workspacePath;
+  final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
@@ -3512,6 +3762,9 @@ class _CompactToolDetail extends StatelessWidget {
               isError: detail.isError,
             ))
         .where((detail) => detail.value.trim().isNotEmpty)
+        .where((detail) =>
+            !tool.hasImageAssets ||
+            detail.label.trim().toLowerCase() != 'result')
         .take(6)
         .toList();
     final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
@@ -3521,6 +3774,14 @@ class _CompactToolDetail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (tool.hasImageAssets) ...[
+            _ToolImageAssetsPreview(
+              imageRefs: _toolImageAssetRefs([tool]),
+              runtimeBaseUrl: runtimeBaseUrl,
+              onOpenArtifact: onOpenArtifact,
+            ),
+            const SizedBox(height: 8),
+          ],
           if (patchLines.isNotEmpty) ...[
             for (final line in patchLines) _PatchPreviewLine(line: line),
             const SizedBox(height: 8),
@@ -3575,6 +3836,279 @@ class _CompactToolDetail extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ToolImageAssetRef {
+  const _ToolImageAssetRef({
+    required this.path,
+    required this.url,
+  });
+
+  final String path;
+  final String url;
+}
+
+List<_ToolImageAssetRef> _toolImageAssetRefs(Iterable<RuntimeTool> tools) {
+  final refs = <_ToolImageAssetRef>[];
+  final seen = <String>{};
+  for (final tool in tools) {
+    final count = math.max(tool.imagePaths.length, tool.imageUrls.length);
+    for (var index = 0; index < count; index++) {
+      final path =
+          index < tool.imagePaths.length ? tool.imagePaths[index].trim() : '';
+      final url =
+          index < tool.imageUrls.length ? tool.imageUrls[index].trim() : '';
+      final key = path.isNotEmpty ? path : url;
+      if (key.isEmpty || !seen.add(key)) {
+        continue;
+      }
+      refs.add(_ToolImageAssetRef(path: path, url: url));
+    }
+  }
+  return refs;
+}
+
+class _ToolImageAssetsPreview extends StatelessWidget {
+  const _ToolImageAssetsPreview({
+    required this.imageRefs,
+    required this.runtimeBaseUrl,
+    required this.onOpenArtifact,
+    this.compact = false,
+  });
+
+  final List<_ToolImageAssetRef> imageRefs;
+  final String runtimeBaseUrl;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final refs = imageRefs
+        .where((ref) => ref.path.trim().isNotEmpty || ref.url.trim().isNotEmpty)
+        .toList(growable: false);
+    if (refs.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (compact) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var index = 0; index < refs.length; index++) ...[
+              _ToolImageAssetCard(
+                imageRef: refs[index],
+                runtimeBaseUrl: runtimeBaseUrl,
+                compact: true,
+                onOpenArtifact: onOpenArtifact,
+              ),
+              if (index != refs.length - 1) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < refs.length; index++) ...[
+          _ToolImageAssetCard(
+            imageRef: refs[index],
+            runtimeBaseUrl: runtimeBaseUrl,
+            onOpenArtifact: onOpenArtifact,
+          ),
+          if (index != refs.length - 1) const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+}
+
+class _ToolImageAssetCard extends StatelessWidget {
+  const _ToolImageAssetCard({
+    required this.imageRef,
+    required this.runtimeBaseUrl,
+    required this.onOpenArtifact,
+    this.compact = false,
+  });
+
+  final _ToolImageAssetRef imageRef;
+  final String runtimeBaseUrl;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = imageRef.path.trim();
+    final file = path.isEmpty ? null : io.File(path);
+    final exists = file?.existsSync() ?? false;
+    final imageUrl = _resolvedRuntimeImageUrl(imageRef.url, runtimeBaseUrl);
+    final label = _toolImageAssetLabel(imageRef);
+    final previewHeight = compact ? 96.0 : 220.0;
+    final fallback = _ToolImageAssetFallback(
+      label: label,
+      height: compact ? 96.0 : 120.0,
+    );
+    Widget preview;
+    if (exists && file != null) {
+      preview = Image.file(
+        file,
+        width: double.infinity,
+        height: previewHeight,
+        fit: compact ? BoxFit.cover : BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) => fallback,
+      );
+    } else if (imageUrl.isNotEmpty) {
+      preview = Image.network(
+        imageUrl,
+        width: double.infinity,
+        height: previewHeight,
+        fit: compact ? BoxFit.cover : BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) => fallback,
+      );
+    } else {
+      preview = fallback;
+    }
+    return Container(
+      width: compact ? 176 : double.infinity,
+      constraints: compact ? null : const BoxConstraints(maxWidth: 420),
+      decoration: BoxDecoration(
+        color: const Color(0x14000000),
+        border: Border.all(color: _line.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: exists
+                ? () => onOpenArtifact(path, ArtifactOpenAction.finder)
+                : null,
+            child: preview,
+          ),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 10,
+              vertical: compact ? 6 : 8,
+            ),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: _line)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.image_outlined, size: 15, color: _yellow),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SelectableText(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: _muted,
+                      fontSize: _responsiveToolCallDetailFontSize(context),
+                      fontWeight: _appFontWeight,
+                    ),
+                  ),
+                ),
+                if (!compact && exists) ...[
+                  const SizedBox(width: 6),
+                  TextButton.icon(
+                    onPressed: () => onOpenArtifact(
+                      path,
+                      ArtifactOpenAction.finder,
+                    ),
+                    icon: const Icon(Icons.folder_open_outlined, size: 14),
+                    label: Text(
+                      'Reveal',
+                      style: TextStyle(
+                        fontSize: _responsiveToolCallDetailFontSize(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolImageAssetFallback extends StatelessWidget {
+  const _ToolImageAssetFallback({
+    required this.label,
+    required this.height,
+  });
+
+  final String label;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: height,
+      alignment: Alignment.center,
+      color: _terminalBackground,
+      padding: const EdgeInsets.all(12),
+      child: Text(
+        'Image asset: $label',
+        textAlign: TextAlign.center,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: _muted,
+          fontSize: _responsiveToolCallDetailFontSize(context),
+          fontWeight: _appFontWeight,
+        ),
+      ),
+    );
+  }
+}
+
+String _toolImageAssetLabel(_ToolImageAssetRef ref) {
+  final path = ref.path.trim();
+  if (path.isNotEmpty) {
+    final name = path.split(io.Platform.pathSeparator).last;
+    return name.isEmpty ? path : name;
+  }
+  final urlName = _imageUrlBasename(ref.url);
+  return urlName.isEmpty ? ref.url.trim() : urlName;
+}
+
+String _imageUrlBasename(String rawUrl) {
+  final value = rawUrl.trim();
+  if (value.isEmpty) {
+    return '';
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null) {
+    return '';
+  }
+  final segments = uri.pathSegments;
+  return segments.isEmpty ? '' : segments.last;
+}
+
+String _resolvedRuntimeImageUrl(String rawUrl, String runtimeBaseUrl) {
+  final value = rawUrl.trim();
+  if (value.isEmpty) {
+    return '';
+  }
+  final uri = Uri.tryParse(value);
+  if (uri != null && uri.hasScheme) {
+    return uri.toString();
+  }
+  final base = Uri.tryParse(runtimeBaseUrl.trim().isEmpty
+      ? _defaultApiBaseUrl
+      : runtimeBaseUrl.trim());
+  if (base == null || !base.hasScheme) {
+    return '';
+  }
+  return base.resolve(value).toString();
 }
 
 class _PatchPreviewLine extends StatelessWidget {

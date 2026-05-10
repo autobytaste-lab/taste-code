@@ -254,7 +254,16 @@ func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, pro
 		Provider:         provider,
 		Model:            model,
 		SnapshotInterval: interval,
+		QueueSize:        mon.QueueSize,
 	}, true
+}
+
+func runtimePprofTokenFromFeature(feature config.RuntimeFeatureConfig) string {
+	mon := feature.Monitor
+	if !mon.Enabled {
+		return ""
+	}
+	return strings.TrimSpace(mon.Token)
 }
 
 func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
@@ -2595,6 +2604,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		"autosave_path", handle.Path,
 		"log_path", monitor.Path(),
 	)
+	var monitorAgent *monitorpkg.Agent
 	if agentCfg, ok := monitorAgentConfigFromFeature(cfg.FeatureConfig, cwd, client.Provider().String(), client.Model()); ok {
 		agentCfg.SnapshotProvider = func(snapshot monitorpkg.RuntimeSnapshotPayload) monitorpkg.RuntimeSnapshotPayload {
 			counters := runtimepkg.RuntimeMonitorCounters()
@@ -2605,10 +2615,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			}
 			return snapshot
 		}
-		agent := monitorpkg.NewAgent(agentCfg)
+		monitorAgent = monitorpkg.NewAgent(agentCfg)
 		monitorCtx, monitorCancel := context.WithCancel(context.Background())
 		defer monitorCancel()
-		go agent.Run(monitorCtx)
+		go monitorAgent.Run(monitorCtx)
 		monitor.Info("monitor.agent_started", "session_id", sess.SessionID, "runtime_id", agentCfg.RuntimeID, "coordinator_url", agentCfg.CoordinatorURL)
 	}
 
@@ -2665,6 +2675,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	}
 	hookConfigs := hookConfigsFromFeatureConfig(cfg.FeatureConfig.Hooks, pluginManager)
 	var traceOptions []runtimepkg.Option
+	var telemetrySinks []runtimepkg.TelemetrySink
 	if monitor.Enabled() {
 		tracePath := monitor.TracePath(sess.SessionID)
 		traceSink, traceErr := runtimepkg.NewJsonlTelemetrySink(tracePath)
@@ -2672,9 +2683,19 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			monitor.Error("repl.trace_sink_failed", traceErr, "session_id", sess.SessionID, "trace_path", tracePath)
 		} else {
 			defer traceSink.Close()
-			traceOptions = append(traceOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, traceSink)))
+			telemetrySinks = append(telemetrySinks, traceSink)
 			monitor.Info("repl.trace_enabled", "session_id", sess.SessionID, "trace_path", tracePath)
 		}
+	}
+	if monitorAgent != nil && monitorAgent.Enabled() {
+		telemetrySinks = append(telemetrySinks, monitorTelemetrySink{agent: monitorAgent, workspace: cwd})
+	}
+	if len(telemetrySinks) > 0 {
+		var sink runtimepkg.TelemetrySink = telemetrySinks[0]
+		if len(telemetrySinks) > 1 {
+			sink = multiTelemetrySink{sinks: telemetrySinks}
+		}
+		traceOptions = append(traceOptions, runtimepkg.WithSessionTracer(runtimepkg.NewSessionTracer(sess.SessionID, sink)))
 	}
 	var askHandler runtimepkg.AskUserQuestionHandler
 	var permissionPrompter runtimepkg.PermissionPrompter
@@ -3213,10 +3234,11 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					streamedToolResults = true
 					liveGeneratedChars += len(event.ToolOutput)
 					emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
-						ToolUseID: event.ToolUseID,
-						Name:      event.ToolName,
-						Output:    event.ToolOutput,
-						IsError:   event.IsError,
+						ToolUseID:  event.ToolUseID,
+						Name:       event.ToolName,
+						Output:     event.ToolOutput,
+						ImagePaths: append([]string(nil), event.ImagePaths...),
+						IsError:    event.IsError,
 					}})
 					if workforce, ok := tui.WorkforceEventFromToolResult(event.ToolName, event.ToolOutput); ok {
 						emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
@@ -3860,6 +3882,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				TodoStorePath:     webTodoStorePath,
 				LogSessionForChat: webLogSessionForChat,
 				RuntimeStore:      webRuntimeStore,
+				RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
 
 				ProviderChoices: func() []webui.ProviderChoice {
 					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
@@ -4537,16 +4560,32 @@ func normalizeAssistantTextForMatch(text string) string {
 func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlock {
 	var blocks []tui.BubbleREPLToolBlock
 	for _, msg := range messages {
+		messageImagePaths := imagePathsFromConversationMessage(msg)
 		for _, block := range msg.ToolResults() {
+			imagePaths := append([]string(nil), messageImagePaths...)
+			if len(imagePaths) == 0 {
+				imagePaths = runtimepkg.ImagePathsForToolResult(block.ToolName, block.Output)
+			}
 			blocks = append(blocks, tui.BubbleREPLToolBlock{
-				ToolUseID: block.ToolUseID,
-				Name:      block.ToolName,
-				Output:    block.Output,
-				IsError:   block.IsError,
+				ToolUseID:  block.ToolUseID,
+				Name:       block.ToolName,
+				Output:     block.Output,
+				ImagePaths: imagePaths,
+				IsError:    block.IsError,
 			})
 		}
 	}
 	return blocks
+}
+
+func imagePathsFromConversationMessage(msg types.ConversationMessage) []string {
+	var paths []string
+	for _, block := range msg.Blocks {
+		if block.Type == "image" && strings.TrimSpace(block.Path) != "" {
+			paths = append(paths, strings.TrimSpace(block.Path))
+		}
+	}
+	return paths
 }
 
 func emitWorkforceEventsFromToolBlocks(blocks []tui.BubbleREPLToolBlock, emit tui.BubbleREPLEmit) {

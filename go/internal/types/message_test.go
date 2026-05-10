@@ -248,3 +248,19 @@ func TestConversationMessage_MixedBlocks(t *testing.T) {
 		t.Error("should have 1 tool use")
 	}
 }
+
+func TestNewToolResultWithImagesAddsImageBlocks(t *testing.T) {
+	msg := NewToolResultWithImages("toolu_1", "macos_vm_service_screenshot", `{"success":true}`, false, []string{"/tmp/shot.png", " "})
+	if msg.Role != MessageRoleTool {
+		t.Fatalf("role = %q, want tool", msg.Role)
+	}
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("blocks = %d, want 2", len(msg.Blocks))
+	}
+	if msg.Blocks[0].Type != "tool_result" {
+		t.Fatalf("first block type = %q, want tool_result", msg.Blocks[0].Type)
+	}
+	if msg.Blocks[1].Type != "image" || msg.Blocks[1].Path != "/tmp/shot.png" {
+		t.Fatalf("image block = %#v, want /tmp/shot.png image", msg.Blocks[1])
+	}
+}

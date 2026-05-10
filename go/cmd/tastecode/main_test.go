@@ -3567,3 +3567,14 @@ func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
 		t.Fatal("ok = true, want false without coordinator URL")
 	}
 }
+
+func TestRuntimePprofTokenFromFeature(t *testing.T) {
+	feature := config.RuntimeFeatureConfig{Monitor: config.MonitorConfig{Enabled: true, Token: " secret "}}
+	if got := runtimePprofTokenFromFeature(feature); got != "secret" {
+		t.Fatalf("token = %q, want secret", got)
+	}
+	feature.Monitor.Enabled = false
+	if got := runtimePprofTokenFromFeature(feature); got != "" {
+		t.Fatalf("disabled token = %q, want empty", got)
+	}
+}
