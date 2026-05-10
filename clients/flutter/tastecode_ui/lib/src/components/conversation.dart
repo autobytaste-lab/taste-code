@@ -775,6 +775,11 @@ class _MessageView extends StatelessWidget {
         : null;
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
+      final userTextImageLinks = message.attachments.isEmpty
+          ? extractArtifactFileLinks(message.text, workspacePath)
+              .where(_artifactLinkIsImage)
+              .toList(growable: false)
+          : const <ArtifactFileLink>[];
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: LayoutBuilder(
@@ -824,6 +829,16 @@ class _MessageView extends StatelessWidget {
                               const SizedBox(height: 10),
                             _UserMessageAttachmentsPreview(
                               attachments: message.attachments,
+                              onOpenArtifact: onOpenArtifact,
+                            ),
+                          ],
+                          if (userTextImageLinks.isNotEmpty) ...[
+                            if (message.text.trim().isNotEmpty)
+                              const SizedBox(height: 10),
+                            _ArtifactLinkWrap(
+                              links: userTextImageLinks,
+                              onShowArtifactInReview: onShowArtifactInReview,
+                              onOpenBrowserTarget: onOpenBrowserTarget,
                               onOpenArtifact: onOpenArtifact,
                             ),
                           ],
@@ -1864,6 +1879,11 @@ class _ArtifactLinkWrap extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final visibleLinks = links.take(10).toList(growable: false);
+    final imageLinks =
+        visibleLinks.where(_artifactLinkIsImage).toList(growable: false);
+    final fileLinks = visibleLinks
+        .where((link) => !_artifactLinkIsImage(link))
+        .toList(growable: false);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1875,19 +1895,49 @@ class _ArtifactLinkWrap extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var index = 0; index < visibleLinks.length; index++) ...[
+          if (imageLinks.isNotEmpty) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var index = 0; index < imageLinks.length; index++) ...[
+                    _ToolImageAssetCard(
+                      imageRef: _ToolImageAssetRef(
+                        path: imageLinks[index].absolutePath,
+                        url: '',
+                      ),
+                      runtimeBaseUrl: '',
+                      labelOverride: imageLinks[index].displayPath,
+                      compact: true,
+                      onOpenArtifact: onOpenArtifact,
+                    ),
+                    if (index != imageLinks.length - 1)
+                      const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
+            if (fileLinks.isNotEmpty) const SizedBox(height: 8),
+          ],
+          for (var index = 0; index < fileLinks.length; index++) ...[
             _ArtifactLinkChip(
-              link: visibleLinks[index],
+              link: fileLinks[index],
               onShowArtifactInReview: onShowArtifactInReview,
               onOpenBrowserTarget: onOpenBrowserTarget,
               onOpenArtifact: onOpenArtifact,
             ),
-            if (index != visibleLinks.length - 1) const SizedBox(height: 4),
+            if (index != fileLinks.length - 1) const SizedBox(height: 4),
           ],
         ],
       ),
     );
   }
+}
+
+bool _artifactLinkIsImage(ArtifactFileLink link) {
+  return isImageAttachmentPath(link.absolutePath) ||
+      isImageAttachmentPath(link.reviewPath) ||
+      isImageAttachmentPath(link.displayPath);
 }
 
 class _ArtifactLinkChip extends StatelessWidget {
@@ -2303,6 +2353,7 @@ class _AssistantTextBlock extends StatelessWidget {
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
       );
     } else if (_assistantTextLooksMarkdown(text)) {
       body = _StreamingAssistantMarkdownBlock(
@@ -2311,6 +2362,7 @@ class _AssistantTextBlock extends StatelessWidget {
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
       );
     } else {
       body = _StreamingAssistantText(text: text, style: _style);
@@ -2344,6 +2396,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
     required this.workspacePath,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
   });
 
   final String text;
@@ -2352,6 +2405,8 @@ class _AssistantMarkdownBlock extends StatelessWidget {
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -2362,6 +2417,13 @@ class _AssistantMarkdownBlock extends StatelessWidget {
       fitContent: false,
       styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
       syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+      imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
+        uri: uri,
+        title: title,
+        alt: alt,
+        workspacePath: workspacePath,
+        onOpenArtifact: onOpenArtifact,
+      ),
       onTapLink: (_, href, __) => _handleMarkdownHref(
         href,
         workspacePath: workspacePath,
@@ -2379,6 +2441,7 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
     required this.workspacePath,
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
   });
 
   final String text;
@@ -2386,6 +2449,8 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   State<_StreamingAssistantMarkdownBlock> createState() =>
@@ -2434,6 +2499,13 @@ class _StreamingAssistantMarkdownBlockState
               fitContent: false,
               styleSheet: styleSheet,
               syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
+                uri: uri,
+                title: title,
+                alt: alt,
+                workspacePath: widget.workspacePath,
+                onOpenArtifact: widget.onOpenArtifact,
+              ),
               onTapLink: (_, href, __) => _handleMarkdownHref(
                 href,
                 workspacePath: widget.workspacePath,
@@ -2445,6 +2517,76 @@ class _StreamingAssistantMarkdownBlockState
       ],
     );
   }
+}
+
+class _AssistantMarkdownImagePreview extends StatelessWidget {
+  const _AssistantMarkdownImagePreview({
+    required this.uri,
+    required this.title,
+    required this.alt,
+    required this.workspacePath,
+    required this.onOpenArtifact,
+  });
+
+  final Uri uri;
+  final String? title;
+  final String? alt;
+  final String workspacePath;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = _markdownImageAssetRef(uri, workspacePath);
+    if (ref.path.isEmpty && ref.url.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: _ToolImageAssetCard(
+        imageRef: ref,
+        runtimeBaseUrl: '',
+        labelOverride: _markdownImageLabel(uri, title, alt, ref),
+        onOpenArtifact: onOpenArtifact,
+      ),
+    );
+  }
+}
+
+_ToolImageAssetRef _markdownImageAssetRef(Uri uri, String workspacePath) {
+  if (uri.hasScheme) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'file') {
+      return _ToolImageAssetRef(path: uri.toFilePath(), url: '');
+    }
+    if (scheme == 'http' || scheme == 'https') {
+      return _ToolImageAssetRef(path: '', url: uri.toString());
+    }
+    return _ToolImageAssetRef(path: '', url: uri.toString());
+  }
+  final raw = Uri.decodeFull(uri.toString()).trim();
+  if (raw.isEmpty) {
+    return const _ToolImageAssetRef(path: '', url: '');
+  }
+  return _ToolImageAssetRef(
+    path: artifactAbsolutePath(raw, workspacePath),
+    url: '',
+  );
+}
+
+String _markdownImageLabel(
+  Uri uri,
+  String? title,
+  String? alt,
+  _ToolImageAssetRef ref,
+) {
+  for (final value in [title, alt]) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return _toolImageAssetLabel(ref);
 }
 
 void _handleMarkdownHref(
@@ -3023,6 +3165,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final extraFiles = display.changedFiles.length - changedFiles.length;
     final imageRefs = _toolImageAssetRefs(
       display.tools.map((toolDisplay) => toolDisplay.tool),
+      workspacePath: widget.workspacePath,
     );
     final controls = widget.turnChangeControls;
     return InkWell(
@@ -3305,6 +3448,10 @@ class _ToolRowState extends State<_ToolRow> {
   @override
   Widget build(BuildContext context) {
     final tool = widget.tool;
+    final imageRefs = _toolImageAssetRefs(
+      [tool],
+      workspacePath: widget.workspacePath,
+    );
     final summary = buildToolLineSummary(tool);
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
@@ -3327,7 +3474,7 @@ class _ToolRowState extends State<_ToolRow> {
     final success = toolLineSucceeded(tool);
     final hasDetails = tool.input.trim().isNotEmpty ||
         tool.output.trim().isNotEmpty ||
-        tool.hasImageAssets;
+        imageRefs.isNotEmpty;
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -3446,7 +3593,7 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
-            if (_expanded || tool.hasImageAssets) ...[
+            if (_expanded || imageRefs.isNotEmpty) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')
                 _RunToolShellDetail(tool: tool)
@@ -3755,6 +3902,10 @@ class _CompactToolDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final imageRefs = _toolImageAssetRefs(
+      [tool],
+      workspacePath: workspacePath,
+    );
     final details = buildToolFriendlyDetails(tool)
         .map((detail) => ToolFriendlyDetail(
               label: detail.label,
@@ -3763,8 +3914,7 @@ class _CompactToolDetail extends StatelessWidget {
             ))
         .where((detail) => detail.value.trim().isNotEmpty)
         .where((detail) =>
-            !tool.hasImageAssets ||
-            detail.label.trim().toLowerCase() != 'result')
+            imageRefs.isEmpty || detail.label.trim().toLowerCase() != 'result')
         .take(6)
         .toList();
     final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
@@ -3774,9 +3924,9 @@ class _CompactToolDetail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (tool.hasImageAssets) ...[
+          if (imageRefs.isNotEmpty) ...[
             _ToolImageAssetsPreview(
-              imageRefs: _toolImageAssetRefs([tool]),
+              imageRefs: imageRefs,
               runtimeBaseUrl: runtimeBaseUrl,
               onOpenArtifact: onOpenArtifact,
             ),
@@ -3848,9 +3998,41 @@ class _ToolImageAssetRef {
   final String url;
 }
 
-List<_ToolImageAssetRef> _toolImageAssetRefs(Iterable<RuntimeTool> tools) {
+List<_ToolImageAssetRef> _toolImageAssetRefs(
+  Iterable<RuntimeTool> tools, {
+  String workspacePath = '',
+}) {
   final refs = <_ToolImageAssetRef>[];
   final seen = <String>{};
+
+  void addRef(String rawPath, String rawUrl) {
+    final path = rawPath.trim();
+    final url = rawUrl.trim();
+    if (isHttpUrl(path)) {
+      final key = path;
+      if (seen.add(key)) {
+        refs.add(_ToolImageAssetRef(path: '', url: path));
+      }
+      return;
+    }
+    final pathUri = Uri.tryParse(path);
+    if (pathUri != null && pathUri.scheme.toLowerCase() == 'file') {
+      final filePath = pathUri.toFilePath();
+      final key = filePath;
+      if (key.isNotEmpty && seen.add(key)) {
+        refs.add(_ToolImageAssetRef(path: filePath, url: url));
+      }
+      return;
+    }
+    final resolvedPath =
+        path.isEmpty ? '' : artifactAbsolutePath(path, workspacePath);
+    final key = resolvedPath.isNotEmpty ? resolvedPath : url;
+    if (key.isEmpty || !seen.add(key)) {
+      return;
+    }
+    refs.add(_ToolImageAssetRef(path: resolvedPath, url: url));
+  }
+
   for (final tool in tools) {
     final count = math.max(tool.imagePaths.length, tool.imageUrls.length);
     for (var index = 0; index < count; index++) {
@@ -3858,11 +4040,15 @@ List<_ToolImageAssetRef> _toolImageAssetRefs(Iterable<RuntimeTool> tools) {
           index < tool.imagePaths.length ? tool.imagePaths[index].trim() : '';
       final url =
           index < tool.imageUrls.length ? tool.imageUrls[index].trim() : '';
-      final key = path.isNotEmpty ? path : url;
-      if (key.isEmpty || !seen.add(key)) {
-        continue;
+      addRef(path, url);
+    }
+    for (final path in [
+      ...extractToolPaths(tool.output),
+      ...extractToolPaths(tool.input),
+    ]) {
+      if (isImageAttachmentPath(path)) {
+        addRef(path, '');
       }
-      refs.add(_ToolImageAssetRef(path: path, url: url));
     }
   }
   return refs;
@@ -3929,6 +4115,7 @@ class _ToolImageAssetCard extends StatelessWidget {
     required this.imageRef,
     required this.runtimeBaseUrl,
     required this.onOpenArtifact,
+    this.labelOverride,
     this.compact = false,
   });
 
@@ -3936,6 +4123,7 @@ class _ToolImageAssetCard extends StatelessWidget {
   final String runtimeBaseUrl;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
+  final String? labelOverride;
   final bool compact;
 
   @override
@@ -3944,7 +4132,10 @@ class _ToolImageAssetCard extends StatelessWidget {
     final file = path.isEmpty ? null : io.File(path);
     final exists = file?.existsSync() ?? false;
     final imageUrl = _resolvedRuntimeImageUrl(imageRef.url, runtimeBaseUrl);
-    final label = _toolImageAssetLabel(imageRef);
+    final label = _firstNonEmpty([
+      labelOverride ?? '',
+      _toolImageAssetLabel(imageRef),
+    ]);
     final previewHeight = compact ? 96.0 : 220.0;
     final fallback = _ToolImageAssetFallback(
       label: label,

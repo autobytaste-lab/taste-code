@@ -43,13 +43,19 @@ type replRuntime struct {
 // execute_repl function. It spawns a process directly (not via shell) and enforces an
 // optional timeout by killing the child on context cancellation.
 func ExecuteREPL(ctx context.Context, input ReplInput) (*ReplOutput, error) {
-	if strings.TrimSpace(input.Code) == "" {
-		return nil, errors.New("code must not be empty")
-	}
-
 	rt, err := resolveREPLRuntime(input.Language)
 	if err != nil {
 		return nil, err
+	}
+	return executeREPLWithRuntime(ctx, input, rt)
+}
+
+func executeREPLWithRuntime(ctx context.Context, input ReplInput, rt *replRuntime) (*ReplOutput, error) {
+	if strings.TrimSpace(input.Code) == "" {
+		return nil, errors.New("code must not be empty")
+	}
+	if rt == nil || strings.TrimSpace(rt.program) == "" {
+		return nil, errors.New("REPL runtime not configured")
 	}
 
 	// Apply optional timeout.
@@ -86,8 +92,7 @@ func ExecuteREPL(ctx context.Context, input ReplInput) (*ReplOutput, error) {
 		_, stderrErr = io.Copy(stderrBuf, stdErrR)
 	}()
 
-	err = cmd.Start()
-	if err != nil {
+	if err := cmd.Start(); err != nil {
 		// Close writer ends to unblock goroutines.
 		stdOutW.Close()
 		stdErrW.Close()
