@@ -1608,3 +1608,48 @@ func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
 		t.Fatalf("monitor config = %+v", monitor)
 	}
 }
+
+func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
+	errors := ValidateSettingsJSON(`{
+		"permissionMode": "invalid",
+		"maxIterations": 0,
+		"webUI": {
+			"host": "",
+			"port": 70000,
+			"readHeaderTimeoutMs": 10,
+			"chatHistoryLimit": 5000
+		},
+		"performance": {
+			"toolReadParallelism": -1
+		},
+		"knowledgeGraph": {
+			"maxImpactDepth": 9,
+			"embeddings": {"dimensions": 2}
+		}
+	}`)
+	fields := map[string]bool{}
+	for _, err := range errors {
+		fields[err.Field] = true
+	}
+	for _, field := range []string{
+		"permissionMode",
+		"maxIterations",
+		"webUI.host",
+		"webUI.port",
+		"webUI.readHeaderTimeoutMs",
+		"webUI.chatHistoryLimit",
+		"performance.toolReadParallelism",
+		"knowledgeGraph.maxImpactDepth",
+		"knowledgeGraph.embeddings.dimensions",
+	} {
+		if !fields[field] {
+			t.Fatalf("missing validation error for %s in %+v", field, errors)
+		}
+	}
+}
+
+func TestValidateSettingsJSONAcceptsDefaultSettings(t *testing.T) {
+	if errors := ValidateSettingsJSON(DefaultSettingsJSON); len(errors) != 0 {
+		t.Fatalf("default settings validation errors: %+v", errors)
+	}
+}
