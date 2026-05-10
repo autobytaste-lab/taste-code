@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -96,6 +97,33 @@ type ContextRangeScore struct {
 	ToolEvidenceScore float64
 	TotalScore        float64
 	Preserve          bool
+}
+
+type ContextLedgerZone string
+
+const (
+	ContextLedgerTaskState         ContextLedgerZone = "task_state"
+	ContextLedgerActiveCode        ContextLedgerZone = "active_code"
+	ContextLedgerRecentEvidence    ContextLedgerZone = "recent_evidence"
+	ContextLedgerDecisionMemory    ContextLedgerZone = "decision_memory"
+	ContextLedgerBackgroundHistory ContextLedgerZone = "background_history"
+)
+
+type ContextLedgerEntry struct {
+	Start             int
+	End               int
+	Zone              ContextLedgerZone
+	Tokens            int
+	Score             float64
+	PreserveCandidate bool
+	Selected          bool
+}
+
+type ContextLedger struct {
+	Entries         []ContextLedgerEntry
+	TotalTokens     int
+	PreserveBudget  int
+	PreservedTokens int
 }
 
 func BuildContextTaskSignal(query string) ContextTaskSignal {
@@ -385,6 +413,232 @@ func selectContextPreserveRanges(scores []ContextRangeScore, compactableTokens i
 	return selected
 }
 
+func BuildContextLedger(messages []types.ConversationMessage, scores []ContextRangeScore, signal ContextTaskSignal, compactableTokens int, forecast ContextBudgetForecast) ContextLedger {
+	ledger := ContextLedger{
+		Entries:        make([]ContextLedgerEntry, 0, len(scores)),
+		PreserveBudget: contextLedgerPreserveBudget(compactableTokens, forecast, signal),
+	}
+	for _, score := range scores {
+		if score.Start < 0 || score.End > len(messages) || score.End <= score.Start {
+			continue
+		}
+		rangeMessages := messages[score.Start:score.End]
+		text := strings.ToLower(messagesRelevanceText(rangeMessages))
+		zone := classifyContextLedgerZone(score, text, signal)
+		preserveCandidate := score.Preserve || zone == ContextLedgerActiveCode || zone == ContextLedgerRecentEvidence || zone == ContextLedgerDecisionMemory
+		ledger.Entries = append(ledger.Entries, ContextLedgerEntry{
+			Start:             score.Start,
+			End:               score.End,
+			Zone:              zone,
+			Tokens:            score.Tokens,
+			Score:             score.TotalScore,
+			PreserveCandidate: preserveCandidate,
+		})
+		ledger.TotalTokens += score.Tokens
+	}
+	return ledger
+}
+
+func SelectContextLedgerPreserveRanges(ledger ContextLedger) ([]session.MessageRange, ContextLedger) {
+	if len(ledger.Entries) == 0 || ledger.PreserveBudget <= 0 {
+		return nil, ledger
+	}
+	entries := append([]ContextLedgerEntry(nil), ledger.Entries...)
+	sort.SliceStable(entries, func(i, j int) bool {
+		leftPriority := contextLedgerZonePriority(entries[i].Zone)
+		rightPriority := contextLedgerZonePriority(entries[j].Zone)
+		if leftPriority != rightPriority {
+			return leftPriority < rightPriority
+		}
+		if entries[i].Score == entries[j].Score {
+			return entries[i].Start < entries[j].Start
+		}
+		return entries[i].Score > entries[j].Score
+	})
+
+	zoneUsed := map[ContextLedgerZone]int{}
+	selectedByStart := map[int]bool{}
+	var selected []session.MessageRange
+	used := 0
+
+	for _, entry := range entries {
+		if !entry.PreserveCandidate || entry.Tokens <= 0 {
+			continue
+		}
+		zoneBudget := contextLedgerZoneBudget(entry.Zone, ledger.PreserveBudget)
+		if zoneUsed[entry.Zone] > 0 && zoneUsed[entry.Zone]+entry.Tokens > zoneBudget {
+			continue
+		}
+		if used > 0 && used+entry.Tokens > ledger.PreserveBudget {
+			continue
+		}
+		selected = append(selected, session.MessageRange{Start: entry.Start, End: entry.End})
+		selectedByStart[entry.Start] = true
+		zoneUsed[entry.Zone] += entry.Tokens
+		used += entry.Tokens
+	}
+
+	if !contextLedgerHasSelectedPriorityZone(entries, selectedByStart) {
+		for _, entry := range entries {
+			if !entry.PreserveCandidate || !contextLedgerPriorityZone(entry.Zone) || selectedByStart[entry.Start] {
+				continue
+			}
+			if used > 0 && used+entry.Tokens > ledger.PreserveBudget {
+				continue
+			}
+			selected = append(selected, session.MessageRange{Start: entry.Start, End: entry.End})
+			selectedByStart[entry.Start] = true
+			used += entry.Tokens
+			break
+		}
+	}
+
+	sort.SliceStable(selected, func(i, j int) bool {
+		if selected[i].Start == selected[j].Start {
+			return selected[i].End < selected[j].End
+		}
+		return selected[i].Start < selected[j].Start
+	})
+
+	for i := range ledger.Entries {
+		if selectedByStart[ledger.Entries[i].Start] {
+			ledger.Entries[i].Selected = true
+			ledger.PreservedTokens += ledger.Entries[i].Tokens
+		}
+	}
+	return selected, ledger
+}
+
+func (l ContextLedger) Summary() string {
+	if len(l.Entries) == 0 {
+		return ""
+	}
+	selectedCounts := map[ContextLedgerZone]int{}
+	selectedTokens := map[ContextLedgerZone]int{}
+	for _, entry := range l.Entries {
+		if !entry.Selected {
+			continue
+		}
+		selectedCounts[entry.Zone]++
+		selectedTokens[entry.Zone] += entry.Tokens
+	}
+	parts := []string{
+		fmt.Sprintf("budget=%d", l.PreserveBudget),
+		fmt.Sprintf("preserved=%d", l.PreservedTokens),
+	}
+	for _, zone := range contextLedgerZoneOrder() {
+		count := selectedCounts[zone]
+		tokens := selectedTokens[zone]
+		if count == 0 && tokens == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s=%d/%d", zone, count, tokens))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func contextLedgerPreserveBudget(compactableTokens int, forecast ContextBudgetForecast, signal ContextTaskSignal) int {
+	if compactableTokens <= 0 {
+		return 0
+	}
+	budget := minInt(32_000, maxInt(4_000, compactableTokens/2))
+	if contextTaskNeedsLargeReserve(signal.TaskKind) {
+		budget = minInt(40_000, maxInt(budget, compactableTokens/3))
+	}
+	if forecast.Pressure >= 1.4 {
+		budget = minInt(budget, maxInt(2_000, compactableTokens/4))
+	} else if forecast.Pressure >= 1.0 {
+		budget = minInt(budget, maxInt(3_000, compactableTokens/3))
+	} else if forecast.Pressure >= 0.65 {
+		budget = minInt(budget, maxInt(4_000, (compactableTokens*2)/5))
+	}
+	return minInt(compactableTokens, budget)
+}
+
+func classifyContextLedgerZone(score ContextRangeScore, lowerText string, signal ContextTaskSignal) ContextLedgerZone {
+	if score.FileMentionScore > 0 || score.GraphScore >= 0.08 || contextTextMentionsSignal(lowerText, signal) {
+		return ContextLedgerActiveCode
+	}
+	if score.ToolEvidenceScore >= 0.16 || contextContainsAny(lowerText, "error", "failed", "failure", "panic", "traceback", "stack trace", "test output", "diff") {
+		return ContextLedgerRecentEvidence
+	}
+	if contextContainsAny(lowerText, "decision", "decided", "constraint", "requirement", "must", "pending", "todo", "next step", "open question") {
+		return ContextLedgerDecisionMemory
+	}
+	if score.LexicalScore >= 0.12 || score.TotalScore >= 0.25 {
+		return ContextLedgerTaskState
+	}
+	return ContextLedgerBackgroundHistory
+}
+
+func contextTextMentionsSignal(lowerText string, signal ContextTaskSignal) bool {
+	for _, values := range [][]string{signal.Files, signal.Symbols, signal.Mentions} {
+		for _, value := range values {
+			value = strings.ToLower(strings.TrimSpace(value))
+			if len(value) >= 3 && strings.Contains(lowerText, value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func contextLedgerZoneBudget(zone ContextLedgerZone, totalBudget int) int {
+	if totalBudget <= 0 {
+		return 0
+	}
+	switch zone {
+	case ContextLedgerActiveCode:
+		return maxInt(1, (totalBudget*45)/100)
+	case ContextLedgerRecentEvidence:
+		return maxInt(1, (totalBudget*30)/100)
+	case ContextLedgerDecisionMemory:
+		return maxInt(1, (totalBudget*20)/100)
+	case ContextLedgerTaskState:
+		return maxInt(1, (totalBudget*20)/100)
+	default:
+		return maxInt(1, (totalBudget*5)/100)
+	}
+}
+
+func contextLedgerZonePriority(zone ContextLedgerZone) int {
+	switch zone {
+	case ContextLedgerActiveCode:
+		return 0
+	case ContextLedgerRecentEvidence:
+		return 1
+	case ContextLedgerDecisionMemory:
+		return 2
+	case ContextLedgerTaskState:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func contextLedgerPriorityZone(zone ContextLedgerZone) bool {
+	return zone == ContextLedgerActiveCode || zone == ContextLedgerRecentEvidence || zone == ContextLedgerDecisionMemory
+}
+
+func contextLedgerHasSelectedPriorityZone(entries []ContextLedgerEntry, selectedByStart map[int]bool) bool {
+	for _, entry := range entries {
+		if selectedByStart[entry.Start] && contextLedgerPriorityZone(entry.Zone) {
+			return true
+		}
+	}
+	return false
+}
+
+func contextLedgerZoneOrder() []ContextLedgerZone {
+	return []ContextLedgerZone{
+		ContextLedgerActiveCode,
+		ContextLedgerRecentEvidence,
+		ContextLedgerDecisionMemory,
+		ContextLedgerTaskState,
+		ContextLedgerBackgroundHistory,
+	}
+}
+
 func messageHasToolUse(msg types.ConversationMessage) bool {
 	for _, block := range msg.Blocks {
 		if block.Type == "tool_use" {
@@ -394,7 +648,7 @@ func messageHasToolUse(msg types.ConversationMessage) bool {
 	return false
 }
 
-func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) bool {
+func (r *ConversationRuntime) maybeProactiveContextCompaction(ctx context.Context, userInput string) bool {
 	if r == nil || r.session == nil {
 		return false
 	}
@@ -455,7 +709,19 @@ func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) 
 		return false
 	}
 	rangeScores := ScoreContextRanges(r.session.Messages, start, compactableEnd, signal, currentTerms)
-	preserveRanges := selectContextPreserveRanges(rangeScores, compactableTokens)
+	contextLedger := BuildContextLedger(r.session.Messages, rangeScores, signal, compactableTokens, forecast)
+	preserveRanges, contextLedger := SelectContextLedgerPreserveRanges(contextLedger)
+	contextLedgerSummary := contextLedger.Summary()
+	if contextLedgerSummary != "" {
+		r.logDebug("turn.context_ledger",
+			"session_id", r.session.SessionID,
+			"summary", contextLedgerSummary,
+			"preserve_budget", contextLedger.PreserveBudget,
+			"preserved_tokens", contextLedger.PreservedTokens,
+			"entry_count", len(contextLedger.Entries),
+		)
+	}
+	compactMessages := compactedMessagesForCapsule(r.session.Messages, start, compactableEnd, preserveRanges)
 
 	backupPath := ""
 	if decision.ShouldBackup {
@@ -490,12 +756,22 @@ func (r *ConversationRuntime) maybeProactiveContextCompaction(userInput string) 
 	}
 
 	beforeTokens := r.apiClient.EstimateTokens(r.session.Messages)
+	summaryOverride := r.generateLLMContextCapsule(ctx, signal, decision, contextLedgerSummary, compactMessages)
+	if summaryOverride != "" {
+		r.logInfo("turn.llm_context_capsule_generated",
+			"session_id", r.session.SessionID,
+			"task_kind", string(signal.TaskKind),
+			"chars", len(summaryOverride),
+		)
+	}
 	result, err := session.CompactSessionWithPlan(r.session, session.CompactionPlan{
 		PreserveRecentMessages: preserve,
 		MaxEstimatedTokens:     0,
 		Reason:                 decision.Reason,
 		TaskKind:               string(signal.TaskKind),
 		CurrentTask:            signal.Query,
+		ContextLedger:          contextLedgerSummary,
+		SummaryOverride:        summaryOverride,
 		BackupPath:             backupPath,
 		CompactRanges:          []session.MessageRange{{Start: start, End: compactableEnd}},
 		PreserveRanges:         preserveRanges,

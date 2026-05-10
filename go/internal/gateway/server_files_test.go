@@ -56,6 +56,27 @@ func TestServerRejectsFilePathEscape(t *testing.T) {
 	}
 }
 
+func TestServerRejectsSymlinkFilePathEscape(t *testing.T) {
+	repo, _, credential, server := testGatewayServerWithAuth(t)
+	root := t.TempDir()
+	project, _ := NewProjectService(repo, time.Now).OpenProject(context.Background(), root, "Demo")
+	outsideDir := t.TempDir()
+	if err := os.Symlink(outsideDir, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/gateway/projects/"+string(project.ID)+"/files", bytes.NewBufferString(`{"path":"escape/created.txt","content":"no"}`))
+	req.Header.Set("Authorization", "Bearer "+credential)
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(outsideDir, "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("outside file should not be created, err=%v", err)
+	}
+}
+
 func testGatewayServerWithAuth(t *testing.T) (*MemoryRepository, *AuthService, string, *Server) {
 	t.Helper()
 	ctx := context.Background()

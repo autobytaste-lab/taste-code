@@ -156,6 +156,7 @@ type Doctor struct {
 	SessionID    string
 	AgentMode    string
 	FixMode      string
+	ReportMode   string
 	OutputFormat OutputFormat
 }
 
@@ -752,6 +753,7 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 	var sessionID string
 	var agentMode string
 	var fixMode string
+	var reportMode string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -810,6 +812,24 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 				return nil, fmt.Errorf("unsupported value for --fix: %s (expected allow or auto)", mode)
 			}
 			fixMode = mode
+		case arg == "--report":
+			reportMode = "all"
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				mode := strings.ToLower(strings.TrimSpace(args[i+1]))
+				if mode != "all" {
+					return nil, fmt.Errorf("unsupported value for --report: %s (expected all)", args[i+1])
+				}
+				i++
+			}
+		case strings.HasPrefix(arg, "--report="):
+			mode := strings.ToLower(strings.TrimSpace(arg[len("--report="):]))
+			if mode == "" {
+				return nil, fmt.Errorf("missing value for --report")
+			}
+			if mode != "all" {
+				return nil, fmt.Errorf("unsupported value for --report: %s (expected all)", mode)
+			}
+			reportMode = mode
 		case arg == "--json":
 			outputFormat = OutputJSON
 		default:
@@ -822,6 +842,9 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 					agentMode = "auto"
 				}
 				continue
+			case "report":
+				reportMode = "all"
+				continue
 			case "check", "current", "latest":
 				continue
 			}
@@ -831,7 +854,10 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 			sessionID = arg
 		}
 	}
-	return &Doctor{SessionID: sessionID, AgentMode: agentMode, FixMode: fixMode, OutputFormat: outputFormat}, nil
+	if reportMode == "all" && (sessionID != "" || agentMode != "" || fixMode != "") {
+		return nil, fmt.Errorf("doctor --report all cannot be combined with a session id, --agent, or --fix")
+	}
+	return &Doctor{SessionID: sessionID, AgentMode: agentMode, FixMode: fixMode, ReportMode: reportMode, OutputFormat: outputFormat}, nil
 }
 
 func parseMonitorArgs(args []string) (CliAction, error) {

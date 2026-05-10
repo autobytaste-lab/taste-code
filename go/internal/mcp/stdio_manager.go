@@ -2017,13 +2017,24 @@ func nonEmpty(value, fallback string) string {
 
 // McpStdioProcess manages a single MCP server process with stdio communication.
 type McpStdioProcess struct {
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	stdout     io.ReadCloser
-	stderr     io.ReadCloser
-	stderrTail *processOutputTail
-	pid        uint32
-	killed     atomic.Bool
+	cmd              *exec.Cmd
+	stdin            io.WriteCloser
+	stdout           io.ReadCloser
+	stderr           io.ReadCloser
+	stderrTail       *processOutputTail
+	pid              uint32
+	killed           atomic.Bool
+	writeMu          sync.Mutex
+	pendingMu        sync.Mutex
+	pendingResponses map[string]chan mcpResponseResult
+	readerOnce       sync.Once
+	readerDone       chan struct{}
+	readerErr        error
+}
+
+type mcpResponseResult struct {
+	response *JsonRpcResponse
+	err      error
 }
 
 // McpStdioProcessSpawn creates a new MCP stdio process from the given config.
@@ -2062,12 +2073,14 @@ func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
 	}()
 
 	return &McpStdioProcess{
-		cmd:        cmd,
-		stdin:      stdin,
-		stdout:     stdout,
-		stderr:     stderr,
-		stderrTail: stderrTail,
-		pid:        uint32(cmd.Process.Pid),
+		cmd:              cmd,
+		stdin:            stdin,
+		stdout:           stdout,
+		stderr:           stderr,
+		stderrTail:       stderrTail,
+		pid:              uint32(cmd.Process.Pid),
+		pendingResponses: make(map[string]chan mcpResponseResult),
+		readerDone:       make(chan struct{}),
 	}, nil
 }
 
@@ -2117,34 +2130,54 @@ func (p *McpStdioProcess) SendRequest(ctx context.Context, req JsonRpcRequest) (
 
 	// Encode as Content-Length framed message
 	framed := encodeFrame(requestData)
+	key, err := jsonRpcIDKey(req.ID)
+	if err != nil {
+		return nil, err
+	}
+	responseCh := make(chan mcpResponseResult, 1)
+	p.startResponseReader()
+	if err := p.registerPendingResponse(key, responseCh); err != nil {
+		return nil, err
+	}
 
 	// Write to stdin
+	p.writeMu.Lock()
 	if _, err := p.stdin.Write(framed); err != nil {
+		p.writeMu.Unlock()
+		p.unregisterPendingResponse(key)
 		return nil, &McpServerManagerError{
 			Kind:    "transport",
 			Message: fmt.Sprintf("failed to write request: %v", err),
 		}
 	}
-
-	// Read response with timeout
-	responseCh := make(chan *JsonRpcResponse, 1)
-	errorCh := make(chan error, 1)
-
-	go func() {
-		response, err := p.readResponse()
-		if err != nil {
-			errorCh <- err
-			return
-		}
-		responseCh <- response
-	}()
+	p.writeMu.Unlock()
 
 	select {
-	case response := <-responseCh:
-		return response, nil
-	case err := <-errorCh:
-		return nil, err
+	case result := <-responseCh:
+		if result.err != nil {
+			return nil, result.err
+		}
+		return result.response, nil
+	default:
+	}
+
+	select {
+	case result := <-responseCh:
+		if result.err != nil {
+			return nil, result.err
+		}
+		return result.response, nil
+	case <-p.readerDone:
+		p.unregisterPendingResponse(key)
+		if err := p.currentReaderError(); err != nil {
+			return nil, err
+		}
+		return nil, &McpServerManagerError{
+			Kind:    "transport",
+			Message: "response reader stopped",
+		}
 	case <-ctx.Done():
+		p.unregisterPendingResponse(key)
 		return nil, &McpServerManagerError{
 			Kind:    "timeout",
 			Message: "request timed out",
@@ -2161,6 +2194,8 @@ func (p *McpStdioProcess) SendNotification(notification JsonRpcNotification) err
 			Message: fmt.Sprintf("failed to marshal notification: %v", err),
 		}
 	}
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
 	if _, err := p.stdin.Write(encodeFrame(requestData)); err != nil {
 		return &McpServerManagerError{
 			Kind:    "transport",
@@ -2168,6 +2203,78 @@ func (p *McpStdioProcess) SendNotification(notification JsonRpcNotification) err
 		}
 	}
 	return nil
+}
+
+func (p *McpStdioProcess) startResponseReader() {
+	p.readerOnce.Do(func() {
+		go p.readResponseLoop()
+	})
+}
+
+func (p *McpStdioProcess) readResponseLoop() {
+	for {
+		response, err := p.readResponse()
+		if err != nil {
+			p.failPendingResponses(err)
+			return
+		}
+		key, err := jsonRpcIDKey(response.ID)
+		if err != nil {
+			p.failPendingResponses(err)
+			return
+		}
+		p.pendingMu.Lock()
+		responseCh := p.pendingResponses[key]
+		delete(p.pendingResponses, key)
+		p.pendingMu.Unlock()
+		if responseCh != nil {
+			responseCh <- mcpResponseResult{response: response}
+		}
+	}
+}
+
+func (p *McpStdioProcess) registerPendingResponse(key string, responseCh chan mcpResponseResult) error {
+	p.pendingMu.Lock()
+	defer p.pendingMu.Unlock()
+	if p.readerErr != nil {
+		return p.readerErr
+	}
+	p.pendingResponses[key] = responseCh
+	return nil
+}
+
+func (p *McpStdioProcess) unregisterPendingResponse(key string) {
+	p.pendingMu.Lock()
+	delete(p.pendingResponses, key)
+	p.pendingMu.Unlock()
+}
+
+func (p *McpStdioProcess) failPendingResponses(err error) {
+	p.pendingMu.Lock()
+	p.readerErr = err
+	for key, responseCh := range p.pendingResponses {
+		responseCh <- mcpResponseResult{err: err}
+		delete(p.pendingResponses, key)
+	}
+	p.pendingMu.Unlock()
+	close(p.readerDone)
+}
+
+func (p *McpStdioProcess) currentReaderError() error {
+	p.pendingMu.Lock()
+	defer p.pendingMu.Unlock()
+	return p.readerErr
+}
+
+func jsonRpcIDKey(id JsonRpcId) (string, error) {
+	data, err := id.MarshalJSON()
+	if err != nil {
+		return "", &McpServerManagerError{
+			Kind:    "invalid_response",
+			Message: fmt.Sprintf("invalid json-rpc id: %v", err),
+		}
+	}
+	return string(data), nil
 }
 
 // readResponse reads a JSON-RPC response from the process stdout.
@@ -2321,6 +2428,7 @@ func (p *McpStdioProcess) Shutdown(ctx context.Context) error {
 		case <-cancelCtx.Done():
 			// Force kill if graceful shutdown times out
 			_ = p.cmd.Process.Kill()
+			<-done
 		case <-done:
 			// Process exited gracefully
 		}

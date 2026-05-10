@@ -1,52 +1,51 @@
 # Codebase Conventions
 
-Live refreshed: 2026-05-05T16:45Z
-Workspace: `/Users/dev/autobytaste/taste-code`
+Live refreshed: 2026-05-09T17:06Z
 
-## Repository Practices
+## Repository Conventions
 
-- Treat Go as the active implementation and Rust as stable/reference/parity-sensitive unless a task explicitly targets Rust.
-- Use focused local tests before broad suites, especially around large Go integration packages and Flutter model/UI changes.
-- Keep the seven standard GSD codebase documents: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, `CONCERNS.md`.
-- Use graph preflight for mapping/refactor tasks, but remember graph coverage excludes Dart/Rust/Swift in this workspace.
-- Do not assume local `.tastecode/` state is portable; it contains sessions, graph DBs, settings, browser profiles, and GSD metadata.
+- Use root `Makefile` targets for standard verification instead of ad hoc command sets.
+- Treat `go/` as the active runtime implementation and `clients/flutter/tastecode_ui/` as the active UI client.
+- Treat `.tastecode/`, `.dart_tool/`, `build/`, and browser profile directories as local/generated unless a task explicitly targets runtime state or fixtures.
+- Planning artifacts live under `.planning/`; codebase mapping should keep exactly these seven documents: `STACK.md`, `STRUCTURE.md`, `ARCHITECTURE.md`, `INTEGRATIONS.md`, `TESTING.md`, `CONVENTIONS.md`, `CONCERNS.md`.
 
 ## Go Conventions
 
-- Standard Go package layout under `go/internal/...`; shared cross-package contracts are in `go/internal/types`.
-- Runtime uses option-style construction (`WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithPermissionPolicy`, `WithPromptContextProvider`, etc.) around `ConversationRuntime`.
-- Tool names are canonicalized and dispatched centrally in `go/internal/runtime/tool_executor.go`; add tests near executor/registry when introducing tool surfaces.
-- Slash commands are registered in `go/internal/commands/slash_commands.go::NewCommandRegistry`; new commands should include handler tests/spec coverage.
-- Configuration defaults live in `go/internal/config/types.go::DefaultSettingsJSON`; changes here affect fresh installs and runtime assumptions.
-- Prefer package-local Go tests with descriptive `Test...` names; provider/network behavior should use mocks/fakes.
+- Standard Go package layout under `go/cmd/tastecode` and `go/internal/*`.
+- Tests live beside packages as `_test.go` files and are run with `go test ./...`.
+- CI also runs `go vet ./...`.
+- Keep provider interactions mockable; many API/runtime tests rely on fake/mock providers instead of live networks.
+- Tool execution paths should go through runtime/tool abstractions so permission, sandbox, diagnostics, and session behavior remain consistent.
+- Prefer adding focused tests in the touched package for new runtime/tool/provider behavior.
 
 ## Flutter Conventions
 
-- Flutter app should remain a thin client over the Go Web UI API, not a separate runtime.
-- Maintain JSON model parity with Go Web UI responses through `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
-- Use `TASTECODE_API_BASE` dart define for non-default local runtime API endpoints.
-- Because `lib/main.dart` is currently a large single-file app, prefer small, tested helper functions for model/formatting changes and consider extraction when making sustained UI changes.
+- Flutter package uses `flutter_lints` and is checked by `flutter analyze`.
+- Runtime/API models should be covered in `clients/flutter/tastecode_ui/test/runtime_models_test.dart` or sibling focused tests.
+- API base is compile-time configured with `TASTECODE_API_BASE`.
+- Keep generated platform/build files separate from app/model source changes.
 
-## Rust Conventions
+## Plugin Conventions
 
-- Rust workspace uses edition 2021 and forbids unsafe code at workspace lint level.
-- CI/documented gates are `cargo fmt --all --check`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings`.
-- Treat Rust behavior/docs as parity references for Go work unless the roadmap says otherwise.
+- Bundled plugins define `plugin.json` with name/version/description/defaultEnabled/permissions/tools/schema/command.
+- Tool commands generally point to Python drivers in `tools/*.py`.
+- Workflow assets are Markdown under plugin asset directories and are loaded/searched by plugin drivers.
+- GSD deterministic codebase scan writes `.planning/codebase` and `.tastecode/gsd/codebase-map.json`, then live assistant exploration should deepen the static map.
 
-## Python / Plugin Conventions
+## Web/API Conventions
 
-- Python under `go/plugins/*/tools` acts as plugin drivers and writes structured JSON to stdout.
-- GSD plugin state lives in `.planning` and `.tastecode/gsd`; asset names are simple markdown basenames and validated in `gsd.py`.
-- Root `src/` Python modules and `tests/test_porting_workspace.py` support porting/reference workflows; no Python package manifest was found.
+- Local API routes are rooted under `/api/*` in `go/internal/webui/server.go`.
+- Gateway routes are rooted under `/api/gateway/*` and use bearer token examples with `TASTECODE_GATEWAY_TOKEN`.
+- When changing response shapes, update Go handler tests and Flutter runtime model tests together.
 
-## Documentation And Source Of Truth
+## Configuration Conventions
 
-- Root README describes product promise, Go/Rust split, local commands, provider/auth matrix, and Flutter startup.
-- `USAGE.md`, `PARITY.md`, `ROADMAP.md`, `go/docs`, and Rust README contain deeper operational history and verification notes.
-- `.github/scripts/check_doc_source_of_truth.py` suggests docs have enforced source-of-truth constraints.
+- Local/user config and state live under `.tastecode` or `TASTECODE_CONFIG_HOME`.
+- Provider config supports named providers/model entries and `baseURL`/`base_url` style compatibility in tools/docs.
+- Environment-variable-driven behavior should be tested with `t.Setenv` in Go tests when possible.
 
-## Tooling Conventions
+## Documentation Conventions
 
-- Prefer deterministic local commands and mock services over live provider calls.
-- For MCP/LSP/browser/macOS/video integrations, document required host tools/permissions and isolate from core tests.
-- When reviewing dirty work, check `git status --short` first; live mapping found current uncommitted work only in Flutter files.
+- Keep docs source-of-truth check passing via `.github/scripts/check_doc_source_of_truth.py`.
+- Prefer concrete paths, commands, expected results, and verification notes in plans.
+- Avoid preserving stale static GSD output when live file evidence contradicts it.

@@ -44,7 +44,7 @@ func toolResultContextBudgetTokens(toolName string) int {
 	switch canonicalExecutorToolName(toolName) {
 	case "read_file":
 		return fileToolResultContextBudgetTokens
-	case "grep_search", "glob_search", "web_search", "tool_search", "knowledge_graph_search", "knowledge_graph_semantic_search", "knowledge_graph_multi_search", "lsp":
+	case "grep_search", "glob_search", "web_search", "tool_search", "codebase_explore", "knowledge_graph_search", "knowledge_graph_semantic_search", "knowledge_graph_multi_search", "lsp":
 		return searchToolResultContextBudgetTokens
 	default:
 		return defaultToolResultContextBudgetTokens

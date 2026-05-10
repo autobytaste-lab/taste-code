@@ -3,7 +3,9 @@ package tools
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
@@ -74,5 +76,23 @@ func TestSearchWebGenericLinksDedupeAndInvalidBaseURL(t *testing.T) {
 	t.Setenv("TASTECODE_WEB_SEARCH_BASE_URL", "://bad-base-url")
 	if _, err := SearchWeb(WebSearchInput{Query: "generic links"}); err == nil {
 		t.Fatal("expected invalid base URL to fail")
+	}
+}
+
+func TestFetchURLLimitsResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", maxWebResponseBytes+1024)))
+	}))
+	defer server.Close()
+
+	result, err := FetchURL(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("FetchURL error: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("FetchURL result error: %v", result.Error)
+	}
+	if len(result.Content) != maxWebResponseBytes {
+		t.Fatalf("content length = %d, want %d", len(result.Content), maxWebResponseBytes)
 	}
 }

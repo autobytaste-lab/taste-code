@@ -75,6 +75,31 @@ func TestSessionTracerRecordsProviderContextProjection(t *testing.T) {
 	}
 }
 
+func TestSessionTracerRecordsTurnFailureStage(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordTurnFailedWithStage(2, "build_assistant", "stream error: broken json")
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "turn_failed" {
+		t.Fatalf("trace record = %#v, want turn_failed", record)
+	}
+	if got := record.Attributes["stage"]; got != "build_assistant" {
+		t.Fatalf("stage = %v, want build_assistant", got)
+	}
+	if got := record.Attributes["iteration"]; got != 2 {
+		t.Fatalf("iteration = %v, want 2", got)
+	}
+	if got := record.Attributes["error"]; got != "stream error: broken json" {
+		t.Fatalf("error = %v, want stream error", got)
+	}
+}
+
 func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)

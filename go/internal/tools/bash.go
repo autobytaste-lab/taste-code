@@ -140,26 +140,32 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 	attachCommandStdin(cmd, input.stdinText())
 
 	// Redirect output to temp files so the caller can inspect them later.
-	outPath := fmt.Sprintf("/tmp/bg_task_%d.stdout", os.Getpid())
-	errPath := fmt.Sprintf("/tmp/bg_task_%d.stderr", os.Getpid())
-
-	outFile, err := os.Create(outPath)
+	outFile, err := os.CreateTemp("", "tastecode-bg-*.stdout")
 	if err != nil {
-		outFile = os.Stdout
+		return BashCommandOutput{}, fmt.Errorf("create background stdout file: %w", err)
 	}
-	errFile, err2 := os.Create(errPath)
-	if err2 != nil {
-		errFile = os.Stderr
+	outPath := outFile.Name()
+	errFile, err := os.CreateTemp("", "tastecode-bg-*.stderr")
+	if err != nil {
+		_ = outFile.Close()
+		_ = os.Remove(outPath)
+		return BashCommandOutput{}, fmt.Errorf("create background stderr file: %w", err)
 	}
+	errPath := errFile.Name()
 
 	cmd.Stdout = outFile
 	cmd.Stderr = errFile
 
-	bgReaperTrack(cmd)
-
 	if err := cmd.Start(); err != nil {
+		_ = outFile.Close()
+		_ = errFile.Close()
+		_ = os.Remove(outPath)
+		_ = os.Remove(errPath)
 		return BashCommandOutput{}, fmt.Errorf("failed to start background command: %w", err)
 	}
+	_ = outFile.Close()
+	_ = errFile.Close()
+	bgReaperTrack(cmd)
 
 	pid := fmt.Sprintf("%d", cmd.Process.Pid)
 	autoBg := false
@@ -207,11 +213,15 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
 	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
 	attachCommandStdin(cmd, input.stdinText())
-	output, err := cmd.CombinedOutput()
+	var stdoutBuf, stderrBuf boundedOutputBuffer
+	stdoutBuf.limit = maxOutputBytes + 1
+	stderrBuf.limit = maxOutputBytes + 1
+	cmd.Stdout = &stdoutBuf
+	cmd.Stderr = &stderrBuf
+	err := cmd.Run()
 
-	split := splitStdoutStderr(output)
-	stdout := truncateOutput(split.stdout)
-	stderr := truncateOutput(split.stderr)
+	stdout := truncateOutput(stdoutBuf.String())
+	stderr := truncateOutput(stderrBuf.String())
 	interrupted := false
 	var returnCodeInterp *string
 
@@ -246,6 +256,29 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 		NoOutputExpected:          &noOutputExpected,
 		DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
 	}, nil
+}
+
+type boundedOutputBuffer struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (b *boundedOutputBuffer) Write(p []byte) (int, error) {
+	if b.limit <= 0 {
+		return len(p), nil
+	}
+	if remaining := b.limit - b.buf.Len(); remaining > 0 {
+		if len(p) > remaining {
+			_, _ = b.buf.Write(p[:remaining])
+		} else {
+			_, _ = b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *boundedOutputBuffer) String() string {
+	return b.buf.String()
 }
 
 func shouldAutoInstallMissingTool(input BashCommandInput, output BashCommandOutput) bool {
@@ -710,25 +743,38 @@ var (
 	bgReaperMu      sync.Mutex
 	bgTracked       = make(map[int64]*bgChildInfo)
 	bgOrphanedFiles = make(map[string]time.Time)
-	bgReaperStarted = false
+	bgReaperOnce    sync.Once
 )
 
 // bgReaperTrack adds a child process to the background reaper.
 func bgReaperTrack(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	pid := int64(cmd.Process.Pid)
+	bgReaperMu.Lock()
+	bgTracked[pid] = &bgChildInfo{cmd: cmd, child: cmd.Process}
+	bgReaperMu.Unlock()
+	bgReaperOnce.Do(func() {
+		go startBgReaper()
+	})
+
 	go func() {
-		eventually := time.After(24 * time.Hour) // safety timeout
+		done := make(chan error, 1)
+		go func() {
+			done <- cmd.Wait()
+		}()
+		timer := time.NewTimer(24 * time.Hour)
+		defer timer.Stop()
 		select {
-		case <-eventually:
-			cmd.Process.Kill()
-		case <-time.After(time.Second):
-			// Give it a moment to actually start, then track the PID.
-			pid := cmd.Process.Pid
-			bgReaperMu.Lock()
-			if _, exists := bgTracked[int64(pid)]; !exists {
-				bgTracked[int64(pid)] = &bgChildInfo{cmd: cmd, child: cmd.Process}
-			}
-			bgReaperMu.Unlock()
+		case <-done:
+		case <-timer.C:
+			_ = cmd.Process.Kill()
+			<-done
 		}
+		bgReaperMu.Lock()
+		delete(bgTracked, pid)
+		bgReaperMu.Unlock()
 	}()
 }
 
@@ -738,10 +784,9 @@ func bgReaperRegisterOrphan(path string) {
 	bgOrphanedFiles[path] = time.Now()
 	bgReaperMu.Unlock()
 
-	if !bgReaperStarted {
-		bgReaperStarted = true
+	bgReaperOnce.Do(func() {
 		go startBgReaper()
-	}
+	})
 }
 
 // startBgReaper starts a background goroutine that periodically reaps zombie processes and cleans up orphaned files.
@@ -751,15 +796,6 @@ func startBgReaper() {
 
 	for range ticker.C {
 		bgReaperMu.Lock()
-
-		// Reap finished children.
-		for pid, info := range bgTracked {
-			err := info.child.Signal(os.Kill) // harmless if already dead
-			if err == nil {
-				info.child.Wait() // reap it
-			}
-			delete(bgTracked, pid)
-		}
 
 		// Clean up orphaned output files older than 1 hour.
 		now := time.Now()

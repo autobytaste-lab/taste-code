@@ -189,6 +189,23 @@ func TestDetectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestRejectsWriteThroughSymlinkDirectory(t *testing.T) {
+	workspace := t.TempDir()
+	outsideDir := t.TempDir()
+	linkPath := filepath.Join(workspace, "escape")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+
+	fops := NewFileOps(workspace)
+	if _, err := fops.WriteFile(filepath.Join("escape", "created.txt"), "unsafe"); err == nil {
+		t.Fatal("expected write through symlink directory to fail")
+	}
+	if _, err := os.Stat(filepath.Join(outsideDir, "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("outside file should not be created, err=%v", err)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // glob and grep tests (1 Rust test → 2 Go tests)
 // ---------------------------------------------------------------------------

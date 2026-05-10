@@ -1,67 +1,87 @@
 # Codebase Structure
 
-Live refreshed: 2026-05-05T16:45Z
+Live refreshed: 2026-05-09T17:06Z  
 Workspace: `/Users/dev/autobytaste/taste-code`
-Graph preflight: updated to 409 indexed Go/Python/JavaScript files, 8,597 nodes, 53,823 edges.
 
 ## Root Layout
 
-- `README.md`, `USAGE.md`, `PARITY.md`, `PHILOSOPHY.md`, `ROADMAP.md`, `CLAUDE.md` — product, usage, parity, roadmap, and assistant guidance docs.
+- `README.md`, `go/README.md`, `CLAUDE.md`, docs under `docs/` and `go/docs/` — product and operator/developer documentation.
+- `Makefile` — workspace command entrypoint for scripts, Go, Flutter, landing, and builds.
+- `.github/workflows/` — release and workspace CI.
 - `go/` — active Go implementation and bundled plugins.
-- `clients/flutter/tastecode_ui/` — Flutter desktop/web/mobile-capable client for the Go runtime API.
-- `rust/` — stable/reference Rust workspace and release target.
-- `src/` — Python reference/porting/support modules.
-- `tests/` — Python porting/workspace tests.
-- `assets/` — product images and visual assets.
-- `.planning/codebase/` — seven standard GSD mapping documents.
-- `.tastecode/` — local runtime state: settings, graph DB, sessions, GSD metadata, browser profiles, recordings, etc. Treat as local/generated state unless intentionally curated.
+- `clients/flutter/tastecode_ui/` — Flutter UI client for the local web/runtime API.
+- `landing/tastecode/` — marketing/landing site.
+- `scripts/` — release/build scripts such as macOS DMG builder.
+- `.planning/codebase/` — this seven-document GSD codebase map.
+- `.tastecode/` — local runtime state: graph DB, sessions, agents, GSD metadata, diagnostics, browser profiles; generally generated/local.
+- `dist/` — distribution artifacts.
 
 ## Go Layout
 
-Live inventory under `go/internal` showed package concentration in `runtime` (95 files), `api` (31), `tui` (26), `tools` (22), `mcp` (22), `session` (15), `types` (13), and `knowledgegraph` (13).
+Live package-size inventory under `go/internal`:
 
-- `go/cmd/tastecode/` — process entry, CLI dispatch, REPL/web/prompt setup. `main.go` is a large integration hub.
-- `go/internal/api/` — LLM provider clients, provider routing, auth/OAuth, request conversion, SSE parsing, error handling, mock services.
-- `go/internal/runtime/` — central conversation runtime, tool executor/registry, permissions, hooks, compaction, codebase scanner, knowledge graph tools, workers/tasks/teams/autonomous flows, browser/macOS/video tool bridges.
-- `go/internal/runtime/modelrouting/` — model registry, routing profiles, health, fallback and route preview.
-- `go/internal/tui/` — Bubble Tea REPL UI, stream rendering, tool blocks, status bar, diff viewer, session picker, themes, workforce/team displays.
-- `go/internal/webui/` — local HTTP runtime API and browser UI bridge. `NewHandler` registers `/api/session`, `/api/settings`, `/api/files`, `/api/todos`, `/api/plugins`, `/api/chat-history`, `/api/sessions`, `/api/diff`, `/api/logs`, `/api/turn`, `/api/ask/`, and terminal routes.
-- `go/internal/commands/` and `go/internal/cli/` — slash command registry and command-line argument parsing/help.
-- `go/internal/mcp/` — MCP client/server/transports/lifecycle/tool bridge.
-- `go/internal/plugin` and `go/internal/plugins` — plugin discovery, lifecycle hooks, manifests, tool registration.
-- `go/internal/tools/` — concrete built-in tool implementations.
-- `go/internal/config`, `session`, `prompt`, `policy`, `registry`, `remote`, `telemetry`, `tracing`, `types`, `logger`, `lsp`, `oauth`, `skills`, `cron`, `acpx` — cross-cutting packages.
+- `go/internal/runtime` — 109 Go files; central conversation runtime, tool executor, automation, teams/tasks/workers, built-in tool bridges, knowledge graph tool adapters.
+- `go/internal/api` — 32 files; provider clients, routing, auth/OAuth, SSE/request handling, mock provider tests.
+- `go/internal/gateway` — 28 files; project-scoped API gateway and runtime bridge.
+- `go/internal/tui` — 27 files; Bubble Tea TUI rendering, tool blocks, layout, status, session picker.
+- `go/internal/mcp` — 24 files; MCP clients/transports/oauth/server bridge.
+- `go/internal/tools` — 22 files; concrete shell/file/web/LSP/task/skill helpers.
+- `go/internal/session` — 17 files; session persistence, compaction, todos, export.
+- `go/internal/types`, `go/internal/knowledgegraph` — 13 files each.
+- Other cross-cutting packages: `monitor`, `git`, `cli`, `webui`, `prompt`, `config`, `registry`, `plugin`, `commands`, `policy`, `remote`, `oauth`, `lsp`, `logger`, `cron`, `compact`, `telemetry`, `tracing`, `skills`, `recovery`, `railway`, `plugins`, `explorer`, `acpx`.
 
-## Plugin And Asset Layout
+## Key Go Entry Points
 
-- `go/plugins/gsd/` — bundled GSD plugin. Python driver `go/plugins/gsd/tools/gsd.py` manages `.planning` and `.tastecode/gsd` state; graph highlighted `scan_codebase`, `codebase_map_docs`, `initial_planning_docs_from_codebase`, `explore_codebase_action`, and `main`.
-- `go/plugins/video/` — video planning/reframe/demo plugin with `go/plugins/video/tools/video.py`.
-- Plugin assets are markdown under `assets/commands`, `assets/workflows`, `assets/agents`, and `assets/references`.
+- CLI process: `go/cmd/tastecode/main.go::main`.
+- Gateway: `go/cmd/tastecode/main.go::runGatewayServer` and `go/internal/gateway/server.go`.
+- Monitor: `go/cmd/tastecode/main.go::runMonitor`.
+- Diagnostics: `runDoctor`, `runLocalDoctor`, `buildDiagnosticsPlanningPrompt`, `buildDiagnosticsFixPrompt`.
+- Interactive runtime: `runRepl`, `runReplFrontend`, `runLegacyReplLoop`.
+- Web runtime: `runWeb` and `go/internal/webui/server.go`.
+- One-shot prompt: `runPrompt`.
+- Slash/plugin live prompts: `buildGSDCodebaseMapLivePrompt`, `buildGSDDebugLivePrompt`, `buildGSDImproveLivePrompt`, `buildGSDWebsiteCopyLivePrompt`, `buildGSDAutonomousLivePrompt`, `handleReplSlashCommand`.
 
-## Flutter Client Layout
+## Runtime And Tool Files
 
-- `clients/flutter/tastecode_ui/lib/main.dart` — single large Flutter UI/runtime-model file and currently dirty.
-- `clients/flutter/tastecode_ui/test/runtime_models_test.dart` — focused tests for JSON models, tool summaries, log formatting, todos, attachments, queue preview, terminal helpers; currently dirty alongside `main.dart`.
-- `clients/flutter/tastecode_ui/macos/` — macOS runner, entitlements, Xcode project/workspace, CocoaPods support.
+- `go/internal/runtime/conversation.go` — `ConversationRuntime` and `RunTurn` loop.
+- `go/internal/runtime/tool_executor.go` — `NewToolExecutor*` constructors and `toolExecutor.Execute` dispatcher.
+- `go/internal/runtime/knowledge_graph_tools.go` — built-in knowledge graph tool handlers.
+- `go/internal/runtime/plugin_tools.go` — plugin tool adapter.
+- `go/internal/runtime/subagent_tool_executor.go` and `agent_runner.go` — subagent/worker execution paths.
+- `go/internal/runtime/modelrouting/` — model route selection and diagnostics.
 
-## Rust Layout
+## Web UI/API Structure
 
-- `rust/Cargo.toml` workspace includes crates `api`, `commands`, `compat-harness`, `mock-anthropic-service`, `plugins`, `runtime`, `rusty-claude-cli`, `telemetry`, and `tools`.
-- `rust/scripts/run_mock_parity_diff.py` is a Python parity helper.
+`go/internal/webui/server.go` registers local routes including:
 
-## Entry Points
+- `/api/health`, `/api/session`, `/api/settings`, `/api/workspaces`.
+- `/api/providers`, `/api/providers/models`, `/api/providers/switch`, `/api/providers/codex/oauth/login`.
+- `/api/files`, `/api/file`, `/api/todos`, `/api/plugins`, `/api/plugins/`.
+- `/api/chat-history`, `/api/sessions`, `/api/diff`, `/api/logs`, `/api/ui/errors`.
+- `/api/git/status`, `/api/git/checkout`, `/api/git/action`, `/api/git/apply-patch`, `/api/git/comments`.
+- `/api/turn`, `/api/turn/stop`, `/api/workforce`, `/api/workforce/events`, `/api/ask/`.
+- `/api/terminals`, `/api/terminals/`.
 
-- Go process: `go/cmd/tastecode/main.go::main`.
-- Interactive terminal: `go/cmd/tastecode/main.go::runRepl` and graph-ranked hub `runReplFrontend`.
-- Local Web UI/API: `go/cmd/tastecode/main.go::runWeb` → `go/internal/webui/server.go::Serve` / `NewHandler`.
-- One-shot prompt: `go/cmd/tastecode/main.go::runPrompt`.
-- Core runtime turn loop: `go/internal/runtime/conversation.go::ConversationRuntime.RunTurn`.
-- Tool execution: `go/internal/runtime/tool_executor.go::toolExecutor.Execute`.
-- MCP server surface: `go/internal/mcp/server.go`.
-- GSD plugin: `go/plugins/gsd/tools/gsd.py::main`.
-- Video plugin: `go/plugins/video/tools/video.py::main`.
-- Python support CLI: `src/main.py::main`.
+## Gateway Structure
 
-## Current Workspace State
+`go/internal/gateway` has tests for auth, audit, projects, repository, runtime bridge, sandbox, files, runtime APIs, superpower, tools, SQLite store, types, and worker behavior. README examples reference gateway endpoints under `/api/gateway/...` protected by `TASTECODE_GATEWAY_TOKEN`.
 
-`git status --short` during live mapping showed two uncommitted files: `clients/flutter/tastecode_ui/lib/main.dart` and `clients/flutter/tastecode_ui/test/runtime_models_test.dart`. Earlier static context mentioned wider Go changes, but live status now narrowed to Flutter only, so this map reflects the current dirty workspace.
+## Plugin Layout
+
+- `go/plugins/gsd/` — GSD workflow plugin. `plugin.json` version `1.39.0-rc.4`; Python driver has `scan_codebase`, `infer_run_commands`, `infer_use_cases`, `codebase_map_docs`, `initial_planning_docs_from_codebase`, `explore_codebase_action`, and `main`.
+- `go/plugins/video/` — short-form video planning/reframe/demo plugin.
+- `go/plugins/voice/` — STT/TTS/translation/voice/dubbing planning/execution plugin.
+- `go/plugins/superpower/` — vendored Superpowers skills, version `5.1.0`, upstream commit recorded in `plugin.json`.
+
+## Flutter Structure
+
+- `clients/flutter/tastecode_ui/lib/main.dart` — app shell and compile-time API base wiring.
+- `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` — runtime JSON/model helpers and UI model transformations.
+- `clients/flutter/tastecode_ui/test/` — model, right-panel, scrollbar, superpower state, and widget tests.
+- `clients/flutter/tastecode_ui/macos` and `ios` — generated/native runner projects.
+- `clients/flutter/tastecode_ui/.dart_tool` — generated; do not treat as source.
+
+## CI/Release Structure
+
+- `.github/workflows/workspace-ci.yml` runs shell syntax checks, docs source-of-truth check, Go test/vet/build, Flutter test/analyze/build on macOS, and landing check.
+- `.github/workflows/release.yml` builds Go binaries for Linux x64 and macOS arm64 on tags/workflow dispatch.

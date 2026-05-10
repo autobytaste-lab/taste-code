@@ -678,12 +678,36 @@ func isSSEPayload(contentType string, body []byte) bool {
 	return strings.HasPrefix(strings.TrimSpace(string(body)), "data:")
 }
 
-func textFromStreamingPayload(body []byte) (string, error) {
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+// forEachStreamLine reads provider streams without bufio.Scanner's token limit;
+// large tool-call argument frames can legitimately exceed 1 MiB.
+func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
+	reader := bufio.NewReaderSize(r, 64*1024)
+	for {
+		line, err := reader.ReadString('\n')
+		if len(line) > 0 {
+			line = strings.TrimSuffix(line, "\n")
+			line = strings.TrimSuffix(line, "\r")
+			cont, handleErr := handle(line)
+			if handleErr != nil {
+				return handleErr
+			}
+			if !cont {
+				return nil
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
 
+func textFromStreamingPayload(body []byte) (string, error) {
 	var out strings.Builder
 	var dataLines []string
+	var parseErr error
 	flush := func() error {
 		if len(dataLines) == 0 {
 			return nil
@@ -701,20 +725,23 @@ func textFromStreamingPayload(body []byte) (string, error) {
 		return nil
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
+	if err := forEachStreamLine(bytes.NewReader(body), func(line string) (bool, error) {
 		if strings.TrimSpace(line) == "" {
 			if err := flush(); err != nil {
-				return "", err
+				parseErr = err
+				return false, nil
 			}
-			continue
+			return true, nil
 		}
 		if strings.HasPrefix(line, "data:") {
 			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
-	}
-	if err := scanner.Err(); err != nil {
+		return true, nil
+	}); err != nil {
 		return "", fmt.Errorf("stream error: %w", err)
+	}
+	if parseErr != nil {
+		return "", parseErr
 	}
 	if err := flush(); err != nil {
 		return "", err
@@ -1578,9 +1605,6 @@ func estimateMessageContentChars(msg types.ConversationMessage) int {
 // --- SSE Streaming: Anthropic ---
 
 func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
-
 	var currentText strings.Builder
 	var currentToolUseID string
 	var currentToolName string
@@ -1590,25 +1614,24 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 	var cacheReadInput int
 	var cacheCreation int
 
-	for scanner.Scan() {
+	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
-			return
+			return false, nil
 		}
 
-		line := scanner.Text()
 		if line == "" || !strings.HasPrefix(line, "data: ") {
-			continue
+			return true, nil
 		}
 
 		dataStr := strings.TrimPrefix(line, "data: ")
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
 		var event SSEEvent
 		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
 
 		switch event.Type {
@@ -1632,7 +1655,7 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 
 		case "content_block_delta":
 			if event.Delta == nil {
-				continue
+				return true, nil
 			}
 			switch event.Delta.Type {
 			case "text_delta":
@@ -1656,7 +1679,7 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 
 		case "message_delta":
 			if event.Delta == nil {
-				continue
+				return true, nil
 			}
 			if event.Usage != nil {
 				totalOutputTokens += int(event.Usage.OutputTokens)
@@ -1675,9 +1698,10 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 		case "ping":
 			// Anthropic sends periodic ping events; ignore them
 		}
-	}
+		return true, nil
+	})
 
-	if err := scanner.Err(); err != nil {
+	if err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
 	}
 }
@@ -1699,9 +1723,6 @@ func initialToolInputJSON(input any) string {
 // --- SSE Streaming: OpenAI-compatible ---
 
 func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
-
 	var currentText strings.Builder
 	var rawBody strings.Builder
 	var totalPromptTokens int
@@ -1711,15 +1732,14 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var promptProcessingEndEmitted bool
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 
-	for scanner.Scan() {
+	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
-			return
+			return false, nil
 		}
 
-		line := scanner.Text()
 		if line == "" {
 			currentEvent = ""
-			continue
+			return true, nil
 		}
 		if strings.HasPrefix(line, "event:") {
 			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
@@ -1731,12 +1751,12 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if !strings.HasPrefix(line, "data:") {
 			rawBody.WriteString(line)
 			rawBody.WriteByte('\n')
-			continue
+			return true, nil
 		}
 		sawDataFrame = true
 
@@ -1746,19 +1766,20 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
 		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
-	}
+		return true, nil
+	})
 
-	if err := scanner.Err(); err != nil {
+	if err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
 		return
 	}

@@ -100,12 +100,12 @@ func TestAllowedToolsForSubagent(t *testing.T) {
 		expectedSize int
 		mustContain  string
 	}{
-		{"Explore", 6, "read_file"},
-		{"Plan", 8, "Skill"},
-		{"Verification", 10, "bash"},
-		{"claw-guide", 9, "SendUserMessage"},
+		{"Explore", 7, "CodebaseExplore"},
+		{"Plan", 9, "Skill"},
+		{"Verification", 11, "bash"},
+		{"claw-guide", 10, "SendUserMessage"},
 		{"statusline-setup", 7, "edit_file"},
-		{"general-purpose", 18, "REPL"},
+		{"general-purpose", 19, "REPL"},
 	}
 
 	for _, tc := range cases {

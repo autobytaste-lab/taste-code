@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3202,8 +3203,11 @@ func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
 	writeIssues("clean-session", 0, nil)
 	writeIssues("needs-fix-b", 1, []map[string]any{{"fingerprint": "browser:b", "tool_name": "browser", "count": 1, "latest_error": "timeout"}})
 
+	var promptsMu sync.Mutex
 	var prompts []string
 	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
 		prompts = append(prompts, job.Prompt)
 		return nil
 	})
@@ -3227,16 +3231,26 @@ func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
 			t.Fatalf("/doctor --fix all output missing %q:\n%s", want, out)
 		}
 	}
-	if len(prompts) != 2 {
+	promptCount := func() int {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
+		return len(prompts)
+	}
+	promptSnapshot := func() []string {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
+		return append([]string(nil), prompts...)
+	}
+	if promptCount() != 2 {
 		deadline := time.Now().Add(2 * time.Second)
-		for len(prompts) != 2 && time.Now().Before(deadline) {
+		for promptCount() != 2 && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	if len(prompts) != 2 {
-		t.Fatalf("expected 2 fix agents, got %d", len(prompts))
+	if got := promptCount(); got != 2 {
+		t.Fatalf("expected 2 fix agents, got %d", got)
 	}
-	for _, prompt := range prompts {
+	for _, prompt := range promptSnapshot() {
 		if !strings.Contains(prompt, "Research the diagnostics files") || !strings.Contains(prompt, "Check whether the issue is fixed") {
 			t.Fatalf("fix prompt missing research/verification instructions:\n%s", prompt)
 		}

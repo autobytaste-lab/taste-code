@@ -236,24 +236,24 @@ func allowedToolsForSubagent(subagentType string) map[string]struct{} {
 	case "Explore":
 		tools = []string{
 			"read_file", "glob_search", "grep_search",
-			"WebFetch", "WebSearch", "ToolSearch",
+			"WebFetch", "WebSearch", "ToolSearch", "CodebaseExplore",
 		}
 	case "Plan":
 		tools = []string{
 			"read_file", "glob_search", "grep_search",
-			"WebFetch", "WebSearch", "ToolSearch",
+			"WebFetch", "WebSearch", "ToolSearch", "CodebaseExplore",
 			"Skill", "StructuredOutput",
 		}
 	case "Verification":
 		tools = []string{
 			"bash", "read_file", "glob_search", "grep_search",
-			"WebFetch", "WebSearch", "ToolSearch",
+			"WebFetch", "WebSearch", "ToolSearch", "CodebaseExplore",
 			"Skill", "StructuredOutput", "SendUserMessage",
 		}
 	case "claw-guide":
 		tools = []string{
 			"read_file", "glob_search", "grep_search",
-			"WebFetch", "WebSearch", "ToolSearch",
+			"WebFetch", "WebSearch", "ToolSearch", "CodebaseExplore",
 			"Skill", "StructuredOutput", "SendUserMessage",
 		}
 	case "statusline-setup":
@@ -265,7 +265,7 @@ func allowedToolsForSubagent(subagentType string) map[string]struct{} {
 		tools = []string{
 			"bash", "read_file", "write_file", "edit_file",
 			"glob_search", "grep_search", "WebFetch", "WebSearch",
-			"TodoWrite", "Skill", "ToolSearch", "NotebookEdit",
+			"TodoWrite", "Skill", "ToolSearch", "CodebaseExplore", "NotebookEdit",
 			"Sleep", "SendUserMessage", "Config", "StructuredOutput",
 			"REPL", "PowerShell",
 		}

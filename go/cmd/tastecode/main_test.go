@@ -51,8 +51,8 @@ func TestMainDispatchIncludesDoctorAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := string(data)
-	if !strings.Contains(source, "case *cli.Doctor:") || !strings.Contains(source, "runDoctor(a.SessionID, a.AgentMode, a.FixMode, a.OutputFormat)") {
-		t.Fatalf("main action switch must dispatch *cli.Doctor to runDoctor")
+	if !strings.Contains(source, "case *cli.Doctor:") || !strings.Contains(source, "runDoctorWithReport(a.SessionID, a.AgentMode, a.FixMode, a.ReportMode, a.OutputFormat)") {
+		t.Fatalf("main action switch must dispatch *cli.Doctor to runDoctorWithReport")
 	}
 }
 
@@ -140,6 +140,91 @@ func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}
+	}
+}
+
+func TestRunDiagnosticsReportAllPrintsAllIssues(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	writeDiagnosticsSummaryForTest(t, tmpDir, "session-a", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "session-a",
+		WorkspaceRoot: tmpDir,
+		UpdatedAt:     "2026-05-09T12:00:00Z",
+		TotalEvents:   2,
+		IssueCount:    1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:       "bash:exit status <number>",
+			ToolName:          "bash",
+			CanonicalToolName: "bash",
+			NormalizedError:   "exit status <number>",
+			LatestError:       "exit status 1",
+			Count:             2,
+		}},
+	})
+	writeDiagnosticsSummaryForTest(t, tmpDir, "agent-b", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "agent-b",
+		WorkspaceRoot: tmpDir,
+		UpdatedAt:     "2026-05-09T12:01:00Z",
+		TotalEvents:   1,
+		IssueCount:    1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:       "agent:connect: connection refused",
+			ToolName:          "agent",
+			CanonicalToolName: "agent",
+			NormalizedError:   "connect: connection refused",
+			LatestError:       "connect: connection refused",
+			Count:             1,
+		}},
+	})
+	writeWorkspaceDiagnosticsSummaryForTest(t, tmpDir, "session-a", runtimepkg.ToolErrorDiagnosticsSummary{
+		SessionID:     "session-a",
+		WorkspaceRoot: tmpDir,
+		UpdatedAt:     "2026-05-09T12:02:00Z",
+		TotalEvents:   1,
+		IssueCount:    1,
+		Issues: []runtimepkg.ToolErrorDiagnosticIssue{{
+			Fingerprint:       "read_file:permission denied",
+			ToolName:          "read_file",
+			CanonicalToolName: "read_file",
+			NormalizedError:   "permission denied",
+			LatestError:       "permission denied",
+			Count:             1,
+		}},
+	})
+
+	output := captureStdoutForTest(t, func() { runDoctorWithReport("", "", "", "all", cli.OutputText) })
+	for _, want := range []string{
+		"Tool Error Diagnostics Report",
+		"Sessions: 3",
+		"Issues: 3",
+		"session-a",
+		"agent-b",
+		"bash:exit status <number>",
+		"agent:connect: connection refused",
+		"read_file:permission denied",
+		".tastecode/diagnostics",
+		"BUG_REPORT.md",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in report:\n%s", want, output)
+		}
+	}
+	for _, sessionID := range []string{"session-a", "agent-b"} {
+		if _, err := os.Stat(filepath.Join(tmpDir, ".tastecode", "doctor", sessionID, "BUG_REPORT.md")); err != nil {
+			t.Fatalf("expected bug report for %s: %v", sessionID, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, ".tastecode", "diagnostics", "session-a", "BUG_REPORT.md")); err != nil {
+		t.Fatalf("expected workspace diagnostics bug report: %v", err)
 	}
 }
 
@@ -1067,6 +1152,7 @@ func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 	for _, want := range []string{
 		"Start live GSD codebase mapping now",
 		"do not stop at the static first-pass scan",
+		"codebase_explore",
 		"knowledge_graph_status",
 		"STACK.md, STRUCTURE.md, ARCHITECTURE.md, INTEGRATIONS.md, TESTING.md, CONVENTIONS.md, and CONCERNS.md",
 		"focused lanes",

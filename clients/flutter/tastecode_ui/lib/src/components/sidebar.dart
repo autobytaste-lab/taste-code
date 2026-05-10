@@ -1610,7 +1610,10 @@ class _ProjectHistoryTree extends StatefulWidget {
 }
 
 class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
+  static const int _collapsedHistoryLimit = 5;
+
   bool _hovered = false;
+  bool _showAllHistory = false;
 
   void _setHovered(bool value) {
     if (_hovered == value) {
@@ -1621,11 +1624,22 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
     });
   }
 
+  void _toggleShowAllHistory() {
+    setState(() {
+      _showAllHistory = !_showAllHistory;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final history = widget.history;
     final filteredHistory = widget.filteredHistory;
     final loading = widget.loading;
+    final canToggleHistory = filteredHistory.length > _collapsedHistoryLimit;
+    final visibleHistory = canToggleHistory && !_showAllHistory
+        ? filteredHistory.take(_collapsedHistoryLimit).toList()
+        : filteredHistory;
+    final hiddenHistoryCount = filteredHistory.length - visibleHistory.length;
     return MouseRegion(
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
@@ -1693,13 +1707,43 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                       ),
                     ),
                   )
-                else
-                  for (final item in filteredHistory)
+                else ...[
+                  for (final item in visibleHistory)
                     _ProjectHistoryRow(
                       item: item,
                       onTap: widget.onOpenHistory,
                       onArchive: widget.onArchiveHistory,
                     ),
+                  if (canToggleHistory)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: _muted,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: _appFontWeight,
+                          ),
+                        ),
+                        onPressed: _toggleShowAllHistory,
+                        icon: Icon(
+                          _showAllHistory
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 16,
+                        ),
+                        label: Text(
+                          _showAllHistory
+                              ? 'Show less'
+                              : 'Show more ($hiddenHistoryCount)',
+                        ),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),

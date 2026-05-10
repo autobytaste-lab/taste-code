@@ -383,6 +383,33 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
+			Name:               "codebase_explore",
+			Description:        "Build a structured, evidence-backed read-only map of the current codebase for a task or focus area before doing targeted file reads.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"cwd":       map[string]interface{}{"type": "string", "description": "Workspace root or subdirectory to explore. Must stay under the current workspace."},
+					"root":      map[string]interface{}{"type": "string", "description": "Alias for cwd."},
+					"objective": map[string]interface{}{"type": "string", "description": "The task, bug, or question the exploration should optimize for."},
+					"focus": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{"all", "stack", "architecture", "quality", "risks", "entrypoints"},
+						"description": "Optional exploration lens.",
+					},
+					"paths": map[string]interface{}{
+						"type":        "array",
+						"items":       map[string]interface{}{"type": "string"},
+						"description": "Optional repo-relative or absolute paths to scope the map.",
+					},
+					"max_files":        map[string]interface{}{"type": "integer", "minimum": 1, "maximum": 50},
+					"include_snippets": map[string]interface{}{"type": "boolean"},
+					"refresh":          map[string]interface{}{"type": "boolean", "description": "Reserved for callers that want a fresh map; this tool is read-only."},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:               "model_registry_status",
 			Description:        "Inspect configured model providers, model entries, routing policy, and routing diagnostics.",
 			RequiredPermission: PermissionReadOnly,
