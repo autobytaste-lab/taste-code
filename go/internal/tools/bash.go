@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,15 +214,37 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
 	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
 	attachCommandStdin(cmd, input.stdinText())
-	var stdoutBuf, stderrBuf boundedOutputBuffer
-	stdoutBuf.limit = maxOutputBytes + 1
-	stderrBuf.limit = maxOutputBytes + 1
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-	err := cmd.Run()
 
-	stdout := truncateOutput(stdoutBuf.String())
-	stderr := truncateOutput(stderrBuf.String())
+	// Do not capture foreground output with os/exec pipes. Shell snippets often
+	// start long-lived background children (for example: `server & echo $! && curl ...`).
+	// Those children inherit stdout/stderr unless the snippet redirects every
+	// descriptor, and Go's Cmd.Wait waits for pipe-copy goroutines to observe EOF.
+	// A background child that keeps an inherited pipe open therefore makes the
+	// foreground tool call look stuck even after the shell itself has exited.
+	// Temporary files avoid that EOF dependency while preserving separate stdout
+	// and stderr capture for the shell's foreground work.
+	stdoutFile, stderrFile, cleanup, err := createForegroundCaptureFiles()
+	if err != nil {
+		return BashCommandOutput{}, err
+	}
+	defer cleanup()
+	cmd.Stdout = stdoutFile
+	cmd.Stderr = stderrFile
+
+	err = cmd.Run()
+	_ = stdoutFile.Close()
+	_ = stderrFile.Close()
+
+	stdoutRaw, stdoutReadErr := readLimitedFileString(stdoutFile.Name(), maxOutputBytes+1)
+	stderrRaw, stderrReadErr := readLimitedFileString(stderrFile.Name(), maxOutputBytes+1)
+	if stdoutReadErr != nil {
+		return BashCommandOutput{}, fmt.Errorf("read command stdout: %w", stdoutReadErr)
+	}
+	if stderrReadErr != nil {
+		return BashCommandOutput{}, fmt.Errorf("read command stderr: %w", stderrReadErr)
+	}
+	stdout := truncateOutput(stdoutRaw)
+	stderr := truncateOutput(stderrRaw)
 	interrupted := false
 	var returnCodeInterp *string
 
@@ -279,6 +302,39 @@ func (b *boundedOutputBuffer) Write(p []byte) (int, error) {
 
 func (b *boundedOutputBuffer) String() string {
 	return b.buf.String()
+}
+
+func createForegroundCaptureFiles() (*os.File, *os.File, func(), error) {
+	stdoutFile, err := os.CreateTemp("", "tastecode-fg-*.stdout")
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("create foreground stdout file: %w", err)
+	}
+	stderrFile, err := os.CreateTemp("", "tastecode-fg-*.stderr")
+	if err != nil {
+		_ = stdoutFile.Close()
+		_ = os.Remove(stdoutFile.Name())
+		return nil, nil, nil, fmt.Errorf("create foreground stderr file: %w", err)
+	}
+	cleanup := func() {
+		_ = stdoutFile.Close()
+		_ = stderrFile.Close()
+		_ = os.Remove(stdoutFile.Name())
+		_ = os.Remove(stderrFile.Name())
+	}
+	return stdoutFile, stderrFile, cleanup, nil
+}
+
+func readLimitedFileString(path string, limit int64) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 func shouldAutoInstallMissingTool(input BashCommandInput, output BashCommandOutput) bool {

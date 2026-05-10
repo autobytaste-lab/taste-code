@@ -278,6 +278,25 @@ func TestBashSeparatesAndBoundsOutput(t *testing.T) {
 	}
 }
 
+func TestForegroundBashDoesNotWaitForBackgroundChildDescriptors(t *testing.T) {
+	start := time.Now()
+	input := BashCommandInput{
+		Command:                   "sleep 2 & echo foreground-done",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("command should succeed: %v", err)
+	}
+	if strings.TrimSpace(output.Stdout) != "foreground-done" {
+		t.Fatalf("stdout = %q; want foreground-done", output.Stdout)
+	}
+	if elapsed := time.Since(start); elapsed > 800*time.Millisecond {
+		t.Fatalf("foreground command waited for background child descriptors: elapsed=%s", elapsed)
+	}
+}
+
 func TestBackgroundBashUsesDistinctOutputFiles(t *testing.T) {
 	runInBackground := true
 	input := BashCommandInput{

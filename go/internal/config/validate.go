@@ -593,3 +593,157 @@ func IsLegacyConfig(path string) bool {
 	base := filepath.Base(path)
 	return base == ".tastecode.json" || base == ".claude.json"
 }
+
+// SettingsValidationError describes a user-facing semantic settings validation error.
+type SettingsValidationError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// ValidateSettingsJSON validates a complete settings JSON document for values
+// that are syntactically valid JSON but unsafe or unsupported at runtime.
+func ValidateSettingsJSON(raw string) []SettingsValidationError {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return []SettingsValidationError{{Field: "$", Message: fmt.Sprintf("settings must be valid JSON: %v", err)}}
+	}
+	return ValidateSettingsMap(settings)
+}
+
+// ValidateSettingsMap validates semantic constraints for runtime settings.
+func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationError {
+	var errors []SettingsValidationError
+	add := func(field, message string) {
+		errors = append(errors, SettingsValidationError{Field: field, Message: message})
+	}
+	if settings == nil {
+		return errors
+	}
+
+	if raw, ok := settings["permissionMode"]; ok {
+		mode, ok := raw.(string)
+		if !ok {
+			add("permissionMode", "must be a string")
+		} else if _, err := ParsePermissionMode(mode); err != nil {
+			add("permissionMode", err.Error())
+		}
+	}
+	if raw, ok := settings["maxIterations"]; ok {
+		if n, ok := numberValue(raw); !ok {
+			add("maxIterations", "must be a number")
+		} else if n <= 0 {
+			add("maxIterations", "must be greater than 0")
+		}
+	}
+	if raw, ok := settings["webUI"]; ok {
+		web, ok := raw.(map[string]interface{})
+		if !ok {
+			add("webUI", "must be an object")
+		} else {
+			if host, ok := web["host"]; ok {
+				s, ok := host.(string)
+				if !ok {
+					add("webUI.host", "must be a string")
+				} else if strings.TrimSpace(s) == "" {
+					add("webUI.host", "must not be empty")
+				}
+			}
+			if n, ok := optionalNumber(web, "port", "webUI.port", add); ok && (n < 1 || n > 65535) {
+				add("webUI.port", "must be between 1 and 65535")
+			}
+			if n, ok := optionalNumber(web, "readHeaderTimeoutMs", "webUI.readHeaderTimeoutMs", add); ok && n < 1000 {
+				add("webUI.readHeaderTimeoutMs", "must be at least 1000")
+			}
+			defaultDepth := 0.0
+			if n, ok := optionalNumber(web, "fileTreeDefaultDepth", "webUI.fileTreeDefaultDepth", add); ok {
+				defaultDepth = n
+				if n < 0 {
+					add("webUI.fileTreeDefaultDepth", "must be greater than or equal to 0")
+				}
+			}
+			if n, ok := optionalNumber(web, "fileTreeMaxDepth", "webUI.fileTreeMaxDepth", add); ok {
+				if n < 0 {
+					add("webUI.fileTreeMaxDepth", "must be greater than or equal to 0")
+				}
+				if defaultDepth > 0 && n < defaultDepth {
+					add("webUI.fileTreeMaxDepth", "must be greater than or equal to webUI.fileTreeDefaultDepth")
+				}
+			}
+			if n, ok := optionalNumber(web, "chatHistoryLimit", "webUI.chatHistoryLimit", add); ok && (n < 1 || n > 1000) {
+				add("webUI.chatHistoryLimit", "must be between 1 and 1000")
+			}
+		}
+	}
+	if raw, ok := settings["httpClient"]; ok {
+		httpClient, ok := raw.(map[string]interface{})
+		if !ok {
+			add("httpClient", "must be an object")
+		} else if n, ok := optionalNumber(httpClient, "timeoutMs", "httpClient.timeoutMs", add); ok && n < 0 {
+			add("httpClient.timeoutMs", "must be greater than or equal to 0")
+		}
+	}
+	if raw, ok := settings["performance"]; ok {
+		perf, ok := raw.(map[string]interface{})
+		if !ok {
+			add("performance", "must be an object")
+		} else {
+			for _, key := range []string{"toolReadParallelism", "toolWriteParallelism", "searchParallelism", "explorerParallelism", "agentLaneParallelism", "mcpParallelismPerServer"} {
+				if n, ok := optionalNumber(perf, key, "performance."+key, add); ok && n < 0 {
+					add("performance."+key, "must be greater than or equal to 0")
+				}
+			}
+		}
+	}
+	if raw, ok := settings["knowledgeGraph"]; ok {
+		kg, ok := raw.(map[string]interface{})
+		if !ok {
+			add("knowledgeGraph", "must be an object")
+		} else {
+			if n, ok := optionalNumber(kg, "maxImpactDepth", "knowledgeGraph.maxImpactDepth", add); ok && (n < 1 || n > 5) {
+				add("knowledgeGraph.maxImpactDepth", "must be between 1 and 5")
+			}
+			if n, ok := optionalNumber(kg, "maxContextFiles", "knowledgeGraph.maxContextFiles", add); ok && n < 1 {
+				add("knowledgeGraph.maxContextFiles", "must be greater than 0")
+			}
+			if n, ok := optionalNumber(kg, "maxContextTokens", "knowledgeGraph.maxContextTokens", add); ok && n < 1 {
+				add("knowledgeGraph.maxContextTokens", "must be greater than 0")
+			}
+			if rawEmb, ok := kg["embeddings"]; ok {
+				emb, ok := rawEmb.(map[string]interface{})
+				if !ok {
+					add("knowledgeGraph.embeddings", "must be an object")
+				} else if n, ok := optionalNumber(emb, "dimensions", "knowledgeGraph.embeddings.dimensions", add); ok && (n < 16 || n > 1024) {
+					add("knowledgeGraph.embeddings.dimensions", "must be between 16 and 1024")
+				}
+			}
+		}
+	}
+	return errors
+}
+
+func optionalNumber(values map[string]interface{}, key, field string, add func(string, string)) (float64, bool) {
+	raw, ok := values[key]
+	if !ok {
+		return 0, false
+	}
+	n, ok := numberValue(raw)
+	if !ok {
+		add(field, "must be a number")
+		return 0, false
+	}
+	return n, true
+}
+
+func numberValue(raw interface{}) (float64, bool) {
+	switch v := raw.(type) {
+	case float64:
+		return v, true
+	case int:
+		return float64(v), true
+	case json.Number:
+		n, err := v.Float64()
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}

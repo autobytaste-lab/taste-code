@@ -250,6 +250,8 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/mobile/push/register", server.handlePushRegister)
 	mux.HandleFunc("/api/mobile/push/status", server.handlePushStatus)
 	mux.HandleFunc("/api/settings", server.handleSettings)
+	mux.HandleFunc("/api/settings/validate", server.handleSettingsValidate)
+	mux.HandleFunc("/api/settings/reset", server.handleSettingsReset)
 	mux.HandleFunc("/api/workspaces", server.handleWorkspaces)
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
@@ -460,14 +462,15 @@ type workspaceRequest struct {
 }
 
 type settingsResponse struct {
-	WebUI               config.WebUIConfig `json:"webUI"`
-	PermissionMode      string             `json:"permissionMode"`
-	SettingsPath        string             `json:"settingsPath,omitempty"`
-	RawJSON             string             `json:"rawJson,omitempty"`
-	ProjectSettingsPath string             `json:"projectSettingsPath,omitempty"`
-	ProjectRawJSON      string             `json:"projectRawJson,omitempty"`
-	UserSettingsPath    string             `json:"userSettingsPath,omitempty"`
-	UserRawJSON         string             `json:"userRawJson,omitempty"`
+	WebUI               config.WebUIConfig               `json:"webUI"`
+	PermissionMode      string                           `json:"permissionMode"`
+	SettingsPath        string                           `json:"settingsPath,omitempty"`
+	RawJSON             string                           `json:"rawJson,omitempty"`
+	ProjectSettingsPath string                           `json:"projectSettingsPath,omitempty"`
+	ProjectRawJSON      string                           `json:"projectRawJson,omitempty"`
+	UserSettingsPath    string                           `json:"userSettingsPath,omitempty"`
+	UserRawJSON         string                           `json:"userRawJson,omitempty"`
+	ValidationErrors    []config.SettingsValidationError `json:"validationErrors,omitempty"`
 }
 
 type settingsRequest struct {
@@ -475,6 +478,11 @@ type settingsRequest struct {
 	PermissionMode *string             `json:"permissionMode,omitempty"`
 	RawJSON        *string             `json:"rawJson,omitempty"`
 	SettingsScope  string              `json:"settingsScope,omitempty"`
+}
+
+type settingsValidationResponse struct {
+	OK     bool                             `json:"ok"`
+	Errors []config.SettingsValidationError `json:"errors"`
 }
 
 // ProviderChoice describes one selectable LLM provider profile for web clients.
@@ -1094,7 +1102,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, s.settingsResponse())
-	case http.MethodPost:
+	case http.MethodPost, http.MethodPut:
 		var req settingsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
@@ -1140,8 +1148,69 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, s.settingsResponse())
 	default:
-		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodPut)
 	}
+}
+
+func (s *Server) handleSettingsValidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req settingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	raw := ""
+	if req.RawJSON != nil {
+		raw = *req.RawJSON
+	} else {
+		settings := map[string]interface{}{}
+		if req.WebUI != nil {
+			settings["webUI"] = req.WebUI
+		}
+		if req.PermissionMode != nil {
+			settings["permissionMode"] = *req.PermissionMode
+		}
+		data, err := json.Marshal(settings)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		raw = string(data)
+	}
+	errors := config.ValidateSettingsJSON(raw)
+	writeJSON(w, http.StatusOK, settingsValidationResponse{OK: len(errors) == 0, Errors: errors})
+}
+
+func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req settingsRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	targetDir, err := s.settingsDirForScope(req.SettingsScope)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, _, err := config.WriteSettingsJSON(targetDir, config.DefaultSettingsJSON); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.Settings = config.DefaultWebUIConfig()
+	s.cfg.PermissionMode = config.PermissionDangerFullAccess.String()
+	if s.cfg.SetPermissionMode != nil {
+		if err := s.cfg.SetPermissionMode(config.PermissionDangerFullAccess); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.settingsResponse())
 }
 
 func (s *Server) settingsResponse() settingsResponse {
@@ -1154,6 +1223,7 @@ func (s *Server) settingsResponse() settingsResponse {
 		resp.ProjectRawJSON = raw
 		resp.SettingsPath = resp.ProjectSettingsPath
 		resp.RawJSON = raw
+		resp.ValidationErrors = config.ValidateSettingsJSON(raw)
 	}
 	if path, raw, err := config.ReadSettingsJSON(s.userSettingsDir()); err == nil {
 		resp.UserSettingsPath = filepath.ToSlash(path)
@@ -1192,6 +1262,9 @@ func (s *Server) saveRawSettings(raw string, scope string) error {
 		}
 		nextMode = &next
 	}
+	if errors := config.ValidateSettingsMap(settings); len(errors) > 0 {
+		return fmt.Errorf("settings validation failed: %s", formatSettingsValidationErrors(errors))
+	}
 	if _, _, err := config.WriteSettingsJSON(targetDir, raw); err != nil {
 		return err
 	}
@@ -1205,6 +1278,18 @@ func (s *Server) saveRawSettings(raw string, scope string) error {
 		s.cfg.PermissionMode = nextMode.String()
 	}
 	return nil
+}
+
+func formatSettingsValidationErrors(errors []config.SettingsValidationError) string {
+	parts := make([]string, 0, len(errors))
+	for _, err := range errors {
+		if strings.TrimSpace(err.Field) == "" {
+			parts = append(parts, err.Message)
+			continue
+		}
+		parts = append(parts, err.Field+": "+err.Message)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *Server) settingsDirForScope(scope string) (string, error) {

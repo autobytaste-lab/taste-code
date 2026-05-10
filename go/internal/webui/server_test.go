@@ -3250,3 +3250,44 @@ func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T)
 		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSettingsValidateEndpointReportsSemanticErrors(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/validate", strings.NewReader(`{"rawJson":"{\"webUI\":{\"port\":70000}}"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body settingsValidationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.OK || len(body.Errors) == 0 || body.Errors[0].Field != "webUI.port" {
+		t.Fatalf("unexpected validation response: %+v", body)
+	}
+}
+
+func TestSettingsResetEndpointRestoresDefaultSettings(t *testing.T) {
+	cwd := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: cwd, ConfigHome: t.TempDir(), Settings: config.WebUIConfig{Host: "0.0.0.0", Port: 9999}, PermissionMode: "workspace-write"})
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/reset", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.WebUI.Host != config.DefaultWebUIHost || body.WebUI.Port != config.DefaultWebUIPort {
+		t.Fatalf("webUI = %+v, want defaults", body.WebUI)
+	}
+	if body.PermissionMode != config.PermissionDangerFullAccess.String() {
+		t.Fatalf("permissionMode = %q", body.PermissionMode)
+	}
+	if !strings.Contains(body.RawJSON, `"webUI"`) || !strings.Contains(body.RawJSON, `"permissionMode"`) {
+		t.Fatalf("raw JSON was not default settings: %s", body.RawJSON)
+	}
+}
