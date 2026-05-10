@@ -5339,6 +5339,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     setState(() {
       _selectedArtifactPath = reviewPath;
+      _reviewDiffScope = reviewScopeForSelectedArtifact(
+        currentScope: _reviewDiffScope,
+        selectedPath: reviewPath,
+        latestTurnSummary: _latestTurnChangeSummary,
+      );
       _rightPanelVisible = true;
       _reviewTabOpen = true;
       _reviewMode = ReviewPanelMode.review;

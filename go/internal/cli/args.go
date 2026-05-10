@@ -220,6 +220,7 @@ type Monitor struct {
 	Token         string
 	RetentionDays int
 	StorePath     string
+	Pprof         bool
 }
 
 func (*Monitor) isCliAction() {}
@@ -921,6 +922,8 @@ func parseMonitorArgs(args []string) (CliAction, error) {
 			i++
 		case strings.HasPrefix(arg, "--store="):
 			monitor.StorePath = strings.TrimPrefix(arg, "--store=")
+		case arg == "--pprof":
+			monitor.Pprof = true
 		default:
 			return nil, fmt.Errorf("unknown monitor option: %s", arg)
 		}

@@ -67,6 +67,11 @@ func (t *SessionTracer) RecordToolStarted(iteration int, toolName string) {
 
 // RecordToolFinished records that a tool execution has finished.
 func (t *SessionTracer) RecordToolFinished(iteration int, toolName string, isError bool) {
+	t.RecordToolFinishedWithDuration(iteration, toolName, isError, -1)
+}
+
+// RecordToolFinishedWithDuration records that a tool execution has finished with elapsed runtime.
+func (t *SessionTracer) RecordToolFinishedWithDuration(iteration int, toolName string, isError bool, durationMs int64) {
 	if t.sink == nil {
 		return
 	}
@@ -74,6 +79,9 @@ func (t *SessionTracer) RecordToolFinished(iteration int, toolName string, isErr
 		"iteration": iteration,
 		"tool_name": toolName,
 		"is_error":  isError,
+	}
+	if durationMs >= 0 {
+		attrs["duration_ms"] = durationMs
 	}
 	t.record("tool_execution_finished", attrs)
 }

@@ -451,6 +451,26 @@ extension ReviewDiffScopePresentation on ReviewDiffScope {
   }
 }
 
+ReviewDiffScope reviewScopeForSelectedArtifact({
+  required ReviewDiffScope currentScope,
+  required String selectedPath,
+  required TurnToolSummary? latestTurnSummary,
+}) {
+  final trimmed = selectedPath.trim();
+  final summary = latestTurnSummary;
+  if (trimmed.isEmpty || summary == null || !summary.hasChanges) {
+    return currentScope;
+  }
+  final latestDiffFiles = parseReviewDiffFiles(summary.rawDiff);
+  if (latestDiffFiles
+          .any((file) => artifactPathMatchesDiff(trimmed, file.path)) ||
+      summary.changedFiles
+          .any((file) => artifactPathMatchesDiff(trimmed, file.path))) {
+    return ReviewDiffScope.latestTurn;
+  }
+  return currentScope;
+}
+
 class _BrowserPanelTab {
   const _BrowserPanelTab({
     required this.id,

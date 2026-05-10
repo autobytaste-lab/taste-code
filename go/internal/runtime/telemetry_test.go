@@ -100,6 +100,28 @@ func TestSessionTracerRecordsTurnFailureStage(t *testing.T) {
 	}
 }
 
+func TestSessionTracerRecordsToolDuration(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordToolFinishedWithDuration(3, "bash", true, 42)
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "tool_execution_finished" {
+		t.Fatalf("trace record = %#v, want tool_execution_finished", record)
+	}
+	if got := record.Attributes["duration_ms"]; got != int64(42) {
+		t.Fatalf("duration_ms = %v, want 42", got)
+	}
+	if got := record.Attributes["is_error"]; got != true {
+		t.Fatalf("is_error = %v, want true", got)
+	}
+}
+
 func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)

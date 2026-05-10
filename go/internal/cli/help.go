@@ -17,7 +17,7 @@ func RenderHelp() string {
 	b.WriteString("      Start the interactive REPL\n")
 	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]\n")
 	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
-	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS]\n")
+	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--pprof]\n")
 	b.WriteString("      Start central runtime monitor coordinator\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
@@ -153,10 +153,11 @@ func RenderHelpTopic(topic string) string {
 
 	case "monitor":
 		return `Monitor
-  Usage            tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--store PATH]
+  Usage            tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--store PATH] [--pprof]
   Purpose          start the central read-only runtime monitor coordinator
   Dashboard        /admin/monitor
-  APIs             /admin/monitor/v1/runtimes · /admin/monitor/v1/runtime-stream
+  APIs             /admin/monitor/v1/runtimes · /admin/monitor/v1/runtime-stream · /admin/monitor/metrics
+  Debug            /admin/monitor/debug/pprof/* when --pprof is set
   Defaults         host 127.0.0.1 · port 8775 · retention 30 days
   Security         requires Authorization: Bearer KEY for dashboard, APIs, and runtime ingest`
 

@@ -7,6 +7,30 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  test(
+      'linkifyBareHttpUrlsForMarkdown turns plain http urls into clickable links',
+      () {
+    expect(
+      linkifyBareHttpUrlsForMarkdown('Open https://example.com/demo.'),
+      'Open [https://example.com/demo](https://example.com/demo).',
+    );
+    expect(
+      linkifyBareHttpUrlsForMarkdown(
+          'Already [site](https://example.com/demo)'),
+      'Already [site](https://example.com/demo)',
+    );
+    expect(
+      linkifyBareHttpUrlsForMarkdown('Code `https://example.com/demo`'),
+      'Code `https://example.com/demo`',
+    );
+  });
+
+  test('browser target helpers accept http urls for right-panel tabs', () {
+    expect(isBrowserPreviewableTarget('https://example.com/page'), isTrue);
+    expect(browserUriForTarget('https://example.com/page', '/repo').toString(),
+        'https://example.com/page');
+  });
+
   test('summarizeToolInput extracts file paths from JSON input', () {
     expect(summarizeToolInput('{"path":"lib/main.dart"}'), 'lib/main.dart');
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
@@ -2364,6 +2388,41 @@ diff --git a/lib/main.dart b/lib/main.dart
     expect(files.single.lines[2].oldNumber, 11);
     expect(files.single.lines[3].kind, ReviewDiffLineKind.added);
     expect(files.single.lines[3].newNumber, 11);
+  });
+
+  test('selecting latest-turn file switches review scope from default branch',
+      () {
+    const rawDiff = '''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1 +1 @@
+-old
++new
+''';
+    const summary = TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/main.dart', added: 1, removed: 1),
+      ],
+      rawDiff: rawDiff,
+    );
+
+    expect(
+      reviewScopeForSelectedArtifact(
+        currentScope: ReviewDiffScope.defaultBranch,
+        selectedPath: '/repo/lib/main.dart',
+        latestTurnSummary: summary,
+      ),
+      ReviewDiffScope.latestTurn,
+    );
+    expect(
+      reviewScopeForSelectedArtifact(
+        currentScope: ReviewDiffScope.defaultBranch,
+        selectedPath: 'lib/other.dart',
+        latestTurnSummary: summary,
+      ),
+      ReviewDiffScope.defaultBranch,
+    );
   });
 
   test('buildTurnToolSummary reports changed files and raw diffs', () {

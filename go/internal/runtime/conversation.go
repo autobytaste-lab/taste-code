@@ -329,6 +329,9 @@ func WithStreamCallback(callback func(types.AssistantEvent)) RunOption {
 // RunTurn executes a single conversation turn: sends user input to the LLM,
 // streams the response, executes any tool calls, and handles compaction.
 func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opts ...RunOption) (*types.TurnSummary, error) {
+	recordRuntimeTurnStarted()
+	defer recordRuntimeTurnFinished()
+
 	runOpts := applyRunOptions(opts...)
 	lastRoleBeforeRepair := types.MessageRole("")
 	if lastMsg := r.session.LastMessage(); lastMsg != nil {
@@ -1093,6 +1096,8 @@ func emitToolResult(streamCallback func(types.AssistantEvent), result types.Conv
 // executeTool executes a single tool use event and returns the result message.
 func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.AssistantEvent, abortSignal *HookAbortSignal) (types.ConversationMessage, error) {
 	started := time.Now()
+	recordRuntimeToolStarted()
+	defer recordRuntimeToolFinished()
 	// Record tool started telemetry
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordToolStarted(r.currentIteration, tu.ToolName)
@@ -1204,7 +1209,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	if err != nil {
 		// Record tool finished telemetry (error path)
 		if r.sessionTracer != nil {
-			r.sessionTracer.RecordToolFinished(r.currentIteration, tu.ToolName, true)
+			r.sessionTracer.RecordToolFinishedWithDuration(r.currentIteration, tu.ToolName, true, time.Since(started).Milliseconds())
 		}
 		r.logError("tool.failed", err,
 			"session_id", r.session.SessionID,
@@ -1265,7 +1270,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 
 	// Record tool finished telemetry (success path)
 	if r.sessionTracer != nil {
-		r.sessionTracer.RecordToolFinished(r.currentIteration, tu.ToolName, false)
+		r.sessionTracer.RecordToolFinishedWithDuration(r.currentIteration, tu.ToolName, false, time.Since(started).Milliseconds())
 	}
 	r.logInfo("tool.completed",
 		"session_id", r.session.SessionID,

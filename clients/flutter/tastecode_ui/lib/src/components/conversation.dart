@@ -2127,7 +2127,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MarkdownBody(
-      data: text,
+      data: linkifyBareHttpUrlsForMarkdown(text),
       selectable: selectable,
       softLineBreak: true,
       fitContent: false,
@@ -2199,7 +2199,7 @@ class _StreamingAssistantMarkdownBlockState
             key: ValueKey('stream-md-section-$_generation-$index'),
             delay: _streamingSectionDelay(index),
             child: MarkdownBody(
-              data: sections[index],
+              data: linkifyBareHttpUrlsForMarkdown(sections[index]),
               selectable: false,
               softLineBreak: true,
               fitContent: false,
@@ -2250,6 +2250,108 @@ void _copyMarkdownHref(String? href) {
     return;
   }
   Clipboard.setData(ClipboardData(text: value));
+}
+
+String linkifyBareHttpUrlsForMarkdown(String markdown) {
+  if (markdown.isEmpty ||
+      (!markdown.contains('http://') && !markdown.contains('https://'))) {
+    return markdown;
+  }
+  final buffer = StringBuffer();
+  var inFence = false;
+  final lines = markdown.split('\n');
+  for (var index = 0; index < lines.length; index += 1) {
+    final line = lines[index];
+    if (line.trimLeft().startsWith('```')) {
+      buffer.write(line);
+      inFence = !inFence;
+    } else {
+      buffer.write(inFence ? line : _linkifyBareHttpUrlsInLine(line));
+    }
+    if (index < lines.length - 1) {
+      buffer.write('\n');
+    }
+  }
+  return buffer.toString();
+}
+
+String _linkifyBareHttpUrlsInLine(String line) {
+  const sentry = '\u0007';
+  if (!line.contains('http://') && !line.contains('https://')) {
+    return line;
+  }
+  final buffer = StringBuffer();
+  final urlPattern = RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
+  var index = 0;
+  for (final match in urlPattern.allMatches(line)) {
+    final start = match.start;
+    final end = match.end;
+    if (_isInsideInlineCode(line, start) ||
+        _isAlreadyMarkdownLinkUrl(line, start, end) ||
+        _isAlreadyAutolinked(line, start, end)) {
+      buffer
+        ..write(line.substring(index, start))
+        ..write(match.group(0));
+      index = end;
+      continue;
+    }
+    final rawUrl = match.group(0)!;
+    final trailing = _splitTrailingUrlPunctuation(rawUrl);
+    final url = trailing.$1;
+    if (url.isEmpty) {
+      buffer
+        ..write(line.substring(index, start))
+        ..write(rawUrl);
+      index = end;
+      continue;
+    }
+    buffer
+      ..write(line.substring(index, start))
+      ..write('[')
+      ..write(url.replaceAll(']', r'\]'))
+      ..write('](')
+      ..write(url.replaceAll(')', r'\)'))
+      ..write(')')
+      ..write(trailing.$2.replaceAll(sentry, ''));
+    index = end;
+  }
+  buffer.write(line.substring(index));
+  return buffer.toString();
+}
+
+(String, String) _splitTrailingUrlPunctuation(String rawUrl) {
+  var url = rawUrl;
+  var trailing = '';
+  while (url.isNotEmpty && RegExp(r'[.,!?;:]').hasMatch(url[url.length - 1])) {
+    trailing = url[url.length - 1] + trailing;
+    url = url.substring(0, url.length - 1);
+  }
+  return (url, trailing);
+}
+
+bool _isInsideInlineCode(String line, int offset) {
+  var ticks = 0;
+  for (var i = 0; i < offset; i += 1) {
+    if (line.codeUnitAt(i) == 0x60) {
+      ticks += 1;
+    }
+  }
+  return ticks.isOdd;
+}
+
+bool _isAlreadyMarkdownLinkUrl(String line, int start, int end) {
+  return start > 0 &&
+      line[start - 1] == '(' &&
+      end < line.length &&
+      line[end] == ')' &&
+      line.substring(0, start).lastIndexOf('](') >= 0;
+}
+
+bool _isAlreadyAutolinked(String line, int start, int end) {
+  return start > 0 &&
+      line[start - 1] == '<' &&
+      end < line.length &&
+      line[end] == '>';
 }
 
 MarkdownStyleSheet _assistantMarkdownStyleSheet(

@@ -218,7 +218,7 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 		return err
 	}
 	defer store.Close()
-	coord := monitorpkg.NewCoordinator(monitorpkg.CoordinatorConfig{Store: store, AdminToken: action.Token, MaxPayloadBytes: 1024 * 1024})
+	coord := monitorpkg.NewCoordinator(monitorpkg.CoordinatorConfig{Store: store, AdminToken: action.Token, MaxPayloadBytes: 1024 * 1024, EnablePprof: action.Pprof})
 	addr := net.JoinHostPort(action.Host, strconv.Itoa(action.Port))
 	httpServer := &http.Server{Addr: addr, Handler: coord, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -2596,6 +2596,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		"log_path", monitor.Path(),
 	)
 	if agentCfg, ok := monitorAgentConfigFromFeature(cfg.FeatureConfig, cwd, client.Provider().String(), client.Model()); ok {
+		agentCfg.SnapshotProvider = func(snapshot monitorpkg.RuntimeSnapshotPayload) monitorpkg.RuntimeSnapshotPayload {
+			counters := runtimepkg.RuntimeMonitorCounters()
+			snapshot.ActiveTurns = counters.ActiveTurns
+			snapshot.ActiveTools = counters.ActiveTools
+			if counters.ActiveTurns > 0 {
+				snapshot.ActiveSessions = 1
+			}
+			return snapshot
+		}
 		agent := monitorpkg.NewAgent(agentCfg)
 		monitorCtx, monitorCancel := context.WithCancel(context.Background())
 		defer monitorCancel()

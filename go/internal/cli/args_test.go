@@ -2768,7 +2768,7 @@ func TestConfigLoaderDiscover_StandardPaths(t *testing.T) {
 }
 
 func TestParseMonitorCommand(t *testing.T) {
-	action, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1", "--port", "9999", "--token", "secret", "--retention-days", "14"})
+	action, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1", "--port", "9999", "--token", "secret", "--retention-days", "14", "--pprof"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
@@ -2776,7 +2776,7 @@ func TestParseMonitorCommand(t *testing.T) {
 	if !ok {
 		t.Fatalf("action = %T, want *Monitor", action)
 	}
-	if monitor.Host != "127.0.0.1" || monitor.Port != 9999 || monitor.Token != "secret" || monitor.RetentionDays != 14 {
+	if monitor.Host != "127.0.0.1" || monitor.Port != 9999 || monitor.Token != "secret" || monitor.RetentionDays != 14 || !monitor.Pprof {
 		t.Fatalf("monitor = %+v", monitor)
 	}
 }

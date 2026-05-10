@@ -98,6 +98,92 @@ func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	}
 }
 
+func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
+	coord := newTestCoordinator(t, "secret")
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime"})}); err != nil {
+		t.Fatalf("hello: %v", err)
+	}
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{MemoryBytes: 1024, HeapSysBytes: 2048, Goroutines: 12, ActiveTools: 2, Provider: "openai", Model: "gpt"})}); err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "failed", ToolName: "bash", Message: "exit status 1"})}); err != nil {
+		t.Fatalf("event: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/monitor/metrics", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	coord.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"tastecode_runtime_memory_bytes{runtime_id=\"runtime-1\"} 1024",
+		"tastecode_runtime_heap_sys_bytes{runtime_id=\"runtime-1\"} 2048",
+		"tastecode_runtime_active_tools{runtime_id=\"runtime-1\"} 2",
+		"tastecode_monitor_events_total{runtime_id=\"runtime-1\",type=\"tool_event\"} 1",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestCoordinatorRedactsStoredMonitorEvents(t *testing.T) {
+	coord := newTestCoordinator(t, "secret")
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime"})}); err != nil {
+		t.Fatalf("hello: %v", err)
+	}
+	payload := EventPayload{
+		Kind:      "failed",
+		ToolName:  "bash",
+		Message:   "authorization: Bearer abc123",
+		RawInput:  "TOKEN=abc123 command",
+		RawOutput: "api_key: secret-value",
+		Attributes: map[string]any{
+			"token":  "abc123",
+			"nested": map[string]any{"password": "pw"},
+		},
+	}
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, payload)}); err != nil {
+		t.Fatalf("event: %v", err)
+	}
+	events, err := coord.store.ListEvents(EventFilter{RuntimeID: "runtime-1", Type: MessageToolEvent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	body := string(events[0].Payload)
+	if strings.Contains(body, "abc123") || strings.Contains(body, "secret-value") || strings.Contains(body, `"pw"`) {
+		t.Fatalf("event payload was not redacted: %s", body)
+	}
+	if !strings.Contains(body, redactedValue) {
+		t.Fatalf("event payload missing redaction marker: %s", body)
+	}
+}
+
+func TestCoordinatorPprofIsOptIn(t *testing.T) {
+	coord := newTestCoordinator(t, "secret")
+	req := httptest.NewRequest(http.MethodGet, "/admin/monitor/debug/pprof/goroutine?debug=1", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	coord.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled pprof status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	enabled := newTestCoordinator(t, "secret")
+	enabled.enablePprof = true
+	rec = httptest.NewRecorder()
+	enabled.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enabled pprof status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func newTestCoordinator(t *testing.T, token string) *Coordinator {
 	t.Helper()
 	store := openTestStore(t)
