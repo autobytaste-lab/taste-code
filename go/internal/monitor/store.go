@@ -41,6 +41,12 @@ type EventRecord struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 
+type EventTypeCount struct {
+	RuntimeID string `json:"runtimeId"`
+	Type      string `json:"type"`
+	Count     int64  `json:"count"`
+}
+
 type EventFilter struct {
 	RuntimeID string
 	Type      string
@@ -217,6 +223,27 @@ func (s *Store) ListEvents(filter EventFilter) ([]EventRecord, error) {
 		return nil, err
 	}
 	return records, nil
+}
+
+func (s *Store) CountEventsByRuntimeType() ([]EventTypeCount, error) {
+	rows, err := s.db.Query(`SELECT runtime_id, type, COUNT(*) FROM monitor_events GROUP BY runtime_id, type ORDER BY runtime_id, type`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var counts []EventTypeCount
+	for rows.Next() {
+		var count EventTypeCount
+		if err := rows.Scan(&count.RuntimeID, &count.Type, &count.Count); err != nil {
+			return nil, err
+		}
+		counts = append(counts, count)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 func (s *Store) CleanupBefore(cutoff time.Time) (int64, error) {

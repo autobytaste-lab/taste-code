@@ -18,73 +18,116 @@
         <span>TasteCode</span>
       </a>
       <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#simulator">Simulator</a>
         <a href="#features">Features</a>
+        <a href="#tui-startup">TUI</a>
+        <a href="#macos">macOS</a>
         <a href="#use-cases">Use cases</a>
-        <a href="#comparison">Compare</a>
-        <a href="#partners">Partners</a>
-        <a href="#providers">LLM</a>
-        <a href="#reviews">Reviews</a>
-        <a href="#roadmap">Mobile</a>
         <a href="#download">Download</a>
       </nav>
       <a class="header-cta" href="#pricing">Get started</a>
     </header>
 
     <main id="top">
-      <section class="hero section-shell reveal">
+      <section id="simulator" class="hero section-shell reveal">
         <div class="hero-copy">
           <div class="eyebrow"><span class="pulse-dot"></span> TasteCode TUI + tastecode_ui macOS app</div>
-          <h1>Ship code from terminal speed to desktop clarity.</h1>
+          <h1>TasteCode</h1>
           <p class="hero-lede">
-            TasteCode is a coding agent workspace for builders who want a fast terminal TUI,
-            a visual macOS client, and a roadmap-driven workflow for turning project ideas into shipped software.
+            A local AI coding workspace that gives you a fast terminal TUI and a visual macOS app
+            over the same Go runtime. Plan, edit, test, review, and control agent work without
+            losing the command-line loop.
           </p>
           <div class="hero-actions">
-            <a class="button primary" href="#pricing">Start coding</a>
-            <a class="button secondary" href="#features">Explore features</a>
+            <a class="button primary" href="#download">Get macOS app</a>
+            <a class="button secondary" href="#features">See workflow</a>
           </div>
           <dl class="hero-stats" aria-label="TasteCode highlights">
-            <div><dt>2</dt><dd>TUI + desktop surfaces</dd></div>
-            <div><dt>8+</dt><dd>agent workflow tools</dd></div>
-            <div><dt>24/7</dt><dd>roadmap-ready automation</dd></div>
+            <div><dt>1</dt><dd>local runtime</dd></div>
+            <div><dt>2</dt><dd>TUI + macOS surfaces</dd></div>
+            <div><dt>4</dt><dd>review and control panes</dd></div>
           </dl>
         </div>
 
-        <div class="product-stage" aria-label="Animated TasteCode product preview">
-          <div class="orb orb-one"></div>
-          <div class="orb orb-two"></div>
-          <div class="mac-window float-card">
+        <div class="app-simulator" aria-label="TasteCode app simulator">
+          <div class="sim-window">
             <div class="window-topbar">
               <span class="window-dot red"></span>
               <span class="window-dot yellow"></span>
               <span class="window-dot green"></span>
-              <span class="window-title">tastecode_ui · macOS</span>
+              <span class="window-title">tastecode_ui · connected to tastecode web</span>
             </div>
-            <div class="app-preview real-ui-preview">
-              <aside class="preview-sidebar">
-                <b>Projects</b>
-                <span class="active"></span><span></span><span></span><span></span>
-                <small>History · Todos · Plugins</small>
+            <div class="sim-tabs" role="tablist" aria-label="Simulator views">
+              <button class="sim-tab active" type="button" data-sim-tab="tui" role="tab" aria-selected="true">TUI</button>
+              <button class="sim-tab" type="button" data-sim-tab="macos" role="tab" aria-selected="false">macOS App</button>
+              <button class="sim-tab" type="button" data-sim-tab="review" role="tab" aria-selected="false">Review</button>
+              <button class="sim-tab" type="button" data-sim-tab="terminal" role="tab" aria-selected="false">Terminal</button>
+            </div>
+            <div class="sim-shell">
+              <aside class="sim-rail" aria-label="Workspace state">
+                <b>taste-code</b>
+                <span class="live-pill">runtime online</span>
+                <span>gpt-4.1</span>
+                <span>workspace-write</span>
+                <span>127.0.0.1:8765</span>
               </aside>
-              <section class="preview-chat">
-                <div class="desktop-toolbar">
-                  <span>Update</span><span>GSD</span><span>Terminal</span><span>Logs</span>
-                </div>
-                <div class="message user">What should I build with taste-code?</div>
-                <div class="message assistant">Reviewing workspace, roadmap, and tool permissions…</div>
-                <div class="tool-row"><b>grep</b><span>go/internal/tui · clients/flutter/tastecode_ui</span></div>
-                <div class="terminal-card tui-startup">
-                  <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
-                  <code>provider • model</code>
-                  <code>cwd /Users/dev/autobytaste/taste-code</code>
-                  <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
-                  <code class="terminal-footer">↑ ready | model | taste-code | workspace-write · ctrl+o details</code>
-                </div>
+              <section class="sim-stage">
+                <article class="sim-pane active" data-sim-pane="tui">
+                  <div class="sim-pane-header">
+                    <b>TasteCode TUI</b>
+                    <small>keyboard-first agent loop</small>
+                  </div>
+                  <div class="terminal-card simulator-terminal">
+                    <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
+                    <code>openai-compatible · gpt-4.1</code>
+                    <code>cwd /Users/dev/autobytaste/taste-code</code>
+                    <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
+                    <code class="tool-activity" data-sim-activity>◆ Tools running · 3 tools · Executing $ npm run check</code>
+                    <code class="terminal-footer">↑ ready | gpt-4.1 | taste-code | workspace-write · ctrl+o details</code>
+                  </div>
+                </article>
+                <article class="sim-pane" data-sim-pane="macos">
+                  <div class="sim-pane-header">
+                    <b>macOS workspace</b>
+                    <small>visual state over the same runtime</small>
+                  </div>
+                  <div class="macos-mini-layout">
+                    <div class="mini-sidebar"><span class="active">Project chat</span><span>Explore codebase</span><span>Review changes</span><span>Server control</span></div>
+                    <div class="mini-chat">
+                      <div class="message user">Update the landing simulator.</div>
+                      <div class="message assistant">Reading landing files and app docs, then applying focused edits.</div>
+                      <div class="tool-row"><b>edit</b><span>landing/tastecode/index.html · styles.css · app.js</span></div>
+                    </div>
+                  </div>
+                </article>
+                <article class="sim-pane" data-sim-pane="review">
+                  <div class="sim-pane-header">
+                    <b>Review panel</b>
+                    <small>diffs, todos, checks, and risk summary</small>
+                  </div>
+                  <div class="review-sim-grid">
+                    <div><b>Changed files</b><span>index.html</span><span>styles.css</span><span>app.js</span></div>
+                    <div><b>Checks</b><span class="ok">npm run check</span><span class="ok">responsive scan</span><span class="warn">visual smoke</span></div>
+                    <div><b>Next action</b><p>Open the simulator, switch panes, confirm copy, and review mobile layout.</p></div>
+                  </div>
+                </article>
+                <article class="sim-pane" data-sim-pane="terminal">
+                  <div class="sim-pane-header">
+                    <b>Terminal + Server Control</b>
+                    <small>runtime health, pairing, logs, and commands</small>
+                  </div>
+                  <div class="server-sim-grid">
+                    <div class="status-list"><span>Runtime: online</span><span>LAN URL: available</span><span>Pairing: 04:58 left</span></div>
+                    <div class="terminal-card">
+                      <code>$ ./server.sh</code>
+                      <code>✓ TasteCode runtime is ready at http://127.0.0.1:8765</code>
+                      <code>✓ Flutter macOS app connected</code>
+                    </div>
+                  </div>
+                </article>
               </section>
             </div>
           </div>
-          <div class="mini-card mini-card-left">TUI agent<br /><strong>plan → edit → test</strong></div>
-          <div class="mini-card mini-card-right">Roadmap<br /><strong>Now · Next · Later</strong></div>
         </div>
       </section>
 

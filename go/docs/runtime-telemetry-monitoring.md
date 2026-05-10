@@ -111,8 +111,20 @@ Use the slash command layer to inspect and trigger follow-up debugging:
 Start a local coordinator:
 
 ```sh
-go run ./cmd/tastecode monitor --host 127.0.0.1 --port 8775 --token "$TASTECODE_MONITOR_TOKEN"
+go run ./cmd/tastecode monitor \
+  --host 127.0.0.1 \
+  --port 8775 \
+  --token "$TASTECODE_MONITOR_TOKEN"
 ```
+
+Useful flags:
+
+- `--token KEY`: required bearer token for the dashboard, APIs, runtime ingest WebSocket, metrics, and pprof.
+- `--host HOST`: bind address. Default: `127.0.0.1`.
+- `--port PORT`: bind port. Default: `8775`.
+- `--retention-days DAYS`: delete old monitor events at startup. Default: `30`.
+- `--store PATH`: SQLite store path. Default: `<cwd>/.tastecode/monitor.sqlite`.
+- `--pprof`: expose coordinator-process pprof routes under `/admin/monitor/debug/pprof/`.
 
 Dashboard:
 
@@ -120,19 +132,79 @@ Dashboard:
 http://127.0.0.1:8775/admin/monitor
 ```
 
-Runtime stream endpoint:
+Runtime ingest stream:
 
 ```text
 ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream
 ```
 
-The monitor agent sends:
+Read APIs:
+
+```text
+GET /admin/monitor/v1/runtimes
+GET /admin/monitor/v1/runtimes/<runtime-id>
+GET /admin/monitor/v1/events?runtime_id=<runtime-id>&type=<event-type>
+GET /admin/monitor/v1/diagnostics
+GET /admin/monitor/v1/logs
+GET /admin/monitor/metrics
+```
+
+All monitor HTTP and WebSocket requests must include:
+
+```text
+Authorization: Bearer $TASTECODE_MONITOR_TOKEN
+```
+
+Prometheus-style metrics endpoint:
+
+```text
+http://127.0.0.1:8775/admin/monitor/metrics
+```
+
+Exported metric families:
+
+- `tastecode_monitor_runtimes{status}`: number of known runtimes by status.
+- `tastecode_runtime_info{runtime_id,name,host,workspace,status,provider,model}`: static runtime identity labels; value is always `1`.
+- `tastecode_runtime_memory_bytes{runtime_id}`: current runtime heap allocation bytes.
+- `tastecode_runtime_heap_sys_bytes{runtime_id}`: runtime heap bytes obtained from the OS.
+- `tastecode_runtime_heap_objects{runtime_id}`: allocated heap object count.
+- `tastecode_runtime_gc_cycles_total{runtime_id}`: completed GC cycle count.
+- `tastecode_runtime_last_gc_pause_ns{runtime_id}`: most recent GC pause in nanoseconds.
+- `tastecode_runtime_goroutines{runtime_id}`: current goroutine count.
+- `tastecode_runtime_uptime_seconds{runtime_id}`: runtime uptime.
+- `tastecode_runtime_active_sessions{runtime_id}`: active sessions reported by the runtime.
+- `tastecode_runtime_active_turns{runtime_id}`: active runtime turns.
+- `tastecode_runtime_active_tools{runtime_id}`: active tool executions.
+- `tastecode_monitor_events_total{runtime_id,type}`: monitor events stored by runtime and event type.
+
+Optional pprof endpoints are available only when the coordinator is started with `--pprof`:
+
+```sh
+go run ./cmd/tastecode monitor \
+  --host 127.0.0.1 \
+  --port 8775 \
+  --token "$TASTECODE_MONITOR_TOKEN" \
+  --pprof
+```
+
+```text
+http://127.0.0.1:8775/admin/monitor/debug/pprof/
+```
+
+The monitor agent sends these envelope types:
 
 - `runtime_hello`
 - `runtime_snapshot`
+- `session_event`
+- `turn_event`
+- `tool_event`
+- `diagnostic_event`
+- `log_event`
 - `runtime_shutdown`
 
-Current snapshots include heap allocation, goroutine count, uptime, provider, and model. These are enough to catch obvious process growth, stuck goroutines, reconnect loops, and offline runtimes.
+The runtime-side monitor agent currently emits `runtime_hello`, periodic `runtime_snapshot`, and `runtime_shutdown`. The protocol and coordinator can also ingest event/log envelopes for richer integrations.
+
+Current snapshots include CPU percent placeholder, memory allocation, heap allocation, heap reservation, heap objects, GC cycles, last GC pause, goroutine count, uptime, active sessions, active turn/tool counters, provider, and model. These are enough to catch obvious process growth, stuck goroutines, reconnect loops, and offline runtimes.
 
 Configure the runtime monitor in the runtime feature config:
 
@@ -294,8 +366,16 @@ Signal:
 Fields to inspect:
 
 - `memoryBytes`
+- `heapAllocBytes`
+- `heapSysBytes`
+- `heapObjects`
+- `gcCycles`
+- `lastGCPauseNs`
 - `goroutines`
 - `uptimeSeconds`
+- `activeSessions`
+- `activeTurns`
+- `activeTools`
 - `provider`
 - `model`
 
@@ -392,6 +472,29 @@ curl -H "Authorization: Bearer $TASTECODE_MONITOR_TOKEN" \
   http://127.0.0.1:8775/admin/monitor/v1/runtimes | jq
 ```
 
+### Inspect one runtime
+
+```sh
+curl -H "Authorization: Bearer $TASTECODE_MONITOR_TOKEN" \
+  http://127.0.0.1:8775/admin/monitor/v1/runtimes/<runtime-id> | jq
+```
+
+### Inspect monitor events
+
+```sh
+curl -H "Authorization: Bearer $TASTECODE_MONITOR_TOKEN" \
+  'http://127.0.0.1:8775/admin/monitor/v1/events?runtime_id=<runtime-id>&type=tool_event' | jq
+```
+
+Valid event type filters are `session_event`, `turn_event`, `tool_event`, `diagnostic_event`, `log_event`, and `runtime_shutdown`.
+
+### Scrape monitor metrics
+
+```sh
+curl -H "Authorization: Bearer $TASTECODE_MONITOR_TOKEN" \
+  http://127.0.0.1:8775/admin/monitor/metrics
+```
+
 ## Instrumentation Guidelines
 
 Add telemetry at boundaries, not inside every helper.
@@ -431,6 +534,19 @@ Avoid:
 
 When raw evidence is necessary, store it locally in diagnostics files and point the operator to the path.
 
+### Monitor event redaction
+
+The monitor coordinator redacts event, diagnostic, and log payloads before writing them to SQLite. Redaction applies to `session_event`, `turn_event`, `tool_event`, `diagnostic_event`, and `log_event` payloads; `runtime_hello` and `runtime_snapshot` identity/resource fields are stored as provided.
+
+Current redaction behavior:
+
+- Replaces map values whose key contains `token`, `secret`, `password`, or `api_key`, or whose normalized key is exactly `authorization`.
+- Replaces bearer tokens in strings such as `Authorization: Bearer <value>` with `Bearer [REDACTED]`.
+- Replaces common assignment forms such as `TOKEN=value`, `api_key: value`, `password=value`, and `secret: value`.
+- Walks nested objects and arrays in JSON payloads.
+
+Do not treat monitor redaction as a DLP boundary. It is a local safety net for common mistakes, not a guarantee that arbitrary command output, prompts, file contents, or third-party logs are secret-free.
+
 ## Recommended Alert Rules
 
 | Signal | Rule | Severity |
@@ -446,26 +562,33 @@ When raw evidence is necessary, store it locally in diagnostics files and point 
 | MCP lifecycle | Same server fails spawn or initialize 3 times | Warning |
 | trace sink | `repl.trace_sink_failed` | Warning |
 
-## Current Gaps
+## Current State and Gaps
 
-The current telemetry is useful for local debugging, but not yet a complete production observability stack.
+The current telemetry is useful for local debugging and now has a monitor metrics surface, richer runtime snapshots, pprof for the monitor coordinator, trace-level tool duration, runtime active turn/tool counters, and basic monitor-event redaction.
 
-Known gaps:
+Implemented gap closures:
 
-- No Prometheus/OpenTelemetry metrics exporter.
-- No built-in pprof endpoint for heap and goroutine profiles.
-- Monitor snapshots are process-level, not session-level.
-- Tool duration is in operational logs, but `tool_execution_finished` trace events only include success or error.
+- `/admin/monitor/metrics` exposes Prometheus-style gauges and counters from monitor state.
+- `runtime_snapshot` includes heap, GC, goroutine, uptime, active turn, and active tool fields.
+- `tastecode monitor --pprof` exposes authenticated pprof routes under `/admin/monitor/debug/pprof/`.
+- `tool_execution_finished` includes `duration_ms` when runtime code records elapsed tool time.
+- Monitor event payloads redact common secret keys and token-like assignments before storage.
+
+Remaining gaps:
+
+- There is no OpenTelemetry OTLP exporter.
+- pprof currently profiles the monitor coordinator process. A separate authenticated pprof surface is still needed for every long-running runtime process that is not itself the coordinator.
+- Monitor snapshots are still mostly process-level. They include active turn/tool counters but do not yet attribute heap or goroutine growth to a session, MCP server, tool, or agent lane.
 - The monitor config has a queue size field, but the current runtime monitor agent streams snapshots directly.
-- Raw diagnostics can contain sensitive tool input and output; external export needs redaction.
+- Redaction is conservative and pattern-based; raw diagnostics can still contain sensitive data if written outside the monitor event path.
 
 Recommended next improvements:
 
-- Add an OpenTelemetry or Prometheus exporter for counters, histograms, and gauges.
-- Add runtime gauges: goroutines, heap alloc, heap sys, GC pause, subprocess count, active MCP requests, active tool executions.
+- Add an OpenTelemetry OTLP exporter alongside the Prometheus-style monitor metrics endpoint.
+- Add runtime gauges for subprocess count, active MCP requests, and active provider requests.
 - Add histogram timing for provider requests, tool calls, MCP calls, compaction, and session save.
-- Add session-safe redaction for prompts, paths, env vars, command lines, and tool output.
-- Add pprof behind localhost-only or authenticated admin routes.
+- Add session-safe redaction for prompts, paths, env vars, command lines, and tool output across diagnostics, traces, and logs.
+- Add authenticated pprof to each runtime server mode, not only the monitor coordinator.
 - Add per-tool and per-MCP-server circuit-breaker signals.
 
 ## Operator Flow

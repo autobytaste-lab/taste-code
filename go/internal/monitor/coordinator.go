@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/pprof"
 	"strings"
 	"sync"
 	"time"
@@ -15,12 +16,14 @@ type CoordinatorConfig struct {
 	Store           *Store
 	AdminToken      string
 	MaxPayloadBytes int
+	EnablePprof     bool
 }
 
 type Coordinator struct {
 	store           *Store
 	adminToken      string
 	maxPayloadBytes int
+	enablePprof     bool
 	mu              sync.Mutex
 	latest          map[string]RuntimeRecord
 	upgrader        websocket.Upgrader
@@ -35,6 +38,7 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 		store:           cfg.Store,
 		adminToken:      strings.TrimSpace(cfg.AdminToken),
 		maxPayloadBytes: maxPayload,
+		enablePprof:     cfg.EnablePprof,
 		latest:          map[string]RuntimeRecord{},
 		upgrader:        websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }},
 	}
@@ -56,6 +60,10 @@ func (c *Coordinator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.handleRuntimeDetail(w, r)
 	case r.URL.Path == "/admin/monitor/v1/events" || r.URL.Path == "/admin/monitor/v1/diagnostics" || r.URL.Path == "/admin/monitor/v1/logs":
 		c.handleEvents(w, r)
+	case r.URL.Path == "/admin/monitor/metrics":
+		c.handleMetrics(w, r)
+	case c.enablePprof && (r.URL.Path == "/admin/monitor/debug/pprof" || strings.HasPrefix(r.URL.Path, "/admin/monitor/debug/pprof/")):
+		c.handlePprof(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -94,6 +102,7 @@ func (c *Coordinator) handleEnvelope(env Envelope) error {
 	if err := env.Validate(c.maxPayloadBytes); err != nil {
 		return err
 	}
+	env = redactMonitorEnvelopePayload(env)
 	now := time.Now().UTC()
 	switch env.Type {
 	case MessageRuntimeHello:
@@ -160,6 +169,39 @@ func (c *Coordinator) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	events, err := c.store.ListEvents(filter)
 	writeJSONOrError(w, map[string]any{"events": events}, err)
+}
+
+func (c *Coordinator) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	runtimes, err := c.store.ListRuntimes()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	counts, err := c.store.CountEventsByRuntimeType()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	WritePrometheusMetrics(w, runtimes, counts)
+}
+
+func (c *Coordinator) handlePprof(w http.ResponseWriter, r *http.Request) {
+	suffix := strings.TrimPrefix(r.URL.Path, "/admin/monitor/debug/pprof")
+	switch suffix {
+	case "", "/":
+		pprof.Index(w, r)
+	case "/cmdline":
+		pprof.Cmdline(w, r)
+	case "/profile":
+		pprof.Profile(w, r)
+	case "/symbol":
+		pprof.Symbol(w, r)
+	case "/trace":
+		pprof.Trace(w, r)
+	default:
+		pprof.Handler(strings.TrimPrefix(suffix, "/")).ServeHTTP(w, r)
+	}
 }
 
 func writeJSONOrError(w http.ResponseWriter, value any, err error) {

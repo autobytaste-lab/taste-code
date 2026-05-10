@@ -60,6 +60,13 @@ func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
 	if len(events) != 1 || events[0].Type != MessageToolEvent || string(events[0].Payload) != string(payload) {
 		t.Fatalf("events = %+v", events)
 	}
+	counts, err := store.CountEventsByRuntimeType()
+	if err != nil {
+		t.Fatalf("CountEventsByRuntimeType: %v", err)
+	}
+	if len(counts) != 1 || counts[0].RuntimeID != "runtime-1" || counts[0].Type != MessageToolEvent || counts[0].Count != 1 {
+		t.Fatalf("counts = %+v", counts)
+	}
 }
 
 func TestStoreRetentionDeletesOldRows(t *testing.T) {

@@ -19,7 +19,19 @@ func TestAgentDisabledWithoutConfig(t *testing.T) {
 }
 
 func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
-	agent := NewAgent(AgentConfig{CoordinatorURL: "ws://example.invalid", Token: "secret", RuntimeID: "runtime-1", Name: "Runtime", Workspace: "/tmp/work", SnapshotInterval: time.Second})
+	agent := NewAgent(AgentConfig{
+		CoordinatorURL:   "ws://example.invalid",
+		Token:            "secret",
+		RuntimeID:        "runtime-1",
+		Name:             "Runtime",
+		Workspace:        "/tmp/work",
+		SnapshotInterval: time.Second,
+		SnapshotProvider: func(snapshot RuntimeSnapshotPayload) RuntimeSnapshotPayload {
+			snapshot.ActiveTurns = 1
+			snapshot.ActiveTools = 2
+			return snapshot
+		},
+	})
 	hello := agent.helloEnvelope()
 	if hello.Type != MessageRuntimeHello || hello.RuntimeID != "runtime-1" {
 		t.Fatalf("hello = %+v", hello)
@@ -39,8 +51,11 @@ func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
 	if err := json.Unmarshal(snapshot.Payload, &snapshotPayload); err != nil {
 		t.Fatal(err)
 	}
-	if snapshotPayload.Goroutines <= 0 || snapshotPayload.UptimeSeconds < 0 {
+	if snapshotPayload.Goroutines <= 0 || snapshotPayload.UptimeSeconds < 0 || snapshotPayload.HeapAllocBytes == 0 || snapshotPayload.HeapSysBytes == 0 {
 		t.Fatalf("snapshot payload = %+v", snapshotPayload)
+	}
+	if snapshotPayload.ActiveTurns != 1 || snapshotPayload.ActiveTools != 2 {
+		t.Fatalf("snapshot provider not applied: %+v", snapshotPayload)
 	}
 }
 

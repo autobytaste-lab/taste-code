@@ -27,6 +27,7 @@ type AgentConfig struct {
 	SnapshotInterval time.Duration
 	BackoffInitial   time.Duration
 	BackoffMax       time.Duration
+	SnapshotProvider func(RuntimeSnapshotPayload) RuntimeSnapshotPayload
 }
 
 // Agent streams runtime monitor envelopes to a central coordinator.
@@ -129,13 +130,26 @@ func (a *Agent) helloEnvelope() Envelope {
 func (a *Agent) snapshotEnvelope() Envelope {
 	var mem goruntime.MemStats
 	goruntime.ReadMemStats(&mem)
-	return a.envelope(MessageRuntimeSnapshot, RuntimeSnapshotPayload{
-		MemoryBytes:   mem.Alloc,
-		Goroutines:    goruntime.NumGoroutine(),
-		UptimeSeconds: int64(time.Since(a.started).Seconds()),
-		Provider:      a.cfg.Provider,
-		Model:         a.cfg.Model,
-	})
+	pauseNS := uint64(0)
+	if mem.NumGC > 0 {
+		pauseNS = mem.PauseNs[(mem.NumGC+255)%256]
+	}
+	snapshot := RuntimeSnapshotPayload{
+		MemoryBytes:    mem.Alloc,
+		HeapAllocBytes: mem.HeapAlloc,
+		HeapSysBytes:   mem.HeapSys,
+		HeapObjects:    mem.HeapObjects,
+		GCCycles:       mem.NumGC,
+		LastGCPauseNS:  pauseNS,
+		Goroutines:     goruntime.NumGoroutine(),
+		UptimeSeconds:  int64(time.Since(a.started).Seconds()),
+		Provider:       a.cfg.Provider,
+		Model:          a.cfg.Model,
+	}
+	if a.cfg.SnapshotProvider != nil {
+		snapshot = a.cfg.SnapshotProvider(snapshot)
+	}
+	return a.envelope(MessageRuntimeSnapshot, snapshot)
 }
 
 func (a *Agent) shutdownEnvelope() Envelope {
