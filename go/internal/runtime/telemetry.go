@@ -94,12 +94,20 @@ func (t *SessionTracer) RecordTurnCompleted(iterations int, assistantMsgCount in
 
 // RecordTurnFailed records that a turn has failed.
 func (t *SessionTracer) RecordTurnFailed(iteration int, errMsg string) {
+	t.RecordTurnFailedWithStage(iteration, "", errMsg)
+}
+
+// RecordTurnFailedWithStage records that a turn has failed at a specific stage.
+func (t *SessionTracer) RecordTurnFailedWithStage(iteration int, stage string, errMsg string) {
 	if t.sink == nil {
 		return
 	}
 	attrs := map[string]interface{}{
 		"iteration": iteration,
 		"error":     errMsg,
+	}
+	if stage != "" {
+		attrs["stage"] = stage
 	}
 	t.record("turn_failed", attrs)
 }

@@ -33,7 +33,7 @@ func RenderHelp() string {
 	b.WriteString("      Show the current local workspace status snapshot\n")
 	b.WriteString("  tastecode sandbox\n")
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
-	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto]\n")
+	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto] [--report]\n")
 	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor\n")
 	b.WriteString("  tastecode auth [status|login|refresh]\n")
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
@@ -108,9 +108,11 @@ func RenderHelpTopic(topic string) string {
   Usage            tastecode doctor [session-id]
                    tastecode doctor --session <session-id>
                    tastecode doctor [session-id] --agent allow|auto
+                   tastecode doctor --report
   Purpose          inspect grouped failed tool-call diagnostics stored under ~/.tastecode/doctor/
   Output           session list when no session is provided; grouped issues for a selected session
   Agent            --agent allow starts a planning agent; --fix allow starts an auto-fix agent and writes fix_status.json
+  Report           --report prints every grouped issue from every doctor diagnostics session
   Auto             --agent auto/--fix auto only starts when exactly one session exists
   Related          failed tool calls · ~/.tastecode/doctor/<session-id>/issues.json · fix_status.json`
 
@@ -202,6 +204,7 @@ func renderSlashCommandHelp() string {
 	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")
 	b.WriteString("  /history [count]     Show prompt history\n")
 	b.WriteString("  /doctor [session-id] Run local diagnostics and inspect stored tool-error sessions\n")
+	b.WriteString("  /doctor --report      Print every grouped issue from every doctor diagnostics session\n")
 	b.WriteString("  /doctor --fix [session-id|all]\n")
 	b.WriteString("                       Start doctor auto-fix for a session, or all sessions with approval\n")
 

@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const maxWebResponseBytes = 5 * 1024 * 1024
+
 // WebFetchResult holds the result of a web fetch operation.
 type WebFetchResult struct {
 	URL     string
@@ -37,7 +39,7 @@ func FetchURL(url string, timeout time.Duration) (*WebFetchResult, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimitedWebBody(resp.Body)
 	if err != nil {
 		return &WebFetchResult{URL: url, Status: resp.StatusCode, Error: err}, nil
 	}
@@ -108,7 +110,7 @@ func searchWebResults(input WebSearchInput) ([]SearchResult, time.Duration, erro
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimitedWebBody(resp.Body)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -123,6 +125,17 @@ func searchWebResults(input WebSearchInput) ([]SearchResult, time.Duration, erro
 		results = results[:8]
 	}
 	return results, time.Since(started), nil
+}
+
+func readLimitedWebBody(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxWebResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxWebResponseBytes {
+		body = body[:maxWebResponseBytes]
+	}
+	return body, nil
 }
 
 // SearchResult represents a single search result.

@@ -526,6 +526,129 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 	}
 }
 
+func TestClientSendMessageResponsesAPILargeStreamingToolArguments(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	largePayload := strings.Repeat("x", 1024*1024+4096)
+	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
+		frame, err := json.Marshal(map[string]interface{}{
+			"type":         "response.function_call_arguments.done",
+			"output_index": 0,
+			"call_id":      "call_large",
+			"name":         "bash",
+			"arguments":    arguments,
+		})
+		if err != nil {
+			t.Fatalf("marshal frame: %v", err)
+		}
+		fmt.Fprintf(w, "data: %s\n\n", frame)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	desc := "Run a command"
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("run large tool"),
+	}, SendOptions{Tools: []ToolDef{{Name: "bash", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"payload":{"type":"string"}}}`)}}})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var toolUse *types.AssistantEvent
+	for evt := range eventsCh {
+		switch evt.Type {
+		case types.EventToolUse:
+			copyEvt := evt
+			toolUse = &copyEvt
+		case "error":
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if toolUse == nil {
+		t.Fatal("expected tool_use event")
+	}
+	if toolUse.ToolUseID != "call_large" || toolUse.ToolName != "bash" {
+		t.Fatalf("tool use identity = %#v, want call_large/bash", toolUse)
+	}
+	if toolUse.ToolInput != arguments {
+		t.Fatalf("tool input length = %d, want %d", len(toolUse.ToolInput), len(arguments))
+	}
+}
+
+func TestClientSendMessageAnthropicLargeInputJSONDelta(t *testing.T) {
+	largePayload := strings.Repeat("y", 1024*1024+4096)
+	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"type":"message_start","usage":{"input_tokens":1,"output_tokens":0}}`+"\n\n")
+		fmt.Fprint(w, `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"tool_large","name":"bash","input":{}}}`+"\n\n")
+		frame, err := json.Marshal(map[string]interface{}{
+			"type":  "content_block_delta",
+			"index": 0,
+			"delta": map[string]interface{}{
+				"type":         "input_json_delta",
+				"partial_json": arguments,
+			},
+		})
+		if err != nil {
+			t.Fatalf("marshal frame: %v", err)
+		}
+		fmt.Fprintf(w, "data: %s\n\n", frame)
+		fmt.Fprint(w, `data: {"type":"content_block_stop","index":0}`+"\n\n")
+		fmt.Fprint(w, `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, config.ProviderAnthropic, server.URL)
+	desc := "Run a command"
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("run large tool"),
+	}, SendOptions{Tools: []ToolDef{{Name: "bash", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"payload":{"type":"string"}}}`)}}})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var toolUse *types.AssistantEvent
+	for evt := range eventsCh {
+		switch evt.Type {
+		case types.EventToolUse:
+			copyEvt := evt
+			toolUse = &copyEvt
+		case "error":
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if toolUse == nil {
+		t.Fatal("expected tool_use event")
+	}
+	if toolUse.ToolUseID != "tool_large" || toolUse.ToolName != "bash" {
+		t.Fatalf("tool use identity = %#v, want tool_large/bash", toolUse)
+	}
+	if toolUse.ToolInput != arguments {
+		t.Fatalf("tool input length = %d, want %d", len(toolUse.ToolInput), len(arguments))
+	}
+}
+
 func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")

@@ -600,8 +600,11 @@ func (f *FileOps) resolvePath(path string) (string, error) {
 // resolvePathAllowMissing resolves a path that may not exist yet (for writes).
 func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	if filepath.IsAbs(path) {
-		abs := canonicalizePathForBoundary(filepath.Clean(path))
-		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
+		abs, err := resolveMissingPathWithinBase(filepath.Clean(path), f.baseDir)
+		if err != nil {
+			return "", err
+		}
+		if !pathWithinBase(abs, f.baseDir) {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
 		return abs, nil
@@ -612,11 +615,15 @@ func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 		return "", fmt.Errorf("path traversal not allowed: %s", path)
 	}
 
-	if !strings.HasPrefix(rel, f.baseDir+"/") && rel != f.baseDir {
+	if !pathWithinBase(rel, f.baseDir) {
 		return "", fmt.Errorf("path outside workspace: %s", path)
 	}
 
-	return rel, nil
+	resolved, err := resolveMissingPathWithinBase(rel, f.baseDir)
+	if err != nil {
+		return "", err
+	}
+	return resolved, nil
 }
 
 func canonicalizePathForBoundary(path string) string {
@@ -628,6 +635,50 @@ func canonicalizePathForBoundary(path string) string {
 		return filepath.Join(resolvedDir, filepath.Base(path))
 	}
 	return path
+}
+
+func resolveMissingPathWithinBase(path, base string) (string, error) {
+	cleanPath := filepath.Clean(path)
+	cleanBase := filepath.Clean(base)
+	if resolved, err := filepath.EvalSymlinks(cleanPath); err == nil {
+		if !pathWithinBase(resolved, cleanBase) {
+			return "", fmt.Errorf("path outside workspace: %s", path)
+		}
+		return resolved, nil
+	}
+
+	parent := filepath.Dir(cleanPath)
+	for {
+		resolvedParent, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			if !pathWithinBase(resolvedParent, cleanBase) {
+				return "", fmt.Errorf("path outside workspace: %s", path)
+			}
+			remainder, relErr := filepath.Rel(parent, cleanPath)
+			if relErr != nil {
+				return "", relErr
+			}
+			return filepath.Join(resolvedParent, remainder), nil
+		}
+		next := filepath.Dir(parent)
+		if next == parent {
+			return "", fmt.Errorf("resolve parent path: %w", err)
+		}
+		parent = next
+	}
+}
+
+func pathWithinBase(path, base string) bool {
+	cleanPath := filepath.Clean(path)
+	cleanBase := filepath.Clean(base)
+	if cleanPath == cleanBase {
+		return true
+	}
+	rel, err := filepath.Rel(cleanBase, cleanPath)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
 // collectSearchFiles walks the base directory and returns all file paths.

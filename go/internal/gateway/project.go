@@ -53,13 +53,59 @@ func (s *ProjectService) ResolveProjectPath(ctx context.Context, projectID Proje
 	if cleanRel == "." || strings.HasPrefix(cleanRel, "..") || filepath.IsAbs(cleanRel) {
 		return "", fmt.Errorf("path escapes project boundary")
 	}
-	candidate := filepath.Join(project.WorkspacePath, cleanRel)
-	rel, err := filepath.Rel(project.WorkspacePath, candidate)
+	root := filepath.Clean(project.WorkspacePath)
+	canonicalRoot := root
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		canonicalRoot = resolved
+	}
+	candidate := filepath.Join(root, cleanRel)
+	rel, err := filepath.Rel(root, candidate)
 	if err != nil {
 		return "", err
 	}
 	if rel == ".." || strings.HasPrefix(rel, "../") {
 		return "", fmt.Errorf("path escapes project boundary")
 	}
+	if err := verifyProjectPathWithinBoundary(candidate, canonicalRoot); err != nil {
+		return "", err
+	}
 	return candidate, nil
+}
+
+func verifyProjectPathWithinBoundary(candidate, canonicalRoot string) error {
+	if resolved, err := filepath.EvalSymlinks(candidate); err == nil {
+		if !gatewayPathWithinBase(resolved, canonicalRoot) {
+			return fmt.Errorf("path escapes project boundary")
+		}
+		return nil
+	}
+
+	parent := filepath.Dir(candidate)
+	for {
+		resolvedParent, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			if !gatewayPathWithinBase(resolvedParent, canonicalRoot) {
+				return fmt.Errorf("path escapes project boundary")
+			}
+			return nil
+		}
+		next := filepath.Dir(parent)
+		if next == parent {
+			return fmt.Errorf("resolve project path parent: %w", err)
+		}
+		parent = next
+	}
+}
+
+func gatewayPathWithinBase(path, base string) bool {
+	cleanPath := filepath.Clean(path)
+	cleanBase := filepath.Clean(base)
+	if cleanPath == cleanBase {
+		return true
+	}
+	rel, err := filepath.Rel(cleanBase, cleanPath)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }

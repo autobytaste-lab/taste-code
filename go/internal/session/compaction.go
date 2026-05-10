@@ -21,6 +21,7 @@ type CompactionConfig struct {
 	Reason                 string `json:"reason,omitempty"`
 	TaskKind               string `json:"task_kind,omitempty"`
 	CurrentTask            string `json:"current_task,omitempty"`
+	ContextLedger          string `json:"context_ledger,omitempty"`
 	BackupPath             string `json:"backup_path,omitempty"`
 }
 
@@ -67,6 +68,8 @@ type CompactionPlan struct {
 	Reason                 string         `json:"reason,omitempty"`
 	TaskKind               string         `json:"task_kind,omitempty"`
 	CurrentTask            string         `json:"current_task,omitempty"`
+	ContextLedger          string         `json:"context_ledger,omitempty"`
+	SummaryOverride        string         `json:"summary_override,omitempty"`
 	BackupPath             string         `json:"backup_path,omitempty"`
 	PreserveRecentMessages int            `json:"preserve_recent_messages,omitempty"`
 	MaxEstimatedTokens     int            `json:"max_estimated_tokens,omitempty"`
@@ -218,6 +221,7 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 		Reason:                 plan.Reason,
 		TaskKind:               plan.TaskKind,
 		CurrentTask:            plan.CurrentTask,
+		ContextLedger:          plan.ContextLedger,
 		BackupPath:             plan.BackupPath,
 	}
 	if config.PreserveRecentMessages <= 0 {
@@ -268,7 +272,10 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 		return &CompactResult{}, nil
 	}
 
-	rawSummary := generateRichSummary(removed)
+	rawSummary := strings.TrimSpace(plan.SummaryOverride)
+	if rawSummary == "" {
+		rawSummary = generateRichSummary(removed)
+	}
 	rawSummary = annotateCompactSummary(rawSummary, config)
 	existingSummary := extractExistingCompactedSummary(session)
 	summary := mergeCompactSummaries(existingSummary, rawSummary)
@@ -400,8 +407,9 @@ func annotateCompactSummary(summary string, config CompactionConfig) string {
 	reason := strings.TrimSpace(config.Reason)
 	taskKind := strings.TrimSpace(config.TaskKind)
 	currentTask := strings.TrimSpace(config.CurrentTask)
+	contextLedger := strings.TrimSpace(config.ContextLedger)
 	backupPath := strings.TrimSpace(config.BackupPath)
-	if reason == "" && taskKind == "" && currentTask == "" && backupPath == "" {
+	if reason == "" && taskKind == "" && currentTask == "" && contextLedger == "" && backupPath == "" {
 		return summary
 	}
 
@@ -415,6 +423,9 @@ func annotateCompactSummary(summary string, config CompactionConfig) string {
 	}
 	if reason != "" {
 		lines = append(lines, fmt.Sprintf("- Compaction reason: %s.", reason))
+	}
+	if contextLedger != "" {
+		lines = append(lines, fmt.Sprintf("- Context ledger: %s", truncateSummary(contextLedger, 240)))
 	}
 	if backupPath != "" {
 		lines = append(lines, fmt.Sprintf("- Full pre-compaction checkpoint: %s", backupPath))

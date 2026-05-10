@@ -347,6 +347,80 @@ func TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted(
 	}
 }
 
+func TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "test-key")
+
+	cwd := filepath.Join(tmp, "workspace")
+	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"defaultProvider":"openai","model":"gpt-test","baseURL":"http://127.0.0.1:1"}`
+	if err := os.WriteFile(filepath.Join(cwd, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	model := "gpt-test"
+	provider := "openai"
+	baseURL := "http://127.0.0.1:1"
+	manifestFile := filepath.Join(tmp, "agents", "agent-doctor.json")
+	outputFile := filepath.Join(tmp, "agents", "agent-doctor.md")
+	if err := os.MkdirAll(filepath.Dir(manifestFile), 0755); err != nil {
+		t.Fatal(err)
+	}
+	job := &tools.AgentJob{
+		Manifest: tools.AgentOutput{
+			AgentID:      "agent-doctor",
+			Name:         "Doctor agent",
+			Description:  "reproduce provider failure",
+			Model:        &model,
+			Provider:     &provider,
+			BaseURL:      &baseURL,
+			OutputFile:   outputFile,
+			ManifestFile: manifestFile,
+		},
+		Prompt:       "do the task",
+		SystemPrompt: []string{"agent system prompt"},
+		AllowedTools: map[string]struct{}{"read_file": {}},
+		WorkspaceDir: cwd,
+	}
+
+	err := runRuntimeBackedAgent(tools.NewAgentStore(filepath.Join(tmp, "agents")), job)
+	if err == nil {
+		t.Fatal("expected provider failure")
+	}
+
+	summary := readToolDiagnosticsSummaryForTest(t, home, "agent-doctor")
+	if summary.SessionID != "agent-doctor" || summary.WorkspaceRoot != cwd {
+		t.Fatalf("unexpected doctor summary target: %#v", summary)
+	}
+	if summary.TotalEvents != 1 || summary.IssueCount != 1 || len(summary.Issues) != 1 {
+		t.Fatalf("unexpected doctor summary: %#v", summary)
+	}
+	issue := summary.Issues[0]
+	if issue.ToolName != "agent" || issue.CanonicalToolName != "agent" {
+		t.Fatalf("doctor issue should be recorded as an agent failure: %#v", issue)
+	}
+	if !strings.Contains(issue.LatestError, "connect") {
+		t.Fatalf("doctor issue should include provider connection error: %#v", issue)
+	}
+	if !strings.Contains(issue.LatestInput, `"agent_id":"agent-doctor"`) ||
+		!strings.Contains(issue.LatestInput, `"status":"failed"`) {
+		t.Fatalf("doctor issue should include compact agent metadata: %#v", issue)
+	}
+
+	events := readToolDiagnosticEventsForTest(t, home, "agent-doctor")
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1: %#v", len(events), events)
+	}
+	if events[0].Source != agentDoctorDiagnosticsSource || events[0].ToolUseID != "agent-doctor" {
+		t.Fatalf("unexpected raw doctor event: %#v", events[0])
+	}
+}
+
 func TestAgentRunTrackerBlocksFallbackAfterMutatingTool(t *testing.T) {
 	tracker := &agentRunTracker{}
 	if !tracker.canFallback() {

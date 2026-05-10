@@ -2,7 +2,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -533,7 +532,6 @@ type openAISSEMParser struct {
 	provider  string
 	model     string
 	requestID string
-	buffer    []byte
 	state     streamState
 }
 
@@ -562,7 +560,6 @@ func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
 		provider:  provider,
 		model:     model,
 		requestID: requestID,
-		buffer:    make([]byte, 0, 1024*1024),
 		state: streamState{
 			toolCalls: make(map[uint32]toolCallState),
 		},
@@ -570,16 +567,13 @@ func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
 }
 
 func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.AssistantEvent) error {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(p.buffer, len(p.buffer)*2)
-
 	var currentEvent string
 	var promptProcessingEndEmitted bool
-	for scanner.Scan() {
-		line := scanner.Text()
+	var streamErr error
+	if err := forEachStreamLine(body, func(line string) (bool, error) {
 		if line == "" {
 			currentEvent = ""
-			continue
+			return true, nil
 		}
 
 		if strings.HasPrefix(line, "event:") {
@@ -589,11 +583,11 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 
 		if !strings.HasPrefix(line, "data:") {
-			continue
+			return true, nil
 		}
 
 		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
@@ -602,10 +596,10 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
 		// Check for error in stream
@@ -621,20 +615,23 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 			if rawErr.Error.Code != nil {
 				status = int(*rawErr.Error.Code)
 			}
-			return parseErrorResponse(status, dataStr, p.provider)
+			streamErr = parseErrorResponse(status, dataStr, p.provider)
+			return false, nil
 		}
 
 		var chunk chatCompletionChunk
 		if err := json.Unmarshal([]byte(dataStr), &chunk); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
 
 		p.processChunk(chunk, events)
+		return true, nil
+	}); err != nil {
+		return err
 	}
-
-	if scanner.Err() != nil {
-		return scanner.Err()
+	if streamErr != nil {
+		return streamErr
 	}
 
 	// Finalize stream

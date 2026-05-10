@@ -20,7 +20,11 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-const agentLiveConversationPreviewMinInterval = 200 * time.Millisecond
+const (
+	agentLiveConversationPreviewMinInterval = 200 * time.Millisecond
+	agentDoctorDiagnosticsSource            = "runtime.sub_agent"
+	agentDoctorDiagnosticsToolName          = "agent"
+)
 
 func init() {
 	installRuntimeAgentRunner()
@@ -47,7 +51,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	}
 	cfg, err := config.LoadFromDir(workspaceDir)
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		return failRuntimeBackedAgent(workspaceDir, job, fmt.Errorf("load config: %w", err))
 	}
 	attempts := agentRunAttempts(cfg, job.Manifest)
 	logger.Default().Debug("runtime agent starting",
@@ -79,9 +83,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				continue
 			}
 			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-			writeAgentFailureConversationPreview(job, finalErr)
-			markRuntimeAgentFailed(&job.Manifest, finalErr)
-			return finalErr
+			return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 		}
 		if missing := missingAgentRequiredCapabilities(client, attempt); len(missing) > 0 {
 			lastErr = fmt.Errorf("model %s is missing required capabilities: %s", client.Model(), strings.Join(missing, ", "))
@@ -90,9 +92,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				continue
 			}
 			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-			writeAgentFailureConversationPreview(job, finalErr)
-			markRuntimeAgentFailed(&job.Manifest, finalErr)
-			return finalErr
+			return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 		}
 		tracker := &agentRunTracker{}
 		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
@@ -107,20 +107,23 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 			continue
 		}
 		finalErr := fmt.Errorf("%w%s", err, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-		writeAgentFailureConversationPreview(job, finalErr)
-		markRuntimeAgentFailed(&job.Manifest, finalErr)
-		return finalErr
+		return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 	}
 	if lastErr != nil {
 		finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-		writeAgentFailureConversationPreview(job, finalErr)
-		markRuntimeAgentFailed(&job.Manifest, finalErr)
-		return finalErr
+		return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 	}
 	finalErr := fmt.Errorf("agent has no runnable model route%s", agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-	writeAgentFailureConversationPreview(job, finalErr)
-	markRuntimeAgentFailed(&job.Manifest, finalErr)
-	return finalErr
+	return failRuntimeBackedAgent(workspaceDir, job, finalErr)
+}
+
+func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause error) error {
+	writeAgentFailureConversationPreview(job, cause)
+	if job != nil {
+		markRuntimeAgentFailed(&job.Manifest, cause)
+	}
+	recordRuntimeAgentDoctorFailure(workspaceDir, job, cause)
+	return cause
 }
 
 func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
@@ -132,6 +135,9 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		"model", client.Model(),
 	)
 	agentSession := session.New()
+	if diagnosticsSessionID := agentDoctorDiagnosticsSessionID(job); diagnosticsSessionID != "" {
+		agentSession.SessionID = diagnosticsSessionID
+	}
 	agentSession.WithWorkspaceRoot(workspaceDir)
 	liveConversationPath := ""
 	if job.Manifest.ManifestFile != "" {
@@ -161,13 +167,17 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	trackingExecutor := &mutationTrackingToolExecutor{inner: subagentExecutor, tracker: tracker}
 	profile := BuildTaskContextProfile(job.Prompt, stringPtrTrim(job.Manifest.SubagentType), stringPtrTrim(job.Manifest.Responsibility))
 	filteredContext := filteredProjectContextForAgent(workspaceDir, profile)
-	rt := New(agentSession, client,
+	runtimeOptions := []Option{
 		WithAllowedTools(allowedTools),
 		WithToolExecutor(trackingExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
 		WithProjectContext(filteredContext.Context),
 		WithMaxIterations(8),
-	)
+	}
+	if recorder := newAgentDoctorDiagnosticsRecorder(workspaceDir, job); recorder != nil {
+		runtimeOptions = append(runtimeOptions, WithToolErrorDiagnostics(recorder))
+	}
+	rt := New(agentSession, client, runtimeOptions...)
 
 	var streamed strings.Builder
 	lastPreviewWrite := time.Time{}
@@ -300,6 +310,128 @@ func writeAgentLiveConversationPreview(path string, lines []teamAgentConversatio
 		"line_count", len(cleaned),
 		"bytes", len(data),
 	)
+}
+
+func newAgentDoctorDiagnosticsRecorder(workspaceDir string, job *tools.AgentJob) *ToolErrorDiagnosticsRecorder {
+	sessionID := agentDoctorDiagnosticsSessionID(job)
+	if sessionID == "" {
+		return nil
+	}
+	return NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
+		WorkspaceRoot: agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		SessionID:     sessionID,
+		Logger:        logger.Default(),
+	})
+}
+
+func recordRuntimeAgentDoctorFailure(workspaceDir string, job *tools.AgentJob, cause error) {
+	if job == nil || cause == nil || strings.TrimSpace(cause.Error()) == "" {
+		return
+	}
+	recorder := newAgentDoctorDiagnosticsRecorder(workspaceDir, job)
+	if recorder == nil {
+		return
+	}
+	err := recorder.RecordToolFailure(ToolErrorDiagnosticEvent{
+		SessionID:         agentDoctorDiagnosticsSessionID(job),
+		ToolUseID:         agentDoctorDiagnosticsToolUseID(job),
+		Source:            agentDoctorDiagnosticsSource,
+		WorkspaceRoot:     agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		ToolName:          agentDoctorDiagnosticsToolName,
+		CanonicalToolName: agentDoctorDiagnosticsToolName,
+		Input:             agentDoctorDiagnosticsInput(workspaceDir, job),
+		FailureOutput:     agentDoctorDiagnosticsOutput(job),
+		Error:             cause.Error(),
+	})
+	if err != nil {
+		logger.Default().Debug("runtime agent doctor diagnostics record failed",
+			"agent_id", job.Manifest.AgentID,
+			"workspace_dir", workspaceDir,
+			"error", err.Error(),
+			"cause", cause.Error(),
+		)
+	}
+}
+
+func agentDoctorDiagnosticsSessionID(job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	return strings.TrimSpace(job.Manifest.AgentID)
+}
+
+func agentDoctorDiagnosticsToolUseID(job *tools.AgentJob) string {
+	sessionID := agentDoctorDiagnosticsSessionID(job)
+	if sessionID == "" {
+		return agentDoctorDiagnosticsToolName
+	}
+	return sessionID
+}
+
+func agentDoctorDiagnosticsWorkspaceRoot(workspaceDir string, job *tools.AgentJob) string {
+	if root := strings.TrimSpace(workspaceDir); root != "" {
+		return root
+	}
+	if job != nil {
+		if root := strings.TrimSpace(job.WorkspaceDir); root != "" {
+			return root
+		}
+		if root := strings.TrimSpace(job.Manifest.WorkspaceDir); root != "" {
+			return root
+		}
+	}
+	return ""
+}
+
+func agentDoctorDiagnosticsInput(workspaceDir string, job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	payload := struct {
+		AgentID         string `json:"agent_id,omitempty"`
+		Name            string `json:"name,omitempty"`
+		Description     string `json:"description,omitempty"`
+		SubagentType    string `json:"subagent_type,omitempty"`
+		Responsibility  string `json:"responsibility,omitempty"`
+		Status          string `json:"status,omitempty"`
+		CurrentActivity string `json:"current_activity,omitempty"`
+		WorkspaceDir    string `json:"workspace_dir,omitempty"`
+		ManifestFile    string `json:"manifest_file,omitempty"`
+		OutputFile      string `json:"output_file,omitempty"`
+	}{
+		AgentID:         strings.TrimSpace(job.Manifest.AgentID),
+		Name:            strings.TrimSpace(job.Manifest.Name),
+		Description:     strings.TrimSpace(job.Manifest.Description),
+		SubagentType:    stringPtrTrim(job.Manifest.SubagentType),
+		Responsibility:  stringPtrTrim(job.Manifest.Responsibility),
+		Status:          strings.TrimSpace(job.Manifest.Status),
+		CurrentActivity: strings.TrimSpace(job.Manifest.CurrentActivity),
+		WorkspaceDir:    agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		ManifestFile:    strings.TrimSpace(job.Manifest.ManifestFile),
+		OutputFile:      strings.TrimSpace(job.Manifest.OutputFile),
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	var parts []string
+	if blocker := job.Manifest.CurrentBlocker; blocker != nil {
+		parts = append(parts, "blocker_class="+strings.TrimSpace(blocker.Class))
+		if message := compactAgentConversationText(blocker.Message); message != "" {
+			parts = append(parts, "blocker_message="+message)
+		}
+	}
+	if result := compactAgentConversationText(job.Result); result != "" {
+		parts = append(parts, "result="+result)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {

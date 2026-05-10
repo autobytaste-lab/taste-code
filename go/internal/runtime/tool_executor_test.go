@@ -1031,6 +1031,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{"action":"status"}`
 	case "tool_search":
 		return `{}`
+	case "codebase_explore":
+		return kgInput(`"max_files":1`)
 	case "knowledge_graph_build":
 		return kgInput("")
 	case "knowledge_graph_update":
@@ -1163,6 +1165,7 @@ func rustToolNameAliases() map[string]string {
 		"Railway":                      "railway",
 		"Video":                        "video",
 		"ToolSearch":                   "tool_search",
+		"CodebaseExplore":              "codebase_explore",
 		"ModelRegistryStatus":          "model_registry_status",
 		"ModelRoutePreview":            "model_route_preview",
 		"KnowledgeGraphBuild":          "knowledge_graph_build",

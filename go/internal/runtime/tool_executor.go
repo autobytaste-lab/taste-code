@@ -128,6 +128,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleSkill(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "codebase_explore":
+		return t.handleCodebaseExplore(ctx, input)
 	case "model_registry_status", "model_route_preview":
 		return executeBuiltinTool(canonicalName, input)
 	case "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_status", "knowledge_graph_search",
@@ -263,6 +265,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"structuredoutput":             "structured_output",
 		"todowrite":                    "todo_write",
 		"toolsearch":                   "tool_search",
+		"codebaseexplore":              "codebase_explore",
 		"modelregistrystatus":          "model_registry_status",
 		"modelroutepreview":            "model_route_preview",
 		"knowledgegraphbuild":          "knowledge_graph_build",

@@ -186,11 +186,13 @@ func (r *GlobalToolRegistry) NormalizeAllowedTools(values []string) (*map[string
 
 	// Add aliases
 	aliases := map[string]string{
-		"read":  "read_file",
-		"write": "write_file",
-		"edit":  "edit_file",
-		"glob":  "glob_search",
-		"grep":  "grep_search",
+		"read":            "read_file",
+		"write":           "write_file",
+		"edit":            "edit_file",
+		"glob":            "glob_search",
+		"grep":            "grep_search",
+		"explore":         "codebase_explore",
+		"codebaseexplore": "codebase_explore",
 	}
 	for alias, canonical := range aliases {
 		nameMap[alias] = canonical
@@ -496,6 +498,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleVideoBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "codebase_explore":
+		return handleCodebaseExploreBuiltin(input)
 	case "model_registry_status":
 		return handleModelRegistryStatusBuiltin(input)
 	case "model_route_preview":

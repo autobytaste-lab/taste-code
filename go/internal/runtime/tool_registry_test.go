@@ -18,7 +18,7 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	for _, d := range defs {
 		nameSet[d.Name] = struct{}{}
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "video"} {
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "video", "codebase_explore"} {
 		if _, ok := nameSet[expected]; !ok {
 			t.Errorf("missing expected tool: %s", expected)
 		}
@@ -269,7 +269,7 @@ func TestSearchToolSpecsMaxResults(t *testing.T) {
 
 func TestAllowedToolsForSubagentExplore(t *testing.T) {
 	tools := AllowedToolsForSubagent("Explore")
-	for _, expected := range []string{"read_file", "glob_search", "grep_search"} {
+	for _, expected := range []string{"read_file", "glob_search", "grep_search", "codebase_explore"} {
 		found := false
 		for _, t := range tools {
 			if t == expected {

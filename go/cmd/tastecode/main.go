@@ -86,7 +86,7 @@ func main() {
 		printSandboxStatus(a.OutputFormat)
 
 	case *cli.Doctor:
-		runDoctor(a.SessionID, a.AgentMode, a.FixMode, a.OutputFormat)
+		runDoctorWithReport(a.SessionID, a.AgentMode, a.FixMode, a.ReportMode, a.OutputFormat)
 
 	case *cli.Auth:
 		if err := runAuthCommand(a.Args, a.OutputFormat); err != nil {
@@ -262,6 +262,10 @@ func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.A
 }
 
 func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
+	runDoctorWithReport(sessionID, agentMode, fixMode, "", format)
+}
+
+func runDoctorWithReport(sessionID, agentMode, fixMode, reportMode string, format cli.OutputFormat) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
@@ -270,6 +274,40 @@ func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 	sessionID = strings.TrimSpace(sessionID)
 	agentMode = strings.ToLower(strings.TrimSpace(agentMode))
 	fixMode = strings.ToLower(strings.TrimSpace(fixMode))
+	reportMode = strings.ToLower(strings.TrimSpace(reportMode))
+	if reportMode != "" {
+		if reportMode != "all" {
+			if format == cli.OutputJSON {
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+					"kind":  "diagnostics_report",
+					"error": fmt.Sprintf("unsupported report mode %q", reportMode),
+				})
+				return
+			}
+			fmt.Printf("Unsupported doctor report mode %q\n", reportMode)
+			return
+		}
+		report, err := buildDiagnosticsReport(cwd)
+		if format == cli.OutputJSON {
+			if err != nil {
+				payload := map[string]any{
+					"kind":              "diagnostics_report",
+					"diagnostics_roots": diagnosticsRoots(cwd),
+					"error":             err.Error(),
+				}
+				_ = json.NewEncoder(os.Stdout).Encode(payload)
+				return
+			}
+			_ = json.NewEncoder(os.Stdout).Encode(report)
+			return
+		}
+		if err != nil {
+			fmt.Printf("Could not build diagnostics report: %v\n", err)
+			return
+		}
+		printDiagnosticsReport(report)
+		return
+	}
 	if sessionID == "" {
 		if agentMode == "auto" || agentMode == "allow" || fixMode == "auto" || fixMode == "allow" {
 			autoMode := agentMode == "auto" || fixMode == "auto"
@@ -379,6 +417,23 @@ type diagnosticsFixStatus struct {
 	UpdatedAt   string                `json:"updated_at"`
 	IssuesPath  string                `json:"issues_path"`
 	StatusPath  string                `json:"status_path"`
+}
+
+type diagnosticsReport struct {
+	Kind             string                     `json:"kind"`
+	DiagnosticsRoots []string                   `json:"diagnostics_roots"`
+	SessionCount     int                        `json:"session_count"`
+	TotalEvents      int                        `json:"total_events"`
+	IssueCount       int                        `json:"issue_count"`
+	Sessions         []diagnosticsReportSession `json:"sessions"`
+}
+
+type diagnosticsReportSession struct {
+	SessionID  string                                 `json:"session_id"`
+	Root       string                                 `json:"root"`
+	IssuesPath string                                 `json:"issues_path"`
+	ReportPath string                                 `json:"report_path,omitempty"`
+	Summary    runtimepkg.ToolErrorDiagnosticsSummary `json:"summary"`
 }
 
 func startDiagnosticsFixAgent(cwd string, summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) (diagnosticsFixStatus, error) {
@@ -604,10 +659,14 @@ func dedupeCleanPaths(paths []string) []string {
 			continue
 		}
 		cleaned := filepath.Clean(path)
-		if seen[cleaned] {
+		key := cleaned
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil && strings.TrimSpace(resolved) != "" {
+			key = filepath.Clean(resolved)
+		}
+		if seen[key] {
 			continue
 		}
-		seen[cleaned] = true
+		seen[key] = true
 		deduped = append(deduped, cleaned)
 	}
 	return deduped
@@ -666,6 +725,14 @@ func availableDiagnosticSessions(cwd string) ([]string, error) {
 }
 
 func availableDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandidate, error) {
+	return diagnosticSessionCandidates(cwd, true)
+}
+
+func allDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandidate, error) {
+	return diagnosticSessionCandidates(cwd, false)
+}
+
+func diagnosticSessionCandidates(cwd string, dedupe bool) ([]diagnosticSessionCandidate, error) {
 	roots := diagnosticsRoots(cwd)
 	var candidates []diagnosticSessionCandidate
 	var firstErr error
@@ -701,6 +768,12 @@ func availableDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandid
 		}
 		return candidates[i].modTime.After(candidates[j].modTime)
 	})
+	if !dedupe {
+		if firstErr != nil && len(candidates) == 0 {
+			return nil, firstErr
+		}
+		return candidates, nil
+	}
 	seen := map[string]bool{}
 	deduped := candidates[:0]
 	for _, candidate := range candidates {
@@ -779,6 +852,46 @@ func ensureDiagnosticsBugReport(summary runtimepkg.ToolErrorDiagnosticsSummary, 
 	return reportPath
 }
 
+func buildDiagnosticsReport(cwd string) (diagnosticsReport, error) {
+	report := diagnosticsReport{
+		Kind:             "diagnostics_report",
+		DiagnosticsRoots: diagnosticsRoots(cwd),
+	}
+	candidates, err := allDiagnosticSessionCandidates(cwd)
+	if err != nil {
+		return report, err
+	}
+	for _, candidate := range candidates {
+		summary, err := readDiagnosticsSummaryFile(candidate.path)
+		if err != nil {
+			return report, fmt.Errorf("read diagnostics summary %s: %w", candidate.path, err)
+		}
+		if strings.TrimSpace(summary.SessionID) == "" {
+			summary.SessionID = candidate.id
+		}
+		issueCount := diagnosticsSummaryIssueCount(summary)
+		reportPath := ensureDiagnosticsBugReport(summary, candidate.path)
+		report.Sessions = append(report.Sessions, diagnosticsReportSession{
+			SessionID:  summary.SessionID,
+			Root:       candidate.root,
+			IssuesPath: candidate.path,
+			ReportPath: reportPath,
+			Summary:    summary,
+		})
+		report.TotalEvents += summary.TotalEvents
+		report.IssueCount += issueCount
+	}
+	report.SessionCount = len(report.Sessions)
+	return report, nil
+}
+
+func diagnosticsSummaryIssueCount(summary runtimepkg.ToolErrorDiagnosticsSummary) int {
+	if summary.IssueCount > 0 {
+		return summary.IssueCount
+	}
+	return len(summary.Issues)
+}
+
 func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	sessions, err := availableDiagnosticSessions(cwd)
 	if format == cli.OutputJSON {
@@ -804,6 +917,50 @@ func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 		fmt.Printf("  %s\n", sessionID)
 	}
 	fmt.Println("Run: tastecode doctor <session-id>")
+}
+
+func printDiagnosticsReport(report diagnosticsReport) {
+	fmt.Println("Tool Error Diagnostics Report")
+	fmt.Printf("Roots: %s\n", strings.Join(report.DiagnosticsRoots, ", "))
+	fmt.Printf("Sessions: %d\n", report.SessionCount)
+	fmt.Printf("Total events: %d\n", report.TotalEvents)
+	fmt.Printf("Issues: %d\n", report.IssueCount)
+	if len(report.Sessions) == 0 {
+		fmt.Printf("No doctor diagnostics sessions found under %s\n", strings.Join(report.DiagnosticsRoots, ", "))
+		return
+	}
+	for _, session := range report.Sessions {
+		summary := session.Summary
+		fmt.Println()
+		fmt.Printf("Session: %s\n", session.SessionID)
+		if summary.WorkspaceRoot != "" {
+			fmt.Printf("  Workspace: %s\n", summary.WorkspaceRoot)
+		}
+		if summary.UpdatedAt != "" {
+			fmt.Printf("  Updated: %s\n", summary.UpdatedAt)
+		}
+		fmt.Printf("  Events: %d\n", summary.TotalEvents)
+		fmt.Printf("  Issues: %d\n", diagnosticsSummaryIssueCount(summary))
+		fmt.Printf("  Issues file: %s\n", session.IssuesPath)
+		fmt.Printf("  Raw events: %s\n", filepath.Join(filepath.Dir(session.IssuesPath), "events.jsonl"))
+		if session.ReportPath != "" {
+			fmt.Printf("  Bug report: %s\n", session.ReportPath)
+		}
+		for i, issue := range summary.Issues {
+			fmt.Printf("  %d. %s\n", i+1, issue.Fingerprint)
+			fmt.Printf("     Tool: %s\n", firstNonEmptyString(issue.ToolName, issue.CanonicalToolName))
+			fmt.Printf("     Count: %d\n", issue.Count)
+			if issue.FirstSeen != "" || issue.LastSeen != "" {
+				fmt.Printf("     Seen: %s -> %s\n", issue.FirstSeen, issue.LastSeen)
+			}
+			if issue.LatestError != "" {
+				fmt.Printf("     Latest error: %s\n", issue.LatestError)
+			}
+			if issue.NormalizedError != "" {
+				fmt.Printf("     Normalized: %s\n", issue.NormalizedError)
+			}
+		}
+	}
 }
 
 func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) {
@@ -4746,6 +4903,7 @@ func buildGSDCodebaseMapLivePrompt(command string, output string) string {
 	b.WriteString(strings.TrimSpace(output))
 	b.WriteString("\n\nYour task:\n")
 	b.WriteString("- Do not only summarize the GSD output and do not stop at the static first-pass scan. Perform live codebase exploration now so the TUI shows assistant/tool activity.\n")
+	b.WriteString("- Call codebase_explore first with the user's focus/flags to get a structured evidence map, then use targeted shell, read_file, grep_search, LSP, or graph follow-ups for gaps.\n")
 	b.WriteString("- Use available shell, file, search, git, LSP, knowledge graph, agent, worker, and team tools to inspect real project files and current workspace state.\n")
 	b.WriteString("- Refresh or deepen `.planning/codebase/` with evidence-backed findings. Keep the seven standard documents: STACK.md, STRUCTURE.md, ARCHITECTURE.md, INTEGRATIONS.md, TESTING.md, CONVENTIONS.md, and CONCERNS.md.\n")
 	b.WriteString("- Prefer graph preflight when available: knowledge_graph_status, knowledge_graph_update if stale/missing and allowed, then knowledge_graph_architecture and knowledge_graph_related_context for likely entry points and important symbols.\n")

@@ -1,48 +1,50 @@
 # Codebase Concerns
 
-Live refreshed: 2026-05-05T16:45Z
-Workspace: `/Users/dev/autobytaste/taste-code`
-Graph preflight: graph updated from stale to current; graph does not deeply cover Dart/Rust/Swift.
+Live refreshed: 2026-05-09T17:06Z
 
-## Active Workspace Risks
+## High-Coupling / Large Files
 
-- Current working tree is dirty in Flutter only: `clients/flutter/tastecode_ui/lib/main.dart` and `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
-- The current Flutter changes are large enough to affect model formatting/log display/tool detail UX; keep focused Flutter tests/analyzer in the pre-commit path.
-- Recent shell tool invocations sometimes report timeout after printing successful output. For release-quality verification, rerun commands directly or narrow command scope to capture clean exit status.
+- `go/cmd/tastecode/main.go` is a major composition hub; graph reports 6,391 lines and `runReplFrontend` has total graph degree 710.
+- `go/internal/webui/server.go` is another large hub; graph reports 5,991 lines and many API routes/embedded UI behaviors.
+- `go/internal/runtime` is the highest-degree package (799), so runtime changes can have broad blast radius.
+- `go/internal/api`, `tui`, `commands`, `mcp`, `webui`, `gateway`, `session`, and `tools` are high-coupling areas that deserve focused tests before refactors.
 
-## Architectural Hotspots
+## Generated/Local State Noise
 
-- `go/cmd/tastecode/main.go` is a very large CLI/setup hub; graph ranks `runReplFrontend` as a high-degree node.
-- `go/internal/runtime/conversation.go` owns the core turn loop, session mutation, tool-use iteration, compaction, callbacks, usage, and retries. Regressions affect all frontends.
-- `go/internal/runtime/tool_executor.go` is the central dispatch for built-in/deferred/plugin/MCP/OS/browser/video/worker tools; tool-name changes can have broad effects.
-- `go/internal/webui/server.go` is a large HTTP/WebSocket API surface consumed by browser and Flutter; route/model changes require Go and Flutter test updates.
-- `clients/flutter/tastecode_ui/lib/main.dart` is a large single-file app and currently dirty; UI/model changes can be hard to isolate.
-- `go/plugins/gsd/tools/gsd.py` is a large Python state driver for `.planning` and GSD workflows; changes can affect every `/gsd` action.
+- Static GSD scan surfaced generated Flutter `.dart_tool/flutter_build/...` stamp files as possible use cases. These should not be treated as product flows.
+- Knowledge graph communities included `.tastecode/browser-profile-*` JavaScript/WasmTtsEngine files and `go/.tastecode/browser-profile-*`; these are local/generated browser artifacts and can skew hub/search results.
+- Mapping and code search should exclude `.git`, `.tastecode/browser-profile-*`, `go/.tastecode/browser-profile-*`, `.dart_tool`, `build`, and distribution artifacts where possible.
 
-## Integration Risks
+## Verification Risks
 
-- Provider behavior depends on external APIs, OAuth tokens, model aliases, base URLs, streaming formats, and error semantics. Prefer mock-service coverage for deterministic tests.
-- Default MCP example depends on Docker and GitHub credentials; do not make core tests require it.
-- LSP, browser automation, macOS Spotlight/screen recording/app opening, video/FFmpeg/TTS, and Flutter desktop permissions depend on host capabilities.
-- Knowledge graph findings are partial for Flutter/Rust/native areas; supplement with language-native tools (`flutter analyze/test`, `cargo test/clippy`, Swift/Xcode checks if relevant).
+- Full `make check` depends on Go, Flutter, Node/npm, Python, and macOS for Flutter macOS build in CI; local machines may not have all toolchains.
+- External integrations (LLM providers, MCP servers, Railway, GitHub MCP, mobile pairing/push, browser/macOS automation, video/voice engines) need credentials or host capabilities and should be mock-tested by default.
+- API shape changes require both Go web/gateway tests and Flutter model tests; otherwise the client/runtime contract can drift.
 
-## Test And CI Gaps
+## Architecture Risks
 
-- Go has many tests and documented local commands, but no Go GitHub workflow was confirmed during live scan.
-- Flutter has focused tests but no confirmed CI workflow in the live scan.
-- Full `go test ./...`, `go vet ./...`, Rust full CI gates, and Flutter full platform build were not run as part of this mapping.
-- Integration tests requiring credentials/host tools must be separated from default local/CI verification.
+- Centralized tool execution is powerful but risky: new tools must preserve permission checks, sandbox behavior, diagnostics, result compaction, and provider tool-call pair validity.
+- GSD live mapping depends on both deterministic Python scanning and assistant-led exploration; stale codebase docs can persist if only static scan output is preserved.
+- Provider routing spans config, API client, OAuth, runtime model routing, and agent/team tools; partial changes can break specific provider families.
+
+## Security / Secrets Concerns
+
+- Environment integrations include API keys and bearer tokens (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_AUTH_TOKEN`, `RAILWAY_API_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `TASTECODE_GATEWAY_TOKEN`). Never commit local secrets or `.tastecode` auth state.
+- MCP and plugin tools can execute external processes; permission/sandbox pathways need regression coverage.
 
 ## TODO/FIXME Evidence
 
-- Focused source grep over `go`, `src`, `rust/crates`, Flutter `lib/test`, and `tests` found no direct `TODO|FIXME|HACK|XXX` matches after excluding build/target/local state with the chosen include filters.
-- Broader grep without exclusions previously matched many generated/local `.tastecode`, build artifacts, docs, and test fixtures; avoid treating those as product TODO debt without narrowing paths.
-- Known generated/template TODO placeholders may exist in docs or generated guidance assets and are not necessarily implementation debt.
+- Live TODO/FIXME scan found many occurrences in docs/plans/tests/examples and generated/project files, but no obvious active source `TODO`/`FIXME` hotspot in core Go runtime from the first 120 matches.
+- `go/cmd/tastecode/main.go:4753` includes the GSD live-mapping instruction to include TODO/FIXME evidence and verification gaps, confirming this map should record absence/presence rather than invent work.
+- Tests intentionally contain TODO/FIXME strings as rendering fixtures, for example `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
+
+## Current Workspace State
+
+- Live `git status --short` produced no tracked/untracked changes before rewriting these mapping docs in this session. Re-check status after mapping before committing.
 
 ## Recommended Mitigations
 
-- Before `/gsd start`, decide whether current Flutter UI changes are accepted scope or should be committed/reverted separately.
-- Add/confirm Go and Flutter CI if upcoming work targets the active Go/Flutter implementation.
-- For changes to large hubs, require targeted tests around the touched route/model/tool path plus a smoke command from `README.md`.
-- Keep external-provider/MCP/LSP/browser/macOS/video tests optional or mocked in default verification.
-- Consider gradually extracting Flutter `lib/main.dart` helpers/widgets as the UI grows, while preserving test coverage in `runtime_models_test.dart`.
+- Add ignore/exclusion rules to future GSD scans for generated local state if not already configurable.
+- Split large composition files opportunistically only with strong regression coverage.
+- For any runtime/provider/tool change, run focused tests first, then `make check-go`; run Flutter tests when API models are affected.
+- Keep `.planning/codebase` refreshed after major architecture or command changes.

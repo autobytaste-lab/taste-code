@@ -296,6 +296,34 @@ func TestParseArgsDoctorFixAllow(t *testing.T) {
 	}
 }
 
+func TestParseArgsDoctorReportAll(t *testing.T) {
+	for _, args := range [][]string{
+		{"doctor", "--report"},
+		{"doctor", "--report=all"},
+		{"doctor", "--report", "all"},
+		{"doctor", "report"},
+	} {
+		action, err := ParseArgs(args)
+		if err != nil {
+			t.Fatalf("ParseArgs(%v): %v", args, err)
+		}
+		d, ok := action.(*Doctor)
+		if !ok {
+			t.Fatalf("action = %T, want *Doctor", action)
+		}
+		if d.ReportMode != "all" || d.SessionID != "" || d.AgentMode != "" || d.FixMode != "" {
+			t.Fatalf("Doctor = %#v, want report all only", d)
+		}
+	}
+}
+
+func TestParseArgsDoctorReportRejectsSession(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "session-123", "--report"})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected report/session conflict error, got %v", err)
+	}
+}
+
 func TestParseArgsDoctorInvalidFixMode(t *testing.T) {
 	_, err := ParseArgs([]string{"doctor", "--fix", "deny"})
 	if err == nil || !strings.Contains(err.Error(), "expected allow or auto") {

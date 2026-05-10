@@ -399,7 +399,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// Proactive pre-flight: forecast the next task's context demand and compact
 	// unrelated or reserve-heavy history before waiting for the fixed threshold.
 	// The hard threshold below remains the provider safety net.
-	if r.maybeProactiveContextCompaction(userInput) {
+	if r.maybeProactiveContextCompaction(ctx, userInput) {
 		r.logInfo("turn.proactive_context_compacted",
 			"session_id", r.session.SessionID,
 			"estimated_tokens", r.EstimatedTokens(),
@@ -500,7 +500,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
-			r.recordTurnFailed(r.currentIteration, errMsg)
+			r.recordTurnFailed("send_stream", r.currentIteration, errMsg)
 			r.logError("turn.send_stream_failed", err,
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
@@ -512,7 +512,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		assistantMsg, usage, promptCacheEvents, err := r.buildAssistantMessage(eventsChan, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("build assistant message: %s", err)
-			r.recordTurnFailed(r.currentIteration, errMsg)
+			r.recordTurnFailed("build_assistant", r.currentIteration, errMsg)
 			r.logError("turn.build_assistant_failed", err,
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
@@ -551,7 +551,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		toolResults, err := r.executeToolUses(ctx, pendingToolUses, abortSignal, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("execute tools: %s", err)
-			r.recordTurnFailed(r.currentIteration, errMsg)
+			r.recordTurnFailed("execute_tools", r.currentIteration, errMsg)
 			return &summary, err
 		}
 		for _, result := range toolResults {
@@ -1071,7 +1071,7 @@ func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEven
 
 func isParallelReadOnlyTool(toolName string) bool {
 	switch canonicalExecutorToolName(toolName) {
-	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "knowledge_graph_status", "knowledge_graph_search",
+	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "codebase_explore", "knowledge_graph_status", "knowledge_graph_search",
 		"knowledge_graph_query", "knowledge_graph_impact", "knowledge_graph_review_context", "knowledge_graph_related_context", "knowledge_graph_architecture", "knowledge_graph_semantic_search", "knowledge_graph_export", "knowledge_graph_multi_search", "knowledge_graph_mcp_manifest", "lsp", "sleep",
 		"list_mcp_resources", "read_mcp_resource", "task_get", "task_list", "task_output", "team_list", "team_get", "cron_list",
 		"macos_system_profiler", "macos_spotlight_search", "macos_app_list":
@@ -1844,13 +1844,14 @@ func latestUserText(messages []types.ConversationMessage) string {
 }
 
 // recordTurnFailed records a turn failure event for telemetry.
-func (r *ConversationRuntime) recordTurnFailed(iteration int, errMsg string) {
+func (r *ConversationRuntime) recordTurnFailed(stage string, iteration int, errMsg string) {
 	if r.sessionTracer != nil {
-		r.sessionTracer.RecordTurnFailed(iteration, errMsg)
+		r.sessionTracer.RecordTurnFailedWithStage(iteration, stage, errMsg)
 	}
 	r.logError("turn.failed", fmt.Errorf("%s", errMsg),
 		"session_id", r.session.SessionID,
 		"iteration", iteration,
+		"stage", stage,
 	)
 }
 

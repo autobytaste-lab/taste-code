@@ -260,6 +260,50 @@ func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	}
 }
 
+func TestBashSeparatesAndBoundsOutput(t *testing.T) {
+	input := BashCommandInput{
+		Command:                   `python3 -c 'import sys; sys.stdout.write("x" * 20000); sys.stderr.write("err")'`,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("command should succeed: %v", err)
+	}
+	if !strings.Contains(output.Stdout, "output truncated") {
+		t.Fatalf("stdout should be truncated, got %d bytes", len(output.Stdout))
+	}
+	if output.Stderr != "err" {
+		t.Fatalf("stderr = %q, want err", output.Stderr)
+	}
+}
+
+func TestBackgroundBashUsesDistinctOutputFiles(t *testing.T) {
+	runInBackground := true
+	input := BashCommandInput{
+		Command:                   "printf bg",
+		RunInBackground:           &runInBackground,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	first, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("first background command: %v", err)
+	}
+	second, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("second background command: %v", err)
+	}
+	if first.RawOutputPath == nil || second.RawOutputPath == nil {
+		t.Fatalf("background output paths missing: %#v %#v", first.RawOutputPath, second.RawOutputPath)
+	}
+	defer os.Remove(*first.RawOutputPath)
+	defer os.Remove(*second.RawOutputPath)
+	if *first.RawOutputPath == *second.RawOutputPath {
+		t.Fatalf("background commands reused output path %q", *first.RawOutputPath)
+	}
+}
+
 func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	// Rust: active_command_not_killed_by_idle_timeout
 	// A command that keeps producing output should not be killed by idle timeout

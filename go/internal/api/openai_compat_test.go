@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -815,6 +816,65 @@ data: [DONE]
 
 	if !foundToolUse {
 		t.Error("expected tool_use event")
+	}
+}
+
+func TestOpenAISSEMParserAcceptsLargeToolCallLine(t *testing.T) {
+	largePayload := strings.Repeat("z", 1024*1024+4096)
+	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
+	frame, err := json.Marshal(map[string]interface{}{
+		"id":    "msg-1",
+		"model": "gpt-4",
+		"choices": []map[string]interface{}{
+			{
+				"delta": map[string]interface{}{
+					"tool_calls": []map[string]interface{}{
+						{
+							"index": 0,
+							"id":    "tool-large",
+							"function": map[string]interface{}{
+								"name":      "bash",
+								"arguments": arguments,
+							},
+						},
+					},
+				},
+				"finish_reason": "tool_calls",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	sseData := fmt.Sprintf("data: %s\n\ndata: [DONE]\n", frame)
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-large")
+	err = parser.parseStream(body, events)
+	close(events)
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	var toolUse *types.AssistantEvent
+	for event := range events {
+		if event.Type == types.EventToolUse {
+			copyEvent := event
+			toolUse = &copyEvent
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+	}
+	if toolUse == nil {
+		t.Fatal("expected tool_use event")
+	}
+	if toolUse.ToolUseID != "tool-large" || toolUse.ToolName != "bash" {
+		t.Fatalf("tool use identity = %#v, want tool-large/bash", toolUse)
+	}
+	if toolUse.ToolInput != arguments {
+		t.Fatalf("tool input length = %d, want %d", len(toolUse.ToolInput), len(arguments))
 	}
 }
 
