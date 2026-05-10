@@ -87,12 +87,32 @@ void main() {
     expect(find.text('Review'), findsWidgets);
     expect(find.text('Superpower'), findsWidgets);
     expect(find.text('Superpower workflow'), findsOneWidget);
-    expect(find.text('No active workflow'), findsOneWidget);
+    expect(find.text('Requirement'), findsOneWidget);
 
     expect(find.text('Superpower Mode'), findsNothing);
     expect(find.textContaining('Run Superpowers workflows'), findsNothing);
     expect(find.text('Start brainstorming'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
+  });
+
+  testWidgets('settings opens as a right sidebar tab', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+
+    expect(find.byKey(const ValueKey('review-tab-close-Settings')),
+        findsOneWidget);
+    expect(find.text('TasteCode settings'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets('gsd mode opens a closable and restorable right-panel tab',
@@ -125,8 +145,19 @@ void main() {
     expect(find.text('New chat'), findsWidgets);
 
     await tester.tap(find.byIcon(Icons.add).first);
-    await pumpUiTick(tester);
-    await tester.tap(find.text('Open GSD'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Open GSD'), findsOneWidget);
+    tester
+        .widget<PopupMenuItem<ReviewPanelMode>>(
+          find
+              .ancestor(
+                of: find.text('Open GSD'),
+                matching: find.byType(PopupMenuItem<ReviewPanelMode>),
+              )
+              .first,
+        )
+        .onTap
+        ?.call();
     await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsOneWidget);
@@ -267,7 +298,7 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.text('Superpower workflow'), findsOneWidget);
-    expect(find.text('No active workflow'), findsOneWidget);
+    expect(find.text('Requirement'), findsOneWidget);
     expect(find.text('Start brainstorming'), findsOneWidget);
   });
 

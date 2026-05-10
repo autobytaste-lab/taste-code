@@ -237,6 +237,7 @@ func NewHandler(cfg Config) http.Handler {
 		pushStatus:   pushStatus{Enabled: true},
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
+	server.superpowerHub = newSuperpowerPubSub()
 	server.rotatePairingLocked(time.Now())
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
@@ -300,6 +301,7 @@ func newServer(cfg Config) *Server {
 		pushStatus:   pushStatus{Enabled: true},
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
+	server.superpowerHub = newSuperpowerPubSub()
 	server.rotatePairingLocked(time.Now())
 	return server
 }
@@ -335,7 +337,8 @@ type Server struct {
 	nextUIErrorID uint64
 	uiErrors      []uiErrorDTO
 
-	workforceHub *workforcePubSub
+	workforceHub  *workforcePubSub
+	superpowerHub *superpowerPubSub
 }
 
 type pendingAsk struct {
@@ -564,16 +567,17 @@ type pluginsResponse struct {
 }
 
 type pluginDTO struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version,omitempty"`
-	Description string `json:"description,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Enabled     bool   `json:"enabled"`
-	State       string `json:"state,omitempty"`
-	LastError   string `json:"lastError,omitempty"`
-	ToolCount   int    `json:"toolCount,omitempty"`
-	Root        string `json:"root,omitempty"`
+	ID          string                      `json:"id"`
+	Name        string                      `json:"name"`
+	Version     string                      `json:"version,omitempty"`
+	Description string                      `json:"description,omitempty"`
+	Kind        string                      `json:"kind,omitempty"`
+	Enabled     bool                        `json:"enabled"`
+	State       string                      `json:"state,omitempty"`
+	LastError   string                      `json:"lastError,omitempty"`
+	ToolCount   int                         `json:"toolCount,omitempty"`
+	Root        string                      `json:"root,omitempty"`
+	UI          *pluginpkg.PluginUIManifest `json:"ui,omitempty"`
 }
 
 type failureDTO struct {
@@ -880,6 +884,95 @@ type workforceTopic struct {
 	subscribers   map[chan streamEvent]struct{}
 	cancel        context.CancelFunc
 	lastKey       string
+}
+
+type superpowerPubSub struct {
+	mu          sync.Mutex
+	subscribers map[string]map[chan superpowerProjectEvent]struct{}
+}
+
+type superpowerProjectEvent struct {
+	Type      string         `json:"type"`
+	ProjectID string         `json:"project_id"`
+	State     map[string]any `json:"state"`
+}
+
+func newSuperpowerPubSub() *superpowerPubSub {
+	return &superpowerPubSub{
+		subscribers: make(map[string]map[chan superpowerProjectEvent]struct{}),
+	}
+}
+
+func (h *superpowerPubSub) Subscribe(projectID string) (<-chan superpowerProjectEvent, func()) {
+	if h == nil {
+		ch := make(chan superpowerProjectEvent)
+		close(ch)
+		return ch, func() {}
+	}
+	key := strings.TrimSpace(projectID)
+	ch := make(chan superpowerProjectEvent, 16)
+	h.mu.Lock()
+	if h.subscribers[key] == nil {
+		h.subscribers[key] = make(map[chan superpowerProjectEvent]struct{})
+	}
+	h.subscribers[key][ch] = struct{}{}
+	h.mu.Unlock()
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			h.mu.Lock()
+			if subscribers := h.subscribers[key]; subscribers != nil {
+				delete(subscribers, ch)
+				if len(subscribers) == 0 {
+					delete(h.subscribers, key)
+				}
+			}
+			close(ch)
+			h.mu.Unlock()
+		})
+	}
+	return ch, unsubscribe
+}
+
+func (h *superpowerPubSub) Publish(projectID string, state map[string]any) {
+	if h == nil {
+		return
+	}
+	key := strings.TrimSpace(projectID)
+	event := superpowerProjectEvent{
+		Type:      "superpower_state_changed",
+		ProjectID: key,
+		State:     state,
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subscribers[key] {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
+}
+
+func (h *superpowerPubSub) PublishAll(stateForProject func(projectID string) map[string]any) {
+	if h == nil || stateForProject == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for projectID, subscribers := range h.subscribers {
+		event := superpowerProjectEvent{
+			Type:      "superpower_state_changed",
+			ProjectID: projectID,
+			State:     stateForProject(projectID),
+		}
+		for ch := range subscribers {
+			select {
+			case ch <- event:
+			default:
+			}
+		}
+	}
 }
 
 func newWorkforcePubSub(provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent) *workforcePubSub {
@@ -1545,7 +1638,7 @@ func (s *Server) handleGatewayProjectAction(w http.ResponseWriter, r *http.Reque
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
-		writeSSEEvent(w, "ready", map[string]any{"project_id": projectID})
+		s.handleGatewaySuperpowerEvents(w, r, projectID)
 	default:
 		http.NotFound(w, r)
 	}
@@ -1603,6 +1696,7 @@ func (s *Server) handleGatewaySuperpowerStart(w http.ResponseWriter, r *http.Req
 		state = runtimepkg.NewTransformerSuperpowerState(input.Args)
 	case skill == "brainstorming":
 		state = runtimepkg.NewBundledBrainstormingSuperpowerState()
+		state.Requirement = strings.TrimSpace(input.Args)
 	default:
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"code":       "superpower_skill_unsupported",
@@ -1612,7 +1706,34 @@ func (s *Server) handleGatewaySuperpowerStart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	s.cfg.SetSuperpower(state)
+	s.publishProjectSuperpowerStatus(projectID, state.PublicStatus())
 	writeJSON(w, http.StatusCreated, projectSuperpowerResponse(projectID, state.PublicStatus()))
+}
+
+func (s *Server) handleGatewaySuperpowerEvents(w http.ResponseWriter, r *http.Request, projectID string) {
+	if _, ok := w.(http.Flusher); !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	updates, unsubscribe := s.superpowerHub.Subscribe(projectID)
+	defer unsubscribe()
+	writeSSEEvent(w, "ready", map[string]any{"project_id": projectID})
+	for {
+		select {
+		case event, ok := <-updates:
+			if !ok {
+				return
+			}
+			writeSSEEvent(w, event.Type, event)
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 func (s *Server) currentProjectSuperpowerState(projectID string) map[string]any {
@@ -1640,6 +1761,22 @@ func projectSuperpowerResponse(projectID string, state runtimepkg.SuperpowerPubl
 		body["available_actions"] = []any{}
 	}
 	return body
+}
+
+func (s *Server) publishProjectSuperpowerStatus(projectID string, state runtimepkg.SuperpowerPublicStatus) {
+	if s.superpowerHub == nil {
+		return
+	}
+	s.superpowerHub.Publish(projectID, projectSuperpowerResponse(projectID, state))
+}
+
+func (s *Server) publishSuperpowerStatusToSubscribers(state runtimepkg.SuperpowerPublicStatus) {
+	if s.superpowerHub == nil {
+		return
+	}
+	s.superpowerHub.PublishAll(func(projectID string) map[string]any {
+		return projectSuperpowerResponse(projectID, state)
+	})
 }
 
 func (s *Server) currentGatewayStatus(r *http.Request) gatewayStatusResponse {
@@ -3854,6 +3991,7 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 		events = append(events, streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
 	}
 	if event.Superpower != nil {
+		s.publishSuperpowerStatusToSubscribers(*event.Superpower)
 		events = append(events, streamEvent{Type: "superpower_state_changed", Superpower: event.Superpower})
 	}
 	return events
@@ -3994,6 +4132,10 @@ func (s *Server) pluginsResponse() pluginsResponse {
 			dto.LastError = registered.LastError
 			dto.ToolCount = len(registered.Tools)
 			dto.Root = filepath.ToSlash(registered.Metadata.Root)
+			if !registered.UI.IsEmpty() {
+				ui := registered.UI
+				dto.UI = &ui
+			}
 		}
 		items = append(items, dto)
 	}

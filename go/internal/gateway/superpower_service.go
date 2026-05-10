@@ -67,6 +67,7 @@ func (s *SuperpowerService) StartProjectWorkflow(ctx context.Context, projectID 
 
 func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, projectID ProjectID, skill, args, requestedMode string) (SuperpowerProjectState, error) {
 	trimmedSkill := strings.TrimSpace(skill)
+	requirement := strings.TrimSpace(args)
 	mode := strings.TrimSpace(strings.ToLower(requestedMode))
 	if trimmedSkill == "transformer" || trimmedSkill == "transform" || trimmedSkill == "auto" {
 		mode = "transformer"
@@ -93,6 +94,7 @@ func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, pr
 		Skill:            workflow.Skill,
 		Status:           SuperpowerStatusActive,
 		Blocked:          true,
+		Requirement:      requirement,
 		Milestones:       milestones,
 		NextRequired:     workflow.Milestones[0].ID,
 		AvailableActions: s.catalog.Actions(),
@@ -100,7 +102,6 @@ func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, pr
 	}
 	if mode == "transformer" {
 		state.Mode = "transformer"
-		state.Requirement = strings.TrimSpace(args)
 		state.AutoClearSpecGate = true
 		state.WorkflowStage = "spec"
 		state.SelectedSkills = []string{

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,7 +35,12 @@ Future<void> _pumpApp(WidgetTester tester) async {
         case 'isFocused':
           return false;
         case 'getBounds':
-          return <String, Object?>{'x': 0, 'y': 0, 'width': 1440, 'height': 960};
+          return <String, Object?>{
+            'x': 0,
+            'y': 0,
+            'width': 1440,
+            'height': 960
+          };
         default:
           return null;
       }

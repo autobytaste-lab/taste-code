@@ -130,6 +130,38 @@ type PluginToolManifest struct {
 	RequiredPermission PermissionLevel `json:"requiredPermission"`
 }
 
+// PluginUIManifest declares host-rendered UI surfaces a plugin wants to expose.
+type PluginUIManifest struct {
+	RightSidebarTabs []PluginRightSidebarTabManifest `json:"rightSidebarTabs,omitempty"`
+}
+
+func (ui PluginUIManifest) IsEmpty() bool {
+	return len(ui.RightSidebarTabs) == 0
+}
+
+type PluginRightSidebarTabManifest struct {
+	ID          string                         `json:"id"`
+	Title       string                         `json:"title"`
+	Icon        string                         `json:"icon,omitempty"`
+	Description string                         `json:"description,omitempty"`
+	Renderer    string                         `json:"renderer,omitempty"`
+	Tool        string                         `json:"tool,omitempty"`
+	InputLabel  string                         `json:"inputLabel,omitempty"`
+	InputHint   string                         `json:"inputHint,omitempty"`
+	DefaultOpen bool                           `json:"defaultOpen,omitempty"`
+	Actions     []PluginRightSidebarActionSpec `json:"actions,omitempty"`
+}
+
+type PluginRightSidebarActionSpec struct {
+	ID             string `json:"id,omitempty"`
+	Label          string `json:"label"`
+	Description    string `json:"description,omitempty"`
+	Tool           string `json:"tool,omitempty"`
+	Action         string `json:"action,omitempty"`
+	PromptTemplate string `json:"promptTemplate,omitempty"`
+	Primary        bool   `json:"primary,omitempty"`
+}
+
 // PluginManifest is the plugin.json file format.
 type PluginManifest struct {
 	Name           string               `json:"name"`
@@ -140,6 +172,7 @@ type PluginManifest struct {
 	Hooks          PluginHooks          `json:"hooks"`
 	Lifecycle      PluginLifecycle      `json:"lifecycle"`
 	Tools          []PluginToolManifest `json:"tools"`
+	UI             PluginUIManifest     `json:"ui"`
 }
 
 func (m *PluginManifest) UnmarshalJSON(data []byte) error {
@@ -187,6 +220,7 @@ type RegisteredPlugin struct {
 	Hooks     PluginHooks
 	Lifecycle PluginLifecycle
 	Tools     []*PluginTool
+	UI        PluginUIManifest
 	Active    bool
 
 	State          PluginState
@@ -239,7 +273,7 @@ func (p *RegisteredPlugin) Cleanup() error {
 }
 
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition}
+	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition, UI: p.UI}
 }
 
 func (p *RegisteredPlugin) Runnable() bool {
@@ -274,6 +308,7 @@ type PluginSummary struct {
 	State          PluginState
 	LastError      string
 	LastTransition int64
+	UI             PluginUIManifest
 }
 
 // PluginTool wraps a manifest tool with execution capability.

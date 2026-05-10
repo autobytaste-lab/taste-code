@@ -207,12 +207,14 @@ class _SettingsDialog extends StatefulWidget {
     required this.permissionMode,
     required this.onReload,
     required this.onSaveRawSettings,
+    this.embedded = false,
   });
 
   final RuntimeSettings? settings;
   final String permissionMode;
   final Future<RuntimeSettings?> Function() onReload;
   final Future<void> Function(String, String) onSaveRawSettings;
+  final bool embedded;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -390,7 +392,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     });
     try {
       await widget.onSaveRawSettings(_settingsScope, '$formatted\n');
-      if (mounted) Navigator.of(context).pop();
+      if (mounted && !widget.embedded) Navigator.of(context).pop();
     } catch (error) {
       setState(() {
         _error = error.toString();
@@ -634,88 +636,77 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Container(
+        color: _sidebarBackground,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.settings_outlined, size: 18, color: _blue),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'TasteCode settings',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _text,
+                        fontSize: 14,
+                        fontWeight: _appFontWeight,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Reload settings',
+                    onPressed: _saving ? null : _reloadSettings,
+                    icon: const Icon(Icons.refresh, size: 18, color: _muted),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _line),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: _buildSettingsContent(),
+              ),
+            ),
+            const Divider(height: 1, color: _line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _saving ? null : _reloadSettings,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Reload'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _saving ? null : _saveSettingsForm,
+                      child: Text(_saving ? 'Saving…' : 'Save settings'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return AlertDialog(
       backgroundColor: _surface,
       title: const Text('TasteCode settings', style: TextStyle(color: _text)),
       content: SizedBox(
         width: 760,
         height: 660,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _SettingsScopeChip(
-                  label: 'User',
-                  path: widget.settings?.userSettingsPath ?? '',
-                  selected: _settingsScope == _settingsScopeUser,
-                  onSelected: _saving
-                      ? null
-                      : () => _switchSettingsScope(_settingsScopeUser),
-                ),
-                const SizedBox(width: 8),
-                _SettingsScopeChip(
-                  label: 'Project',
-                  path: widget.settings?.projectSettingsPath ??
-                      widget.settings?.settingsPath ??
-                      '',
-                  selected: _settingsScope == _settingsScopeProject,
-                  onSelected: _saving
-                      ? null
-                      : () => _switchSettingsScope(_settingsScopeProject),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (_settingsPath.isNotEmpty) ...[
-              SelectableText(
-                _settingsPath,
-                style: const TextStyle(color: _muted, fontSize: 11),
-              ),
-              const SizedBox(height: 10),
-            ],
-            Expanded(
-              child: Scrollbar(
-                controller: _settingsScrollController,
-                child: ListView(
-                  controller: _settingsScrollController,
-                  primary: false,
-                  children: [
-                    for (final entry in _settingsForm.entries)
-                      _buildSettingsValue(
-                        entry.key,
-                        entry.value,
-                        [entry.key],
-                        depth: 0,
-                        removable: false,
-                      ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: _saving
-                            ? null
-                            : () => _showAddObjectFieldDialog(const []),
-                        icon: const Icon(Icons.add, size: 16),
-                        label: const Text('Add top-level setting'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: _red, fontSize: 12)),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              _settingsScope == _settingsScopeUser
-                  ? 'Edits are saved to the user settings file. Provider/model defaults in ~/.tastecode/settings.json apply after restarting the runtime.'
-                  : 'Edits are saved to the project settings file. Project settings can override user settings for this workspace.',
-              style: const TextStyle(color: _muted, fontSize: 12),
-            ),
-          ],
-        ),
+        child: _buildSettingsContent(),
       ),
       actions: [
         TextButton(
@@ -727,6 +718,86 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         FilledButton(
             onPressed: _saving ? null : _saveSettingsForm,
             child: Text(_saving ? 'Saving…' : 'Save settings')),
+      ],
+    );
+  }
+
+  Widget _buildSettingsContent() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _SettingsScopeChip(
+              label: 'User',
+              path: widget.settings?.userSettingsPath ?? '',
+              selected: _settingsScope == _settingsScopeUser,
+              onSelected: _saving
+                  ? null
+                  : () => _switchSettingsScope(_settingsScopeUser),
+            ),
+            _SettingsScopeChip(
+              label: 'Project',
+              path: widget.settings?.projectSettingsPath ??
+                  widget.settings?.settingsPath ??
+                  '',
+              selected: _settingsScope == _settingsScopeProject,
+              onSelected: _saving
+                  ? null
+                  : () => _switchSettingsScope(_settingsScopeProject),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_settingsPath.isNotEmpty) ...[
+          SelectableText(
+            _settingsPath,
+            style: const TextStyle(color: _muted, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          child: Scrollbar(
+            controller: _settingsScrollController,
+            child: ListView(
+              controller: _settingsScrollController,
+              primary: false,
+              children: [
+                for (final entry in _settingsForm.entries)
+                  _buildSettingsValue(
+                    entry.key,
+                    entry.value,
+                    [entry.key],
+                    depth: 0,
+                    removable: false,
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => _showAddObjectFieldDialog(const []),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add top-level setting'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(_error!, style: const TextStyle(color: _red, fontSize: 12)),
+        ],
+        const SizedBox(height: 8),
+        Text(
+          _settingsScope == _settingsScopeUser
+              ? 'Edits are saved to the user settings file. Provider/model defaults in ~/.tastecode/settings.json apply after restarting the runtime.'
+              : 'Edits are saved to the project settings file. Project settings can override user settings for this workspace.',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
       ],
     );
   }

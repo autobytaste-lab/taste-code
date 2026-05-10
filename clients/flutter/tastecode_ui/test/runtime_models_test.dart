@@ -57,6 +57,69 @@ void main() {
     expect(snake.imageUrls, ['/api/image?path=%2Ftmp%2Fsnake.png']);
   });
 
+  test('PluginSummaryItem parses right sidebar UI metadata', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'video@bundled',
+      'name': 'video',
+      'enabled': true,
+      'ui': {
+        'rightSidebarTabs': [
+          {
+            'id': 'video',
+            'title': 'Video',
+            'icon': 'movie',
+            'tool': 'video',
+            'inputLabel': 'Video objective',
+            'defaultOpen': true,
+            'actions': [
+              {'id': 'new', 'label': 'New Plan', 'action': 'new'}
+            ],
+          }
+        ],
+      },
+    });
+
+    expect(plugin.hasRightSidebarTabs, isTrue);
+    expect(plugin.ui.rightSidebarTabs.single.title, 'Video');
+    expect(plugin.ui.rightSidebarTabs.single.actions.single.action, 'new');
+    expect(
+      pluginRightSidebarTabKey(plugin, plugin.ui.rightSidebarTabs.single),
+      'video@bundled:video',
+    );
+  });
+
+  test('pluginSidebarActionPrompt builds generic plugin run slash command', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'voice@bundled',
+      'name': 'voice',
+      'enabled': true,
+      'ui': {
+        'rightSidebarTabs': [
+          {
+            'id': 'voice',
+            'title': 'Voice',
+            'tool': 'voice',
+            'actions': [
+              {'id': 'new', 'label': 'New Plan', 'action': 'new'}
+            ],
+          }
+        ],
+      },
+    });
+    final tab = plugin.ui.rightSidebarTabs.single;
+    final action = tab.actions.single;
+
+    expect(
+      pluginSidebarActionPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'dub this clip',
+      ),
+      '/plugin run voice {"action":"new","args":"dub this clip","objective":"dub this clip"}',
+    );
+  });
+
   test(
       'RuntimeTool merge preserves screenshot image assets during result update',
       () {
@@ -615,6 +678,38 @@ void main() {
     expect(client.body['note'], 'done');
     expect(client.body['spec_path'], 'docs/spec.md');
     expect(client.body['spec_commit'], 'abc123');
+  });
+
+  test('TasteCodeApi.startProjectSuperpower sends brainstorming requirement',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'project_id': 'proj-1',
+        'active': true,
+        'skill': 'brainstorming',
+        'requirement': 'make sign-in easier',
+        'status': 'active',
+        'blocked': true,
+        'next_required': 'context_explored',
+        'milestones': {'context_explored': false},
+        'available_actions': [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://localhost:8765', client: client);
+
+    final state = await api.startProjectSuperpower(
+      'proj-1',
+      args: 'make sign-in easier',
+    );
+
+    expect(state.requirement, 'make sign-in easier');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+    expect(client.body, {
+      'skill': 'brainstorming',
+      'args': 'make sign-in easier',
+    });
   });
 
   test('TasteCodeApi.startProjectSuperpower can request transformer mode',

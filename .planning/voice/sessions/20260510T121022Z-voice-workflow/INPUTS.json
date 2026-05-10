@@ -1,0 +1,5 @@
+{
+  "action": "new",
+  "objective": "Voice workflow",
+  "workflow": "batch-pipeline"
+}

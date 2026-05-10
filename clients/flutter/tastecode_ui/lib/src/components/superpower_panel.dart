@@ -22,7 +22,7 @@ class SuperpowerPanel extends StatefulWidget {
   final ProjectSuperpowerState state;
   final bool connected;
   final bool busy;
-  final Future<void> Function() onStart;
+  final Future<void> Function(String requirement) onStart;
   final Future<void> Function(String requirement)? onStartTransformer;
   final Future<void> Function(String milestone) onRequestMilestone;
   final Future<void> Function() onApprove;
@@ -48,12 +48,11 @@ class SuperpowerPanel extends StatefulWidget {
 class _SuperpowerPanelState extends State<SuperpowerPanel> {
   SuperpowerPanelTab _tab = SuperpowerPanelTab.start;
   bool _showAllMilestones = false;
-  final TextEditingController _transformerRequirementController =
-      TextEditingController();
+  final TextEditingController _requirementController = TextEditingController();
 
   @override
   void dispose() {
-    _transformerRequirementController.dispose();
+    _requirementController.dispose();
     super.dispose();
   }
 
@@ -218,9 +217,9 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 
   Widget _plainIntro() {
-    return Column(
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: const [
+      children: [
         Text(
           'Tell TasteCode what you want. Superpower slows the work down just enough to understand, plan, test, and review safely.',
           style: TextStyle(color: _text, fontSize: 13, height: 1.38),
@@ -354,42 +353,44 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 
   Widget _startActions() {
+    final requirement = _requirementController.text.trim();
     final canStartTransformer = !widget.busy &&
         widget.onStartTransformer != null &&
-        _transformerRequirementController.text.trim().isNotEmpty;
+        requirement.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ElevatedButton.icon(
-          onPressed: widget.busy ? null : () => unawaited(widget.onStart()),
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('Start brainstorming'),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Have a clear request already?',
-          style: const TextStyle(color: _muted, fontSize: 12),
+        const Text(
+          'Requirement',
+          style: TextStyle(color: _muted, fontSize: 12),
         ),
         const SizedBox(height: 6),
         TextField(
           key: const ValueKey('superpower-transformer-requirement'),
-          controller: _transformerRequirementController,
+          controller: _requirementController,
           enabled: !widget.busy,
           minLines: 1,
           maxLines: 3,
           style: const TextStyle(color: _text, fontSize: 13),
           decoration: const InputDecoration(
-            labelText: 'What should TasteCode build?',
+            labelText: 'What should TasteCode explore?',
             hintText: 'Example: make sign-in easier for customers',
             border: UnderlineInputBorder(),
           ),
           onChanged: (_) => setState(() {}),
         ),
+        const SizedBox(height: 12),
+        ElevatedButton.icon(
+          onPressed:
+              widget.busy ? null : () => unawaited(widget.onStart(requirement)),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Start brainstorming'),
+        ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: canStartTransformer
               ? () => unawaited(widget.onStartTransformer!(
-                    _transformerRequirementController.text.trim(),
+                    requirement,
                   ))
               : null,
           icon: const Icon(Icons.auto_awesome),

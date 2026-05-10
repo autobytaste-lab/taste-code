@@ -1064,6 +1064,7 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 		Hooks:     manifest.Hooks,
 		Lifecycle: manifest.Lifecycle,
 		Tools:     tools,
+		UI:        manifest.UI,
 		Active:    enabled,
 		State:     PluginStateValidated,
 	}

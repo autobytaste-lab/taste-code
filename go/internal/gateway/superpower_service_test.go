@@ -35,7 +35,7 @@ func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 	repo := NewMemoryRepository()
 	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), NewAuditService(repo, func() time.Time { return now }, 0), func() time.Time { return now })
-	state, err := service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "")
+	state, err := service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "make sign-in easier")
 	if err != nil {
 		t.Fatalf("StartProjectWorkflow: %v", err)
 	}
@@ -44,6 +44,9 @@ func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
 	}
 	if state.Milestones["context_explored"] {
 		t.Fatalf("first milestone should start incomplete")
+	}
+	if state.Requirement != "make sign-in easier" {
+		t.Fatalf("requirement = %q", state.Requirement)
 	}
 }
 
