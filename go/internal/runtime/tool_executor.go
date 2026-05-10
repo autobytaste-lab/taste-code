@@ -1702,15 +1702,142 @@ func (t *toolExecutor) handleREPL(ctx context.Context, input string) (string, er
 		return "", fmt.Errorf("invalid REPL input: %w", err)
 	}
 
-	out, err := ExecuteREPL(ctx, ReplInput{
+	replInput := ReplInput{
 		Code:     params.Code,
 		Language: params.Language,
-	})
+		// Chat tool execution intentionally ignores model-supplied REPL timeouts;
+		// direct ExecuteREPL callers can still pass TimeoutMs explicitly.
+	}
+	out, err := ExecuteREPL(ctx, replInput)
 	if err != nil {
 		return "", err
 	}
 
+	if isPythonREPLLanguage(params.Language) && out.ExitCode != 0 {
+		if recovered, ok, recoverErr := t.tryRecoverPythonREPLDependency(ctx, replInput, out); ok || recoverErr != nil {
+			if recoverErr != nil {
+				return recovered, recoverErr
+			}
+			return recovered, nil
+		}
+	}
+
 	return out.ToJSON()
+}
+
+func isPythonREPLLanguage(language string) bool {
+	switch strings.TrimSpace(strings.ToLower(language)) {
+	case "python", "py":
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *toolExecutor) tryRecoverPythonREPLDependency(ctx context.Context, input ReplInput, original *ReplOutput) (string, bool, error) {
+	if original == nil {
+		return "", false, nil
+	}
+	issue := detectPythonDependencyIssue(original.Stderr)
+	if issue == nil {
+		return "", false, nil
+	}
+	plan, err := buildPythonSandboxPlan(t.baseDir, "runtime-tools", issue.SuggestedPip)
+	if err != nil {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency recovery unavailable",
+			"dependency_issue":    issue,
+			"recovered_attempted": false,
+			"reason":              err.Error(),
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency recovery unavailable: %w", err)
+	}
+	if t.askUserQuestion == nil {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency missing: " + issue.ModuleName,
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": false,
+			"recovery":            "Install into sandbox requires user approval, but no approval handler is available.",
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency missing: %s", issue.ModuleName)
+	}
+	approval, err := t.askUserQuestion(ctx, pythonDependencyApprovalPrompt(issue, plan))
+	if err != nil {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency recovery approval failed",
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": false,
+			"reason":              err.Error(),
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency recovery approval failed: %w", err)
+	}
+	if !isAffirmativeApproval(approval) {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency missing: " + issue.ModuleName,
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": false,
+			"recovery":            "Install into sandbox was not approved.",
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency install was not approved")
+	}
+
+	installOutput, err := ensurePythonSandboxPackages(ctx, plan)
+	if err != nil {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency install failed",
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": true,
+			"install_output":      installOutput,
+			"reason":              err.Error(),
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency install failed: %w", err)
+	}
+
+	retry, err := executeREPLWithRuntime(ctx, input, &replRuntime{program: plan.PythonPath, args: []string{"-c"}})
+	if err != nil {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency retry failed",
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": true,
+			"installed_packages":  plan.Packages,
+			"install_output":      installOutput,
+			"reason":              err.Error(),
+			"original":            original,
+		})
+		return payload, true, fmt.Errorf("python dependency retry failed: %w", err)
+	}
+	if retry.ExitCode != 0 {
+		payload, _ := toJSON(map[string]interface{}{
+			"error":               "Python dependency retry exited non-zero",
+			"dependency_issue":    issue,
+			"sandbox_plan":        plan,
+			"recovered_attempted": true,
+			"installed_packages":  plan.Packages,
+			"install_output":      installOutput,
+			"original":            original,
+			"retry":               retry,
+		})
+		return payload, true, fmt.Errorf("python dependency retry exited with code %d", retry.ExitCode)
+	}
+	payload, _ := toJSON(map[string]interface{}{
+		"ok":                 true,
+		"recovered":          true,
+		"dependency_issue":   issue,
+		"installed_packages": plan.Packages,
+		"python_env":         plan.EnvDir,
+		"result":             retry,
+	})
+	return payload, true, nil
 }
 
 // handlePowerShell dispatches a PowerShell tool call.

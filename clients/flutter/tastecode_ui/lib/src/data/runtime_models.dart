@@ -294,14 +294,29 @@ class QueuedChatInput {
   final List<ChatAttachment> attachments;
 
   String get preview {
-    final text = displayText.trim().isEmpty ? input : displayText;
+    if (displayText.trim().isNotEmpty) {
+      return previewText(displayText, max: 140);
+    }
+    if (attachments.isNotEmpty) {
+      final imageCount = attachments.where((item) => item.isImage).length;
+      final fileCount = attachments.length - imageCount;
+      final parts = <String>[
+        if (imageCount > 0) _countLabel(imageCount, 'image', 'images'),
+        if (fileCount > 0) _countLabel(fileCount, 'file', 'files'),
+      ];
+      return parts.isEmpty ? 'Attachments' : parts.join(', ');
+    }
+    final text = input;
     return previewText(text, max: 140);
   }
 }
 
 String visibleQueuedInputText(QueuedChatInput queued) {
   final displayText = queued.displayText.trim();
-  return displayText.isEmpty ? queued.input : displayText;
+  if (displayText.isNotEmpty) {
+    return displayText;
+  }
+  return queued.attachments.isEmpty ? queued.input : '';
 }
 
 bool chatHasWorkforceTracking(ChatConversation chat) {

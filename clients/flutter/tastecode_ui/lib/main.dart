@@ -3809,7 +3809,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: rawInput,
+      displayText: typedInput,
       attachments: attachments,
     );
   }
