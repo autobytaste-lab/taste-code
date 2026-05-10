@@ -25,6 +25,7 @@ type AgentConfig struct {
 	Provider         string
 	Model            string
 	SnapshotInterval time.Duration
+	QueueSize        int
 	BackoffInitial   time.Duration
 	BackoffMax       time.Duration
 	SnapshotProvider func(RuntimeSnapshotPayload) RuntimeSnapshotPayload
@@ -32,9 +33,11 @@ type AgentConfig struct {
 
 // Agent streams runtime monitor envelopes to a central coordinator.
 type Agent struct {
-	cfg      AgentConfig
-	started  time.Time
-	sequence atomic.Uint64
+	cfg           AgentConfig
+	started       time.Time
+	sequence      atomic.Uint64
+	droppedEvents atomic.Uint64
+	events        chan Envelope
 }
 
 // NewAgent creates a runtime monitor agent with safe defaults.
@@ -48,6 +51,9 @@ func NewAgent(cfg AgentConfig) *Agent {
 	if cfg.BackoffMax <= 0 {
 		cfg.BackoffMax = 30 * time.Second
 	}
+	if cfg.QueueSize <= 0 {
+		cfg.QueueSize = 128
+	}
 	if strings.TrimSpace(cfg.RuntimeID) == "" {
 		host, _ := os.Hostname()
 		host = strings.TrimSpace(host)
@@ -56,7 +62,7 @@ func NewAgent(cfg AgentConfig) *Agent {
 		}
 		cfg.RuntimeID = "runtime-" + host
 	}
-	return &Agent{cfg: cfg, started: time.Now().UTC()}
+	return &Agent{cfg: cfg, started: time.Now().UTC(), events: make(chan Envelope, cfg.QueueSize)}
 }
 
 // Enabled reports whether the agent has the minimum config needed to connect.
@@ -65,6 +71,50 @@ func (a *Agent) Enabled() bool {
 		return false
 	}
 	return strings.TrimSpace(a.cfg.CoordinatorURL) != "" && strings.TrimSpace(a.cfg.Token) != ""
+}
+
+// RecordEvent enqueues a monitor event envelope for best-effort delivery.
+// It never blocks runtime work; a full queue drops the event and increments the
+// dropped event counter surfaced in runtime snapshots.
+func (a *Agent) RecordEvent(messageType string, payload EventPayload) bool {
+	if !a.Enabled() {
+		return false
+	}
+	switch messageType {
+	case MessageSessionEvent, MessageTurnEvent, MessageToolEvent, MessageDiagnosticEvent:
+	default:
+		return false
+	}
+	if payload.Workspace == "" {
+		payload.Workspace = a.cfg.Workspace
+	}
+	if payload.OccurredAt.IsZero() {
+		payload.OccurredAt = time.Now().UTC()
+	}
+	return a.enqueue(a.envelope(messageType, payload))
+}
+
+// RecordLog enqueues a runtime log line for best-effort delivery.
+func (a *Agent) RecordLog(payload LogPayload) bool {
+	if !a.Enabled() {
+		return false
+	}
+	if payload.Workspace == "" {
+		payload.Workspace = a.cfg.Workspace
+	}
+	if payload.OccurredAt.IsZero() {
+		payload.OccurredAt = time.Now().UTC()
+	}
+	return a.enqueue(a.envelope(MessageLogEvent, payload))
+}
+
+// DroppedEvents returns the number of monitor events dropped because the
+// bounded queue was full.
+func (a *Agent) DroppedEvents() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.droppedEvents.Load()
 }
 
 // Run connects to the coordinator and streams hello/snapshot/shutdown messages.
@@ -107,6 +157,10 @@ func (a *Agent) runOnce(ctx context.Context) error {
 		case <-ctx.Done():
 			_ = conn.WriteJSON(a.shutdownEnvelope())
 			return nil
+		case env := <-a.events:
+			if err := conn.WriteJSON(env); err != nil {
+				return err
+			}
 		case <-ticker.C:
 			if err := conn.WriteJSON(a.snapshotEnvelope()); err != nil {
 				return err
@@ -135,16 +189,17 @@ func (a *Agent) snapshotEnvelope() Envelope {
 		pauseNS = mem.PauseNs[(mem.NumGC+255)%256]
 	}
 	snapshot := RuntimeSnapshotPayload{
-		MemoryBytes:    mem.Alloc,
-		HeapAllocBytes: mem.HeapAlloc,
-		HeapSysBytes:   mem.HeapSys,
-		HeapObjects:    mem.HeapObjects,
-		GCCycles:       mem.NumGC,
-		LastGCPauseNS:  pauseNS,
-		Goroutines:     goruntime.NumGoroutine(),
-		UptimeSeconds:  int64(time.Since(a.started).Seconds()),
-		Provider:       a.cfg.Provider,
-		Model:          a.cfg.Model,
+		MemoryBytes:          mem.Alloc,
+		HeapAllocBytes:       mem.HeapAlloc,
+		HeapSysBytes:         mem.HeapSys,
+		HeapObjects:          mem.HeapObjects,
+		GCCycles:             mem.NumGC,
+		LastGCPauseNS:        pauseNS,
+		Goroutines:           goruntime.NumGoroutine(),
+		UptimeSeconds:        int64(time.Since(a.started).Seconds()),
+		DroppedMonitorEvents: a.DroppedEvents(),
+		Provider:             a.cfg.Provider,
+		Model:                a.cfg.Model,
 	}
 	if a.cfg.SnapshotProvider != nil {
 		snapshot = a.cfg.SnapshotProvider(snapshot)
@@ -165,5 +220,18 @@ func (a *Agent) envelope(kind string, payload any) Envelope {
 		SentAt:    time.Now().UTC(),
 		Type:      kind,
 		Payload:   raw,
+	}
+}
+
+func (a *Agent) enqueue(env Envelope) bool {
+	if a == nil || a.events == nil {
+		return false
+	}
+	select {
+	case a.events <- env:
+		return true
+	default:
+		a.droppedEvents.Add(1)
+		return false
 	}
 }

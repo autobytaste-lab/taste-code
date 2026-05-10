@@ -72,20 +72,21 @@ type RuntimeHelloPayload struct {
 }
 
 type RuntimeSnapshotPayload struct {
-	CPUPercent     float64 `json:"cpuPercent"`
-	MemoryBytes    uint64  `json:"memoryBytes"`
-	HeapAllocBytes uint64  `json:"heapAllocBytes,omitempty"`
-	HeapSysBytes   uint64  `json:"heapSysBytes,omitempty"`
-	HeapObjects    uint64  `json:"heapObjects,omitempty"`
-	GCCycles       uint32  `json:"gcCycles,omitempty"`
-	LastGCPauseNS  uint64  `json:"lastGCPauseNs,omitempty"`
-	Goroutines     int     `json:"goroutines"`
-	UptimeSeconds  int64   `json:"uptimeSeconds"`
-	ActiveSessions int     `json:"activeSessions"`
-	ActiveTurns    int     `json:"activeTurns"`
-	ActiveTools    int     `json:"activeTools"`
-	Provider       string  `json:"provider,omitempty"`
-	Model          string  `json:"model,omitempty"`
+	CPUPercent           float64 `json:"cpuPercent"`
+	MemoryBytes          uint64  `json:"memoryBytes"`
+	HeapAllocBytes       uint64  `json:"heapAllocBytes,omitempty"`
+	HeapSysBytes         uint64  `json:"heapSysBytes,omitempty"`
+	HeapObjects          uint64  `json:"heapObjects,omitempty"`
+	GCCycles             uint32  `json:"gcCycles,omitempty"`
+	LastGCPauseNS        uint64  `json:"lastGCPauseNs,omitempty"`
+	Goroutines           int     `json:"goroutines"`
+	UptimeSeconds        int64   `json:"uptimeSeconds"`
+	ActiveSessions       int     `json:"activeSessions"`
+	ActiveTurns          int     `json:"activeTurns"`
+	ActiveTools          int     `json:"activeTools"`
+	DroppedMonitorEvents uint64  `json:"droppedMonitorEvents,omitempty"`
+	Provider             string  `json:"provider,omitempty"`
+	Model                string  `json:"model,omitempty"`
 }
 
 type EventPayload struct {

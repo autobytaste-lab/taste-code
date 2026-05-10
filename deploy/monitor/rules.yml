@@ -1,0 +1,47 @@
+groups:
+  - name: tastecode-monitor-local
+    rules:
+      - alert: TasteCodeMonitorScrapeDown
+        expr: up{job="tastecode-monitor"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode monitor metrics scrape is down
+          description: Prometheus cannot scrape the local TasteCode monitor metrics endpoint.
+
+      - alert: TasteCodeRuntimeOffline
+        expr: tastecode_monitor_runtimes{status="offline"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime is offline
+          description: At least one runtime known to the monitor has reported offline status.
+
+      - alert: TasteCodeRuntimeGoroutinesHigh
+        expr: tastecode_runtime_goroutines > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime goroutine count is high
+          description: A TasteCode runtime has sustained more than 500 goroutines for 10 minutes.
+
+      - alert: TasteCodeRuntimeToolStuck
+        expr: tastecode_runtime_active_tools > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime may have a stuck tool
+          description: A TasteCode runtime has reported active tool execution for at least 30 minutes.
+
+      - alert: TasteCodeRuntimeMonitorEventsDropped
+        expr: increase(tastecode_runtime_dropped_monitor_events[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime monitor events are being dropped
+          description: The runtime-side monitor queue is full often enough to drop telemetry events.

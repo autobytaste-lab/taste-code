@@ -1411,8 +1411,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     final attachments = <ChatAttachment>[
       ..._pendingAttachments,
-      for (final chat in _chats)
-        for (final queued in chat.queuedInputs) ...queued.attachments,
+      for (final chat in _chats) ...chatTemporaryAttachments(chat),
     ];
     unawaited(deleteTemporaryChatAttachments(attachments));
     final uploadRoot = _uploadRoot;
@@ -2427,7 +2426,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final summary = message.turnSummary ??
         (message.tools.isEmpty
             ? null
-            : buildTurnToolSummary(message.tools.values.toList()));
+            : buildTurnToolSummary(
+                message.tools.values.toList(),
+                workspacePath: _workspacePath,
+              ));
     final patch = buildTurnPatchForApply(
       summary: summary,
       tools: message.tools.values.toList(),
@@ -3038,6 +3040,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   int _removeLocalChatHistoryById(String chatId) {
     var removed = 0;
+    final removedChats = <ChatConversation>[];
     _chats.removeWhere((chat) {
       if (chat.id != chatId ||
           !_chatBelongsToActiveWorkspace(chat) ||
@@ -3045,13 +3048,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return false;
       }
       removed++;
+      removedChats.add(chat);
       return true;
     });
+    for (final chat in removedChats) {
+      unawaited(deleteTemporaryChatAttachmentsForChat(chat));
+    }
     return removed;
   }
 
   int _removeLocalChatHistoryForActiveWorkspace() {
     var removed = 0;
+    final removedChats = <ChatConversation>[];
     _chats.removeWhere((chat) {
       if (!_chatBelongsToActiveWorkspace(chat) ||
           chat.hasLiveWork ||
@@ -3059,8 +3067,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return false;
       }
       removed++;
+      removedChats.add(chat);
       return true;
     });
+    for (final chat in removedChats) {
+      unawaited(deleteTemporaryChatAttachmentsForChat(chat));
+    }
     return removed;
   }
 
@@ -3210,7 +3222,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   TurnToolSummary? get _latestTurnChangeSummary {
-    return latestTurnChangeSummary(_activeChat.messages);
+    return latestTurnChangeSummary(
+      _activeChat.messages,
+      workspacePath: _workspacePath,
+    );
   }
 
   ChatMessage? get _latestAssistantMessage {
@@ -3245,7 +3260,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final summary = message.turnSummary ??
         (message.tools.isEmpty
             ? null
-            : buildTurnToolSummary(message.tools.values.toList()));
+            : buildTurnToolSummary(
+                message.tools.values.toList(),
+                workspacePath: _workspacePath,
+              ));
     if (!(summary?.hasChanges ?? false)) {
       return null;
     }
@@ -3835,7 +3853,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       return;
     }
-    final user = ChatMessage.user(visibleQueuedInputText(queued));
+    final user = ChatMessage.user(
+      visibleQueuedInputText(queued),
+      attachments: queued.attachments,
+    );
     final assistant = ChatMessage.assistant('', turnDone: false);
     setState(() {
       chat.busy = true;
@@ -3907,7 +3928,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       _scrollToBottomIfActive(chat);
     } finally {
-      unawaited(deleteTemporaryChatAttachments(queued.attachments));
       if (mounted) {
         QueuedChatInput? nextQueued;
         _flushPendingAssistantText(chat: chat);
@@ -5256,6 +5276,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                       onAnswerAsk: _answerAsk,
                       onStopTurn: _stopActiveChatTurn,
                       workspacePath: _workspacePath,
+                      runtimeBaseUrl: _api.baseUrl,
                       onShowArtifactInReview: _showArtifactInReview,
                       onOpenBrowserTarget: _showBrowserInRightPanel,
                       onOpenArtifact: _openArtifact,

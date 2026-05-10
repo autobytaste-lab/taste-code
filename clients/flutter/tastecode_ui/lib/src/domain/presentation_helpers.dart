@@ -224,13 +224,27 @@ _DiffTotals _diffTotalsFromRaw(String rawDiff) {
   );
 }
 
-TurnToolSummary buildTurnToolSummary(List<RuntimeTool> tools) {
+TurnToolSummary buildTurnToolSummary(
+  List<RuntimeTool> tools, {
+  String workspacePath = '',
+}) {
   final files = <String, DiffFileSummary>{};
   final rawDiffs = <String>[];
+  final seenRawDiffs = <String>{};
+
+  void addRawDiff(String value) {
+    final rawDiffKey = value.trim();
+    if (rawDiffKey.isEmpty ||
+        !seenRawDiffs.add(rawDiffKey) ||
+        parseDiffFileSummaries(rawDiffKey).isEmpty) {
+      return;
+    }
+    rawDiffs.add(value);
+  }
+
   for (final tool in tools) {
-    final rawDiff = extractToolRawDiff(tool);
-    if (rawDiff.isNotEmpty) {
-      rawDiffs.add(rawDiff);
+    for (final rawDiff in extractToolPatchesForApply(tool, workspacePath)) {
+      addRawDiff(rawDiff);
     }
     for (final file in extractChangedFileSummaries(tool)) {
       final path = file.path.trim();
@@ -400,7 +414,10 @@ String _gitApplyHunkRange(int start, int count) {
   return '$safeStart,$count';
 }
 
-TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
+TurnToolSummary? latestTurnChangeSummary(
+  Iterable<ChatMessage> messages, {
+  String workspacePath = '',
+}) {
   for (final message in messages.toList().reversed) {
     if (message.role != MessageRole.assistant) {
       continue;
@@ -408,7 +425,10 @@ TurnToolSummary? latestTurnChangeSummary(Iterable<ChatMessage> messages) {
     final summary = message.turnSummary ??
         (message.tools.isEmpty
             ? null
-            : buildTurnToolSummary(message.tools.values.toList()));
+            : buildTurnToolSummary(
+                message.tools.values.toList(),
+                workspacePath: workspacePath,
+              ));
     if (summary?.hasChanges ?? false) {
       return summary;
     }
@@ -619,10 +639,13 @@ List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
 TurnActivitySummaryDisplay buildTurnActivitySummaryDisplay({
   required List<RuntimeTool> tools,
   required TurnToolSummary? summary,
+  String workspacePath = '',
 }) {
   final toolDisplays = tools.map(_turnActivityToolDisplay).toList();
-  final effectiveSummary =
-      summary ?? (tools.isEmpty ? null : buildTurnToolSummary(tools));
+  final effectiveSummary = summary ??
+      (tools.isEmpty
+          ? null
+          : buildTurnToolSummary(tools, workspacePath: workspacePath));
   final changedFiles =
       effectiveSummary?.changedFiles ?? const <DiffFileSummary>[];
   final added = effectiveSummary?.added ?? 0;

@@ -7,6 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
 	"os/exec"
 	goruntime "runtime"
 	"sort"
@@ -149,12 +154,13 @@ type BubbleREPLAgentConversationLine struct {
 
 // BubbleREPLToolBlock carries one tool execution result for the conversation view.
 type BubbleREPLToolBlock struct {
-	ToolUseID string
-	Name      string
-	Input     string
-	Output    string
-	IsError   bool
-	Running   bool
+	ToolUseID  string
+	Name       string
+	Input      string
+	Output     string
+	ImagePaths []string
+	IsError    bool
+	Running    bool
 }
 
 // BubbleREPLSubmitResult is the complete result of one submitted prompt.
@@ -243,6 +249,7 @@ type bubbleEntry struct {
 	ToolUseID     string
 	ToolName      string
 	ToolInput     string
+	ImagePaths    []string
 	ToolLoopID    int
 	IsError       bool
 	Running       bool
@@ -1898,6 +1905,7 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 		ToolUseID:  tool.ToolUseID,
 		ToolName:   name,
 		ToolInput:  tool.Input,
+		ImagePaths: append([]string(nil), tool.ImagePaths...),
 		ToolLoopID: loopID,
 		IsError:    tool.IsError,
 		Running:    running,
@@ -1908,6 +1916,9 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 			if m.history[i].Role == "tool" && m.history[i].ToolUseID == tool.ToolUseID {
 				if entry.ToolInput == "" {
 					entry.ToolInput = m.history[i].ToolInput
+				}
+				if len(entry.ImagePaths) == 0 {
+					entry.ImagePaths = append([]string(nil), m.history[i].ImagePaths...)
 				}
 				if m.history[i].ToolLoopID != 0 {
 					entry.ToolLoopID = m.history[i].ToolLoopID
@@ -4686,6 +4697,9 @@ func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	if entry.Role != "tool" || entry.Running || entry.IsError {
 		return false
 	}
+	if len(entry.ImagePaths) > 0 {
+		return false
+	}
 	if strings.TrimSpace(entry.Content) == "" {
 		return false
 	}
@@ -4739,6 +4753,26 @@ func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
 }
 
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
+	if len(entry.ImagePaths) > 0 {
+		lines := make([]string, 0, len(entry.ImagePaths)*10+1)
+		if strings.TrimSpace(entry.Content) != "" {
+			lines = append(lines, "screenshot captured")
+		}
+		for _, path := range entry.ImagePaths {
+			path = strings.TrimSpace(path)
+			if path == "" {
+				continue
+			}
+			preview := renderSmallImagePreview(path, 32, 10)
+			if len(preview) > 0 {
+				lines = append(lines, preview...)
+			}
+			lines = append(lines, "image asset: "+path)
+		}
+		if len(lines) > 0 {
+			return lines
+		}
+	}
 	content := strings.TrimSpace(entry.Content)
 	if !showOutput {
 		return hiddenToolDisplayLines(entry, content, frame)
@@ -4884,6 +4918,60 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		return strings.Split(content, "\n")
 	}
 	return nil
+}
+
+func renderSmallImagePreview(path string, maxWidth, maxHeight int) []string {
+	if maxWidth <= 0 {
+		maxWidth = 32
+	}
+	if maxHeight <= 0 {
+		maxHeight = 10
+	}
+	file, err := os.Open(strings.TrimSpace(path))
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	img, _, err := image.Decode(file)
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	outW := maxWidth
+	if w < outW {
+		outW = w
+	}
+	outH := max(1, (outW*h)/(w*2))
+	if outH > maxHeight {
+		outH = maxHeight
+		outW = max(1, (outH*w*2)/h)
+		if outW > maxWidth {
+			outW = maxWidth
+		}
+	}
+	if outW <= 0 || outH <= 0 {
+		return nil
+	}
+	const ramp = " .:-=+*#%@"
+	lines := make([]string, 0, outH+1)
+	lines = append(lines, fmt.Sprintf("image preview (%dx%d):", w, h))
+	for y := 0; y < outH; y++ {
+		var line strings.Builder
+		for x := 0; x < outW; x++ {
+			sx := b.Min.X + (x*w)/outW
+			sy := b.Min.Y + (y*h)/outH
+			r, g, bl, _ := img.At(sx, sy).RGBA()
+			luma := (299*int(r>>8) + 587*int(g>>8) + 114*int(bl>>8)) / 1000
+			idx := (luma * (len(ramp) - 1)) / 255
+			line.WriteByte(ramp[idx])
+		}
+		lines = append(lines, line.String())
+	}
+	return lines
 }
 
 func parseJSONMap(content string) (map[string]interface{}, bool) {

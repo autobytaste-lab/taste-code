@@ -65,6 +65,24 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 }
 
+func TestRuntimePprofRequiresBearerToken(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit, RuntimePprofToken: "secret"})
+	req := httptest.NewRequest(http.MethodGet, "/admin/runtime/debug/pprof/goroutine?debug=1", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/admin/runtime/debug/pprof/goroutine?debug=1", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("authorized status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestServeDoesNotStartTunnelWhenAddressIsInUse(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -1999,6 +2017,61 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 	if !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
 		t.Fatalf("missing expected events: %#v", events)
+	}
+}
+
+func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	repo := t.TempDir()
+	runTestGit(t, repo, "init", "-b", "main")
+	runTestGit(t, repo, "config", "user.email", "tastecode@example.com")
+	runTestGit(t, repo, "config", "user.name", "TasteCode")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\n"), 0o644); err != nil {
+		t.Fatalf("write base file: %v", err)
+	}
+	runTestGit(t, repo, "add", "README.md")
+	runTestGit(t, repo, "commit", "-m", "base")
+
+	handler := NewHandler(Config{
+		CWD: repo,
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\nchanged\n"), 0o644); err != nil {
+				t.Fatalf("write changed file: %v", err)
+			}
+			return tui.BubbleREPLSubmitResult{
+				ContextWindow: tui.BubbleREPLContextWindow{Used: 12, Max: 100},
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"edit"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var done *streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		if event.Type == "done" {
+			done = &event
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if done == nil || done.Result == nil || done.Result.TurnSummary == nil {
+		t.Fatalf("missing done turn summary: %#v", done)
+	}
+	summary := done.Result.TurnSummary
+	if len(summary.ChangedFiles) != 1 || summary.ChangedFiles[0].Path != "README.md" {
+		t.Fatalf("changed files = %#v, want README.md", summary.ChangedFiles)
+	}
+	if !strings.Contains(summary.GitDiff, "diff --git a/README.md b/README.md") ||
+		!strings.Contains(summary.GitDiff, "+changed") {
+		t.Fatalf("turn git diff missing detail:\n%s", summary.GitDiff)
 	}
 }
 

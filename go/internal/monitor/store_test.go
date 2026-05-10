@@ -69,6 +69,41 @@ func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
 	}
 }
 
+func TestStoreListsEventDurationMeasurements(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	now := time.Now().UTC()
+	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime"}, now); err != nil {
+		t.Fatalf("UpsertRuntime: %v", err)
+	}
+	payload := EventPayload{
+		Kind:     "tool_execution_finished",
+		ToolName: "bash",
+		Attributes: map[string]any{
+			"duration_ms": float64(42),
+			"is_error":    true,
+		},
+	}
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: now, Type: MessageToolEvent, Payload: mustRawMessage(t, payload)}); err != nil {
+		t.Fatalf("RecordEvent: %v", err)
+	}
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: now, Type: MessageTurnEvent, Payload: json.RawMessage(`{"kind":"turn_started"}`)}); err != nil {
+		t.Fatalf("RecordEvent without duration: %v", err)
+	}
+
+	measurements, err := store.ListEventDurationMeasurements()
+	if err != nil {
+		t.Fatalf("ListEventDurationMeasurements: %v", err)
+	}
+	if len(measurements) != 1 {
+		t.Fatalf("measurements = %+v, want one duration measurement", measurements)
+	}
+	got := measurements[0]
+	if got.RuntimeID != "runtime-1" || got.Type != MessageToolEvent || got.Kind != "tool_execution_finished" || got.ToolName != "bash" || got.Status != "error" || got.DurationMS != 42 {
+		t.Fatalf("measurement = %+v", got)
+	}
+}
+
 func TestStoreRetentionDeletesOldRows(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()

@@ -47,6 +47,15 @@ type EventTypeCount struct {
 	Count     int64  `json:"count"`
 }
 
+type EventDurationMeasurement struct {
+	RuntimeID  string
+	Type       string
+	Kind       string
+	ToolName   string
+	Status     string
+	DurationMS float64
+}
+
 type EventFilter struct {
 	RuntimeID string
 	Type      string
@@ -246,12 +255,100 @@ func (s *Store) CountEventsByRuntimeType() ([]EventTypeCount, error) {
 	return counts, nil
 }
 
+func (s *Store) ListEventDurationMeasurements() ([]EventDurationMeasurement, error) {
+	rows, err := s.db.Query(`SELECT runtime_id, type, payload_json FROM monitor_events ORDER BY runtime_id, type, sent_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var measurements []EventDurationMeasurement
+	for rows.Next() {
+		var runtimeID string
+		var eventType string
+		var payloadJSON string
+		if err := rows.Scan(&runtimeID, &eventType, &payloadJSON); err != nil {
+			return nil, err
+		}
+		var payload EventPayload
+		if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
+			continue
+		}
+		durationMS, ok := eventDurationMS(payload.Attributes)
+		if !ok {
+			continue
+		}
+		measurements = append(measurements, EventDurationMeasurement{
+			RuntimeID:  runtimeID,
+			Type:       eventType,
+			Kind:       payload.Kind,
+			ToolName:   payload.ToolName,
+			Status:     eventStatus(payload),
+			DurationMS: durationMS,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return measurements, nil
+}
+
 func (s *Store) CleanupBefore(cutoff time.Time) (int64, error) {
 	result, err := s.db.Exec(`DELETE FROM monitor_events WHERE sent_at < ?`, formatTime(cutoff))
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+func eventDurationMS(attrs map[string]any) (float64, bool) {
+	if attrs == nil {
+		return 0, false
+	}
+	value, ok := attrs["duration_ms"]
+	if !ok {
+		value, ok = attrs["durationMs"]
+	}
+	if !ok {
+		return 0, false
+	}
+	switch v := value.(type) {
+	case float64:
+		return v, v >= 0
+	case float32:
+		return float64(v), v >= 0
+	case int:
+		return float64(v), v >= 0
+	case int64:
+		return float64(v), v >= 0
+	case json.Number:
+		f, err := v.Float64()
+		return f, err == nil && f >= 0
+	default:
+		return 0, false
+	}
+}
+
+func eventStatus(payload EventPayload) string {
+	if payload.Attributes != nil {
+		if isError, ok := payload.Attributes["is_error"].(bool); ok {
+			if isError {
+				return "error"
+			}
+			return "ok"
+		}
+		if isError, ok := payload.Attributes["isError"].(bool); ok {
+			if isError {
+				return "error"
+			}
+			return "ok"
+		}
+	}
+	lowerKind := strings.ToLower(payload.Kind)
+	if strings.Contains(lowerKind, "failed") || strings.Contains(lowerKind, "error") {
+		return "error"
+	}
+	return "ok"
 }
 
 type runtimeScanner interface {

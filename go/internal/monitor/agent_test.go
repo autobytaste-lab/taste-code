@@ -26,6 +26,7 @@ func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
 		Name:             "Runtime",
 		Workspace:        "/tmp/work",
 		SnapshotInterval: time.Second,
+		QueueSize:        2,
 		SnapshotProvider: func(snapshot RuntimeSnapshotPayload) RuntimeSnapshotPayload {
 			snapshot.ActiveTurns = 1
 			snapshot.ActiveTools = 2
@@ -56,6 +57,52 @@ func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
 	}
 	if snapshotPayload.ActiveTurns != 1 || snapshotPayload.ActiveTools != 2 {
 		t.Fatalf("snapshot provider not applied: %+v", snapshotPayload)
+	}
+}
+
+func TestAgentQueuesMonitorEventsAndReportsDrops(t *testing.T) {
+	agent := NewAgent(AgentConfig{
+		CoordinatorURL: "ws://example.invalid",
+		Token:          "secret",
+		RuntimeID:      "runtime-1",
+		Workspace:      "/tmp/work",
+		QueueSize:      1,
+	})
+	if ok := agent.RecordEvent(MessageToolEvent, EventPayload{Kind: "tool_execution_finished", ToolName: "bash"}); !ok {
+		t.Fatal("first queued event was dropped")
+	}
+	if ok := agent.RecordEvent(MessageToolEvent, EventPayload{Kind: "tool_execution_finished", ToolName: "grep"}); ok {
+		t.Fatal("second queued event should be dropped when queue is full")
+	}
+	if agent.DroppedEvents() != 1 {
+		t.Fatalf("dropped events = %d, want 1", agent.DroppedEvents())
+	}
+	env := <-agent.events
+	if env.Type != MessageToolEvent {
+		t.Fatalf("event type = %q, want %q", env.Type, MessageToolEvent)
+	}
+	var payload EventPayload
+	if err := json.Unmarshal(env.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Workspace != "/tmp/work" || payload.ToolName != "bash" || payload.OccurredAt.IsZero() {
+		t.Fatalf("payload = %+v", payload)
+	}
+
+	snapshot := agent.snapshotEnvelope()
+	var snapshotPayload RuntimeSnapshotPayload
+	if err := json.Unmarshal(snapshot.Payload, &snapshotPayload); err != nil {
+		t.Fatal(err)
+	}
+	if snapshotPayload.DroppedMonitorEvents != 1 {
+		t.Fatalf("snapshot dropped events = %d, want 1", snapshotPayload.DroppedMonitorEvents)
+	}
+}
+
+func TestAgentRejectsUnsupportedEventType(t *testing.T) {
+	agent := NewAgent(AgentConfig{CoordinatorURL: "ws://example.invalid", Token: "secret", RuntimeID: "runtime-1"})
+	if agent.RecordEvent(MessageRuntimeHello, EventPayload{Kind: "bad"}) {
+		t.Fatal("runtime hello should not be accepted as queued event")
 	}
 }
 
@@ -92,5 +139,48 @@ func TestAgentStreamsHelloToCoordinator(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for hello")
+	}
+}
+
+func TestAgentStreamsQueuedEventToCoordinator(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	received := make(chan Envelope, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		for i := 0; i < 2; i++ {
+			var env Envelope
+			if err := conn.ReadJSON(&env); err != nil {
+				t.Errorf("read %d: %v", i, err)
+				return
+			}
+			received <- env
+		}
+	}))
+	defer server.Close()
+
+	agent := NewAgent(AgentConfig{CoordinatorURL: "ws" + server.URL[len("http"):], Token: "secret", RuntimeID: "runtime-1", SnapshotInterval: time.Hour})
+	if ok := agent.RecordEvent(MessageTurnEvent, EventPayload{Kind: "turn_completed", SessionID: "session-1"}); !ok {
+		t.Fatal("queued turn event was dropped")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go agent.Run(ctx)
+
+	var got []Envelope
+	for len(got) < 2 {
+		select {
+		case env := <-received:
+			got = append(got, env)
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for queued event")
+		}
+	}
+	if got[0].Type != MessageRuntimeHello || got[1].Type != MessageTurnEvent {
+		t.Fatalf("received = %+v", got)
 	}
 }

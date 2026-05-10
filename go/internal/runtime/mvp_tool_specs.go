@@ -2,7 +2,7 @@
 package runtime
 
 import (
-	"fmt"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -874,19 +874,16 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
-			Name:               "macos_screen_record",
-			Description:        "Record the macOS screen using the built-in screencapture command and save a .mov file.",
+			Name:               "macos_vm_service_screenshot",
+			Description:        "Capture a Flutter/Dart VM Service screenshot on macOS and save it as a .png file.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"output_path":     map[string]interface{}{"type": "string", "description": "Output .mov path. Relative paths are resolved from the workspace. Defaults under .tastecode/recordings/."},
-					"duration":        map[string]interface{}{"type": "integer", "minimum": 0, "maximum": 3600, "description": "Optional recording duration in seconds. When omitted, screencapture records until stopped by the user or timeout."},
-					"display_id":      map[string]interface{}{"type": "integer", "minimum": 1, "description": "Optional display ID passed to screencapture -D."},
-					"region":          map[string]interface{}{"type": "string", "description": "Optional capture rectangle x,y,width,height passed to screencapture -R."},
-					"capture_cursor":  map[string]interface{}{"type": "boolean", "description": "Whether to include the cursor when supported. Defaults to screencapture behavior."},
-					"open_after":      map[string]interface{}{"type": "boolean", "description": "Open the recording after it is saved."},
+					"vm_service_uri":  map[string]interface{}{"type": "string", "description": "Dart/Flutter VM Service URI, such as http://127.0.0.1:XXXXX/xxxx=/ or ws://127.0.0.1:XXXXX/xxxx=/ws."},
+					"output_path":     map[string]interface{}{"type": "string", "description": "Output .png path. Relative paths are resolved from the workspace. Defaults under .tastecode/screenshots/."},
 					"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 1},
+					"open_after":      map[string]interface{}{"type": "boolean", "description": "Open the screenshot after it is saved."},
 				},
 				"additionalProperties": false,
 			},
@@ -1503,19 +1500,77 @@ func toLowerRune(ch rune) rune {
 	return ch
 }
 
-// normalizeDescriptionForSearch normalizes a description for search by splitting on whitespace/
-// commas and converting each term to canonical form — matching Rust's normalize_tool_search_query().
+// normalizeDescriptionForSearch normalizes a description for search by splitting on
+// common token separators and converting each term to canonical form.
 func normalizeDescriptionForSearch(desc string) string {
-	terms := strings.FieldsFunc(strings.TrimSpace(desc), func(ch rune) bool {
-		return ch == ' ' || ch == '\t' || ch == '\n' || ch == ','
-	})
 	var canonical []string
-	for _, term := range terms {
+	for _, term := range toolSearchTokens(desc) {
 		if c := canonicalToolToken(term); c != "" {
 			canonical = append(canonical, c)
 		}
 	}
 	return strings.Join(canonical, " ")
+}
+
+func toolSearchTokens(value string) []string {
+	return strings.FieldsFunc(strings.TrimSpace(value), func(ch rune) bool {
+		switch ch {
+		case ' ', '\t', '\n', '\r', ',', '.', ':', ';', '(', ')', '[', ']', '{', '}', '"', '\'', '`', '/', '\\', '|':
+			return true
+		default:
+			return false
+		}
+	})
+}
+
+func canonicalToolSearchTokens(value string) []string {
+	rawTokens := toolSearchTokens(value)
+	tokens := make([]string, 0, len(rawTokens))
+	for _, token := range rawTokens {
+		if canonical := canonicalToolToken(token); canonical != "" {
+			tokens = append(tokens, canonical)
+		}
+	}
+	return tokens
+}
+
+func toolSearchTokenMatches(tokens []string, canonicalTerm string) bool {
+	if canonicalTerm == "" {
+		return false
+	}
+	for _, token := range tokens {
+		if token == canonicalTerm || strings.HasPrefix(token, canonicalTerm) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolSearchTermScore(term string, spec SearchableToolSpec) int {
+	canonicalTerm := canonicalToolToken(term)
+	if canonicalTerm == "" {
+		return 0
+	}
+
+	name := strings.ToLower(spec.Name)
+	canonicalName := canonicalToolToken(spec.Name)
+	nameTokens := canonicalToolSearchTokens(strings.ReplaceAll(spec.Name, "_", " "))
+	descTokens := canonicalToolSearchTokens(spec.Description)
+
+	score := 0
+	if name == term {
+		score += 8
+	}
+	if canonicalName == canonicalTerm {
+		score += 12
+	}
+	if toolSearchTokenMatches(nameTokens, canonicalTerm) {
+		score += 4
+	}
+	if toolSearchTokenMatches(descTokens, canonicalTerm) {
+		score += 5
+	}
+	return score
 }
 
 // searchToolSpecs searches tool specs using keyword scoring from the Rust implementation.
@@ -1539,10 +1594,10 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 						Description: spec.Description,
 						Score:       100.0, // Highest possible — exact selection
 					})
+					count++
 					if count >= maxResults {
 						return matches
 					}
-					count++
 					break
 				}
 			}
@@ -1566,6 +1621,9 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 		terms = append(terms, required...)
 		terms = append(terms, optional...)
 	}
+	if len(required) == 0 && len(terms) > 1 {
+		required = append(required, terms...)
+	}
 
 	type scored struct {
 		spec  SearchableToolSpec
@@ -1574,17 +1632,11 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 
 	var candidates []scored
 	for _, spec := range specs {
-		name := strings.ToLower(spec.Name)
-		canonicalName := canonicalToolToken(spec.Name)
-		normalizedDesc := normalizeDescriptionForSearch(spec.Description)
-		haystack := fmt.Sprintf("%s %s %s", name, spec.Description, canonicalName)
-		normalizedHaystack := fmt.Sprintf("%s %s", canonicalName, normalizedDesc)
-
-		// Required terms must all appear in haystack
+		// Required terms must all match the tool name or description tokens.
 		if len(required) > 0 {
 			skip := false
 			for _, term := range required {
-				if !strings.Contains(haystack, term) {
+				if toolSearchTermScore(term, spec) == 0 {
 					skip = true
 					break
 				}
@@ -1596,27 +1648,7 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 
 		score := 0
 		for _, term := range terms {
-			canonicalTerm := canonicalToolToken(term)
-			// Haystack contains the raw term (+2)
-			if strings.Contains(haystack, term) {
-				score += 2
-			}
-			// Exact name match (+8)
-			if name == term {
-				score += 8
-			}
-			// Name contains term as substring (+4)
-			if strings.Contains(name, term) {
-				score += 4
-			}
-			// Canonical name exact match (+12)
-			if canonicalName == canonicalTerm {
-				score += 12
-			}
-			// Normalized haystack contains canonical term (+3)
-			if strings.Contains(normalizedHaystack, canonicalTerm) {
-				score += 3
-			}
+			score += toolSearchTermScore(term, spec)
 		}
 
 		if score == 0 && len(lowered) > 0 {
@@ -1626,16 +1658,12 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 	}
 
 	// Sort by score descending, then by name ascending for stable ordering
-	for i := 1; i < len(candidates); i++ {
-		key := candidates[i]
-		j := i - 1
-		for j >= 0 && (candidates[j].score > key.score ||
-			(candidates[j].score == key.score && candidates[j].spec.Name > key.spec.Name)) {
-			candidates[j+1] = candidates[j]
-			j--
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].spec.Name < candidates[j].spec.Name
 		}
-		candidates[j+1] = key
-	}
+		return candidates[i].score > candidates[j].score
+	})
 
 	if len(candidates) > maxResults {
 		candidates = candidates[:maxResults]

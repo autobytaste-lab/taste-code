@@ -1750,7 +1750,7 @@ class _ReviewDiffView extends StatelessWidget {
         diff: currentDiff,
         fallbackFiles: current?.changedFiles ?? const [],
         emptyLabel: 'No file changes in the latest turn.',
-        showFullFileNotice: true,
+        showFullFileNotice: false,
         selectedArtifactPath: selectedArtifactPath,
         onRefresh: onRefresh,
       );

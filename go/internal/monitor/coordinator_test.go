@@ -71,7 +71,7 @@ func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{CPUPercent: 40, Goroutines: 12, ActiveTools: 2})}); err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "failed", ToolName: "bash", Message: "exit status 1"})}); err != nil {
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "tool_execution_finished", ToolName: "bash", Message: "exit status 1", Attributes: map[string]any{"duration_ms": float64(42), "is_error": true}})}); err != nil {
 		t.Fatalf("event: %v", err)
 	}
 
@@ -106,7 +106,7 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{MemoryBytes: 1024, HeapSysBytes: 2048, Goroutines: 12, ActiveTools: 2, Provider: "openai", Model: "gpt"})}); err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "failed", ToolName: "bash", Message: "exit status 1"})}); err != nil {
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "tool_execution_finished", ToolName: "bash", Message: "exit status 1", Attributes: map[string]any{"duration_ms": float64(42), "is_error": true}})}); err != nil {
 		t.Fatalf("event: %v", err)
 	}
 
@@ -123,6 +123,8 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 		"tastecode_runtime_heap_sys_bytes{runtime_id=\"runtime-1\"} 2048",
 		"tastecode_runtime_active_tools{runtime_id=\"runtime-1\"} 2",
 		"tastecode_monitor_events_total{runtime_id=\"runtime-1\",type=\"tool_event\"} 1",
+		"tastecode_monitor_event_duration_ms_bucket{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\",le=\"50\"} 1",
+		"tastecode_monitor_event_duration_ms_sum{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\"} 42",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics missing %q:\n%s", want, body)

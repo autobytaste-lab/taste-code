@@ -11,8 +11,9 @@ type AssistantEvent struct {
 	ToolName  string `json:"tool_name,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
 	// For ToolResult events
-	ToolOutput string `json:"tool_output,omitempty"`
-	IsError    bool   `json:"is_error,omitempty"`
+	ToolOutput string   `json:"tool_output,omitempty"`
+	IsError    bool     `json:"is_error,omitempty"`
+	ImagePaths []string `json:"image_paths,omitempty"`
 	// For Usage events
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
@@ -55,7 +56,12 @@ func NewToolUseEvent(id, name, input string) AssistantEvent {
 
 // NewToolResultEvent creates a tool result event.
 func NewToolResultEvent(id, name, output string, isError bool) AssistantEvent {
-	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError}
+	return NewToolResultEventWithImages(id, name, output, isError, nil)
+}
+
+// NewToolResultEventWithImages creates a tool result event with image assets that can be displayed by clients.
+func NewToolResultEventWithImages(id, name, output string, isError bool, imagePaths []string) AssistantEvent {
+	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError, ImagePaths: imagePaths}
 }
 
 // NewUsageEvent creates a usage event.
