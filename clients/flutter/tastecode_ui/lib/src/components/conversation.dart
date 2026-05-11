@@ -3558,7 +3558,7 @@ class _ToolRowState extends State<_ToolRow> {
         tool.output.trim().isNotEmpty ||
         imageRefs.isNotEmpty;
     final previewUrls = detectLocalPreviewUrls(
-      '${tool.input}\\n${_runToolDisplayOutput(tool)}',
+      '${tool.input}\\n${terminalToolDisplayOutput(tool)}',
       sourceKey: tool.key,
     );
     return InkWell(
@@ -3900,7 +3900,7 @@ class _RunToolShellDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final command = _toolCommand(tool.input).trim();
-    final output = _runToolDisplayOutput(tool).trimRight();
+    final output = terminalToolDisplayOutput(tool).trimRight();
     final exitText = toolLineStatusText(tool);
     final failed = toolLineFailed(tool);
     final title = command.isNotEmpty ? command : toolTitle(tool);
@@ -3958,14 +3958,10 @@ class _RunToolShellDetail extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: SelectableText(
-                  _runToolShellText(command: command, output: output),
-                  style: TextStyle(
-                    color: _terminalText,
-                    fontSize: _responsiveToolCallDetailFontSize(context),
-                    height: 1.32,
-                    fontFamily: 'monospace',
-                  ),
+                child: _RunToolShellTranscript(
+                  command: command,
+                  output: output,
+                  running: tool.running,
                 ),
               ),
             ),
@@ -3991,7 +3987,76 @@ class _ShellWindowDot extends StatelessWidget {
   }
 }
 
-String _runToolShellText({required String command, required String output}) {
+class _RunToolShellTranscript extends StatelessWidget {
+  const _RunToolShellTranscript({
+    required this.command,
+    required this.output,
+    required this.running,
+  });
+
+  final String command;
+  final String output;
+  final bool running;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _runToolShellText(
+      command: command,
+      output: output,
+      running: running,
+    );
+    final baseStyle = TextStyle(
+      color: _terminalText,
+      fontSize: _responsiveToolCallDetailFontSize(context),
+      height: 1.32,
+      fontFamily: 'monospace',
+      fontWeight: _appFontWeight,
+    );
+    return SelectableText.rich(
+      TextSpan(
+        style: baseStyle,
+        children: _shellTranscriptSpans(text),
+      ),
+    );
+  }
+}
+
+List<TextSpan> _shellTranscriptSpans(String text) {
+  final spans = <TextSpan>[];
+  final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final lines = normalized.split('\n');
+  for (var index = 0; index < lines.length; index += 1) {
+    final line = lines[index];
+    final cleanLine = stripAnsiCodes(line);
+    if (cleanLine.startsWith(r'$ ')) {
+      spans.add(const TextSpan(
+        text: r'$ ',
+        style: TextStyle(color: _terminalAccent),
+      ));
+      spans.addAll(ansiTextSpans(
+        line.substring(math.min(2, line.length)),
+        fallbackColor: _terminalText,
+      ));
+    } else if (cleanLine == 'No output yet…' || cleanLine == 'No output') {
+      spans.add(TextSpan(
+        text: cleanLine,
+        style: TextStyle(color: _muted.withValues(alpha: 0.78)),
+      ));
+    } else {
+      spans.addAll(ansiTextSpans(line, fallbackColor: _terminalText));
+    }
+    if (index != lines.length - 1) {
+      spans.add(const TextSpan(text: '\n'));
+    }
+  }
+  return spans;
+}
+
+String _runToolShellText({
+  required String command,
+  required String output,
+  bool running = false,
+}) {
   final buffer = StringBuffer();
   if (command.trim().isNotEmpty) {
     buffer.writeln('\$ ${command.trim()}');
@@ -4003,34 +4068,9 @@ String _runToolShellText({required String command, required String output}) {
     buffer.write(output.trimRight());
   }
   if (buffer.isEmpty) {
-    return 'No output';
+    return running ? 'No output yet…' : 'No output';
   }
   return buffer.toString();
-}
-
-String _runToolDisplayOutput(RuntimeTool tool) {
-  final outputMap = _decodeToolMap(tool.output);
-  if (outputMap.isEmpty) {
-    return tool.output.trim().isNotEmpty ? tool.output : tool.input;
-  }
-  final stdout = _firstKnownToolString(outputMap, const ['stdout']);
-  final stderr = _nonLegacyTimeoutStderrLines(
-    _firstKnownToolString(outputMap, const ['stderr']),
-  ).join('\n');
-  final error = _firstKnownToolString(outputMap, const [
-    'error',
-    'message',
-    'detail',
-  ]);
-  final parts = <String>[
-    if (stdout.trim().isNotEmpty) stdout.trimRight(),
-    if (stderr.trim().isNotEmpty) stderr.trimRight(),
-    if (error.trim().isNotEmpty) error.trimRight(),
-  ];
-  if (parts.isNotEmpty) {
-    return parts.join('\n');
-  }
-  return previewText(tool.output, max: 1200);
 }
 
 class _CompactToolDetail extends StatelessWidget {

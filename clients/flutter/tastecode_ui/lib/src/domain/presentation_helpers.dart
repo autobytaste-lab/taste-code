@@ -1757,8 +1757,130 @@ String _commandFromToolValue(Object? value) {
   return '';
 }
 
+const String _repairableToolFailurePrefix =
+    'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.';
+const String _repairableToolFailureOutputMarker = 'Output:';
+
+String terminalToolDisplayOutput(RuntimeTool tool) {
+  if (!isExecutionTool(tool)) {
+    return tool.output.trim().isNotEmpty ? tool.output : tool.input;
+  }
+  final outputMap = _terminalToolDisplayOutputMap(tool);
+  if (outputMap.isNotEmpty) {
+    final stdout = _firstKnownToolString(outputMap, const ['stdout']);
+    final stderr = _nonLegacyTimeoutStderrLines(
+      _firstKnownToolString(outputMap, const ['stderr']),
+    ).join('\n');
+    final error = _firstKnownToolString(outputMap, const [
+      'error',
+      'message',
+      'detail',
+    ]);
+    final parts = <String>[
+      if (stdout.trim().isNotEmpty) stdout.trimRight(),
+      if (stderr.trim().isNotEmpty) stderr.trimRight(),
+      if (error.trim().isNotEmpty) error.trimRight(),
+    ];
+    if (parts.isNotEmpty) {
+      return parts.join('\n');
+    }
+  }
+
+  final stripped = _stripRepairableToolFailureWrapper(tool.output);
+  if (stripped.trim().isNotEmpty) {
+    return stripped.trimRight();
+  }
+  return tool.output.trim().isNotEmpty ? tool.output : tool.input;
+}
+
+Map<String, dynamic> _terminalToolDisplayOutputMap(RuntimeTool tool) {
+  if (!isExecutionTool(tool)) {
+    return const <String, dynamic>{};
+  }
+  final direct = _decodeToolMap(tool.output);
+  if (direct.isNotEmpty) {
+    return direct;
+  }
+  final stripped = _stripRepairableToolFailureWrapper(tool.output);
+  if (stripped.trim().isEmpty) {
+    return const <String, dynamic>{};
+  }
+  final embedded = _decodeToolMap(stripped);
+  if (embedded.isNotEmpty) {
+    return embedded;
+  }
+  final jsonObject = _leadingJsonObjectText(stripped);
+  if (jsonObject.isEmpty) {
+    return const <String, dynamic>{};
+  }
+  return _decodeToolMap(jsonObject);
+}
+
+String _stripRepairableToolFailureWrapper(String raw) {
+  final normalized = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
+  if (!normalized.startsWith(_repairableToolFailurePrefix)) {
+    return '';
+  }
+  var body = normalized.substring(_repairableToolFailurePrefix.length).trimLeft();
+  if (body.startsWith(_repairableToolFailureOutputMarker)) {
+    body = body.substring(_repairableToolFailureOutputMarker.length).trimLeft();
+  }
+  final lines = body.split('\n');
+  while (lines.isNotEmpty && _isRepairableToolFailureErrorLine(lines.last)) {
+    lines.removeLast();
+  }
+  return lines.join('\n').trimRight();
+}
+
+bool _isRepairableToolFailureErrorLine(String line) {
+  final trimmed = line.trim();
+  if (trimmed.isEmpty) {
+    return true;
+  }
+  final lower = trimmed.toLowerCase();
+  return lower.startsWith('error: bash command failed') ||
+      lower.startsWith('error: command failed') ||
+      lower.startsWith('error: tool execution failed');
+}
+
+String _leadingJsonObjectText(String text) {
+  final trimmed = text.trimLeft();
+  if (!trimmed.startsWith('{')) {
+    return '';
+  }
+  var depth = 0;
+  var inString = false;
+  var escaping = false;
+  for (var index = 0; index < trimmed.length; index += 1) {
+    final codeUnit = trimmed.codeUnitAt(index);
+    if (inString) {
+      if (escaping) {
+        escaping = false;
+      } else if (codeUnit == 0x5c) {
+        escaping = true;
+      } else if (codeUnit == 0x22) {
+        inString = false;
+      }
+      continue;
+    }
+    if (codeUnit == 0x22) {
+      inString = true;
+    } else if (codeUnit == 0x7b) {
+      depth += 1;
+    } else if (codeUnit == 0x7d) {
+      depth -= 1;
+      if (depth == 0) {
+        return trimmed.substring(0, index + 1);
+      }
+    }
+  }
+  return '';
+}
+
 String toolStatusMeta(RuntimeTool tool) {
-  final outputMap = _decodeToolMap(tool.output);
+  final outputMap = isExecutionTool(tool)
+      ? _terminalToolDisplayOutputMap(tool)
+      : _decodeToolMap(tool.output);
   final status = _toolStatusLabel(tool, outputMap);
   final duration = _toolDurationLabel(outputMap);
   return [
