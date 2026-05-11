@@ -190,7 +190,7 @@ func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
 		Settings: WorkspaceSettingsBody{
 			TeamAgent: TeamAgentSettings{LaneCount: 0, Privacy: "space", TimeoutSeconds: -1},
 			Monitor:   MonitorSettingsView{CoordinatorURL: "not a url", SnapshotIntervalMS: -5, QueueSize: 0},
-			Tailscale: TailscaleSettingsView{Hostname: "bad host", Tags: []string{"runtime"}, ListenPort: 70000},
+			Tailscale: TailscaleSettingsView{Hostname: "bad host", Tags: []string{"runtime"}, ListenPort: 70000, AllowFunnel: true},
 		},
 	})
 	if err == nil {

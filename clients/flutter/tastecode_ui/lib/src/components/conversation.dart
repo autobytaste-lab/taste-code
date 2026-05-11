@@ -781,76 +781,81 @@ class _MessageView extends StatelessWidget {
               .where(_artifactLinkIsImage)
               .toList(growable: false)
           : const <ArtifactFileLink>[];
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
-            final maxBubbleWidth = math.min(
-              620.0,
-              math.max(180.0, constraints.maxWidth - copyButtonWidth),
-            );
-            return Align(
-              alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (copyText.trim().isNotEmpty) ...[
-                    _MessageCopyButton(
-                      tooltip: 'Copy prompt',
-                      onPressed: () => copyChatMessageText(context, message),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _softGrey,
-                        borderRadius: BorderRadius.circular(14),
+      return _MessageTimestampOnHover(
+        message: message,
+        alignment: CrossAxisAlignment.end,
+        timestampPadding: const EdgeInsets.only(top: 4, right: 4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
+              final maxBubbleWidth = math.min(
+                620.0,
+                math.max(180.0, constraints.maxWidth - copyButtonWidth),
+              );
+              return Align(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (copyText.trim().isNotEmpty) ...[
+                      _MessageCopyButton(
+                        tooltip: 'Copy prompt',
+                        onPressed: () => copyChatMessageText(context, message),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (message.text.trim().isNotEmpty)
-                            SelectableText(
-                              message.text,
-                              style: const TextStyle(
-                                color: _conversationText,
-                                fontWeight: _conversationFontWeight,
-                                height: 1.35,
+                      const SizedBox(width: 6),
+                    ],
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _softGrey,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (message.text.trim().isNotEmpty)
+                              SelectableText(
+                                message.text,
+                                style: const TextStyle(
+                                  color: _conversationText,
+                                  fontWeight: _conversationFontWeight,
+                                  height: 1.35,
+                                ),
                               ),
-                            ),
-                          if (message.attachments.isNotEmpty) ...[
-                            if (message.text.trim().isNotEmpty)
-                              const SizedBox(height: 10),
-                            _UserMessageAttachmentsPreview(
-                              attachments: message.attachments,
-                              onOpenArtifact: onOpenArtifact,
-                            ),
+                            if (message.attachments.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              _UserMessageAttachmentsPreview(
+                                attachments: message.attachments,
+                                onOpenArtifact: onOpenArtifact,
+                              ),
+                            ],
+                            if (userTextImageLinks.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              _ArtifactLinkWrap(
+                                links: userTextImageLinks,
+                                onShowArtifactInReview: onShowArtifactInReview,
+                                onOpenBrowserTarget: onOpenBrowserTarget,
+                                onOpenArtifact: onOpenArtifact,
+                              ),
+                            ],
                           ],
-                          if (userTextImageLinks.isNotEmpty) ...[
-                            if (message.text.trim().isNotEmpty)
-                              const SizedBox(height: 10),
-                            _ArtifactLinkWrap(
-                              links: userTextImageLinks,
-                              onShowArtifactInReview: onShowArtifactInReview,
-                              onOpenBrowserTarget: onOpenBrowserTarget,
-                              onOpenArtifact: onOpenArtifact,
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       );
     }
@@ -863,77 +868,150 @@ class _MessageView extends StatelessWidget {
             summary: turnSummary,
           )
         : null;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topCenter,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: _line)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _AssistantTurnStatusLine(message: message, now: now),
-                ),
-                if (copyText.trim().isNotEmpty)
-                  _MessageCopyButton(
-                    tooltip: 'Copy response',
-                    onPressed: () => copyChatMessageText(context, message),
+    return _MessageTimestampOnHover(
+      message: message,
+      alignment: CrossAxisAlignment.start,
+      timestampPadding: const EdgeInsets.only(top: 6),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: _line)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _AssistantTurnStatusLine(message: message, now: now),
                   ),
+                  if (copyText.trim().isNotEmpty)
+                    _MessageCopyButton(
+                      tooltip: 'Copy response',
+                      onPressed: () => copyChatMessageText(context, message),
+                    ),
+                ],
+              ),
+              if (displayElements.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                ..._buildConversationElementWidgets(
+                  displayElements,
+                  onAnswerAsk: onAnswerAsk,
+                  onStopTurn: onStopTurn,
+                  selectableText: message.turnDone,
+                  workspacePath: workspacePath,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenBrowserTarget: onOpenBrowserTarget,
+                  onOpenArtifact: onOpenArtifact,
+                  isLatestAssistant: isLatestAssistant,
+                  assistantText: message.text,
+                  turnSummary: hasToolActivity ? turnSummary : null,
+                  turnChangeControls: turnChangeControls,
+                ),
+              ] else if (!message.turnDone) ...[
+                const SizedBox(height: 12),
+                const _AssistantThinkingLine(),
               ],
-            ),
-            if (displayElements.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              ..._buildConversationElementWidgets(
-                displayElements,
-                onAnswerAsk: onAnswerAsk,
-                onStopTurn: onStopTurn,
-                selectableText: message.turnDone,
-                workspacePath: workspacePath,
-                runtimeBaseUrl: runtimeBaseUrl,
-                onShowArtifactInReview: onShowArtifactInReview,
-                onOpenBrowserTarget: onOpenBrowserTarget,
-                onOpenArtifact: onOpenArtifact,
-                isLatestAssistant: isLatestAssistant,
-                assistantText: message.text,
-                turnSummary: hasToolActivity ? turnSummary : null,
-                turnChangeControls: turnChangeControls,
-              ),
-            ] else if (!message.turnDone) ...[
-              const SizedBox(height: 12),
-              const _AssistantThinkingLine(),
+              if (!message.turnDone && displayElements.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const _StreamingCursorLine(),
+              ],
+              if (message.workforce != null && !message.workforce!.isEmpty) ...[
+                const SizedBox(height: 12),
+                _WorkforceProgressBlock(workforce: message.workforce!),
+              ],
+              if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
+                const SizedBox(height: 12),
+                _TurnActivitySummary(
+                  display: fileOnlyActivity,
+                  onStopRunningTool: onStopTurn,
+                  turnChangeControls: turnChangeControls,
+                  workspacePath: workspacePath,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenBrowserTarget: onOpenBrowserTarget,
+                  onOpenArtifact: onOpenArtifact,
+                ),
+              ],
             ],
-            if (!message.turnDone && displayElements.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              const _StreamingCursorLine(),
-            ],
-            if (message.workforce != null && !message.workforce!.isEmpty) ...[
-              const SizedBox(height: 12),
-              _WorkforceProgressBlock(workforce: message.workforce!),
-            ],
-            if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
-              const SizedBox(height: 12),
-              _TurnActivitySummary(
-                display: fileOnlyActivity,
-                onStopRunningTool: onStopTurn,
-                turnChangeControls: turnChangeControls,
-                workspacePath: workspacePath,
-                runtimeBaseUrl: runtimeBaseUrl,
-                onShowArtifactInReview: onShowArtifactInReview,
-                onOpenBrowserTarget: onOpenBrowserTarget,
-                onOpenArtifact: onOpenArtifact,
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
+  }
+}
+
+class _MessageTimestampOnHover extends StatefulWidget {
+  const _MessageTimestampOnHover({
+    required this.message,
+    required this.child,
+    required this.alignment,
+    required this.timestampPadding,
+  });
+
+  final ChatMessage message;
+  final Widget child;
+  final CrossAxisAlignment alignment;
+  final EdgeInsetsGeometry timestampPadding;
+
+  @override
+  State<_MessageTimestampOnHover> createState() =>
+      _MessageTimestampOnHoverState();
+}
+
+class _MessageTimestampOnHoverState extends State<_MessageTimestampOnHover> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final timestamp = formatConversationMessageTimestamp(widget.message);
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Column(
+        crossAxisAlignment: widget.alignment,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          widget.child,
+          Padding(
+            padding: widget.timestampPadding,
+            child: AnimatedOpacity(
+              key: ValueKey(
+                'message-timestamp-${widget.message.role.name}-'
+                '${widget.message.startedAt.microsecondsSinceEpoch}',
+              ),
+              opacity: _hovered ? 1 : 0,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              child: Text(
+                timestamp,
+                style: const TextStyle(
+                  color: _muted,
+                  fontSize: 11,
+                  fontWeight: _appFontWeight,
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _setHovered(bool value) {
+    if (_hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
   }
 }
 

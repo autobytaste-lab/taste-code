@@ -181,6 +181,47 @@ func TestPreviewPolicyChecksOAuthTagOwnership(t *testing.T) {
 	assertStringSlice(t, preview.ProposedPatch.TagOwnerUpdates[0].Owners, []string{"group:tastecode-admins", "tag:tastecode-admin"})
 }
 
+func TestPreviewPolicyMapsRuntimeLabelsOnlyWhenTagIsAssignable(t *testing.T) {
+	preview := PreviewPolicyWithOptions(
+		&RawPolicyView{
+			ETag: "etag-labels",
+			HuJSON: `{
+				"tagOwners": {
+					"tag:tastecode-runtime": ["tag:tastecode-runtime"],
+					"tag:tastecode-team-ops": ["tag:tastecode-runtime"],
+					"tag:tastecode-project-api": ["group:tastecode-admins"],
+				},
+			}`,
+		},
+		nil,
+		PolicyPreviewOptions{
+			RequiredTags: []string{"tag:tastecode-runtime"},
+			RuntimeLabels: map[string]string{
+				"team":    "Ops",
+				"project": "API",
+				"lane":    "Workers",
+			},
+		},
+	)
+
+	if preview.PolicyParseError != "" {
+		t.Fatalf("PolicyParseError = %q", preview.PolicyParseError)
+	}
+	if len(preview.LabelTagMappings) != 3 {
+		t.Fatalf("LabelTagMappings len = %d, want 3: %+v", len(preview.LabelTagMappings), preview.LabelTagMappings)
+	}
+	assertLabelMapping := func(index int, tag string, status string, assignable bool) {
+		t.Helper()
+		got := preview.LabelTagMappings[index]
+		if got.Tag != tag || got.Status != status || got.Assignable != assignable {
+			t.Fatalf("mapping[%d] = %+v, want tag=%s status=%s assignable=%v", index, got, tag, status, assignable)
+		}
+	}
+	assertLabelMapping(0, "tag:tastecode-lane-workers", "missing_policy_tag", false)
+	assertLabelMapping(1, "tag:tastecode-project-api", "not_assignable", false)
+	assertLabelMapping(2, "tag:tastecode-team-ops", "assignable", true)
+}
+
 func TestPreviewPolicyReportsPolicyParseError(t *testing.T) {
 	preview := PreviewPolicy(
 		&RawPolicyView{ETag: "etag-bad", HuJSON: `{"tagOwners":`},

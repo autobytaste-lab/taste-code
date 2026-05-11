@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -150,6 +151,13 @@ type fakeTailnetAdmin struct {
 	settings *tailnetpkg.TailnetSettingsView
 }
 
+type fakeTailnetAdminWriter struct {
+	fakeTailnetAdmin
+	actions       []string
+	authKeyCreate *tailnetpkg.AuthKeyCreateRequest
+	policyWrite   *tailnetpkg.RawPolicyView
+}
+
 func (f fakeTailnetAdmin) ListDeviceViews(context.Context) ([]tailnetpkg.DeviceView, error) {
 	return f.devices, nil
 }
@@ -186,6 +194,53 @@ func (f fakeTailnetAdmin) GetRawPolicy(context.Context) (*tailnetpkg.RawPolicyVi
 
 func (f fakeTailnetAdmin) GetTailnetSettings(context.Context) (*tailnetpkg.TailnetSettingsView, error) {
 	return f.settings, nil
+}
+
+func (f *fakeTailnetAdminWriter) SetDeviceAuthorized(_ context.Context, id string, authorized bool) error {
+	f.actions = append(f.actions, fmt.Sprintf("device.authorized:%s:%t", id, authorized))
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) DeleteDevice(_ context.Context, id string) error {
+	f.actions = append(f.actions, "device.delete:"+id)
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) RenameDevice(_ context.Context, id string, name string) error {
+	f.actions = append(f.actions, "device.rename:"+id+":"+name)
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) SetDeviceTags(_ context.Context, id string, tags []string) error {
+	f.actions = append(f.actions, "device.tags:"+id+":"+strings.Join(tags, ","))
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) SetDeviceKeyExpiryDisabled(_ context.Context, id string, disabled bool) error {
+	f.actions = append(f.actions, fmt.Sprintf("device.key:%s:%t", id, disabled))
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) SetDeviceSubnetRoutes(_ context.Context, id string, routes []string) error {
+	f.actions = append(f.actions, "device.routes:"+id+":"+strings.Join(routes, ","))
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) CreateAuthKeyView(_ context.Context, req tailnetpkg.AuthKeyCreateRequest) (*tailnetpkg.KeyView, error) {
+	f.actions = append(f.actions, "key.create")
+	f.authKeyCreate = &req
+	return &tailnetpkg.KeyView{ID: "key-created", Description: req.Description, Tags: append([]string{}, req.Tags...)}, nil
+}
+
+func (f *fakeTailnetAdminWriter) DeleteKey(_ context.Context, id string) error {
+	f.actions = append(f.actions, "key.delete:"+id)
+	return nil
+}
+
+func (f *fakeTailnetAdminWriter) SetRawPolicy(_ context.Context, huJSON string, etag string) error {
+	f.actions = append(f.actions, "policy.set:"+etag)
+	f.policyWrite = &tailnetpkg.RawPolicyView{HuJSON: huJSON, ETag: etag}
+	return nil
 }
 
 func TestTailnetAdminEndpointsRequireConfiguredAdmin(t *testing.T) {
@@ -246,6 +301,71 @@ func TestTailnetAdminEndpointsReturnReadModels(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), tc.want) {
 			t.Fatalf("%s response missing %q: %s", tc.path, tc.want, rec.Body.String())
 		}
+	}
+}
+
+func TestTailnetMutationEndpointsRequireConfirmation(t *testing.T) {
+	admin := &fakeTailnetAdminWriter{}
+	handler := NewHandler(Config{Submit: noopSubmit, TailnetAdmin: admin})
+	req := httptest.NewRequest(http.MethodPut, "/api/tailscale/devices/node-1/tags", strings.NewReader(`{"tags":["tag:tastecode-runtime"]}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPreconditionRequired {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(admin.actions) != 0 {
+		t.Fatalf("actions = %#v, want none", admin.actions)
+	}
+	if !strings.Contains(rec.Body.String(), "tailscale:set-device-tags") {
+		t.Fatalf("response missing expected confirmation token: %s", rec.Body.String())
+	}
+}
+
+func TestTailnetMutationEndpointsCallWriterWithConfirmation(t *testing.T) {
+	admin := &fakeTailnetAdminWriter{}
+	handler := NewHandler(Config{Submit: noopSubmit, TailnetAdmin: admin})
+	cases := []struct {
+		method  string
+		path    string
+		body    string
+		header  string
+		want    string
+		wantKey bool
+	}{
+		{http.MethodPut, "/api/tailscale/devices/node-1/authorized", `{"confirm":"tailscale:set-device-authorized","authorized":false}`, "", "device.authorized:node-1:false", false},
+		{http.MethodPut, "/api/tailscale/devices/node-1/name", `{"confirm":"tailscale:rename-device","name":"tastecode-prod"}`, "", "device.rename:node-1:tastecode-prod", false},
+		{http.MethodPut, "/api/tailscale/devices/node-1/tags", `{"confirm":"tailscale:set-device-tags","tags":["tag:tastecode-runtime"]}`, "", "device.tags:node-1:tag:tastecode-runtime", false},
+		{http.MethodPut, "/api/tailscale/devices/node-1/key", `{"confirm":"tailscale:set-device-key","keyExpiryDisabled":true}`, "", "device.key:node-1:true", false},
+		{http.MethodPut, "/api/tailscale/devices/node-1/routes", `{"confirm":"tailscale:set-device-routes","routes":["10.0.0.0/24"]}`, "", "device.routes:node-1:10.0.0.0/24", false},
+		{http.MethodDelete, "/api/tailscale/devices/node-1", `{}`, "tailscale:delete-device", "device.delete:node-1", false},
+		{http.MethodPost, "/api/tailscale/keys", `{"confirm":"tailscale:create-auth-key","description":"runtime","expirySeconds":3600,"tags":["tag:tastecode-runtime"],"preauthorized":true}`, "", "key.create", true},
+		{http.MethodDelete, "/api/tailscale/keys/key-created", `{}`, "tailscale:delete-auth-key", "key.delete:key-created", false},
+		{http.MethodPut, "/api/tailscale/policy", `{"confirm":"tailscale:set-policy","hujson":"{\"tagOwners\":{}}","etag":"etag-1"}`, "", "policy.set:etag-1", false},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		if tc.header != "" {
+			req.Header.Set("X-TasteCode-Confirm", tc.header)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s status = %d body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+		if got := admin.actions[len(admin.actions)-1]; got != tc.want {
+			t.Fatalf("%s %s action = %q, want %q; all actions=%#v", tc.method, tc.path, got, tc.want, admin.actions)
+		}
+		if tc.wantKey {
+			if admin.authKeyCreate == nil || admin.authKeyCreate.Description != "runtime" || !admin.authKeyCreate.Preauthorized {
+				t.Fatalf("auth key request = %#v", admin.authKeyCreate)
+			}
+			if !strings.Contains(rec.Body.String(), "key-created") || strings.Contains(rec.Body.String(), "tskey-") {
+				t.Fatalf("auth key response leaked secret or missed key view: %s", rec.Body.String())
+			}
+		}
+	}
+	if admin.policyWrite == nil || admin.policyWrite.ETag != "etag-1" || admin.policyWrite.HuJSON != `{"tagOwners":{}}` {
+		t.Fatalf("policyWrite = %#v", admin.policyWrite)
 	}
 }
 
@@ -668,6 +788,51 @@ func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
 	}
 }
 
+func TestRequirePairingAuthForcesAPIAuthWithoutPublicURL(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:             noopSubmit,
+		CWD:                t.TempDir(),
+		RequirePairingAuth: true,
+	})
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusUnauthorized {
+		t.Fatalf("session without token status = %d body=%s, want 401", sessionRec.Code, sessionRec.Body.String())
+	}
+
+	pairReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	pairRec := httptest.NewRecorder()
+	handler.ServeHTTP(pairRec, pairReq)
+	if pairRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", pairRec.Code, pairRec.Body.String())
+	}
+	var pair pairingResponse
+	if err := json.NewDecoder(pairRec.Body).Decode(&pair); err != nil {
+		t.Fatalf("decode pair: %v", err)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pair.Code+`"}`))
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verify: %v", err)
+	}
+
+	authorizedReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	authorizedReq.Header.Set("Authorization", "Bearer "+verified.Token)
+	authorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(authorizedRec, authorizedReq)
+	if authorizedRec.Code != http.StatusOK {
+		t.Fatalf("session with token status = %d body=%s", authorizedRec.Code, authorizedRec.Body.String())
+	}
+}
+
 func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodOptions, "/api/turn", nil)
@@ -683,6 +848,12 @@ func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	}
 	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "POST") {
 		t.Fatalf("allow methods = %q", rec.Header().Get("Access-Control-Allow-Methods"))
+	}
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "PUT") || !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "DELETE") {
+		t.Fatalf("allow methods missing mutation verbs = %q", rec.Header().Get("Access-Control-Allow-Methods"))
+	}
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-TasteCode-Confirm") {
+		t.Fatalf("allow headers = %q", rec.Header().Get("Access-Control-Allow-Headers"))
 	}
 }
 

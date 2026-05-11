@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -45,6 +46,15 @@ type AuthKeyCreateRequest struct {
 	Ephemeral     bool
 	Preauthorized bool
 	Tags          []string
+}
+
+type DeviceListOptions struct {
+	Filters map[string][]string
+}
+
+type UserListOptions struct {
+	Type string
+	Role string
 }
 
 type AdminReader interface {
@@ -111,10 +121,25 @@ func NewAdminClient(cfg AdminConfig) (*AdminClient, error) {
 }
 
 func (c *AdminClient) ListDevices(ctx context.Context) ([]tailscale.Device, error) {
+	return c.ListDevicesWithOptions(ctx, DeviceListOptions{})
+}
+
+func (c *AdminClient) ListDevicesWithOptions(ctx context.Context, options DeviceListOptions) ([]tailscale.Device, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
 	}
-	devices, err := c.client.Devices().ListWithAllFields(ctx)
+	listOptions := []tailscale.ListDevicesOptions{tailscale.WithFields(tailscale.IncludeFieldsAll)}
+	filters := cleanDeviceFilters(options.Filters)
+	filterKeys := make([]string, 0, len(filters))
+	for key := range filters {
+		filterKeys = append(filterKeys, key)
+	}
+	sort.Strings(filterKeys)
+	for _, key := range filterKeys {
+		values := filters[key]
+		listOptions = append(listOptions, tailscale.WithFilter(key, values))
+	}
+	devices, err := c.client.Devices().List(ctx, listOptions...)
 	if err != nil {
 		return nil, normalizeAdminError(err)
 	}
@@ -158,10 +183,24 @@ func (c *AdminClient) GetDeviceView(ctx context.Context, deviceID string) (*Devi
 }
 
 func (c *AdminClient) ListUsers(ctx context.Context) ([]tailscale.User, error) {
+	return c.ListUsersWithOptions(ctx, UserListOptions{})
+}
+
+func (c *AdminClient) ListUsersWithOptions(ctx context.Context, options UserListOptions) ([]tailscale.User, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
 	}
-	users, err := c.client.Users().List(ctx, nil, nil)
+	var userType *tailscale.UserType
+	if value := strings.TrimSpace(options.Type); value != "" {
+		typed := tailscale.UserType(value)
+		userType = &typed
+	}
+	var role *tailscale.UserRole
+	if value := strings.TrimSpace(options.Role); value != "" {
+		typed := tailscale.UserRole(value)
+		role = &typed
+	}
+	users, err := c.client.Users().List(ctx, userType, role)
 	if err != nil {
 		return nil, normalizeAdminError(err)
 	}
@@ -461,6 +500,22 @@ func cleanUniqueTailnetValues(values []string) []string {
 		}
 		seen[value] = true
 		out = append(out, value)
+	}
+	return out
+}
+
+func cleanDeviceFilters(filters map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for key, values := range filters {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		values = cleanUniqueTailnetValues(values)
+		if len(values) == 0 {
+			continue
+		}
+		out[key] = values
 	}
 	return out
 }

@@ -17,6 +17,7 @@ type PolicyPreview struct {
 	DeclaredGroups            []string                  `json:"declaredGroups,omitempty"`
 	MissingReferencedGroups   []string                  `json:"missingReferencedGroups,omitempty"`
 	AccessChecks              []PolicyAccessCheck       `json:"accessChecks,omitempty"`
+	LabelTagMappings          []PolicyLabelTagMapping   `json:"labelTagMappings,omitempty"`
 	ProposedPatch             *PolicyPatchProposal      `json:"proposedPatch,omitempty"`
 	DevicesWithUnexpectedTags []DeviceTagPreview        `json:"devicesWithUnexpectedTags,omitempty"`
 	PolicyETag                string                    `json:"policyETag,omitempty"`
@@ -27,6 +28,7 @@ type PolicyPreviewOptions struct {
 	RequiredTags       []string
 	AccessRequirements []PolicyAccessRequirement
 	AdminGroup         string
+	RuntimeLabels      map[string]string
 }
 
 type PolicyAccessRequirement struct {
@@ -53,6 +55,16 @@ type PolicyTagOwnershipCheck struct {
 	OwnedByConfiguredTag bool     `json:"ownedByConfiguredTag"`
 	ExactMatchRequired   bool     `json:"exactMatchRequired"`
 	Status               string   `json:"status"`
+}
+
+type PolicyLabelTagMapping struct {
+	LabelKey    string `json:"labelKey"`
+	LabelValue  string `json:"labelValue"`
+	Tag         string `json:"tag"`
+	Declared    bool   `json:"declared"`
+	Assignable  bool   `json:"assignable"`
+	Status      string `json:"status"`
+	Description string `json:"description,omitempty"`
 }
 
 type PolicyPatchProposal struct {
@@ -151,6 +163,7 @@ func PreviewPolicyWithOptions(raw *RawPolicyView, devices []DeviceView, options 
 			preview.DeclaredGroups = declaredPolicyGroups(doc)
 			preview.MissingReferencedGroups = missingReferencedPolicyGroups(doc)
 			preview.AccessChecks = policyAccessChecks(doc, options.AccessRequirements)
+			preview.LabelTagMappings = policyLabelTagMappings(doc, options.RuntimeLabels, required)
 			preview.ProposedPatch = policyPatchProposal(preview, options)
 		}
 	} else if len(required) > 0 {
@@ -232,6 +245,87 @@ func policyTagOwnershipChecks(doc policyPreviewDocument, requiredTags []string) 
 		checks = append(checks, check)
 	}
 	return checks
+}
+
+func policyLabelTagMappings(doc policyPreviewDocument, labels map[string]string, configuredTags []string) []PolicyLabelTagMapping {
+	if len(labels) == 0 {
+		return nil
+	}
+	configured := make(map[string]bool, len(configuredTags))
+	for _, tag := range cleanUniqueTags(configuredTags) {
+		configured[tag] = true
+	}
+	mappings := make([]PolicyLabelTagMapping, 0, len(labels))
+	for key, value := range labels {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		tag := labelTagName(key, value)
+		if tag == "" {
+			continue
+		}
+		owners, declared := doc.TagOwners[tag]
+		owners = cleanUniqueTags(owners)
+		assignable := false
+		for _, owner := range owners {
+			if owner == tag || configured[owner] {
+				assignable = true
+				break
+			}
+		}
+		status := "not_assignable"
+		description := "Policy declares the label tag, but the configured runtime tags do not own it."
+		if !declared {
+			status = "missing_policy_tag"
+			description = "Policy does not declare this optional label tag."
+		} else if assignable {
+			status = "assignable"
+			description = "Policy permits this TasteCode label to be mirrored as a Tailscale tag."
+		}
+		mappings = append(mappings, PolicyLabelTagMapping{
+			LabelKey:    key,
+			LabelValue:  value,
+			Tag:         tag,
+			Declared:    declared,
+			Assignable:  declared && assignable,
+			Status:      status,
+			Description: description,
+		})
+	}
+	sort.Slice(mappings, func(i, j int) bool {
+		if mappings[i].Tag == mappings[j].Tag {
+			return mappings[i].LabelKey < mappings[j].LabelKey
+		}
+		return mappings[i].Tag < mappings[j].Tag
+	})
+	return mappings
+}
+
+func labelTagName(key string, value string) string {
+	key = sanitizePolicyTagSegment(key)
+	value = sanitizePolicyTagSegment(value)
+	if key == "" || value == "" {
+		return ""
+	}
+	return "tag:tastecode-" + key + "-" + value
+}
+
+func sanitizePolicyTagSegment(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		valid := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if valid {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 func policyPatchProposal(preview PolicyPreview, options PolicyPreviewOptions) *PolicyPatchProposal {

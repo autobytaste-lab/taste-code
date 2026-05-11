@@ -1675,19 +1675,22 @@ func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
 	configHome := filepath.Join(tmpDir, "home")
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_TAILSCALE_ENABLED", "true")
+	t.Setenv("TASTECODE_TAILSCALE_HOSTNAME", "env-runtime")
+	t.Setenv("TASTECODE_TAILSCALE_STATE_DIR", ".tastecode/tailscale/env-runtime")
 	t.Setenv("TASTECODE_TAILSCALE_AUTHKEY", "env-auth")
 	t.Setenv("TASTECODE_TAILSCALE_CLIENT_ID", "env-client")
 	t.Setenv("TASTECODE_TAILSCALE_CLIENT_SECRET", "env-client-secret")
 	t.Setenv("TASTECODE_TAILSCALE_TAILNET", "env-tailnet")
 	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_ID", "env-oauth-client")
 	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET", "env-oauth-secret")
+	t.Setenv("TASTECODE_TAILSCALE_ALLOW_FUNNEL", "true")
 
 	cfg, err := LoadFromDir(tmpDir)
 	if err != nil {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	ts := cfg.FeatureConfig.Tailscale
-	if !ts.Enabled || ts.AuthKey != "env-auth" || ts.ClientID != "env-client" || ts.ClientSecret != "env-client-secret" {
+	if !ts.Enabled || ts.Hostname != "env-runtime" || ts.StateDir != ".tastecode/tailscale/env-runtime" || ts.AuthKey != "env-auth" || ts.ClientID != "env-client" || ts.ClientSecret != "env-client-secret" || !ts.AllowFunnel {
 		t.Fatalf("tailscale env config = %+v", ts)
 	}
 	if ts.AdminAPI.Tailnet != "env-tailnet" || ts.AdminAPI.OAuthClientID != "env-oauth-client" || ts.AdminAPI.OAuthClientSecret != "env-oauth-secret" {
@@ -1715,6 +1718,7 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"tailscale": {
 			"hostname": "bad host",
 			"listenPort": 70000,
+			"allowFunnel": "yes",
 			"tags": ["tastecode-runtime"]
 		}
 	}`)
@@ -1734,6 +1738,7 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"knowledgeGraph.embeddings.dimensions",
 		"tailscale.hostname",
 		"tailscale.listenPort",
+		"tailscale.allowFunnel",
 		"tailscale.tags.0",
 	} {
 		if !fields[field] {

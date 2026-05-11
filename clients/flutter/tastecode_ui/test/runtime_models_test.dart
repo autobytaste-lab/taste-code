@@ -4161,11 +4161,14 @@ diff --git a/README.md b/README.md
       'hostname': 'tastecode-dev',
       'tailscaleIPv4': '100.64.0.10',
       'tailscaleIPv6': 'fd7a:115c:a1e0::1',
-      'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+      'remoteUrl': 'https://tastecode-dev.tailnet.ts.net',
+      'funnelUrl': 'https://tastecode-dev.tailnet.ts.net',
+      'authUrl': 'https://login.tailscale.com/a/abc',
       'authMode': 'oauth',
       'tags': ['tag:tastecode-runtime'],
       'serveRuntimeAPI': true,
       'serveMonitor': false,
+      'allowFunnel': true,
     });
     final device = TailnetDevice.fromJson({
       'id': 'node-1',
@@ -4240,6 +4243,17 @@ diff --git a/README.md b/README.md
           'matchedSources': ['group:tastecode-admins'],
         }
       ],
+      'labelTagMappings': [
+        {
+          'labelKey': 'team',
+          'labelValue': 'ops',
+          'tag': 'tag:tastecode-team-ops',
+          'declared': true,
+          'assignable': true,
+          'status': 'assignable',
+          'description': 'Policy permits this label tag.',
+        }
+      ],
       'proposedPatch': {
         'hasChanges': true,
         'tagOwnerUpdates': [
@@ -4270,6 +4284,9 @@ diff --git a/README.md b/README.md
     });
 
     expect(status.remoteUrl, contains('tastecode-dev'));
+    expect(status.funnelUrl, startsWith('https://'));
+    expect(status.allowFunnel, isTrue);
+    expect(status.authUrl, contains('login.tailscale.com'));
     expect(status.tags, ['tag:tastecode-runtime']);
     expect(device.addresses, ['100.64.0.10']);
     expect(device.connectedToControl, isTrue);
@@ -4282,6 +4299,8 @@ diff --git a/README.md b/README.md
     expect(preview.tagOwnershipChecks.last.status, 'missing_tag');
     expect(preview.missingReferencedGroups, ['group:missing-admins']);
     expect(preview.accessChecks.single.matchedBy, 'acl');
+    expect(preview.labelTagMappings.single.tag, 'tag:tastecode-team-ops');
+    expect(preview.labelTagMappings.single.assignable, isTrue);
     expect(preview.proposedPatch?.tagOwnerUpdates.single.tag,
         'tag:tastecode-admin');
     expect(preview.proposedPatch?.accessRules.single.destination,
@@ -4296,8 +4315,11 @@ diff --git a/README.md b/README.md
         'enabled': true,
         'state': 'online',
         'hostname': 'tastecode-dev',
-        'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+        'remoteUrl': 'https://tastecode-dev.tailnet.ts.net',
+        'funnelUrl': 'https://tastecode-dev.tailnet.ts.net',
+        'authUrl': 'https://login.tailscale.com/a/abc',
         'serveRuntimeAPI': true,
+        'allowFunnel': true,
       }),
     );
     final statusApi =
@@ -4306,6 +4328,8 @@ diff --git a/README.md b/README.md
     final status = await statusApi.fetchTailnetStatus();
 
     expect(status.state, 'online');
+    expect(status.funnelUrl, startsWith('https://'));
+    expect(status.authUrl, contains('login.tailscale.com'));
     expect(statusClient.path, '/api/tailscale/status');
 
     final deviceClient = _CaptureJsonClient(
@@ -4379,6 +4403,16 @@ diff --git a/README.md b/README.md
             'allowed': false,
           }
         ],
+        'labelTagMappings': [
+          {
+            'labelKey': 'team',
+            'labelValue': 'ops',
+            'tag': 'tag:tastecode-team-ops',
+            'declared': false,
+            'assignable': false,
+            'status': 'missing_policy_tag',
+          }
+        ],
         'proposedPatch': {
           'hasChanges': true,
           'tagOwnerUpdates': [
@@ -4400,6 +4434,7 @@ diff --git a/README.md b/README.md
     expect(preview.missingTags, ['tag:tastecode-runtime']);
     expect(preview.tagOwnershipChecks.single.exactMatchRequired, isTrue);
     expect(preview.accessChecks.single.allowed, isFalse);
+    expect(preview.labelTagMappings.single.status, 'missing_policy_tag');
     expect(preview.proposedPatch?.hujsonSnippet, '{"tagOwners":{}}');
     expect(policyClient.path, '/api/tailscale/policy/preview');
   });

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -210,6 +211,10 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 	if err != nil {
 		return err
 	}
+	cfg, err := config.LoadFromDir(cwd)
+	if err != nil {
+		return err
+	}
 	storePath := strings.TrimSpace(action.StorePath)
 	if storePath == "" {
 		storePath = monitorpkg.DefaultStorePath(cwd)
@@ -222,9 +227,48 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 	coord := monitorpkg.NewCoordinator(monitorpkg.CoordinatorConfig{Store: store, AdminToken: action.Token, MaxPayloadBytes: 1024 * 1024, EnablePprof: action.Pprof})
 	addr := net.JoinHostPort(action.Host, strconv.Itoa(action.Port))
 	httpServer := &http.Server{Addr: addr, Handler: coord, ReadHeaderTimeout: 5 * time.Second}
+	var tailnetNode *tailnetpkg.RuntimeNode
+	var tailnetCancel context.CancelFunc
+	var tailnetShutdown func(context.Context) error
+	if tailnetCfg, ok := tailnetRuntimeConfigFromFeature(cfg.FeatureConfig.Tailscale, cwd); ok && tailnetCfg.ServeMonitor {
+		tailnetNode = tailnetpkg.NewRuntimeNode(tailnetCfg)
+		tailnetCtx, cancel := context.WithCancel(ctx)
+		tailnetCancel = cancel
+		defer tailnetCancel()
+		defer func() {
+			if err := tailnetNode.Close(); err != nil {
+				logger.Default().Error("tailnet.monitor_close_failed", err)
+			}
+		}()
+		go func() {
+			if err := tailnetNode.Start(tailnetCtx); err != nil {
+				logger.Default().Error("tailnet.monitor_start_failed", err, "hostname", tailnetCfg.Hostname)
+				return
+			}
+			logger.Default().Info("tailnet.monitor_started", "hostname", tailnetCfg.Hostname, "state_dir", tailnetCfg.StateDir)
+		}()
+		tailnetShutdown = startTailnetMonitorServer(ctx, coord, func() tailnetpkg.Status {
+			return tailnetNode.Status()
+		}, func(ctx context.Context) (net.Listener, error) {
+			return tailnetNode.ListenHTTP(ctx)
+		}, os.Stdout)
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = tailnetShutdown(shutdownCtx)
+		}()
+	}
 	go func() {
 		<-ctx.Done()
-		_ = httpServer.Shutdown(context.Background())
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if tailnetShutdown != nil {
+			_ = tailnetShutdown(shutdownCtx)
+		}
+		if tailnetCancel != nil {
+			tailnetCancel()
+		}
+		_ = httpServer.Shutdown(shutdownCtx)
 	}()
 	fmt.Printf("TasteCode runtime monitor\n  URL http://%s/admin/monitor\n", addr)
 	if action.RetentionDays > 0 {
@@ -234,6 +278,57 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 		return err
 	}
 	return nil
+}
+
+func startTailnetMonitorServer(ctx context.Context, handler http.Handler, status func() tailnetpkg.Status, listen func(context.Context) (net.Listener, error), out io.Writer) func(context.Context) error {
+	if handler == nil || listen == nil {
+		return nil
+	}
+	var mu sync.Mutex
+	var srv *http.Server
+	var listener net.Listener
+	go func() {
+		ln, err := listen(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				logger.Default().Error("tailnet.monitor_listen_failed", err)
+				if out != nil {
+					fmt.Fprintf(out, "  Tailnet monitor unavailable: %v\n", err)
+				}
+			}
+			return
+		}
+		if ctx.Err() != nil {
+			_ = ln.Close()
+			return
+		}
+		server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		mu.Lock()
+		listener = ln
+		srv = server
+		mu.Unlock()
+		if out != nil && status != nil {
+			if current := status(); strings.TrimSpace(current.RemoteURL) != "" {
+				fmt.Fprintf(out, "  Tailnet monitor URL %s/admin/monitor\n", strings.TrimRight(current.RemoteURL, "/"))
+			}
+		}
+		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
+			logger.Default().Error("tailnet.monitor_server_failed", err)
+		}
+	}()
+	return func(shutdownCtx context.Context) error {
+		mu.Lock()
+		localServer := srv
+		localListener := listener
+		mu.Unlock()
+		if localServer != nil {
+			return localServer.Shutdown(shutdownCtx)
+		}
+		if localListener != nil {
+			return localListener.Close()
+		}
+		return nil
+	}
 }
 
 func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, provider, model string) (monitorpkg.AgentConfig, bool) {
@@ -284,6 +379,10 @@ func tailnetRuntimeConfigFromFeature(tailnet config.TailscaleConfig, cwd string)
 	if stateDir == "" {
 		stateDir = filepath.Join(cwd, ".tastecode", "tailscale", hostname)
 	}
+	listenPort := tailnet.ListenPort
+	if tailnet.AllowFunnel && listenPort == config.DefaultTailscaleListenPort {
+		listenPort = tailnetpkg.DefaultFunnelPort
+	}
 	return tailnetpkg.RuntimeConfig{
 		Enabled:         true,
 		Hostname:        hostname,
@@ -295,7 +394,8 @@ func tailnetRuntimeConfigFromFeature(tailnet config.TailscaleConfig, cwd string)
 		Tags:            append([]string{}, tailnet.Tags...),
 		ServeRuntimeAPI: tailnet.ServeRuntimeAPI,
 		ServeMonitor:    tailnet.ServeMonitor,
-		ListenPort:      tailnet.ListenPort,
+		ListenPort:      listenPort,
+		AllowFunnel:     tailnet.AllowFunnel,
 	}, true
 }
 
@@ -1522,7 +1622,11 @@ func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.Fi
 		cancel()
 		return "", nil, err
 	}
-	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--config", configPath, "--url", localURL)
+	protocol := strings.TrimSpace(os.Getenv("TASTECODE_CLOUDFLARED_PROTOCOL"))
+	if protocol == "" {
+		protocol = "http2"
+	}
+	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--protocol", protocol, "--config", configPath, "--url", localURL)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = os.Remove(configPath)
@@ -2740,7 +2844,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		if err != nil {
 			monitor.Error("tailnet.admin_client_unavailable", err)
 		} else {
-			tailnetAdmin = adminClient
+			tailnetAdmin = tailnetpkg.NewCachingAdminReader(adminClient, tailnetpkg.DefaultAdminCacheTTL)
 		}
 	}
 
@@ -4039,6 +4143,13 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				}
 				return state.session.SessionID, nil
 			}
+			tailnetPolicyPreview := tailnetpkg.DefaultPolicyPreviewOptions(
+				cfg.FeatureConfig.Tailscale.Tags,
+				cfg.FeatureConfig.Tailscale.ListenPort,
+				cfg.FeatureConfig.Tailscale.ServeRuntimeAPI,
+				cfg.FeatureConfig.Tailscale.ServeMonitor,
+			)
+			tailnetPolicyPreview.RuntimeLabels = cfg.FeatureConfig.Monitor.Labels
 			err = webui.Serve(context.Background(), webui.Config{
 				Submit:          submit,
 				SubmitChat:      submitChat,
@@ -4106,12 +4217,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				TailnetAdmin:  tailnetAdmin,
 				TailnetPolicyTags: append([]string{},
 					cfg.FeatureConfig.Tailscale.Tags...),
-				TailnetPolicyPreview: tailnetpkg.DefaultPolicyPreviewOptions(
-					cfg.FeatureConfig.Tailscale.Tags,
-					cfg.FeatureConfig.Tailscale.ListenPort,
-					cfg.FeatureConfig.Tailscale.ServeRuntimeAPI,
-					cfg.FeatureConfig.Tailscale.ServeMonitor,
-				),
+				TailnetPolicyPreview: tailnetPolicyPreview,
 
 				ProviderChoices: func() []webui.ProviderChoice {
 					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)

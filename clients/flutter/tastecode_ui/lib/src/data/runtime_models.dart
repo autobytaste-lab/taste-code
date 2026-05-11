@@ -2329,7 +2329,7 @@ class TailscaleAdminSettingsView {
         enabled: false,
         tailnet: '',
         oauthClientID: '',
-        scopes: const ['devices:core'],
+        scopes: const ['all:read'],
       );
 
   factory TailscaleAdminSettingsView.fromJson(Map<String, dynamic> json) {
@@ -2447,10 +2447,13 @@ class TailnetRuntimeStatus {
     required this.tailscaleIPv4,
     required this.tailscaleIPv6,
     required this.remoteUrl,
+    required this.funnelUrl,
+    required this.authUrl,
     required this.authMode,
     required this.tags,
     required this.serveRuntimeAPI,
     required this.serveMonitor,
+    required this.allowFunnel,
     required this.lastError,
   });
 
@@ -2462,10 +2465,13 @@ class TailnetRuntimeStatus {
       tailscaleIPv4: _string(json['tailscaleIPv4']),
       tailscaleIPv6: _string(json['tailscaleIPv6']),
       remoteUrl: _string(json['remoteUrl']),
+      funnelUrl: _string(json['funnelUrl']),
+      authUrl: _string(json['authUrl']),
       authMode: _string(json['authMode']),
       tags: _stringList(json['tags']),
       serveRuntimeAPI: _bool(json['serveRuntimeAPI']),
       serveMonitor: _bool(json['serveMonitor']),
+      allowFunnel: _bool(json['allowFunnel']),
       lastError: _string(json['lastError']),
     );
   }
@@ -2476,10 +2482,13 @@ class TailnetRuntimeStatus {
   final String tailscaleIPv4;
   final String tailscaleIPv6;
   final String remoteUrl;
+  final String funnelUrl;
+  final String authUrl;
   final String authMode;
   final List<String> tags;
   final bool serveRuntimeAPI;
   final bool serveMonitor;
+  final bool allowFunnel;
   final String lastError;
 }
 
@@ -2654,6 +2663,7 @@ class TailnetPolicyPreview {
     required this.declaredGroups,
     required this.missingReferencedGroups,
     required this.accessChecks,
+    required this.labelTagMappings,
     required this.proposedPatch,
     required this.devicesWithUnexpectedTags,
     required this.policyETag,
@@ -2675,6 +2685,11 @@ class TailnetPolicyPreview {
         accessChecks: _list(json['accessChecks'])
             .map((item) => TailnetPolicyAccessCheck.fromJson(_jsonMap(item)))
             .toList(),
+        labelTagMappings: _list(json['labelTagMappings'])
+            .map((item) => TailnetPolicyLabelTagMapping.fromJson(
+                  _jsonMap(item),
+                ))
+            .toList(),
         proposedPatch: TailnetPolicyPatchProposal.fromJsonOrNull(
           json['proposedPatch'],
         ),
@@ -2692,10 +2707,42 @@ class TailnetPolicyPreview {
   final List<String> declaredGroups;
   final List<String> missingReferencedGroups;
   final List<TailnetPolicyAccessCheck> accessChecks;
+  final List<TailnetPolicyLabelTagMapping> labelTagMappings;
   final TailnetPolicyPatchProposal? proposedPatch;
   final List<TailnetDeviceTagPreview> devicesWithUnexpectedTags;
   final String policyETag;
   final String policyParseError;
+}
+
+class TailnetPolicyLabelTagMapping {
+  TailnetPolicyLabelTagMapping({
+    required this.labelKey,
+    required this.labelValue,
+    required this.tag,
+    required this.declared,
+    required this.assignable,
+    required this.status,
+    required this.description,
+  });
+
+  factory TailnetPolicyLabelTagMapping.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyLabelTagMapping(
+        labelKey: _string(json['labelKey']),
+        labelValue: _string(json['labelValue']),
+        tag: _string(json['tag']),
+        declared: _bool(json['declared']),
+        assignable: _bool(json['assignable']),
+        status: _string(json['status']),
+        description: _string(json['description']),
+      );
+
+  final String labelKey;
+  final String labelValue;
+  final String tag;
+  final bool declared;
+  final bool assignable;
+  final String status;
+  final String description;
 }
 
 class TailnetPolicyTagOwnershipCheck {

@@ -9,9 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"tailscale.com/tsnet"
 )
+
+const DefaultFunnelPort = 443
 
 type RuntimeConfig struct {
 	Enabled         bool
@@ -25,14 +28,25 @@ type RuntimeConfig struct {
 	ServeRuntimeAPI bool
 	ServeMonitor    bool
 	ListenPort      int
+	AllowFunnel     bool
 }
 
 type embeddedServer interface {
 	Start() error
 	Close() error
 	Listen(network, addr string) (net.Listener, error)
+	ListenFunnel(network, addr string) (net.Listener, error)
 	HTTPClient() *http.Client
 	TailscaleIPs() (netip.Addr, netip.Addr)
+	BackendStatus(context.Context) (backendStatus, error)
+}
+
+type backendStatus struct {
+	State        string
+	AuthURL      string
+	TailscaleIPs []netip.Addr
+	DNSName      string
+	CertDomains  []string
 }
 
 type RuntimeNode struct {
@@ -60,6 +74,7 @@ func newRuntimeNodeWithServer(cfg RuntimeConfig, server embeddedServer) *Runtime
 		Tags:            append([]string{}, cfg.Tags...),
 		ServeRuntimeAPI: cfg.ServeRuntimeAPI,
 		ServeMonitor:    cfg.ServeMonitor,
+		AllowFunnel:     cfg.AllowFunnel,
 	}
 	if !cfg.Enabled {
 		status.State = StateDisabled
@@ -71,15 +86,66 @@ func newTSNetServer(cfg RuntimeConfig) embeddedServer {
 	if !cfg.Enabled {
 		return nil
 	}
-	return &tsnet.Server{
-		Dir:           strings.TrimSpace(cfg.StateDir),
-		Hostname:      strings.TrimSpace(cfg.Hostname),
-		AuthKey:       cfg.AuthKey,
-		ClientID:      cfg.ClientID,
-		ClientSecret:  cfg.ClientSecret,
-		Ephemeral:     cfg.Ephemeral,
-		AdvertiseTags: append([]string{}, cfg.Tags...),
+	return &tsnetEmbeddedServer{
+		server: &tsnet.Server{
+			Dir:           strings.TrimSpace(cfg.StateDir),
+			Hostname:      strings.TrimSpace(cfg.Hostname),
+			AuthKey:       cfg.AuthKey,
+			ClientID:      cfg.ClientID,
+			ClientSecret:  cfg.ClientSecret,
+			Ephemeral:     cfg.Ephemeral,
+			AdvertiseTags: append([]string{}, cfg.Tags...),
+		},
 	}
+}
+
+type tsnetEmbeddedServer struct {
+	server *tsnet.Server
+}
+
+func (s *tsnetEmbeddedServer) Start() error {
+	return s.server.Start()
+}
+
+func (s *tsnetEmbeddedServer) Close() error {
+	return s.server.Close()
+}
+
+func (s *tsnetEmbeddedServer) Listen(network, addr string) (net.Listener, error) {
+	return s.server.Listen(network, addr)
+}
+
+func (s *tsnetEmbeddedServer) ListenFunnel(network, addr string) (net.Listener, error) {
+	return s.server.ListenFunnel(network, addr)
+}
+
+func (s *tsnetEmbeddedServer) HTTPClient() *http.Client {
+	return s.server.HTTPClient()
+}
+
+func (s *tsnetEmbeddedServer) TailscaleIPs() (netip.Addr, netip.Addr) {
+	return s.server.TailscaleIPs()
+}
+
+func (s *tsnetEmbeddedServer) BackendStatus(ctx context.Context) (backendStatus, error) {
+	lc, err := s.server.LocalClient()
+	if err != nil {
+		return backendStatus{}, err
+	}
+	status, err := lc.Status(ctx)
+	if err != nil {
+		return backendStatus{}, err
+	}
+	backend := backendStatus{
+		State:        status.BackendState,
+		AuthURL:      status.AuthURL,
+		TailscaleIPs: append([]netip.Addr{}, status.TailscaleIPs...),
+		CertDomains:  append([]string{}, status.CertDomains...),
+	}
+	if status.Self != nil {
+		backend.DNSName = strings.TrimSuffix(strings.TrimSpace(status.Self.DNSName), ".")
+	}
+	return backend, nil
 }
 
 func (n *RuntimeNode) Start(ctx context.Context) error {
@@ -109,26 +175,13 @@ func (n *RuntimeNode) Start(ctx context.Context) error {
 		n.setStatus(StateFailed, err.Error())
 		return err
 	}
-	n.mu.Lock()
-	n.status.State = StateOnline
-	n.status.LastError = ""
-	ip4, ip6 := n.server.TailscaleIPs()
-	if ip4.IsValid() {
-		n.status.TailscaleIPv4 = ip4.String()
+	n.setStatus(StateConnecting, "")
+	backend, err := n.server.BackendStatus(ctx)
+	if err == nil {
+		n.applyBackendStatus(backend)
+		return nil
 	}
-	if ip6.IsValid() {
-		n.status.TailscaleIPv6 = ip6.String()
-	}
-	if n.cfg.ServeRuntimeAPI && n.cfg.ListenPort > 0 {
-		host := n.status.Hostname
-		if n.status.TailscaleIPv4 != "" {
-			host = n.status.TailscaleIPv4
-		}
-		if strings.TrimSpace(host) != "" {
-			n.status.RemoteURL = "http://" + net.JoinHostPort(host, strconv.Itoa(n.cfg.ListenPort))
-		}
-	}
-	n.mu.Unlock()
+	n.setStatus(StateConnecting, err.Error())
 	return nil
 }
 
@@ -159,6 +212,9 @@ func (n *RuntimeNode) ListenHTTP(ctx context.Context) (net.Listener, error) {
 	if port <= 0 {
 		return nil, fmt.Errorf("tailnet listen port is not configured")
 	}
+	if n.cfg.AllowFunnel {
+		return n.server.ListenFunnel("tcp", ":"+strconv.Itoa(port))
+	}
 	return n.server.Listen("tcp", ":"+strconv.Itoa(port))
 }
 
@@ -173,6 +229,11 @@ func (n *RuntimeNode) Status() Status {
 	if n == nil {
 		return DisabledStatus()
 	}
+	select {
+	case <-n.ready:
+		n.refreshBackendStatus()
+	default:
+	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	out := n.status
@@ -180,11 +241,111 @@ func (n *RuntimeNode) Status() Status {
 	return out
 }
 
+func (n *RuntimeNode) refreshBackendStatus() {
+	if n == nil || n.server == nil || !n.cfg.Enabled {
+		return
+	}
+	n.mu.RLock()
+	currentState := n.status.State
+	n.mu.RUnlock()
+	if currentState == StateFailed || currentState == StateDisabled || currentState == StateNotStarted {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
+	defer cancel()
+	backend, err := n.server.BackendStatus(ctx)
+	if err != nil {
+		return
+	}
+	n.applyBackendStatus(backend)
+}
+
 func (n *RuntimeNode) setStatus(state, lastError string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.status.State = state
 	n.status.LastError = lastError
+}
+
+func (n *RuntimeNode) applyBackendStatus(backend backendStatus) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.status.State = stateFromBackendStatus(backend.State)
+	n.status.AuthURL = strings.TrimSpace(backend.AuthURL)
+	n.status.LastError = ""
+	n.status.TailscaleIPv4 = ""
+	n.status.TailscaleIPv6 = ""
+	for _, ip := range backend.TailscaleIPs {
+		if !ip.IsValid() {
+			continue
+		}
+		if ip.Is4() && n.status.TailscaleIPv4 == "" {
+			n.status.TailscaleIPv4 = ip.String()
+		}
+		if ip.Is6() && n.status.TailscaleIPv6 == "" {
+			n.status.TailscaleIPv6 = ip.String()
+		}
+	}
+	if len(backend.TailscaleIPs) == 0 {
+		ip4, ip6 := n.server.TailscaleIPs()
+		if ip4.IsValid() {
+			n.status.TailscaleIPv4 = ip4.String()
+		}
+		if ip6.IsValid() {
+			n.status.TailscaleIPv6 = ip6.String()
+		}
+	}
+	n.status.RemoteURL = ""
+	n.status.FunnelURL = ""
+	if n.status.State == StateOnline && n.cfg.ServeRuntimeAPI && n.cfg.ListenPort > 0 {
+		if n.cfg.AllowFunnel {
+			if host := funnelHost(backend); host != "" {
+				n.status.FunnelURL = httpsURL(host, n.cfg.ListenPort)
+				n.status.RemoteURL = n.status.FunnelURL
+			}
+		} else {
+			host := n.status.Hostname
+			if n.status.TailscaleIPv4 != "" {
+				host = n.status.TailscaleIPv4
+			}
+			if strings.TrimSpace(host) != "" {
+				n.status.RemoteURL = "http://" + net.JoinHostPort(host, strconv.Itoa(n.cfg.ListenPort))
+			}
+		}
+	}
+}
+
+func funnelHost(backend backendStatus) string {
+	for _, domain := range backend.CertDomains {
+		if domain = strings.Trim(strings.TrimSpace(domain), "."); domain != "" {
+			return domain
+		}
+	}
+	return strings.Trim(strings.TrimSpace(backend.DNSName), ".")
+}
+
+func httpsURL(host string, port int) string {
+	host = strings.Trim(strings.TrimSpace(host), ".")
+	if host == "" {
+		return ""
+	}
+	if port == 443 {
+		return "https://" + host
+	}
+	return "https://" + net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func stateFromBackendStatus(state string) string {
+	switch strings.TrimSpace(state) {
+	case "Running":
+		return StateOnline
+	case "NeedsLogin", "NeedsMachineAuth":
+		return StateWaitingForAuth
+	case "NoState", "Stopped", "Starting", "":
+		return StateConnecting
+	default:
+		return StateConnecting
+	}
 }
 
 func authMode(cfg RuntimeConfig) string {
