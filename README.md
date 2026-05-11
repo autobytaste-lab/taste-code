@@ -5,13 +5,15 @@
   ·
   <a href="./go/README.md">Go runtime</a>
   ·
-  <a href="./clients/flutter/tastecode_ui/README.md">Flutter UI</a>
+  <a href="./clients/flutter/tastecode_ui/README.md">Flutter macOS UI</a>
+  ·
+  <a href="./clients/flutter/tastecode_ios/README.md">Flutter iOS UI</a>
   ·
   <a href="./go/docs/flutter-mac-mobile-runtime-architecture.md">Runtime architecture</a>
 </p>
 
-TasteCode is an AI coding assistant workspace built around a Go runtime and a
-Flutter desktop/mobile client. The Go runtime provides the command-line REPL,
+TasteCode is an AI coding assistant workspace built around a Go runtime and
+separate Flutter desktop and iOS clients. The Go runtime provides the command-line REPL,
 one-shot prompt execution, session persistence, provider routing, tool execution,
 local runtime APIs, and project-scoped gateway APIs. The Flutter client connects
 to the same runtime API to provide a graphical chat, project sidebar, review
@@ -21,11 +23,11 @@ This repository contains the active implementation for:
 
 - `go/` — the TasteCode Go CLI, TUI, runtime API, gateway, tools, plugins,
   sessions, provider clients, and tests.
-- `clients/flutter/tastecode_ui/` — the Flutter client for macOS, web, and other
-  Flutter-supported platforms.
+- `clients/flutter/tastecode_ui/` — the Flutter macOS desktop client.
+- `clients/flutter/tastecode_ios/` — the standalone Flutter iOS client.
 - `go/README.md`, `go/docs/`, `docs/`, and
-  `clients/flutter/tastecode_ui/README.md` — runtime, architecture, product, and
-  client setup documentation.
+  `clients/flutter/*/README.md` — runtime, architecture, product, and client
+  setup documentation.
 
 ## What TasteCode does
 
@@ -34,7 +36,7 @@ This repository contains the active implementation for:
 - **One-shot prompts** — run a single prompt from the CLI for scripting or quick
   questions.
 - **Flutter clients** — run `tastecode web` for the local runtime API and
-  connect the Flutter desktop, mobile, or web UI to it.
+  connect the Flutter desktop or iOS UI to it.
 - **Session persistence** — save and resume conversations from `.tastecode/`
   session data.
 - **Provider routing** — use Anthropic, OpenAI-compatible endpoints, xAI, or
@@ -74,7 +76,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 ./tastecode prompt "summarize this repository"
 ```
 
-## Run the Flutter UI
+## Run the Flutter clients
 
 Start the local Go runtime API:
 
@@ -83,7 +85,7 @@ cd go
 go run ./cmd/tastecode web --host 127.0.0.1 --port 8765
 ```
 
-In another terminal, run the Flutter client:
+In another terminal, run the macOS Flutter client:
 
 ```bash
 cd clients/flutter/tastecode_ui
@@ -91,10 +93,17 @@ flutter pub get
 flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
-The Flutter UI includes a central chat, project/session sidebar, right-side
-review and Superpower panels, and a bottom terminal panel. Empty chats use the
-shared new-chat welcome banner across default, GSD, and Superpower modes while
-workflow controls remain available through commands, tools, and side panels.
+To run the iOS client, use the separate package:
+
+```bash
+cd clients/flutter/tastecode_ios
+flutter pub get
+flutter run -d ios --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
+```
+
+The macOS UI includes a central chat, project/session sidebar, right-side review
+and Superpower panels, and a bottom terminal panel. The iOS UI owns the mobile
+pairing flow, APNs push bridge, and iPhone/iPad runner.
 
 ## Run the local monitor with Prometheus
 
@@ -152,7 +161,9 @@ starts guided repair flows.
 │   ├── internal/                     # Runtime packages
 │   ├── plugins/                      # Bundled project plugins
 │   └── docs/                         # Runtime and architecture docs
-└── clients/flutter/tastecode_ui/     # Flutter client source and tests
+└── clients/flutter/
+    ├── tastecode_ui/                 # Flutter macOS desktop client source and tests
+    └── tastecode_ios/                # Flutter iOS client source, tests, and native runner
 ```
 
 ## Go runtime overview
@@ -176,8 +187,8 @@ For a fuller package map, see [`go/README.md`](./go/README.md).
 
 ## Flutter client overview
 
-The Flutter client lives in `clients/flutter/tastecode_ui`. It talks to the Go
-runtime started by `tastecode web` and provides:
+The macOS Flutter client lives in `clients/flutter/tastecode_ui`. It talks to
+the Go runtime started by `tastecode web` and provides:
 
 - streamed chat with tool/event rendering,
 - project and saved-session sidebar,
@@ -187,7 +198,8 @@ runtime started by `tastecode web` and provides:
 - Superpower mode with project-scoped workflow state and live gateway updates.
 
 See [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md)
-for client-specific setup.
+for macOS setup. The standalone iOS app lives in
+[`clients/flutter/tastecode_ios`](./clients/flutter/tastecode_ios/README.md).
 
 ## Authentication and providers
 
@@ -229,6 +241,9 @@ go test ./...
 
 cd ../clients/flutter/tastecode_ui
 flutter test
+
+cd ../tastecode_ios
+flutter test
 ```
 
 ## Documentation
@@ -238,7 +253,8 @@ flutter test
 | [`go/README.md`](./go/README.md) | Go runtime architecture and operational notes |
 | [`go/docs/architecture.md`](./go/docs/architecture.md) | Go system architecture |
 | [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter/runtime communication architecture |
-| [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter client setup |
+| [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter macOS client setup |
+| [`clients/flutter/tastecode_ios/README.md`](./clients/flutter/tastecode_ios/README.md) | Flutter iOS client setup |
 
 ## Doctor diagnostics
 

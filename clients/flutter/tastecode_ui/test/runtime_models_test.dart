@@ -151,10 +151,9 @@ void main() {
   test('terminalToolDisplayOutput cleans wrapped bash failure JSON', () {
     final bashResult = jsonEncode({
       'stdout': 'first line\n',
-      'stderr':
-          'go: cannot find main module, but found .git/config in /repo\n'
-              '\tto create a module there, run:\n'
-              '\tgo mod init\n',
+      'stderr': 'go: cannot find main module, but found .git/config in /repo\n'
+          '\tto create a module there, run:\n'
+          '\tgo mod init\n',
       'interrupted': false,
       'returnCodeInterpretation': 'exit_code:1',
       'noOutputExpected': false,
@@ -174,7 +173,9 @@ void main() {
 
     final display = terminalToolDisplayOutput(tool);
 
-    expect(display, 'first line\n'
+    expect(
+        display,
+        'first line\n'
         'go: cannot find main module, but found .git/config in /repo\n'
         '\tto create a module there, run:\n'
         '\tgo mod init');
@@ -205,7 +206,30 @@ void main() {
     expect(toolLineStatusText(tool), 'exit 2');
   });
 
-  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent', () {
+  test('terminalToolDisplayOutput hides no-output bash result JSON', () {
+    final tool = RuntimeTool(
+      id: 'call-no-output',
+      name: 'bash',
+      input: jsonEncode({'command': 'touch generated.txt'}),
+      output: jsonEncode({
+        'stdout': '',
+        'stderr': '',
+        'interrupted': false,
+        'dangerouslyDisableSandbox': true,
+        'noOutputExpected': true,
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, isEmpty);
+    expect(display, isNot(contains('{"stdout"')));
+  });
+
+  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent',
+      () {
     final tool = RuntimeTool(
       id: 'call-3',
       name: 'bash',
@@ -406,6 +430,32 @@ void main() {
     expect(summary.messageCount, 2);
     expect(summary.toolCount, 1);
     expect(summary.hydrated, isFalse);
+  });
+
+  test('ConversationSummary does not mark completed tool history running', () {
+    final chat = ChatConversation(
+      id: 'chat-complete',
+      title: 'Completed chat',
+      workspacePath: '/repo',
+      status: 'ready',
+    );
+    chat.messages.add(ChatMessage.user('Run tests'));
+    final assistant = ChatMessage.assistant('Done.');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-done',
+      name: 'bash',
+      input: '{"command":"flutter test"}',
+      output: 'All tests passed',
+      isError: false,
+      running: false,
+    ));
+    chat.messages.add(assistant);
+
+    final summary = ConversationSummary.fromChat(chat, active: false);
+
+    expect(summary.toolCount, 1);
+    expect(summary.running, isFalse);
+    expect(ProjectChatHistoryItem.fromSummary(summary).running, isFalse);
   });
 
   test('ConversationSummary applies background text as preview only', () {
@@ -3179,6 +3229,28 @@ diff --git a/README.md b/README.md
     expect(summary.title, 'read README.md');
     expect(summary.meta, isEmpty);
     expect(summary.filePath, 'docs/README.md');
+  });
+
+  test('raw detail actions are hidden for search tools', () {
+    final searchTool = RuntimeTool(
+      id: 'grep-1',
+      name: 'grep_search',
+      input: '{"pattern":"TurnActivitySummary"}',
+      output: '{"numMatches":2,"numFiles":1}',
+      isError: false,
+      running: false,
+    );
+    final readTool = RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"filePath":"docs/README.md"}',
+      output: '{"content":"hello"}',
+      isError: false,
+      running: false,
+    );
+
+    expect(showToolRawDetailActions(searchTool), isFalse);
+    expect(showToolRawDetailActions(readTool), isTrue);
   });
 
   test('buildTurnActivitySummaryDisplay uses latest tool as loop label', () {

@@ -3883,9 +3883,18 @@ class ConversationSummary {
     required bool active,
   }) {
     var toolCount = chat.toolFeed.length;
+    var hasRunningTool = chat.toolFeed.any((tool) => tool.running);
     if (toolCount == 0) {
       for (final message in chat.messages) {
         toolCount += message.tools.length;
+      }
+    }
+    if (!hasRunningTool) {
+      for (final message in chat.messages) {
+        if (message.tools.values.any((tool) => tool.running)) {
+          hasRunningTool = true;
+          break;
+        }
       }
     }
     return ConversationSummary(
@@ -3899,7 +3908,7 @@ class ConversationSummary {
       messageCount: chat.messageCount,
       toolCount: toolCount,
       active: active,
-      running: chat.hasLiveWork || toolCount > 0,
+      running: chat.hasLiveWork || hasRunningTool,
       waiting: chat.status == 'waiting',
       status: chat.status,
       hydrated: active,
@@ -4078,6 +4087,20 @@ class ConversationStore {
     }
   }
 
+  void remove(String chatId) {
+    _details.remove(chatId);
+    summaries.remove(chatId);
+    if (activeChatId == chatId) {
+      activeChatId = '';
+    }
+  }
+
+  void clear() {
+    _details.clear();
+    summaries.clear();
+    activeChatId = '';
+  }
+
   void _markInactiveSummaries() {
     for (final entry in summaries.entries.toList()) {
       if (entry.key != activeChatId && entry.value.active) {
@@ -4145,6 +4168,21 @@ class ProjectChatHistoryItem {
       active: active,
       running: chat.hasLiveWork,
       status: chat.status,
+    );
+  }
+
+  factory ProjectChatHistoryItem.fromSummary(ConversationSummary summary) {
+    return ProjectChatHistoryItem(
+      chatId: summary.chatId,
+      title: summary.title.trim().isEmpty ? 'Chat history' : summary.title,
+      preview: summary.preview,
+      turnCount: summary.turnCount,
+      userCount: summary.userCount,
+      assistantCount: summary.assistantCount,
+      messageCount: summary.messageCount,
+      active: summary.active,
+      running: summary.running,
+      status: summary.status,
     );
   }
 

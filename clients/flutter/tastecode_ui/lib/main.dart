@@ -1058,6 +1058,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   late TasteCodeApi _api;
   late final ConversationStore _conversationStore;
+  final _conversationSummariesRevision = ValueNotifier<int>(0);
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -1187,6 +1188,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   RuntimeContext? get _context => _activeChat.context;
 
+  void _notifyConversationSummariesChanged() {
+    if (!mounted) {
+      return;
+    }
+    _conversationSummariesRevision.value += 1;
+  }
+
   ChatConversation _ensureLocalChat({required bool activate}) {
     final workspacePath = _workspacePath;
     final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
@@ -1229,8 +1237,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _syncTurnElapsedTimer() {
-    final hasRunningTurn = _chats.any((chat) => chat.busy);
-    if (!hasRunningTurn) {
+    final hasRunningVisibleTurn = _chatById(_activeChatId)?.busy ?? false;
+    if (!hasRunningVisibleTurn) {
       _turnElapsedTimer?.cancel();
       _turnElapsedTimer = null;
       return;
@@ -1242,7 +1250,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!mounted) {
         return;
       }
-      if (!_chats.any((chat) => chat.busy)) {
+      if (!(_chatById(_activeChatId)?.busy ?? false)) {
         _turnElapsedTimer?.cancel();
         _turnElapsedTimer = null;
         return;
@@ -1375,15 +1383,42 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (updates.isEmpty) {
       return;
     }
-    setState(() {
-      updates.forEach((chat, scopedWorkforce) {
-        final assistant = _ensureAssistantForChat(chat);
-        assistant.workforce = scopedWorkforce;
-        _updateChatWorkforceStatus(chat, scopedWorkforce);
-      });
+    final activeUpdates = <ChatConversation, RuntimeWorkforce>{};
+    final backgroundUpdates = <ChatConversation, RuntimeWorkforce>{};
+    updates.forEach((chat, scopedWorkforce) {
+      if (_chatIsActive(chat)) {
+        activeUpdates[chat] = scopedWorkforce;
+      } else {
+        backgroundUpdates[chat] = scopedWorkforce;
+      }
     });
+    if (backgroundUpdates.isNotEmpty) {
+      backgroundUpdates.forEach((chat, scopedWorkforce) {
+        final assistant = chat.activeAssistant;
+        if (assistant != null) {
+          assistant.workforce = scopedWorkforce;
+        }
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
+        _upsertSummaryForChat(chat);
+      });
+      _notifyConversationSummariesChanged();
+    }
+    if (activeUpdates.isNotEmpty) {
+      setState(() {
+        activeUpdates.forEach((chat, scopedWorkforce) {
+          final assistant = _ensureAssistantForChat(chat);
+          assistant.workforce = scopedWorkforce;
+          _updateChatWorkforceStatus(chat, scopedWorkforce);
+        });
+      });
+      for (final chat in activeUpdates.keys) {
+        _upsertSummaryForChat(chat);
+      }
+    }
     _syncWorkforceSubscriptions();
-    _scrollToBottomIfActive(_activeChat);
+    if (activeUpdates.isNotEmpty) {
+      _scrollToBottomIfActive(_activeChat);
+    }
   }
 
   @override
@@ -1393,6 +1428,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _scrollController.dispose();
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
+    _conversationSummariesRevision.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
@@ -3210,6 +3246,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return true;
     });
     for (final chat in removedChats) {
+      _conversationStore.remove(chat.id);
       unawaited(deleteTemporaryChatAttachmentsForChat(chat));
     }
     return removed;
@@ -3229,6 +3266,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return true;
     });
     for (final chat in removedChats) {
+      _conversationStore.remove(chat.id);
       unawaited(deleteTemporaryChatAttachmentsForChat(chat));
     }
     return removed;
@@ -3291,13 +3329,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     String workspacePath,
   ) {
     final workspace = normalizeWorkspacePath(workspacePath);
-    final local = _chats
-        .where((chat) => sameWorkspacePath(chat.workspacePath, workspace))
-        .where(chatVisibleInProjectHistory)
-        .map((chat) => ProjectChatHistoryItem.fromChat(
-              chat,
-              active: chat.id == _activeChatId,
-            ))
+    final local = _conversationStore.summaries.values
+        .where((summary) => sameWorkspacePath(summary.workspacePath, workspace))
+        .where((summary) => summary.messageCount > 0 || summary.running)
+        .map(ProjectChatHistoryItem.fromSummary)
         .toList();
     final seen = <String>{};
     final merged = <ProjectChatHistoryItem>[];
@@ -4324,7 +4359,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     QueuedChatInput queued,
   ) async {
     if (chat.busy) {
-      setState(() {
+      _mutateChatAndSummary(chat, () {
         chat.queuedInputs = [queued, ...chat.queuedInputs];
         chat.status = '${chat.queuedInputs.length} queued';
       });
@@ -4335,7 +4370,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       attachments: queued.attachments,
     );
     final assistant = ChatMessage.assistant('', turnDone: false);
-    setState(() {
+    _mutateChatAndSummary(chat, () {
       chat.busy = true;
       chat.status = 'running';
       chat.stopRequested = false;
@@ -4372,7 +4407,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         },
         cancelOnError: true,
       );
-      setState(() {
+      _mutateChatAndSummary(chat, () {
         chat.activeTurnSubscription = subscription;
         chat.activeTurnDone = done;
       });
@@ -4397,7 +4432,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         context: 'streamTurn',
       );
       _flushPendingAssistantText(chat: chat);
-      setState(() {
+      _mutateChatAndSummary(chat, () {
         final assistant = _ensureAssistantForChat(chat);
         assistant.appendText('\nError: $error');
         assistant.markTurnDone();
@@ -4408,7 +4443,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (mounted) {
         QueuedChatInput? nextQueued;
         _flushPendingAssistantText(chat: chat);
-        setState(() {
+        _mutateChatAndSummary(chat, () {
           final stopped = chat.stopRequested;
           chat.activeTurnSubscription = null;
           chat.activeTurnDone = null;
@@ -4440,10 +4475,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           }
         });
         _syncTurnElapsedTimer();
-        unawaited(_refreshTodos());
+        if (_chatIsActive(chat)) {
+          unawaited(_refreshTodos());
+        }
         if (nextQueued != null) {
           unawaited(_runQueuedInputForChat(chat, nextQueued!));
-        } else {
+        } else if (_chatIsActive(chat)) {
           _focusNode.requestFocus();
         }
       }
@@ -4481,9 +4518,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         attempt += 1;
         _markServerOffline(error);
         if (mounted) {
-          setState(() {
+          _mutateChatAndSummary(chat, () {
             chat.status = 'reconnecting $attempt/$maxAttempts';
-            _status = 'reconnecting';
+            if (_chatIsActive(chat)) {
+              _status = 'reconnecting';
+            }
           });
         }
         await _waitForServerReconnect(attempt);
@@ -4515,16 +4554,196 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _chatIsActive(ChatConversation chat) => chat.id == _activeChatId;
 
   void _applyBackgroundTextToSummary(ChatConversation chat, String text) {
+    if (_conversationStore.summaryFor(chat.id) == null) {
+      _upsertSummaryForChat(chat);
+    }
     _conversationStore.applyBackgroundText(chat.id, text);
+    _notifyConversationSummariesChanged();
   }
 
-  void _upsertSummaryForChat(ChatConversation chat) {
+  void _upsertSummaryForChat(ChatConversation chat, {bool notify = false}) {
     _conversationStore.upsertSummary(
       ConversationSummary.fromChat(
         chat,
         active: _chatIsActive(chat),
       ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null),
     );
+    if (notify) {
+      _notifyConversationSummariesChanged();
+    }
+  }
+
+  ConversationSummary _summaryForChat(ChatConversation chat) {
+    return _conversationStore.summaryFor(chat.id) ??
+        ConversationSummary.fromChat(
+          chat,
+          active: _chatIsActive(chat),
+        ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null);
+  }
+
+  void _mutateChatAndSummary(ChatConversation chat, VoidCallback mutate) {
+    if (_chatIsActive(chat)) {
+      setState(mutate);
+      _upsertSummaryForChat(chat);
+      return;
+    }
+    mutate();
+    _upsertSummaryForChat(chat, notify: true);
+  }
+
+  void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
+    var summary = _summaryForChat(chat).copyWith(
+      active: false,
+      hydrated: _conversationStore.detailFor(chat.id) != null,
+    );
+
+    ConversationSummary withStatus(
+      String status, {
+      bool? running,
+      bool? waiting,
+      String? preview,
+      int? toolCount,
+    }) {
+      chat.status = status;
+      return summary.copyWith(
+        status: status,
+        running: running,
+        waiting: waiting,
+        preview: preview,
+        toolCount: toolCount,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    switch (event.type) {
+      case 'queued':
+        summary = withStatus(
+          'queued behind active turn',
+          running: true,
+          waiting: false,
+        );
+        break;
+      case 'start':
+        summary = withStatus('running', running: true, waiting: false);
+        break;
+      case 'tool':
+        final toolCount = math.max(summary.toolCount, chat.toolFeed.length);
+        summary = withStatus(
+          'using tools',
+          running: true,
+          waiting: false,
+          toolCount: math.max(toolCount, 1),
+        );
+        break;
+      case 'ask':
+        final ask = event.ask;
+        if (ask != null) {
+          _ensureAssistantForChat(chat).appendAsk(ask);
+        }
+        summary = withStatus('waiting', running: true, waiting: true);
+        break;
+      case 'token_speed':
+        summary = withStatus('running', running: true, waiting: false);
+        break;
+      case 'compaction':
+        summary = withStatus(
+          'compacting context',
+          running: true,
+          waiting: false,
+          preview: '[context compacted]',
+        );
+        break;
+      case 'workforce':
+        summary = withStatus('workforce active', running: true, waiting: false);
+        break;
+      case 'heartbeat':
+        summary = summary.copyWith(
+          running: true,
+          status: summary.status.trim().isEmpty ? 'running' : summary.status,
+          updatedAt: DateTime.now(),
+        );
+        break;
+      case 'ui_error_summary':
+        summary = withStatus('ui errors captured', running: true);
+        break;
+      case 'ui_command':
+        summary = withStatus('panel action ready', running: true);
+        break;
+      case 'error':
+        _applyInactiveErrorEventToChat(chat, event);
+        summary = ConversationSummary.fromChat(chat, active: false).copyWith(
+          hydrated: _conversationStore.detailFor(chat.id) != null,
+          running: false,
+          status: 'error',
+        );
+        break;
+      case 'done':
+        _applyInactiveDoneEventToChat(chat, event);
+        summary = ConversationSummary.fromChat(chat, active: false).copyWith(
+          hydrated: _conversationStore.detailFor(chat.id) != null,
+          running: false,
+          status: 'ready',
+        );
+        break;
+      case 'context':
+      case 'provider':
+      case 'superpower_state_changed':
+        break;
+    }
+
+    _conversationStore.upsertSummary(summary);
+    _notifyConversationSummariesChanged();
+    if ((event.type == 'done' || event.type == 'error') &&
+        _eventShouldRefreshDiff(event)) {
+      _scheduleAutoDiffRefresh();
+    }
+  }
+
+  void _applyInactiveDoneEventToChat(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final assistant = _ensureAssistantForChat(chat);
+    assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
+    final result = event.result;
+    if (result != null) {
+      if (assistant.text.trim().isEmpty && result.output.trim().isNotEmpty) {
+        final output = isUnknownSuperpowerCommandOutput(
+          activeInput: chat.activeInput,
+          output: result.output,
+        )
+            ? superpowerBackendCompatibilityMessage()
+            : result.output;
+        assistant.insertTextBeforeToolsWhenEmpty(output);
+      }
+      for (final tool in result.tools) {
+        assistant.upsertTool(tool);
+        _upsertToolFeedForChat(chat, tool);
+      }
+      assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
+      chat.context = result.context;
+    }
+    assistant.markTurnDone();
+    chat.status = 'ready';
+  }
+
+  void _applyInactiveErrorEventToChat(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final assistant = _ensureAssistantForChat(chat);
+    final result = event.result;
+    if (result?.output.trim().isNotEmpty ?? false) {
+      assistant.insertTextBeforeToolsWhenEmpty(result!.output);
+    }
+    assistant.appendText('\nError: ${event.error}');
+    assistant.markTurnDone();
+    assistant.turnSummary =
+        result?.turnSummary ?? event.turnSummary ?? assistant.turnSummary;
+    if (result?.context != null) {
+      chat.context = result!.context;
+    }
+    chat.status = 'error';
   }
 
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
@@ -4534,6 +4753,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     _flushPendingAssistantText(chat: chat);
     if (!mounted) {
+      return;
+    }
+    if (!_chatIsActive(chat)) {
+      _applyInactiveEventToSummary(chat, event);
       return;
     }
     if (event.type == 'ui_command') {
@@ -4760,9 +4983,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     if (!_chatIsActive(chat)) {
       _applyBackgroundTextToSummary(chat, text);
-      if (mounted) {
-        setState(() {});
-      }
       return;
     }
     final buffer = _pendingAssistantText.putIfAbsent(
@@ -4973,6 +5193,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _session = null;
       _status = 'paired runtime';
       _chats.clear();
+      _conversationStore.clear();
       _activeChatId = '';
       _activeWorkspacePath = '';
       _extraProjects = const [];
@@ -5374,6 +5595,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Widget _buildProjectSidebar() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _conversationSummariesRevision,
+      builder: (context, _, __) => _buildProjectSidebarContent(),
+    );
+  }
+
+  Widget _buildProjectSidebarContent() {
     return _ProjectSidebar(
       projects: _sidebarProjects,
       historyByWorkspace: {

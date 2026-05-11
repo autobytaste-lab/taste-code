@@ -4111,6 +4111,7 @@ class _CompactToolDetail extends StatelessWidget {
         .take(6)
         .toList();
     final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
+    final showArtifactLink = summary.filePath.isNotEmpty;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
@@ -4135,46 +4136,20 @@ class _CompactToolDetail extends StatelessWidget {
               value: detail.value,
               color: detail.isError ? _red : _muted,
             ),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: () => showToolFullDetailDialog(context, tool),
-                icon: const Icon(Icons.open_in_full, size: 14),
-                label: Text(
-                  'Full detail',
-                  style:
-                      TextStyle(fontSize: _responsiveToolCallFontSize(context)),
+          if (showArtifactLink)
+            Align(
+              alignment: Alignment.centerRight,
+              child: _InlineArtifactFileLink(
+                link: ArtifactFileLink.fromPath(
+                  summary.filePath,
+                  workspacePath,
                 ),
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
+                onOpenArtifact: onOpenArtifact,
+                fontSize: _responsiveToolCallFontSize(context),
               ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () => copyToolFullData(context, tool),
-                icon: const Icon(Icons.copy, size: 14),
-                label: Text(
-                  'Copy details',
-                  style:
-                      TextStyle(fontSize: _responsiveToolCallFontSize(context)),
-                ),
-              ),
-              const Spacer(),
-              if (summary.filePath.isNotEmpty)
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: _InlineArtifactFileLink(
-                      link: ArtifactFileLink.fromPath(
-                        summary.filePath,
-                        workspacePath,
-                      ),
-                      onShowArtifactInReview: onShowArtifactInReview,
-                      onOpenBrowserTarget: onOpenBrowserTarget,
-                      onOpenArtifact: onOpenArtifact,
-                      fontSize: _responsiveToolCallFontSize(context),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+            ),
         ],
       ),
     );

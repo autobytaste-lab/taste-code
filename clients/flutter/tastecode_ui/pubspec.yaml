@@ -1,5 +1,5 @@
 name: tastecode_ui
-description: Cross-platform Flutter UI for the TasteCode runtime.
+description: macOS Flutter desktop client for the TasteCode runtime.
 publish_to: "none"
 version: 0.1.1
 

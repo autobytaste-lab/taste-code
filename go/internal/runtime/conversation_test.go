@@ -735,6 +735,37 @@ func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *te
 	}
 }
 
+func TestRunTurnContinuesWhenCompactionHealthProbeFails(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":0,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"still running"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("previous compacted answer")}))
+	sess.RecordCompaction("summary", 3)
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(fakeToolExecutor{err: fmt.Errorf("glob unavailable")}),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "continue after compaction")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1; health probe failure must not stop the turn", requests.Load())
+	}
+	if len(summary.AssistantMessages) != 1 || summary.AssistantMessages[0].TextContent() != "still running" {
+		t.Fatalf("assistant messages = %+v, want still running", summary.AssistantMessages)
+	}
+}
+
 func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
 	sess := session.New()
 	appendCompactableConversation(sess, 10)

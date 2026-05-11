@@ -356,7 +356,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// Session-health canary: probe if context was compacted
 	if r.session.Compaction != nil {
 		if err := r.runSessionHealthProbe(); err != nil {
-			return nil, fmt.Errorf("session health probe failed after compaction: %s. The session may be in an inconsistent state. Consider starting a fresh session with /session new.", err)
+			r.logError("turn.session_health_probe_failed", err,
+				"session_id", r.session.SessionID,
+				"message_count", len(r.session.Messages),
+			)
 		}
 	}
 

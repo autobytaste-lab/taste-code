@@ -1,0 +1,167 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ios/main.dart';
+
+void main() {
+  group('detectLocalPreviewUrls', () {
+    test('detects localhost URLs from Vite-style output', () {
+      final urls = detectLocalPreviewUrls('''
+  VITE v5.0.0 ready in 312 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://192.168.1.12:5173/
+''');
+
+      expect(urls, hasLength(1));
+      expect(urls.single.uri.toString(), 'http://localhost:5173/');
+      expect(urls.single.reason, 'vite');
+      expect(urls.single.displayLabel, 'localhost:5173');
+    });
+
+    test('detects loopback URLs from Next.js-style output', () {
+      final urls = detectLocalPreviewUrls('''
+▲ Next.js 15.0.0
+- Local:        http://127.0.0.1:3000
+- Network:      http://10.0.0.5:3000
+''');
+
+      expect(urls.map((url) => url.uri.toString()), [
+        'http://127.0.0.1:3000/',
+      ]);
+      expect(urls.single.reason, 'next');
+    });
+
+    test('detects localhost URLs from Flutter web-style output', () {
+      final urls = detectLocalPreviewUrls(
+        'Flutter run key commands.\nAn Observatory debugger and profiler on Chrome is available at: http://localhost:58022/',
+      );
+
+      expect(urls, hasLength(1));
+      expect(urls.single.uri.toString(), 'http://localhost:58022/');
+      expect(urls.single.reason, 'flutter-web');
+    });
+
+    test('ignores remote and private network URLs', () {
+      final urls = detectLocalPreviewUrls('''
+Docs: https://example.com
+Network: http://192.168.1.55:5173/
+LAN: http://10.0.0.8:3000/
+''');
+
+      expect(urls, isEmpty);
+    });
+
+    test('normalizes duplicates', () {
+      final urls = detectLocalPreviewUrls(
+        'Local: http://localhost:3000 and again http://localhost:3000/',
+      );
+
+      expect(urls, hasLength(1));
+      expect(urls.single.uri.toString(), 'http://localhost:3000/');
+    });
+
+    test('keeps multiple distinct local URLs in source order', () {
+      final urls = detectLocalPreviewUrls(
+        'Vite http://localhost:5173/ API docs http://127.0.0.1:8080/docs',
+      );
+
+      expect(urls.map((url) => url.uri.toString()), [
+        'http://localhost:5173/',
+        'http://127.0.0.1:8080/docs',
+      ]);
+    });
+  });
+
+  group('BrowserElementContext', () {
+    test('parses selected element JSON with optional source hints absent', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': 'main > button.primary',
+        'text': 'Save changes',
+        'tagName': 'button',
+        'id': 'save',
+        'classes': ['primary', 'large'],
+        'attributes': {'type': 'button', 'aria-label': 'Save changes'},
+        'domSnippet':
+            '<button id="save" class="primary large">Save changes</button>',
+        'rect': {'x': 10, 'y': 20, 'width': 120, 'height': 36},
+        'viewport': {'width': 1440, 'height': 900, 'devicePixelRatio': 2},
+        'computedStyles': {'color': 'rgb(255, 255, 255)', 'display': 'flex'},
+      });
+
+      expect(context.url, 'http://localhost:5173/');
+      expect(context.selector, 'main > button.primary');
+      expect(context.classes, ['primary', 'large']);
+      expect(context.sourceFile, isEmpty);
+      expect(context.hasMinimumSendContext, isTrue);
+    });
+
+    test('requires selector or visible text for minimum send context', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'tagName': 'div',
+      });
+
+      expect(context.hasMinimumSendContext, isFalse);
+    });
+  });
+
+  group('formatBrowserElementChatPrompt', () {
+    test('formats user request and rich element context', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#hero-title',
+        'text': 'Welcome',
+        'tagName': 'h1',
+        'id': 'hero-title',
+        'classes': ['headline'],
+        'domSnippet': '<h1 id="hero-title" class="headline">Welcome</h1>',
+        'rect': {'x': 24, 'y': 80, 'width': 640, 'height': 72},
+        'viewport': {'width': 1280, 'height': 800, 'devicePixelRatio': 1},
+        'computedStyles': {'font-size': '56px', 'color': 'rgb(255, 255, 255)'},
+      });
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Make this headline shorter and blue.',
+        context: context,
+      );
+
+      expect(message, contains('Update the selected browser preview element:'));
+      expect(message, contains('Make this headline shorter and blue.'));
+      expect(message, contains('- URL: http://localhost:5173/'));
+      expect(message, contains('- Selector: #hero-title'));
+      expect(message, contains('- Element: h1#hero-title.headline'));
+      expect(message, contains('font-size: 56px'));
+      expect(message, contains('<h1 id="hero-title"'));
+    });
+
+    test('notes partial context when extraction is partial', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'text': 'Only text',
+      });
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Update this copy.',
+        context: context,
+      );
+
+      expect(message, contains('Context extraction was partial.'));
+    });
+  });
+
+  group('browserPreviewActionLabel', () {
+    test('uses direct label for one URL', () {
+      final urls = detectLocalPreviewUrls('http://localhost:5173/');
+
+      expect(browserPreviewActionLabel(urls), 'Open Browser');
+    });
+
+    test('mentions count for multiple URLs', () {
+      final urls = detectLocalPreviewUrls(
+        'http://localhost:5173/ and http://127.0.0.1:3000/',
+      );
+
+      expect(browserPreviewActionLabel(urls), 'Open Browser (2)');
+    });
+  });
+}
