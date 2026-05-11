@@ -258,6 +258,75 @@ LAN: http://10.0.0.8:3000/
     });
   });
 
+  group('traceBrowserElementSource', () {
+    test('returns DOM-only unavailable trace without a target', () async {
+      final context = BrowserElementContext.fromJson({
+        'url': 'https://example.com/',
+        'selector': 'main',
+        'text': 'Hello',
+      });
+
+      final trace = await traceBrowserElementSource(context);
+
+      expect(trace.status, 'unavailable');
+      expect(trace.method, BrowserSourceTraceMethod.unavailable);
+      expect(trace.confidence, BrowserSourceTraceConfidence.unavailable);
+      expect(trace.statusMessage, contains('No inspector target configured'));
+    });
+
+    test('returns partial manual target trace when configured', () async {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#counter',
+        'text': 'Counter',
+      });
+
+      final trace = await traceBrowserElementSource(
+        context,
+        target: FlutterInspectorTarget(
+          id: 'vm-1',
+          label: 'Flutter web app',
+          vmServiceUri: 'ws://127.0.0.1:12345/ws',
+          pageUri: Uri.parse('http://localhost:5173/'),
+        ),
+      );
+
+      expect(trace.status, 'partial');
+      expect(trace.method, BrowserSourceTraceMethod.manualTarget);
+      expect(trace.confidence, BrowserSourceTraceConfidence.low);
+      expect(trace.componentName, 'Flutter web app');
+      expect(trace.statusMessage, contains('exact DOM-to-widget mapping'));
+    });
+
+    test('matches inspector targets by page host and port', () {
+      final target = FlutterInspectorTarget(
+        id: 'vm-1',
+        label: 'Flutter web app',
+        vmServiceUri: 'ws://127.0.0.1:12345/ws',
+        pageUri: Uri.parse('http://localhost:5173/'),
+        discovered: true,
+      );
+
+      expect(target.matchesPage(Uri.parse('http://LOCALHOST:5173/counter')), isTrue);
+      expect(target.matchesPage(Uri.parse('http://localhost:3000/')), isFalse);
+    });
+  });
+
+  group('FlutterInspectorTarget', () {
+    test('matches page by host and port', () {
+      final target = FlutterInspectorTarget(
+        id: 'vm-1',
+        label: 'Flutter web',
+        vmServiceUri: 'http://127.0.0.1:54321/abc=/',
+        pageUri: Uri(scheme: 'http', host: 'localhost', port: 5173),
+        discovered: true,
+      );
+
+      expect(target.matchesPage(Uri.parse('http://localhost:5173/counter')), isTrue);
+      expect(target.matchesPage(Uri.parse('http://localhost:3000/')), isFalse);
+    });
+  });
+
   group('formatBrowserElementChatPrompt', () {
     test('formats user request and rich element context', () {
       final context = BrowserElementContext.fromJson({
@@ -285,6 +354,8 @@ LAN: http://10.0.0.8:3000/
       expect(message, contains('- Element: h1#hero-title.headline'));
       expect(message, contains('font-size: 56px'));
       expect(message, contains('<h1 id="hero-title"'));
+      expect(message, contains('Source trace context:'));
+      expect(message, contains('Source tracing was not configured.'));
     });
 
     test('notes partial context when extraction is partial', () {

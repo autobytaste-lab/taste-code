@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+// webview_flutter exposes this platform interface transitively for tests.
+// ignore: depend_on_referenced_packages
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
@@ -10,43 +14,61 @@ Future<void> pumpUiTick(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 120));
 }
 
-Finder modeToggleFinder(WidgetTester tester) {
-  final badge = find.byKey(const ValueKey('mode-toggle-badge'));
-  if (badge.evaluate().isNotEmpty) {
-    return badge.first;
-  }
-  final tooltips = [
-    find.byTooltip('Switch to GSD Product Builder mode'),
-    find.byTooltip('Switch to Superpower workflow mode'),
-    find.byTooltip('Switch to default chat mode'),
-  ];
-  for (final tooltip in tooltips) {
-    if (tooltip.evaluate().isNotEmpty) {
-      return tooltip.first;
-    }
-  }
-  return badge.first;
+Future<void> selectWorkflowMode(WidgetTester tester, String label) async {
+  final menu = find.byTooltip('Workflow mode');
+  expect(menu, findsWidgets);
+  await tester.tap(menu.first);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.tap(find.text(label).last);
+  await pumpUiTick(tester);
 }
 
 Future<void> switchToGsdMode(WidgetTester tester) async {
-  for (var i = 0; i < 4; i += 1) {
-    if (find.text('GSD Product Builder').evaluate().isNotEmpty) {
-      return;
-    }
-    await tester.tap(modeToggleFinder(tester));
-    await pumpUiTick(tester);
+  if (find.text('GSD Product Builder').evaluate().isNotEmpty) {
+    return;
   }
+  await selectWorkflowMode(tester, 'GSD');
 }
 
 Future<void> switchToSuperpowerMode(WidgetTester tester) async {
-  for (var i = 0; i < 4; i += 1) {
-    if (find.text('Superpower workflow').evaluate().isNotEmpty ||
-        find.byTooltip('Switch to default chat mode').evaluate().isNotEmpty) {
-      return;
-    }
-    await tester.tap(modeToggleFinder(tester));
-    await pumpUiTick(tester);
+  if (find.text('Superpower workflow').evaluate().isNotEmpty) {
+    return;
   }
+  await selectWorkflowMode(tester, 'Superpower');
+}
+
+Future<void> pumpDesktopTasteCodeApp(
+  WidgetTester tester, {
+  required TasteCodeApi api,
+}) async {
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  await tester.pumpWidget(TasteCodeApp(api: api));
+  await pumpUiTick(tester);
+  await pumpUiTick(tester);
+}
+
+Future<void> openProjectHistoryTree(WidgetTester tester) async {
+  final projectRow = find.text('taste-code').first;
+  await tester.tap(projectRow);
+  await pumpUiTick(tester);
+}
+
+Future<void> tapHistoryTitle(WidgetTester tester, String title) async {
+  await tester.ensureVisible(find.text(title).first);
+  await tester.tap(find.text(title).first);
+  await pumpUiTick(tester);
+}
+
+Finder conversationMessageText(String text) {
+  return find.byWidgetPredicate(
+    (widget) => widget is EditableText && widget.controller.text == text,
+    description: 'conversation message text "$text"',
+  );
 }
 
 Future<void> openFreshNewChat(WidgetTester tester) async {
@@ -59,6 +81,130 @@ Future<void> openFreshNewChat(WidgetTester tester) async {
 }
 
 void main() {
+  test('superpower mode injects brainstorming only for armed first input', () {
+    expect(
+      superpowerModePromptForInput(
+        'fix login flow',
+        injectBrainstorming: true,
+      ),
+      '/superpower run brainstorming "fix login flow"',
+    );
+    expect(
+      superpowerModePromptForInput(
+        'quote "this" path \\tmp',
+        injectBrainstorming: true,
+      ),
+      '/superpower run brainstorming "quote \\"this\\" path \\\\tmp"',
+    );
+    expect(
+      superpowerModeDisplayText(
+        'fix login flow',
+        injectedBrainstorming: true,
+      ),
+      'superpower: "fix login flow"',
+    );
+    expect(
+      superpowerModePromptForInput(
+        'continue with edge cases',
+        injectBrainstorming: false,
+      ),
+      'continue with edge cases',
+    );
+    expect(
+      superpowerModeDisplayText(
+        'continue with edge cases',
+        injectedBrainstorming: false,
+      ),
+      'continue with edge cases',
+    );
+    expect(
+      superpowerModePromptForInput(
+        '/superpower bootstrap',
+        injectBrainstorming: true,
+      ),
+      '/superpower bootstrap',
+    );
+    expect(
+      superpowerModePromptForInput(
+        '/superpowers status',
+        injectBrainstorming: true,
+      ),
+      '/superpowers status',
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: false,
+        input: 'fix login flow',
+        hasAttachments: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: true,
+        projectSuperpowerActive: false,
+        input: 'continue with edge cases',
+        hasAttachments: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: true,
+        input: 'continue current workflow',
+        hasAttachments: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: false,
+        input: '',
+        hasAttachments: true,
+      ),
+      isTrue,
+    );
+  });
+
+  test('plugin MCP mode loads the bundled builder skill prompt', () {
+    expect(
+      pluginMcpModePromptForInput(
+        'create a Figma MCP integration',
+        injectBuilder: true,
+      ),
+      '/superpower run tastecode-plugin-mcp-builder "create a Figma MCP integration"',
+    );
+    expect(
+      pluginMcpModeDisplayText(
+        'create a Figma MCP integration',
+        injectedBuilder: true,
+      ),
+      'plugin mcp: "create a Figma MCP integration"',
+    );
+    expect(
+      shouldInjectPluginMcpBuilderPrompt(
+        pluginMcpMode: true,
+        input: '',
+        hasAttachments: true,
+      ),
+      isTrue,
+    );
+    expect(
+      pluginMcpModePromptForInput(
+        '/superpowers status',
+        injectBuilder: true,
+      ),
+      '/superpowers status',
+    );
+  });
+
   testWidgets('renders TasteCode shell', (tester) async {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
@@ -96,6 +242,26 @@ void main() {
     expect(find.textContaining('Run Superpowers workflows'), findsNothing);
     expect(find.text('Start brainstorming'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
+  });
+
+  testWidgets('plugin MCP mode shows skill composer prefix', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await openFreshNewChat(tester);
+
+    await selectWorkflowMode(tester, 'Plugin MCP');
+
+    expect(find.text('Plugin MCP'), findsWidgets);
+    expect(find.text('skill:'), findsOneWidget);
+    expect(find.text('Describe the plugin or MCP integration'), findsOneWidget);
+    expect(find.text('Superpower workflow'), findsOneWidget);
   });
 
   testWidgets('settings opens as a right sidebar tab', (tester) async {
@@ -215,6 +381,134 @@ void main() {
     expect(find.text('New chat'), findsWidgets);
   });
 
+  testWidgets('opening saved chat history renders saved messages',
+      (tester) async {
+    final client = _ChatHistoryClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await pumpUiTick(tester);
+
+    expect(find.text('Please build the dashboard'), findsWidgets);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+    expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
+  });
+
+  testWidgets('switching saved chats preserves cached message display',
+      (tester) async {
+    final client = _ChatHistoryClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+
+    await tapHistoryTitle(tester, 'Fix auth flow');
+    await pumpUiTick(tester);
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+    expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
+
+    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+    expect(
+        conversationMessageText('Auth redirect patch is ready.'), findsNothing);
+    expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
+  });
+
+  testWidgets('slower history hydration cannot replace newer active chat',
+      (tester) async {
+    final chat1 = Completer<http.StreamedResponse>();
+    final chat2 = Completer<http.StreamedResponse>();
+    final client = _ChatHistoryClient(
+      pendingDetails: {'chat-1': chat1, 'chat-2': chat2},
+    );
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapHistoryTitle(tester, 'Fix auth flow');
+
+    chat2.complete(client.completeDetail(
+      'chat-2',
+      title: 'Fix auth flow',
+      userText: 'Fix the auth redirect',
+      assistantText: 'Auth redirect patch is ready.',
+    ));
+    await pumpUiTick(tester);
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+
+    chat1.complete(client.completeDetail(
+      'chat-1',
+      title: 'Build dashboard',
+      userText: 'Please build the dashboard',
+      assistantText: 'Dashboard plan is ready.',
+    ));
+    await pumpUiTick(tester);
+
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+    expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
+
+    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+  });
+
+  testWidgets('new chat clears visible saved history conversation',
+      (tester) async {
+    final client = _ChatHistoryClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+
+    await tester.tap(find.text('New chat').first);
+    await pumpUiTick(tester);
+
+    expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
+    expect(find.byType(TextField), findsWidgets);
+  });
+
+  testWidgets('history hydration failure does not wipe cached chat messages',
+      (tester) async {
+    final client = _ChatHistoryClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+
+    await tapHistoryTitle(tester, 'Broken history');
+    await pumpUiTick(tester);
+    expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
+    expect(find.textContaining('chat load failed'), findsWidgets);
+
+    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await pumpUiTick(tester);
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+    expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
+  });
+
   testWidgets('plugin row opens marketplace detail page', (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -269,7 +563,10 @@ void main() {
     expect(find.text('Todos'), findsWidgets);
     expect(find.text('Review'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('review-tab-close-GSD')));
+    final gsdCloseButton = find.byKey(const ValueKey('review-tab-close-GSD'));
+    await tester.ensureVisible(gsdCloseButton);
+    await pumpUiTick(tester);
+    await tester.tap(gsdCloseButton);
     await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsNothing);
@@ -313,7 +610,10 @@ void main() {
 
     await switchToGsdMode(tester);
 
-    await tester.tap(find.byKey(const ValueKey('review-tab-close-GSD')));
+    final gsdCloseButton = find.byKey(const ValueKey('review-tab-close-GSD'));
+    await tester.ensureVisible(gsdCloseButton);
+    await pumpUiTick(tester);
+    await tester.tap(gsdCloseButton);
     await pumpUiTick(tester);
 
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsNothing);
@@ -435,6 +735,63 @@ void main() {
     expect(find.text('Start brainstorming'), findsOneWidget);
   });
 
+
+  testWidgets('browser tab exposes editable address field and navigates typed URL',
+      (tester) async {
+    final client = _BrowserPreviewClient();
+    final webViews = _TestWebViewPlatform();
+    WebViewPlatform.instance = webViews;
+
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://127.0.0.1:1',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'show preview');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(client.requestPaths, contains('/api/turn'));
+    expect(find.byKey(const ValueKey('tool-open-browser-preview')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tool-open-browser-preview')));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    const initialUrl = 'http://127.0.0.1:5173/';
+    expect(webViews.loadedUrls, contains(initialUrl));
+    expect(find.text('127.0.0.1'), findsWidgets);
+    final addressField = find.byKey(const ValueKey('browser-address-field'));
+    expect(addressField, findsOneWidget);
+    expect(tester.widget<TextField>(addressField).controller?.text, initialUrl);
+
+    await tester.enterText(
+      addressField,
+      'localhost:8080/dashboard',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await pumpUiTick(tester);
+
+    expect(webViews.loadedUrls.last, 'http://localhost:8080/dashboard');
+    expect(find.widgetWithText(TextField, 'http://localhost:8080/dashboard'),
+        findsOneWidget);
+
+    await tester.enterText(addressField, 'file:///tmp/index.html');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await pumpUiTick(tester);
+
+    expect(find.text('Enter an http:// or https:// URL.'), findsOneWidget);
+    expect(webViews.loadedUrls.last, 'http://localhost:8080/dashboard');
+  });
+
   testWidgets('server control shows mobile diagnostics and push status',
       (tester) async {
     await tester.pumpWidget(
@@ -474,6 +831,189 @@ void main() {
       isNot(contains('RenderFlex overflowed')),
     );
   });
+}
+
+class _ChatHistoryClient extends http.BaseClient {
+  _ChatHistoryClient({
+    Map<String, Completer<http.StreamedResponse>>? pendingDetails,
+  }) : pendingDetails =
+            pendingDetails ?? <String, Completer<http.StreamedResponse>>{};
+
+  final Map<String, Completer<http.StreamedResponse>> pendingDetails;
+  final detailRequests = <String>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    switch (request.url.path) {
+      case '/api/session':
+        return _jsonResponse({
+          'model': 'claude-sonnet',
+          'provider': 'anthropic',
+          'sessionId': 'session-1',
+          'autosavePath': '',
+          'permissionMode': 'workspace-write',
+          'cwd': '/repo',
+          'providerHealth': 'ok',
+          'providerError': '',
+          'contextUsed': 1200,
+          'contextMax': 200000,
+        });
+      case '/api/workspaces':
+        return _jsonResponse({
+          'workspace': {'name': 'taste-code', 'path': '/repo'},
+          'workspaces': [
+            {'name': 'taste-code', 'path': '/repo'}
+          ],
+        });
+      case '/api/files':
+        return _jsonResponse({
+          'name': 'taste-code',
+          'path': '/repo',
+          'isDir': true,
+          'children': <Object>[],
+        });
+      case '/api/todos':
+        return _jsonResponse({'todos': <Object>[]});
+      case '/api/diff':
+        return _jsonResponse({
+          'summary': '',
+          'files': <Object>[],
+          'stats': {'added': 0, 'deleted': 0, 'changed': 0},
+        });
+      case '/api/git/status':
+        return _jsonResponse({
+          'currentBranch': 'main',
+          'head': 'abc1234',
+          'dirty': false,
+          'branches': <Object>[],
+          'error': '',
+        });
+      case '/api/plugins':
+        return _jsonResponse({'plugins': <Object>[]});
+      case '/api/chat-history':
+        return _jsonResponse({
+          'history': [
+            {
+              'chatId': 'chat-1',
+              'title': 'Build dashboard',
+              'preview': 'Add charts and metrics.',
+              'turnCount': 1,
+              'userCount': 1,
+              'assistantCount': 1,
+              'messageCount': 2,
+              'active': false,
+              'running': false,
+              'status': 'ready',
+            },
+            {
+              'chatId': 'chat-2',
+              'title': 'Fix auth flow',
+              'preview': 'Repair login redirect.',
+              'turnCount': 1,
+              'userCount': 1,
+              'assistantCount': 1,
+              'messageCount': 2,
+              'active': false,
+              'running': false,
+              'status': 'ready',
+            },
+            {
+              'chatId': 'chat-fail',
+              'title': 'Broken history',
+              'preview': 'This detail request fails.',
+              'turnCount': 1,
+              'userCount': 1,
+              'assistantCount': 0,
+              'messageCount': 1,
+              'active': false,
+              'running': false,
+              'status': 'ready',
+            },
+          ],
+        });
+      case '/api/chat-history/chat-1':
+        detailRequests.add('chat-1');
+        return _detailResponse(
+          'chat-1',
+          title: 'Build dashboard',
+          userText: 'Please build the dashboard',
+          assistantText: 'Dashboard plan is ready.',
+        );
+      case '/api/chat-history/chat-2':
+        detailRequests.add('chat-2');
+        return _detailResponse(
+          'chat-2',
+          title: 'Fix auth flow',
+          userText: 'Fix the auth redirect',
+          assistantText: 'Auth redirect patch is ready.',
+        );
+      case '/api/chat-history/chat-fail':
+        detailRequests.add('chat-fail');
+        return _jsonResponse({'error': 'detail failed'}, statusCode: 500);
+      default:
+        return _jsonResponse({'error': 'offline'}, statusCode: 503);
+    }
+  }
+
+  Future<http.StreamedResponse> _detailResponse(
+    String chatId, {
+    required String title,
+    required String userText,
+    required String assistantText,
+  }) {
+    final pending = pendingDetails[chatId];
+    if (pending != null) {
+      return pending.future;
+    }
+    return Future.value(_jsonResponse(_detailBody(
+      chatId,
+      title: title,
+      userText: userText,
+      assistantText: assistantText,
+    )));
+  }
+
+  Map<String, Object> _detailBody(
+    String chatId, {
+    required String title,
+    required String userText,
+    required String assistantText,
+  }) {
+    return {
+      'chatId': chatId,
+      'title': title,
+      'messages': [
+        {'role': 'user', 'text': userText},
+        {'role': 'assistant', 'text': assistantText},
+      ],
+    };
+  }
+
+  http.StreamedResponse completeDetail(
+    String chatId, {
+    required String title,
+    required String userText,
+    required String assistantText,
+  }) {
+    return _jsonResponse(_detailBody(
+      chatId,
+      title: title,
+      userText: userText,
+      assistantText: assistantText,
+    ));
+  }
+
+  http.StreamedResponse _jsonResponse(
+    Object body, {
+    int statusCode = 200,
+  }) {
+    final bytes = utf8.encode(jsonEncode(body));
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bytes),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
 }
 
 class _TailnetSettingsClient extends http.BaseClient {
@@ -715,6 +1255,203 @@ class _PluginMarketClient extends http.BaseClient {
       Stream<List<int>>.value(bytes),
       statusCode,
       headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _BrowserPreviewClient extends http.BaseClient {
+  final requestPaths = <String>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requestPaths.add(request.url.path);
+    switch (request.url.path) {
+      case '/api/session':
+        return _jsonResponse({
+          'model': 'claude-sonnet',
+          'provider': 'anthropic',
+          'sessionId': 'session-browser',
+          'autosavePath': '',
+          'permissionMode': 'workspace-write',
+          'cwd': '/repo',
+          'providerHealth': 'ok',
+          'providerError': '',
+          'contextUsed': 1200,
+          'contextMax': 200000,
+        });
+      case '/api/workspaces':
+        return _jsonResponse({
+          'workspace': {'name': 'taste-code', 'path': '/repo'},
+          'workspaces': [
+            {'name': 'taste-code', 'path': '/repo'}
+          ],
+        });
+      case '/api/files':
+        return _jsonResponse({
+          'name': 'taste-code',
+          'path': '/repo',
+          'isDir': true,
+          'children': <Object>[],
+        });
+      case '/api/todos':
+        return _jsonResponse({'todos': <Object>[]});
+      case '/api/diff':
+        return _jsonResponse({
+          'summary': '',
+          'files': <Object>[],
+          'stats': {'added': 0, 'deleted': 0, 'changed': 0},
+        });
+      case '/api/git/status':
+        return _jsonResponse({
+          'currentBranch': 'main',
+          'head': 'abc1234',
+          'dirty': false,
+          'branches': <Object>[],
+          'error': '',
+        });
+      case '/api/plugins':
+        return _jsonResponse({'plugins': <Object>[]});
+      case '/api/chat-history':
+        return _jsonResponse({'history': <Object>[]});
+      case '/api/turn':
+        final body = [
+          '${jsonEncode({
+                'type': 'tool',
+                'tool': {
+                  'id': 'tool-preview',
+                  'name': 'terminal',
+                  'input': 'flutter run',
+                  'output': 'Local: http://127.0.0.1:5173',
+                  'running': false,
+                  'durationMs': 120,
+                },
+              })}\n',
+          '${jsonEncode({'type': 'done'})}\n',
+        ].join();
+        return http.StreamedResponse(
+          Stream<List<int>>.value(utf8.encode(body)),
+          200,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      default:
+        return _jsonResponse({'error': 'offline'}, statusCode: 503);
+    }
+  }
+
+  http.StreamedResponse _jsonResponse(Object body, {int statusCode = 200}) {
+    return http.StreamedResponse(
+      Stream<List<int>>.value(utf8.encode(jsonEncode(body))),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _TestWebViewPlatform extends WebViewPlatform {
+  final loadedUrls = <String>[];
+
+  @override
+  PlatformWebViewController createPlatformWebViewController(
+    PlatformWebViewControllerCreationParams params,
+  ) {
+    return _TestWebViewController(params, loadedUrls);
+  }
+
+  @override
+  PlatformNavigationDelegate createPlatformNavigationDelegate(
+    PlatformNavigationDelegateCreationParams params,
+  ) {
+    return _TestNavigationDelegate(params);
+  }
+
+  @override
+  PlatformWebViewWidget createPlatformWebViewWidget(
+    PlatformWebViewWidgetCreationParams params,
+  ) {
+    return _TestWebViewWidget(params);
+  }
+}
+
+class _TestWebViewController extends PlatformWebViewController {
+  _TestWebViewController(super.params, this.loadedUrls)
+      : super.implementation();
+
+  final List<String> loadedUrls;
+
+  @override
+  Future<void> loadRequest(LoadRequestParams params) async {
+    loadedUrls.add(params.uri.toString());
+  }
+
+  @override
+  Future<void> setPlatformNavigationDelegate(
+    PlatformNavigationDelegate handler,
+  ) async {}
+
+  @override
+  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
+
+  @override
+  Future<void> addJavaScriptChannel(
+    JavaScriptChannelParams javaScriptChannelParams,
+  ) async {}
+
+  @override
+  Future<void> runJavaScript(String javaScript) async {}
+
+  @override
+  Future<Object> runJavaScriptReturningResult(String javaScript) async => '';
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<bool> canGoBack() async => false;
+
+  @override
+  Future<bool> canGoForward() async => false;
+
+  @override
+  Future<void> goBack() async {}
+
+  @override
+  Future<void> goForward() async {}
+}
+
+class _TestNavigationDelegate extends PlatformNavigationDelegate {
+  _TestNavigationDelegate(super.params) : super.implementation();
+
+  @override
+  Future<void> setOnNavigationRequest(
+    NavigationRequestCallback onNavigationRequest,
+  ) async {}
+
+  @override
+  Future<void> setOnPageStarted(PageEventCallback onPageStarted) async {}
+
+  @override
+  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {}
+
+  @override
+  Future<void> setOnProgress(ProgressCallback onProgress) async {}
+
+  @override
+  Future<void> setOnWebResourceError(
+    WebResourceErrorCallback onWebResourceError,
+  ) async {}
+
+  @override
+  Future<void> setOnUrlChange(UrlChangeCallback onUrlChange) async {}
+}
+
+class _TestWebViewWidget extends PlatformWebViewWidget {
+  _TestWebViewWidget(super.params) : super.implementation();
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(
+      color: Color(0x11000000),
+      child: Center(child: Text('Fake WebView')),
     );
   }
 }
