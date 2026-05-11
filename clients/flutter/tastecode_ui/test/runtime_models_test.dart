@@ -148,6 +148,121 @@ void main() {
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
   });
 
+  test('terminalToolDisplayOutput cleans wrapped bash failure JSON', () {
+    final bashResult = jsonEncode({
+      'stdout': 'first line\n',
+      'stderr':
+          'go: cannot find main module, but found .git/config in /repo\n'
+              '\tto create a module there, run:\n'
+              '\tgo mod init\n',
+      'interrupted': false,
+      'returnCodeInterpretation': 'exit_code:1',
+      'noOutputExpected': false,
+    });
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({'command': 'go test ./...'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          '$bashResult\n'
+          'Error: bash command failed with exit_code:1',
+      isError: true,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, 'first line\n'
+        'go: cannot find main module, but found .git/config in /repo\n'
+        '\tto create a module there, run:\n'
+        '\tgo mod init');
+    expect(display, isNot(contains('Tool execution failed')));
+    expect(display, isNot(contains('Diagnose the failure')));
+    expect(display, isNot(contains('{"stdout"')));
+    expect(display, isNot(contains('Error: bash command failed')));
+    expect(toolLineStatusText(tool), 'exit 1');
+    expect(toolLineFailed(tool), isTrue);
+  });
+
+  test('terminalToolDisplayOutput joins plain bash stdout and stderr', () {
+    final tool = RuntimeTool(
+      id: 'call-2',
+      name: 'bash',
+      input: jsonEncode({'command': 'printf out; printf err >&2'}),
+      output: jsonEncode({
+        'stdout': 'out\n',
+        'stderr': 'err\n',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:2',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), 'out\nerr');
+    expect(toolLineStatusText(tool), 'exit 2');
+  });
+
+  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent', () {
+    final tool = RuntimeTool(
+      id: 'call-3',
+      name: 'bash',
+      input: jsonEncode({'command': 'broken'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          'shell reported an unusual failure\n'
+          'Error: bash command failed with exit_code:1',
+      isError: true,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, 'shell reported an unusual failure');
+    expect(display, isNot(contains('Tool execution failed')));
+    expect(display, isNot(contains('Diagnose the failure')));
+    expect(display, isNot(contains('Error: bash command failed')));
+  });
+
+  test('terminalToolDisplayOutput leaves successful bash output clean', () {
+    final tool = RuntimeTool(
+      id: 'call-4',
+      name: 'bash',
+      input: jsonEncode({'command': 'printf ok'}),
+      output: jsonEncode({
+        'stdout': 'ok\n',
+        'stderr': '',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:0',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), 'ok');
+    expect(toolLineStatusText(tool), 'success');
+  });
+
+  test('terminalToolDisplayOutput preserves non-terminal output', () {
+    final tool = RuntimeTool(
+      id: 'call-5',
+      name: 'read_file',
+      input: jsonEncode({'path': 'README.md'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          'read failed\n'
+          'Error: read failed',
+      isError: true,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), tool.output);
+  });
+
   test('RuntimeTool parses camelCase and snake_case image asset fields', () {
     final camel = RuntimeTool.fromJson({
       'id': 'tool-1',
