@@ -201,12 +201,46 @@ class _SettingsFooter extends StatelessWidget {
   }
 }
 
+class _SettingsSection extends StatelessWidget {
+  const _SettingsSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xff181818),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xff2a2a2d)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: _text,
+                fontSize: 13,
+                fontWeight: _appFontWeight,
+              ),
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      );
+}
+
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.settings,
     required this.permissionMode,
     required this.onReload,
     required this.onSaveRawSettings,
+    required this.onSaveWorkspaceSettings,
     this.embedded = false,
   });
 
@@ -214,6 +248,7 @@ class _SettingsDialog extends StatefulWidget {
   final String permissionMode;
   final Future<RuntimeSettings?> Function() onReload;
   final Future<void> Function(String, String) onSaveRawSettings;
+  final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final bool embedded;
 
   @override
@@ -223,10 +258,26 @@ class _SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<_SettingsDialog> {
   final Map<String, TextEditingController> _fieldControllers = {};
   final _settingsScrollController = ScrollController();
+  final _teamLaneCountController = TextEditingController();
+  final _teamTimeoutController = TextEditingController();
+  final _teamProviderController = TextEditingController();
+  final _teamModelController = TextEditingController();
+  final _teamBaseUrlController = TextEditingController();
+  final _teamResponsibilityController = TextEditingController();
+  final _teamComplexityController = TextEditingController();
+  final _monitorCoordinatorController = TextEditingController();
+  final _monitorRuntimeIdController = TextEditingController();
+  final _monitorNameController = TextEditingController();
+  final _monitorSnapshotIntervalController = TextEditingController();
+  final _monitorQueueSizeController = TextEditingController();
   final Map<String, Map<String, dynamic>> _settingsForms = {};
   final Map<String, String> _settingsPaths = {};
   String _settingsScope = _settingsScopeUser;
   bool _saving = false;
+  bool _structuredDirty = false;
+  bool _teamIsolateWorkspace = true;
+  String _teamPrivacy = 'allow_cloud';
+  bool _monitorEnabled = false;
   String? _error;
 
   Map<String, dynamic> get _settingsForm =>
@@ -247,6 +298,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void dispose() {
     _settingsScrollController.dispose();
+    _teamLaneCountController.dispose();
+    _teamTimeoutController.dispose();
+    _teamProviderController.dispose();
+    _teamModelController.dispose();
+    _teamBaseUrlController.dispose();
+    _teamResponsibilityController.dispose();
+    _teamComplexityController.dispose();
+    _monitorCoordinatorController.dispose();
+    _monitorRuntimeIdController.dispose();
+    _monitorNameController.dispose();
+    _monitorSnapshotIntervalController.dispose();
+    _monitorQueueSizeController.dispose();
     _disposeFieldControllers();
     super.dispose();
   }
@@ -275,6 +338,29 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _settingsScope != _settingsScopeProject) {
       _settingsScope = _settingsScopeUser;
     }
+    final workspace =
+        settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final team = workspace.teamAgent;
+    _teamLaneCountController.text = '${team.laneCount}';
+    _teamTimeoutController.text = '${team.timeoutSeconds}';
+    _teamProviderController.text = team.defaultProvider;
+    _teamModelController.text = team.defaultModel;
+    _teamBaseUrlController.text = team.defaultBaseURL;
+    _teamResponsibilityController.text = team.defaultResponsibility;
+    _teamComplexityController.text = team.defaultComplexity;
+    _teamIsolateWorkspace = team.isolateWorkspace;
+    _teamPrivacy = const {'local_only', 'allow_cloud', 'cloud_preferred'}
+            .contains(team.privacy)
+        ? team.privacy
+        : 'allow_cloud';
+    final monitor = workspace.monitor;
+    _monitorEnabled = monitor.enabled;
+    _monitorCoordinatorController.text = monitor.coordinatorURL;
+    _monitorRuntimeIdController.text = monitor.runtimeID;
+    _monitorNameController.text = monitor.name;
+    _monitorSnapshotIntervalController.text = '${monitor.snapshotIntervalMs}';
+    _monitorQueueSizeController.text = '${monitor.queueSize}';
+    _structuredDirty = false;
   }
 
   void _disposeFieldControllers() {
@@ -380,6 +466,80 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _disposeFieldControllers();
     _settingsForm = collected;
     return true;
+  }
+
+  Future<void> _saveStructuredSettings() async {
+    final laneCount = int.tryParse(_teamLaneCountController.text.trim());
+    final timeout = int.tryParse(_teamTimeoutController.text.trim());
+    final snapshot =
+        int.tryParse(_monitorSnapshotIntervalController.text.trim());
+    final queue = int.tryParse(_monitorQueueSizeController.text.trim());
+    if (laneCount == null || laneCount <= 0) {
+      setState(
+          () => _error = 'Team agent lane count must be a positive integer.');
+      return;
+    }
+    if (timeout == null || timeout <= 0) {
+      setState(() => _error = 'Team agent timeout must be a positive integer.');
+      return;
+    }
+    if (snapshot == null || snapshot < 0) {
+      setState(() => _error =
+          'Monitor snapshot interval must be zero or a positive integer.');
+      return;
+    }
+    if (queue == null || queue < 0) {
+      setState(() =>
+          _error = 'Monitor queue size must be zero or a positive integer.');
+      return;
+    }
+    final current =
+        widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final body = WorkspaceSettingsBody(
+      teamAgent: TeamAgentSettings(
+        laneCount: laneCount,
+        isolateWorkspace: _teamIsolateWorkspace,
+        privacy: _teamPrivacy,
+        timeoutSeconds: timeout,
+        defaultProvider: _teamProviderController.text.trim(),
+        defaultModel: _teamModelController.text.trim(),
+        defaultBaseURL: _teamBaseUrlController.text.trim(),
+        defaultResponsibility: _teamResponsibilityController.text.trim(),
+        defaultComplexity: _teamComplexityController.text.trim(),
+      ),
+      monitor: MonitorSettingsView(
+        enabled: _monitorEnabled,
+        coordinatorURL: _monitorCoordinatorController.text.trim(),
+        runtimeID: _monitorRuntimeIdController.text.trim(),
+        name: _monitorNameController.text.trim(),
+        labels: current.monitor.labels,
+        snapshotIntervalMs: snapshot,
+        queueSize: queue,
+      ),
+      agentModelRouting: current.agentModelRouting,
+      providers: current.providers,
+      models: current.models,
+      performance: current.performance,
+    );
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget
+          .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
+      if (mounted) {
+        setState(() => _structuredDirty = false);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   Future<void> _saveSettingsForm() async {
@@ -664,7 +824,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Settings',
+                          'TasteCode settings',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -777,6 +937,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           const SizedBox(height: 8),
           _SettingsPathHint(path: _settingsPath),
         ],
+        const SizedBox(height: 8),
+        const Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            _SettingsMetaPill(label: 'Team Agents'),
+            _SettingsMetaPill(label: 'Model Routing'),
+            _SettingsMetaPill(label: 'Monitor / Runtime'),
+            _SettingsMetaPill(label: 'Advanced JSON'),
+          ],
+        ),
         const SizedBox(height: 12),
         Expanded(
           child: Scrollbar(
@@ -785,6 +956,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               controller: _settingsScrollController,
               primary: false,
               children: [
+                ..._buildStructuredSettingsSections(),
+                const SizedBox(height: 8),
+                const Text(
+                  'Advanced JSON',
+                  style: TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: _appFontWeight,
+                  ),
+                ),
+                const SizedBox(height: 8),
                 for (final entry in _settingsForm.entries)
                   _buildSettingsValue(
                     entry.key,
@@ -825,6 +1007,175 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
         ],
       ],
+    );
+  }
+
+  List<Widget> _buildStructuredSettingsSections() {
+    final settings = widget.settings;
+    final routing = settings?.workspace.settings.agentModelRouting ?? const {};
+    final routingEnabled = routing['enabled'] == true;
+    final parseError = settings?.parseError.trim() ?? '';
+    final structuredDisabled = parseError.isNotEmpty;
+    final secrets = settings?.workspace.secrets.entries.toList() ?? const [];
+    return [
+      if (parseError.isNotEmpty)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0x24ff4f61),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0x66ff4f61)),
+          ),
+          child: Text(
+            'Settings JSON parse error: $parseError',
+            style: const TextStyle(color: Color(0xffff8a95), fontSize: 12),
+          ),
+        ),
+      const Text(
+        'Changes apply after restarting the runtime/app.',
+        style: TextStyle(color: _muted, fontSize: 12),
+      ),
+      const SizedBox(height: 10),
+      _SettingsSection(
+        title: 'Team Agents',
+        child: Column(
+          children: [
+            _settingsTextField('Lane count', _teamLaneCountController,
+                keyboardType: TextInputType.number),
+            SwitchListTile(
+              title: const Text('Isolate workspace',
+                  style: TextStyle(color: _text)),
+              value: _teamIsolateWorkspace,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _teamIsolateWorkspace = value;
+                        _structuredDirty = true;
+                      }),
+            ),
+            DropdownButtonFormField<String>(
+              dropdownColor: _surface,
+              initialValue: _teamPrivacy,
+              decoration: const InputDecoration(
+                labelText: 'Privacy',
+                labelStyle: TextStyle(color: _muted),
+              ),
+              items: const [
+                DropdownMenuItem(
+                    value: 'local_only', child: Text('local_only')),
+                DropdownMenuItem(
+                    value: 'allow_cloud', child: Text('allow_cloud')),
+                DropdownMenuItem(
+                    value: 'cloud_preferred', child: Text('cloud_preferred')),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _teamPrivacy = value;
+                        _structuredDirty = true;
+                      });
+                    },
+            ),
+            const SizedBox(height: 8),
+            _settingsTextField('Timeout seconds', _teamTimeoutController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Default provider', _teamProviderController),
+            _settingsTextField('Default model', _teamModelController),
+            _settingsTextField('Default base URL', _teamBaseUrlController),
+            _settingsTextField(
+                'Default responsibility', _teamResponsibilityController),
+            _settingsTextField('Default complexity', _teamComplexityController),
+          ],
+        ),
+      ),
+      _SettingsSection(
+        title: 'Model Routing',
+        child: Text(
+          'Agent model routing: ${routingEnabled ? 'enabled' : 'disabled'}\nAdvanced route editing remains available in Advanced JSON.',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+      ),
+      _SettingsSection(
+        title: 'Monitor / Runtime',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              title: const Text('Enabled', style: TextStyle(color: _text)),
+              value: _monitorEnabled,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _monitorEnabled = value;
+                        _structuredDirty = true;
+                      }),
+            ),
+            _settingsTextField(
+                'Coordinator URL', _monitorCoordinatorController),
+            _settingsTextField('Runtime ID', _monitorRuntimeIdController),
+            _settingsTextField('Runtime name', _monitorNameController),
+            _settingsTextField(
+                'Snapshot interval ms', _monitorSnapshotIntervalController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Queue size', _monitorQueueSizeController,
+                keyboardType: TextInputType.number),
+            if (secrets.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final entry in secrets)
+                Text(
+                  '${entry.key}: ${entry.value.configured ? 'Configured' : 'Not configured'}${entry.value.source.isEmpty ? '' : ' via ${entry.value.source}'}',
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+            ],
+          ],
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          onPressed:
+              _saving || structuredDisabled ? null : _saveStructuredSettings,
+          icon: const Icon(Icons.save_outlined, size: 16),
+          label: Text(_saving
+              ? 'Saving…'
+              : _structuredDirty
+                  ? 'Save Runtime Settings'
+                  : 'Save Runtime Settings'),
+        ),
+      ),
+    ];
+  }
+
+  Widget _settingsTextField(
+    String label,
+    TextEditingController controller, {
+    TextInputType? keyboardType,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        style: const TextStyle(color: _text, fontSize: 13),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: _muted),
+          isDense: true,
+          enabledBorder: const OutlineInputBorder(
+            borderSide: BorderSide(color: _line),
+          ),
+          focusedBorder: const OutlineInputBorder(
+            borderSide: BorderSide(color: _blue),
+          ),
+        ),
+        onChanged: (_) => setState(() => _structuredDirty = true),
+      ),
     );
   }
 

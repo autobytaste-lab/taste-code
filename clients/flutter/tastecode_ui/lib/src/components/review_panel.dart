@@ -29,6 +29,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.permissionMode,
     required this.onReloadSettings,
     required this.onSaveRawSettings,
+    required this.onSaveWorkspaceSettings,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
     required this.superpowerState,
@@ -85,6 +86,7 @@ class _ReviewPanel extends StatelessWidget {
   final String permissionMode;
   final Future<RuntimeSettings?> Function() onReloadSettings;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
+  final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
   final ProjectSuperpowerState superpowerState;
@@ -456,6 +458,8 @@ class _ReviewPanel extends StatelessWidget {
                                     permissionMode: permissionMode,
                                     onReload: onReloadSettings,
                                     onSaveRawSettings: onSaveRawSettings,
+                                    onSaveWorkspaceSettings:
+                                        onSaveWorkspaceSettings,
                                     embedded: true,
                                   )
                                 : effectiveMode == ReviewPanelMode.superpower

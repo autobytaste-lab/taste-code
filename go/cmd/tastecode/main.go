@@ -3951,6 +3951,23 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						rt.SetSuperpowerState(state)
 					}
 				},
+				SuperpowerStatusForChat: func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
+					state := getWebChatRuntime(chatID, workspaceRoot)
+					state.mu.Lock()
+					defer state.mu.Unlock()
+					if state.runtime == nil {
+						return runtimepkg.SuperpowerState{}.PublicStatus()
+					}
+					return state.runtime.SuperpowerState().PublicStatus()
+				},
+				SetSuperpowerForChat: func(chatID string, workspaceRoot string, superpowerState runtimepkg.SuperpowerState) {
+					state := getWebChatRuntime(chatID, workspaceRoot)
+					state.mu.Lock()
+					defer state.mu.Unlock()
+					if state.runtime != nil {
+						state.runtime.SetSuperpowerState(superpowerState)
+					}
+				},
 
 				Addr:              addr,
 				Stdout:            os.Stdout,

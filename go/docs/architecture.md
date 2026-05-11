@@ -4,7 +4,7 @@ Last updated: 2026-05-09
 
 ## 1. High-Level Overview
 
-TasteCode-Go is an AI coding assistant application written in Go. It provides an interactive terminal REPL, a local browser/Web UI API, a Flutter desktop/mobile client shell, one-shot prompt execution, session persistence, built-in and plugin tools, MCP integration, local code intelligence, multi-agent orchestration, sandbox-aware command execution, and telemetry.
+TasteCode-Go is an AI coding assistant application written in Go. It provides an interactive terminal REPL, a local runtime API for Flutter clients, one-shot prompt execution, session persistence, built-in and plugin tools, MCP integration, local code intelligence, multi-agent orchestration, sandbox-aware command execution, and telemetry.
 
 The architecture follows a **layered, dependency-injected** design:
 
@@ -12,7 +12,7 @@ The architecture follows a **layered, dependency-injected** design:
 ┌────────────────────────────────────────────────────────────────────┐
 │                    CLI (cmd/tastecode)                              │  Entry point, dispatch, wiring
 ├────────────────────────┬────────────────────┬──────────────────────┤
-│ TUI (internal/tui)     │ Web UI HTTP Server │ Flutter/macOS client │  Presentation clients
+│ TUI (internal/tui)     │ Runtime API Server │ Flutter clients      │  Presentation clients
 │                        │ (internal/webui)   │ (clients/flutter)    │
 ├────────────────────────┴────────────────────┴──────────────────────┤
 │              ConversationRuntime (internal/runtime)                 │  Turn orchestration, tools, permissions
@@ -21,7 +21,7 @@ The architecture follows a **layered, dependency-injected** design:
 └───────────┴───────────┴──────────┴──────────┴──────────────────────┘
 ```
 
-The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations. UI-specific state such as project chat history, file uploads, and panels stays in client/Web UI layers; model turns, tools, permissions, sandbox status, and sessions stay in Go runtime/session packages.
+The core principle is: **the runtime orchestrates; packages specialize**. Frontends submit turns through the same runtime contract, while capability packages expose narrowly scoped services and tool implementations. UI-specific state such as project chat history, file uploads, and panels stays in the Flutter client and API-adapter layers; model turns, tools, permissions, sandbox status, and sessions stay in Go runtime/session packages.
 
 ---
 
@@ -29,9 +29,9 @@ The core principle is: **the runtime orchestrates; packages specialize**. Fronte
 
 ### `cmd/tastecode/` — CLI Entry Point
 - Parses `os.Args` via `cli.ParseArgs()` and dispatches typed actions.
-- Main execution surfaces include terminal REPL, browser UI, one-shot prompts, session resume/export, diagnostics, doctor auto-fix, ACPX passthrough, manifest dumping, skill/MCP/agent helpers, and auth commands.
-- Wires dependencies together (config → API client → session store → runtime → TUI/WebUI) and owns process-level concerns such as provider health checks, interactive permission prompts, browser launch, macOS notifications, and runtime diagnostic checks.
-- The terminal and web frontends are both backed by `runReplFrontend(...)`, so they share runtime wiring, session persistence, tool registration, slash-command behavior, and tool-error diagnostics recording.
+- Main execution surfaces include terminal REPL, runtime API serving, one-shot prompts, session resume/export, diagnostics, doctor auto-fix, ACPX passthrough, manifest dumping, skill/MCP/agent helpers, and auth commands.
+- Wires dependencies together (config -> API client -> session store -> runtime -> TUI/runtime API) and owns process-level concerns such as provider health checks, interactive permission prompts, browser launch for auth/API health, macOS notifications, and runtime diagnostic checks.
+- The terminal frontend and runtime API are both backed by `runReplFrontend(...)`, so they share runtime wiring, session persistence, tool registration, slash-command behavior, and tool-error diagnostics recording.
 - `tastecode doctor` lists local health checks plus stored tool-error diagnostic sessions. Session lookup scans user-level and workspace-level diagnostic stores, and `tastecode doctor <session-id>` materializes a local `BUG_REPORT.md` next to the grouped issue summary.
 
 ### `internal/types/` — Domain Types
@@ -45,13 +45,13 @@ Foundational types shared across the codebase:
 | `PromptCacheConfig` | Prompt caching strategy settings |
 
 ### `internal/config/` — Configuration Management
-- `RuntimeConfig` — the complete runtime configuration (model, provider, permissions, MCP servers, LSP, plugins, Web UI, performance, knowledge graph, and plan-mode settings).
+- `RuntimeConfig` — the complete runtime configuration (model, provider, permissions, MCP servers, LSP, plugins, runtime API, performance, knowledge graph, and plan-mode settings).
 - Loaded from `.tastecode/settings.json`, `.tastecode.json`, home-directory settings, and environment variables.
 - Supports **scoped overrides** (workspace → home directory cascade via `config.Manager`).
 - Validates configuration at load time (`Validate()`) and normalizes feature defaults.
-- Parses sandbox configuration in both snake_case and camelCase forms so settings files and Web UI updates remain compatible (`filesystem_mode`/`filesystemMode`, `allowed_mounts`/`allowedMounts`, etc.).
-- Persists narrowly scoped UI mutations without rewriting unrelated settings, including plugin enablement (`SetPluginStateInSettings`) and browser/mac app server settings (`SetWebUIInSettings`).
-- `WebUIConfig` centralizes the local server host/port, read-header timeout, file-tree depth limits, and chat-history limit used by both the CLI `web` command and the Flutter/macOS client.
+- Parses sandbox configuration in both snake_case and camelCase forms so settings files and runtime API updates remain compatible (`filesystem_mode`/`filesystemMode`, `allowed_mounts`/`allowedMounts`, etc.).
+- Persists narrowly scoped UI mutations without rewriting unrelated settings, including plugin enablement (`SetPluginStateInSettings`) and runtime API server settings (`SetWebUIInSettings`).
+- `WebUIConfig` centralizes the local server host/port, read-header timeout, file-tree depth limits, and chat-history limit used by both the CLI `web` command and Flutter clients.
 
 ### `internal/api/` — LLM API Abstraction
 - `Client` — unified API client that abstracts over providers (Anthropic, OpenAI-compatible).
@@ -110,12 +110,12 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 
 #### Go runtime internals
 
-The Go runtime package is intentionally broader than a single chat loop: it is the process-local control plane for turns, tools, permissions, orchestration, and recovery. `ConversationRuntime` owns only the mutable per-session execution state, while concrete dependencies are injected from `cmd/tastecode` so CLI, TUI, Web UI, and one-shot prompts all exercise the same path.
+The Go runtime package is intentionally broader than a single chat loop: it is the process-local control plane for turns, tools, permissions, orchestration, and recovery. `ConversationRuntime` owns only the mutable per-session execution state, while concrete dependencies are injected from `cmd/tastecode` so CLI, TUI, runtime API, and one-shot prompts all exercise the same path.
 
 **`ConversationRuntime` state and construction**
 - Constructed by `runtime.New(sess, apiClient, opts...)` with functional options such as `WithPermissionPolicy`, `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, `WithToolErrorDiagnostics`, and `WithLogger`.
 - Holds the active `session.Session`, provider-agnostic `api.Client`, `ToolExecutor`, permission policy/prompters, system prompt override, prompt-context provider, model generation options, allowed-tool filter, plugin/runtime tool providers, hook runner, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
-- Protects turn execution and mutable runtime settings with a mutex. This is important for the Web UI, where multiple HTTP requests can reach the same session-backed runtime but chat turns must serialize to preserve valid message/tool ordering.
+- Protects turn execution and mutable runtime settings with a mutex. This is important for the runtime API, where multiple HTTP requests can reach the same session-backed runtime but chat turns must serialize to preserve valid message/tool ordering.
 - Keeps provider-facing tool definitions separate from execution. The model sees a filtered/cached manifest; actual execution still goes through the executor, permission enforcer, hooks, sandbox validation, and diagnostics path.
 
 **Turn execution flow**
@@ -146,7 +146,7 @@ The Go runtime package is intentionally broader than a single chat loop: it is t
 **Recovery and diagnostics**
 - Empty provider streams are retried; known failure scenarios are classified into recovery recipes; compaction runs health probes to ensure the executor remains usable after transcript rewrites.
 - Session replay is conservative: malformed JSONL and invalid tool-use/tool-result pairings are repaired before provider submission to avoid poisoning subsequent API calls.
-- Runtime diagnostics deliberately feed both UI surfaces and CLI doctor flows. The same stored failure artifacts can be inspected from `tastecode doctor`, `/doctor`, or Web UI/app error reporting.
+- Runtime diagnostics deliberately feed both UI surfaces and CLI doctor flows. The same stored failure artifacts can be inspected from `tastecode doctor`, `/doctor`, or Flutter app error reporting.
 
 ### `internal/cli/` — CLI Parsing & Display
 - `ParseArgs()` parses command-line arguments into typed action structs (`*Repl`, `*Web`, `*Prompt`, `*Status`, `*DumpManifests`, `*BootstrapPlan`, `*Agents`, `*Mcp`, `*Skills`, `*Auth`, etc.).
@@ -174,14 +174,14 @@ Built on the BubbleTea TUI framework:
 | `pager.go` | Scrollable text pager |
 | `theme.go` | Theme system (color schemes) |
 
-### `internal/webui/` — Browser UI and Local App API
+### `internal/webui/` — Runtime API for Flutter Clients
 - Exposes the same interactive runtime used by the BubbleTea REPL through an HTTP server (`webui.Serve`).
-- Serves a browser shell plus JSON APIs for session metadata, chat turns, pending user/permission questions, file tree browsing, diff views, chat history, session listing, lightweight terminal sessions, todo state, runtime settings, and plugin management.
+- Serves JSON, SSE, and WebSocket APIs for session metadata, chat turns, pending user/permission questions, file tree browsing, diff views, chat history, session listing, lightweight terminal sessions, todo state, runtime settings, and plugin management.
 - Consumes `config.WebUIConfig` for host/port selection, read-header timeout, file-tree depth limits, and chat-history limits. CLI flags override host/port for the current process; persisted settings provide defaults for later launches.
-- Supports `GET/POST /api/settings` to read/update Web UI settings in workspace settings, `GET /api/todos` to expose the local todo store, and `GET /api/plugins` plus `POST /api/plugins/{id}/enabled` to inspect and persist plugin enablement.
+- Supports `GET/POST /api/settings` to read/update runtime API settings in workspace settings, `GET /api/todos` to expose the local todo store, and `GET /api/plugins` plus `POST /api/plugins/{id}/enabled` to inspect and persist plugin enablement.
 - Re-discovers configured plugins for management views and writes enablement changes to settings; already-loaded runtime tool registrations are intentionally refreshed on the next runtime restart.
-- Serializes turn execution with a mutex so browser submissions reuse the same runtime/session safely.
-- Supports local CORS headers for browser clients and an optional `--open` flow to launch the default browser.
+- Serializes turn execution with a mutex so Flutter submissions reuse the same runtime/session safely.
+- Supports local CORS headers for Flutter web and an optional `--open` flow to launch the API health endpoint in the default browser.
 
 ### `clients/flutter/tastecode_ui/` — Desktop/Mobile Client Shell
 - A Flutter client provides a richer local UI, including chat, project/runtime status panels, workspace browsing, settings, plugin management, and desktop/macOS packaging.
@@ -189,7 +189,7 @@ Built on the BubbleTea TUI framework:
 - The empty-chat landing now uses the shared new-chat welcome banner across UI modes; GSD and Superpower capabilities remain available through commands/tools and side panels rather than replacing the central composer landing.
 - Project management keeps sidebar chat history scoped to the active workspace. Archived history IDs are filtered locally so late panel refreshes do not reinsert archived chats, and untouched "New chat" placeholders are hidden from project history.
 - Chat input accepts text plus temporary attachments. Picked/dropped files and images are copied into an app-owned temp upload directory; prompts expose only those temporary paths to the assistant and never the user's original source path. Temporary uploads are deleted after processing, when removed from queued input, and on client disposal.
-- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go Web UI API shapes (settings, todos, plugins, runtime/session metadata) and UI-side helpers for tool previews, attachment prompt composition, temporary upload cleanup, archive filtering, and status rendering.
+- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go runtime API shapes (settings, todos, plugins, runtime/session metadata) and UI-side helpers for tool previews, attachment prompt composition, temporary upload cleanup, archive filtering, and status rendering.
 - Release automation includes `make build-flutter-macos` for the Flutter release bundle and `make build-flutter-macos-dmg` for the script-driven macOS DMG packaging path.
 
 ### `internal/tools/` — Built-in Tool Implementations
@@ -297,7 +297,7 @@ The core loop lives in `ConversationRuntime.RunTurn()`:
 ```
 
 **Step by step:**
-1. **User Input**: The TUI, Web UI, prompt command, or Flutter-backed API captures user text and passes it to `RunTurn(ctx, input)`. Flutter attachment prompts include only temporary upload paths.
+1. **User Input**: The TUI, runtime API, prompt command, or Flutter client captures user text and passes it to `RunTurn(ctx, input)`. Flutter attachment prompts include only temporary upload paths.
 2. **Build Prompt**: System prompt is constructed from config + workspace context (CLAUDE.md, git status). Conversation history is assembled from the session's message list.
 3. **API Request**: Messages are sent via `api.Client.SendMessage()`, which returns a channel of stream events.
 4. **Stream Events**: Each event is handled:
@@ -494,7 +494,7 @@ Optional JSONL trace files are written alongside logs, capturing API calls, tool
 - **MCP restarts**: Stdio subprocesses that crash are automatically restarted.
 
 ### Doctor Diagnostics and Stored Failure Artifacts
-- Runtime tool failures are written through `runtime.NewToolErrorDiagnosticsRecorder`, injected via `WithToolErrorDiagnostics` in CLI/TUI flows and used by Web UI app-error capture.
+- Runtime tool failures are written through `runtime.NewToolErrorDiagnosticsRecorder`, injected via `WithToolErrorDiagnostics` in CLI/TUI flows and used by Flutter app-error capture.
 - Default REPL diagnostics live in the user-level doctor store (`~/.tastecode/doctor/<session-id>/`). Workspace/UI diagnostics can live under `<workspace>/.tastecode/diagnostics/<session-id>/`, with legacy workspace doctor artifacts under `<workspace>/.tastecode/doctor/<session-id>/` still scanned.
 - Both `tastecode doctor` and `/doctor` deduplicate sessions across those roots, prefer the newest issue file for duplicate session IDs, and expose all roots in text/JSON output so operators know where artifacts were found.
 - `BUG_REPORT.md` is generated or refreshed when failures are recorded and when doctor views inspect a session. It includes session metadata, grouped issue counts, artifact paths, and a Go runtime cost snapshot (version, OS/arch, CPU count, goroutines, heap, reserved memory, GC count).
@@ -522,7 +522,7 @@ The `config.Manager` type orchestrates this cascade and merges configurations at
 | Command | Description |
 |---|---|
 | `repl [flags]` | Start interactive REPL (main entry point) |
-| `web [flags]` | Start the browser UI backed by the same interactive runtime |
+| `web [flags]` | Start the runtime API used by Flutter clients |
 | `prompt "text"` | Send a single prompt and exit (non-interactive) |
 | `status` | Show current model, provider, and permission mode |
 | `doctor [session-id]` | Run diagnostics, list/inspect stored tool-error sessions, and generate `BUG_REPORT.md` |

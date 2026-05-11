@@ -1669,6 +1669,19 @@ class TasteCodeApi {
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeSettings> updateWorkspaceSettings(
+      WorkspaceSettingsPatch patch) async {
+    final response = await _client.post(
+      _uri('/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(patch.toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeSettings> updateRawSettings(
     String rawJson, {
     String scope = 'project',
@@ -1701,7 +1714,7 @@ class TasteCodeApi {
     if (!body.containsKey('permissionMode')) {
       throw TasteCodeApiException(
         426,
-        'Runtime server accepted settings but does not support permissionMode updates. Restart the TasteCode web runtime with the latest build.',
+        'Runtime server accepted settings but does not support permissionMode updates. Restart the TasteCode runtime API with the latest build.',
       );
     }
     return RuntimeSettings.fromJson(body);
@@ -1892,17 +1905,286 @@ class TasteCodeApiException implements Exception {
   String toString() => 'HTTP $statusCode: $body';
 }
 
+class WorkspaceSettingsEnvelope {
+  WorkspaceSettingsEnvelope({
+    required this.settings,
+    required this.secrets,
+    required this.schemaVersion,
+  });
+
+  factory WorkspaceSettingsEnvelope.defaults() => WorkspaceSettingsEnvelope(
+        settings: WorkspaceSettingsBody.defaults(),
+        secrets: const {},
+        schemaVersion: 1,
+      );
+
+  factory WorkspaceSettingsEnvelope.fromJson(Map<String, dynamic> json) {
+    return WorkspaceSettingsEnvelope(
+      settings: WorkspaceSettingsBody.fromJson(_jsonMap(json['settings'])),
+      secrets: {
+        for (final entry in _jsonMap(json['secrets']).entries)
+          entry.key: SettingsSecretState.fromJson(_jsonMap(entry.value)),
+      },
+      schemaVersion: _int(json['schemaVersion'], fallback: 1),
+    );
+  }
+
+  final WorkspaceSettingsBody settings;
+  final Map<String, SettingsSecretState> secrets;
+  final int schemaVersion;
+}
+
+class WorkspaceSettingsPatch {
+  WorkspaceSettingsPatch({required this.settings});
+
+  final WorkspaceSettingsBody settings;
+
+  Map<String, dynamic> toJson() => {'settings': settings.toJson()};
+}
+
+class WorkspaceSettingsBody {
+  WorkspaceSettingsBody({
+    required this.teamAgent,
+    required this.monitor,
+    required this.agentModelRouting,
+    required this.providers,
+    required this.models,
+    required this.performance,
+  });
+
+  factory WorkspaceSettingsBody.defaults() => WorkspaceSettingsBody(
+        teamAgent: TeamAgentSettings.defaults(),
+        monitor: MonitorSettingsView.defaults(),
+        agentModelRouting: const {'enabled': false},
+        providers: const {},
+        models: const {},
+        performance: const {},
+      );
+
+  factory WorkspaceSettingsBody.fromJson(Map<String, dynamic> json) {
+    return WorkspaceSettingsBody(
+      teamAgent: TeamAgentSettings.fromJson(_jsonMap(json['teamAgent'])),
+      monitor: MonitorSettingsView.fromJson(_jsonMap(json['monitor'])),
+      agentModelRouting:
+          Map<String, dynamic>.from(_jsonMap(json['agentModelRouting'])),
+      providers: Map<String, dynamic>.from(_jsonMap(json['providers'])),
+      models: Map<String, dynamic>.from(_jsonMap(json['models'])),
+      performance: Map<String, dynamic>.from(_jsonMap(json['performance'])),
+    );
+  }
+
+  final TeamAgentSettings teamAgent;
+  final MonitorSettingsView monitor;
+  final Map<String, dynamic> agentModelRouting;
+  final Map<String, dynamic> providers;
+  final Map<String, dynamic> models;
+  final Map<String, dynamic> performance;
+
+  Map<String, dynamic> toJson() => {
+        'teamAgent': teamAgent.toJson(),
+        'monitor': monitor.toJson(),
+        'agentModelRouting': agentModelRouting,
+        'providers': providers,
+        'models': models,
+        'performance': performance,
+      };
+}
+
+class TeamAgentSettings {
+  TeamAgentSettings({
+    required this.laneCount,
+    required this.isolateWorkspace,
+    required this.privacy,
+    required this.timeoutSeconds,
+    required this.defaultProvider,
+    required this.defaultModel,
+    required this.defaultBaseURL,
+    required this.defaultResponsibility,
+    required this.defaultComplexity,
+  });
+
+  factory TeamAgentSettings.defaults() => TeamAgentSettings(
+        laneCount: 3,
+        isolateWorkspace: true,
+        privacy: 'allow_cloud',
+        timeoutSeconds: 600,
+        defaultProvider: '',
+        defaultModel: '',
+        defaultBaseURL: '',
+        defaultResponsibility: '',
+        defaultComplexity: '',
+      );
+
+  factory TeamAgentSettings.fromJson(Map<String, dynamic> json) {
+    final defaults = TeamAgentSettings.defaults();
+    return TeamAgentSettings(
+      laneCount: _int(json['laneCount'], fallback: defaults.laneCount),
+      isolateWorkspace:
+          _bool(json['isolateWorkspace'], fallback: defaults.isolateWorkspace),
+      privacy: _string(json['privacy'], fallback: defaults.privacy),
+      timeoutSeconds:
+          _int(json['timeoutSeconds'], fallback: defaults.timeoutSeconds),
+      defaultProvider: _string(json['defaultProvider']),
+      defaultModel: _string(json['defaultModel']),
+      defaultBaseURL: _string(json['defaultBaseURL']),
+      defaultResponsibility: _string(json['defaultResponsibility']),
+      defaultComplexity: _string(json['defaultComplexity']),
+    );
+  }
+
+  final int laneCount;
+  final bool isolateWorkspace;
+  final String privacy;
+  final int timeoutSeconds;
+  final String defaultProvider;
+  final String defaultModel;
+  final String defaultBaseURL;
+  final String defaultResponsibility;
+  final String defaultComplexity;
+
+  TeamAgentSettings copyWith({
+    int? laneCount,
+    bool? isolateWorkspace,
+    String? privacy,
+    int? timeoutSeconds,
+    String? defaultProvider,
+    String? defaultModel,
+    String? defaultBaseURL,
+    String? defaultResponsibility,
+    String? defaultComplexity,
+  }) {
+    return TeamAgentSettings(
+      laneCount: laneCount ?? this.laneCount,
+      isolateWorkspace: isolateWorkspace ?? this.isolateWorkspace,
+      privacy: privacy ?? this.privacy,
+      timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+      defaultProvider: defaultProvider ?? this.defaultProvider,
+      defaultModel: defaultModel ?? this.defaultModel,
+      defaultBaseURL: defaultBaseURL ?? this.defaultBaseURL,
+      defaultResponsibility:
+          defaultResponsibility ?? this.defaultResponsibility,
+      defaultComplexity: defaultComplexity ?? this.defaultComplexity,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'laneCount': laneCount,
+        'isolateWorkspace': isolateWorkspace,
+        'privacy': privacy,
+        'timeoutSeconds': timeoutSeconds,
+        'defaultProvider': defaultProvider,
+        'defaultModel': defaultModel,
+        'defaultBaseURL': defaultBaseURL,
+        'defaultResponsibility': defaultResponsibility,
+        'defaultComplexity': defaultComplexity,
+      };
+}
+
+class MonitorSettingsView {
+  MonitorSettingsView({
+    required this.enabled,
+    required this.coordinatorURL,
+    required this.runtimeID,
+    required this.name,
+    required this.labels,
+    required this.snapshotIntervalMs,
+    required this.queueSize,
+  });
+
+  factory MonitorSettingsView.defaults() => MonitorSettingsView(
+        enabled: false,
+        coordinatorURL: '',
+        runtimeID: '',
+        name: '',
+        labels: const {},
+        snapshotIntervalMs: 5000,
+        queueSize: 128,
+      );
+
+  factory MonitorSettingsView.fromJson(Map<String, dynamic> json) {
+    final defaults = MonitorSettingsView.defaults();
+    return MonitorSettingsView(
+      enabled: _bool(json['enabled'], fallback: defaults.enabled),
+      coordinatorURL: _string(json['coordinatorURL']),
+      runtimeID: _string(json['runtimeID']),
+      name: _string(json['name']),
+      labels: {
+        for (final entry in _jsonMap(json['labels']).entries)
+          entry.key: _string(entry.value),
+      },
+      snapshotIntervalMs: _int(json['snapshotIntervalMs'],
+          fallback: defaults.snapshotIntervalMs),
+      queueSize: _int(json['queueSize'], fallback: defaults.queueSize),
+    );
+  }
+
+  final bool enabled;
+  final String coordinatorURL;
+  final String runtimeID;
+  final String name;
+  final Map<String, String> labels;
+  final int snapshotIntervalMs;
+  final int queueSize;
+
+  MonitorSettingsView copyWith({
+    bool? enabled,
+    String? coordinatorURL,
+    String? runtimeID,
+    String? name,
+    Map<String, String>? labels,
+    int? snapshotIntervalMs,
+    int? queueSize,
+  }) {
+    return MonitorSettingsView(
+      enabled: enabled ?? this.enabled,
+      coordinatorURL: coordinatorURL ?? this.coordinatorURL,
+      runtimeID: runtimeID ?? this.runtimeID,
+      name: name ?? this.name,
+      labels: labels ?? this.labels,
+      snapshotIntervalMs: snapshotIntervalMs ?? this.snapshotIntervalMs,
+      queueSize: queueSize ?? this.queueSize,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'coordinatorURL': coordinatorURL,
+        'runtimeID': runtimeID,
+        'name': name,
+        'labels': labels,
+        'snapshotIntervalMs': snapshotIntervalMs,
+        'queueSize': queueSize,
+      };
+}
+
+class SettingsSecretState {
+  SettingsSecretState({required this.configured, required this.source});
+
+  factory SettingsSecretState.fromJson(Map<String, dynamic> json) {
+    return SettingsSecretState(
+      configured: _bool(json['configured']),
+      source: _string(json['source']),
+    );
+  }
+
+  final bool configured;
+  final String source;
+}
+
 class RuntimeSettings {
   RuntimeSettings({
     required this.webUI,
     required this.permissionMode,
+    WorkspaceSettingsEnvelope? workspace,
+    this.restartRequired = false,
+    this.parseError = '',
     this.settingsPath = '',
     this.rawJson = '',
     this.projectSettingsPath = '',
     this.projectRawJson = '',
     this.userSettingsPath = '',
     this.userRawJson = '',
-  });
+  }) : workspace = workspace ?? WorkspaceSettingsEnvelope.defaults();
 
   factory RuntimeSettings.fromJson(Map<String, dynamic> json) {
     final settingsPath = _string(json['settingsPath']);
@@ -1922,11 +2204,17 @@ class RuntimeSettings {
       projectRawJson: _string(json['projectRawJson'], fallback: rawJson),
       userSettingsPath: _string(json['userSettingsPath']),
       userRawJson: _string(json['userRawJson']),
+      workspace: WorkspaceSettingsEnvelope.fromJson(json),
+      restartRequired: _bool(json['restartRequired']),
+      parseError: _string(json['parseError']),
     );
   }
 
   final WebUISettings webUI;
   final String permissionMode;
+  final WorkspaceSettingsEnvelope workspace;
+  final bool restartRequired;
+  final String parseError;
   final String settingsPath;
   final String rawJson;
   final String projectSettingsPath;
@@ -5705,10 +5993,16 @@ double _double(Object? value) {
   return double.tryParse(value?.toString() ?? '') ?? 0;
 }
 
-bool _bool(Object? value) {
+bool _bool(Object? value, {bool fallback = false}) {
   if (value is bool) {
     return value;
   }
-  final text = value?.toString().toLowerCase();
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString().toLowerCase();
+  if (text.isEmpty) {
+    return fallback;
+  }
   return text == 'true' || text == '1' || text == 'yes';
 }

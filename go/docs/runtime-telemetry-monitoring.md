@@ -79,7 +79,7 @@ jq -c 'select(.type=="session_trace") | {seq:.sequence,name:.name,attrs:.attribu
 
 ### Tool error diagnostics
 
-`runtime.ToolErrorDiagnosticsRecorder` persists failed tool executions and grouped issue summaries. It is attached to normal REPL and WebUI runtimes.
+`runtime.ToolErrorDiagnosticsRecorder` persists failed tool executions and grouped issue summaries. It is attached to normal REPL and runtime API processes.
 
 Default roots:
 
