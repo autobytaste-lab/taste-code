@@ -457,9 +457,19 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errText = ""
 			m.mergeStreamingAssistantOutput(msg.Result.Output)
 			if m.streamingAssistantContentEmpty() {
-				m.removeEmptyStreamingAssistant()
 				m.appendToolEntries(msg.Result.Tools, msg.Duration)
 				m.applyTurnDiffSummary(msg.TurnDiff)
+				if m.completeEmptyStreamingAssistantWithChangedFiles(msg.Duration, finish) {
+					m.finish = ""
+					m.llmOutputTokens = 0
+					m.llmTokenSpeed = 0
+					m.llmPromptTime = 0
+					m.llmTTFT = 0
+					m.llmDecodeTime = 0
+					m.scrollAfterHistoryChange()
+					return m, m.afterTurnCmd()
+				}
+				m.removeEmptyStreamingAssistant()
 				m.applyTurnChangedFilesToSummary()
 				m.finish = ""
 				m.scrollAfterHistoryChange()
@@ -2017,6 +2027,53 @@ func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
 	m.turnChangedStats = stats
 	m.turnChangedFiles = changedFilePathsFromSummaries(stats)
 	m.applyTurnChangedFilesToSummary()
+}
+
+func (m *bubbleREPLModel) completeEmptyStreamingAssistantWithChangedFiles(duration time.Duration, finish string) bool {
+	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 {
+		return false
+	}
+	content := changedFilesAssistantSummary(m.turnChangedFiles, m.turnChangedStats)
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
+		m.history = append(m.history, bubbleEntry{
+			Role:         "assistant",
+			Content:      content,
+			Duration:     duration,
+			Finish:       finish,
+			OutputTokens: m.llmOutputTokens,
+			TokenSpeed:   m.llmTokenSpeed,
+			PromptTime:   m.llmPromptTime,
+			TTFT:         m.llmTTFT,
+			DecodeTime:   m.llmDecodeTime,
+			ChangedFiles: append([]string(nil), m.turnChangedFiles...),
+			ChangedStats: append([]changedFileSummary(nil), m.turnChangedStats...),
+		})
+		m.turnSummaryIndex = len(m.history) - 1
+		return true
+	}
+	if strings.TrimSpace(m.history[idx].Content) != "" {
+		return false
+	}
+	m.history[idx].Content = content
+	m.finishStreamingAssistant(duration, finish)
+	return true
+}
+
+func changedFilesAssistantSummary(files []string, stats []changedFileSummary) string {
+	stats = normalizeChangedFileSummaries(stats, files)
+	count := len(stats)
+	if count == 0 {
+		count = len(uniqueStrings(files))
+	}
+	if count <= 0 {
+		return "Turn completed."
+	}
+	label := "files"
+	if count == 1 {
+		label = "file"
+	}
+	return fmt.Sprintf("Turn completed with %d changed %s.", count, label)
 }
 
 func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
@@ -4831,11 +4888,13 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 			return lines
 		}
 	case "write_file", "write":
-		if lines := formatWriteToolOutput(parsed, showOutput); len(lines) > 0 {
+		input, _ := parseJSONMap(entry.ToolInput)
+		if lines := formatWriteToolOutputWithInput(parsed, input, showOutput); len(lines) > 0 {
 			return lines
 		}
 	case "edit_file", "edit":
-		if lines := formatEditToolOutput(parsed, showOutput); len(lines) > 0 {
+		input, _ := parseJSONMap(entry.ToolInput)
+		if lines := formatEditToolOutputWithInput(parsed, input, showOutput); len(lines) > 0 {
 			return lines
 		}
 	case "read_file", "read":
@@ -4875,12 +4934,14 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		return nil
 	case "write_file", "write":
 		if parsed, ok := parseJSONMap(content); ok {
-			return formatWriteToolOutput(parsed, false)
+			input, _ := parseJSONMap(entry.ToolInput)
+			return formatWriteToolOutputWithInput(parsed, input, false)
 		}
 		return nil
 	case "edit_file", "edit":
 		if parsed, ok := parseJSONMap(content); ok {
-			return formatEditToolOutput(parsed, false)
+			input, _ := parseJSONMap(entry.ToolInput)
+			return formatEditToolOutputWithInput(parsed, input, false)
 		}
 		return nil
 	case "todowrite", "todo_write", "todos", "todo":
@@ -5474,23 +5535,75 @@ func bashCommandForDisplay(output map[string]interface{}, input string) string {
 }
 
 func formatWriteToolOutput(parsed map[string]interface{}, showFull bool) []string {
-	path := firstStringField(parsed, "path", "filePath", "file_path")
+	return formatWriteToolOutputWithInput(parsed, nil, showFull)
+}
+
+func formatWriteToolOutputWithInput(parsed map[string]interface{}, input map[string]interface{}, showFull bool) []string {
+	path := firstToolHeaderString(parsed, input, "path", "filePath", "file_path", "filename", "filepath")
 	if path == "" {
 		return nil
 	}
-	summary := path + "  written"
-	lineCount := 0
-	if content := stringField(parsed, "content"); content != "" {
-		lineCount = len(strings.Split(strings.TrimRight(content, "\n"), "\n"))
+	content := firstStringField(parsed, "content", "text", "body")
+	if content == "" && input != nil {
+		content = firstStringField(input, "content", "text", "body")
 	}
+	summary := path + "  written"
+	lineCount := countWrittenContentLines(content)
 	if lineCount > 0 {
 		summary = fmt.Sprintf("%s  wrote %d lines", path, lineCount)
 	}
-	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
+	lines := []string{summary}
+	lines = append(lines, formatWriteToolResultDataInfoLines(parsed)...)
+	if patchLines := formatStructuredPatchLines(parsed, showFull); len(patchLines) > 0 {
+		lines = append(lines, "Code changes")
+		lines = append(lines, patchLines...)
+	}
+	if len(lines) > 1 || !showFull || content == "" {
+		return lines
+	}
+	lines = append(lines, "Code changes")
+	for _, line := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
+		lines = append(lines, "+  "+line)
+	}
+	return lines
+}
+
+func formatWriteToolResultDataInfoLines(parsed map[string]interface{}) []string {
+	if parsed == nil {
+		return nil
+	}
+	lines := make([]string, 0, 2)
+	for _, key := range []string{"data", "info"} {
+		value, ok := parsed[key]
+		if !ok {
+			continue
+		}
+		summary := summarizeGenericToolValue(value)
+		if summary == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s %s", humanizeToolKey(key), summary))
+	}
+	return lines
+}
+
+func countWrittenContentLines(content string) int {
+	if content == "" {
+		return 0
+	}
+	trimmed := strings.TrimRight(content, "\n")
+	if trimmed == "" {
+		return 0
+	}
+	return len(strings.Split(trimmed, "\n"))
 }
 
 func formatEditToolOutput(parsed map[string]interface{}, showFull bool) []string {
-	path := firstStringField(parsed, "path", "filePath", "file_path")
+	return formatEditToolOutputWithInput(parsed, nil, showFull)
+}
+
+func formatEditToolOutputWithInput(parsed map[string]interface{}, input map[string]interface{}, showFull bool) []string {
+	path := firstToolHeaderString(parsed, input, "path", "filePath", "file_path", "filename", "filepath")
 	if path == "" {
 		path = "file"
 	}
@@ -5498,7 +5611,64 @@ func formatEditToolOutput(parsed map[string]interface{}, showFull bool) []string
 	if patch, ok := parsed["structuredPatch"].([]interface{}); ok && len(patch) > 0 {
 		summary = fmt.Sprintf("%s  updated with %d hunks", path, len(patch))
 	}
-	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
+	lines := []string{summary}
+	patchLines := formatStructuredPatchLines(parsed, showFull)
+	if len(patchLines) == 0 {
+		patchLines = formatEditToolInputDiffLines(input, showFull)
+	}
+	if len(patchLines) > 0 {
+		lines = append(lines, "Code changes")
+		lines = append(lines, patchLines...)
+	}
+	return lines
+}
+
+func formatEditToolInputDiffLines(input map[string]interface{}, showFull bool) []string {
+	if input == nil {
+		return nil
+	}
+	oldText := firstStringField(input, "old_string", "oldString", "old", "before")
+	newText := firstStringField(input, "new_string", "newString", "new", "after")
+	if oldText == "" && newText == "" {
+		return nil
+	}
+	oldLines := strings.Split(strings.TrimRight(oldText, "\n"), "\n")
+	newLines := strings.Split(strings.TrimRight(newText, "\n"), "\n")
+	if oldText == "" {
+		oldLines = nil
+	}
+	if newText == "" {
+		newLines = nil
+	}
+	lines := []string{fmt.Sprintf("@@ -1,%d +1,%d @@", max(1, len(oldLines)), max(1, len(newLines)))}
+	const previewLimit = 18
+	limit := previewLimit
+	if showFull {
+		limit = int(^uint(0) >> 1)
+	}
+	hidden := 0
+	oldNo := 1
+	for _, line := range oldLines {
+		if len(lines) < limit {
+			lines = append(lines, fmt.Sprintf("- %4d | %s", oldNo, line))
+		} else {
+			hidden++
+		}
+		oldNo++
+	}
+	newNo := 1
+	for _, line := range newLines {
+		if len(lines) < limit {
+			lines = append(lines, fmt.Sprintf("+ %4d | %s", newNo, line))
+		} else {
+			hidden++
+		}
+		newNo++
+	}
+	if hidden > 0 {
+		lines = append(lines, fmt.Sprintf("... %d diff lines hidden (ctrl+o)", hidden))
+	}
+	return lines
 }
 
 func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []string {

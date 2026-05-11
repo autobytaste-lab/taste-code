@@ -43,9 +43,13 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
         id: 'approvals',
         mode: _IosMobileRightPanelMode.approvals,
         label: 'Approvals',
-        icon: Icons.task_alt,
+        icon: Icons.check_circle_outline,
         selected: selectedMode == _IosMobileRightPanelMode.approvals,
         closable: false,
+        useCase:
+            'Answer permission requests and runtime questions from mobile.',
+        guide:
+            'Approvals shows only real pending questions. If it is empty, there is nothing to approve.',
         onTap: () => onSelected(_IosMobileRightPanelMode.approvals),
       ),
       RightSidebarTabDescriptor(
@@ -55,6 +59,9 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
         icon: Icons.rate_review_outlined,
         selected: selectedMode == _IosMobileRightPanelMode.review,
         closable: false,
+        useCase: 'Check recent tool calls and review activity.',
+        guide:
+            'Review lists recent runtime tools so you can decide whether the agent is making progress or needs correction.',
         onTap: () => onSelected(_IosMobileRightPanelMode.review),
       ),
       RightSidebarTabDescriptor(
@@ -64,15 +71,23 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
         icon: Icons.dns_outlined,
         selected: selectedMode == _IosMobileRightPanelMode.runtime,
         closable: false,
+        useCase:
+            'See connection, workspace, provider, permission, and push status.',
+        guide:
+            'Runtime is a live status view. Refresh it when the connection, provider, or push registration looks stale.',
         onTap: () => onSelected(_IosMobileRightPanelMode.runtime),
       ),
       RightSidebarTabDescriptor(
         id: 'settings',
         mode: _IosMobileRightPanelMode.settings,
         label: 'Settings',
-        icon: Icons.tune,
+        icon: Icons.tune_rounded,
         selected: selectedMode == _IosMobileRightPanelMode.settings,
         closable: false,
+        useCase:
+            'Refresh runtime, register push, or forget the paired runtime.',
+        guide:
+            'Settings contains actions, not instructions. Use the info icon for guidance, then run only the action you need.',
         onTap: () => onSelected(_IosMobileRightPanelMode.settings),
       ),
     ];
@@ -95,7 +110,7 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
     final asks = _pendingRuntimeAsks();
     if (asks.isEmpty) {
       return const _IosRightPanelEmptyState(
-        icon: Icons.task_alt,
+        icon: Icons.check_circle_outline,
         title: 'No pending approvals',
         body: 'Runtime questions and permission requests will appear here.',
       );
@@ -144,7 +159,7 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
             icon: tool.isError
                 ? Icons.error_outline
                 : tool.running
-                    ? Icons.sync
+                    ? Icons.sync_rounded
                     : Icons.build_circle_outlined,
             iconColor: tool.isError
                 ? _red
@@ -177,7 +192,9 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
     return Column(
       children: [
         _IosRightPanelTile(
-          icon: _refreshing ? Icons.sync : Icons.power_settings_new,
+          icon: _refreshing
+              ? Icons.sync_rounded
+              : Icons.power_settings_new_rounded,
           iconColor: _status.toLowerCase().contains('offline') ? _red : _green,
           title: _status,
           subtitle: _api.baseUrl,
@@ -219,7 +236,7 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh),
+                : const Icon(Icons.refresh_rounded, size: _iosSmallIconSize),
             label: Text(_refreshing ? 'Refreshing' : 'Refresh runtime'),
           ),
         ),
@@ -231,7 +248,7 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
     return Column(
       children: [
         _IosRightPanelAction(
-          icon: Icons.refresh,
+          icon: Icons.refresh_rounded,
           title: 'Refresh runtime',
           subtitle: _api.baseUrl,
           onPressed: _refreshRuntime,
@@ -296,9 +313,8 @@ class _IosRightPanelSheet extends StatelessWidget {
         constraints: BoxConstraints(maxHeight: height),
         child: Container(
           decoration: const BoxDecoration(
-            color: Color(0xff111318),
+            color: _sidebarBackground,
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border(top: BorderSide(color: Color(0xff2c3240))),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -329,12 +345,17 @@ class _IosRightPanelSheet extends StatelessWidget {
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.close, color: _muted),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: _muted,
+                        size: _iosActionIconSize,
+                      ),
                     ),
                   ],
                 ),
               ),
               _IosRightPanelTabBar(tabs: tabs),
+              _IosRightPanelUseCase(tabs: tabs),
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
@@ -347,6 +368,92 @@ class _IosRightPanelSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+class _IosRightPanelUseCase extends StatelessWidget {
+  const _IosRightPanelUseCase({required this.tabs});
+
+  final List<RightSidebarTabDescriptor<_IosMobileRightPanelMode>> tabs;
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = tabs
+        .where((tab) => tab.selected)
+        .cast<RightSidebarTabDescriptor<_IosMobileRightPanelMode>?>()
+        .firstOrNull;
+    final useCase = (tab?.useCase ?? '').trim();
+    if (tab == null || useCase.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+      child: Row(
+        children: [
+          Icon(tab.icon, color: _yellow, size: _iosSmallIconSize),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              useCase,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 13, height: 1.25),
+            ),
+          ),
+          if ((tab.guide ?? '').trim().isNotEmpty)
+            IconButton(
+              key: ValueKey('ios-right-panel-info-${tab.id}'),
+              tooltip: 'About ${tab.label}',
+              onPressed: () => _showIosRightPanelGuide(context, tab),
+              icon: const Icon(Icons.info_outline_rounded, color: _muted),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _showIosRightPanelGuide(
+  BuildContext context,
+  RightSidebarTabDescriptor<_IosMobileRightPanelMode> tab,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: _surface,
+    showDragHandle: true,
+    builder: (context) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(tab.icon, color: _yellow),
+              const SizedBox(width: 10),
+              Text(
+                tab.label,
+                style: const TextStyle(
+                  color: _text,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            tab.useCase ?? '',
+            style: const TextStyle(color: _text, fontSize: 14, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            tab.guide ?? 'No guide is available for this tab yet.',
+            style: const TextStyle(color: _muted, fontSize: 13, height: 1.35),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _IosRightPanelTabBar extends StatelessWidget {
@@ -368,21 +475,20 @@ class _IosRightPanelTabBar extends StatelessWidget {
           return ChoiceChip(
             selected: tab.selected,
             onSelected: (_) => tab.onTap?.call(),
+            showCheckmark: false,
             avatar: Icon(
               tab.icon,
-              size: 18,
-              color: tab.selected ? const Color(0xff181818) : _muted,
+              size: _iosSmallIconSize,
+              color: tab.selected ? _yellow : _muted,
             ),
             label: Text(tab.label),
             labelStyle: TextStyle(
-              color: tab.selected ? const Color(0xff181818) : _text,
+              color: tab.selected ? _yellow : _text,
               fontWeight: FontWeight.w600,
             ),
-            selectedColor: _yellow,
-            backgroundColor: const Color(0xff1b1f28),
-            side: BorderSide(
-              color: tab.selected ? _yellow : const Color(0xff343b4a),
-            ),
+            selectedColor: Colors.transparent,
+            backgroundColor: Colors.transparent,
+            side: BorderSide.none,
             shape: const StadiumBorder(),
           );
         },
@@ -411,19 +517,14 @@ class _IosRightPanelTile extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xff171b24),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xff2a3140)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: iconColor, size: 22),
-              const SizedBox(width: 12),
+              Icon(icon, color: iconColor, size: _iosActionIconSize),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -484,17 +585,20 @@ class _IosRightPanelAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xff171b24),
-      borderRadius: BorderRadius.circular(18),
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         onTap: onPressed,
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Icon(icon, color: destructive ? _red : _yellow, size: 22),
-              const SizedBox(width: 12),
+              Icon(
+                icon,
+                color: destructive ? _red : _yellow,
+                size: _iosActionIconSize,
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -517,7 +621,11 @@ class _IosRightPanelAction extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: _muted),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: _muted,
+                size: _iosActionIconSize,
+              ),
             ],
           ),
         ),
@@ -542,15 +650,10 @@ class _IosRightPanelEmptyState extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xff171b24),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xff2a3140)),
-      ),
       child: Column(
         children: [
-          Icon(icon, color: _yellow, size: 28),
-          const SizedBox(height: 12),
+          Icon(icon, color: _yellow, size: _iosNavIconSize),
+          const SizedBox(height: 10),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -600,11 +703,6 @@ class _IosRightPanelMetricGrid extends StatelessWidget {
         final metric = metrics[index];
         return Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xff171b24),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xff2a3140)),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,

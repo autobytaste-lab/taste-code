@@ -92,9 +92,7 @@ class _Header extends StatelessWidget {
     required this.terminalVisible,
     required this.developerLogsVisible,
     required this.titleBarInset,
-    required this.uiMode,
     required this.mobileLayout,
-    required this.onToggleMode,
     required this.onToggleLeftSidebar,
     required this.onToggleReviewPanel,
     required this.onNewChat,
@@ -120,9 +118,7 @@ class _Header extends StatelessWidget {
   final bool terminalVisible;
   final bool developerLogsVisible;
   final double titleBarInset;
-  final TasteCodeUIMode uiMode;
   final bool mobileLayout;
-  final VoidCallback onToggleMode;
   final VoidCallback onToggleLeftSidebar;
   final VoidCallback onToggleReviewPanel;
   final VoidCallback onNewChat;
@@ -262,23 +258,6 @@ class _Header extends StatelessWidget {
             ],
             if (!narrow && (superpower?.active ?? false)) ...[
               _SuperpowerGateBadge(status: superpower!),
-              const SizedBox(width: 8),
-            ],
-            if (narrow) ...[
-              _HeaderIconButton(
-                tooltip: tasteCodeUIModeTooltip(uiMode),
-                icon: switch (uiMode) {
-                  TasteCodeUIMode.gsd => Icons.route_outlined,
-                  TasteCodeUIMode.superpower => Icons.bolt_outlined,
-                  TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-                },
-                selected: uiMode != TasteCodeUIMode.defaultMode,
-                onPressed: onToggleMode,
-              ),
-              const SizedBox(width: 6),
-            ] else ...[
-              const SizedBox(width: 8),
-              _ModeBadge(mode: uiMode, onPressed: onToggleMode),
               const SizedBox(width: 8),
             ],
             if (!narrow)
@@ -469,67 +448,6 @@ class _ServerStatusIndicator extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
           ),
           child: Icon(Icons.circle, size: dotSize, color: color),
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeBadge extends StatelessWidget {
-  const _ModeBadge({required this.mode, required this.onPressed});
-
-  final TasteCodeUIMode mode;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = mode != TasteCodeUIMode.defaultMode;
-    final mobile = _isMobileLayout(context);
-    final height = mobile ? 30.0 : 24.0;
-    final horizontalPadding = mobile ? 11.0 : 8.0;
-    final iconSize = mobile ? 14.0 : 12.0;
-    final fontSize = mobile ? 12.0 : 11.0;
-    final icon = switch (mode) {
-      TasteCodeUIMode.gsd => Icons.route_outlined,
-      TasteCodeUIMode.superpower => Icons.bolt_outlined,
-      TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-    };
-    return Tooltip(
-      message: tasteCodeUIModeTooltip(mode),
-      child: Listener(
-        key: const ValueKey('mode-toggle-badge'),
-        behavior: HitTestBehavior.opaque,
-        onPointerUp: (_) => onPressed(),
-        child: Container(
-          height: height,
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0x1ff0d35a) : const Color(0x0fffffff),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color:
-                  selected ? const Color(0x66f0d35a) : const Color(0x223b4352),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: iconSize,
-                color: selected ? _yellow : _muted,
-              ),
-              SizedBox(width: mobile ? 6 : 5),
-              Text(
-                tasteCodeUIModeLabel(mode),
-                style: TextStyle(
-                  color: selected ? _yellow : _muted,
-                  fontSize: fontSize,
-                  fontWeight: _appFontWeight,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -3249,6 +3167,13 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
+    final previewUrls = detectLocalPreviewUrls(
+      display.tools.map((toolDisplay) {
+        final tool = toolDisplay.tool;
+        return '${tool.input}\n${terminalToolDisplayOutput(tool)}';
+      }).join('\n'),
+      sourceKey: latestTool?.key ?? '',
+    );
     final controls = widget.turnChangeControls;
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
@@ -3344,6 +3269,13 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   fontSize: 12,
                   height: 1.25,
                 ),
+              ),
+            ],
+            if (!_expanded && previewUrls.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _ToolBrowserPreviewActions(
+                urls: previewUrls,
+                onOpenBrowserTarget: widget.onOpenBrowserTarget,
               ),
             ],
             if (!_expanded && imageRefs.isNotEmpty) ...[
@@ -4099,7 +4031,14 @@ class _CompactToolDetail extends StatelessWidget {
       [tool],
       workspacePath: workspacePath,
     );
+    final rawDiff = extractToolRawDiff(tool, workspacePath: workspacePath);
+    final diffFiles = parseReviewDiffFiles(rawDiff).take(3).toList();
+    final hasDiffPreview = diffFiles.isNotEmpty;
     final details = buildToolFriendlyDetails(tool)
+        .where((detail) =>
+            !hasDiffPreview ||
+            !const {'content', 'old string', 'new string', 'patch'}
+                .contains(detail.label.trim().toLowerCase()))
         .map((detail) => ToolFriendlyDetail(
               label: detail.label,
               value: previewText(detail.value, max: 260),
@@ -4126,7 +4065,11 @@ class _CompactToolDetail extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
-          if (patchLines.isNotEmpty) ...[
+          if (hasDiffPreview) ...[
+            _ToolCodeChangesPreview(diffFiles: diffFiles),
+            const SizedBox(height: 8),
+          ],
+          if (!hasDiffPreview && patchLines.isNotEmpty) ...[
             for (final line in patchLines) _PatchPreviewLine(line: line),
             const SizedBox(height: 8),
           ],
@@ -4152,6 +4095,145 @@ class _CompactToolDetail extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _ToolCodeChangesPreview extends StatelessWidget {
+  const _ToolCodeChangesPreview({required this.diffFiles});
+
+  final List<ReviewDiffFile> diffFiles;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayedFiles = diffFiles.take(3).toList();
+    final totalAdded = diffFiles.fold<int>(0, (sum, file) => sum + file.added);
+    final totalRemoved =
+        diffFiles.fold<int>(0, (sum, file) => sum + file.removed);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: const Color(0x10191923),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0x303b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.difference_outlined, size: 14, color: _yellow),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Code changes',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _text,
+                    fontSize: 12,
+                    fontWeight: _appStrongFontWeight,
+                  ),
+                ),
+              ),
+              Text(
+                '${diffFiles.length} ${diffFiles.length == 1 ? 'file' : 'files'}',
+                style: const TextStyle(color: _muted, fontSize: 11),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '+$totalAdded',
+                style: const TextStyle(
+                  color: _green,
+                  fontSize: 11,
+                  fontWeight: _appStrongFontWeight,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '-$totalRemoved',
+                style: const TextStyle(
+                  color: _red,
+                  fontSize: 11,
+                  fontWeight: _appStrongFontWeight,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var index = 0; index < displayedFiles.length; index++) ...[
+            _ToolDiffFilePreview(file: displayedFiles[index]),
+            if (index != displayedFiles.length - 1) const SizedBox(height: 8),
+          ],
+          if (diffFiles.length > displayedFiles.length) ...[
+            const SizedBox(height: 7),
+            Text(
+              '+${diffFiles.length - displayedFiles.length} more changed ${diffFiles.length - displayedFiles.length == 1 ? 'file' : 'files'}',
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolDiffFilePreview extends StatelessWidget {
+  const _ToolDiffFilePreview({required this.file});
+
+  final ReviewDiffFile file;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = file.lines.take(18).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                file.path,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _text,
+                  fontSize: 12,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '+${file.added}',
+              style: const TextStyle(
+                color: _green,
+                fontSize: 11,
+                fontWeight: _appStrongFontWeight,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '-${file.removed}',
+              style: const TextStyle(
+                color: _red,
+                fontSize: 11,
+                fontWeight: _appStrongFontWeight,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _DiffCodeBlock(lines: lines),
+        if (file.lines.length > lines.length) ...[
+          const SizedBox(height: 5),
+          Text(
+            '${file.lines.length - lines.length} more diff ${file.lines.length - lines.length == 1 ? 'line' : 'lines'}',
+            style: const TextStyle(color: _muted, fontSize: 11),
+          ),
+        ],
+      ],
     );
   }
 }

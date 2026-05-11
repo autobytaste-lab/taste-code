@@ -32,7 +32,11 @@ extension _TasteCodeIosPairingScreen on _TasteCodeIosHomeState {
                 decoration: const InputDecoration(
                   labelText: 'Runtime URL',
                   hintText: 'https://your-runtime.example.com',
-                  prefixIcon: Icon(Icons.link),
+                  prefixIcon: Icon(
+                    Icons.link_rounded,
+                    size: _iosSmallIconSize,
+                  ),
+                  prefixIconConstraints: BoxConstraints(minWidth: 36),
                 ),
               ),
               const SizedBox(height: 12),
@@ -45,20 +49,28 @@ extension _TasteCodeIosPairingScreen on _TasteCodeIosHomeState {
                 decoration: const InputDecoration(
                   labelText: 'Pairing code',
                   hintText: '123456',
-                  prefixIcon: Icon(Icons.pin_outlined),
+                  prefixIcon: Icon(
+                    Icons.pin_outlined,
+                    size: _iosSmallIconSize,
+                  ),
+                  prefixIconConstraints: BoxConstraints(minWidth: 36),
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
+              TextButton.icon(
                 key: const ValueKey('ios-pair-button'),
                 onPressed: _pairing ? null : _pairRuntime,
+                style: TextButton.styleFrom(
+                  foregroundColor: _yellow,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
                 icon: _pairing
                     ? const SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.ios_share),
+                    : const Icon(Icons.ios_share, size: _iosSmallIconSize),
                 label: Text(_pairing ? 'Pairing' : 'Pair Mac Runtime'),
               ),
             ],

@@ -151,10 +151,9 @@ void main() {
   test('terminalToolDisplayOutput cleans wrapped bash failure JSON', () {
     final bashResult = jsonEncode({
       'stdout': 'first line\n',
-      'stderr':
-          'go: cannot find main module, but found .git/config in /repo\n'
-              '\tto create a module there, run:\n'
-              '\tgo mod init\n',
+      'stderr': 'go: cannot find main module, but found .git/config in /repo\n'
+          '\tto create a module there, run:\n'
+          '\tgo mod init\n',
       'interrupted': false,
       'returnCodeInterpretation': 'exit_code:1',
       'noOutputExpected': false,
@@ -174,7 +173,9 @@ void main() {
 
     final display = terminalToolDisplayOutput(tool);
 
-    expect(display, 'first line\n'
+    expect(
+        display,
+        'first line\n'
         'go: cannot find main module, but found .git/config in /repo\n'
         '\tto create a module there, run:\n'
         '\tgo mod init');
@@ -227,7 +228,8 @@ void main() {
     expect(display, isNot(contains('{"stdout"')));
   });
 
-  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent', () {
+  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent',
+      () {
     final tool = RuntimeTool(
       id: 'call-3',
       name: 'bash',
@@ -694,9 +696,10 @@ void main() {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
-      'Switch to GSD Product Builder mode',
+      'Current mode: Default. Change workflow mode.',
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.defaultMode),
@@ -708,6 +711,10 @@ void main() {
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      TasteCodeUIMode.design,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.design),
       TasteCodeUIMode.defaultMode,
     );
 
@@ -2051,6 +2058,29 @@ void main() {
     expect(chat.messages.first.role, MessageRole.user);
     expect(chat.messages.last.role, MessageRole.assistant);
     expect(chat.preview, 'Done');
+    expect(chat.superpowerBootstrapped, isFalse);
+  });
+
+  test('ProjectChatConversation infers saved Superpower bootstrap', () {
+    final slashConversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-1',
+      'title': 'Superpower',
+      'messages': [
+        {'role': 'user', 'text': '/superpower run brainstorming "Build UI"'},
+      ],
+    });
+    final displayConversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-2',
+      'title': 'Superpower display',
+      'messages': [
+        {'role': 'user', 'text': 'superpower: "Build UI"'},
+      ],
+    });
+
+    expect(
+        slashConversation.toChatConversation().superpowerBootstrapped, isTrue);
+    expect(displayConversation.toChatConversation().superpowerBootstrapped,
+        isTrue);
   });
 
   test('formatChatConversationTranscript copies readable chat content', () {
@@ -2233,6 +2263,41 @@ void main() {
     final visible = filterArchivedChatHistory(history, {'chat-a'});
 
     expect(visible.map((item) => item.chatId), ['chat-b']);
+  });
+
+  test('project chat history helpers keep first non-archived item per chat id',
+      () {
+    final history = [
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-a',
+        'title': 'First A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': ' chat-a ',
+        'title': 'Duplicate A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': '',
+        'title': 'Missing id',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-b',
+        'title': 'B',
+        'preview': '',
+      }),
+    ];
+
+    expect(
+      dedupeProjectChatHistory(history).map((item) => item.title),
+      ['First A', 'B'],
+    );
+    expect(
+      filterArchivedChatHistory(history, {'chat-b'}).map((item) => item.title),
+      ['First A'],
+    );
   });
 
   test('workforce snapshot parses team agents and conversation lines', () {

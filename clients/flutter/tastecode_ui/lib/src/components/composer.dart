@@ -1913,7 +1913,9 @@ class _Composer extends StatelessWidget {
     required this.queuedInputs,
     required this.dropActive,
     required this.mobileLayout,
+    required this.uiMode,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
+    required this.onSelectUIMode,
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
     required this.onFilesDropped,
@@ -1947,7 +1949,9 @@ class _Composer extends StatelessWidget {
   final List<QueuedChatInput> queuedInputs;
   final bool dropActive;
   final bool mobileLayout;
+  final TasteCodeUIMode uiMode;
   final EdgeInsetsGeometry padding;
+  final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
   final ValueChanged<List<XFile>> onFilesDropped;
@@ -2022,6 +2026,7 @@ class _Composer extends StatelessWidget {
                         controller: controller,
                         focusNode: focusNode,
                         mobileLayout: false,
+                        uiMode: uiMode,
                         onSubmit: onSubmit,
                       ),
                       const SizedBox(height: 10),
@@ -2033,9 +2038,11 @@ class _Composer extends StatelessWidget {
                         busy: busy,
                         attachments: attachments,
                         permissionMode: permissionMode,
+                        uiMode: uiMode,
                         contextWindow: contextWindow,
                         onPickAttachments: onPickAttachments,
                         onSelectPermissionMode: onSelectPermissionMode,
+                        onSelectUIMode: onSelectUIMode,
                         onStopTurn: onStopTurn,
                         onSubmit: onSubmit,
                       ),
@@ -2147,6 +2154,7 @@ class _Composer extends StatelessWidget {
                               controller: controller,
                               focusNode: focusNode,
                               mobileLayout: true,
+                              uiMode: uiMode,
                               onSubmit: onSubmit,
                             ),
                           ),
@@ -2183,6 +2191,12 @@ class _Composer extends StatelessWidget {
                         child: _MobileQuickActionScroller(
                           onInsertQuickPrompt: onInsertQuickPrompt,
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      _WorkflowModeMenu(
+                        value: uiMode,
+                        onSelected: onSelectUIMode,
+                        compact: true,
                       ),
                       const SizedBox(width: 8),
                       _PermissionModeMenu(
@@ -2224,16 +2238,28 @@ class _ComposerTextInput extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.mobileLayout,
+    required this.uiMode,
     required this.onSubmit,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool mobileLayout;
+  final TasteCodeUIMode uiMode;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
+    final superpowerMode = uiMode == TasteCodeUIMode.superpower;
+    final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
+    final skillPrefixMode = superpowerMode || pluginMcpMode;
+    final skillPrefixColor = _workflowModeColor(uiMode);
+    final skillPrefixLabel = superpowerMode ? 'superpower:' : 'skill:';
+    final inputStyle = DefaultTextStyle.of(context).style.copyWith(
+          color: _text,
+          fontSize: mobileLayout ? 15 : null,
+          fontWeight: _appFontWeight,
+        );
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.enter, meta: true): ActivateIntent(),
@@ -2251,37 +2277,77 @@ class _ComposerTextInput extends StatelessWidget {
             },
           ),
         },
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          minLines: 1,
-          maxLines: mobileLayout ? 4 : 5,
-          keyboardType: TextInputType.multiline,
-          textInputAction:
-              mobileLayout ? TextInputAction.send : TextInputAction.newline,
-          decoration: InputDecoration(
-            hintText: mobileLayout
-                ? 'Ask TasteCode'
-                : 'Ask for follow-up changes or drop files',
-            hintStyle: const TextStyle(color: _muted),
-            border: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(
-              vertical: mobileLayout ? 9 : 0,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (skillPrefixMode) ...[
+              Padding(
+                padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: skillPrefixColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: skillPrefixColor.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    skillPrefixLabel,
+                    style: TextStyle(
+                      color: skillPrefixColor,
+                      fontSize: 12,
+                      fontWeight: _appStrongFontWeight,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                minLines: 1,
+                maxLines: mobileLayout ? 4 : 5,
+                keyboardType: TextInputType.multiline,
+                textInputAction: mobileLayout
+                    ? TextInputAction.send
+                    : TextInputAction.newline,
+                style: inputStyle,
+                decoration: InputDecoration(
+                  hintText: superpowerMode
+                      ? 'Describe what Superpower should help with'
+                      : pluginMcpMode
+                          ? 'Describe the plugin or MCP integration'
+                          : mobileLayout
+                              ? 'Ask TasteCode'
+                              : 'Ask for follow-up changes or drop files',
+                  hintStyle: const TextStyle(color: _muted),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    vertical: mobileLayout ? 9 : 0,
+                  ),
+                ),
+                onSubmitted: (_) => onSubmit(),
+                onChanged: (value) {
+                  if (!mobileLayout || !value.endsWith('\n')) {
+                    return;
+                  }
+                  final next = value.replaceFirst(RegExp(r'\n+$'), '');
+                  controller.value = TextEditingValue(
+                    text: next,
+                    selection: TextSelection.collapsed(offset: next.length),
+                  );
+                  onSubmit();
+                },
+              ),
             ),
-          ),
-          onSubmitted: (_) => onSubmit(),
-          onChanged: (value) {
-            if (!mobileLayout || !value.endsWith('\n')) {
-              return;
-            }
-            final next = value.replaceFirst(RegExp(r'\n+$'), '');
-            controller.value = TextEditingValue(
-              text: next,
-              selection: TextSelection.collapsed(offset: next.length),
-            );
-            onSubmit();
-          },
+          ],
         ),
       ),
     );
@@ -2418,9 +2484,11 @@ class _ComposerFooter extends StatelessWidget {
     required this.busy,
     required this.attachments,
     required this.permissionMode,
+    required this.uiMode,
     required this.contextWindow,
     required this.onPickAttachments,
     required this.onSelectPermissionMode,
+    required this.onSelectUIMode,
     required this.onStopTurn,
     required this.onSubmit,
   });
@@ -2428,9 +2496,11 @@ class _ComposerFooter extends StatelessWidget {
   final bool busy;
   final List<ChatAttachment> attachments;
   final String permissionMode;
+  final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
   final VoidCallback onPickAttachments;
   final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
 
@@ -2440,6 +2510,10 @@ class _ComposerFooter extends StatelessWidget {
       alignment: WrapAlignment.start,
       children: [
         _attachButton(),
+        _WorkflowModeMenu(
+          value: uiMode,
+          onSelected: onSelectUIMode,
+        ),
         _PermissionModeMenu(
           value: permissionMode,
           onSelected: onSelectPermissionMode,
@@ -2672,6 +2746,122 @@ class _ComposerFooterGroup extends StatelessWidget {
       runSpacing: 8,
       children: children,
     );
+  }
+}
+
+class _WorkflowModeMenu extends StatelessWidget {
+  const _WorkflowModeMenu({
+    required this.value,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final TasteCodeUIMode value;
+  final ValueChanged<TasteCodeUIMode> onSelected;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _workflowModeColor(value);
+    return PopupMenuButton<TasteCodeUIMode>(
+      tooltip: 'Workflow mode',
+      color: _surface,
+      onSelected: onSelected,
+      itemBuilder: (context) => TasteCodeUIMode.values.map((mode) {
+        final selected = value == mode;
+        final optionColor = _workflowModeColor(mode);
+        return PopupMenuItem<TasteCodeUIMode>(
+          value: mode,
+          child: Row(
+            children: [
+              Icon(tasteCodeUIModeIcon(mode), color: optionColor, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      tasteCodeUIModeLabel(mode),
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 13,
+                        fontWeight: _appFontWeight,
+                      ),
+                    ),
+                    Text(
+                      _workflowModeDescription(mode),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected) Icon(Icons.check, color: optionColor, size: 16),
+            ],
+          ),
+        );
+      }).toList(),
+      child: compact
+          ? Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color:
+                    Color.alphaBlend(color.withValues(alpha: 0.10), _surface),
+                shape: BoxShape.circle,
+                border: Border.all(color: color.withValues(alpha: 0.35)),
+              ),
+              child: Icon(tasteCodeUIModeIcon(value), color: color, size: 17),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(tasteCodeUIModeIcon(value), color: color, size: 16),
+                const SizedBox(width: 5),
+                Text(
+                  tasteCodeUIModeLabel(value),
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: _appFontWeight,
+                    fontSize: 12,
+                  ),
+                ),
+                Icon(Icons.expand_more, color: color, size: 16),
+              ],
+            ),
+    );
+  }
+}
+
+Color _workflowModeColor(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.design:
+      return const Color(0xff8fd3ff);
+    case TasteCodeUIMode.superpower:
+      return const Color(0xfff0d35a);
+    case TasteCodeUIMode.pluginMcp:
+      return const Color(0xff7dd3fc);
+    case TasteCodeUIMode.gsd:
+      return const Color(0xff83d982);
+    case TasteCodeUIMode.defaultMode:
+      return _muted;
+  }
+}
+
+String _workflowModeDescription(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.design:
+      return 'Design-first workspace and visual planning.';
+    case TasteCodeUIMode.superpower:
+      return 'Guided Superpower workflow with milestones.';
+    case TasteCodeUIMode.pluginMcp:
+      return 'Load the Plugin MCP Builder skill.';
+    case TasteCodeUIMode.gsd:
+      return 'Product builder workflow for shipping outcomes.';
+    case TasteCodeUIMode.defaultMode:
+      return 'Plain chat composer mode.';
   }
 }
 
@@ -3504,13 +3694,19 @@ class _TodoPopupState extends State<_TodoPopup> {
               ],
             ),
             const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                minHeight: 5,
-                value: progress.percent,
-                backgroundColor: const Color(0x303b4352),
-                valueColor: AlwaysStoppedAnimation(progressColor),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 128,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 5,
+                    value: progress.percent,
+                    backgroundColor: const Color(0x303b4352),
+                    valueColor: AlwaysStoppedAnimation(progressColor),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 8),

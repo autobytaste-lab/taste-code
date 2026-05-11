@@ -38,6 +38,13 @@ Future<void> pumpSuperpowerPanel(
   Future<void> Function()? onApprove,
   Future<void> Function()? onRefresh,
 }) async {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(1000, 1200);
+  addTearDown(() {
+    tester.view.resetDevicePixelRatio();
+    tester.view.resetPhysicalSize();
+  });
+
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
       body: SuperpowerPanel(
@@ -265,5 +272,47 @@ void main() {
 
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     expect(find.text('Superpower refresh failed'), findsOneWidget);
+  });
+
+  testWidgets('Superpower panel allows requirement input while workflow active',
+      (tester) async {
+    var startedRequirement = '';
+
+    await pumpSuperpowerPanel(
+      tester,
+      state: activeSuperpowerState(),
+      onStart: (requirement) async {
+        startedRequirement = requirement;
+      },
+    );
+
+    final requirementField =
+        find.byKey(const ValueKey('superpower-transformer-requirement'));
+    expect(requirementField, findsOneWidget);
+
+    await tester.enterText(requirementField, 'add offline pairing recovery');
+    await tester.pump();
+    await tester.tap(find.text('Start brainstorming'));
+    await tester.pump();
+
+    expect(startedRequirement, 'add offline pairing recovery');
+  });
+
+  testWidgets('Superpower requirement field remains editable while busy',
+      (tester) async {
+    await pumpSuperpowerPanel(
+      tester,
+      state: const ProjectSuperpowerState.inactive(),
+      busy: true,
+    );
+
+    final requirementField =
+        find.byKey(const ValueKey('superpower-transformer-requirement'));
+    expect(requirementField, findsOneWidget);
+
+    await tester.enterText(requirementField, 'capture the idea before starting');
+    await tester.pump();
+
+    expect(find.text('capture the idea before starting'), findsOneWidget);
   });
 }

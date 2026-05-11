@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tastecode_ios/main.dart';
 
 void main() {
@@ -69,5 +71,84 @@ void main() {
 
     final bridge = IosPushBridge();
     expect(await bridge.requestDeviceToken(), 'apns-token-1');
+  });
+
+  test('IosPairingStore migrates legacy preference token to secure storage',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'tastecode.pairedRuntimeUrl': 'https://runtime.example.com',
+      'tastecode.pairedRuntimeToken': 'legacy-token',
+    });
+    const secureChannel = MethodChannel('tastecode/test_secure_store');
+    final writes = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureChannel, (call) async {
+      switch (call.method) {
+        case 'read':
+          return '';
+        case 'write':
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          writes[args['key']! as String] = args['value']! as String;
+          return null;
+        case 'delete':
+          return null;
+      }
+      fail('Unexpected secure store method ${call.method}');
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, null);
+    });
+
+    final store = IosPairingStore(secureChannel: secureChannel);
+    final credentials = await store.load();
+    final preferences = await SharedPreferences.getInstance();
+
+    expect(credentials.baseUrl, 'https://runtime.example.com');
+    expect(credentials.token, 'legacy-token');
+    expect(credentials.hasPairing, isTrue);
+    expect(writes['pairingToken'], 'legacy-token');
+    expect(preferences.getString('tastecode.pairedRuntimeToken'), isNull);
+  });
+
+  test('IosPairingStore keeps pairing token out of preferences on save',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    const secureChannel = MethodChannel('tastecode/test_secure_store_save');
+    final writes = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureChannel, (call) async {
+      if (call.method == 'write') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        writes[args['key']! as String] = args['value']! as String;
+        return null;
+      }
+      if (call.method == 'read') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        return writes[args['key']! as String] ?? '';
+      }
+      if (call.method == 'delete') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        writes.remove(args['key']! as String);
+        return null;
+      }
+      fail('Unexpected secure store method ${call.method}');
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, null);
+    });
+
+    final store = IosPairingStore(secureChannel: secureChannel);
+    await store.save(
+      baseUrl: 'https://runtime.example.com',
+      token: 'secure-token',
+    );
+    final preferences = await SharedPreferences.getInstance();
+
+    expect(preferences.getString('tastecode.pairedRuntimeUrl'),
+        'https://runtime.example.com');
+    expect(preferences.getString('tastecode.pairedRuntimeToken'), isNull);
+    expect(writes['pairingToken'], 'secure-token');
   });
 }

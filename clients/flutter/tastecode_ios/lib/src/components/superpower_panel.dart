@@ -181,8 +181,10 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         ],
         _plainIntro(),
         const SizedBox(height: 16),
-        if (!widget.state.active) _startActions() else _activeActions(),
+        _startActions(),
         if (widget.state.active) ...[
+          const SizedBox(height: 12),
+          _activeActions(),
           const SizedBox(height: 16),
           _currentMilestoneSection(),
         ],
@@ -368,7 +370,6 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         TextField(
           key: const ValueKey('superpower-transformer-requirement'),
           controller: _requirementController,
-          enabled: !widget.busy,
           minLines: 1,
           maxLines: 3,
           style: const TextStyle(color: _text, fontSize: 13),
@@ -397,9 +398,11 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           label: const Text('Start Transformer mode'),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Guided build uses Superpower rules automatically for planning and review.',
-          style: TextStyle(color: _muted, fontSize: 11.5, height: 1.3),
+        Text(
+          widget.state.active
+              ? 'Add a new requirement or idea without leaving the active workflow.'
+              : 'Guided build uses Superpower rules automatically for planning and review.',
+          style: const TextStyle(color: _muted, fontSize: 11.5, height: 1.3),
         ),
       ],
     );

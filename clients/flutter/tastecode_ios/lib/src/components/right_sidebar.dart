@@ -14,6 +14,9 @@ class RightSidebarTabDescriptor<T> {
     this.closable = true,
     this.restorable = false,
     this.restoreLabel,
+    this.subtitle,
+    this.useCase,
+    this.guide,
     this.onTap,
     this.onClose,
     this.onRestore,
@@ -29,6 +32,9 @@ class RightSidebarTabDescriptor<T> {
   final bool closable;
   final bool restorable;
   final String? restoreLabel;
+  final String? subtitle;
+  final String? useCase;
+  final String? guide;
   final VoidCallback? onTap;
   final VoidCallback? onClose;
   final VoidCallback? onRestore;

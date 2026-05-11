@@ -17,7 +17,7 @@ class _IosInfoTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: _yellow),
+          Icon(icon, color: _yellow, size: _iosActionIconSize),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

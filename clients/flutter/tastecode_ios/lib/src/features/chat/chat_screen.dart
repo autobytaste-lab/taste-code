@@ -10,7 +10,12 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
           if (_errorText.trim().isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
-              child: _IosStatusBanner(text: _errorText, error: true),
+              child: _IosStatusBanner(
+                text: _errorText,
+                error: true,
+                actionLabel: _refreshing ? 'Checking' : 'Reconnect',
+                onAction: _refreshing ? null : _refreshRuntime,
+              ),
             ),
           Expanded(child: _buildConversationArea()),
           _buildComposer(),
@@ -32,9 +37,13 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
           children: [
             IconButton(
               key: const ValueKey('ios-menu-button'),
-              tooltip: 'Open panel',
-              onPressed: () => _openMobileRightPanel(),
-              icon: const Icon(Icons.menu, color: _text, size: 28),
+              tooltip: 'Open projects',
+              onPressed: () => _openMobileLeftSidebar(),
+              icon: const Icon(
+                Icons.menu_rounded,
+                color: _text,
+                size: _iosNavIconSize,
+              ),
             ),
             const Expanded(
               child: Center(
@@ -56,7 +65,7 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
               icon: const Icon(
                 Icons.crop_free_rounded,
                 color: _text,
-                size: 24,
+                size: _iosNavIconSize,
               ),
             ),
             const SizedBox(width: 8),
@@ -64,22 +73,22 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
               onTap: () =>
                   _openMobileRightPanel(mode: _IosMobileRightPanelMode.runtime),
               child: Container(
-                width: 38,
-                height: 38,
+                width: 34,
+                height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: const Color(0xff151820),
                   border: Border.all(
                     color: _paired ? _yellow : const Color(0xff4b5563),
-                    width: 2,
+                    width: 1.5,
                   ),
                 ),
                 child: Text(
                   avatarLabel,
                   style: const TextStyle(
                     color: _text,
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -184,10 +193,7 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
       child: Container(
         margin: const EdgeInsets.fromLTRB(0, 8, 0, 0),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-        decoration: const BoxDecoration(
-          color: Color(0xff242529),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        ),
+        color: _conversationBackground,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -220,14 +226,14 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
               children: [
                 _ComposerIconButton(
                   tooltip: 'Add',
-                  icon: Icons.add,
+                  icon: Icons.add_rounded,
                   onPressed: () =>
                       _setComposerPrompt('${_composerController.text} '),
                 ),
                 const SizedBox(width: 10),
                 _ComposerIconButton(
                   tooltip: 'Panel',
-                  icon: Icons.tune,
+                  icon: Icons.tune_rounded,
                   onPressed: () => _openMobileRightPanel(),
                 ),
                 const Spacer(),
@@ -244,22 +250,24 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filled(
+                IconButton(
                   key: const ValueKey('ios-send-button'),
                   tooltip: 'Send',
                   style: IconButton.styleFrom(
-                    backgroundColor: _yellow,
-                    foregroundColor: const Color(0xff181818),
-                    fixedSize: const Size(54, 54),
+                    foregroundColor: _yellow,
+                    fixedSize: const Size(48, 48),
                   ),
                   onPressed: _sending ? null : _sendPrompt,
                   icon: _sending
                       ? const SizedBox(
-                          width: 18,
-                          height: 18,
+                          width: _iosSmallIconSize,
+                          height: _iosSmallIconSize,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.arrow_upward, size: 32),
+                      : const Icon(
+                          Icons.arrow_upward_rounded,
+                          size: _iosNavIconSize,
+                        ),
                 ),
               ],
             ),
@@ -285,16 +293,29 @@ class _IosPromptChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 20),
-        label: Text(label),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xff191a1d),
-          foregroundColor: _text,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-          shape: const StadiumBorder(),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: _iosActionIconSize, color: _yellow),
+                const SizedBox(width: 10),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -317,9 +338,9 @@ class _ComposerIconButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, color: _text, size: 28),
+      icon: Icon(icon, color: _text, size: _iosComposerIconSize),
       style: IconButton.styleFrom(
-        fixedSize: const Size(42, 42),
+        fixedSize: const Size(38, 38),
         foregroundColor: _text,
       ),
     );
@@ -335,8 +356,8 @@ class _ModePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: const Color(0xff3a3b40)),
@@ -344,7 +365,7 @@ class _ModePill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: _text, size: 18),
+          Icon(icon, color: _text, size: _iosSmallIconSize),
           const SizedBox(width: 6),
           Text(
             label,

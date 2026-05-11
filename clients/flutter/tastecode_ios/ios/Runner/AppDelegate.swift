@@ -1,4 +1,5 @@
 import Flutter
+import Security
 import UIKit
 import UserNotifications
 
@@ -22,6 +23,13 @@ import UserNotifications
           return
         }
         self?.requestDeviceToken(result: result)
+      }
+      let secureStoreChannel = FlutterMethodChannel(
+        name: "tastecode/secure_store",
+        binaryMessenger: controller.binaryMessenger
+      )
+      secureStoreChannel.setMethodCallHandler { call, result in
+        self.handleSecureStore(call: call, result: result)
       }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -63,5 +71,89 @@ import UserNotifications
   override func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
     pushResult?(FlutterError(code: "push_registration", message: error.localizedDescription, details: nil))
     pushResult = nil
+  }
+
+  private func handleSecureStore(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard let arguments = call.arguments as? [String: Any],
+          let key = arguments["key"] as? String,
+          !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      result(FlutterError(code: "secure_store_args", message: "Missing secure store key.", details: nil))
+      return
+    }
+    switch call.method {
+    case "read":
+      result(readSecureValue(key: key) ?? "")
+    case "write":
+      guard let value = arguments["value"] as? String else {
+        result(FlutterError(code: "secure_store_args", message: "Missing secure store value.", details: nil))
+        return
+      }
+      do {
+        try writeSecureValue(key: key, value: value)
+        result(nil)
+      } catch {
+        result(FlutterError(code: "secure_store_write", message: error.localizedDescription, details: nil))
+      }
+    case "delete":
+      do {
+        try deleteSecureValue(key: key)
+        result(nil)
+      } catch {
+        result(FlutterError(code: "secure_store_delete", message: error.localizedDescription, details: nil))
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private var secureStoreService: String {
+    Bundle.main.bundleIdentifier.map { "\($0).secure_store" } ?? "com.autobytaste.tastecode.secure_store"
+  }
+
+  private func keychainQuery(key: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: secureStoreService,
+      kSecAttrAccount as String: key
+    ]
+  }
+
+  private func readSecureValue(key: String) -> String? {
+    var query = keychainQuery(key: key)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else {
+      return nil
+    }
+    return String(data: data, encoding: .utf8)
+  }
+
+  private func writeSecureValue(key: String, value: String) throws {
+    let data = Data(value.utf8)
+    var query = keychainQuery(key: key)
+    let status = SecItemCopyMatching(query as CFDictionary, nil)
+    if status == errSecSuccess {
+      let update: [String: Any] = [kSecValueData as String: data]
+      let updateStatus = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+      guard updateStatus == errSecSuccess else {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(updateStatus))
+      }
+      return
+    }
+    query[kSecValueData as String] = data
+    query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let addStatus = SecItemAdd(query as CFDictionary, nil)
+    guard addStatus == errSecSuccess else {
+      throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
+    }
+  }
+
+  private func deleteSecureValue(key: String) throws {
+    let status = SecItemDelete(keychainQuery(key: key) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
   }
 }

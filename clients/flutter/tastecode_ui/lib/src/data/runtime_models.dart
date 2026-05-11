@@ -99,62 +99,166 @@ bool chatVisibleInProjectHistory(ChatConversation chat) {
   return !chat.isReusableEmptyChat;
 }
 
+bool isTerminalConversationStatus(String status) {
+  switch (status.trim().toLowerCase()) {
+    case 'ready':
+    case 'error':
+    case 'stopped':
+    case 'chat load failed':
+      return true;
+    default:
+      return false;
+  }
+}
+
 List<ProjectChatHistoryItem> filterArchivedChatHistory(
   Iterable<ProjectChatHistoryItem> history,
   Set<String> archivedIds,
 ) {
-  if (archivedIds.isEmpty) {
-    return history.toList();
-  }
-  return [
+  return dedupeProjectChatHistory([
     for (final item in history)
       if (!archivedIds.contains(item.chatId.trim())) item,
+  ]);
+}
+
+List<ProjectChatHistoryItem> dedupeProjectChatHistory(
+  Iterable<ProjectChatHistoryItem> history,
+) {
+  final seen = <String>{};
+  final deduped = <ProjectChatHistoryItem>[];
+  for (final item in history) {
+    final id = item.chatId.trim();
+    if (id.isEmpty || !seen.add(id)) {
+      continue;
+    }
+    deduped.add(item);
+  }
+  return deduped;
+}
+
+List<ProjectChatHistoryItem> mergeProjectChatHistory({
+  required Iterable<ProjectChatHistoryItem> local,
+  required Iterable<ProjectChatHistoryItem> saved,
+  Set<String> archivedIds = const <String>{},
+}) {
+  final visibleLocal = filterArchivedChatHistory(local, archivedIds);
+  final visibleSaved = filterArchivedChatHistory(saved, archivedIds);
+  final savedWithoutLocalMirrors = <ProjectChatHistoryItem>[
+    for (final item in visibleSaved)
+      if (!_savedHistoryMirrorsLiveLocalChat(item, visibleLocal)) item,
   ];
+  return dedupeProjectChatHistory([
+    ...visibleLocal,
+    ...savedWithoutLocalMirrors,
+  ]);
+}
+
+bool _savedHistoryMirrorsLiveLocalChat(
+  ProjectChatHistoryItem saved,
+  Iterable<ProjectChatHistoryItem> local,
+) {
+  final savedId = saved.chatId.trim();
+  if (savedId.isEmpty || savedId.startsWith('local-')) {
+    return false;
+  }
+  if (saved.active || saved.running) {
+    return false;
+  }
+  for (final candidate in local) {
+    final candidateId = candidate.chatId.trim();
+    if (!candidateId.startsWith('local-') ||
+        candidateId == savedId ||
+        (!candidate.active && !candidate.running) ||
+        candidate.userCount <= 0 ||
+        saved.userCount <= 0) {
+      continue;
+    }
+    if (_normalizedHistoryText(candidate.title) !=
+        _normalizedHistoryText(saved.title)) {
+      continue;
+    }
+    if (candidate.userCount != saved.userCount ||
+        saved.assistantCount > candidate.assistantCount ||
+        saved.messageCount > candidate.messageCount) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+String _normalizedHistoryText(String value) {
+  return value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 }
 
 class ConversationElement {
-  ConversationElement.text(this.text)
+  ConversationElement.text(String text)
       : kind = ConversationElementKind.text,
         toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
         tool = null,
         ask = null;
 
   ConversationElement.tool(RuntimeTool value)
       : kind = ConversationElementKind.tool,
-        text = '',
         toolKey = value.key,
+        _textBuffer = StringBuffer(),
+        _textCache = '',
         tool = value,
         ask = null;
 
   ConversationElement.ask(RuntimeAsk value)
       : kind = ConversationElementKind.ask,
-        text = '',
         toolKey = '',
+        _textBuffer = StringBuffer(),
+        _textCache = '',
         tool = null,
         ask = value;
 
   final ConversationElementKind kind;
   final String toolKey;
-  String text;
+  StringBuffer _textBuffer;
+  String? _textCache;
   RuntimeTool? tool;
   RuntimeAsk? ask;
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _textBuffer.write(value);
+    _textCache = null;
+  }
 }
 
 class ChatMessage {
   ChatMessage.user(
-    this.text, {
+    String text, {
     DateTime? startedAt,
     List<ChatAttachment> attachments = const [],
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
         turnDone = true,
         startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
   }
 
-  ChatMessage.assistant(this.text, {this.turnDone = true, DateTime? startedAt})
+  ChatMessage.assistant(String text,
+      {this.turnDone = true, DateTime? startedAt})
       : role = MessageRole.assistant,
         attachments = const [],
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
         startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
@@ -164,7 +268,8 @@ class ChatMessage {
   final MessageRole role;
   final DateTime startedAt;
   final List<ChatAttachment> attachments;
-  String text;
+  StringBuffer _textBuffer;
+  String? _textCache;
   bool turnDone;
   DateTime? completedAt;
   final tools = <String, RuntimeTool>{};
@@ -175,6 +280,13 @@ class ChatMessage {
   bool turnChangesReverted = false;
   bool turnChangeActionRunning = false;
   String turnChangeActionError = '';
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+  }
 
   Duration elapsed([DateTime? now]) {
     final end = completedAt ?? now ?? DateTime.now();
@@ -202,10 +314,11 @@ class ChatMessage {
     if (value.isEmpty) {
       return;
     }
-    text += value;
+    _textBuffer.write(value);
+    _textCache = null;
     final last = elements.isEmpty ? null : elements.last;
     if (last != null && last.kind == ConversationElementKind.text) {
-      last.text += value;
+      last.appendText(value);
       return;
     }
     elements.add(ConversationElement.text(value));
@@ -1155,9 +1268,10 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     final body = _jsonMap(jsonDecode(response.body));
-    return _list(body['history'])
-        .map((item) => ProjectChatHistoryItem.fromJson(_jsonMap(item)))
-        .toList();
+    return dedupeProjectChatHistory(
+      _list(body['history'])
+          .map((item) => ProjectChatHistoryItem.fromJson(_jsonMap(item))),
+    );
   }
 
   Future<ProjectChatConversation> fetchProjectChatConversation(
@@ -3884,31 +3998,49 @@ class ConversationSummary {
   }) {
     var toolCount = chat.toolFeed.length;
     var hasRunningTool = chat.toolFeed.any((tool) => tool.running);
-    if (toolCount == 0) {
-      for (final message in chat.messages) {
+    final countMessageTools = toolCount == 0;
+    var title = chat.title;
+    var titleResolved = false;
+    var preview = chat.busy ? chat.status : 'No messages yet';
+    var userCount = 0;
+    var assistantCount = 0;
+    for (final message in chat.messages) {
+      final text = message.text;
+      final hasText = text.trim().isNotEmpty;
+      if (message.role == MessageRole.user) {
+        userCount += 1;
+        if (!titleResolved && hasText) {
+          title = previewText(text, max: 72);
+          titleResolved = true;
+        }
+      } else if (message.role == MessageRole.assistant) {
+        assistantCount += 1;
+      }
+      if (hasText) {
+        preview = previewText(text, max: 140);
+      }
+      if (countMessageTools) {
         toolCount += message.tools.length;
       }
-    }
-    if (!hasRunningTool) {
-      for (final message in chat.messages) {
+      if (!hasRunningTool) {
         if (message.tools.values.any((tool) => tool.running)) {
           hasRunningTool = true;
-          break;
         }
       }
     }
     return ConversationSummary(
       chatId: chat.id,
-      title: chat.resolvedTitle,
+      title: title,
       workspacePath: chat.workspacePath,
-      preview: chat.preview,
-      turnCount: chat.userCount,
-      userCount: chat.userCount,
-      assistantCount: chat.assistantCount,
-      messageCount: chat.messageCount,
+      preview: preview,
+      turnCount: userCount,
+      userCount: userCount,
+      assistantCount: assistantCount,
+      messageCount: userCount + assistantCount,
       toolCount: toolCount,
       active: active,
-      running: chat.hasLiveWork || hasRunningTool,
+      running: chat.hasLiveWork ||
+          (hasRunningTool && !isTerminalConversationStatus(chat.status)),
       waiting: chat.status == 'waiting',
       status: chat.status,
       hydrated: active,
@@ -4066,13 +4198,34 @@ class ConversationStore {
     _compactInactiveDetailsIfNeeded();
   }
 
-  void applyBackgroundText(String chatId, String text) {
+  void cacheHydratedDetail(ConversationDetail detail) {
+    final chatId = detail.chat.id;
+    _details[chatId] = detail.markAccessed();
+    summaries[chatId] = ConversationSummary.fromChat(
+      detail.chat,
+      active: chatId == activeChatId,
+    ).copyWith(hydrated: true);
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void applyBackgroundText(
+    String chatId,
+    String text, {
+    bool? running,
+    bool? waiting,
+    String? status,
+    bool? active,
+    bool? hydrated,
+  }) {
     final current = summaries[chatId] ??
         ConversationSummary(chatId: chatId, title: 'Chat history');
     summaries[chatId] = current.applyBackgroundText(text).copyWith(
-          running: true,
-          active: chatId == activeChatId,
-          hydrated: _details.containsKey(chatId),
+          running: running ?? true,
+          waiting: waiting ?? current.waiting,
+          status: status ?? current.status,
+          active: active ?? chatId == activeChatId,
+          hydrated: hydrated ?? _details.containsKey(chatId),
         );
   }
 
@@ -4245,11 +4398,24 @@ class ProjectChatConversation {
       workspacePath: workspacePath,
       context: context,
     );
+    var superpowerBootstrapped = false;
     for (final message in messages) {
       chat.messages.add(message.toChatMessage());
+      if (_messageBootstrapsSuperpower(message)) {
+        superpowerBootstrapped = true;
+      }
     }
+    chat.superpowerBootstrapped = superpowerBootstrapped;
     return chat;
   }
+}
+
+bool _messageBootstrapsSuperpower(ProjectChatMessage message) {
+  if (message.role.trim().toLowerCase() != 'user') {
+    return false;
+  }
+  final text = message.text.trim();
+  return isSuperpowerSlashPrompt(text) || text.startsWith('superpower: "');
 }
 
 class ProjectChatMessage {
