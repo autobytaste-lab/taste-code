@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets('settings opens as a right sidebar tab', (tester) async {
-    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.physicalSize = const Size(1600, 2800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -107,6 +107,7 @@ void main() {
     await tester.pumpWidget(
       TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
     );
+    await pumpUiTick(tester);
     await pumpUiTick(tester);
 
     await tester.tap(find.text('Settings').first);
@@ -121,7 +122,68 @@ void main() {
     expect(find.text('Advanced JSON'), findsWidgets);
     expect(
         find.textContaining('Changes apply after restarting'), findsOneWidget);
+    expect(find.text('Tailscale Remote Access'), findsOneWidget);
+    expect(find.text('Remote Access'), findsWidgets);
+    expect(find.text('Devices and Users'), findsOneWidget);
+    expect(find.text('Policy Preview'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('settings renders Tailnet status and inventory refresh',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(
+        api: TasteCodeApi(
+          baseUrl: 'http://runtime.test',
+          client: _TailnetSettingsClient(),
+        ),
+      ),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byTooltip('Reload settings').last);
+    await pumpUiTick(tester);
+
+    await tester
+        .ensureVisible(find.byTooltip('Refresh remote access status').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byTooltip('Refresh remote access status').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('online'), findsOneWidget);
+    expect(
+        find.text('http://tastecode-dev.tailnet.ts.net:8765'), findsOneWidget);
+
+    await tester
+        .ensureVisible(find.byTooltip('Refresh devices and users').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byTooltip('Refresh devices and users').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('tastecode-dev'), findsWidgets);
+    expect(find.text('Dev User'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Refresh policy preview').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byTooltip('Refresh policy preview').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('etag-1'), findsOneWidget);
+    expect(find.textContaining('tag:tastecode-admin'), findsWidgets);
+    expect(find.textContaining('Exact tag-set match required'), findsWidgets);
+    expect(find.textContaining('group:missing-admins'), findsWidgets);
+    expect(find.text('Patch proposal'), findsOneWidget);
+    expect(find.textContaining('"tagOwners"'), findsWidgets);
+    expect(find.textContaining('Missing tag:tastecode-runtime:8765'),
+        findsWidgets);
   });
 
   testWidgets('plugins opens in the main conversation surface', (tester) async {
@@ -409,6 +471,164 @@ void main() {
       isNot(contains('RenderFlex overflowed')),
     );
   });
+}
+
+class _TailnetSettingsClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    switch (request.url.path) {
+      case '/api/settings':
+        return _jsonResponse({
+          'permissionMode': 'danger-full-access',
+          'settings': {
+            'teamAgent': {},
+            'monitor': {},
+            'tailscale': {
+              'enabled': true,
+              'hostname': 'tastecode-dev',
+              'tags': ['tag:tastecode-runtime'],
+              'serveRuntimeAPI': true,
+              'listenPort': 8765,
+              'adminAPI': {
+                'enabled': true,
+                'tailnet': 'example.com',
+                'oauthClientID': 'oauth-client',
+                'scopes': ['devices:core', 'users:read'],
+              },
+            },
+            'agentModelRouting': {},
+            'providers': {},
+            'models': {},
+            'performance': {},
+          },
+          'secrets': {
+            'tailscale.authKey': {'configured': true, 'source': 'env'},
+            'tailscale.adminAPI.oauthClientSecret': {
+              'configured': true,
+              'source': 'settings'
+            },
+          },
+          'schemaVersion': 1,
+        });
+      case '/api/tailscale/status':
+        return _jsonResponse({
+          'enabled': true,
+          'state': 'online',
+          'hostname': 'tastecode-dev',
+          'tailscaleIPv4': '100.64.0.10',
+          'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+          'authMode': 'auth_key',
+          'tags': ['tag:tastecode-runtime'],
+          'serveRuntimeAPI': true,
+        });
+      case '/api/tailscale/devices':
+        return _jsonResponse({
+          'devices': [
+            {
+              'id': 'node-1',
+              'hostname': 'tastecode-dev',
+              'user': 'dev@example.com',
+              'addresses': ['100.64.0.10'],
+              'tags': ['tag:tastecode-runtime'],
+              'authorized': true,
+              'connectedToControl': true,
+            },
+          ],
+        });
+      case '/api/tailscale/users':
+        return _jsonResponse({
+          'users': [
+            {
+              'id': 'user-1',
+              'displayName': 'Dev User',
+              'loginName': 'dev@example.com',
+              'role': 'admin',
+              'deviceCount': 1,
+              'currentlyConnected': true,
+            },
+          ],
+        });
+      case '/api/tailscale/policy/preview':
+        return _jsonResponse({
+          'requiredTags': ['tag:tastecode-runtime', 'tag:tastecode-admin'],
+          'declaredTags': ['tag:tastecode-runtime'],
+          'missingTags': ['tag:tastecode-admin'],
+          'tagOwnershipChecks': [
+            {
+              'tag': 'tag:tastecode-runtime',
+              'owners': ['group:tastecode-admins'],
+              'declared': true,
+              'explicitlyAssignable': false,
+              'exactMatchRequired': true,
+              'status': 'exact_match_required',
+            },
+            {
+              'tag': 'tag:tastecode-admin',
+              'declared': false,
+              'explicitlyAssignable': false,
+              'status': 'missing_tag',
+            }
+          ],
+          'declaredGroups': ['group:tastecode-admins'],
+          'missingReferencedGroups': ['group:missing-admins'],
+          'accessChecks': [
+            {
+              'name': 'runtime_api',
+              'destinationTag': 'tag:tastecode-runtime',
+              'port': 8765,
+              'allowed': false,
+            },
+          ],
+          'proposedPatch': {
+            'hasChanges': true,
+            'tagOwnerUpdates': [
+              {
+                'tag': 'tag:tastecode-runtime',
+                'owners': ['group:tastecode-admins', 'tag:tastecode-runtime'],
+              },
+              {
+                'tag': 'tag:tastecode-admin',
+                'owners': ['tag:tastecode-admin'],
+              }
+            ],
+            'missingGroups': ['group:missing-admins'],
+            'accessRules': [
+              {
+                'action': 'accept',
+                'src': ['group:tastecode-admins'],
+                'dst': ['tag:tastecode-runtime:8765'],
+              }
+            ],
+            'hujsonSnippet':
+                '{"tagOwners":{"tag:tastecode-runtime":["tag:tastecode-runtime"]}}',
+            'notes': ['Define missing groups.'],
+          },
+          'devicesWithUnexpectedTags': [
+            {
+              'id': 'node-1',
+              'hostname': 'tastecode-dev',
+              'tags': ['tag:tastecode-runtime', 'tag:other'],
+              'unexpectedTags': ['tag:other'],
+            },
+          ],
+          'policyETag': 'etag-1',
+        });
+      default:
+        return _jsonResponse({'error': 'offline'}, statusCode: 503);
+    }
+  }
+
+  http.StreamedResponse _jsonResponse(
+    Object body, {
+    int statusCode = 200,
+  }) {
+    final bytes = utf8.encode(jsonEncode(body));
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bytes),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
 }
 
 class _PluginMarketClient extends http.BaseClient {

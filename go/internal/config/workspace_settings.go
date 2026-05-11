@@ -23,12 +23,13 @@ type WorkspaceSettingsView struct {
 }
 
 type WorkspaceSettingsBody struct {
-	TeamAgent         TeamAgentSettings   `json:"teamAgent"`
-	AgentModelRouting map[string]any      `json:"agentModelRouting"`
-	Monitor           MonitorSettingsView `json:"monitor"`
-	Providers         map[string]any      `json:"providers"`
-	Models            map[string]any      `json:"models"`
-	Performance       map[string]any      `json:"performance"`
+	TeamAgent         TeamAgentSettings     `json:"teamAgent"`
+	AgentModelRouting map[string]any        `json:"agentModelRouting"`
+	Monitor           MonitorSettingsView   `json:"monitor"`
+	Tailscale         TailscaleSettingsView `json:"tailscale"`
+	Providers         map[string]any        `json:"providers"`
+	Models            map[string]any        `json:"models"`
+	Performance       map[string]any        `json:"performance"`
 }
 
 type TeamAgentSettings struct {
@@ -53,6 +54,27 @@ type MonitorSettingsView struct {
 	QueueSize          int               `json:"queueSize"`
 }
 
+type TailscaleSettingsView struct {
+	Enabled         bool                       `json:"enabled"`
+	Hostname        string                     `json:"hostname"`
+	StateDir        string                     `json:"stateDir"`
+	ClientID        string                     `json:"clientID"`
+	Ephemeral       bool                       `json:"ephemeral"`
+	Tags            []string                   `json:"tags"`
+	ServeRuntimeAPI bool                       `json:"serveRuntimeAPI"`
+	ServeMonitor    bool                       `json:"serveMonitor"`
+	ListenPort      int                        `json:"listenPort"`
+	AllowFunnel     bool                       `json:"allowFunnel"`
+	AdminAPI        TailscaleAdminSettingsView `json:"adminAPI"`
+}
+
+type TailscaleAdminSettingsView struct {
+	Enabled       bool     `json:"enabled"`
+	Tailnet       string   `json:"tailnet"`
+	OAuthClientID string   `json:"oauthClientID"`
+	Scopes        []string `json:"scopes"`
+}
+
 type SecretState struct {
 	Configured bool   `json:"configured"`
 	Source     string `json:"source"`
@@ -65,6 +87,11 @@ func DefaultTeamAgentSettings() TeamAgentSettings {
 		Privacy:          "allow_cloud",
 		TimeoutSeconds:   600,
 	}
+}
+
+func DefaultTailscaleSettingsView() TailscaleSettingsView {
+	cfg := DefaultTailscaleConfig()
+	return tailscaleSettingsViewFromConfig(cfg)
 }
 
 func LoadWorkspaceSettingsView(workspace string) (*WorkspaceSettingsView, error) {
@@ -95,6 +122,7 @@ func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *Workspac
 			TeamAgent:         DefaultTeamAgentSettings(),
 			AgentModelRouting: map[string]any{"enabled": false},
 			Monitor:           MonitorSettingsView{Labels: map[string]string{}, SnapshotIntervalMS: 5000, QueueSize: 128},
+			Tailscale:         DefaultTailscaleSettingsView(),
 			Providers:         map[string]any{},
 			Models:            map[string]any{},
 			Performance:       map[string]any{},
@@ -119,6 +147,10 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 		if token, ok := monitor["token"].(string); ok && token != "" {
 			view.Secrets["monitor.token"] = SecretState{Configured: true, Source: "settings"}
 		}
+	}
+	if tailscale, ok := doc["tailscale"].(map[string]any); ok {
+		view.Settings.Tailscale = parseTailscaleSettingsView(tailscale)
+		recordTailscaleSecrets(view.Secrets, tailscale)
 	}
 	if providers, ok := doc["providers"].(map[string]any); ok {
 		view.Settings.Providers = redactSecretFields(cloneMap(providers))
@@ -194,6 +226,54 @@ func parseMonitorSettingsView(raw map[string]any) MonitorSettingsView {
 	return cfg
 }
 
+func parseTailscaleSettingsView(raw map[string]any) TailscaleSettingsView {
+	return tailscaleSettingsViewFromConfig(parseTailscaleConfig(raw))
+}
+
+func tailscaleSettingsViewFromConfig(cfg TailscaleConfig) TailscaleSettingsView {
+	return TailscaleSettingsView{
+		Enabled:         cfg.Enabled,
+		Hostname:        cfg.Hostname,
+		StateDir:        cfg.StateDir,
+		ClientID:        cfg.ClientID,
+		Ephemeral:       cfg.Ephemeral,
+		Tags:            append([]string{}, cfg.Tags...),
+		ServeRuntimeAPI: cfg.ServeRuntimeAPI,
+		ServeMonitor:    cfg.ServeMonitor,
+		ListenPort:      cfg.ListenPort,
+		AllowFunnel:     cfg.AllowFunnel,
+		AdminAPI: TailscaleAdminSettingsView{
+			Enabled:       cfg.AdminAPI.Enabled,
+			Tailnet:       cfg.AdminAPI.Tailnet,
+			OAuthClientID: cfg.AdminAPI.OAuthClientID,
+			Scopes:        append([]string{}, cfg.AdminAPI.Scopes...),
+		},
+	}
+}
+
+func recordTailscaleSecrets(secrets map[string]SecretState, raw map[string]any) {
+	for _, key := range []string{"authKey", "clientSecret"} {
+		if s, ok := raw[key].(string); ok && strings.TrimSpace(s) != "" {
+			secrets["tailscale."+key] = SecretState{Configured: true, Source: "settings"}
+		}
+	}
+	admin, _ := raw["adminAPI"].(map[string]any)
+	if admin == nil {
+		admin, _ = raw["adminApi"].(map[string]any)
+	}
+	if admin == nil {
+		admin, _ = raw["admin_api"].(map[string]any)
+	}
+	if admin == nil {
+		return
+	}
+	for _, key := range []string{"oauthClientSecret", "apiKey"} {
+		if s, ok := admin[key].(string); ok && strings.TrimSpace(s) != "" {
+			secrets["tailscale.adminAPI."+key] = SecretState{Configured: true, Source: "settings"}
+		}
+	}
+}
+
 func cloneMap(input map[string]any) map[string]any {
 	out := make(map[string]any, len(input))
 	for k, v := range input {
@@ -208,12 +288,11 @@ func cloneMap(input map[string]any) map[string]any {
 
 func redactSecretFields(input map[string]any) map[string]any {
 	for k, v := range input {
-		switch k {
-		case "apiKey", "api_key", "token", "secret":
+		if isSecretFieldName(k) {
 			if s, ok := v.(string); ok && s != "" {
 				input[k] = ""
 			}
-		default:
+		} else {
 			if nested, ok := v.(map[string]any); ok {
 				input[k] = redactSecretFields(nested)
 			}
@@ -271,6 +350,25 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 	}
 	if containsSecretWrite(patch.Settings.Providers) || containsSecretWrite(patch.Settings.AgentModelRouting) || containsSecretWrite(patch.Settings.Models) {
 		fields = append(fields, WorkspaceSettingsFieldError{Field: "settings", Message: "structured settings cannot write api keys, tokens, or secrets"})
+	}
+	tailscale := patch.Settings.Tailscale
+	if !isZeroTailscaleSettingsView(tailscale) {
+		if strings.ContainsAny(strings.TrimSpace(tailscale.Hostname), " \t\r\n/") {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "tailscale.hostname", Message: "hostname must not contain whitespace or slashes"})
+		}
+		if tailscale.ListenPort < 0 || tailscale.ListenPort > 65535 {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "tailscale.listenPort", Message: "listen port must be between 0 and 65535"})
+		}
+		for i, tag := range tailscale.Tags {
+			if !validTailscaleTag(tag) {
+				fields = append(fields, WorkspaceSettingsFieldError{Field: fmt.Sprintf("tailscale.tags.%d", i), Message: "tag must look like tag:tastecode-runtime"})
+			}
+		}
+		for i, scope := range tailscale.AdminAPI.Scopes {
+			if strings.TrimSpace(scope) == "" {
+				fields = append(fields, WorkspaceSettingsFieldError{Field: fmt.Sprintf("tailscale.adminAPI.scopes.%d", i), Message: "scope must not be empty"})
+			}
+		}
 	}
 	if len(fields) > 0 {
 		return nil, &WorkspaceSettingsValidationError{Fields: fields}
@@ -358,6 +456,34 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 	monitor["snapshotIntervalMs"] = m.SnapshotIntervalMS
 	monitor["queueSize"] = m.QueueSize
 	doc["monitor"] = monitor
+
+	t := patch.Settings.Tailscale
+	if !isZeroTailscaleSettingsView(t) {
+		tailscale, _ := doc["tailscale"].(map[string]any)
+		if tailscale == nil {
+			tailscale = map[string]any{}
+		}
+		tailscale["enabled"] = t.Enabled
+		tailscale["hostname"] = t.Hostname
+		tailscale["stateDir"] = t.StateDir
+		tailscale["clientID"] = t.ClientID
+		tailscale["ephemeral"] = t.Ephemeral
+		tailscale["tags"] = append([]string{}, t.Tags...)
+		tailscale["serveRuntimeAPI"] = t.ServeRuntimeAPI
+		tailscale["serveMonitor"] = t.ServeMonitor
+		tailscale["listenPort"] = t.ListenPort
+		tailscale["allowFunnel"] = t.AllowFunnel
+		admin, _ := tailscale["adminAPI"].(map[string]any)
+		if admin == nil {
+			admin = map[string]any{}
+		}
+		admin["enabled"] = t.AdminAPI.Enabled
+		admin["tailnet"] = t.AdminAPI.Tailnet
+		admin["oauthClientID"] = t.AdminAPI.OAuthClientID
+		admin["scopes"] = append([]string{}, t.AdminAPI.Scopes...)
+		tailscale["adminAPI"] = admin
+		doc["tailscale"] = tailscale
+	}
 }
 
 func emptyOrURL(value string) bool {
@@ -373,8 +499,7 @@ func containsSecretWrite(value any) bool {
 	switch typed := value.(type) {
 	case map[string]any:
 		for k, v := range typed {
-			lower := strings.ToLower(k)
-			if strings.Contains(lower, "apikey") || strings.Contains(lower, "api_key") || strings.Contains(lower, "token") || strings.Contains(lower, "secret") {
+			if isSecretFieldName(k) {
 				if s, ok := v.(string); !ok || strings.TrimSpace(s) != "" {
 					return true
 				}
@@ -391,6 +516,31 @@ func containsSecretWrite(value any) bool {
 		}
 	}
 	return false
+}
+
+func isZeroTailscaleSettingsView(value TailscaleSettingsView) bool {
+	return !value.Enabled &&
+		strings.TrimSpace(value.Hostname) == "" &&
+		strings.TrimSpace(value.StateDir) == "" &&
+		strings.TrimSpace(value.ClientID) == "" &&
+		!value.Ephemeral &&
+		len(value.Tags) == 0 &&
+		!value.ServeRuntimeAPI &&
+		!value.ServeMonitor &&
+		value.ListenPort == 0 &&
+		!value.AllowFunnel &&
+		!value.AdminAPI.Enabled &&
+		strings.TrimSpace(value.AdminAPI.Tailnet) == "" &&
+		strings.TrimSpace(value.AdminAPI.OAuthClientID) == "" &&
+		len(value.AdminAPI.Scopes) == 0
+}
+
+func isSecretFieldName(key string) bool {
+	normalized := strings.ToLower(strings.ReplaceAll(key, "_", ""))
+	return strings.Contains(normalized, "apikey") ||
+		strings.Contains(normalized, "token") ||
+		strings.Contains(normalized, "secret") ||
+		strings.Contains(normalized, "authkey")
 }
 
 func writeJSONAtomic(path string, doc map[string]any) error {

@@ -28,6 +28,20 @@ func TestDefaultSettingsJSONIncludesTeamAgentDefaults(t *testing.T) {
 	if got := int(team["timeoutSeconds"].(float64)); got != 600 {
 		t.Fatalf("teamAgent.timeoutSeconds = %d, want 600", got)
 	}
+	tailscale, ok := settings["tailscale"].(map[string]any)
+	if !ok {
+		t.Fatalf("tailscale defaults missing: %+v", settings)
+	}
+	if tailscale["enabled"] != false || tailscale["ephemeral"] != true || tailscale["serveRuntimeAPI"] != true {
+		t.Fatalf("tailscale default booleans = %+v", tailscale)
+	}
+	if got := int(tailscale["listenPort"].(float64)); got != DefaultTailscaleListenPort {
+		t.Fatalf("tailscale.listenPort = %d, want %d", got, DefaultTailscaleListenPort)
+	}
+	tags := tailscale["tags"].([]any)
+	if len(tags) != 1 || tags[0] != "tag:tastecode-runtime" {
+		t.Fatalf("tailscale.tags = %+v", tags)
+	}
 }
 
 func TestLoadWorkspaceSettingsViewDefaultsTeamAgentWhenAbsent(t *testing.T) {
@@ -72,6 +86,7 @@ func TestLoadWorkspaceSettingsViewRedactsSecrets(t *testing.T) {
 	}
 	raw := `{
   "monitor": {"token":"monitor-secret"},
+  "tailscale": {"authKey":"tskey-auth","clientSecret":"ts-client-secret","adminAPI":{"oauthClientSecret":"ts-oauth-secret","apiKey":"ts-api-key"}},
   "providers": {"openai":{"apiKey":"provider-secret","model":"gpt-5"}}
 }`
 	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(raw), 0644); err != nil {
@@ -83,6 +98,11 @@ func TestLoadWorkspaceSettingsViewRedactsSecrets(t *testing.T) {
 	}
 	if !view.Secrets["monitor.token"].Configured {
 		t.Fatalf("monitor token presence should be reported: %+v", view.Secrets)
+	}
+	for _, key := range []string{"tailscale.authKey", "tailscale.clientSecret", "tailscale.adminAPI.oauthClientSecret", "tailscale.adminAPI.apiKey"} {
+		if !view.Secrets[key].Configured {
+			t.Fatalf("%s presence should be reported: %+v", key, view.Secrets)
+		}
 	}
 	openai := view.Settings.Providers["openai"].(map[string]any)
 	if openai["apiKey"] != "" {
@@ -99,6 +119,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	initial := `{
   "custom": true,
   "monitor": {"token":"keep-secret","name":"old"},
+  "tailscale": {"authKey":"keep-auth-key","adminAPI":{"apiKey":"keep-api-key"}},
   "providers": {"openai":{"apiKey":"keep-provider-secret","model":"old"}}
 }`
 	settingsPath := filepath.Join(settingsDir, "settings.json")
@@ -121,6 +142,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 		Settings: WorkspaceSettingsBody{
 			TeamAgent: TeamAgentSettings{LaneCount: 4, IsolateWorkspace: true, Privacy: "local_only", TimeoutSeconds: 900},
 			Monitor:   MonitorSettingsView{Name: "new", Labels: map[string]string{"team": "runtime"}, SnapshotIntervalMS: 4000, QueueSize: 64},
+			Tailscale: TailscaleSettingsView{Enabled: true, Hostname: "tastecode-dev", Ephemeral: true, Tags: []string{"tag:tastecode-runtime"}, ServeRuntimeAPI: true, ListenPort: 8765, AdminAPI: TailscaleAdminSettingsView{Enabled: true, Tailnet: "example.com", OAuthClientID: "oauth-client", Scopes: []string{"devices:core"}}},
 		},
 	})
 	if err != nil {
@@ -153,6 +175,14 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	if openai["apiKey"] != "keep-provider-secret" {
 		t.Fatalf("provider secret should be preserved: %+v", openai)
 	}
+	tailscale := saved["tailscale"].(map[string]any)
+	if tailscale["authKey"] != "keep-auth-key" || tailscale["hostname"] != "tastecode-dev" {
+		t.Fatalf("tailscale secret/hostname not preserved correctly: %+v", tailscale)
+	}
+	admin := tailscale["adminAPI"].(map[string]any)
+	if admin["apiKey"] != "keep-api-key" || admin["oauthClientID"] != "oauth-client" {
+		t.Fatalf("tailscale admin secret/client not preserved correctly: %+v", admin)
+	}
 }
 
 func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
@@ -160,6 +190,7 @@ func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
 		Settings: WorkspaceSettingsBody{
 			TeamAgent: TeamAgentSettings{LaneCount: 0, Privacy: "space", TimeoutSeconds: -1},
 			Monitor:   MonitorSettingsView{CoordinatorURL: "not a url", SnapshotIntervalMS: -5, QueueSize: 0},
+			Tailscale: TailscaleSettingsView{Hostname: "bad host", Tags: []string{"runtime"}, ListenPort: 70000},
 		},
 	})
 	if err == nil {

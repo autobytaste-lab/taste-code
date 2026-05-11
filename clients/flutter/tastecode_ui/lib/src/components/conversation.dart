@@ -987,8 +987,8 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = attachment.path.trim();
-    final file = io.File(path);
-    final exists = file.existsSync();
+    final file = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
+    final exists = file?.existsSync() ?? false;
     final label =
         attachment.name.trim().isEmpty ? path : attachment.name.trim();
     return Container(
@@ -1012,7 +1012,7 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
               height: 128,
               child: exists
                   ? Image.file(
-                      file,
+                      file!,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) =>
                           _UserMessageAttachmentFallback(
@@ -4204,7 +4204,7 @@ class _ToolImageAssetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = imageRef.path.trim();
-    final file = path.isEmpty ? null : io.File(path);
+    final file = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
     final exists = file?.existsSync() ?? false;
     final imageUrl = _resolvedRuntimeImageUrl(imageRef.url, runtimeBaseUrl);
     final label = _firstNonEmpty([
@@ -4339,7 +4339,7 @@ class _ToolImageAssetFallback extends StatelessWidget {
 String _toolImageAssetLabel(_ToolImageAssetRef ref) {
   final path = ref.path.trim();
   if (path.isNotEmpty) {
-    final name = path.split(io.Platform.pathSeparator).last;
+    final name = path.split(RegExp(r'[\\/]')).last;
     return name.isEmpty ? path : name;
   }
   final urlName = _imageUrlBasename(ref.url);

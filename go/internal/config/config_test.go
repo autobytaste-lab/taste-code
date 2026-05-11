@@ -1609,6 +1609,92 @@ func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
 	}
 }
 
+func TestLoadFromDirParsesTailscaleSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir settings: %v", err)
+	}
+	settings := `{
+		"tailscale": {
+			"enabled": true,
+			"hostname": "tastecode-dev",
+			"stateDir": ".tastecode/tailscale/tastecode-dev",
+			"authKey": "tskey-auth-secret",
+			"clientID": "runtime-client",
+			"clientSecret": "runtime-client-secret",
+			"ephemeral": false,
+			"tags": ["tag:tastecode-runtime", "tag:tastecode-agent"],
+			"serveRuntimeAPI": true,
+			"serveMonitor": true,
+			"listenPort": 9876,
+			"allowFunnel": false,
+			"adminAPI": {
+				"enabled": true,
+				"tailnet": "example.com",
+				"oauthClientID": "oauth-client",
+				"oauthClientSecret": "oauth-secret",
+				"apiKey": "ts-api-key",
+				"scopes": ["devices:core", "users:read"]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	ts := cfg.FeatureConfig.Tailscale
+	if !ts.Enabled || ts.Hostname != "tastecode-dev" || ts.StateDir != ".tastecode/tailscale/tastecode-dev" {
+		t.Fatalf("tailscale config = %+v", ts)
+	}
+	if ts.AuthKey != "tskey-auth-secret" || ts.ClientID != "runtime-client" || ts.ClientSecret != "runtime-client-secret" {
+		t.Fatalf("tailscale credentials not parsed: %+v", ts)
+	}
+	if ts.Ephemeral || !ts.ServeRuntimeAPI || !ts.ServeMonitor || ts.ListenPort != 9876 || ts.AllowFunnel {
+		t.Fatalf("tailscale flags = %+v", ts)
+	}
+	if len(ts.Tags) != 2 || ts.Tags[1] != "tag:tastecode-agent" {
+		t.Fatalf("tailscale tags = %+v", ts.Tags)
+	}
+	if !ts.AdminAPI.Enabled || ts.AdminAPI.Tailnet != "example.com" || ts.AdminAPI.OAuthClientID != "oauth-client" || ts.AdminAPI.OAuthClientSecret != "oauth-secret" || ts.AdminAPI.APIKey != "ts-api-key" {
+		t.Fatalf("tailscale admin config = %+v", ts.AdminAPI)
+	}
+	if len(ts.AdminAPI.Scopes) != 2 || ts.AdminAPI.Scopes[1] != "users:read" {
+		t.Fatalf("tailscale scopes = %+v", ts.AdminAPI.Scopes)
+	}
+}
+
+func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_TAILSCALE_ENABLED", "true")
+	t.Setenv("TASTECODE_TAILSCALE_AUTHKEY", "env-auth")
+	t.Setenv("TASTECODE_TAILSCALE_CLIENT_ID", "env-client")
+	t.Setenv("TASTECODE_TAILSCALE_CLIENT_SECRET", "env-client-secret")
+	t.Setenv("TASTECODE_TAILSCALE_TAILNET", "env-tailnet")
+	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_ID", "env-oauth-client")
+	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET", "env-oauth-secret")
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	ts := cfg.FeatureConfig.Tailscale
+	if !ts.Enabled || ts.AuthKey != "env-auth" || ts.ClientID != "env-client" || ts.ClientSecret != "env-client-secret" {
+		t.Fatalf("tailscale env config = %+v", ts)
+	}
+	if ts.AdminAPI.Tailnet != "env-tailnet" || ts.AdminAPI.OAuthClientID != "env-oauth-client" || ts.AdminAPI.OAuthClientSecret != "env-oauth-secret" {
+		t.Fatalf("tailscale admin env config = %+v", ts.AdminAPI)
+	}
+}
+
 func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 	errors := ValidateSettingsJSON(`{
 		"permissionMode": "invalid",
@@ -1625,6 +1711,11 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"knowledgeGraph": {
 			"maxImpactDepth": 9,
 			"embeddings": {"dimensions": 2}
+		},
+		"tailscale": {
+			"hostname": "bad host",
+			"listenPort": 70000,
+			"tags": ["tastecode-runtime"]
 		}
 	}`)
 	fields := map[string]bool{}
@@ -1641,6 +1732,9 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"performance.toolReadParallelism",
 		"knowledgeGraph.maxImpactDepth",
 		"knowledgeGraph.embeddings.dimensions",
+		"tailscale.hostname",
+		"tailscale.listenPort",
+		"tailscale.tags.0",
 	} {
 		if !fields[field] {
 			t.Fatalf("missing validation error for %s in %+v", field, errors)

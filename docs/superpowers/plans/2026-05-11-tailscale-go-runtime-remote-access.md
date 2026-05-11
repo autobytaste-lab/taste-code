@@ -156,19 +156,21 @@ Rules:
 
 ### Task 1: Dependency and Compatibility Spike
 
-- [ ] Check the current Go toolchain and module constraints. The local repo currently declares `go 1.24.0`; current Tailscale source may require a newer Go version when building the full repo.
-- [ ] Try adding `tailscale.com/tsnet` and `tailscale.com/client/tailscale/v2` at current versions in a throwaway branch.
-- [ ] If latest modules require a Go bump, choose between:
+- [x] Check the current Go toolchain and module constraints. The local repo declared `go 1.24.0`; current Tailscale source requires a newer Go version.
+- [x] Try adding `tailscale.com/tsnet` and `tailscale.com/client/tailscale/v2` at current versions.
+- [x] If latest modules require a Go bump, choose between:
   - pinning the newest compatible versions, or
   - explicitly upgrading the repo Go version and CI/toolchain.
-- [ ] Record the chosen versions and the reason in this plan before coding.
-- [ ] Do not import unstable `tailscale.com/internal/...` packages.
+- [x] Record the chosen versions and the reason in this plan.
+- [x] Do not import unstable `tailscale.com/internal/...` packages.
+
+Chosen versions: `tailscale.com v1.98.1`, `tailscale.com/client/tailscale/v2 v2.9.0`, and Go module version `go 1.26.2`. The latest Tailscale module required Go >= 1.26.2, so the implementation uses the current module versions rather than pinning older Tailscale packages.
 
 ### Task 2: Add Typed Config, Defaults, and Redaction
 
-- [ ] Add `TailscaleConfig` and `TailscaleAdminAPIConfig` to `go/internal/config/types.go` or a focused config file.
-- [ ] Add default JSON with Tailscale disabled.
-- [ ] Parse both settings JSON and env overrides:
+- [x] Add `TailscaleConfig` and `TailscaleAdminAPIConfig` to `go/internal/config/types.go` or a focused config file.
+- [x] Add default JSON with Tailscale disabled.
+- [x] Parse both settings JSON and env overrides:
   - `TASTECODE_TAILSCALE_ENABLED`
   - `TASTECODE_TAILSCALE_AUTHKEY`
   - `TASTECODE_TAILSCALE_CLIENT_ID`
@@ -176,74 +178,82 @@ Rules:
   - `TASTECODE_TAILSCALE_TAILNET`
   - `TASTECODE_TAILSCALE_OAUTH_CLIENT_ID`
   - `TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET`
-- [ ] Validate hostname, tag names, state directory, port, and URL-like fields.
-- [ ] Extend workspace settings views to redact all Tailscale secrets and expose secret status.
-- [ ] Add tests for defaults, parsing, invalid tags, secret redaction, unknown-field preservation, and environment override precedence.
+- [x] Validate hostname, tag names, state directory, port, and URL-like fields.
+- [x] Extend workspace settings views to redact all Tailscale secrets and expose secret status.
+- [x] Add tests for defaults, parsing, invalid tags, secret redaction, unknown-field preservation, and environment override precedence.
 
 ### Task 3: Build the Runtime Tailnet Node
 
-- [ ] Create `go/internal/tailnet.RuntimeNode`.
-- [ ] Wrap `tsnet.Server` with an interface so unit tests do not need a real tailnet.
-- [ ] Initialize `tsnet.Server` with hostname, dir/store, auth key or OAuth client credentials, tags, and ephemeral mode.
+- [x] Create `go/internal/tailnet.RuntimeNode`.
+- [x] Wrap `tsnet.Server` with an interface so unit tests do not need a real tailnet.
+- [x] Initialize `tsnet.Server` with hostname, dir/store, auth key or OAuth client credentials, tags, and ephemeral mode.
 - [ ] Implement `Start(ctx)` with clear startup status:
   - disabled
   - waiting for auth
   - connecting
   - online
   - failed
-- [ ] Implement `ListenHTTP(ctx, handler, port)` using `Server.Listen` for private-tailnet HTTP.
+  - Current implementation covers disabled, starting, online, and failed. Waiting-for-auth and connecting should be refined from `tsnet` backend status in the next slice.
+- [x] Implement the private-tailnet HTTP listener using `Server.Listen`; Task 4 now wires it into the runtime API server.
 - [ ] Prefer `ListenTLS` later if MagicDNS/cert behavior is validated for the runtime UX.
-- [ ] Expose `Status()` with hostname, IPs, tailnet FQDN when available, auth mode, and last error.
-- [ ] Ensure startup failure logs locally and does not break normal local runtime startup.
+- [x] Expose `Status()` with hostname, IPs, tailnet FQDN when available, auth mode, and last error.
+- [x] Ensure startup failure logs locally and does not break normal local runtime startup.
 
 ### Task 4: Serve Existing Runtime API Surfaces Over Tailscale
 
-- [ ] In app/runtime API mode, start the normal local listener exactly as today.
-- [ ] If Tailscale is enabled and `serveRuntimeAPI` is true, start a second HTTP server on the tsnet listener using the same handler/router as the local runtime API.
-- [ ] Keep app-level auth/permission checks active even though the listener is private to the tailnet.
+- [x] In app/runtime API mode, start the normal local listener exactly as today.
+- [x] If Tailscale is enabled and `serveRuntimeAPI` is true, start a second HTTP server on the tsnet listener using the same handler/router as the local runtime API.
+- [x] Keep app-level auth/permission checks active even though the listener is private to the tailnet.
 - [ ] In monitor mode, optionally serve the monitor coordinator UI over a tsnet listener when `serveMonitor` is true.
-- [ ] Add `/api/tailscale/status` so Flutter/current runtime clients can show remote URL/IP and failure state.
-- [ ] Add tests that local startup succeeds when the tailnet node fails.
+- [x] Add `/api/tailscale/status` so Flutter/current runtime clients can show remote URL/IP and failure state.
+- [x] Add tests that local startup succeeds when the tailnet node fails.
 
 ### Task 5: Add Tailscale Admin API Client
 
-- [ ] Build `AdminClient` around `tailscale.com/client/tailscale/v2`.
-- [ ] Support auth modes:
+- [x] Build `AdminClient` around `tailscale.com/client/tailscale/v2`.
+- [x] Support auth modes:
   - OAuth client credentials first.
   - API key only as a fallback for private deployments.
   - Identity federation later if a deployment requires it.
-- [ ] Implement read methods:
-  - `ListDevices`, `GetDevice`
-  - `ListUsers`, `GetUser`
-  - `ListKeys`
-  - `GetPolicyRaw`, `GetTailnetSettings`
-- [ ] Implement guarded write methods:
+- [x] Implement read methods:
+  - [x] `ListDevices`, `GetDevice`
+  - [x] `ListUsers`, `GetUser`
+  - [x] `ListKeys`
+  - [x] `GetPolicyRaw`, `GetTailnetSettings`
+- [x] Implement guarded write methods:
   - authorize/deauthorize device
   - delete device
   - rename device
   - set tags
   - create/delete auth key
   - set policy with ETag
-- [ ] Normalize Tailscale API errors into typed UI-safe errors without leaking credentials.
-- [ ] Add fake-server tests for auth headers, request paths, pagination/options where applicable, and error handling.
+- [x] Normalize Tailscale API errors into typed UI-safe errors without leaking credentials.
+  - Current write methods require validated inputs, return redacted `AdminError` values, emit audit events on success, and keep generated auth key material out of views/audit metadata. HTTP read endpoints now reuse the same safe error normalizer.
+- [x] Add fake-server tests for auth headers, request paths, raw policy ETag, settings, and read-model conversion.
+- [ ] Add fake-server tests for admin API pagination/options where the upstream API supports them.
+  - Error handling now has fake-server coverage for stale policy ETags and secret redaction.
 
 ### Task 6: Team and Policy Integration
 
-- [ ] Add policy inspection that checks whether required tags exist and whether OAuth/tag ownership permits the runtime to use them.
-- [ ] Add a read-only policy preview:
-  - missing tags
-  - missing admin/operator groups
-  - missing grants/ACLs for monitor/admin access
-  - devices with unexpected tags
-- [ ] Add a proposed policy patch generator, but do not auto-apply in v1 without explicit admin confirmation.
+- [x] Add policy inspection that checks whether required configured tags exist in `tagOwners`.
+- [x] Extend policy inspection to verify whether OAuth/tag ownership explicitly permits the runtime to use the configured tags, with exact-tag-set-match-only cases called out separately.
+- [x] Add a read-only policy preview:
+  - [x] missing tags
+  - [x] missing referenced groups, including admin/operator groups referenced by tag owners, ACLs, or grants
+  - [x] missing grants/ACLs for configured runtime/monitor access destinations
+  - [x] devices with unexpected tags
+- [x] Expose the preview through `/api/tailscale/policy/preview` and the Flutter Settings Tailscale panel, including group/access signals.
+- [x] Add a proposed policy patch generator, but do not auto-apply in v1 without explicit admin confirmation.
+  - Current generator returns structured tag-owner updates, ACL additions, unresolved groups, notes, and a merge snippet through the read-only preview response.
 - [ ] Map TasteCode team-agent labels to Tailscale tags only when the policy allows the configured OAuth client to assign those tags.
 - [ ] Keep TasteCode team IDs separate from Tailscale groups. Use labels to correlate, not to redefine identity.
+- [x] Add HuJSON parsing tests for policy preview.
 - [ ] Add tests for HuJSON policy preservation and ETag conflict handling.
 
 ### Task 7: Runtime API and Flutter UX
 
-- [ ] Extend the current runtime settings response/DTO with redacted Tailscale config and secret presence.
-- [ ] Add Settings controls:
+- [x] Extend the current runtime settings response/DTO with redacted Tailscale config and secret presence.
+- [x] Add Settings controls:
   - enable Tailscale remote access
   - hostname
   - tags
@@ -253,33 +263,37 @@ Rules:
   - admin API enabled toggle
   - tailnet name
   - credential presence rows
-- [ ] Add a read-only Remote Access status panel:
+- [x] Add a read-only Remote Access status panel:
   - disabled/connecting/online/failed
   - hostname
   - Tailscale IPs
   - remote runtime API URL when available
   - last error
-- [ ] Add read-only Devices and Users tables after admin API read support lands.
+- [x] Add read-only Devices and Users tables after admin API read support lands.
+- [x] Add read-only Policy Preview panel for required tags, missing policy tags, and unexpected device tags.
 - [ ] Gate mutations behind explicit UI confirmations and runtime permission checks.
-- [ ] Add Flutter model tests and widget tests for redaction, disabled states, and status rendering.
+- [x] Add Flutter model tests for redacted settings, Tailnet status, and admin read models.
+- [x] Add widget tests for disabled states and status rendering.
 
 ### Task 8: Security and Operational Guardrails
 
 - [ ] Never log auth keys, OAuth secrets, API keys, or generated auth keys.
+  - Current admin error/audit path redacts Tailscale key material and omits generated auth keys; a broader repository logging audit remains.
 - [ ] Keep public Funnel disabled.
 - [ ] Treat Tailscale as network access control, not as a replacement for TasteCode permissions.
 - [ ] Require explicit confirmation for device and policy mutations.
-- [ ] Add audit log events for all admin API mutations.
-- [ ] Refuse policy writes when the current ETag is stale.
+- [x] Add audit log events for all admin API mutations.
+- [x] Refuse policy writes when the current ETag is stale.
 - [ ] Rate-limit admin API calls and cache read responses briefly to avoid hammering the API from UI refreshes.
 - [ ] Document required Tailscale policy tags and OAuth scopes.
 
 ### Task 9: Testing Strategy
 
-- [ ] Unit-test config validation/redaction.
-- [ ] Unit-test runtime node behavior through fake `tsnet` interfaces.
-- [ ] HTTP-test runtime status/admin endpoints with fake admin clients.
-- [ ] Fake Tailscale API tests for device/user/key/policy operations.
+- [x] Unit-test config validation/redaction.
+- [x] Unit-test runtime node behavior through fake `tsnet` interfaces.
+- [x] HTTP-test runtime status/admin endpoints with fake admin clients.
+- [x] Fake Tailscale API tests for device/user/key/policy/settings read operations.
+- [x] Unit-test policy preview parsing and Flutter API/view models.
 - [ ] Gated live integration tests behind:
   - `TASTECODE_TAILSCALE_LIVE=1`
   - `TASTECODE_TAILSCALE_TAILNET`
@@ -295,9 +309,9 @@ Rules:
 
 ### Task 10: Rollout Order
 
-- [ ] Phase 1: Config, redaction, dependency spike.
-- [ ] Phase 2: Runtime `tsnet` node and remote runtime API status, no admin API.
-- [ ] Phase 3: Read-only admin API for devices and users.
+- [x] Phase 1: Config, redaction, dependency spike.
+- [x] Phase 2: Runtime `tsnet` node and remote runtime API status, no admin API.
+- [x] Phase 3: Read-only admin API for devices and users.
 - [ ] Phase 4: Device mutations with confirmation and audit logs.
 - [ ] Phase 5: Team/tag/policy preview and optional guarded policy writes.
 - [ ] Phase 6: Monitor coordinator remote access and fleet-level views.

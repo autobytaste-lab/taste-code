@@ -36,6 +36,7 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
+	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -269,6 +270,82 @@ func runtimePprofTokenFromFeature(feature config.RuntimeFeatureConfig) string {
 		return ""
 	}
 	return strings.TrimSpace(mon.Token)
+}
+
+func tailnetRuntimeConfigFromFeature(tailnet config.TailscaleConfig, cwd string) (tailnetpkg.RuntimeConfig, bool) {
+	if !tailnet.Enabled {
+		return tailnetpkg.RuntimeConfig{}, false
+	}
+	hostname := strings.TrimSpace(tailnet.Hostname)
+	if hostname == "" {
+		hostname = defaultTailnetHostname()
+	}
+	stateDir := strings.TrimSpace(tailnet.StateDir)
+	if stateDir == "" {
+		stateDir = filepath.Join(cwd, ".tastecode", "tailscale", hostname)
+	}
+	return tailnetpkg.RuntimeConfig{
+		Enabled:         true,
+		Hostname:        hostname,
+		StateDir:        stateDir,
+		AuthKey:         tailnet.AuthKey,
+		ClientID:        tailnet.ClientID,
+		ClientSecret:    tailnet.ClientSecret,
+		Ephemeral:       tailnet.Ephemeral,
+		Tags:            append([]string{}, tailnet.Tags...),
+		ServeRuntimeAPI: tailnet.ServeRuntimeAPI,
+		ServeMonitor:    tailnet.ServeMonitor,
+		ListenPort:      tailnet.ListenPort,
+	}, true
+}
+
+func tailnetAdminConfigFromFeature(tailnet config.TailscaleConfig) (tailnetpkg.AdminConfig, bool) {
+	admin := tailnet.AdminAPI
+	if !admin.Enabled {
+		return tailnetpkg.AdminConfig{}, false
+	}
+	return tailnetpkg.AdminConfig{
+		Enabled:           true,
+		Tailnet:           admin.Tailnet,
+		OAuthClientID:     admin.OAuthClientID,
+		OAuthClientSecret: admin.OAuthClientSecret,
+		APIKey:            admin.APIKey,
+		Scopes:            append([]string{}, admin.Scopes...),
+	}, true
+}
+
+func defaultTailnetHostname() string {
+	host, err := os.Hostname()
+	if err != nil || strings.TrimSpace(host) == "" {
+		host = "runtime"
+	}
+	return "tastecode-" + sanitizeTailnetHostname(host)
+}
+
+func sanitizeTailnetHostname(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		valid := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if valid {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "runtime"
+	}
+	if len(out) > 50 {
+		out = strings.Trim(out[:50], "-")
+	}
+	return out
 }
 
 func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
@@ -2626,6 +2703,46 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		go monitorAgent.Run(monitorCtx)
 		monitor.Info("monitor.agent_started", "session_id", sess.SessionID, "runtime_id", agentCfg.RuntimeID, "coordinator_url", agentCfg.CoordinatorURL)
 	}
+	var tailnetNode *tailnetpkg.RuntimeNode
+	var tailnetListen func(context.Context) (net.Listener, error)
+	if tailnetCfg, ok := tailnetRuntimeConfigFromFeature(cfg.FeatureConfig.Tailscale, cwd); ok {
+		tailnetNode = tailnetpkg.NewRuntimeNode(tailnetCfg)
+		if tailnetCfg.ServeRuntimeAPI {
+			tailnetListen = func(ctx context.Context) (net.Listener, error) {
+				return tailnetNode.ListenHTTP(ctx)
+			}
+		}
+		tailnetCtx, tailnetCancel := context.WithCancel(context.Background())
+		defer tailnetCancel()
+		defer func() {
+			if err := tailnetNode.Close(); err != nil {
+				monitor.Error("tailnet.close_failed", err)
+			}
+		}()
+		go func() {
+			if err := tailnetNode.Start(tailnetCtx); err != nil {
+				monitor.Error("tailnet.start_failed", err, "hostname", tailnetCfg.Hostname)
+				return
+			}
+			monitor.Info("tailnet.started", "hostname", tailnetCfg.Hostname, "state_dir", tailnetCfg.StateDir)
+		}()
+	}
+	var tailnetAdmin tailnetpkg.AdminReader
+	if adminCfg, ok := tailnetAdminConfigFromFeature(cfg.FeatureConfig.Tailscale); ok {
+		adminCfg.AuditSink = func(_ context.Context, event tailnetpkg.AdminAuditEvent) {
+			monitor.Info("tailnet.admin_mutation",
+				"action", event.Action,
+				"target_id", event.TargetID,
+				"metadata", event.Metadata,
+			)
+		}
+		adminClient, err := tailnetpkg.NewAdminClient(adminCfg)
+		if err != nil {
+			monitor.Error("tailnet.admin_client_unavailable", err)
+		} else {
+			tailnetAdmin = adminClient
+		}
+	}
 
 	interactiveTerminal := isInteractiveTerminal(os.Stdin)
 	webMode := webOptions != nil
@@ -3979,6 +4096,22 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				LogSessionForChat: webLogSessionForChat,
 				RuntimeStore:      webRuntimeStore,
 				RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
+				TailnetStatus: func() tailnetpkg.Status {
+					if tailnetNode == nil {
+						return tailnetpkg.DisabledStatus()
+					}
+					return tailnetNode.Status()
+				},
+				TailnetListen: tailnetListen,
+				TailnetAdmin:  tailnetAdmin,
+				TailnetPolicyTags: append([]string{},
+					cfg.FeatureConfig.Tailscale.Tags...),
+				TailnetPolicyPreview: tailnetpkg.DefaultPolicyPreviewOptions(
+					cfg.FeatureConfig.Tailscale.Tags,
+					cfg.FeatureConfig.Tailscale.ListenPort,
+					cfg.FeatureConfig.Tailscale.ServeRuntimeAPI,
+					cfg.FeatureConfig.Tailscale.ServeMonitor,
+				),
 
 				ProviderChoices: func() []webui.ProviderChoice {
 					choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)

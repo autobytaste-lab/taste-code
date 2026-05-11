@@ -59,6 +59,28 @@ const DefaultSettingsJSON = `{
     "snapshotIntervalMs": 5000,
     "queueSize": 128
   },
+  "tailscale": {
+    "enabled": false,
+    "hostname": "",
+    "stateDir": "",
+    "authKey": "",
+    "clientID": "",
+    "clientSecret": "",
+    "ephemeral": true,
+    "tags": ["tag:tastecode-runtime"],
+    "serveRuntimeAPI": true,
+    "serveMonitor": false,
+    "listenPort": 8765,
+    "allowFunnel": false,
+    "adminAPI": {
+      "enabled": false,
+      "tailnet": "",
+      "oauthClientID": "",
+      "oauthClientSecret": "",
+      "apiKey": "",
+      "scopes": ["devices:core"]
+    }
+  },
   "performance": {
     "auto": true,
     "toolReadParallelism": 0,
@@ -885,6 +907,8 @@ const (
 
 	DefaultMonitorSnapshotIntervalMS = 5000
 	DefaultMonitorQueueSize          = 128
+
+	DefaultTailscaleListenPort = DefaultWebUIPort
 )
 
 // WebUIConfig holds runtime API server and workspace panel settings.
@@ -924,6 +948,45 @@ func DefaultMonitorConfig() MonitorConfig {
 	return MonitorConfig{
 		SnapshotIntervalMS: DefaultMonitorSnapshotIntervalMS,
 		QueueSize:          DefaultMonitorQueueSize,
+	}
+}
+
+// TailscaleConfig holds optional embedded tailnet runtime access settings.
+type TailscaleConfig struct {
+	Enabled         bool                    `json:"enabled,omitempty"`
+	Hostname        string                  `json:"hostname,omitempty"`
+	StateDir        string                  `json:"stateDir,omitempty"`
+	AuthKey         string                  `json:"authKey,omitempty"`
+	ClientID        string                  `json:"clientID,omitempty"`
+	ClientSecret    string                  `json:"clientSecret,omitempty"`
+	Ephemeral       bool                    `json:"ephemeral,omitempty"`
+	Tags            []string                `json:"tags,omitempty"`
+	ServeRuntimeAPI bool                    `json:"serveRuntimeAPI,omitempty"`
+	ServeMonitor    bool                    `json:"serveMonitor,omitempty"`
+	ListenPort      int                     `json:"listenPort,omitempty"`
+	AllowFunnel     bool                    `json:"allowFunnel,omitempty"`
+	AdminAPI        TailscaleAdminAPIConfig `json:"adminAPI,omitempty"`
+}
+
+// TailscaleAdminAPIConfig holds optional Tailscale HTTP API credentials.
+type TailscaleAdminAPIConfig struct {
+	Enabled           bool     `json:"enabled,omitempty"`
+	Tailnet           string   `json:"tailnet,omitempty"`
+	OAuthClientID     string   `json:"oauthClientID,omitempty"`
+	OAuthClientSecret string   `json:"oauthClientSecret,omitempty"`
+	APIKey            string   `json:"apiKey,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
+}
+
+func DefaultTailscaleConfig() TailscaleConfig {
+	return TailscaleConfig{
+		Ephemeral:       true,
+		Tags:            []string{"tag:tastecode-runtime"},
+		ServeRuntimeAPI: true,
+		ListenPort:      DefaultTailscaleListenPort,
+		AdminAPI: TailscaleAdminAPIConfig{
+			Scopes: []string{"devices:core"},
+		},
 	}
 }
 
@@ -1034,6 +1097,7 @@ type RuntimeFeatureConfig struct {
 	HTTPClient        HTTPClientConfig
 	WebUI             WebUIConfig
 	Monitor           MonitorConfig
+	Tailscale         TailscaleConfig
 	Performance       PerformanceConfig
 	KnowledgeGraph    KnowledgeGraphConfig
 	PlanMode          PlanModeConfig
@@ -1337,6 +1401,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 
 	featureConfig.WebUI = DefaultWebUIConfig()
 	featureConfig.Monitor = DefaultMonitorConfig()
+	featureConfig.Tailscale = DefaultTailscaleConfig()
 	if webRaw, ok := merged["webUI"]; ok {
 		if web, ok := webRaw.(map[string]interface{}); ok {
 			cfg := featureConfig.WebUI
@@ -1403,6 +1468,12 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			featureConfig.Monitor = cfg
 		}
 	}
+	if tailscaleRaw, ok := merged["tailscale"]; ok {
+		if tailscale, ok := tailscaleRaw.(map[string]interface{}); ok {
+			featureConfig.Tailscale = parseTailscaleConfig(tailscale)
+		}
+	}
+	applyTailscaleEnvOverrides(&featureConfig.Tailscale)
 
 	// Parse performance settings. A zero parallelism value delegates to
 	// hardware-aware defaults computed by the runtime.
@@ -1999,6 +2070,132 @@ func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingC
 		}
 	}
 	return cfg
+}
+
+func parseTailscaleConfig(raw map[string]interface{}) TailscaleConfig {
+	cfg := DefaultTailscaleConfig()
+	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	if hostname := firstStringValue(raw, "hostname", "hostName", "host_name"); hostname != "" {
+		cfg.Hostname = hostname
+	}
+	if stateDir := firstStringValue(raw, "stateDir", "state_dir"); stateDir != "" {
+		cfg.StateDir = stateDir
+	}
+	if authKey := firstStringValue(raw, "authKey", "auth_key"); authKey != "" {
+		cfg.AuthKey = authKey
+	}
+	if clientID := firstStringValue(raw, "clientID", "clientId", "client_id"); clientID != "" {
+		cfg.ClientID = clientID
+	}
+	if clientSecret := firstStringValue(raw, "clientSecret", "client_secret"); clientSecret != "" {
+		cfg.ClientSecret = clientSecret
+	}
+	if ephemeral, ok := firstBoolMapValue(raw, "ephemeral"); ok {
+		cfg.Ephemeral = ephemeral
+	}
+	if tags, ok := firstStringSliceMapValue(raw, "tags", "advertiseTags", "advertise_tags"); ok {
+		cfg.Tags = cleanStringSlice(tags)
+	}
+	if serveRuntimeAPI, ok := firstBoolMapValue(raw, "serveRuntimeAPI", "serveRuntimeApi", "serve_runtime_api"); ok {
+		cfg.ServeRuntimeAPI = serveRuntimeAPI
+	}
+	if serveMonitor, ok := firstBoolMapValue(raw, "serveMonitor", "serve_monitor"); ok {
+		cfg.ServeMonitor = serveMonitor
+	}
+	if n, ok := firstNumberMapValue(raw, "listenPort", "listen_port", "port"); ok && n > 0 {
+		cfg.ListenPort = int(n)
+	}
+	if allowFunnel, ok := firstBoolMapValue(raw, "allowFunnel", "allow_funnel"); ok {
+		cfg.AllowFunnel = allowFunnel
+	}
+	if adminRaw, ok := raw["adminAPI"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	} else if adminRaw, ok := raw["adminApi"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	} else if adminRaw, ok := raw["admin_api"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	}
+	return cfg
+}
+
+func parseTailscaleAdminAPIConfig(raw map[string]interface{}, cfg TailscaleAdminAPIConfig) TailscaleAdminAPIConfig {
+	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	if tailnet := firstStringValue(raw, "tailnet"); tailnet != "" {
+		cfg.Tailnet = tailnet
+	}
+	if clientID := firstStringValue(raw, "oauthClientID", "oauthClientId", "oauth_client_id"); clientID != "" {
+		cfg.OAuthClientID = clientID
+	}
+	if clientSecret := firstStringValue(raw, "oauthClientSecret", "oauth_client_secret"); clientSecret != "" {
+		cfg.OAuthClientSecret = clientSecret
+	}
+	if apiKey := firstStringValue(raw, "apiKey", "api_key"); apiKey != "" {
+		cfg.APIKey = apiKey
+	}
+	if scopes, ok := firstStringSliceMapValue(raw, "scopes"); ok {
+		cfg.Scopes = cleanStringSlice(scopes)
+	}
+	return cfg
+}
+
+func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
+	if cfg == nil {
+		return
+	}
+	if enabled, ok := envBool("TASTECODE_TAILSCALE_ENABLED"); ok {
+		cfg.Enabled = enabled
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_AUTHKEY")); value != "" {
+		cfg.AuthKey = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_CLIENT_ID")); value != "" {
+		cfg.ClientID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_CLIENT_SECRET")); value != "" {
+		cfg.ClientSecret = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_TAILNET")); value != "" {
+		cfg.AdminAPI.Tailnet = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_ID")); value != "" {
+		cfg.AdminAPI.OAuthClientID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET")); value != "" {
+		cfg.AdminAPI.OAuthClientSecret = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_API_KEY")); value != "" {
+		cfg.AdminAPI.APIKey = value
+	}
+}
+
+func envBool(key string) (bool, bool) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return false, false
+	}
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func cleanStringSlice(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func parseStringList(raw []interface{}) []string {

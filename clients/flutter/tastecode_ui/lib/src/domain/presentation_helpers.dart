@@ -3336,12 +3336,11 @@ String markdownArtifactPath(String href, String workspacePath) {
 }
 
 String artifactAbsolutePath(String path, String workspacePath) {
-  var value =
-      cleanArtifactCandidate(path).replaceAll('\\', io.Platform.pathSeparator);
+  var value = cleanArtifactCandidate(path).replaceAll('\\', '/');
   if (value.isEmpty) {
     return '';
   }
-  if (value.startsWith('~/')) {
+  if (value.startsWith('~/') && !kIsWeb) {
     final home = io.Platform.environment['HOME'] ?? '';
     if (home.isNotEmpty) {
       value = joinWorkspacePath(home, [value.substring(2)]);
@@ -3409,6 +3408,18 @@ Future<String> openArtifactPath(
   if (target.isEmpty) {
     return '';
   }
+  if (kIsWeb) {
+    switch (action) {
+      case ArtifactOpenAction.browserTab:
+      case ArtifactOpenAction.copyPath:
+        return '';
+      case ArtifactOpenAction.externalBrowser:
+      case ArtifactOpenAction.finder:
+      case ArtifactOpenAction.terminal:
+      case ArtifactOpenAction.vscode:
+        throw UnsupportedError('Opening local files is unavailable on web');
+    }
+  }
   switch (action) {
     case ArtifactOpenAction.browserTab:
       return '';
@@ -3459,6 +3470,16 @@ Future<String> openArtifactPath(
 }
 
 Future<String> artifactParentDirectory(String absolutePath) async {
+  if (kIsWeb) {
+    final parts = normalizeWorkspacePath(absolutePath)
+        .split(RegExp(r'[/\\]+'))
+        .where((part) => part.trim().isNotEmpty)
+        .toList();
+    if (parts.isEmpty) {
+      return '';
+    }
+    return parts.take(parts.length - 1).join('/');
+  }
   final directory = io.Directory(absolutePath);
   if (await directory.exists()) {
     return normalizeWorkspacePath(directory.path);
@@ -3468,7 +3489,7 @@ Future<String> artifactParentDirectory(String absolutePath) async {
 
 Future<void> openExternalBrowser(String target) async {
   final value = target.trim();
-  if (value.isEmpty) {
+  if (value.isEmpty || kIsWeb) {
     return;
   }
   if (io.Platform.isMacOS) {
@@ -3483,6 +3504,9 @@ Future<void> openExternalBrowser(String target) async {
 }
 
 Future<void> runOpenArtifactProcess(String command, List<String> args) async {
+  if (kIsWeb) {
+    throw UnsupportedError('Running local processes is unavailable on web');
+  }
   final result = await io.Process.run(command, args);
   final stderr = result.stderr?.toString().trim() ?? '';
   final stdout = result.stdout?.toString().trim() ?? '';

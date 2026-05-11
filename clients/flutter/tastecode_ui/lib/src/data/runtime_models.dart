@@ -1657,6 +1657,57 @@ class TasteCodeApi {
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<TailnetRuntimeStatus> fetchTailnetStatus() async {
+    final response = await _client.get(_uri('/api/tailscale/status'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return TailnetRuntimeStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<List<TailnetDevice>> fetchTailnetDevices() async {
+    final response = await _client.get(_uri('/api/tailscale/devices'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['devices'])
+        .map((item) => TailnetDevice.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<List<TailnetUser>> fetchTailnetUsers() async {
+    final response = await _client.get(_uri('/api/tailscale/users'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['users'])
+        .map((item) => TailnetUser.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<List<TailnetKey>> fetchTailnetKeys({bool all = false}) async {
+    final response = await _client.get(_uri(
+      all ? '/api/tailscale/keys?all=true' : '/api/tailscale/keys',
+    ));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['keys'])
+        .map((item) => TailnetKey.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<TailnetPolicyPreview> fetchTailnetPolicyPreview() async {
+    final response = await _client.get(_uri('/api/tailscale/policy/preview'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return TailnetPolicyPreview.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeSettings> updateSettings(RuntimeSettings settings) async {
     final response = await _client.post(
       _uri('/api/settings'),
@@ -1698,14 +1749,12 @@ class TasteCodeApi {
   }
 
   Future<RuntimeSettings> updatePermissionMode(String permissionMode) async {
-    final current = await fetchSettings();
     final response = await _client.post(
       _uri('/api/settings'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(RuntimeSettings(
-        webUI: current.webUI,
-        permissionMode: normalizePermissionMode(permissionMode),
-      ).toJson()),
+      body: jsonEncode({
+        'permissionMode': normalizePermissionMode(permissionMode),
+      }),
     );
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
@@ -1946,15 +1995,17 @@ class WorkspaceSettingsBody {
   WorkspaceSettingsBody({
     required this.teamAgent,
     required this.monitor,
+    TailscaleSettingsView? tailscale,
     required this.agentModelRouting,
     required this.providers,
     required this.models,
     required this.performance,
-  });
+  }) : tailscale = tailscale ?? TailscaleSettingsView.defaults();
 
   factory WorkspaceSettingsBody.defaults() => WorkspaceSettingsBody(
         teamAgent: TeamAgentSettings.defaults(),
         monitor: MonitorSettingsView.defaults(),
+        tailscale: TailscaleSettingsView.defaults(),
         agentModelRouting: const {'enabled': false},
         providers: const {},
         models: const {},
@@ -1965,6 +2016,7 @@ class WorkspaceSettingsBody {
     return WorkspaceSettingsBody(
       teamAgent: TeamAgentSettings.fromJson(_jsonMap(json['teamAgent'])),
       monitor: MonitorSettingsView.fromJson(_jsonMap(json['monitor'])),
+      tailscale: TailscaleSettingsView.fromJson(_jsonMap(json['tailscale'])),
       agentModelRouting:
           Map<String, dynamic>.from(_jsonMap(json['agentModelRouting'])),
       providers: Map<String, dynamic>.from(_jsonMap(json['providers'])),
@@ -1975,6 +2027,7 @@ class WorkspaceSettingsBody {
 
   final TeamAgentSettings teamAgent;
   final MonitorSettingsView monitor;
+  final TailscaleSettingsView tailscale;
   final Map<String, dynamic> agentModelRouting;
   final Map<String, dynamic> providers;
   final Map<String, dynamic> models;
@@ -1983,6 +2036,7 @@ class WorkspaceSettingsBody {
   Map<String, dynamic> toJson() => {
         'teamAgent': teamAgent.toJson(),
         'monitor': monitor.toJson(),
+        'tailscale': tailscale.toJson(),
         'agentModelRouting': agentModelRouting,
         'providers': providers,
         'models': models,
@@ -2157,6 +2211,167 @@ class MonitorSettingsView {
       };
 }
 
+class TailscaleSettingsView {
+  TailscaleSettingsView({
+    required this.enabled,
+    required this.hostname,
+    required this.stateDir,
+    required this.clientID,
+    required this.ephemeral,
+    required this.tags,
+    required this.serveRuntimeAPI,
+    required this.serveMonitor,
+    required this.listenPort,
+    required this.allowFunnel,
+    required this.adminAPI,
+  });
+
+  factory TailscaleSettingsView.defaults() => TailscaleSettingsView(
+        enabled: false,
+        hostname: '',
+        stateDir: '',
+        clientID: '',
+        ephemeral: true,
+        tags: const ['tag:tastecode-runtime'],
+        serveRuntimeAPI: true,
+        serveMonitor: false,
+        listenPort: 8765,
+        allowFunnel: false,
+        adminAPI: TailscaleAdminSettingsView.defaults(),
+      );
+
+  factory TailscaleSettingsView.fromJson(Map<String, dynamic> json) {
+    final defaults = TailscaleSettingsView.defaults();
+    final tags = _stringList(json['tags'])
+        .where((tag) => tag.trim().isNotEmpty)
+        .toList();
+    return TailscaleSettingsView(
+      enabled: _bool(json['enabled'], fallback: defaults.enabled),
+      hostname: _string(json['hostname']),
+      stateDir: _string(json['stateDir']),
+      clientID: _string(json['clientID']),
+      ephemeral: _bool(json['ephemeral'], fallback: defaults.ephemeral),
+      tags: tags.isEmpty ? defaults.tags : tags,
+      serveRuntimeAPI:
+          _bool(json['serveRuntimeAPI'], fallback: defaults.serveRuntimeAPI),
+      serveMonitor:
+          _bool(json['serveMonitor'], fallback: defaults.serveMonitor),
+      listenPort: _int(json['listenPort'], fallback: defaults.listenPort),
+      allowFunnel: _bool(json['allowFunnel']),
+      adminAPI: TailscaleAdminSettingsView.fromJson(_jsonMap(json['adminAPI'])),
+    );
+  }
+
+  final bool enabled;
+  final String hostname;
+  final String stateDir;
+  final String clientID;
+  final bool ephemeral;
+  final List<String> tags;
+  final bool serveRuntimeAPI;
+  final bool serveMonitor;
+  final int listenPort;
+  final bool allowFunnel;
+  final TailscaleAdminSettingsView adminAPI;
+
+  TailscaleSettingsView copyWith({
+    bool? enabled,
+    String? hostname,
+    String? stateDir,
+    String? clientID,
+    bool? ephemeral,
+    List<String>? tags,
+    bool? serveRuntimeAPI,
+    bool? serveMonitor,
+    int? listenPort,
+    bool? allowFunnel,
+    TailscaleAdminSettingsView? adminAPI,
+  }) {
+    return TailscaleSettingsView(
+      enabled: enabled ?? this.enabled,
+      hostname: hostname ?? this.hostname,
+      stateDir: stateDir ?? this.stateDir,
+      clientID: clientID ?? this.clientID,
+      ephemeral: ephemeral ?? this.ephemeral,
+      tags: tags ?? this.tags,
+      serveRuntimeAPI: serveRuntimeAPI ?? this.serveRuntimeAPI,
+      serveMonitor: serveMonitor ?? this.serveMonitor,
+      listenPort: listenPort ?? this.listenPort,
+      allowFunnel: allowFunnel ?? this.allowFunnel,
+      adminAPI: adminAPI ?? this.adminAPI,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'hostname': hostname,
+        'stateDir': stateDir,
+        'clientID': clientID,
+        'ephemeral': ephemeral,
+        'tags': tags,
+        'serveRuntimeAPI': serveRuntimeAPI,
+        'serveMonitor': serveMonitor,
+        'listenPort': listenPort,
+        'allowFunnel': allowFunnel,
+        'adminAPI': adminAPI.toJson(),
+      };
+}
+
+class TailscaleAdminSettingsView {
+  TailscaleAdminSettingsView({
+    required this.enabled,
+    required this.tailnet,
+    required this.oauthClientID,
+    required this.scopes,
+  });
+
+  factory TailscaleAdminSettingsView.defaults() => TailscaleAdminSettingsView(
+        enabled: false,
+        tailnet: '',
+        oauthClientID: '',
+        scopes: const ['devices:core'],
+      );
+
+  factory TailscaleAdminSettingsView.fromJson(Map<String, dynamic> json) {
+    final defaults = TailscaleAdminSettingsView.defaults();
+    final scopes = _stringList(json['scopes'])
+        .where((scope) => scope.trim().isNotEmpty)
+        .toList();
+    return TailscaleAdminSettingsView(
+      enabled: _bool(json['enabled'], fallback: defaults.enabled),
+      tailnet: _string(json['tailnet']),
+      oauthClientID: _string(json['oauthClientID']),
+      scopes: scopes.isEmpty ? defaults.scopes : scopes,
+    );
+  }
+
+  final bool enabled;
+  final String tailnet;
+  final String oauthClientID;
+  final List<String> scopes;
+
+  TailscaleAdminSettingsView copyWith({
+    bool? enabled,
+    String? tailnet,
+    String? oauthClientID,
+    List<String>? scopes,
+  }) {
+    return TailscaleAdminSettingsView(
+      enabled: enabled ?? this.enabled,
+      tailnet: tailnet ?? this.tailnet,
+      oauthClientID: oauthClientID ?? this.oauthClientID,
+      scopes: scopes ?? this.scopes,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'tailnet': tailnet,
+        'oauthClientID': oauthClientID,
+        'scopes': scopes,
+      };
+}
+
 class SettingsSecretState {
   SettingsSecretState({required this.configured, required this.source});
 
@@ -2173,7 +2388,6 @@ class SettingsSecretState {
 
 class RuntimeSettings {
   RuntimeSettings({
-    required this.webUI,
     required this.permissionMode,
     WorkspaceSettingsEnvelope? workspace,
     this.restartRequired = false,
@@ -2190,7 +2404,6 @@ class RuntimeSettings {
     final settingsPath = _string(json['settingsPath']);
     final rawJson = _string(json['rawJson']);
     return RuntimeSettings(
-      webUI: WebUISettings.fromJson(_jsonMap(json['webUI'])),
       permissionMode: normalizePermissionMode(
         _string(
           json['permissionMode'],
@@ -2210,7 +2423,6 @@ class RuntimeSettings {
     );
   }
 
-  final WebUISettings webUI;
   final String permissionMode;
   final WorkspaceSettingsEnvelope workspace;
   final bool restartRequired;
@@ -2223,61 +2435,434 @@ class RuntimeSettings {
   final String userRawJson;
 
   Map<String, dynamic> toJson() => {
-        'webUI': webUI.toJson(),
         'permissionMode': normalizePermissionMode(permissionMode),
       };
 }
 
-class WebUISettings {
-  WebUISettings({
-    required this.host,
-    required this.port,
-    required this.readHeaderTimeoutMs,
-    required this.fileTreeDefaultDepth,
-    required this.fileTreeMaxDepth,
-    required this.chatHistoryLimit,
+class TailnetRuntimeStatus {
+  TailnetRuntimeStatus({
+    required this.enabled,
+    required this.state,
+    required this.hostname,
+    required this.tailscaleIPv4,
+    required this.tailscaleIPv6,
+    required this.remoteUrl,
+    required this.authMode,
+    required this.tags,
+    required this.serveRuntimeAPI,
+    required this.serveMonitor,
+    required this.lastError,
   });
 
-  factory WebUISettings.defaults() => WebUISettings(
-        host: '127.0.0.1',
-        port: 8765,
-        readHeaderTimeoutMs: 15000,
-        fileTreeDefaultDepth: 2,
-        fileTreeMaxDepth: 5,
-        chatHistoryLimit: 80,
-      );
-
-  factory WebUISettings.fromJson(Map<String, dynamic> json) {
-    final defaults = WebUISettings.defaults();
-    return WebUISettings(
-      host: _string(json['host'], fallback: defaults.host),
-      port: _int(json['port'], fallback: defaults.port),
-      readHeaderTimeoutMs: _int(json['readHeaderTimeoutMs'],
-          fallback: defaults.readHeaderTimeoutMs),
-      fileTreeDefaultDepth: _int(json['fileTreeDefaultDepth'],
-          fallback: defaults.fileTreeDefaultDepth),
-      fileTreeMaxDepth:
-          _int(json['fileTreeMaxDepth'], fallback: defaults.fileTreeMaxDepth),
-      chatHistoryLimit:
-          _int(json['chatHistoryLimit'], fallback: defaults.chatHistoryLimit),
+  factory TailnetRuntimeStatus.fromJson(Map<String, dynamic> json) {
+    return TailnetRuntimeStatus(
+      enabled: _bool(json['enabled']),
+      state: _string(json['state'], fallback: 'disabled'),
+      hostname: _string(json['hostname']),
+      tailscaleIPv4: _string(json['tailscaleIPv4']),
+      tailscaleIPv6: _string(json['tailscaleIPv6']),
+      remoteUrl: _string(json['remoteUrl']),
+      authMode: _string(json['authMode']),
+      tags: _stringList(json['tags']),
+      serveRuntimeAPI: _bool(json['serveRuntimeAPI']),
+      serveMonitor: _bool(json['serveMonitor']),
+      lastError: _string(json['lastError']),
     );
   }
 
-  final String host;
-  final int port;
-  final int readHeaderTimeoutMs;
-  final int fileTreeDefaultDepth;
-  final int fileTreeMaxDepth;
-  final int chatHistoryLimit;
+  final bool enabled;
+  final String state;
+  final String hostname;
+  final String tailscaleIPv4;
+  final String tailscaleIPv6;
+  final String remoteUrl;
+  final String authMode;
+  final List<String> tags;
+  final bool serveRuntimeAPI;
+  final bool serveMonitor;
+  final String lastError;
+}
 
-  Map<String, dynamic> toJson() => {
-        'host': host,
-        'port': port,
-        'readHeaderTimeoutMs': readHeaderTimeoutMs,
-        'fileTreeDefaultDepth': fileTreeDefaultDepth,
-        'fileTreeMaxDepth': fileTreeMaxDepth,
-        'chatHistoryLimit': chatHistoryLimit,
-      };
+class TailnetDevice {
+  TailnetDevice({
+    required this.id,
+    required this.nodeId,
+    required this.name,
+    required this.hostname,
+    required this.user,
+    required this.addresses,
+    required this.os,
+    required this.clientVersion,
+    required this.tags,
+    required this.authorized,
+    required this.keyExpiryDisabled,
+    required this.expires,
+    required this.lastSeen,
+    required this.connectedToControl,
+    required this.isEphemeral,
+    required this.isExternal,
+    required this.blocksIncomingConnections,
+    required this.updateAvailable,
+    required this.advertisedRoutes,
+    required this.enabledRoutes,
+  });
+
+  factory TailnetDevice.fromJson(Map<String, dynamic> json) => TailnetDevice(
+        id: _string(json['id']),
+        nodeId: _string(json['nodeId']),
+        name: _string(json['name']),
+        hostname: _string(json['hostname']),
+        user: _string(json['user']),
+        addresses: _stringList(json['addresses']),
+        os: _string(json['os']),
+        clientVersion: _string(json['clientVersion']),
+        tags: _stringList(json['tags']),
+        authorized: _bool(json['authorized']),
+        keyExpiryDisabled: _bool(json['keyExpiryDisabled']),
+        expires: _string(json['expires']),
+        lastSeen: _string(json['lastSeen']),
+        connectedToControl: _bool(json['connectedToControl']),
+        isEphemeral: _bool(json['isEphemeral']),
+        isExternal: _bool(json['isExternal']),
+        blocksIncomingConnections: _bool(json['blocksIncomingConnections']),
+        updateAvailable: _bool(json['updateAvailable']),
+        advertisedRoutes: _stringList(json['advertisedRoutes']),
+        enabledRoutes: _stringList(json['enabledRoutes']),
+      );
+
+  final String id;
+  final String nodeId;
+  final String name;
+  final String hostname;
+  final String user;
+  final List<String> addresses;
+  final String os;
+  final String clientVersion;
+  final List<String> tags;
+  final bool authorized;
+  final bool keyExpiryDisabled;
+  final String expires;
+  final String lastSeen;
+  final bool connectedToControl;
+  final bool isEphemeral;
+  final bool isExternal;
+  final bool blocksIncomingConnections;
+  final bool updateAvailable;
+  final List<String> advertisedRoutes;
+  final List<String> enabledRoutes;
+}
+
+class TailnetUser {
+  TailnetUser({
+    required this.id,
+    required this.displayName,
+    required this.loginName,
+    required this.tailnetId,
+    required this.created,
+    required this.type,
+    required this.role,
+    required this.status,
+    required this.deviceCount,
+    required this.lastSeen,
+    required this.currentlyConnected,
+  });
+
+  factory TailnetUser.fromJson(Map<String, dynamic> json) => TailnetUser(
+        id: _string(json['id']),
+        displayName: _string(json['displayName']),
+        loginName: _string(json['loginName']),
+        tailnetId: _string(json['tailnetId']),
+        created: _string(json['created']),
+        type: _string(json['type']),
+        role: _string(json['role']),
+        status: _string(json['status']),
+        deviceCount: _int(json['deviceCount']),
+        lastSeen: _string(json['lastSeen']),
+        currentlyConnected: _bool(json['currentlyConnected']),
+      );
+
+  final String id;
+  final String displayName;
+  final String loginName;
+  final String tailnetId;
+  final String created;
+  final String type;
+  final String role;
+  final String status;
+  final int deviceCount;
+  final String lastSeen;
+  final bool currentlyConnected;
+}
+
+class TailnetKey {
+  TailnetKey({
+    required this.id,
+    required this.keyType,
+    required this.description,
+    required this.created,
+    required this.updated,
+    required this.expires,
+    required this.revoked,
+    required this.invalid,
+    required this.scopes,
+    required this.tags,
+    required this.userId,
+    required this.audience,
+    required this.issuer,
+    required this.subject,
+  });
+
+  factory TailnetKey.fromJson(Map<String, dynamic> json) => TailnetKey(
+        id: _string(json['id']),
+        keyType: _string(json['keyType']),
+        description: _string(json['description']),
+        created: _string(json['created']),
+        updated: _string(json['updated']),
+        expires: _string(json['expires']),
+        revoked: _string(json['revoked']),
+        invalid: _bool(json['invalid']),
+        scopes: _stringList(json['scopes']),
+        tags: _stringList(json['tags']),
+        userId: _string(json['userId']),
+        audience: _string(json['audience']),
+        issuer: _string(json['issuer']),
+        subject: _string(json['subject']),
+      );
+
+  final String id;
+  final String keyType;
+  final String description;
+  final String created;
+  final String updated;
+  final String expires;
+  final String revoked;
+  final bool invalid;
+  final List<String> scopes;
+  final List<String> tags;
+  final String userId;
+  final String audience;
+  final String issuer;
+  final String subject;
+}
+
+class TailnetPolicyPreview {
+  TailnetPolicyPreview({
+    required this.requiredTags,
+    required this.declaredTags,
+    required this.missingTags,
+    required this.tagOwnershipChecks,
+    required this.declaredGroups,
+    required this.missingReferencedGroups,
+    required this.accessChecks,
+    required this.proposedPatch,
+    required this.devicesWithUnexpectedTags,
+    required this.policyETag,
+    required this.policyParseError,
+  });
+
+  factory TailnetPolicyPreview.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyPreview(
+        requiredTags: _stringList(json['requiredTags']),
+        declaredTags: _stringList(json['declaredTags']),
+        missingTags: _stringList(json['missingTags']),
+        tagOwnershipChecks: _list(json['tagOwnershipChecks'])
+            .map((item) => TailnetPolicyTagOwnershipCheck.fromJson(
+                  _jsonMap(item),
+                ))
+            .toList(),
+        declaredGroups: _stringList(json['declaredGroups']),
+        missingReferencedGroups: _stringList(json['missingReferencedGroups']),
+        accessChecks: _list(json['accessChecks'])
+            .map((item) => TailnetPolicyAccessCheck.fromJson(_jsonMap(item)))
+            .toList(),
+        proposedPatch: TailnetPolicyPatchProposal.fromJsonOrNull(
+          json['proposedPatch'],
+        ),
+        devicesWithUnexpectedTags: _list(json['devicesWithUnexpectedTags'])
+            .map((item) => TailnetDeviceTagPreview.fromJson(_jsonMap(item)))
+            .toList(),
+        policyETag: _string(json['policyETag']),
+        policyParseError: _string(json['policyParseError']),
+      );
+
+  final List<String> requiredTags;
+  final List<String> declaredTags;
+  final List<String> missingTags;
+  final List<TailnetPolicyTagOwnershipCheck> tagOwnershipChecks;
+  final List<String> declaredGroups;
+  final List<String> missingReferencedGroups;
+  final List<TailnetPolicyAccessCheck> accessChecks;
+  final TailnetPolicyPatchProposal? proposedPatch;
+  final List<TailnetDeviceTagPreview> devicesWithUnexpectedTags;
+  final String policyETag;
+  final String policyParseError;
+}
+
+class TailnetPolicyTagOwnershipCheck {
+  TailnetPolicyTagOwnershipCheck({
+    required this.tag,
+    required this.owners,
+    required this.declared,
+    required this.explicitlyAssignable,
+    required this.selfOwned,
+    required this.ownedByConfiguredTag,
+    required this.exactMatchRequired,
+    required this.status,
+  });
+
+  factory TailnetPolicyTagOwnershipCheck.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyTagOwnershipCheck(
+        tag: _string(json['tag']),
+        owners: _stringList(json['owners']),
+        declared: _bool(json['declared']),
+        explicitlyAssignable: _bool(json['explicitlyAssignable']),
+        selfOwned: _bool(json['selfOwned']),
+        ownedByConfiguredTag: _bool(json['ownedByConfiguredTag']),
+        exactMatchRequired: _bool(json['exactMatchRequired']),
+        status: _string(json['status']),
+      );
+
+  final String tag;
+  final List<String> owners;
+  final bool declared;
+  final bool explicitlyAssignable;
+  final bool selfOwned;
+  final bool ownedByConfiguredTag;
+  final bool exactMatchRequired;
+  final String status;
+}
+
+class TailnetPolicyPatchProposal {
+  TailnetPolicyPatchProposal({
+    required this.hasChanges,
+    required this.tagOwnerUpdates,
+    required this.missingGroups,
+    required this.accessRules,
+    required this.hujsonSnippet,
+    required this.notes,
+  });
+
+  factory TailnetPolicyPatchProposal.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyPatchProposal(
+        hasChanges: _bool(json['hasChanges']),
+        tagOwnerUpdates: _list(json['tagOwnerUpdates'])
+            .map((item) => TailnetPolicyTagOwnerProposal.fromJson(
+                  _jsonMap(item),
+                ))
+            .toList(),
+        missingGroups: _stringList(json['missingGroups']),
+        accessRules: _list(json['accessRules'])
+            .map((item) => TailnetPolicyAclProposal.fromJson(_jsonMap(item)))
+            .toList(),
+        hujsonSnippet: _string(json['hujsonSnippet']),
+        notes: _stringList(json['notes']),
+      );
+
+  static TailnetPolicyPatchProposal? fromJsonOrNull(Object? value) {
+    if (value == null) {
+      return null;
+    }
+    final proposal = TailnetPolicyPatchProposal.fromJson(_jsonMap(value));
+    return proposal.hasChanges ? proposal : null;
+  }
+
+  final bool hasChanges;
+  final List<TailnetPolicyTagOwnerProposal> tagOwnerUpdates;
+  final List<String> missingGroups;
+  final List<TailnetPolicyAclProposal> accessRules;
+  final String hujsonSnippet;
+  final List<String> notes;
+}
+
+class TailnetPolicyTagOwnerProposal {
+  TailnetPolicyTagOwnerProposal({
+    required this.tag,
+    required this.owners,
+  });
+
+  factory TailnetPolicyTagOwnerProposal.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyTagOwnerProposal(
+        tag: _string(json['tag']),
+        owners: _stringList(json['owners']),
+      );
+
+  final String tag;
+  final List<String> owners;
+}
+
+class TailnetPolicyAclProposal {
+  TailnetPolicyAclProposal({
+    required this.action,
+    required this.source,
+    required this.destination,
+  });
+
+  factory TailnetPolicyAclProposal.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyAclProposal(
+        action: _string(json['action']),
+        source: _stringList(json['src']),
+        destination: _stringList(json['dst']),
+      );
+
+  final String action;
+  final List<String> source;
+  final List<String> destination;
+}
+
+class TailnetPolicyAccessCheck {
+  TailnetPolicyAccessCheck({
+    required this.name,
+    required this.destinationTag,
+    required this.port,
+    required this.allowed,
+    required this.matchedBy,
+    required this.matchedSources,
+  });
+
+  factory TailnetPolicyAccessCheck.fromJson(Map<String, dynamic> json) =>
+      TailnetPolicyAccessCheck(
+        name: _string(json['name']),
+        destinationTag: _string(json['destinationTag']),
+        port: _int(json['port']),
+        allowed: _bool(json['allowed']),
+        matchedBy: _string(json['matchedBy']),
+        matchedSources: _stringList(json['matchedSources']),
+      );
+
+  final String name;
+  final String destinationTag;
+  final int port;
+  final bool allowed;
+  final String matchedBy;
+  final List<String> matchedSources;
+}
+
+class TailnetDeviceTagPreview {
+  TailnetDeviceTagPreview({
+    required this.id,
+    required this.nodeId,
+    required this.name,
+    required this.hostname,
+    required this.tags,
+    required this.unexpectedTags,
+  });
+
+  factory TailnetDeviceTagPreview.fromJson(Map<String, dynamic> json) =>
+      TailnetDeviceTagPreview(
+        id: _string(json['id']),
+        nodeId: _string(json['nodeId']),
+        name: _string(json['name']),
+        hostname: _string(json['hostname']),
+        tags: _stringList(json['tags']),
+        unexpectedTags: _stringList(json['unexpectedTags']),
+      );
+
+  final String id;
+  final String nodeId;
+  final String name;
+  final String hostname;
+  final List<String> tags;
+  final List<String> unexpectedTags;
 }
 
 class RuntimeProviderChoice {
@@ -4731,7 +5316,7 @@ TerminalTargetPlatform currentTerminalTargetPlatform() {
   if (io.Platform.isLinux) {
     return TerminalTargetPlatform.linux;
   }
-  if (io.Platform.isWindows) {
+  if (!kIsWeb && io.Platform.isWindows) {
     return TerminalTargetPlatform.windows;
   }
   return TerminalTargetPlatform.unknown;
@@ -5677,7 +6262,7 @@ Future<io.File> localArchiveTargetFile({
   final root = normalizeWorkspacePath(sessionsRoot.path);
   final sourcePath = normalizeWorkspacePath(source.path);
   var relative = '${chatSessionIDFromPath(source.path)}.jsonl';
-  final prefix = '$root${io.Platform.pathSeparator}';
+  final prefix = root.endsWith('/') ? root : '$root/';
   if (sourcePath.startsWith(prefix)) {
     relative = sourcePath.substring(prefix.length);
   }
@@ -5762,7 +6347,7 @@ String joinWorkspacePath(String base, Iterable<String> parts) {
     if (current.endsWith('/') || current.endsWith('\\')) {
       current = '$current$part';
     } else {
-      current = '$current${io.Platform.pathSeparator}$part';
+      current = '$current/$part';
     }
   }
   return current;
@@ -5774,7 +6359,7 @@ bool sameWorkspacePath(String left, String right) {
   if (normalizedLeft.isEmpty || normalizedRight.isEmpty) {
     return false;
   }
-  if (io.Platform.isWindows) {
+  if (!kIsWeb && io.Platform.isWindows) {
     return normalizedLeft.toLowerCase() == normalizedRight.toLowerCase();
   }
   return normalizedLeft == normalizedRight;
