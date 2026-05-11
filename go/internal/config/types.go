@@ -22,6 +22,17 @@ const DefaultSettingsJSON = `{
   "agentModelRouting": {
     "enabled": false
   },
+  "teamAgent": {
+    "laneCount": 3,
+    "isolateWorkspace": true,
+    "privacy": "allow_cloud",
+    "timeoutSeconds": 600,
+    "defaultProvider": "",
+    "defaultModel": "",
+    "defaultBaseURL": "",
+    "defaultResponsibility": "",
+    "defaultComplexity": ""
+  },
   "compaction": {
     "input_token_threshold": 100000,
     "output_token_threshold": 32768,
