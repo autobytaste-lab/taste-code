@@ -409,11 +409,87 @@ class BrowserViewportContext {
       '${_formatDouble(width)}x${_formatDouble(height)}, DPR ${_formatDouble(devicePixelRatio)}';
 }
 
+enum BrowserSourceTraceMethod {
+  sourceMap,
+  flutterInspector,
+  manualTarget,
+  runtimeDiscoveredTarget,
+  unavailable,
+}
+
+enum BrowserSourceTraceConfidence { exact, high, medium, low, unavailable }
+
+extension BrowserSourceTraceMethodLabel on BrowserSourceTraceMethod {
+  String get label {
+    switch (this) {
+      case BrowserSourceTraceMethod.sourceMap:
+        return 'source-map';
+      case BrowserSourceTraceMethod.flutterInspector:
+        return 'flutter-inspector';
+      case BrowserSourceTraceMethod.manualTarget:
+        return 'manual-target';
+      case BrowserSourceTraceMethod.runtimeDiscoveredTarget:
+        return 'runtime-discovered-target';
+      case BrowserSourceTraceMethod.unavailable:
+        return 'unavailable';
+    }
+  }
+}
+
+class BrowserSourceTraceContext {
+  const BrowserSourceTraceContext({
+    required this.status,
+    required this.method,
+    required this.confidence,
+    this.sourceFile = '',
+    this.sourceLine = 0,
+    this.sourceColumn = 0,
+    this.componentName = '',
+    this.packageName = '',
+    this.widgetTreeSnippet = '',
+    this.statusMessage = '',
+  });
+
+  factory BrowserSourceTraceContext.unavailable(String message) {
+    return BrowserSourceTraceContext(
+      status: 'unavailable',
+      method: BrowserSourceTraceMethod.unavailable,
+      confidence: BrowserSourceTraceConfidence.unavailable,
+      statusMessage: message,
+    );
+  }
+
+  final String status;
+  final BrowserSourceTraceMethod method;
+  final BrowserSourceTraceConfidence confidence;
+  final String sourceFile;
+  final int sourceLine;
+  final int sourceColumn;
+  final String componentName;
+  final String packageName;
+  final String widgetTreeSnippet;
+  final String statusMessage;
+
+  bool get hasSourceLocation => sourceFile.trim().isNotEmpty;
+
+  String get sourceLocation {
+    if (!hasSourceLocation) {
+      return 'unavailable';
+    }
+    final line = sourceLine > 0 ? ':$sourceLine' : '';
+    final column = sourceColumn > 0 ? ':$sourceColumn' : '';
+    return '$sourceFile$line$column';
+  }
+}
+
 String formatBrowserElementChatPrompt({
   required String userRequest,
   required BrowserElementContext context,
+  BrowserSourceTraceContext? sourceTrace,
 }) {
   final request = userRequest.trim();
+  final trace = sourceTrace ??
+      BrowserSourceTraceContext.unavailable('Source tracing was not configured.');
   final styles = context.computedStyles.entries
       .take(16)
       .map((entry) => '${entry.key}: ${entry.value}')
@@ -424,7 +500,7 @@ String formatBrowserElementChatPrompt({
     ..writeln('User request:')
     ..writeln(request)
     ..writeln()
-    ..writeln('Selected element context:')
+    ..writeln('Selected browser element context:')
     ..writeln('- URL: ${context.url.isEmpty ? 'unknown' : context.url}')
     ..writeln(
       '- Selector: ${context.selector.isEmpty ? 'unavailable' : context.selector}',
@@ -443,7 +519,28 @@ String formatBrowserElementChatPrompt({
   buffer
     ..writeln()
     ..writeln('DOM snippet:')
-    ..writeln(context.domSnippet.isEmpty ? 'unavailable' : context.domSnippet);
+    ..writeln(context.domSnippet.isEmpty ? 'unavailable' : context.domSnippet)
+    ..writeln()
+    ..writeln('Source trace context:')
+    ..writeln('- Status: ${trace.status.trim().isEmpty ? 'unavailable' : trace.status}')
+    ..writeln('- Method: ${trace.method.label}')
+    ..writeln('- Confidence: ${trace.confidence.name}')
+    ..writeln('- Source: ${trace.sourceLocation}');
+  if (trace.componentName.trim().isNotEmpty) {
+    buffer.writeln('- Component/widget: ${trace.componentName.trim()}');
+  }
+  if (trace.packageName.trim().isNotEmpty) {
+    buffer.writeln('- Package/library: ${trace.packageName.trim()}');
+  }
+  if (trace.statusMessage.trim().isNotEmpty) {
+    buffer.writeln('- Trace note: ${trace.statusMessage.trim()}');
+  }
+  if (trace.widgetTreeSnippet.trim().isNotEmpty) {
+    buffer
+      ..writeln()
+      ..writeln('Flutter widget context:')
+      ..writeln(trace.widgetTreeSnippet.trim());
+  }
   return buffer.toString().trimRight();
 }
 

@@ -347,7 +347,7 @@ git commit -m "feat: track browser navigation state"
 - Modify: `clients/flutter/tastecode_ui/lib/src/domain/browser_preview.dart`
 - Test: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 
-- [ ] **Step 1: Write failing source trace formatter tests**
+- [x] **Step 1: Write failing source trace formatter tests**
 
 Add to `browser_preview_test.dart` inside the `BrowserElementContext` or formatter group:
 
@@ -408,7 +408,7 @@ group('BrowserSourceTraceContext', () {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -417,7 +417,7 @@ flutter test test/browser_preview_test.dart --plain-name BrowserSourceTraceConte
 
 Expected: FAIL because `BrowserSourceTraceContext` and `sourceTrace` are undefined.
 
-- [ ] **Step 3: Implement trace model and extend formatter**
+- [x] **Step 3: Implement trace model and extend formatter**
 
 Add this above `formatBrowserElementChatPrompt` in `browser_preview.dart`:
 
@@ -562,7 +562,7 @@ String formatBrowserElementChatPrompt({
 }
 ```
 
-- [ ] **Step 4: Run formatter tests and existing browser tests**
+- [x] **Step 4: Run formatter tests and existing browser tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -571,7 +571,7 @@ flutter test test/browser_preview_test.dart
 
 Expected: PASS. If existing tests still assert `Selected element context:`, update them to `Selected browser element context:` because this matches the approved spec wording.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
