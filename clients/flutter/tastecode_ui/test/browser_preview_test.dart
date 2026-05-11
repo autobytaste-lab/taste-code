@@ -71,6 +71,60 @@ LAN: http://10.0.0.8:3000/
     });
   });
 
+  group('normalizeBrowserAddressInput', () {
+    test('accepts complete http and https URLs', () {
+      expect(
+        normalizeBrowserAddressInput('http://localhost:5173').uri.toString(),
+        'http://localhost:5173/',
+      );
+      expect(
+        normalizeBrowserAddressInput('https://example.com/docs').uri.toString(),
+        'https://example.com/docs',
+      );
+    });
+
+    test('normalizes loopback bare hosts to http', () {
+      expect(
+        normalizeBrowserAddressInput('localhost:5173').uri.toString(),
+        'http://localhost:5173/',
+      );
+      expect(
+        normalizeBrowserAddressInput('127.0.0.1:3000/path').uri.toString(),
+        'http://127.0.0.1:3000/path',
+      );
+    });
+
+    test('normalizes remote bare hosts to https', () {
+      expect(
+        normalizeBrowserAddressInput('example.com').uri.toString(),
+        'https://example.com/',
+      );
+      expect(
+        normalizeBrowserAddressInput('docs.example.com/a?q=1').uri.toString(),
+        'https://docs.example.com/a?q=1',
+      );
+    });
+
+    test('rejects unsupported schemes and empty input', () {
+      expect(normalizeBrowserAddressInput('').isValid, isFalse);
+      expect(
+        normalizeBrowserAddressInput('file:///tmp/index.html').error,
+        'Enter an http:// or https:// URL.',
+      );
+      expect(
+        normalizeBrowserAddressInput('javascript:alert(1)').error,
+        'Enter an http:// or https:// URL.',
+      );
+    });
+
+    test('rejects invalid host input', () {
+      final result = normalizeBrowserAddressInput('not a url');
+
+      expect(result.isValid, isFalse);
+      expect(result.error, 'Enter a valid URL.');
+    });
+  });
+
   group('BrowserElementContext', () {
     test('parses selected element JSON with optional source hints absent', () {
       final context = BrowserElementContext.fromJson({

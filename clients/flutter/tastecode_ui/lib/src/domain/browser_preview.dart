@@ -29,6 +29,73 @@ class BrowserPanelTabData {
   final String title;
 }
 
+class BrowserAddressResult {
+  const BrowserAddressResult._({
+    required this.uri,
+    required this.error,
+  });
+
+  factory BrowserAddressResult.valid(Uri uri) =>
+      BrowserAddressResult._(uri: uri, error: '');
+
+  factory BrowserAddressResult.invalid(String error) =>
+      BrowserAddressResult._(uri: Uri(), error: error);
+
+  final Uri uri;
+  final String error;
+
+  bool get isValid => error.isEmpty;
+}
+
+BrowserAddressResult normalizeBrowserAddressInput(String input) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty) {
+    return BrowserAddressResult.invalid('Enter a URL.');
+  }
+  if (RegExp(r'\s').hasMatch(trimmed)) {
+    return BrowserAddressResult.invalid('Enter a valid URL.');
+  }
+
+  final withScheme = _browserAddressWithDefaultScheme(trimmed);
+  final uri = Uri.tryParse(withScheme);
+  if (uri == null) {
+    return BrowserAddressResult.invalid('Enter a valid URL.');
+  }
+
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') {
+    return BrowserAddressResult.invalid('Enter an http:// or https:// URL.');
+  }
+  if (uri.host.trim().isEmpty) {
+    return BrowserAddressResult.invalid('Enter a valid URL.');
+  }
+
+  final normalizedPath = uri.path.isEmpty ? '/' : uri.path;
+  return BrowserAddressResult.valid(
+    uri.replace(
+      scheme: scheme,
+      host: uri.host.toLowerCase(),
+      path: normalizedPath,
+    ),
+  );
+}
+
+String _browserAddressWithDefaultScheme(String input) {
+  final lower = input.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    return input;
+  }
+  if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(input) &&
+      !RegExp(r'^[^/:?#]+:\d+(?:[/?#].*)?$').hasMatch(input)) {
+    return input;
+  }
+  final firstSlash = input.indexOf('/');
+  final authority = firstSlash == -1 ? input : input.substring(0, firstSlash);
+  final host = authority.split(':').first.toLowerCase();
+  final local = host == 'localhost' || host == '127.0.0.1' || host == '[::1]';
+  return '${local ? 'http' : 'https'}://$input';
+}
+
 List<T> upsertBrowserPanelTab<T extends BrowserPanelTabData>(
   List<T> current,
   T tab,
