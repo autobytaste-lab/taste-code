@@ -666,36 +666,302 @@ class RuntimeWorkspaceList {
   final List<RuntimeWorkspaceEntry> workspaces;
 }
 
+class RuntimeAuthProvider {
+  RuntimeAuthProvider({
+    required this.id,
+    required this.label,
+    required this.type,
+    required this.enabled,
+    this.loginUrl = '',
+  });
+
+  factory RuntimeAuthProvider.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthProvider(
+      id: _string(json['id']),
+      label: _string(json['label'], fallback: _string(json['id'])),
+      type: _string(json['type']),
+      enabled: _bool(json['enabled']),
+      loginUrl: _string(json['loginUrl'] ?? json['login_url']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String type;
+  final bool enabled;
+  final String loginUrl;
+}
+
+class RuntimeAuthUser {
+  RuntimeAuthUser({
+    required this.id,
+    required this.primaryEmail,
+    required this.displayName,
+    this.avatarUrl = '',
+  });
+
+  factory RuntimeAuthUser.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthUser(
+      id: _string(json['id']),
+      primaryEmail: _string(json['primary_email'] ?? json['primaryEmail']),
+      displayName: _string(json['display_name'] ?? json['displayName']),
+      avatarUrl: _string(json['avatar_url'] ?? json['avatarUrl']),
+    );
+  }
+
+  final String id;
+  final String primaryEmail;
+  final String displayName;
+  final String avatarUrl;
+}
+
+class RuntimeAuthIdentity {
+  RuntimeAuthIdentity({
+    required this.id,
+    required this.userId,
+    required this.provider,
+    required this.providerSubject,
+    this.email = '',
+    this.emailVerified = false,
+    this.displayName = '',
+    this.avatarUrl = '',
+    this.tailnetUser = '',
+    this.tailnetDevice = '',
+    this.tailnetNodeId = '',
+    this.groups = const [],
+  });
+
+  factory RuntimeAuthIdentity.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthIdentity(
+      id: _string(json['id']),
+      userId: _string(json['user_id'] ?? json['userId']),
+      provider: _string(json['provider']),
+      providerSubject:
+          _string(json['provider_subject'] ?? json['providerSubject']),
+      email: _string(json['email']),
+      emailVerified: _bool(json['email_verified'] ?? json['emailVerified']),
+      displayName: _string(json['display_name'] ?? json['displayName']),
+      avatarUrl: _string(json['avatar_url'] ?? json['avatarUrl']),
+      tailnetUser: _string(json['tailnet_user'] ?? json['tailnetUser']),
+      tailnetDevice: _string(json['tailnet_device'] ?? json['tailnetDevice']),
+      tailnetNodeId: _string(json['tailnet_node_id'] ?? json['tailnetNodeId']),
+      groups: _stringList(json['groups']),
+    );
+  }
+
+  final String id;
+  final String userId;
+  final String provider;
+  final String providerSubject;
+  final String email;
+  final bool emailVerified;
+  final String displayName;
+  final String avatarUrl;
+  final String tailnetUser;
+  final String tailnetDevice;
+  final String tailnetNodeId;
+  final List<String> groups;
+}
+
+class RuntimeAuthSessionInfo {
+  RuntimeAuthSessionInfo({
+    required this.id,
+    required this.userId,
+    required this.identityId,
+    required this.provider,
+    required this.expiresAt,
+  });
+
+  factory RuntimeAuthSessionInfo.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthSessionInfo(
+      id: _string(json['id']),
+      userId: _string(json['user_id'] ?? json['userId']),
+      identityId: _string(json['identity_id'] ?? json['identityId']),
+      provider: _string(json['provider']),
+      expiresAt:
+          DateTime.tryParse(_string(json['expires_at'] ?? json['expiresAt'])) ??
+              DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  final String id;
+  final String userId;
+  final String identityId;
+  final String provider;
+  final DateTime expiresAt;
+}
+
+class RuntimeAuthState {
+  RuntimeAuthState({
+    required this.authenticated,
+    this.session,
+    this.user,
+    this.identity,
+  });
+
+  factory RuntimeAuthState.fromJson(Map<String, dynamic> json) {
+    final sessionJson = _jsonMap(json['session']);
+    final userJson = _jsonMap(json['user']);
+    final identityJson = _jsonMap(json['identity']);
+    return RuntimeAuthState(
+      authenticated: _bool(json['authenticated']),
+      session: sessionJson.isEmpty
+          ? null
+          : RuntimeAuthSessionInfo.fromJson(sessionJson),
+      user: userJson.isEmpty ? null : RuntimeAuthUser.fromJson(userJson),
+      identity: identityJson.isEmpty
+          ? null
+          : RuntimeAuthIdentity.fromJson(identityJson),
+    );
+  }
+
+  final bool authenticated;
+  final RuntimeAuthSessionInfo? session;
+  final RuntimeAuthUser? user;
+  final RuntimeAuthIdentity? identity;
+}
+
+class RuntimeAuthLoginResult extends RuntimeAuthState {
+  RuntimeAuthLoginResult({
+    required this.token,
+    required RuntimeAuthSessionInfo session,
+    required RuntimeAuthUser user,
+    required RuntimeAuthIdentity identity,
+  }) : super(
+          authenticated: true,
+          session: session,
+          user: user,
+          identity: identity,
+        );
+
+  factory RuntimeAuthLoginResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthLoginResult(
+      token: _string(json['token']),
+      session: RuntimeAuthSessionInfo.fromJson(_jsonMap(json['session'])),
+      user: RuntimeAuthUser.fromJson(_jsonMap(json['user'])),
+      identity: RuntimeAuthIdentity.fromJson(_jsonMap(json['identity'])),
+    );
+  }
+
+  final String token;
+}
+
 class TasteCodeApi {
   TasteCodeApi({
     required String baseUrl,
     String? pairingToken,
+    String? runtimeAuthToken,
     http.Client? client,
     http.Client Function()? streamClientFactory,
   })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
         pairingToken = pairingToken?.trim() ?? '',
+        runtimeAuthToken = runtimeAuthToken?.trim() ?? '',
         _client = _TasteCodeAuthClient(
           client ?? http.Client(),
-          pairingToken?.trim() ?? '',
+          pairingToken: pairingToken?.trim() ?? '',
+          runtimeAuthToken: runtimeAuthToken?.trim() ?? '',
         ),
         _streamClientFactory = (() {
-          final token = pairingToken?.trim() ?? '';
+          final paired = pairingToken?.trim() ?? '';
+          final runtime = runtimeAuthToken?.trim() ?? '';
           final factory = streamClientFactory ?? http.Client.new;
-          return () => _TasteCodeAuthClient(factory(), token);
+          return () => _TasteCodeAuthClient(
+                factory(),
+                pairingToken: paired,
+                runtimeAuthToken: runtime,
+              );
         })();
 
   final String baseUrl;
   final String pairingToken;
+  final String runtimeAuthToken;
   final http.Client _client;
   final http.Client Function() _streamClientFactory;
   String? _gitFallbackTerminalId;
   String _gitFallbackTerminalCWD = '';
 
   Map<String, dynamic>? get webSocketHeaders {
-    if (pairingToken.trim().isEmpty) {
+    final token = runtimeAuthToken.trim().isNotEmpty
+        ? runtimeAuthToken.trim()
+        : pairingToken.trim();
+    if (token.isEmpty) {
       return null;
     }
-    return {'Authorization': 'Bearer ${pairingToken.trim()}'};
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  Future<List<RuntimeAuthProvider>> fetchAuthProviders() async {
+    final response = await _client
+        .get(_uri('/api/auth/providers'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['providers'])
+        .map((item) => RuntimeAuthProvider.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<RuntimeAuthState> fetchAuthState() async {
+    final response = await _client
+        .get(_uri('/api/auth/me'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAuthState.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeAuthLoginResult> loginWithTailscale() async {
+    final response = await _client
+        .post(_uri('/api/auth/tailscale/login'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAuthLoginResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeAuthLoginResult> loginForDevelopment({
+    String email = '',
+    String displayName = '',
+    String subject = '',
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/api/auth/dev/login'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            if (email.trim().isNotEmpty) 'email': email.trim(),
+            if (displayName.trim().isNotEmpty)
+              'display_name': displayName.trim(),
+            if (subject.trim().isNotEmpty) 'subject': subject.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAuthLoginResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<void> logoutRuntimeAuth() async {
+    final response = await _client
+        .post(_uri('/api/auth/logout'))
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+  }
+
+  TasteCodeApi withRuntimeAuthToken(String token) {
+    return TasteCodeApi(
+      baseUrl: baseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: token.trim(),
+      streamClientFactory: _streamClientFactory,
+    );
   }
 
   Future<RuntimeWorkspaceList> fetchWorkspaces() async {
@@ -1903,16 +2169,23 @@ bool isTasteCodeConnectionError(Object error) {
 }
 
 class _TasteCodeAuthClient extends http.BaseClient {
-  _TasteCodeAuthClient(this._inner, this._token);
+  _TasteCodeAuthClient(
+    this._inner, {
+    String pairingToken = '',
+    String runtimeAuthToken = '',
+  })  : _pairingToken = pairingToken.trim(),
+        _runtimeAuthToken = runtimeAuthToken.trim();
 
   final http.Client _inner;
-  final String _token;
+  final String _pairingToken;
+  final String _runtimeAuthToken;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
-    if (_token.trim().isNotEmpty &&
-        !request.headers.containsKey('Authorization')) {
-      request.headers['Authorization'] = 'Bearer ${_token.trim()}';
+    final token =
+        _runtimeAuthToken.isNotEmpty ? _runtimeAuthToken : _pairingToken;
+    if (token.isNotEmpty && !request.headers.containsKey('Authorization')) {
+      request.headers['Authorization'] = 'Bearer $token';
     }
     return _inner.send(request);
   }

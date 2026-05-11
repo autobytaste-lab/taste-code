@@ -1,6 +1,6 @@
 # Codebase Architecture
 
-Live refreshed: 2026-05-09T17:06Z  
+Live refreshed: 2026-05-11T00:00Z  
 Workspace: `/Users/dev/autobytaste/taste-code`
 
 ## Architectural Shape
@@ -13,6 +13,7 @@ TasteCode is a Go-centered agent runtime with several frontends and integration 
   ├─ slash commands (`go/internal/commands`)
   ├─ Bubble Tea TUI (`go/internal/tui`)
   ├─ local Web UI/API (`go/internal/webui`) ──> Flutter client
+  ├─ runtime auth + remote access (`go/internal/gateway`, Tailscale, pairing)
   ├─ project gateway (`go/internal/gateway`)
   └─ prompt/repl/web setup
         │
@@ -64,23 +65,28 @@ Fresh knowledge graph hub evidence:
 
 ## Web, Flutter, And Mobile Boundary
 
-- Web API routes live in `go/internal/webui/server.go`; Flutter uses the local API base from `TASTECODE_API_BASE`.
-- Pairing/mobile/public URL docs reference `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, and `TASTECODE_REQUIRE_PAIRING_AUTH` for remote/mobile access.
-- Flutter model tests are concentrated in `clients/flutter/tastecode_ui/test/*` and are the contract safety net for API JSON shape changes.
+- Web API routes live in `go/internal/webui/server.go`; Flutter uses the local API base from `TASTECODE_API_BASE` and attaches either a pairing token or a signed-in runtime auth token for protected remote/public requests.
+- Runtime transport is HTTP + SSE + WebSocket. Chat turns stream typed events over `/api/turn`; terminals use `/api/terminals/{id}/ws`; tool calls and results are normalized into Flutter `RuntimeTool`/conversation elements before rendering.
+- Pairing/mobile/public URL docs reference `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, and `TASTECODE_REQUIRE_PAIRING_AUTH` for remote/mobile access. Tailscale routes now sit beside Cloudflare/public URL routes as a first-class remote runtime access path.
+- Flutter model tests are concentrated in `clients/flutter/tastecode_ui/test/*` and are the contract safety net for API JSON shape changes. Recent client architecture includes runtime auth DTOs, gateway status DTOs, Tailscale metadata, and terminal-style tool result presentation with ANSI-aware spans.
 
-## Gateway Architecture
+## Runtime Auth, Remote Access, And Gateway Architecture
 
-- `go/internal/gateway` exposes a project-oriented API and runtime bridge. README examples use `/api/gateway/projects/...`, `/api/gateway/sessions/...`, and bearer auth with `TASTECODE_GATEWAY_TOKEN`.
-- Gateway has independent tests for auth, audit, projects, repository, runtime, sandbox, superpower, tools, SQLite, and workers, which indicates it is a significant integration boundary rather than a thin proxy.
+- `go/internal/gateway` is now both a project-oriented API boundary and the persistence/auth domain for runtime users, external identities, paired devices, runtime auth sessions, projects, workers, Superpower state, and audit events.
+- `gateway.AuthService` owns owner bootstrap, short-lived pairing sessions, paired-device credentials, external identity upsert, `tcsess_` runtime session creation/validation, and logout/revocation. Providers include `tailscale`, `google`, `apple`, `github`, `pairing`, and `dev`; implemented runtime UI flows currently expose Tailscale and development login endpoints.
+- `go/internal/webui/server.go` mounts auth and remote routes before the ordinary runtime routes: `/api/auth/providers`, `/api/auth/me`, `/api/auth/logout`, `/api/auth/tailscale/login`, `/api/auth/dev/login`, `/api/gateway/status`, `/api/gateway/projects/...`, and `/api/tailscale/...` status/device/user/key/policy/settings routes.
+- Protected API access accepts either the legacy mobile pairing bearer token or a validated runtime auth session token; pairing, health, gateway status, and auth endpoints remain open enough to bootstrap login/pairing.
+- Gateway storage has a SQLite implementation with schema-managed tables for owners/devices/projects/workers/sessions/audit/Superpower state plus `runtime_users`, `runtime_identities`, and `runtime_auth_sessions`.
+- Gateway has independent tests for auth, audit, projects, repository, runtime, sandbox, superpower, tools, SQLite, server auth, and workers, which indicates it is a significant integration boundary rather than a thin proxy.
 
 ## Local State Architecture
 
-- Runtime state is local-first under `.tastecode/`: settings, graph DB, sessions, diagnostics, automation, agents, todos, browser profiles.
+- Runtime state is local-first under `.tastecode/`: settings, graph DB, sessions, diagnostics, automation, agents, todos, browser profiles, gateway SQLite data, pairing/runtime auth sessions, and remote-access metadata.
 - Planning state is under `.planning/`: roadmap, codebase map, video/voice/improvement plans.
 - Knowledge graph storage uses SQLite via `modernc.org/sqlite`; graph APIs are exposed as assistant tools and tested in `go/internal/runtime/knowledge_graph_tools_test.go`.
 
 ## Architectural Risks
 
 - `go/cmd/tastecode/main.go` is very large (graph reports 6,391 lines) and contains many responsibilities.
-- `go/internal/webui/server.go` is also very large (graph reports 5,991 lines) and combines routing, handlers, and embedded frontend behavior.
+- `go/internal/webui/server.go` is also very large and combines routing, handlers, auth/pairing, Tailscale/public access, terminal, provider, and embedded frontend behavior.
 - Generated/local files in `.tastecode`, `go/.tastecode`, `.dart_tool`, and build outputs can pollute scans if not excluded.

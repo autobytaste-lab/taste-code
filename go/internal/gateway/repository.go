@@ -14,6 +14,7 @@ type Repository interface {
 	SessionRepository
 	AuditRepository
 	SuperpowerRepository
+	RuntimeAuthRepository
 }
 
 type OwnerRepository interface {
@@ -56,25 +57,45 @@ type SuperpowerRepository interface {
 	GetSuperpowerState(context.Context, ProjectID) (SuperpowerProjectState, bool, error)
 }
 
+type RuntimeAuthRepository interface {
+	SaveRuntimeUser(context.Context, RuntimeUser) error
+	GetRuntimeUser(context.Context, RuntimeUserID) (RuntimeUser, bool, error)
+	GetRuntimeUserByEmail(context.Context, string) (RuntimeUser, bool, error)
+	SaveRuntimeIdentity(context.Context, RuntimeIdentity) error
+	GetRuntimeIdentity(context.Context, RuntimeIdentityID) (RuntimeIdentity, bool, error)
+	GetRuntimeIdentityByProviderSubject(context.Context, AuthProvider, string) (RuntimeIdentity, bool, error)
+	ListRuntimeIdentities(context.Context, RuntimeUserID) ([]RuntimeIdentity, error)
+	SaveRuntimeAuthSession(context.Context, RuntimeAuthSession) error
+	GetRuntimeAuthSession(context.Context, RuntimeAuthSessionID) (RuntimeAuthSession, bool, error)
+	GetRuntimeAuthSessionByTokenHash(context.Context, string) (RuntimeAuthSession, bool, error)
+	ListRuntimeAuthSessions(context.Context, RuntimeUserID) ([]RuntimeAuthSession, error)
+}
+
 type MemoryRepository struct {
-	mu         sync.Mutex
-	owner      *LocalUser
-	devices    map[DeviceID]PairedDevice
-	projects   map[ProjectID]Project
-	workers    map[WorkerID]WorkerRecord
-	sessions   map[SessionID]GatewaySession
-	audit      []AuditEvent
-	superpower map[ProjectID]SuperpowerProjectState
+	mu                  sync.Mutex
+	owner               *LocalUser
+	devices             map[DeviceID]PairedDevice
+	projects            map[ProjectID]Project
+	workers             map[WorkerID]WorkerRecord
+	sessions            map[SessionID]GatewaySession
+	audit               []AuditEvent
+	superpower          map[ProjectID]SuperpowerProjectState
+	runtimeUsers        map[RuntimeUserID]RuntimeUser
+	runtimeIdentities   map[RuntimeIdentityID]RuntimeIdentity
+	runtimeAuthSessions map[RuntimeAuthSessionID]RuntimeAuthSession
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		devices:    map[DeviceID]PairedDevice{},
-		projects:   map[ProjectID]Project{},
-		workers:    map[WorkerID]WorkerRecord{},
-		sessions:   map[SessionID]GatewaySession{},
-		audit:      []AuditEvent{},
-		superpower: map[ProjectID]SuperpowerProjectState{},
+		devices:             map[DeviceID]PairedDevice{},
+		projects:            map[ProjectID]Project{},
+		workers:             map[WorkerID]WorkerRecord{},
+		sessions:            map[SessionID]GatewaySession{},
+		audit:               []AuditEvent{},
+		superpower:          map[ProjectID]SuperpowerProjectState{},
+		runtimeUsers:        map[RuntimeUserID]RuntimeUser{},
+		runtimeIdentities:   map[RuntimeIdentityID]RuntimeIdentity{},
+		runtimeAuthSessions: map[RuntimeAuthSessionID]RuntimeAuthSession{},
 	}
 }
 
@@ -274,4 +295,110 @@ func (r *MemoryRepository) GetSuperpowerState(_ context.Context, projectID Proje
 		return SuperpowerProjectState{}, false, nil
 	}
 	return cloneSuperpowerState(state), true, nil
+}
+
+func cloneRuntimeIdentity(identity RuntimeIdentity) RuntimeIdentity {
+	identity.Groups = append([]string(nil), identity.Groups...)
+	return identity
+}
+
+func (r *MemoryRepository) SaveRuntimeUser(_ context.Context, user RuntimeUser) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runtimeUsers[user.ID] = user
+	return nil
+}
+
+func (r *MemoryRepository) GetRuntimeUser(_ context.Context, id RuntimeUserID) (RuntimeUser, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	user, ok := r.runtimeUsers[id]
+	return user, ok, nil
+}
+
+func (r *MemoryRepository) GetRuntimeUserByEmail(_ context.Context, email string) (RuntimeUser, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, user := range r.runtimeUsers {
+		if user.PrimaryEmail == email {
+			return user, true, nil
+		}
+	}
+	return RuntimeUser{}, false, nil
+}
+
+func (r *MemoryRepository) SaveRuntimeIdentity(_ context.Context, identity RuntimeIdentity) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runtimeIdentities[identity.ID] = cloneRuntimeIdentity(identity)
+	return nil
+}
+
+func (r *MemoryRepository) GetRuntimeIdentity(_ context.Context, id RuntimeIdentityID) (RuntimeIdentity, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	identity, ok := r.runtimeIdentities[id]
+	return cloneRuntimeIdentity(identity), ok, nil
+}
+
+func (r *MemoryRepository) GetRuntimeIdentityByProviderSubject(_ context.Context, provider AuthProvider, subject string) (RuntimeIdentity, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, identity := range r.runtimeIdentities {
+		if identity.Provider == provider && identity.ProviderSubject == subject {
+			return cloneRuntimeIdentity(identity), true, nil
+		}
+	}
+	return RuntimeIdentity{}, false, nil
+}
+
+func (r *MemoryRepository) ListRuntimeIdentities(_ context.Context, userID RuntimeUserID) ([]RuntimeIdentity, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []RuntimeIdentity{}
+	for _, identity := range r.runtimeIdentities {
+		if identity.UserID == userID {
+			out = append(out, cloneRuntimeIdentity(identity))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (r *MemoryRepository) SaveRuntimeAuthSession(_ context.Context, session RuntimeAuthSession) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runtimeAuthSessions[session.ID] = session
+	return nil
+}
+
+func (r *MemoryRepository) GetRuntimeAuthSession(_ context.Context, id RuntimeAuthSessionID) (RuntimeAuthSession, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	session, ok := r.runtimeAuthSessions[id]
+	return session, ok, nil
+}
+
+func (r *MemoryRepository) GetRuntimeAuthSessionByTokenHash(_ context.Context, tokenHash string) (RuntimeAuthSession, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, session := range r.runtimeAuthSessions {
+		if session.TokenHash == tokenHash {
+			return session, true, nil
+		}
+	}
+	return RuntimeAuthSession{}, false, nil
+}
+
+func (r *MemoryRepository) ListRuntimeAuthSessions(_ context.Context, userID RuntimeUserID) ([]RuntimeAuthSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []RuntimeAuthSession{}
+	for _, session := range r.runtimeAuthSessions {
+		if session.UserID == userID {
+			out = append(out, session)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }

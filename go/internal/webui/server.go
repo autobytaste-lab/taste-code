@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
@@ -104,6 +105,8 @@ type Config struct {
 	StartPublicTunnel       func(localURL string) (string, func(), error)
 	RequirePairingAuth      bool
 	RuntimePprofToken       string
+	GatewayRepository       gatewaypkg.Repository
+	GatewayAuth             *gatewaypkg.AuthService
 	TailnetStatus           func() tailnetpkg.Status
 	TailnetListen           func(context.Context) (net.Listener, error)
 	TailnetAdmin            tailnetpkg.AdminReader
@@ -311,6 +314,11 @@ func NewHandler(cfg Config) http.Handler {
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", server.handleHealth)
+	mux.HandleFunc("/api/auth/providers", server.handleAuthProviders)
+	mux.HandleFunc("/api/auth/me", server.handleAuthMe)
+	mux.HandleFunc("/api/auth/logout", server.handleAuthLogout)
+	mux.HandleFunc("/api/auth/tailscale/login", server.handleTailscaleLogin)
+	mux.HandleFunc("/api/auth/dev/login", server.handleDevLogin)
 	mux.HandleFunc("/api/gateway/status", server.handleGatewayStatus)
 	mux.HandleFunc("/api/gateway/projects/", server.handleGatewayProjectAction)
 	mux.HandleFunc("/api/session", server.handleSession)
@@ -1168,8 +1176,8 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !s.validPairingToken(bearerToken(r)) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token required"})
+		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token or signed-in session required"})
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -1177,7 +1185,7 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 }
 
 func isPairingPath(path string) bool {
-	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status"
+	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || strings.HasPrefix(path, "/api/auth/")
 }
 
 func (s *Server) requiresPairingAuth(r *http.Request) bool {
@@ -2615,6 +2623,178 @@ func (s *Server) setPushError(err error) {
 	defer s.pushMu.Unlock()
 	s.pushStatus.Enabled = true
 	s.pushStatus.LastError = err.Error()
+}
+
+func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	providers := []map[string]any{
+		{"id": gatewaypkg.AuthProviderTailscale, "label": "Tailscale", "type": "header", "loginUrl": "/api/auth/tailscale/login", "enabled": s.cfg.GatewayAuth != nil},
+		{"id": gatewaypkg.AuthProviderGoogle, "label": "Google", "type": "oidc", "enabled": false},
+		{"id": gatewaypkg.AuthProviderApple, "label": "Apple", "type": "oidc", "enabled": false},
+		{"id": gatewaypkg.AuthProviderGitHub, "label": "GitHub", "type": "oauth", "enabled": false},
+	}
+	if os.Getenv("TASTECODE_DEV_AUTH") == "1" {
+		providers = append(providers, map[string]any{"id": gatewaypkg.AuthProviderDev, "label": "Development", "type": "local", "loginUrl": "/api/auth/dev/login", "enabled": s.cfg.GatewayAuth != nil})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+}
+
+func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	session, ok, err := s.validateRuntimeAuthRequest(r)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session validation failed"})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		return
+	}
+	var user any
+	var identity any
+	if s.cfg.GatewayRepository != nil {
+		if u, userOK, err := s.cfg.GatewayRepository.GetRuntimeUser(r.Context(), session.UserID); err == nil && userOK {
+			user = u
+		}
+		if i, identityOK, err := s.cfg.GatewayRepository.GetRuntimeIdentity(r.Context(), session.IdentityID); err == nil && identityOK {
+			identity = i
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "session": session, "user": user, "identity": identity})
+}
+
+func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if token := runtimeAuthToken(r); token != "" && s.cfg.GatewayAuth != nil {
+		if err := s.cfg.GatewayAuth.RevokeRuntimeAuthSession(r.Context(), token); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session could not be revoked"})
+			return
+		}
+	}
+	clearRuntimeSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	input := webTailscaleIdentityFromRequest(r)
+	if input.ProviderSubject == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Tailscale identity headers were not present"})
+		return
+	}
+	s.issueRuntimeLogin(w, r, input)
+}
+
+func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if os.Getenv("TASTECODE_DEV_AUTH") != "1" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	var req struct {
+		Email       string `json:"email"`
+		Name        string `json:"name"`
+		Subject     string `json:"subject"`
+		DisplayName string `json:"display_name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email == "" {
+		email = "dev@localhost"
+	}
+	name := firstNonEmpty(req.DisplayName, req.Name, "TasteCode Developer")
+	subject := firstNonEmpty(req.Subject, email)
+	s.issueRuntimeLogin(w, r, gatewaypkg.ExternalIdentityInput{Provider: gatewaypkg.AuthProviderDev, ProviderSubject: subject, Email: email, EmailVerified: true, DisplayName: name})
+}
+
+func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input gatewaypkg.ExternalIdentityInput) {
+	if s.cfg.GatewayAuth == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "runtime auth is not configured"})
+		return
+	}
+	user, identity, err := s.cfg.GatewayAuth.UpsertExternalIdentity(r.Context(), input)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	result, err := s.cfg.GatewayAuth.CreateRuntimeAuthSession(r.Context(), user, identity, r.UserAgent(), r.RemoteAddr, pairedRuntimeTokenTTL)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session could not be created"})
+		return
+	}
+	setRuntimeSessionCookie(w, result.Token, result.Session.ExpiresAt)
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) validateRuntimeAuthRequest(r *http.Request) (gatewaypkg.RuntimeAuthSession, bool, error) {
+	if s.cfg.GatewayAuth == nil {
+		return gatewaypkg.RuntimeAuthSession{}, false, nil
+	}
+	token := runtimeAuthToken(r)
+	if token == "" {
+		return gatewaypkg.RuntimeAuthSession{}, false, nil
+	}
+	return s.cfg.GatewayAuth.ValidateRuntimeAuthSession(r.Context(), token)
+}
+
+func (s *Server) validRuntimeAuthToken(r *http.Request) bool {
+	_, ok, err := s.validateRuntimeAuthRequest(r)
+	return err == nil && ok
+}
+
+func runtimeAuthToken(r *http.Request) string {
+	if token := bearerToken(r); strings.HasPrefix(token, "tcsess_") {
+		return token
+	}
+	if cookie, err := r.Cookie("tastecode_session"); err == nil {
+		return strings.TrimSpace(cookie.Value)
+	}
+	return ""
+}
+
+func setRuntimeSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: token, Path: "/", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func clearRuntimeSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func webTailscaleIdentityFromRequest(r *http.Request) gatewaypkg.ExternalIdentityInput {
+	loginName := firstHeader(r, "Tailscale-User-Login", "X-Tailscale-User-Login", "Tailscale-Login", "X-Webauth-User")
+	name := firstHeader(r, "Tailscale-User-Name", "X-Tailscale-User-Name", "Tailscale-Name", "X-Webauth-Name")
+	email := firstHeader(r, "Tailscale-User-Email", "X-Tailscale-User-Email", "Tailscale-Email", "X-Webauth-Email")
+	nodeID := firstHeader(r, "Tailscale-Node-ID", "X-Tailscale-Node-ID")
+	device := firstHeader(r, "Tailscale-Device-Name", "X-Tailscale-Device-Name", "Tailscale-Hostname", "X-Tailscale-Hostname")
+	if email == "" && strings.Contains(loginName, "@") {
+		email = loginName
+	}
+	subject := firstNonEmpty(nodeID, loginName, email, device)
+	return gatewaypkg.ExternalIdentityInput{Provider: gatewaypkg.AuthProviderTailscale, ProviderSubject: subject, Email: strings.ToLower(strings.TrimSpace(email)), EmailVerified: email != "", DisplayName: firstNonEmpty(name, loginName, email, device), TailnetUser: loginName, TailnetDevice: device, TailnetNodeID: nodeID}
+}
+
+func firstHeader(r *http.Request, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(r.Header.Get(name)); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (s *Server) handlePairing(w http.ResponseWriter, r *http.Request) {
