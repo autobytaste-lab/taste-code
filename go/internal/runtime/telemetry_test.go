@@ -122,6 +122,40 @@ func TestSessionTracerRecordsToolDuration(t *testing.T) {
 	}
 }
 
+func TestSessionTracerRecordsMCPRequestDuration(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordMCPRequest("mcp", "github", "tools/call", "search", 37, "")
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "mcp_request_finished" {
+		t.Fatalf("trace record = %#v, want mcp_request_finished", record)
+	}
+	if got := record.Attributes["tool_name"]; got != "mcp" {
+		t.Fatalf("tool_name = %v, want mcp", got)
+	}
+	if got := record.Attributes["mcp_server"]; got != "github" {
+		t.Fatalf("mcp_server = %v, want github", got)
+	}
+	if got := record.Attributes["mcp_method"]; got != "tools/call" {
+		t.Fatalf("mcp_method = %v, want tools/call", got)
+	}
+	if got := record.Attributes["mcp_tool"]; got != "search" {
+		t.Fatalf("mcp_tool = %v, want search", got)
+	}
+	if got := record.Attributes["duration_ms"]; got != int64(37) {
+		t.Fatalf("duration_ms = %v, want 37", got)
+	}
+	if got := record.Attributes["is_error"]; got != false {
+		t.Fatalf("is_error = %v, want false", got)
+	}
+}
+
 func TestSessionTracerRecordsLLMUsage(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -228,5 +262,49 @@ func TestJsonlTelemetrySinkFlushesBufferedRecords(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "test_event") {
 		t.Fatalf("trace file = %q, want test_event", string(data))
+	}
+}
+
+func TestSessionTracerRecordsHTTPRequestDuration(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordHTTPRequestSucceededWithDuration(2, "POST", "/provider/messages", 200, nil, map[string]interface{}{"provider": "openai"}, 123)
+
+	events := sink.Events()
+	if len(events) != 2 {
+		t.Fatalf("events = %d, want trace and http event", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "http_request_succeeded" {
+		t.Fatalf("trace record = %#v, want http_request_succeeded", record)
+	}
+	if got := record.Attributes["duration_ms"]; got != int64(123) {
+		t.Fatalf("duration_ms = %v, want 123", got)
+	}
+	if got := record.Attributes["attempt"]; got != uint32(2) {
+		t.Fatalf("attempt = %v, want 2", got)
+	}
+}
+
+func TestSessionTracerRecordsSessionSaveDuration(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordSessionSave("/tmp/session.jsonl", 7, "")
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "session_save" {
+		t.Fatalf("trace record = %#v, want session_save", record)
+	}
+	if got := record.Attributes["duration_ms"]; got != int64(7) {
+		t.Fatalf("duration_ms = %v, want 7", got)
+	}
+	if got := record.Attributes["is_error"]; got != false {
+		t.Fatalf("is_error = %v, want false", got)
 	}
 }

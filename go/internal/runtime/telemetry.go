@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"sync"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -72,6 +73,17 @@ func (t *SessionTracer) RecordToolFinished(iteration int, toolName string, isErr
 
 // RecordToolFinishedWithDuration records that a tool execution has finished with elapsed runtime.
 func (t *SessionTracer) RecordToolFinishedWithDuration(iteration int, toolName string, isError bool, durationMs int64) {
+	t.recordToolFinished(iteration, toolName, isError, durationMs, "", "", "", "")
+}
+
+// RecordToolFailedWithDetails records a failed tool execution with local-only
+// diagnostic detail. Raw input and output are useful for monitor debugging and
+// are redacted by the monitor coordinator before storage.
+func (t *SessionTracer) RecordToolFailedWithDetails(iteration int, toolName string, durationMs int64, rawInput string, rawOutput string, failureOutput string, errMsg string) {
+	t.recordToolFinished(iteration, toolName, true, durationMs, rawInput, rawOutput, failureOutput, errMsg)
+}
+
+func (t *SessionTracer) recordToolFinished(iteration int, toolName string, isError bool, durationMs int64, rawInput string, rawOutput string, failureOutput string, errMsg string) {
 	if t.sink == nil {
 		return
 	}
@@ -82,6 +94,20 @@ func (t *SessionTracer) RecordToolFinishedWithDuration(iteration int, toolName s
 	}
 	if durationMs >= 0 {
 		attrs["duration_ms"] = durationMs
+	}
+	if isError {
+		if errMsg != "" {
+			attrs["error"] = errMsg
+		}
+		if rawInput != "" {
+			attrs["raw_input"] = rawInput
+		}
+		if rawOutput != "" {
+			attrs["raw_output"] = rawOutput
+		}
+		if failureOutput != "" {
+			attrs["failure_output"] = failureOutput
+		}
 	}
 	t.record("tool_execution_finished", attrs)
 }
@@ -294,6 +320,11 @@ func (t *SessionTracer) RecordHTTPRequestStarted(attempt uint32, method, path st
 
 // RecordHTTPRequestSucceeded records a successful HTTP request.
 func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method, path string, status uint16, requestID *string, attributes map[string]interface{}) {
+	t.RecordHTTPRequestSucceededWithDuration(attempt, method, path, status, requestID, attributes, -1)
+}
+
+// RecordHTTPRequestSucceededWithDuration records a successful HTTP request with elapsed runtime.
+func (t *SessionTracer) RecordHTTPRequestSucceededWithDuration(attempt uint32, method, path string, status uint16, requestID *string, attributes map[string]interface{}, durationMs int64) {
 	if t.sink == nil {
 		return
 	}
@@ -301,6 +332,7 @@ func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method, path 
 
 	traceAttrs := mergeTraceFields(method, path, attempt, attributes)
 	traceAttrs["status"] = status
+	addDurationTraceField(traceAttrs, durationMs)
 	if requestID != nil {
 		traceAttrs["request_id"] = *requestID
 	}
@@ -313,6 +345,11 @@ func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method, path 
 
 // RecordHTTPRequestFailed records a failed HTTP request.
 func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method, path, error string, retryable bool, attributes map[string]interface{}) {
+	t.RecordHTTPRequestFailedWithDuration(attempt, method, path, error, retryable, attributes, -1)
+}
+
+// RecordHTTPRequestFailedWithDuration records a failed HTTP request with elapsed runtime.
+func (t *SessionTracer) RecordHTTPRequestFailedWithDuration(attempt uint32, method, path, error string, retryable bool, attributes map[string]interface{}, durationMs int64) {
 	if t.sink == nil {
 		return
 	}
@@ -321,11 +358,53 @@ func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method, path, er
 	traceAttrs := mergeTraceFields(method, path, attempt, attributes)
 	traceAttrs["error"] = error
 	traceAttrs["retryable"] = retryable
+	addDurationTraceField(traceAttrs, durationMs)
 	t.record("http_request_failed", traceAttrs)
 
 	if err := t.sink.Record(event); err != nil {
 		logger.Default().Error("telemetry.http_request_failed_failed", err, "session_id", t.sessionID)
 	}
+}
+
+// RecordMCPRequest records MCP request duration and outcome without raw arguments or results.
+func (t *SessionTracer) RecordMCPRequest(toolName string, serverName string, method string, mcpTool string, durationMs int64, errMsg string) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"tool_name": toolName,
+		"is_error":  errMsg != "",
+	}
+	if serverName != "" {
+		attrs["mcp_server"] = serverName
+	}
+	if method != "" {
+		attrs["mcp_method"] = method
+	}
+	if mcpTool != "" {
+		attrs["mcp_tool"] = mcpTool
+	}
+	addDurationTraceField(attrs, durationMs)
+	if errMsg != "" {
+		attrs["error"] = errMsg
+	}
+	t.record("mcp_request_finished", attrs)
+}
+
+// RecordSessionSave records session persistence duration and outcome without file contents.
+func (t *SessionTracer) RecordSessionSave(path string, durationMs int64, errMsg string) {
+	if t.sink == nil {
+		return
+	}
+	attrs := map[string]interface{}{
+		"path":     path,
+		"is_error": errMsg != "",
+	}
+	addDurationTraceField(attrs, durationMs)
+	if errMsg != "" {
+		attrs["error"] = errMsg
+	}
+	t.record("session_save", attrs)
 }
 
 // RecordAnalytics records an analytics event.
@@ -361,4 +440,22 @@ func mergeTraceFields(method, path string, attempt uint32, attrs map[string]inte
 	attrs["path"] = path
 	attrs["attempt"] = attempt
 	return attrs
+}
+
+func addDurationTraceField(attrs map[string]interface{}, durationMs int64) {
+	if attrs == nil || durationMs < 0 {
+		return
+	}
+	attrs["duration_ms"] = durationMs
+}
+
+func durationSinceMillis(start time.Time) int64 {
+	if start.IsZero() {
+		return 0
+	}
+	ms := time.Since(start).Milliseconds()
+	if ms < 0 {
+		return 0
+	}
+	return ms
 }

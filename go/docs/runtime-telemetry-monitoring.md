@@ -194,6 +194,9 @@ Exported metric families:
 
 - `tastecode_monitor_runtimes{status}`: number of known runtimes by status.
 - `tastecode_runtime_info{runtime_id,name,host,workspace,status,provider,model}`: static runtime identity labels; value is always `1`.
+- `tastecode_runtime_status{runtime_id,status}`: per-runtime status gauge for runtime-specific online/offline/stale alerts; the current status label has value `1`.
+- `tastecode_runtime_last_seen_age_seconds{runtime_id}`: seconds since the coordinator last received hello, snapshot, event, or shutdown telemetry for the runtime.
+- `tastecode_runtime_cpu_percent{runtime_id}`: current process CPU utilization percentage over the latest runtime snapshot interval.
 - `tastecode_runtime_memory_bytes{runtime_id}`: current runtime heap allocation bytes.
 - `tastecode_runtime_heap_sys_bytes{runtime_id}`: runtime heap bytes obtained from the OS.
 - `tastecode_runtime_heap_objects{runtime_id}`: allocated heap object count.
@@ -210,7 +213,9 @@ Exported metric families:
 - `tastecode_monitor_event_duration_ms_bucket{runtime_id,type,kind,tool_name,status,le}`: histogram buckets for monitor events that report `duration_ms`.
 - `tastecode_monitor_event_duration_ms_sum{runtime_id,type,kind,tool_name,status}`: summed event durations.
 - `tastecode_monitor_event_duration_ms_count{runtime_id,type,kind,tool_name,status}`: counted event durations.
-- `tastecode_monitor_llm_tokens_total{runtime_id,provider,model,direction}`: retained LLM token usage from `llm_usage` telemetry events, split into `input`, `output`, `cache_creation`, `cache_read`, and `total`.
+- `tastecode_monitor_llm_tokens_total{runtime_id,project,provider,model,direction}`: retained LLM token usage from `llm_usage` telemetry events, split into `input`, `output`, `cache_creation`, `cache_read`, and `total` for each runtime/project/provider/model combination.
+- `tastecode_monitor_llm_tokens_all_total{direction}`: retained LLM token usage summed across all monitored runtimes and projects.
+- `tastecode_monitor_project_llm_tokens_total{project,direction}`: retained LLM token usage summed for each project across runtimes, providers, and models.
 
 Optional pprof endpoints are available only when the coordinator is started with `--pprof`:
 
@@ -257,7 +262,7 @@ permission/hook decisions, feature events, and `runtime_shutdown`. The protocol
 and coordinator can also ingest diagnostic and log envelopes for richer
 integrations.
 
-Current snapshots include CPU percent placeholder, memory allocation, heap allocation, heap reservation, heap objects, GC cycles, last GC pause, goroutine count, uptime, active sessions, active turn/tool counters, provider, and model. These are enough to catch obvious process growth, stuck goroutines, reconnect loops, and offline runtimes.
+Current snapshots include measured process CPU percent, memory allocation, heap allocation, heap reservation, heap objects, GC cycles, last GC pause, goroutine count, uptime, active sessions, active turn/tool counters, provider, and model. These are enough to catch obvious CPU spikes, process growth, stuck goroutines, reconnect loops, and offline runtimes.
 
 Configure the runtime monitor in the runtime feature config:
 
@@ -629,7 +634,7 @@ Verified feature telemetry coverage:
 - The runtime monitor agent forwards session, turn, and tool trace events through a bounded best-effort queue and reports dropped event count in snapshots.
 - `tastecode web` exposes runtime-process pprof under `/admin/runtime/debug/pprof/` when monitor config is enabled.
 - Monitor metrics now include duration histograms for telemetry events with `duration_ms`.
-- Monitor metrics now include event-kind counters and LLM token counters from runtime telemetry.
+- Monitor metrics now include event-kind counters plus runtime/provider/model, all-project, and per-project LLM token counters from runtime telemetry.
 
 Implemented gap closures:
 
@@ -638,12 +643,14 @@ Implemented gap closures:
 - Runtime trace events are forwarded into the monitor coordinator as session, turn, and tool events across REPL sessions, resumed/forked sessions, and web chat runtimes.
 - `tastecode_monitor_event_duration_ms` exposes Prometheus histogram series for duration-bearing events such as tool execution completion.
 - `tastecode_monitor_event_kinds_total` exposes feature event counts by kind and severity.
-- `tastecode_monitor_llm_tokens_total` exposes LLM token usage by runtime, provider, model, and token direction.
+- `tastecode_monitor_llm_tokens_total` exposes LLM token usage by runtime, project, provider, model, and token direction.
+- `tastecode_monitor_llm_tokens_all_total` and `tastecode_monitor_project_llm_tokens_total` expose all-project and per-project LLM token totals by token direction.
 - The monitor agent uses the configured bounded queue size and reports dropped events as `tastecode_runtime_dropped_monitor_events`.
 - `runtime_snapshot` includes heap, GC, goroutine, uptime, active turn, and active tool fields.
 - `tastecode monitor --pprof` exposes authenticated pprof routes under `/admin/monitor/debug/pprof/`.
 - `tastecode web` exposes authenticated runtime-process pprof routes under `/admin/runtime/debug/pprof/` when monitor config is enabled.
-- `tool_execution_finished` includes `duration_ms` when runtime code records elapsed tool time.
+- `tool_execution_finished`, provider `http_request_succeeded`/`http_request_failed`, `session_save`, and `mcp_request_finished` include `duration_ms` when runtime code records elapsed time.
+- `mcp_request_finished` includes server, MCP method, MCP tool name when applicable, and error status for MCP list/resources/read/auth/tool calls.
 - Runtime telemetry now records provider request attempts, `llm_usage`, `permission_decision`, `hook_result`, and `feature_event` records without raw prompts, tool inputs, or command output.
 - Monitor event payloads redact common secret keys and token-like assignments before storage.
 
@@ -652,14 +659,14 @@ Remaining gaps:
 - There is no OpenTelemetry OTLP exporter.
 - Monitor snapshots are still mostly process-level. They include active turn/tool counters but do not yet attribute heap or goroutine growth to a session, MCP server, tool, or agent lane.
 - Diagnostic and log event forwarding is supported by the protocol and agent but is not yet wired to every operational logger or diagnostics recorder.
-- Prometheus histograms depend on events carrying `duration_ms`; provider requests, MCP calls, and session saves still need consistent duration events.
+- Prometheus histograms depend on events carrying `duration_ms`; add duration fields to any future long-running telemetry events that should participate in latency metrics.
 - Redaction is conservative and pattern-based; raw diagnostics can still contain sensitive data if written outside the monitor event path.
 
 Recommended next improvements:
 
 - Add an OpenTelemetry OTLP exporter alongside the Prometheus-style monitor metrics endpoint.
 - Add runtime gauges for subprocess count, active MCP requests, and active provider requests.
-- Add consistent duration events for provider requests, MCP calls, compaction, and session save so they feed the existing monitor duration histogram.
+- Add consistent duration events for compaction and other long-running runtime stages so they feed the existing monitor duration histogram.
 - Wire diagnostic and operational log forwarding into the monitor agent where the payload is already safe to forward.
 - Add session-safe redaction for prompts, paths, env vars, command lines, and tool output across diagnostics, traces, and logs.
 - Add per-tool and per-MCP-server circuit-breaker signals.

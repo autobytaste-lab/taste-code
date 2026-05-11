@@ -65,7 +65,7 @@ func TestCoordinatorAcceptsRuntimeHelloAndListsRuntime(t *testing.T) {
 
 func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
-	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime"})}); err != nil {
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime", Workspace: "/workspace/project-a"})}); err != nil {
 		t.Fatalf("hello: %v", err)
 	}
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{CPUPercent: 40, Goroutines: 12, ActiveTools: 2})}); err != nil {
@@ -103,10 +103,10 @@ func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 
 func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
-	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime"})}); err != nil {
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime", Workspace: "/workspace/project-a"})}); err != nil {
 		t.Fatalf("hello: %v", err)
 	}
-	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{MemoryBytes: 1024, HeapSysBytes: 2048, Goroutines: 12, ActiveTools: 2, Provider: "openai", Model: "gpt"})}); err != nil {
+	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: time.Now().UTC(), Type: MessageRuntimeSnapshot, Payload: mustRawMessage(t, RuntimeSnapshotPayload{CPUPercent: 40, MemoryBytes: 1024, HeapSysBytes: 2048, Goroutines: 12, ActiveTools: 2, Provider: "openai", Model: "gpt"})}); err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 3, SentAt: time.Now().UTC(), Type: MessageToolEvent, Payload: mustRawMessage(t, EventPayload{Kind: "tool_execution_finished", ToolName: "bash", Message: "exit status 1", Attributes: map[string]any{"duration_ms": float64(42), "is_error": true}})}); err != nil {
@@ -125,14 +125,19 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
+		"tastecode_runtime_cpu_percent{runtime_id=\"runtime-1\"} 40",
 		"tastecode_runtime_memory_bytes{runtime_id=\"runtime-1\"} 1024",
+		"tastecode_runtime_status{runtime_id=\"runtime-1\",status=\"online\"} 1",
+		"tastecode_runtime_last_seen_age_seconds{runtime_id=\"runtime-1\"}",
 		"tastecode_runtime_heap_sys_bytes{runtime_id=\"runtime-1\"} 2048",
 		"tastecode_runtime_active_tools{runtime_id=\"runtime-1\"} 2",
 		"tastecode_monitor_events_total{runtime_id=\"runtime-1\",type=\"tool_event\"} 1",
 		"tastecode_monitor_event_kinds_total{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",severity=\"error\"} 1",
 		"tastecode_monitor_event_duration_ms_bucket{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\",le=\"50\"} 1",
 		"tastecode_monitor_event_duration_ms_sum{runtime_id=\"runtime-1\",type=\"tool_event\",kind=\"tool_execution_finished\",tool_name=\"bash\",status=\"error\"} 42",
-		"tastecode_monitor_llm_tokens_total{runtime_id=\"runtime-1\",provider=\"openai\",model=\"gpt\",direction=\"total\"} 150",
+		"tastecode_monitor_llm_tokens_total{runtime_id=\"runtime-1\",project=\"project-a\",provider=\"openai\",model=\"gpt\",direction=\"total\"} 150",
+		"tastecode_monitor_llm_tokens_all_total{direction=\"total\"} 150",
+		"tastecode_monitor_project_llm_tokens_total{project=\"project-a\",direction=\"total\"} 150",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics missing %q:\n%s", want, body)

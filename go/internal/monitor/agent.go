@@ -7,6 +7,7 @@ import (
 	"os"
 	goruntime "runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,8 @@ type AgentConfig struct {
 type Agent struct {
 	cfg           AgentConfig
 	started       time.Time
+	cpu           processCPUSampler
+	cpuMu         sync.Mutex
 	sequence      atomic.Uint64
 	droppedEvents atomic.Uint64
 	events        chan Envelope
@@ -190,6 +193,7 @@ func (a *Agent) snapshotEnvelope() Envelope {
 	}
 	snapshot := RuntimeSnapshotPayload{
 		MemoryBytes:          mem.Alloc,
+		CPUPercent:           a.cpuPercent(),
 		HeapAllocBytes:       mem.HeapAlloc,
 		HeapSysBytes:         mem.HeapSys,
 		HeapObjects:          mem.HeapObjects,
@@ -205,6 +209,15 @@ func (a *Agent) snapshotEnvelope() Envelope {
 		snapshot = a.cfg.SnapshotProvider(snapshot)
 	}
 	return a.envelope(MessageRuntimeSnapshot, snapshot)
+}
+
+func (a *Agent) cpuPercent() float64 {
+	if a == nil {
+		return 0
+	}
+	a.cpuMu.Lock()
+	defer a.cpuMu.Unlock()
+	return a.cpu.Percent()
 }
 
 func (a *Agent) shutdownEnvelope() Envelope {

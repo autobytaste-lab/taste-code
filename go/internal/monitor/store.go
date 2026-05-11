@@ -67,6 +67,7 @@ type EventDurationMeasurement struct {
 
 type TokenUsageTotal struct {
 	RuntimeID           string
+	Project             string
 	Provider            string
 	Model               string
 	InputTokens         float64
@@ -343,7 +344,7 @@ func (s *Store) CountEventsByRuntimeTypeKind() ([]EventKindCount, error) {
 }
 
 func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
-	rows, err := s.db.Query(`SELECT runtime_id, payload_json FROM monitor_events ORDER BY runtime_id, sent_at`)
+	rows, err := s.db.Query(`SELECT e.runtime_id, COALESCE(r.workspace, ''), e.payload_json FROM monitor_events e LEFT JOIN monitor_runtimes r ON r.runtime_id = e.runtime_id ORDER BY e.runtime_id, e.sent_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -351,14 +352,16 @@ func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 
 	type key struct {
 		runtimeID string
+		project   string
 		provider  string
 		model     string
 	}
 	totals := map[key]*TokenUsageTotal{}
 	for rows.Next() {
 		var runtimeID string
+		var runtimeWorkspace string
 		var payloadJSON string
-		if err := rows.Scan(&runtimeID, &payloadJSON); err != nil {
+		if err := rows.Scan(&runtimeID, &runtimeWorkspace, &payloadJSON); err != nil {
 			return nil, err
 		}
 		var payload EventPayload
@@ -370,10 +373,11 @@ func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 		}
 		provider, _ := stringPayloadAttribute(payload.Attributes, "provider")
 		model, _ := stringPayloadAttribute(payload.Attributes, "model")
-		k := key{runtimeID: runtimeID, provider: provider, model: model}
+		project := projectForTokenUsage(payload.Workspace, runtimeWorkspace)
+		k := key{runtimeID: runtimeID, project: project, provider: provider, model: model}
 		total := totals[k]
 		if total == nil {
-			total = &TokenUsageTotal{RuntimeID: runtimeID, Provider: provider, Model: model}
+			total = &TokenUsageTotal{RuntimeID: runtimeID, Project: project, Provider: provider, Model: model}
 			totals[k] = total
 		}
 		inputTokens, _ := numericAttribute(payload.Attributes, "input_tokens", "inputTokens")
@@ -400,6 +404,9 @@ func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 	sort.SliceStable(keys, func(i, j int) bool {
 		if keys[i].runtimeID != keys[j].runtimeID {
 			return keys[i].runtimeID < keys[j].runtimeID
+		}
+		if keys[i].project != keys[j].project {
+			return keys[i].project < keys[j].project
 		}
 		if keys[i].provider != keys[j].provider {
 			return keys[i].provider < keys[j].provider
@@ -508,6 +515,17 @@ func stringPayloadAttribute(attrs map[string]any, key string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(text), strings.TrimSpace(text) != ""
+}
+
+func projectForTokenUsage(eventWorkspace, runtimeWorkspace string) string {
+	project := strings.TrimSpace(eventWorkspace)
+	if project == "" {
+		project = strings.TrimSpace(runtimeWorkspace)
+	}
+	if project == "" {
+		return "unknown"
+	}
+	return filepath.Base(project)
 }
 
 func eventStatus(payload EventPayload) string {

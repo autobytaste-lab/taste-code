@@ -115,7 +115,7 @@ func TestStoreSumsLLMTokenUsage(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
 	now := time.Now().UTC()
-	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime"}, now); err != nil {
+	if err := store.UpsertRuntime("runtime-1", RuntimeHelloPayload{Name: "Runtime", Workspace: "/workspace/runtime-project"}, now); err != nil {
 		t.Fatalf("UpsertRuntime: %v", err)
 	}
 	payload := EventPayload{
@@ -133,17 +133,30 @@ func TestStoreSumsLLMTokenUsage(t *testing.T) {
 	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: now, Type: MessageTurnEvent, Payload: mustRawMessage(t, payload)}); err != nil {
 		t.Fatalf("RecordEvent: %v", err)
 	}
+	payload.Workspace = "/workspace/override-project"
+	payload.Attributes["input_tokens"] = float64(10)
+	payload.Attributes["output_tokens"] = float64(5)
+	payload.Attributes["cache_creation_tokens"] = float64(0)
+	payload.Attributes["cache_read_input_tokens"] = float64(0)
+	payload.Attributes["total_tokens"] = float64(15)
+	if err := store.RecordEvent(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 2, SentAt: now, Type: MessageTurnEvent, Payload: mustRawMessage(t, payload)}); err != nil {
+		t.Fatalf("RecordEvent override project: %v", err)
+	}
 
 	totals, err := store.SumLLMTokenUsage()
 	if err != nil {
 		t.Fatalf("SumLLMTokenUsage: %v", err)
 	}
-	if len(totals) != 1 {
-		t.Fatalf("totals = %+v, want one total", totals)
+	if len(totals) != 2 {
+		t.Fatalf("totals = %+v, want two project totals", totals)
 	}
 	got := totals[0]
-	if got.RuntimeID != "runtime-1" || got.Provider != "anthropic" || got.Model != "claude-test" || got.InputTokens != 100 || got.OutputTokens != 40 || got.CacheCreationTokens != 10 || got.CacheReadTokens != 5 || got.TotalTokens != 155 {
-		t.Fatalf("total = %+v", got)
+	if got.RuntimeID != "runtime-1" || got.Project != "override-project" || got.Provider != "anthropic" || got.Model != "claude-test" || got.InputTokens != 10 || got.OutputTokens != 5 || got.CacheCreationTokens != 0 || got.CacheReadTokens != 0 || got.TotalTokens != 15 {
+		t.Fatalf("override project total = %+v", got)
+	}
+	got = totals[1]
+	if got.RuntimeID != "runtime-1" || got.Project != "runtime-project" || got.Provider != "anthropic" || got.Model != "claude-test" || got.InputTokens != 100 || got.OutputTokens != 40 || got.CacheCreationTokens != 10 || got.CacheReadTokens != 5 || got.TotalTokens != 155 {
+		t.Fatalf("runtime project total = %+v", got)
 	}
 }
 

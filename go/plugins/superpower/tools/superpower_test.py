@@ -62,5 +62,36 @@ class SuperpowerTransformerWorkflowTest(unittest.TestCase):
         self.assertIn("Ask the user only for clarification blockers", workflow["prompt"])
 
 
+class SuperpowerPluginManifestTest(unittest.TestCase):
+    def test_manifest_exposes_implemented_actions(self) -> None:
+        manifest = json.loads(TOOL.parents[1].joinpath("plugin.json").read_text())
+        action_enum = manifest["tools"][0]["inputSchema"]["properties"]["action"]["enum"]
+        for action in (
+            "list",
+            "load",
+            "run",
+            "search",
+            "guide",
+            "bootstrap",
+            "transformer",
+            "transform",
+            "auto",
+            "status",
+        ):
+            with self.subTest(action=action):
+                self.assertIn(action, action_enum)
+
+    def test_manifest_declares_superpower_right_sidebar_actions(self) -> None:
+        manifest = json.loads(TOOL.parents[1].joinpath("plugin.json").read_text())
+        tabs = manifest["ui"]["rightSidebarTabs"]
+        self.assertEqual(tabs[0]["id"], "superpower")
+        self.assertEqual(tabs[0]["tool"], "superpower")
+        actions = {action["action"]: action for action in tabs[0]["actions"]}
+        self.assertTrue(actions["transformer"]["primary"])
+        self.assertIn("bootstrap", actions)
+        self.assertIn("guide", actions)
+        self.assertIn("status", actions)
+
+
 if __name__ == "__main__":
     unittest.main()

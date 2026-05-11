@@ -58,6 +58,71 @@ func TestMonitorPayloadFromTelemetryEventMapsToolEvent(t *testing.T) {
 	}
 }
 
+func TestMonitorPayloadFromTelemetryEventMapsFailedToolDetails(t *testing.T) {
+	event := runtimepkg.NewSessionTraceTelemetryEvent(runtimepkg.SessionTraceRecord{
+		SessionID: "session-1",
+		Name:      "tool_execution_finished",
+		Attributes: map[string]interface{}{
+			"tool_name":      "bash",
+			"is_error":       true,
+			"duration_ms":    int64(42),
+			"error":          "exit status 1",
+			"raw_input":      "TOKEN=abc command",
+			"raw_output":     "stderr with api_key",
+			"failure_output": "tool failed with stderr",
+		},
+	})
+	messageType, payload, ok := monitorPayloadFromTelemetryEvent(event, "/tmp/work")
+	if !ok {
+		t.Fatal("payload not produced")
+	}
+	if messageType != monitorpkg.MessageToolEvent {
+		t.Fatalf("message type = %q, want tool_event", messageType)
+	}
+	if payload.ToolName != "bash" || payload.Severity != "error" || payload.Message != "exit status 1" {
+		t.Fatalf("payload summary fields = %+v", payload)
+	}
+	if payload.RawInput != "TOKEN=abc command" || payload.RawOutput != "stderr with api_key" {
+		t.Fatalf("payload raw fields = %+v", payload)
+	}
+	for _, key := range []string{"raw_input", "raw_output", "failure_output"} {
+		if _, ok := payload.Attributes[key]; ok {
+			t.Fatalf("raw detail %q should not remain in attributes: %+v", key, payload.Attributes)
+		}
+	}
+	if payload.Attributes["raw_input_chars"] != len("TOKEN=abc command") || payload.Attributes["raw_output_chars"] != len("stderr with api_key") {
+		t.Fatalf("payload should retain raw detail sizes in attributes: %+v", payload.Attributes)
+	}
+}
+
+func TestMonitorPayloadFromTelemetryEventMapsMCPRequestToToolEvent(t *testing.T) {
+	event := runtimepkg.NewSessionTraceTelemetryEvent(runtimepkg.SessionTraceRecord{
+		SessionID: "session-1",
+		Name:      "mcp_request_finished",
+		Attributes: map[string]interface{}{
+			"tool_name":   "mcp",
+			"mcp_server":  "github",
+			"mcp_method":  "tools/call",
+			"mcp_tool":    "search",
+			"duration_ms": int64(31),
+			"is_error":    false,
+		},
+	})
+	messageType, payload, ok := monitorPayloadFromTelemetryEvent(event, "/tmp/work")
+	if !ok {
+		t.Fatal("payload not produced")
+	}
+	if messageType != monitorpkg.MessageToolEvent {
+		t.Fatalf("message type = %q, want tool_event", messageType)
+	}
+	if payload.ToolName != "mcp" || payload.Kind != "mcp_request_finished" || payload.Severity != "" {
+		t.Fatalf("payload summary fields = %+v", payload)
+	}
+	if payload.Attributes["mcp_server"] != "github" || payload.Attributes["mcp_method"] != "tools/call" || payload.Attributes["duration_ms"] != int64(31) {
+		t.Fatalf("payload attributes = %+v", payload.Attributes)
+	}
+}
+
 func TestMonitorPayloadFromSessionTraceMapsLLMUsageToTurnEvent(t *testing.T) {
 	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
