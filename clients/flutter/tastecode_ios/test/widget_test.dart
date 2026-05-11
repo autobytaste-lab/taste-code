@@ -34,28 +34,37 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
   });
 
-  testWidgets('paired app shows iPhone tabs and runtime status',
-      (tester) async {
+  testWidgets('paired app shows reference-style chat home', (tester) async {
     await pumpIosApp(
       tester,
       api: _pairedApi(),
       initiallyPaired: true,
     );
 
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('Chats'), findsWidgets);
-    expect(find.text('Projects'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('TasteCode'), findsOneWidget);
+    expect(find.text('Hi Cuong'), findsOneWidget);
+    expect(find.text('Where should we start?'), findsOneWidget);
+    expect(find.text('Review changes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ios-chat-composer')), findsOneWidget);
+  });
+
+  testWidgets('right panel opens as mobile bottom sheet', (tester) async {
+    await pumpIosApp(
+      tester,
+      api: _pairedApi(),
+      initiallyPaired: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ios-right-panel-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Right panel'), findsOneWidget);
+    expect(find.text('Approvals'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
     expect(find.text('Runtime'), findsOneWidget);
-
-    await tester.tap(find.text('Runtime'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-
-    expect(find.text('Runtime online'), findsOneWidget);
-    expect(find.text('http://runtime.test'), findsOneWidget);
-    expect(find.text('anthropic / claude-sonnet'), findsOneWidget);
-    expect(find.text('Registered'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
   });
 
   testWidgets('chat composer streams assistant response', (tester) async {

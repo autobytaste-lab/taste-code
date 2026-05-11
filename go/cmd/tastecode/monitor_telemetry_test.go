@@ -164,3 +164,54 @@ func TestMonitorPayloadFromSessionTraceMarksDeniedPermissionWarning(t *testing.T
 		t.Fatalf("payload = %+v", payload)
 	}
 }
+
+func TestDiagnosticPayloadFromSessionTraceStartsForFailedToolTelemetry(t *testing.T) {
+	payload, ok := diagnosticPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
+		SessionID:   "session-1",
+		Name:        "tool_execution_finished",
+		TimestampMs: 1700000000000,
+		Attributes: map[string]interface{}{
+			"tool_name":      "bash",
+			"is_error":       true,
+			"duration_ms":    int64(42),
+			"error":          "exit status 1",
+			"raw_input":      "TOKEN=abc command",
+			"raw_output":     "stderr with api_key",
+			"failure_output": "tool failed with stderr",
+		},
+	}, "/tmp/work")
+	if !ok {
+		t.Fatal("diagnostic payload not produced")
+	}
+	if payload.Kind != "tool_error_diagnostics_started" || payload.Severity != "error" || payload.ToolName != "bash" {
+		t.Fatalf("payload summary fields = %+v", payload)
+	}
+	if payload.SessionID != "session-1" || payload.Workspace != "/tmp/work" || payload.Message != "exit status 1" {
+		t.Fatalf("payload identity fields = %+v", payload)
+	}
+	if payload.RawInput != "TOKEN=abc command" || payload.RawOutput != "stderr with api_key" {
+		t.Fatalf("payload raw fields = %+v", payload)
+	}
+	for _, key := range []string{"raw_input", "raw_output", "failure_output"} {
+		if _, ok := payload.Attributes[key]; ok {
+			t.Fatalf("raw detail %q should not remain in attributes: %+v", key, payload.Attributes)
+		}
+	}
+	if payload.Attributes["raw_input_chars"] != len("TOKEN=abc command") || payload.Attributes["raw_output_chars"] != len("stderr with api_key") {
+		t.Fatalf("payload should retain raw detail sizes in attributes: %+v", payload.Attributes)
+	}
+}
+
+func TestDiagnosticPayloadFromSessionTraceSkipsSuccessfulToolTelemetry(t *testing.T) {
+	_, ok := diagnosticPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
+		SessionID: "session-1",
+		Name:      "tool_execution_finished",
+		Attributes: map[string]interface{}{
+			"tool_name": "bash",
+			"is_error":  false,
+		},
+	}, "/tmp/work")
+	if ok {
+		t.Fatal("diagnostic payload should not be produced for successful tool telemetry")
+	}
+}

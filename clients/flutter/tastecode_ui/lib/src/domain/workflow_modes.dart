@@ -1,0 +1,410 @@
+part of '../../main.dart';
+
+enum TasteCodeUIMode {
+  defaultMode,
+  gsd,
+  superpower,
+}
+
+enum GsdProductBuilderMode {
+  home,
+  newProduct,
+  improveProject,
+  copyWebsite,
+  progress,
+  advanced,
+}
+
+enum GsdBuildDepth {
+  prototype,
+  mvp,
+  businessReady,
+}
+
+enum GsdProductType {
+  appWebsite,
+  automationTool,
+  aiAssistant,
+  dashboardAdmin,
+  mobileDesktop,
+  notSure,
+}
+
+enum GsdCopyFidelity {
+  close,
+  asSimilarAsPossible,
+  adaptToProject,
+}
+
+class GsdRoadmapStep {
+  const GsdRoadmapStep({
+    required this.number,
+    required this.title,
+    required this.description,
+    required this.status,
+  });
+
+  final int number;
+  final String title;
+  final String description;
+  final GsdStepStatus status;
+}
+
+enum GsdStepStatus {
+  notStarted,
+  ready,
+  inProgress,
+  done,
+  blocked,
+  failed,
+  skipped,
+}
+
+class GsdPlanningFileStatus {
+  const GsdPlanningFileStatus({
+    required this.name,
+    required this.path,
+    required this.exists,
+  });
+
+  final String name;
+  final String path;
+  final bool exists;
+}
+
+String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.superpower:
+      return 'Superpower';
+    case TasteCodeUIMode.gsd:
+      return 'GSD';
+    case TasteCodeUIMode.defaultMode:
+      return 'Default';
+  }
+}
+
+String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.superpower:
+      return 'Switch to default chat mode';
+    case TasteCodeUIMode.gsd:
+      return 'Switch to Superpower workflow mode';
+    case TasteCodeUIMode.defaultMode:
+      return 'Switch to GSD Product Builder mode';
+  }
+}
+
+TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
+  switch (mode) {
+    case TasteCodeUIMode.superpower:
+      return TasteCodeUIMode.defaultMode;
+    case TasteCodeUIMode.gsd:
+      return TasteCodeUIMode.superpower;
+    case TasteCodeUIMode.defaultMode:
+      return TasteCodeUIMode.gsd;
+  }
+}
+
+String superpowerBootstrapPrompt([String context = '']) {
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return '/superpower bootstrap';
+  }
+  return '/superpower bootstrap "${gsdEscapeQuotedArgument(trimmed)}"';
+}
+
+String superpowerRunPrompt(String skill, [String context = '']) {
+  final normalizedSkill =
+      skill.trim().isEmpty ? 'using-superpowers' : skill.trim();
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return '/superpower run $normalizedSkill';
+  }
+  return '/superpower run $normalizedSkill "${gsdEscapeQuotedArgument(trimmed)}"';
+}
+
+bool isSuperpowerSlashPrompt(String input) {
+  final trimmed = input.trim().toLowerCase();
+  return trimmed == '/superpower' ||
+      trimmed.startsWith('/superpower ') ||
+      trimmed == '/superpowers' ||
+      trimmed.startsWith('/superpowers ');
+}
+
+String superpowerWorkflowPrompt(String action) {
+  switch (action) {
+    case 'brainstorm':
+      return superpowerRunPrompt(
+        'brainstorming',
+        'Refine this idea into an approved design before implementation.',
+      );
+    case 'plan':
+      return superpowerRunPrompt(
+        'writing-plans',
+        'Create a detailed implementation plan for the current approved design or requirements.',
+      );
+    case 'tdd':
+      return superpowerRunPrompt(
+        'test-driven-development',
+        'Implement the next feature or bugfix with a red-green-refactor cycle.',
+      );
+    case 'debug':
+      return superpowerRunPrompt(
+        'systematic-debugging',
+        'Investigate the issue from symptoms and find the root cause before proposing fixes.',
+      );
+    case 'review':
+      return superpowerRunPrompt(
+        'requesting-code-review',
+        'Review the current implementation against requirements and changed files.',
+      );
+    case 'finish':
+      return superpowerRunPrompt('finishing-a-development-branch');
+    default:
+      return superpowerBootstrapPrompt();
+  }
+}
+
+String gsdProductBuilderPrompt(String action) {
+  switch (action) {
+    case 'new':
+      return gsdNewProductPrompt('Build a macOS app for ');
+    case 'improve':
+      return '/gsd explore';
+    case 'website':
+      return gsdCopyWebsitePrompt(
+        url: 'https://example.com',
+        feature: 'pricing page',
+        fidelity: GsdCopyFidelity.asSimilarAsPossible,
+      );
+    case 'progress':
+      return '/gsd status';
+    case 'roadmap':
+      return '/gsd roadmap_analyze';
+    case 'build':
+      return '/automation';
+    case 'continue':
+      return '/automation continue';
+    case 'phase':
+      return '/gsd begin 1';
+    case 'complete':
+      return '/gsd complete 1';
+    default:
+      return '/gsd ';
+  }
+}
+
+String gsdNewProductPrompt(String brief) {
+  final sanitized = gsdEscapeQuotedArgument(brief.trim());
+  return '/gsd new auto=true "$sanitized"';
+}
+
+String gsdNewProductCommand({
+  required String idea,
+  required GsdProductType productType,
+  required GsdBuildDepth depth,
+  String workspacePath = '',
+}) {
+  final trimmedIdea = idea.trim().isEmpty
+      ? 'Build a useful product from this workspace'
+      : idea.trim();
+  final workspace = workspacePath.trim();
+  final brief = [
+    trimmedIdea,
+    'Product type: ${gsdProductTypeLabel(productType)}.',
+    'Build depth: ${gsdBuildDepthLabel(depth)}.',
+    gsdBuildDepthDescription(depth),
+    if (workspace.isNotEmpty) ...[
+      'Workspace root: $workspace.',
+      'Use absolute paths under this workspace root for file and directory operations.',
+    ],
+  ].join(' ');
+  return gsdNewProductPrompt(brief);
+}
+
+String gsdCopyWebsitePrompt({
+  required String url,
+  required String feature,
+  required GsdCopyFidelity fidelity,
+}) {
+  final normalizedUrl = url.trim().isEmpty ? 'https://example.com' : url.trim();
+  final normalizedFeature =
+      feature.trim().isEmpty ? 'homepage flow' : feature.trim();
+  final quotedFeature = gsdEscapeQuotedArgument(normalizedFeature);
+  final quotedFidelity =
+      gsdEscapeQuotedArgument(gsdCopyFidelityLabel(fidelity));
+  return '/gsd copy $normalizedUrl "$quotedFeature" fidelity="$quotedFidelity"';
+}
+
+String gsdEscapeQuotedArgument(String value) {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+}
+
+String gsdProductTypeLabel(GsdProductType type) {
+  switch (type) {
+    case GsdProductType.appWebsite:
+      return 'App or website';
+    case GsdProductType.automationTool:
+      return 'Automation tool';
+    case GsdProductType.aiAssistant:
+      return 'AI assistant';
+    case GsdProductType.dashboardAdmin:
+      return 'Dashboard or admin panel';
+    case GsdProductType.mobileDesktop:
+      return 'Mobile or desktop app';
+    case GsdProductType.notSure:
+      return 'Not sure';
+  }
+}
+
+IconData gsdProductTypeIcon(GsdProductType type) {
+  switch (type) {
+    case GsdProductType.appWebsite:
+      return Icons.web_asset_outlined;
+    case GsdProductType.automationTool:
+      return Icons.settings_suggest_outlined;
+    case GsdProductType.aiAssistant:
+      return Icons.auto_awesome_outlined;
+    case GsdProductType.dashboardAdmin:
+      return Icons.dashboard_customize_outlined;
+    case GsdProductType.mobileDesktop:
+      return Icons.devices_outlined;
+    case GsdProductType.notSure:
+      return Icons.help_outline;
+  }
+}
+
+String gsdBuildDepthLabel(GsdBuildDepth depth) {
+  switch (depth) {
+    case GsdBuildDepth.prototype:
+      return 'Fast Prototype';
+    case GsdBuildDepth.mvp:
+      return 'Polished MVP';
+    case GsdBuildDepth.businessReady:
+      return 'Business Ready';
+  }
+}
+
+String gsdBuildDepthDescription(GsdBuildDepth depth) {
+  switch (depth) {
+    case GsdBuildDepth.prototype:
+      return 'Smallest useful version with the core workflow working.';
+    case GsdBuildDepth.mvp:
+      return 'Includes design polish, onboarding, tests, and docs.';
+    case GsdBuildDepth.businessReady:
+      return 'Includes production details such as auth, analytics, deployment, and reliability.';
+  }
+}
+
+String gsdCopyFidelityLabel(GsdCopyFidelity fidelity) {
+  switch (fidelity) {
+    case GsdCopyFidelity.close:
+      return 'close match';
+    case GsdCopyFidelity.asSimilarAsPossible:
+      return 'as similar as possible';
+    case GsdCopyFidelity.adaptToProject:
+      return 'adapt to current project';
+  }
+}
+
+String gsdStepStatusLabel(GsdStepStatus status) {
+  switch (status) {
+    case GsdStepStatus.notStarted:
+      return 'Not started';
+    case GsdStepStatus.ready:
+      return 'Ready';
+    case GsdStepStatus.inProgress:
+      return 'In progress';
+    case GsdStepStatus.done:
+      return 'Done';
+    case GsdStepStatus.blocked:
+      return 'Needs attention';
+    case GsdStepStatus.failed:
+      return 'Failed';
+    case GsdStepStatus.skipped:
+      return 'Skipped';
+  }
+}
+
+List<GsdRoadmapStep> defaultGsdRoadmapPreviewSteps() {
+  return const [
+    GsdRoadmapStep(
+      number: 1,
+      title: 'Create product plan',
+      description: 'Write product summary, requirements, and use cases.',
+      status: GsdStepStatus.ready,
+    ),
+    GsdRoadmapStep(
+      number: 2,
+      title: 'Review roadmap',
+      description: 'Turn the plan into clear implementation phases.',
+      status: GsdStepStatus.notStarted,
+    ),
+    GsdRoadmapStep(
+      number: 3,
+      title: 'Start build session',
+      description: 'Run autonomous implementation for the next phase.',
+      status: GsdStepStatus.notStarted,
+    ),
+    GsdRoadmapStep(
+      number: 4,
+      title: 'Review and ship',
+      description: 'Inspect changed files, run checks, and complete the phase.',
+      status: GsdStepStatus.notStarted,
+    ),
+  ];
+}
+
+List<String> gsdProductBuilderPresetBriefs() {
+  return const [
+    'Build a macOS app for indie developers to plan, run, and review autonomous coding phases',
+    'Build a dashboard for product teams to turn ideas into requirements, roadmap phases, and release notes',
+    'Build a client portal for agencies to collect project briefs, approve milestones, and review shipped work',
+  ];
+}
+
+List<GsdPlanningFileStatus> gsdPlanningFileStatuses(FileEntry? root) {
+  const files = [
+    ('PROJECT.md', '.planning/PROJECT.md'),
+    ('REQUIREMENTS.md', '.planning/REQUIREMENTS.md'),
+    ('USE_CASES.md', '.planning/USE_CASES.md'),
+    ('ROADMAP.md', '.planning/ROADMAP.md'),
+    ('STATE.md', '.planning/STATE.md'),
+  ];
+  return [
+    for (final file in files)
+      GsdPlanningFileStatus(
+        name: file.$1,
+        path: file.$2,
+        exists: root == null ? false : fileEntryContainsPath(root, file.$2),
+      ),
+  ];
+}
+
+bool fileEntryContainsPath(FileEntry root, String relativePath) {
+  final normalized = relativePath
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((part) => part.trim().isNotEmpty)
+      .toList();
+  if (normalized.isEmpty) {
+    return false;
+  }
+  return _fileEntryContainsPathParts(root, normalized, 0);
+}
+
+bool _fileEntryContainsPathParts(
+  FileEntry entry,
+  List<String> parts,
+  int index,
+) {
+  if (index >= parts.length) {
+    return true;
+  }
+  for (final child in entry.children) {
+    if (child.name == parts[index]) {
+      return _fileEntryContainsPathParts(child, parts, index + 1);
+    }
+  }
+  return false;
+}

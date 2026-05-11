@@ -41,6 +41,11 @@ func (s monitorTelemetrySink) Record(event runtimepkg.TelemetryEvent) error {
 		return nil
 	}
 	s.agent.RecordEvent(messageType, payload)
+	if event.SessionTraceRecord != nil {
+		if diagnosticPayload, ok := diagnosticPayloadFromSessionTrace(*event.SessionTraceRecord, s.workspace); ok {
+			s.agent.RecordEvent(monitorpkg.MessageDiagnosticEvent, diagnosticPayload)
+		}
+	}
 	return nil
 }
 
@@ -174,6 +179,39 @@ func monitorMessageTypeForTrace(name string) string {
 	default:
 		return monitorpkg.MessageSessionEvent
 	}
+}
+
+func diagnosticPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, workspace string) (monitorpkg.EventPayload, bool) {
+	if record.Name != "tool_execution_finished" {
+		return monitorpkg.EventPayload{}, false
+	}
+	attrs := safeMonitorTraceAttributes(record.Attributes)
+	if isError, ok := boolAttribute(attrs, "is_error"); !ok || !isError {
+		return monitorpkg.EventPayload{}, false
+	}
+	payload := monitorpkg.EventPayload{
+		SessionID:  record.SessionID,
+		Workspace:  workspace,
+		Kind:       "tool_error_diagnostics_started",
+		Severity:   "error",
+		OccurredAt: timeFromUnixMillis(record.TimestampMs),
+		Attributes: attrs,
+	}
+	if toolName, ok := stringAttribute(attrs, "tool_name"); ok {
+		payload.ToolName = toolName
+	}
+	if msg, ok := stringAttribute(attrs, "error"); ok {
+		payload.Message = truncateMonitorMessage(msg)
+	} else if failureOutput, ok := stringAttribute(record.Attributes, "failure_output"); ok {
+		payload.Message = truncateMonitorMessage(failureOutput)
+	}
+	if rawInput, ok := stringAttribute(record.Attributes, "raw_input"); ok {
+		payload.RawInput = rawInput
+	}
+	if rawOutput, ok := stringAttribute(record.Attributes, "raw_output"); ok {
+		payload.RawOutput = rawOutput
+	}
+	return payload, true
 }
 
 func safeMonitorTraceAttributes(attrs map[string]interface{}) map[string]any {
