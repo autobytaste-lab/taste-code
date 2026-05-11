@@ -6,11 +6,13 @@ class _ServerControlDialog extends StatefulWidget {
     required this.api,
     required this.workspacePath,
     required this.onPairRuntime,
+    required this.onRuntimeAuthToken,
   });
 
   final TasteCodeApi api;
   final String workspacePath;
   final VoidCallback onPairRuntime;
+  final ValueChanged<String> onRuntimeAuthToken;
 
   @override
   State<_ServerControlDialog> createState() => _ServerControlDialogState();
@@ -20,16 +22,139 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
   RuntimeSession? _session;
   RuntimePairing? _pairing;
   MobilePushStatus? _pushStatus;
+  RuntimeAuthState? _authState;
+  List<RuntimeAuthProvider> _authProviders = const [];
   String _status = 'checking runtime';
   String _errorText = '';
   String _pushErrorText = '';
+  String _authErrorText = '';
   bool _pushLoading = false;
+  bool _authLoading = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refreshRuntime());
     unawaited(_refreshPushStatus());
+    unawaited(_refreshAuth());
+  }
+
+  Future<void> _refreshAuth() async {
+    setState(() {
+      _authLoading = true;
+      _authErrorText = '';
+    });
+    try {
+      final results = await Future.wait<Object>([
+        widget.api.fetchAuthProviders(),
+        widget.api.fetchAuthState(),
+      ]);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authProviders = (results[0] as List<RuntimeAuthProvider>);
+        _authState = results[1] as RuntimeAuthState;
+        _authLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authLoading = false;
+        _authErrorText = error is TasteCodeApiException
+            ? error.userMessage
+            : error.toString();
+      });
+    }
+  }
+
+  Future<void> _loginWithTailscale() async {
+    setState(() {
+      _authLoading = true;
+      _authErrorText = '';
+    });
+    try {
+      final result = await widget.api.loginWithTailscale();
+      widget.onRuntimeAuthToken(result.token);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authState = result;
+        _authLoading = false;
+      });
+      showTasteCodeToast(context, 'Signed in with Tailscale');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authLoading = false;
+        _authErrorText = error is TasteCodeApiException
+            ? error.userMessage
+            : error.toString();
+      });
+    }
+  }
+
+  Future<void> _loginForDevelopment() async {
+    setState(() {
+      _authLoading = true;
+      _authErrorText = '';
+    });
+    try {
+      final result = await widget.api.loginForDevelopment();
+      widget.onRuntimeAuthToken(result.token);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authState = result;
+        _authLoading = false;
+      });
+      showTasteCodeToast(context, 'Signed in with development auth');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authLoading = false;
+        _authErrorText = error is TasteCodeApiException
+            ? error.userMessage
+            : error.toString();
+      });
+    }
+  }
+
+  Future<void> _logoutRuntimeAuth() async {
+    setState(() {
+      _authLoading = true;
+      _authErrorText = '';
+    });
+    try {
+      await widget.api.logoutRuntimeAuth();
+      widget.onRuntimeAuthToken('');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authState = RuntimeAuthState(authenticated: false);
+        _authLoading = false;
+      });
+      showTasteCodeToast(context, 'Signed out');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _authLoading = false;
+        _authErrorText = error is TasteCodeApiException
+            ? error.userMessage
+            : error.toString();
+      });
+    }
   }
 
   Future<void> _refreshPushStatus() async {
@@ -196,6 +321,23 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
               ],
               const SizedBox(height: 16),
               _ServerSectionHeader(
+                icon: Icons.verified_user_outlined,
+                title: 'Runtime Access',
+                actionLabel: _authLoading ? null : 'Refresh',
+                onAction: _authLoading ? null : _refreshAuth,
+              ),
+              const SizedBox(height: 8),
+              _RuntimeAuthPanel(
+                authState: _authState,
+                providers: _authProviders,
+                loading: _authLoading,
+                errorText: _authErrorText,
+                onTailscaleLogin: _authLoading ? null : _loginWithTailscale,
+                onDevLogin: _authLoading ? null : _loginForDevelopment,
+                onLogout: _authLoading ? null : _logoutRuntimeAuth,
+              ),
+              const SizedBox(height: 18),
+              _ServerSectionHeader(
                 icon: Icons.phone_iphone,
                 title: 'Mobile Pairing',
                 actionLabel: pairing == null ? null : 'Copy Invite',
@@ -304,6 +446,152 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
           child: const Text('Close'),
         ),
       ],
+    );
+  }
+}
+
+class _RuntimeAuthPanel extends StatelessWidget {
+  const _RuntimeAuthPanel({
+    required this.authState,
+    required this.providers,
+    required this.loading,
+    required this.errorText,
+    required this.onTailscaleLogin,
+    required this.onDevLogin,
+    required this.onLogout,
+  });
+
+  final RuntimeAuthState? authState;
+  final List<RuntimeAuthProvider> providers;
+  final bool loading;
+  final String errorText;
+  final VoidCallback? onTailscaleLogin;
+  final VoidCallback? onDevLogin;
+  final VoidCallback? onLogout;
+
+  RuntimeAuthProvider? _provider(String id) {
+    for (final provider in providers) {
+      if (provider.id == id) {
+        return provider;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = authState;
+    final identity = state?.identity;
+    final user = state?.user;
+    final signedIn = state?.authenticated == true;
+    final tailscale = _provider('tailscale');
+    final dev = _provider('dev');
+    final displayName = [
+      identity?.displayName ?? '',
+      user?.displayName ?? '',
+      identity?.email ?? '',
+      user?.primaryEmail ?? '',
+    ].firstWhere((value) => value.trim().isNotEmpty, orElse: () => 'Signed in');
+    final subtitle = signedIn
+        ? [
+            identity?.provider ?? '',
+            identity?.email ?? user?.primaryEmail ?? '',
+            identity?.tailnetDevice ?? '',
+          ].where((value) => value.trim().isNotEmpty).join(' · ')
+        : 'Use Tailscale SSO to access this runtime without pairing a device. Google, Apple, and GitHub are listed as planned providers.';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _softGrey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                signedIn
+                    ? Icons.verified_user_outlined
+                    : Icons.lock_outline_rounded,
+                color: signedIn ? _green : _yellow,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      loading
+                          ? 'Checking runtime access...'
+                          : signedIn
+                              ? displayName
+                              : 'Not signed in',
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 13,
+                        fontWeight: _appStrongFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(color: _muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (errorText.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              errorText.trim(),
+              style: const TextStyle(color: _red, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!signedIn)
+                FilledButton.icon(
+                  onPressed: tailscale?.enabled == true && !loading
+                      ? onTailscaleLogin
+                      : null,
+                  icon: const Icon(Icons.vpn_lock_outlined, size: 17),
+                  label: const Text('Sign in with Tailscale'),
+                ),
+              if (!signedIn && dev != null)
+                OutlinedButton.icon(
+                  onPressed: dev.enabled && !loading ? onDevLogin : null,
+                  icon: const Icon(Icons.code, size: 17),
+                  label: const Text('Dev sign in'),
+                ),
+              if (signedIn)
+                OutlinedButton.icon(
+                  onPressed: loading ? null : onLogout,
+                  icon: const Icon(Icons.logout, size: 17),
+                  label: const Text('Sign out'),
+                ),
+              for (final provider in providers)
+                if (provider.id != 'tailscale' &&
+                    provider.id != 'dev' &&
+                    !provider.enabled)
+                  Chip(
+                    label: Text('${provider.label} planned'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

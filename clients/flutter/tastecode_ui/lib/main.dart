@@ -4997,6 +4997,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           Navigator.of(context).pop();
           unawaited(_showPairRuntimeDialog());
         },
+        onRuntimeAuthToken: (token) {
+          final oldApi = _api;
+          final nextApi = TasteCodeApi(
+            baseUrl: oldApi.baseUrl,
+            pairingToken: oldApi.pairingToken,
+            runtimeAuthToken: token.trim(),
+          );
+          setState(() {
+            _api = nextApi;
+          });
+          oldApi.dispose();
+        },
       ),
     );
   }

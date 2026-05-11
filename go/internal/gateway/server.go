@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type ServerConfig struct {
@@ -32,6 +33,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/gateway/health":
 		s.handleHealth(w, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/auth/me":
+		s.handleAuthMe(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/logout":
+		s.handleAuthLogout(w, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/auth/providers":
+		s.handleAuthProviders(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/tailscale/login":
+		s.handleTailscaleLogin(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/dev/login":
+		s.handleDevLogin(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/gateway/projects":
 		s.withAuth(w, r, s.handleCreateProject)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/gateway/audit":
@@ -73,18 +84,212 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
-func (s *Server) withAuth(w http.ResponseWriter, r *http.Request, next func(http.ResponseWriter, *http.Request, PairedDevice)) {
-	credential := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	device, ok, err := s.cfg.Auth.ValidateCredential(r.Context(), credential)
+func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
+	providers := []map[string]any{
+		{"id": AuthProviderTailscale, "label": "Tailscale", "type": "header", "login_url": "/api/auth/tailscale/login", "enabled": true},
+		{"id": AuthProviderGoogle, "label": "Google", "type": "oidc", "enabled": false},
+		{"id": AuthProviderApple, "label": "Apple", "type": "oidc", "enabled": false},
+		{"id": AuthProviderGitHub, "label": "GitHub", "type": "oauth", "enabled": false},
+	}
+	if os.Getenv("TASTECODE_DEV_AUTH") == "1" {
+		providers = append(providers, map[string]any{"id": AuthProviderDev, "label": "Development", "type": "local", "login_url": "/api/auth/dev/login", "enabled": true})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+}
+
+func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
+	token := runtimeSessionToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		return
+	}
+	session, ok, err := s.cfg.Auth.ValidateRuntimeAuthSession(r.Context(), token)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "credential validation failed", RequestID: requestID(r)})
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "session validation failed", RequestID: requestID(r)})
 		return
 	}
 	if !ok {
-		writeError(w, http.StatusUnauthorized, GatewayError{Code: "unauthenticated", Message: "pair a device before using this endpoint", RequestID: requestID(r), Details: map[string]any{"auth": "required"}})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
 		return
 	}
-	next(w, r, device)
+	user, userOK, err := s.cfg.Repository.GetRuntimeUser(r.Context(), session.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "user lookup failed", RequestID: requestID(r)})
+		return
+	}
+	identity, identityOK, err := s.cfg.Repository.GetRuntimeIdentity(r.Context(), session.IdentityID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "identity lookup failed", RequestID: requestID(r)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "session": session, "user": optionalRuntimeUser(user, userOK), "identity": optionalRuntimeIdentity(identity, identityOK)})
+}
+
+func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	if token := runtimeSessionToken(r); token != "" {
+		if err := s.cfg.Auth.RevokeRuntimeAuthSession(r.Context(), token); err != nil {
+			writeError(w, http.StatusInternalServerError, GatewayError{Code: "logout_failed", Message: "session could not be revoked", RequestID: requestID(r)})
+			return
+		}
+	}
+	clearRuntimeSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
+	input := tailscaleIdentityFromRequest(r)
+	if input.ProviderSubject == "" {
+		writeError(w, http.StatusUnauthorized, GatewayError{Code: "tailscale_identity_missing", Message: "Tailscale identity headers were not present", RequestID: requestID(r), Details: map[string]any{"hint": "run behind tailscale serve/funnel or a proxy that forwards authenticated identity headers"}})
+		return
+	}
+	s.issueRuntimeLogin(w, r, input)
+}
+
+func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
+	if os.Getenv("TASTECODE_DEV_AUTH") != "1" {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		Email       string `json:"email"`
+		Name        string `json:"name"`
+		Subject     string `json:"subject"`
+		DisplayName string `json:"display_name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&input)
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	if email == "" {
+		email = "dev@localhost"
+	}
+	name := strings.TrimSpace(input.DisplayName)
+	if name == "" {
+		name = strings.TrimSpace(input.Name)
+	}
+	if name == "" {
+		name = "TasteCode Developer"
+	}
+	subject := strings.TrimSpace(input.Subject)
+	if subject == "" {
+		subject = email
+	}
+	s.issueRuntimeLogin(w, r, ExternalIdentityInput{Provider: AuthProviderDev, ProviderSubject: subject, Email: email, EmailVerified: true, DisplayName: name})
+}
+
+func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input ExternalIdentityInput) {
+	user, identity, err := s.cfg.Auth.UpsertExternalIdentity(r.Context(), input)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "login_failed", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	result, err := s.cfg.Auth.CreateRuntimeAuthSession(r.Context(), user, identity, r.UserAgent(), r.RemoteAddr, 30*24*time.Hour)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "session_create_failed", Message: "session could not be created", RequestID: requestID(r)})
+		return
+	}
+	setRuntimeSessionCookie(w, result.Token, result.Session.ExpiresAt)
+	writeJSON(w, http.StatusOK, result)
+}
+
+func tailscaleIdentityFromRequest(r *http.Request) ExternalIdentityInput {
+	loginName := firstHeader(r, "Tailscale-User-Login", "X-Tailscale-User-Login", "Tailscale-Login", "X-Webauth-User")
+	name := firstHeader(r, "Tailscale-User-Name", "X-Tailscale-User-Name", "Tailscale-Name", "X-Webauth-Name")
+	email := firstHeader(r, "Tailscale-User-Email", "X-Tailscale-User-Email", "Tailscale-Email", "X-Webauth-Email")
+	nodeID := firstHeader(r, "Tailscale-Node-ID", "X-Tailscale-Node-ID")
+	device := firstHeader(r, "Tailscale-Device-Name", "X-Tailscale-Device-Name", "Tailscale-Hostname", "X-Tailscale-Hostname")
+	if email == "" && strings.Contains(loginName, "@") {
+		email = loginName
+	}
+	subject := firstNonEmpty(nodeID, loginName, email, device)
+	return ExternalIdentityInput{Provider: AuthProviderTailscale, ProviderSubject: subject, Email: strings.ToLower(strings.TrimSpace(email)), EmailVerified: email != "", DisplayName: firstNonEmpty(name, loginName, email, device), TailnetUser: loginName, TailnetDevice: device, TailnetNodeID: nodeID}
+}
+
+func firstHeader(r *http.Request, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(r.Header.Get(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func optionalRuntimeUser(user RuntimeUser, ok bool) any {
+	if !ok {
+		return nil
+	}
+	return user
+}
+
+func optionalRuntimeIdentity(identity RuntimeIdentity, ok bool) any {
+	if !ok {
+		return nil
+	}
+	return identity
+}
+
+func setRuntimeSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: token, Path: "/", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func clearRuntimeSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func (s *Server) withAuth(w http.ResponseWriter, r *http.Request, next func(http.ResponseWriter, *http.Request, PairedDevice)) {
+	credential := bearerToken(r)
+	if credential != "" && !strings.HasPrefix(credential, "tcsess_") {
+		device, ok, err := s.cfg.Auth.ValidateCredential(r.Context(), credential)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "credential validation failed", RequestID: requestID(r)})
+			return
+		}
+		if ok {
+			next(w, r, device)
+			return
+		}
+	}
+	if token := runtimeSessionToken(r); token != "" {
+		session, ok, err := s.cfg.Auth.ValidateRuntimeAuthSession(r.Context(), token)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, GatewayError{Code: "auth_failed", Message: "session validation failed", RequestID: requestID(r)})
+			return
+		}
+		if ok {
+			next(w, r, virtualDeviceFromRuntimeSession(session))
+			return
+		}
+	}
+	writeError(w, http.StatusUnauthorized, GatewayError{Code: "unauthenticated", Message: "sign in or pair a device before using this endpoint", RequestID: requestID(r), Details: map[string]any{"auth": "required"}})
+}
+
+func bearerToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+}
+
+func runtimeSessionToken(r *http.Request) string {
+	if token := bearerToken(r); strings.HasPrefix(token, "tcsess_") {
+		return token
+	}
+	if cookie, err := r.Cookie("tastecode_session"); err == nil {
+		return strings.TrimSpace(cookie.Value)
+	}
+	return ""
+}
+
+func virtualDeviceFromRuntimeSession(session RuntimeAuthSession) PairedDevice {
+	return PairedDevice{ID: DeviceID("session-" + string(session.ID)), OwnerID: OwnerID(session.UserID), Label: string(session.Provider) + " session", CreatedAt: session.CreatedAt, LastSeenAt: session.LastSeenAt}
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request, device PairedDevice) {

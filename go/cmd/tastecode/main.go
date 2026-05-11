@@ -2852,12 +2852,24 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	webMode := webOptions != nil
 	supportsInteractivePrompts := webMode || interactiveTerminal
 	var webRuntimeStore *runtimepkg.RuntimeSQLiteStore
+	var webGatewayRepo *gatewaypkg.SQLiteRepository
+	var webGatewayAuth *gatewaypkg.AuthService
 	if webMode {
 		if runtimeStore, runtimeStoreErr := runtimepkg.OpenRuntimeSQLiteStore(runtimepkg.DefaultRuntimeSQLitePath(cwd)); runtimeStoreErr != nil {
 			monitor.Error("webui.runtime_sqlite_open_failed", runtimeStoreErr, "cwd", cwd)
 		} else {
 			webRuntimeStore = runtimeStore
 			defer webRuntimeStore.Close()
+		}
+		if gatewayRepo, gatewayRepoErr := gatewaypkg.OpenSQLiteRepository(filepath.Join(cwd, ".tastecode", "gateway.sqlite")); gatewayRepoErr != nil {
+			monitor.Error("webui.gateway_sqlite_open_failed", gatewayRepoErr, "cwd", cwd)
+		} else {
+			webGatewayRepo = gatewayRepo
+			defer webGatewayRepo.Close()
+			webGatewayAuth = gatewaypkg.NewAuthService(webGatewayRepo, time.Now)
+			if _, bootstrapErr := webGatewayAuth.BootstrapOwner(context.Background()); bootstrapErr != nil {
+				monitor.Error("webui.gateway_auth_bootstrap_failed", bootstrapErr, "cwd", cwd)
+			}
 		}
 	}
 	var currentEmitMu sync.Mutex
@@ -4207,6 +4219,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				LogSessionForChat: webLogSessionForChat,
 				RuntimeStore:      webRuntimeStore,
 				RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
+				GatewayRepository: webGatewayRepo,
+				GatewayAuth:       webGatewayAuth,
 				TailnetStatus: func() tailnetpkg.Status {
 					if tailnetNode == nil {
 						return tailnetpkg.DisabledStatus()

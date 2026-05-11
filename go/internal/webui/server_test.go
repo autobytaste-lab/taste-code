@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
@@ -34,6 +35,53 @@ func testWebUISessionDir(t *testing.T, workspaceRoot string) string {
 		t.Fatalf("session store: %v", err)
 	}
 	return store.SessionsDir()
+}
+
+func TestRuntimeAuthSessionSatisfiesPairingAuth(t *testing.T) {
+	repo := gatewaypkg.NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	auth := gatewaypkg.NewAuthService(repo, func() time.Time { return now })
+	handler := NewHandler(Config{Submit: noopSubmit, RequirePairingAuth: true, GatewayRepository: repo, GatewayAuth: auth})
+
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/tailscale/login", nil)
+	loginReq.Header.Set("Tailscale-User-Login", "alice@example.com")
+	loginReq.Header.Set("Tailscale-Node-ID", "node-123")
+	loginRec := httptest.NewRecorder()
+	handler.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login status = %d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	var login gatewaypkg.RuntimeSessionResult
+	if err := json.NewDecoder(loginRec.Body).Decode(&login); err != nil {
+		t.Fatalf("decode login: %v", err)
+	}
+	if login.Identity.Provider != gatewaypkg.AuthProviderTailscale || login.Identity.ProviderSubject != "node-123" {
+		t.Fatalf("unexpected identity: %#v", login.Identity)
+	}
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionReq.Header.Set("Authorization", "Bearer "+login.Token)
+	sessionRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusOK {
+		t.Fatalf("session status = %d body=%s", sessionRec.Code, sessionRec.Body.String())
+	}
+
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	logoutReq.Header.Set("Authorization", "Bearer "+login.Token)
+	logoutRec := httptest.NewRecorder()
+	handler.ServeHTTP(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout status = %d body=%s", logoutRec.Code, logoutRec.Body.String())
+	}
+
+	sessionReq = httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionReq.Header.Set("Authorization", "Bearer "+login.Token)
+	sessionRec = httptest.NewRecorder()
+	handler.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusUnauthorized {
+		t.Fatalf("session after logout status = %d body=%s", sessionRec.Code, sessionRec.Body.String())
+	}
 }
 
 func TestSessionEndpoint(t *testing.T) {

@@ -46,6 +46,13 @@ func (r *SQLiteRepository) applySchema() error {
 		`CREATE TABLE IF NOT EXISTS gateway_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, tastecode_session TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_audit (id TEXT PRIMARY KEY, type TEXT NOT NULL, actor_id TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', project_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, result TEXT NOT NULL, request_id TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_superpower_states (project_id TEXT PRIMARY KEY, active INTEGER NOT NULL, skill TEXT NOT NULL, status TEXT NOT NULL, blocked INTEGER NOT NULL, next_required TEXT NOT NULL DEFAULT '', milestones TEXT NOT NULL DEFAULT '{}', available_actions TEXT NOT NULL DEFAULT '[]', spec_path TEXT NOT NULL DEFAULT '', spec_commit TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS runtime_users (id TEXT PRIMARY KEY, primary_email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, disabled_at TEXT NOT NULL DEFAULT '')`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS runtime_users_primary_email_idx ON runtime_users(primary_email)`,
+		`CREATE TABLE IF NOT EXISTS runtime_identities (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider TEXT NOT NULL, provider_subject TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', email_verified INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', avatar_url TEXT NOT NULL DEFAULT '', tailnet_user TEXT NOT NULL DEFAULT '', tailnet_device TEXT NOT NULL DEFAULT '', tailnet_node_id TEXT NOT NULL DEFAULT '', groups_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, disabled_at TEXT NOT NULL DEFAULT '', UNIQUE(provider, provider_subject))`,
+		`CREATE INDEX IF NOT EXISTS runtime_identities_user_id_idx ON runtime_identities(user_id)`,
+		`CREATE TABLE IF NOT EXISTS runtime_auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, identity_id TEXT NOT NULL, token_hash TEXT NOT NULL, provider TEXT NOT NULL, user_agent TEXT NOT NULL DEFAULT '', remote_addr TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '')`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS runtime_auth_sessions_token_hash_idx ON runtime_auth_sessions(token_hash)`,
+		`CREATE INDEX IF NOT EXISTS runtime_auth_sessions_user_id_idx ON runtime_auth_sessions(user_id)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := r.db.Exec(stmt); err != nil {
@@ -373,4 +380,140 @@ func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID Pro
 		lastError = &decoded
 	}
 	return SuperpowerProjectState{ProjectID: ProjectID(id), Active: active == 1, Skill: skill, Mode: mode, Requirement: requirement, AutoClearSpecGate: autoClearSpecGate == 1, WorkflowStage: workflowStage, SelectedSkills: selectedSkills, Status: SuperpowerStatus(status), Blocked: blocked == 1, NextRequired: nextRequired, Milestones: milestones, AvailableActions: actions, SpecPath: specPath, SpecCommit: specCommit, LastError: lastError, UpdatedAt: decodeTime(updated)}, true, nil
+}
+
+func nullableTimeString(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return encodeTime(*t)
+}
+
+func decodeNullableTime(s string) *time.Time {
+	if s == "" {
+		return nil
+	}
+	t := decodeTime(s)
+	return &t
+}
+
+func (r *SQLiteRepository) SaveRuntimeUser(ctx context.Context, user RuntimeUser) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO runtime_users(id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET primary_email=excluded.primary_email, display_name=excluded.display_name, avatar_url=excluded.avatar_url, last_seen_at=excluded.last_seen_at, disabled_at=excluded.disabled_at`, user.ID, user.PrimaryEmail, user.DisplayName, user.AvatarURL, encodeTime(user.CreatedAt), encodeTime(user.LastSeenAt), nullableTimeString(user.DisabledAt))
+	return err
+}
+
+func (r *SQLiteRepository) GetRuntimeUser(ctx context.Context, id RuntimeUserID) (RuntimeUser, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at FROM runtime_users WHERE id = ?`, id)
+	return scanRuntimeUser(row)
+}
+
+func (r *SQLiteRepository) GetRuntimeUserByEmail(ctx context.Context, email string) (RuntimeUser, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at FROM runtime_users WHERE primary_email = ?`, email)
+	return scanRuntimeUser(row)
+}
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanRuntimeUser(row rowScanner) (RuntimeUser, bool, error) {
+	var id, email, display, avatar, created, seen, disabled string
+	if err := row.Scan(&id, &email, &display, &avatar, &created, &seen, &disabled); err != nil {
+		if err == sql.ErrNoRows {
+			return RuntimeUser{}, false, nil
+		}
+		return RuntimeUser{}, false, err
+	}
+	return RuntimeUser{ID: RuntimeUserID(id), PrimaryEmail: email, DisplayName: display, AvatarURL: avatar, CreatedAt: decodeTime(created), LastSeenAt: decodeTime(seen), DisabledAt: decodeNullableTime(disabled)}, true, nil
+}
+
+func (r *SQLiteRepository) SaveRuntimeIdentity(ctx context.Context, identity RuntimeIdentity) error {
+	groups, err := json.Marshal(identity.Groups)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `INSERT INTO runtime_identities(id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, email=excluded.email, email_verified=excluded.email_verified, display_name=excluded.display_name, avatar_url=excluded.avatar_url, tailnet_user=excluded.tailnet_user, tailnet_device=excluded.tailnet_device, tailnet_node_id=excluded.tailnet_node_id, groups_json=excluded.groups_json, last_seen_at=excluded.last_seen_at, disabled_at=excluded.disabled_at`, identity.ID, identity.UserID, identity.Provider, identity.ProviderSubject, identity.Email, boolInt(identity.EmailVerified), identity.DisplayName, identity.AvatarURL, identity.TailnetUser, identity.TailnetDevice, identity.TailnetNodeID, string(groups), encodeTime(identity.CreatedAt), encodeTime(identity.LastSeenAt), nullableTimeString(identity.DisabledAt))
+	return err
+}
+
+func (r *SQLiteRepository) GetRuntimeIdentity(ctx context.Context, id RuntimeIdentityID) (RuntimeIdentity, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE id = ?`, id)
+	return scanRuntimeIdentity(row)
+}
+
+func (r *SQLiteRepository) GetRuntimeIdentityByProviderSubject(ctx context.Context, provider AuthProvider, subject string) (RuntimeIdentity, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE provider = ? AND provider_subject = ?`, provider, subject)
+	return scanRuntimeIdentity(row)
+}
+
+func (r *SQLiteRepository) ListRuntimeIdentities(ctx context.Context, userID RuntimeUserID) ([]RuntimeIdentity, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE user_id = ? ORDER BY id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RuntimeIdentity{}
+	for rows.Next() {
+		identity, _, err := scanRuntimeIdentity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, identity)
+	}
+	return out, rows.Err()
+}
+
+func scanRuntimeIdentity(row rowScanner) (RuntimeIdentity, bool, error) {
+	var id, userID, provider, subject, email, display, avatar, tailUser, tailDevice, tailNode, groupsJSON, created, seen, disabled string
+	var verified int
+	if err := row.Scan(&id, &userID, &provider, &subject, &email, &verified, &display, &avatar, &tailUser, &tailDevice, &tailNode, &groupsJSON, &created, &seen, &disabled); err != nil {
+		if err == sql.ErrNoRows {
+			return RuntimeIdentity{}, false, nil
+		}
+		return RuntimeIdentity{}, false, err
+	}
+	groups := []string{}
+	_ = json.Unmarshal([]byte(groupsJSON), &groups)
+	return RuntimeIdentity{ID: RuntimeIdentityID(id), UserID: RuntimeUserID(userID), Provider: AuthProvider(provider), ProviderSubject: subject, Email: email, EmailVerified: verified == 1, DisplayName: display, AvatarURL: avatar, TailnetUser: tailUser, TailnetDevice: tailDevice, TailnetNodeID: tailNode, Groups: groups, CreatedAt: decodeTime(created), LastSeenAt: decodeTime(seen), DisabledAt: decodeNullableTime(disabled)}, true, nil
+}
+
+func (r *SQLiteRepository) SaveRuntimeAuthSession(ctx context.Context, session RuntimeAuthSession) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO runtime_auth_sessions(id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET token_hash=excluded.token_hash, user_agent=excluded.user_agent, remote_addr=excluded.remote_addr, last_seen_at=excluded.last_seen_at, expires_at=excluded.expires_at, revoked_at=excluded.revoked_at`, session.ID, session.UserID, session.IdentityID, session.TokenHash, session.Provider, session.UserAgent, session.RemoteAddr, encodeTime(session.CreatedAt), encodeTime(session.LastSeenAt), encodeTime(session.ExpiresAt), nullableTimeString(session.RevokedAt))
+	return err
+}
+
+func (r *SQLiteRepository) GetRuntimeAuthSession(ctx context.Context, id RuntimeAuthSessionID) (RuntimeAuthSession, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE id = ?`, id)
+	return scanRuntimeAuthSession(row)
+}
+
+func (r *SQLiteRepository) GetRuntimeAuthSessionByTokenHash(ctx context.Context, tokenHash string) (RuntimeAuthSession, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE token_hash = ?`, tokenHash)
+	return scanRuntimeAuthSession(row)
+}
+
+func (r *SQLiteRepository) ListRuntimeAuthSessions(ctx context.Context, userID RuntimeUserID) ([]RuntimeAuthSession, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE user_id = ? ORDER BY id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RuntimeAuthSession{}
+	for rows.Next() {
+		session, _, err := scanRuntimeAuthSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, session)
+	}
+	return out, rows.Err()
+}
+
+func scanRuntimeAuthSession(row rowScanner) (RuntimeAuthSession, bool, error) {
+	var id, userID, identityID, tokenHash, provider, userAgent, remoteAddr, created, seen, expires, revoked string
+	if err := row.Scan(&id, &userID, &identityID, &tokenHash, &provider, &userAgent, &remoteAddr, &created, &seen, &expires, &revoked); err != nil {
+		if err == sql.ErrNoRows {
+			return RuntimeAuthSession{}, false, nil
+		}
+		return RuntimeAuthSession{}, false, err
+	}
+	return RuntimeAuthSession{ID: RuntimeAuthSessionID(id), UserID: RuntimeUserID(userID), IdentityID: RuntimeIdentityID(identityID), TokenHash: tokenHash, Provider: AuthProvider(provider), UserAgent: userAgent, RemoteAddr: remoteAddr, CreatedAt: decodeTime(created), LastSeenAt: decodeTime(seen), ExpiresAt: decodeTime(expires), RevokedAt: decodeNullableTime(revoked)}, true, nil
 }

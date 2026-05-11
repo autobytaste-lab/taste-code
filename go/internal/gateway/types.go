@@ -7,6 +7,20 @@ type DeviceID string
 type ProjectID string
 type WorkerID string
 type SessionID string
+type RuntimeUserID string
+type RuntimeIdentityID string
+type RuntimeAuthSessionID string
+
+type AuthProvider string
+
+const (
+	AuthProviderTailscale AuthProvider = "tailscale"
+	AuthProviderGoogle    AuthProvider = "google"
+	AuthProviderApple     AuthProvider = "apple"
+	AuthProviderGitHub    AuthProvider = "github"
+	AuthProviderPairing   AuthProvider = "pairing"
+	AuthProviderDev       AuthProvider = "dev"
+)
 
 type SandboxProfile string
 
@@ -72,6 +86,48 @@ type GatewaySession struct {
 	TasteCodeSession string    `json:"tastecode_session"`
 	CreatedAt        time.Time `json:"created_at"`
 	LastUsedAt       time.Time `json:"last_used_at"`
+}
+
+type RuntimeUser struct {
+	ID           RuntimeUserID `json:"id"`
+	PrimaryEmail string        `json:"primary_email"`
+	DisplayName  string        `json:"display_name"`
+	AvatarURL    string        `json:"avatar_url,omitempty"`
+	CreatedAt    time.Time     `json:"created_at"`
+	LastSeenAt   time.Time     `json:"last_seen_at"`
+	DisabledAt   *time.Time    `json:"disabled_at,omitempty"`
+}
+
+type RuntimeIdentity struct {
+	ID              RuntimeIdentityID `json:"id"`
+	UserID          RuntimeUserID     `json:"user_id"`
+	Provider        AuthProvider      `json:"provider"`
+	ProviderSubject string            `json:"provider_subject"`
+	Email           string            `json:"email"`
+	EmailVerified   bool              `json:"email_verified"`
+	DisplayName     string            `json:"display_name"`
+	AvatarURL       string            `json:"avatar_url,omitempty"`
+	TailnetUser     string            `json:"tailnet_user,omitempty"`
+	TailnetDevice   string            `json:"tailnet_device,omitempty"`
+	TailnetNodeID   string            `json:"tailnet_node_id,omitempty"`
+	Groups          []string          `json:"groups,omitempty"`
+	CreatedAt       time.Time         `json:"created_at"`
+	LastSeenAt      time.Time         `json:"last_seen_at"`
+	DisabledAt      *time.Time        `json:"disabled_at,omitempty"`
+}
+
+type RuntimeAuthSession struct {
+	ID         RuntimeAuthSessionID `json:"id"`
+	UserID     RuntimeUserID        `json:"user_id"`
+	IdentityID RuntimeIdentityID    `json:"identity_id"`
+	TokenHash  string               `json:"-"`
+	Provider   AuthProvider         `json:"provider"`
+	UserAgent  string               `json:"user_agent,omitempty"`
+	RemoteAddr string               `json:"remote_addr,omitempty"`
+	CreatedAt  time.Time            `json:"created_at"`
+	LastSeenAt time.Time            `json:"last_seen_at"`
+	ExpiresAt  time.Time            `json:"expires_at"`
+	RevokedAt  *time.Time           `json:"revoked_at,omitempty"`
 }
 
 type WorkerRecord struct {
