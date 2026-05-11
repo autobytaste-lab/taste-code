@@ -1,0 +1,4720 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' as io;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:tastecode_ios/main.dart';
+
+void main() {
+  test(
+      'linkifyBareHttpUrlsForMarkdown turns plain http urls into clickable links',
+      () {
+    expect(
+      linkifyBareHttpUrlsForMarkdown('Open https://example.com/demo.'),
+      'Open [https://example.com/demo](https://example.com/demo).',
+    );
+    expect(
+      linkifyBareHttpUrlsForMarkdown(
+          'Already [site](https://example.com/demo)'),
+      'Already [site](https://example.com/demo)',
+    );
+    expect(
+      linkifyBareHttpUrlsForMarkdown('Code `https://example.com/demo`'),
+      'Code `https://example.com/demo`',
+    );
+  });
+
+  test('browser target helpers accept http urls for right-panel tabs', () {
+    expect(isBrowserPreviewableTarget('https://example.com/page'), isTrue);
+    expect(browserUriForTarget('https://example.com/page', '/repo').toString(),
+        'https://example.com/page');
+  });
+
+  test('RightPanelCommand parses valid open_url payloads', () {
+    final command = RightPanelCommand.fromJson({
+      'id': 'cmd-1',
+      'type': 'open_url',
+      'source': 'agent',
+      'payload': {'url': 'https://example.com/demo'},
+    });
+
+    expect(command.id, 'cmd-1');
+    expect(command.type, RightPanelCommandType.openUrl);
+    expect(command.source, RightPanelCommandSource.agent);
+    expect(command.payloadString('url'), 'https://example.com/demo');
+    expect(validateRightPanelCommand(command), isEmpty);
+  });
+
+  test('RightPanelCommand rejects unsupported URL schemes', () {
+    final command = RightPanelCommand.openUrl(
+      id: 'cmd-2',
+      source: RightPanelCommandSource.agent,
+      url: 'javascript:alert(1)',
+    );
+
+    expect(validateRightPanelCommand(command), 'unsupported URL scheme');
+  });
+
+  test('RightPanelCommandResult serializes command outcome', () {
+    final result = RightPanelCommandResult.ok(
+      commandId: 'cmd-3',
+      message: 'Opened browser tab: example.com',
+      selectedCapabilityId: 'browser',
+      openedTabId: 'https://example.com',
+    );
+
+    expect(result.toJson(), {
+      'commandId': 'cmd-3',
+      'ok': true,
+      'message': 'Opened browser tab: example.com',
+      'selectedCapabilityId': 'browser',
+      'openedTabId': 'https://example.com',
+    });
+  });
+
+  test('RuntimeEvent parses ui_command payloads', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'ui_command',
+      'uiCommand': {
+        'id': 'cmd-4',
+        'type': 'open_url',
+        'source': 'agent',
+        'payload': {'url': 'https://example.com/runtime'},
+      },
+    });
+
+    expect(event.type, 'ui_command');
+    expect(event.uiCommand?.id, 'cmd-4');
+    expect(event.uiCommand?.type, RightPanelCommandType.openUrl);
+    expect(event.uiCommand?.source, RightPanelCommandSource.agent);
+    expect(
+        event.uiCommand?.payloadString('url'), 'https://example.com/runtime');
+  });
+
+  test('formatRightPanelSnapshotForPrompt summarizes safe capabilities', () {
+    const snapshot = RightPanelSnapshot(
+      selectedCapabilityId: 'browser',
+      capabilities: [
+        RightPanelCapability(
+          id: 'browser',
+          title: 'Browser',
+          kind: RightPanelCapabilityKind.browser,
+          available: true,
+          open: true,
+          selected: true,
+          commands: [
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.openUrl,
+              label: 'Open URL',
+            ),
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.focusTab,
+              label: 'Focus tab',
+            ),
+          ],
+          summary: RightPanelCapabilitySummary(
+            status: 'ready',
+            detail: 'Open tabs: example.com',
+          ),
+        ),
+        RightPanelCapability(
+          id: 'settings',
+          title: 'Settings',
+          kind: RightPanelCapabilityKind.settings,
+          available: false,
+          open: false,
+          selected: false,
+          commands: [
+            RightPanelCommandSpec(
+              type: RightPanelCommandType.showSettingsSection,
+              label: 'Show section',
+            ),
+          ],
+          summary: RightPanelCapabilitySummary(),
+        ),
+      ],
+    );
+
+    final summary = formatRightPanelSnapshotForPrompt(snapshot);
+
+    expect(summary, contains('browser: open_url, focus_tab'));
+    expect(summary, contains('ready'));
+    expect(summary, isNot(contains('settings')));
+  });
+
+  test('summarizeToolInput extracts file paths from JSON input', () {
+    expect(summarizeToolInput('{"path":"lib/main.dart"}'), 'lib/main.dart');
+    expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
+  });
+
+  test('terminalToolDisplayOutput cleans wrapped bash failure JSON', () {
+    final bashResult = jsonEncode({
+      'stdout': 'first line\n',
+      'stderr':
+          'go: cannot find main module, but found .git/config in /repo\n'
+              '\tto create a module there, run:\n'
+              '\tgo mod init\n',
+      'interrupted': false,
+      'returnCodeInterpretation': 'exit_code:1',
+      'noOutputExpected': false,
+    });
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({'command': 'go test ./...'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          '$bashResult\n'
+          'Error: bash command failed with exit_code:1',
+      isError: true,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, 'first line\n'
+        'go: cannot find main module, but found .git/config in /repo\n'
+        '\tto create a module there, run:\n'
+        '\tgo mod init');
+    expect(display, isNot(contains('Tool execution failed')));
+    expect(display, isNot(contains('Diagnose the failure')));
+    expect(display, isNot(contains('{"stdout"')));
+    expect(display, isNot(contains('Error: bash command failed')));
+    expect(toolLineStatusText(tool), 'exit 1');
+    expect(toolLineFailed(tool), isTrue);
+  });
+
+  test('terminalToolDisplayOutput joins plain bash stdout and stderr', () {
+    final tool = RuntimeTool(
+      id: 'call-2',
+      name: 'bash',
+      input: jsonEncode({'command': 'printf out; printf err >&2'}),
+      output: jsonEncode({
+        'stdout': 'out\n',
+        'stderr': 'err\n',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:2',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), 'out\nerr');
+    expect(toolLineStatusText(tool), 'exit 2');
+  });
+
+  test('terminalToolDisplayOutput hides no-output bash result JSON', () {
+    final tool = RuntimeTool(
+      id: 'call-no-output',
+      name: 'bash',
+      input: jsonEncode({'command': 'touch generated.txt'}),
+      output: jsonEncode({
+        'stdout': '',
+        'stderr': '',
+        'interrupted': false,
+        'dangerouslyDisableSandbox': true,
+        'noOutputExpected': true,
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, isEmpty);
+    expect(display, isNot(contains('{"stdout"')));
+  });
+
+  test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent', () {
+    final tool = RuntimeTool(
+      id: 'call-3',
+      name: 'bash',
+      input: jsonEncode({'command': 'broken'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          'shell reported an unusual failure\n'
+          'Error: bash command failed with exit_code:1',
+      isError: true,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, 'shell reported an unusual failure');
+    expect(display, isNot(contains('Tool execution failed')));
+    expect(display, isNot(contains('Diagnose the failure')));
+    expect(display, isNot(contains('Error: bash command failed')));
+  });
+
+  test('terminalToolDisplayOutput leaves successful bash output clean', () {
+    final tool = RuntimeTool(
+      id: 'call-4',
+      name: 'bash',
+      input: jsonEncode({'command': 'printf ok'}),
+      output: jsonEncode({
+        'stdout': 'ok\n',
+        'stderr': '',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:0',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), 'ok');
+    expect(toolLineStatusText(tool), 'success');
+  });
+
+  test('terminalToolDisplayOutput preserves non-terminal output', () {
+    final tool = RuntimeTool(
+      id: 'call-5',
+      name: 'read_file',
+      input: jsonEncode({'path': 'README.md'}),
+      output:
+          'Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n'
+          'Output:\n'
+          'read failed\n'
+          'Error: read failed',
+      isError: true,
+      running: false,
+    );
+
+    expect(terminalToolDisplayOutput(tool), tool.output);
+  });
+
+  test('RuntimeTool parses camelCase and snake_case image asset fields', () {
+    final camel = RuntimeTool.fromJson({
+      'id': 'tool-1',
+      'name': 'browser_screenshot',
+      'imagePaths': ['/tmp/camel.png'],
+      'imageUrls': ['/api/image?path=%2Ftmp%2Fcamel.png'],
+    });
+    final snake = RuntimeTool.fromJson({
+      'id': 'tool-2',
+      'name': 'browser_screenshot',
+      'image_paths': ['/tmp/snake.png'],
+      'image_urls': ['/api/image?path=%2Ftmp%2Fsnake.png'],
+    });
+
+    expect(camel.imagePaths, ['/tmp/camel.png']);
+    expect(camel.imageUrls, ['/api/image?path=%2Ftmp%2Fcamel.png']);
+    expect(camel.hasImageAssets, isTrue);
+    expect(snake.imagePaths, ['/tmp/snake.png']);
+    expect(snake.imageUrls, ['/api/image?path=%2Ftmp%2Fsnake.png']);
+  });
+
+  test('PluginSummaryItem parses right sidebar UI metadata', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'video@bundled',
+      'name': 'video',
+      'enabled': true,
+      'ui': {
+        'rightSidebarTabs': [
+          {
+            'id': 'video',
+            'title': 'Video',
+            'icon': 'movie',
+            'tool': 'video',
+            'inputLabel': 'Video objective',
+            'defaultOpen': true,
+            'actions': [
+              {'id': 'new', 'label': 'New Plan', 'action': 'new'}
+            ],
+          }
+        ],
+      },
+    });
+
+    expect(plugin.hasRightSidebarTabs, isTrue);
+    expect(plugin.ui.rightSidebarTabs.single.title, 'Video');
+    expect(plugin.ui.rightSidebarTabs.single.actions.single.action, 'new');
+    expect(
+      pluginRightSidebarTabKey(plugin, plugin.ui.rightSidebarTabs.single),
+      'video@bundled:video',
+    );
+  });
+
+  test('pluginSidebarActionPrompt builds generic plugin run slash command', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'voice@bundled',
+      'name': 'voice',
+      'enabled': true,
+      'ui': {
+        'rightSidebarTabs': [
+          {
+            'id': 'voice',
+            'title': 'Voice',
+            'tool': 'voice',
+            'actions': [
+              {'id': 'new', 'label': 'New Plan', 'action': 'new'}
+            ],
+          }
+        ],
+      },
+    });
+    final tab = plugin.ui.rightSidebarTabs.single;
+    final action = tab.actions.single;
+
+    expect(
+      pluginSidebarActionPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'dub this clip',
+      ),
+      '/plugin run voice {"action":"new","args":"dub this clip","objective":"dub this clip"}',
+    );
+  });
+
+  test(
+      'RuntimeTool merge preserves screenshot image assets during result update',
+      () {
+    final running = RuntimeTool(
+      id: 'tool-1',
+      name: 'browser_screenshot',
+      input: '{}',
+      output: '',
+      imagePaths: const ['/tmp/shot.png'],
+      imageUrls: const ['/api/image?path=%2Ftmp%2Fshot.png'],
+      isError: false,
+      running: true,
+    );
+    final done = RuntimeTool(
+      id: 'tool-1',
+      name: 'browser_screenshot',
+      input: '{}',
+      output: '{"screenshot_path":"/tmp/shot.png"}',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(running, done);
+
+    expect(merged.imagePaths, ['/tmp/shot.png']);
+    expect(merged.imageUrls, ['/api/image?path=%2Ftmp%2Fshot.png']);
+    expect(merged.running, isFalse);
+  });
+
+  test('ConversationSummary updates from chat without retaining detail', () {
+    final chat = ChatConversation(
+      id: 'chat-1',
+      title: 'Background chat',
+      workspacePath: '/repo',
+      status: 'running',
+    );
+    chat.messages.add(ChatMessage.user('Build the dashboard'));
+    final assistant = ChatMessage.assistant('Very long markdown body');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"echo hello"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    chat.messages.add(assistant);
+
+    final summary = ConversationSummary.fromChat(chat, active: false);
+
+    expect(summary.chatId, 'chat-1');
+    expect(summary.workspacePath, '/repo');
+    expect(summary.title, 'Build the dashboard');
+    expect(summary.preview, 'Very long markdown body');
+    expect(summary.running, isTrue);
+    expect(summary.status, 'running');
+    expect(summary.messageCount, 2);
+    expect(summary.toolCount, 1);
+    expect(summary.hydrated, isFalse);
+  });
+
+  test('ConversationSummary applies background text as preview only', () {
+    final summary = ConversationSummary(
+      chatId: 'chat-1',
+      title: 'Background chat',
+      workspacePath: '/repo',
+    );
+
+    final updated =
+        summary.applyBackgroundText('first chunk ').applyBackgroundText(
+              'second chunk',
+            );
+
+    expect(updated.preview, 'first chunk second chunk');
+    expect(updated.messageCount, 0);
+    expect(updated.toolCount, 0);
+    expect(updated.hydrated, isFalse);
+  });
+
+  test('ConversationDetail hydrates from project chat conversation', () {
+    final project = ProjectChatConversation(
+      chatId: 'chat-2',
+      title: 'Hydrated chat',
+      messages: [
+        ProjectChatMessage(role: 'user', text: 'Hello'),
+        ProjectChatMessage(role: 'assistant', text: 'Hi there'),
+      ],
+    );
+
+    final detail = ConversationDetail.fromProjectConversation(
+      project,
+      workspacePath: '/repo',
+    );
+
+    expect(detail.chat.id, 'chat-2');
+    expect(detail.chat.workspacePath, '/repo');
+    expect(detail.chat.messages, hasLength(2));
+    expect(detail.hydratedThrough, isNotEmpty);
+  });
+
+  test('ConversationStore compacts least recently used inactive detail', () {
+    final store = ConversationStore(
+      cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+    );
+    final first = ChatConversation(id: 'chat-1', title: 'One');
+    final second = ChatConversation(id: 'chat-2', title: 'Two');
+    final third = ChatConversation(id: 'chat-3', title: 'Three');
+
+    store.activateHydrated(first);
+    store.activateHydrated(second);
+    store.activateHydrated(third);
+
+    expect(store.detailFor('chat-3'), isNotNull);
+    expect(store.detailFor('chat-2'), isNotNull);
+    expect(store.detailFor('chat-1'), isNull);
+    expect(store.activeChatId, 'chat-3');
+  });
+
+  test('ConversationStore keeps background text out of hydrated detail', () {
+    final store = ConversationStore(
+      cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+    );
+    final active = ChatConversation(id: 'active', title: 'Active');
+    store.activateHydrated(active);
+    store.upsertSummary(ConversationSummary(chatId: 'background', title: 'Bg'));
+
+    store.applyBackgroundText('background', 'large streamed chunk');
+
+    expect(store.detailFor('background'), isNull);
+    expect(store.summaryFor('background')!.preview, 'large streamed chunk');
+    expect(store.detailFor('active'), isNotNull);
+  });
+
+  test('ConversationStore handles ten background streams compactly', () {
+    final store = ConversationStore(
+      cachePolicy: ConversationDetailCachePolicy.forMobile(),
+    );
+    final active = ChatConversation(id: 'active', title: 'Active');
+    store.activateHydrated(active);
+
+    for (var chatIndex = 0; chatIndex < 10; chatIndex += 1) {
+      final chatId = 'background-$chatIndex';
+      store.upsertSummary(ConversationSummary(chatId: chatId, title: chatId));
+      for (var chunk = 0; chunk < 50; chunk += 1) {
+        store.applyBackgroundText(chatId, 'chunk-$chunk ');
+      }
+    }
+
+    expect(store.detailFor('active'), isNotNull);
+    for (var chatIndex = 0; chatIndex < 10; chatIndex += 1) {
+      final chatId = 'background-$chatIndex';
+      expect(store.detailFor(chatId), isNull);
+      expect(store.summaryFor(chatId)!.preview, isNotEmpty);
+    }
+  });
+
+  test('ProjectChatHistoryItem parses live summary fields', () {
+    final item = ProjectChatHistoryItem.fromJson({
+      'chatId': 'chat-1',
+      'title': 'Live chat',
+      'preview': 'still running',
+      'turnCount': 2,
+      'userCount': 2,
+      'assistantCount': 1,
+      'messageCount': 3,
+      'active': false,
+      'running': true,
+      'status': 'running',
+    });
+
+    expect(item.running, isTrue);
+    expect(item.status, 'running');
+    expect(item.messageCount, 3);
+  });
+
+  test('ProjectChatConversation parses loadedThrough metadata', () {
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'chat-1',
+      'title': 'Hydrated',
+      'loadedThrough': '2026-05-09T00:00:00Z',
+      'messages': [
+        {'role': 'user', 'text': 'hello'},
+      ],
+    });
+
+    expect(conversation.loadedThrough, '2026-05-09T00:00:00Z');
+  });
+
+  test('projectNameFromPath derives readable project names', () {
+    expect(
+        projectNameFromPath('/Users/dev/workspace/taste-code'), 'taste-code');
+    expect(
+        projectNameFromPath('/Users/dev/workspace/taste-code/'), 'taste-code');
+    expect(projectNameFromPath(''), 'Project');
+    expect(normalizeWorkspacePath('/Users/dev/project/'), '/Users/dev/project');
+    expect(
+        sameWorkspacePath('/Users/dev/project/', '/Users/dev/project'), isTrue);
+  });
+
+  test('local chat history archive moves jsonl files into archive storage',
+      () async {
+    final workspace =
+        await io.Directory.systemTemp.createTemp('tc-ui-archive-');
+    addTearDown(() async {
+      if (await workspace.exists()) {
+        await workspace.delete(recursive: true);
+      }
+    });
+    final session = io.File(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'sessions', 'session-1.jsonl'],
+    ));
+    await session.parent.create(recursive: true);
+    await session.writeAsString('{"role":"user"}\n');
+
+    final archived = await archiveLocalProjectChatHistoryFiles(
+      workspacePath: workspace.path,
+      chatId: 'session-1',
+    );
+
+    final archivedFile = io.File(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'archive', 'sessions', 'session-1.jsonl'],
+    ));
+    expect(archived, 1);
+    expect(await session.exists(), isFalse);
+    expect(await archivedFile.exists(), isTrue);
+  });
+
+  test('local chat history archive ignores inaccessible session listings',
+      () async {
+    final workspace =
+        await io.Directory.systemTemp.createTemp('tc-ui-archive-');
+    addTearDown(() async {
+      final sessions = io.Directory(joinWorkspacePath(
+        workspace.path,
+        const ['.tastecode', 'sessions'],
+      ));
+      if (!io.Platform.isWindows && await sessions.exists()) {
+        await io.Process.run('chmod', ['700', sessions.path]);
+      }
+      if (await workspace.exists()) {
+        await workspace.delete(recursive: true);
+      }
+    });
+    final sessions = io.Directory(joinWorkspacePath(
+      workspace.path,
+      const ['.tastecode', 'sessions'],
+    ));
+    await sessions.create(recursive: true);
+    if (!io.Platform.isWindows) {
+      await io.Process.run('chmod', ['000', sessions.path]);
+    }
+
+    final archived = await archiveLocalProjectChatHistoryFiles(
+      workspacePath: workspace.path,
+      chatId: 'session-1',
+    );
+
+    expect(archived, 0);
+  });
+
+  test('assistant artifact links resolve relative to the workspace', () {
+    final links = extractArtifactFileLinks(
+      'Updated lib/main.dart and /repo/.planning/ROADMAP.md. '
+          'External https://example.com/image.png is ignored.',
+      '/repo',
+    );
+
+    expect(links.map((link) => link.reviewPath), [
+      'lib/main.dart',
+      '.planning/ROADMAP.md',
+    ]);
+    expect(links.first.absolutePath, '/repo/lib/main.dart');
+    expect(markdownArtifactPath('lib/main.dart', '/repo'), 'lib/main.dart');
+    expect(markdownArtifactPath('https://example.com/a.md', '/repo'), isEmpty);
+  });
+
+  test(
+      'selected artifact path matches diff paths from relative or absolute input',
+      () {
+    expect(
+      artifactReviewPath(
+          '/repo/clients/flutter/tastecode_ui/lib/main.dart', '/repo'),
+      'clients/flutter/tastecode_ui/lib/main.dart',
+    );
+    expect(
+      artifactPathMatchesDiff(
+        'clients/flutter/tastecode_ui/lib/main.dart',
+        'clients/flutter/tastecode_ui/lib/main.dart',
+      ),
+      isTrue,
+    );
+    expect(
+      artifactPathMatchesDiff(
+        '/repo/clients/flutter/tastecode_ui/lib/main.dart',
+        'clients/flutter/tastecode_ui/lib/main.dart',
+      ),
+      isTrue,
+    );
+  });
+
+  test('new chat welcome question can include current project', () {
+    expect(
+      newChatWelcomeQuestion(projectName: 'taste-code', index: 2),
+      'What should I build with taste-code?',
+    );
+    expect(
+      newChatWelcomeQuestion(projectName: '', index: 2),
+      'What should I build with this project?',
+    );
+    expect(newChatWelcomeFontSize(width: 620, text: 'Short question?'), 26);
+    expect(
+      newChatWelcomeFontSize(
+        width: 320,
+        text: 'What should I build with a very long project namespace?',
+      ),
+      20,
+    );
+  });
+
+  test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(
+      tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
+      'Switch to GSD Product Builder mode',
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.defaultMode),
+      TasteCodeUIMode.gsd,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.gsd),
+      TasteCodeUIMode.superpower,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      TasteCodeUIMode.defaultMode,
+    );
+
+    expect(
+      gsdProductBuilderPrompt('new'),
+      '/gsd new auto=true "Build a macOS app for"',
+    );
+    expect(
+      gsdNewProductPrompt(r'Build a "quote" \ test'),
+      r'/gsd new auto=true "Build a \"quote\" \\ test"',
+    );
+    expect(gsdProductBuilderPresetBriefs(), hasLength(3));
+    expect(
+      gsdProductBuilderPresetBriefs().first,
+      contains('autonomous coding phases'),
+    );
+    expect(gsdProductBuilderPrompt('improve'), '/gsd explore');
+    expect(
+      gsdProductBuilderPrompt('website'),
+      '/gsd copy https://example.com "pricing page" fidelity="as similar as possible"',
+    );
+    expect(gsdProductBuilderPrompt('progress'), '/gsd status');
+    expect(gsdProductBuilderPrompt('roadmap'), '/gsd roadmap_analyze');
+    expect(gsdProductBuilderPrompt('phase'), '/gsd begin 1');
+    expect(gsdProductBuilderPrompt('build'), '/automation');
+    expect(gsdProductBuilderPrompt('continue'), '/automation continue');
+    expect(gsdProductBuilderPrompt('complete'), '/gsd complete 1');
+    expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
+  });
+
+  test(
+      'ProjectSuperpowerState parses status, milestones, actions, and validation',
+      () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'active',
+      'blocked': true,
+      'next_required': 'context_explored',
+      'milestones': {'context_explored': false},
+      'available_actions': [
+        {
+          'id': 'start_brainstorming',
+          'label': 'Start brainstorming',
+          'skill': 'brainstorming'
+        }
+      ],
+      'last_error': {
+        'code': 'superpower_milestone_blocked',
+        'message': 'blocked',
+        'missing_prerequisites': ['context_explored']
+      }
+    });
+
+    expect(state.projectId, 'proj-1');
+    expect(state.active, isTrue);
+    expect(state.skill, 'brainstorming');
+    expect(state.milestones['context_explored'], isFalse);
+    expect(state.availableActions.single.id, 'start_brainstorming');
+    expect(state.lastError!.missingPrerequisites, ['context_explored']);
+  });
+
+  test('ProjectSuperpowerState.withError preserves active workflow fields', () {
+    final active = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'active',
+      'blocked': true,
+      'next_required': 'context_explored',
+      'milestones': {'context_explored': false},
+      'available_actions': [
+        {
+          'id': 'start_brainstorming',
+          'label': 'Start brainstorming',
+          'skill': 'brainstorming'
+        }
+      ],
+    });
+
+    final failed = active.withError(
+      const SuperpowerValidationError(
+        code: 'superpower_refresh_failed',
+        message: 'Superpower refresh failed',
+      ),
+    );
+
+    expect(failed.active, isTrue);
+    expect(failed.skill, 'brainstorming');
+    expect(failed.status, 'active');
+    expect(failed.nextRequired, 'context_explored');
+    expect(failed.milestones['context_explored'], isFalse);
+    expect(failed.availableActions, hasLength(1));
+    expect(failed.lastError?.code, 'superpower_refresh_failed');
+    expect(failed.lastError?.message, 'Superpower refresh failed');
+  });
+
+  test('ProjectSuperpowerState.withoutError clears stale errors', () {
+    const errored = ProjectSuperpowerState(
+      projectId: 'proj-1',
+      active: true,
+      skill: 'brainstorming',
+      status: 'active',
+      blocked: true,
+      nextRequired: 'context_explored',
+      milestones: {'context_explored': false},
+      availableActions: [],
+      lastError: SuperpowerValidationError(
+        code: 'superpower_start_failed',
+        message: 'Superpower start failed',
+      ),
+    );
+
+    final cleared = errored.withoutError();
+
+    expect(cleared.active, isTrue);
+    expect(cleared.skill, 'brainstorming');
+    expect(cleared.lastError, isNull);
+  });
+
+  test('ProjectSuperpowerState helpers expose badges and enabled milestones',
+      () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'status': 'awaiting_user_review',
+      'blocked': true,
+      'next_required': 'user_review_approved',
+      'milestones': {
+        'spec_written': true,
+        'spec_committed': true,
+        'spec_self_reviewed': true
+      }
+    });
+
+    expect(superpowerStatusLabel(state.status), 'Awaiting review');
+    expect(
+        canRequestSuperpowerMilestone(state, 'user_review_approved'), isTrue);
+    expect(canRequestSuperpowerMilestone(state, 'design_approved'), isFalse);
+  });
+
+  test('ProjectSuperpowerStreamEvent parses ready frames without state', () {
+    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: ready\n'
+      'data: {"project_id":"proj-1"}',
+    );
+
+    expect(event.type, 'ready');
+    expect(event.projectId, 'proj-1');
+    expect(event.state, isNull);
+    expect(event.connected, isTrue);
+  });
+
+  test('ProjectSuperpowerStreamEvent parses state frames', () {
+    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: superpower_state_changed\n'
+      'data: {"type":"superpower_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
+    );
+
+    expect(event.type, 'superpower_state_changed');
+    expect(event.projectId, 'proj-1');
+    expect(event.connected, isTrue);
+    expect(event.state?.active, isTrue);
+    expect(event.state?.skill, 'brainstorming');
+  });
+
+  test('Superpower stream connection helper treats state events as connected',
+      () {
+    final stateEvent = ProjectSuperpowerStreamEvent.fromSseFrame(
+      'event: superpower_state_changed\n'
+      'data: {"state":{"project_id":"proj-1","active":true,"status":"active"}}',
+    );
+    const namedEvent = ProjectSuperpowerStreamEvent(
+      type: 'heartbeat',
+      projectId: 'proj-1',
+      connected: false,
+    );
+    const emptyEvent = ProjectSuperpowerStreamEvent(
+      type: '',
+      projectId: '',
+      connected: false,
+    );
+
+    expect(shouldMarkSuperpowerStreamConnected(stateEvent), isTrue);
+    expect(shouldMarkSuperpowerStreamConnected(namedEvent), isTrue);
+    expect(shouldMarkSuperpowerStreamConnected(emptyEvent), isFalse);
+  });
+
+  test('TasteCodeApi sends Superpower milestone requests to project endpoint',
+      () async {
+    final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'project_id': 'proj 1',
+          'active': true,
+          'skill': 'brainstorming',
+          'status': 'active',
+          'next_required': 'spec_written',
+          'milestones': {'context_explored': true},
+        }));
+    final api = TasteCodeApi(baseUrl: 'http://runtime.test', client: client);
+
+    final state = await api.requestProjectSuperpowerMilestone(
+      'proj 1',
+      'spec_written',
+      note: 'done',
+      specPath: 'docs/spec.md',
+      specCommit: 'abc123',
+    );
+
+    expect(state.projectId, 'proj 1');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj%201/superpower/milestones');
+    expect(client.body['milestone'], 'spec_written');
+    expect(client.body['note'], 'done');
+    expect(client.body['spec_path'], 'docs/spec.md');
+    expect(client.body['spec_commit'], 'abc123');
+  });
+
+  test('TasteCodeApi.startProjectSuperpower sends brainstorming requirement',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'project_id': 'proj-1',
+        'active': true,
+        'skill': 'brainstorming',
+        'requirement': 'make sign-in easier',
+        'status': 'active',
+        'blocked': true,
+        'next_required': 'context_explored',
+        'milestones': {'context_explored': false},
+        'available_actions': [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://localhost:8765', client: client);
+
+    final state = await api.startProjectSuperpower(
+      'proj-1',
+      args: 'make sign-in easier',
+    );
+
+    expect(state.requirement, 'make sign-in easier');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+    expect(client.body, {
+      'skill': 'brainstorming',
+      'args': 'make sign-in easier',
+    });
+  });
+
+  test('TasteCodeApi.startProjectSuperpower can request transformer mode',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'project_id': 'proj-1',
+        'active': true,
+        'skill': 'brainstorming',
+        'mode': 'transformer',
+        'requirement': 'build pairing recovery',
+        'auto_clear_spec_gate': true,
+        'workflow_stage': 'spec',
+        'status': 'active',
+        'blocked': true,
+        'next_required': 'context_explored',
+        'milestones': {'context_explored': false},
+        'available_actions': [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://localhost:8765', client: client);
+
+    final state = await api.startProjectSuperpower(
+      'proj-1',
+      skill: 'brainstorming',
+      args: 'build pairing recovery',
+      mode: 'transformer',
+    );
+
+    expect(state.isTransformer, isTrue);
+    expect(state.requirement, 'build pairing recovery');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+    expect(client.body, {
+      'skill': 'brainstorming',
+      'args': 'build pairing recovery',
+      'mode': 'transformer',
+    });
+  });
+
+  test('TasteCodeApi parses project Superpower SSE state frames', () async {
+    final streamClient = _CaptureStreamClient(
+      statusCode: 200,
+      responseBody: 'event: superpower_state\n'
+          'data: {"state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active"}}\n\n',
+    );
+    final api = TasteCodeApi(
+      baseUrl: 'http://runtime.test',
+      streamClientFactory: () => streamClient,
+    );
+
+    final states = await api.streamProjectSuperpower('proj 1').toList();
+
+    expect(states.single.projectId, 'proj-1');
+    expect(states.single.skill, 'brainstorming');
+    expect(streamClient.method, 'GET');
+    expect(
+        streamClient.path, '/api/gateway/projects/proj%201/superpower/events');
+    expect(streamClient.closed, isTrue);
+  });
+
+  test('GSD builder helpers create guided command payloads', () {
+    final command = gsdNewProductCommand(
+      idea: 'A tool for planning invoices',
+      productType: GsdProductType.dashboardAdmin,
+      depth: GsdBuildDepth.businessReady,
+      workspacePath: '/Users/dev/autobytaste/taste-code',
+    );
+
+    expect(command, startsWith('/gsd new auto=true "'));
+    expect(command, contains('A tool for planning invoices'));
+    expect(command, contains('Product type: Dashboard or admin panel.'));
+    expect(command, contains('Build depth: Business Ready.'));
+    expect(command, contains('auth, analytics, deployment'));
+    expect(
+      command,
+      contains('Workspace root: /Users/dev/autobytaste/taste-code.'),
+    );
+    expect(command, contains('Use absolute paths under this workspace root'));
+
+    expect(gsdProductTypeLabel(GsdProductType.aiAssistant), 'AI assistant');
+    expect(gsdBuildDepthLabel(GsdBuildDepth.mvp), 'Polished MVP');
+    expect(
+      gsdBuildDepthDescription(GsdBuildDepth.prototype),
+      contains('Smallest useful version'),
+    );
+    expect(
+      gsdCopyWebsitePrompt(
+        url: '',
+        feature: '',
+        fidelity: GsdCopyFidelity.adaptToProject,
+      ),
+      '/gsd copy https://example.com "homepage flow" fidelity="adapt to current project"',
+    );
+    expect(
+      defaultGsdRoadmapPreviewSteps().map((step) => step.title),
+      contains('Start build session'),
+    );
+    expect(gsdStepStatusLabel(GsdStepStatus.blocked), 'Needs attention');
+  });
+
+  test('GSD planning file status detects .planning files in workspace tree',
+      () {
+    final root = FileEntry(
+      name: 'repo',
+      path: '/repo',
+      isDir: true,
+      children: [
+        FileEntry(
+          name: '.planning',
+          path: '/repo/.planning',
+          isDir: true,
+          children: [
+            FileEntry(
+              name: 'PROJECT.md',
+              path: '/repo/.planning/PROJECT.md',
+              isDir: false,
+              children: const [],
+            ),
+            FileEntry(
+              name: 'ROADMAP.md',
+              path: '/repo/.planning/ROADMAP.md',
+              isDir: false,
+              children: const [],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final statuses = gsdPlanningFileStatuses(root);
+
+    expect(fileEntryContainsPath(root, '.planning/ROADMAP.md'), isTrue);
+    expect(fileEntryContainsPath(root, '.planning/STATE.md'), isFalse);
+    expect(statuses.where((file) => file.exists).map((file) => file.name), [
+      'PROJECT.md',
+      'ROADMAP.md',
+    ]);
+    expect(statuses.singleWhere((file) => file.name == 'STATE.md').exists,
+        isFalse);
+  });
+
+  test('context progress clamps and formats token counts', () {
+    expect(contextProgressPercent(used: 300000, max: 256000), 1.0);
+    expect(contextProgressPercent(used: 128000, max: 256000), 0.5);
+    expect(displayContextUsed(used: 300000, max: 256000), 256000);
+    expect(formatContextUsage(used: 300000, max: 256000), '256k+');
+    expect(formatContextTokens(256000), '256k');
+    expect(formatContextTokens(1250000), '1.3m');
+  });
+
+  test(
+      'runtime context records over-limit estimates without overfilling display',
+      () {
+    final context = RuntimeContext.fromJson({
+      'used': 300000,
+      'max': 256000,
+    });
+
+    expect(context.used, 256000);
+    expect(context.rawUsed, 300000);
+    expect(context.max, 256000);
+    expect(context.overLimit, isTrue);
+    expect(context.displayUsed, 256000);
+
+    final cappedContext = RuntimeContext.fromJson({
+      'used': 256000,
+      'rawUsed': 300000,
+      'max': 256000,
+      'overLimit': true,
+    });
+    expect(cappedContext.used, 256000);
+    expect(cappedContext.rawUsed, 300000);
+    expect(cappedContext.overLimit, isTrue);
+  });
+
+  test('RuntimeSuperpowerStatus parses active gate status', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'brainstorming',
+      'gate': 'brainstorming_hard_gate',
+      'status': 'active',
+      'next_required': 'context_explored',
+      'blocked': true,
+      'spec_path': '',
+    });
+
+    expect(status.active, isTrue);
+    expect(status.skill, 'brainstorming');
+    expect(status.blocked, isTrue);
+    expect(status.label, 'brainstorming · gate active');
+  });
+
+  test('RuntimeSuperpowerStatus handles missing object as inactive', () {
+    final status = RuntimeSuperpowerStatus.fromJson(null);
+    expect(status.active, isFalse);
+    expect(status.label, 'Superpower inactive');
+  });
+
+  test('RuntimeSession parses superpower status from session payload', () {
+    final session = RuntimeSession.fromJson({
+      'model': 'gpt-5',
+      'provider': 'codex',
+      'sessionId': 'session-1',
+      'autosavePath': '',
+      'permissionMode': 'danger-full-access',
+      'cwd': '/repo',
+      'providerHealth': 'connected',
+      'providerError': '',
+      'contextUsed': 0,
+      'contextMax': 256000,
+      'superpower': {
+        'active': true,
+        'skill': 'brainstorming',
+        'gate': 'brainstorming_hard_gate',
+        'status': 'active',
+        'next_required': 'context_explored',
+        'blocked': true,
+      },
+    });
+
+    expect(session.superpower.active, isTrue);
+    expect(session.superpower.label, 'brainstorming · gate active');
+  });
+
+  test('RuntimeEvent parses streamed superpower status', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'superpower_state_changed',
+      'superpower': {
+        'active': true,
+        'skill': 'brainstorming',
+        'status': 'awaiting_user_review',
+      },
+    });
+
+    expect(event.superpower?.active, isTrue);
+    expect(event.superpower?.label, 'brainstorming · awaiting user review');
+  });
+
+  test('fresh chat context resets usage but keeps model max window', () {
+    final session = RuntimeSession(
+      model: 'gpt-5.5',
+      provider: 'codex',
+      sessionId: 'session-old',
+      autosavePath: '/repo/.tastecode/sessions/session-old.jsonl',
+      permissionMode: 'danger-full-access',
+      cwd: '/repo',
+      providerHealth: 'connected',
+      providerError: '',
+      contextUsed: 182000,
+      contextMax: 256000,
+    );
+
+    final context = freshChatRuntimeContext(session);
+
+    expect(context, isNotNull);
+    expect(context!.used, 0);
+    expect(context.max, 256000);
+  });
+
+  test('newLocalChatId includes timestamp to avoid backend session collisions',
+      () {
+    final first = newLocalChatId(
+      1,
+      now: DateTime.fromMicrosecondsSinceEpoch(1778000000000000),
+    );
+    final second = newLocalChatId(
+      1,
+      now: DateTime.fromMicrosecondsSinceEpoch(1778000000000001),
+    );
+
+    expect(first, 'local-1778000000000000-1');
+    expect(second, 'local-1778000000000001-1');
+    expect(first, isNot(second));
+  });
+
+  test('tool timeout output is classified as failed not success', () {
+    final timeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"sleep 1"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final ok = RuntimeTool(
+      id: 'call-2',
+      name: 'bash',
+      input: '{"command":"printf ok"}',
+      output: '{"stdout":"ok","interrupted":false}',
+      isError: false,
+      running: false,
+    );
+
+    expect(toolLineStatusText(timeout), 'timeout');
+    expect(toolLineFailed(timeout), isTrue);
+    expect(toolLineSucceeded(timeout), isFalse);
+    expect(toolLineFailed(ok), isFalse);
+    expect(toolLineSucceeded(ok), isTrue);
+  });
+
+  test('legacy timeout marker with stdout displays as completed run result',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input:
+          '{"command":"rg -n \\"settingsDTO\\" go/internal/webui/server.go | sed -n \\"1,220p\\""}',
+      output: jsonEncode({
+        'stdout':
+            'go/internal/webui/server.go:265:type settingsResponse struct\n'
+                'go/internal/webui/server.go:655:func handleSettings()\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(toolLineStatusText(tool), 'success');
+    expect(toolLineFailed(tool), isFalse);
+    expect(toolLineSucceeded(tool), isTrue);
+    expect(preview, contains('stdout 2 lines'));
+    expect(preview, isNot(contains('timeout')));
+    expect(preview, isNot(contains('stderr')));
+    expect(details, contains('result: success'));
+    expect(details, isNot(contains('Command interrupted: timeout')));
+  });
+
+  test('legacy timeout marker with python file error is not shown as timeout',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "python3 - <<'PY'\nfrom pathlib import Path\nPath('missing.txt').read_text()\nPY",
+      }),
+      output: jsonEncode({
+        'stdout':
+            'Traceback (most recent call last):\n  File "<stdin>", line 3, in <module>\nFileNotFoundError: [Errno 2] No such file or directory: missing.txt\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('error'));
+    expect(preview, contains('stdout'));
+    expect(preview, isNot(contains('timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
+  });
+
+  test('legacy timeout marker with python import error shows module failure',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "python3 - <<'PY'\nfrom PIL import Image\nImage.open('/tmp/upload.jpg')\nPY",
+      }),
+      output: jsonEncode({
+        'stdout': 'Traceback (most recent call last):\n',
+        'stderr':
+            '  File "<stdin>", line 1, in <module>\nModuleNotFoundError: No module named \'PIL\'\nCommand interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('ModuleNotFoundError'));
+    expect(preview, contains('PIL'));
+    expect(preview, isNot(contains('timeout')));
+    expect(preview, isNot(contains('Traceback')));
+  });
+
+  test('legacy timeout marker with find no such file shows stdout error', () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            "find clients/flutter/tastecode_ui/lib -maxdepth 3 -type f -name '*.dart' -print",
+      }),
+      output: jsonEncode({
+        'stdout':
+            'find: clients/flutter/tastecode_ui/lib: No such file or directory\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(preview, contains('find: clients/flutter'));
+    expect(preview, contains('No such file or directory'));
+    expect(preview, isNot(contains('timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
+  });
+
+  test('raw terminal timeout text with find error previews real stdout', () {
+    final tool = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: 'find clients/flutter/tastecode_ui/lib -maxdepth 3',
+      output:
+          'result: timeout\nstdout: find: clients/flutter/tastecode_ui/lib: No such file or directory\nstderr: Command interrupted: timeout',
+      isError: true,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+
+    expect(toolLineStatusText(tool), 'error');
+    expect(preview, contains('find: clients/flutter'));
+    expect(preview, contains('No such file or directory'));
+    expect(preview, isNot(contains('Command interrupted: timeout')));
+    expect(isStaleToolTimeoutOutput(tool.output), isFalse);
+  });
+
+  test('final successful tool result replaces stale timeout state', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"git diff --check && go test ./internal/webui"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final finalSuccess = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output:
+          '{"stdout":"ok  github.com/autobytaste-lab/tastecode-go/internal/webui  1.104s","interrupted":false}',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalSuccess);
+
+    expect(merged.input, previousTimeout.input);
+    expect(merged.output, contains('internal/webui'));
+    expect(merged.isError, isFalse);
+    expect(toolLineStatusText(merged), 'success');
+    expect(toolLineFailed(merged), isFalse);
+    expect(toolLineSucceeded(merged), isTrue);
+  });
+
+  test('empty final success clears stale timeout output', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"true"}',
+      output: 'stderr: Command interrupted: timeout',
+      isError: true,
+      running: false,
+    );
+    final finalSuccess = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalSuccess);
+
+    expect(merged.output, isEmpty);
+    expect(merged.isError, isFalse);
+    expect(toolLineFailed(merged), isFalse);
+    expect(toolLineSucceeded(merged), isTrue);
+  });
+
+  test('late stale timeout does not replace real command failure output', () {
+    final finalFailure = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"python3 missing.py"}',
+      output: jsonEncode({
+        'stdout': 'Traceback\nFileNotFoundError: missing.py\n',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:1',
+      }),
+      isError: false,
+      running: false,
+    );
+    final staleTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(finalFailure, staleTimeout);
+
+    expect(merged.output, contains('FileNotFoundError'));
+    expect(merged.output, isNot(contains('Command interrupted: timeout')));
+    expect(toolLineStatusText(merged), 'exit 1');
+    expect(toolLineFailed(merged), isTrue);
+  });
+
+  test('python file error replaces previous stale timeout placeholder', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"python3 edit.py"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final finalFailure = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: jsonEncode({
+        'stdout': 'SystemExit: target block not found\n',
+        'stderr': 'Command interrupted: timeout',
+        'interrupted': true,
+        'returnCodeInterpretation': 'timeout',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, finalFailure);
+
+    expect(merged.output, contains('target block not found'));
+    expect(toolLineStatusText(merged), 'error');
+    expect(toolLineFailed(merged), isTrue);
+    expect(toolOutputPreview(merged), isNot(contains('timeout')));
+  });
+
+  test('running tool update clears stale timeout output', () {
+    final previousTimeout = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '{"command":"sleep 2; printf done"}',
+      output:
+          '{"interrupted":true,"returnCodeInterpretation":"timeout","stderr":"Command interrupted: timeout"}',
+      isError: true,
+      running: false,
+    );
+    final stillRunning = RuntimeTool(
+      id: 'call-1',
+      name: 'bash',
+      input: '',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    final merged = mergeRuntimeTool(previousTimeout, stillRunning);
+
+    expect(merged.output, isEmpty);
+    expect(merged.isError, isFalse);
+    expect(merged.running, isTrue);
+    expect(toolLineStatusText(merged), 'running');
+    expect(toolLineFailed(merged), isFalse);
+  });
+
+  test('RuntimeGitStatus parses branch and review comment payload', () {
+    final status = RuntimeGitStatus.fromJson({
+      'root': '/repo',
+      'currentBranch': 'feature/ui',
+      'head': 'abc123',
+      'upstream': 'origin/feature/ui',
+      'ahead': 2,
+      'behind': 1,
+      'dirty': true,
+      'changedFiles': 3,
+      'added': 10,
+      'removed': 4,
+      'branches': [
+        {
+          'name': 'feature/ui',
+          'current': true,
+          'remote': false,
+          'upstream': 'origin/feature/ui',
+          'subject': 'Update ui'
+        },
+        {'name': 'origin/main', 'remote': true}
+      ],
+      'reviewComments': [
+        {
+          'id': 'comment-1',
+          'file': 'lib/main.dart',
+          'line': 12,
+          'body': 'Check branch selector',
+          'state': 'open'
+        }
+      ],
+    });
+
+    expect(status.currentBranch, 'feature/ui');
+    expect(status.ahead, 2);
+    expect(status.behind, 1);
+    expect(status.dirty, isTrue);
+    expect(status.branches, hasLength(2));
+    expect(status.branches.first.current, isTrue);
+    expect(status.branches.last.remote, isTrue);
+    expect(status.reviewComments.single.file, 'lib/main.dart');
+
+    expect(composerGitBranchLabel(status), 'feature/ui*');
+    expect(composerBranchChoices(status).map((branch) => branch.name), [
+      'feature/ui',
+      'origin/main',
+    ]);
+
+    final draft = GitReviewCommentDraft(
+      file: 'lib/main.dart',
+      line: 12,
+      body: 'Check branch selector',
+    );
+    expect(draft.toJson()['body'], 'Check branch selector');
+  });
+
+  test('loadLocalGitStatus reads a desktop git workspace', () async {
+    final version = await io.Process.run('git', ['--version']);
+    if (version.exitCode != 0) {
+      return;
+    }
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_git_ui_');
+    try {
+      await _runTestGit(dir.path, ['init', '-b', 'main']);
+      await _runTestGit(
+          dir.path, ['config', 'user.email', 'tastecode@example.com']);
+      await _runTestGit(dir.path, ['config', 'user.name', 'TasteCode']);
+      final file = io.File('${dir.path}/main.txt');
+      await file.writeAsString('hello\n');
+      await _runTestGit(dir.path, ['add', 'main.txt']);
+      await _runTestGit(dir.path, ['commit', '-m', 'initial']);
+      await file.writeAsString('hello\nworld\n');
+
+      final status = await loadLocalGitStatus(dir.path);
+
+      expect(status.currentBranch, 'main');
+      expect(status.dirty, isTrue);
+      expect(status.changedFiles, 1);
+      expect(status.added, 1);
+      expect(status.branches.single.name, 'main');
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('checkoutGitBranchWithRunner can track remote GitHub branches',
+      () async {
+    final calls = <List<String>>[];
+    final refs = {'refs/remotes/origin/github'};
+
+    await checkoutGitBranchWithRunner(
+      '/repo',
+      'origin/github',
+      runGit: (cwd, args) async {
+        calls.add(args);
+        if (args.length >= 4 &&
+            args[0] == 'show-ref' &&
+            refs.contains(args.last)) {
+          return '';
+        }
+        if (args.isNotEmpty && args[0] == 'show-ref') {
+          throw Exception('missing ref');
+        }
+        if (args.isNotEmpty && args[0] == 'switch') {
+          return '';
+        }
+        throw Exception('unexpected git call: $args');
+      },
+    );
+
+    expect(
+      calls.any((call) =>
+          call.length == 3 &&
+          call[0] == 'switch' &&
+          call[1] == '--track' &&
+          call[2] == 'origin/github'),
+      isTrue,
+    );
+    expect(remoteTrackingLocalName('origin/feature/github'), 'feature/github');
+  });
+
+  test('assistant turn status keeps working duration independent of text', () {
+    final startedAt = DateTime.utc(2026, 5, 6, 10);
+    final message = ChatMessage.assistant('First streamed token',
+        turnDone: false, startedAt: startedAt);
+
+    expect(
+      assistantTurnStatusLabel(
+        message,
+        startedAt.add(const Duration(milliseconds: 1500)),
+      ),
+      'Working for 1.5s',
+    );
+
+    message.markTurnDone(startedAt.add(const Duration(seconds: 62)));
+
+    expect(
+      assistantTurnStatusLabel(
+        message,
+        startedAt.add(const Duration(minutes: 5)),
+      ),
+      'Worked for 1m 2s',
+    );
+  });
+
+  test('RuntimeEvent parses streamed text events', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'text',
+      'text': 'hello',
+    });
+    expect(event.type, 'text');
+    expect(event.text, 'hello');
+  });
+
+  test('RuntimeEvent parses workforce SSE frames', () {
+    final event = RuntimeEvent.fromSseFrame(
+      'event: workforce\n'
+      'data: {"type":"workforce","workforce":{"source":"team_list","teams":[{"team_id":"team-a","agents":[{"agent_id":"agent-a","status":"running"}]}]}}\n',
+    );
+
+    expect(event.type, 'workforce');
+    expect(event.workforce?.source, 'team_list');
+    expect(event.workforce?.teams.single.teamId, 'team-a');
+    expect(event.workforce?.teams.single.agents.single.agentId, 'agent-a');
+  });
+
+  test('RuntimeEvent parses UI error summary events', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'ui_error_summary',
+      'uiErrors': {
+        'count': 1,
+        'summary': '1 TasteCode UI error captured after this turn.',
+        'suggestedPrompt':
+            'Investigate the captured TasteCode UI error telemetry.',
+        'errors': [
+          {
+            'id': 'ui-error-1',
+            'kind': 'flutter',
+            'message': 'RenderFlex overflowed',
+            'context': 'conversation',
+            'timestamp': '2026-05-08T00:00:00Z',
+          }
+        ],
+      },
+    });
+
+    expect(event.type, 'ui_error_summary');
+    expect(event.uiErrors?.count, 1);
+    expect(event.uiErrors?.errors.single.message, 'RenderFlex overflowed');
+    expect(
+      formatRuntimeUIErrorSummary(event.uiErrors!),
+      contains('Improvement prompt'),
+    );
+  });
+
+  test('RuntimeAsk parses options and choices for selectable answers', () {
+    final direct = RuntimeAsk.fromJson({
+      'id': 'ask-1',
+      'question': 'Pick target',
+      'options': ['web', 'desktop'],
+    });
+    expect(direct.options, ['web', 'desktop']);
+
+    final choices = RuntimeAsk.fromJson({
+      'id': 'ask-2',
+      'question': 'Pick plan',
+      'choices': [
+        {'label': 'Fast', 'description': 'Small patch'},
+        {'title': 'Full', 'summary': 'Production implementation'},
+        'Custom',
+        {'label': 'Fast', 'description': 'Small patch'},
+      ],
+      'multiple': true,
+    });
+    expect(choices.options, [
+      'Fast - Small patch',
+      'Full - Production implementation',
+      'Custom',
+    ]);
+    expect(choices.multiple, isTrue);
+  });
+
+  test('askQuickAnswerSuggestions offers context-aware default answers', () {
+    final approval = RuntimeAsk(
+      id: 'ask-approve',
+      question:
+          'Approve this Superpower design and continue to implementation?',
+      options: const [],
+      multiple: false,
+    );
+    expect(askQuickAnswerSuggestions(approval),
+        containsAll(['Approved', "Let's implement", 'Yes']));
+
+    final options = RuntimeAsk(
+      id: 'ask-options',
+      question: 'Pick one',
+      options: const ['web', 'desktop', 'mobile', 'api', 'docs'],
+      multiple: false,
+    );
+    expect(askQuickAnswerSuggestions(options),
+        ['web', 'desktop', 'mobile', 'api']);
+  });
+
+  test('RuntimeSettings parses and normalizes permission mode', () {
+    final settings = RuntimeSettings.fromJson({
+      'permissionMode': 'workspace_write',
+      'settingsPath': '/repo/.tastecode/settings.json',
+      'rawJson': '{"permissionMode":"workspace-write"}',
+      'projectSettingsPath': '/repo/.tastecode/settings.json',
+      'projectRawJson': '{"project":true}',
+      'userSettingsPath': '/Users/dev/.tastecode/settings.json',
+      'userRawJson': '{"defaultProvider":"openai"}',
+    });
+
+    expect(settings.permissionMode, 'workspace-write');
+    expect(settings.settingsPath, '/repo/.tastecode/settings.json');
+    expect(settings.rawJson, contains('permissionMode'));
+    expect(settings.projectSettingsPath, '/repo/.tastecode/settings.json');
+    expect(settings.projectRawJson, contains('project'));
+    expect(settings.userSettingsPath, '/Users/dev/.tastecode/settings.json');
+    expect(settings.userRawJson, contains('defaultProvider'));
+    expect(settings.toJson()['permissionMode'], 'workspace-write');
+    expect(normalizePermissionMode('danger_full_access'), 'danger-full-access');
+    expect(permissionModeLabel('readonly'), 'Read only');
+    expect(permissionModeOptions, contains('danger-full-access'));
+  });
+
+  test('ProjectChatHistoryItem keeps user and assistant totals', () {
+    final item = ProjectChatHistoryItem.fromJson({
+      'chatId': 'session-1',
+      'title': 'Build dashboard',
+      'preview': 'Done',
+      'turnCount': 2,
+      'userCount': 2,
+      'assistantCount': 3,
+      'messageCount': 5,
+      'active': true,
+    });
+
+    expect(item.chatId, 'session-1');
+    expect(item.userCount, 2);
+    expect(item.assistantCount, 3);
+    expect(item.messageCount, 5);
+    expect(item.active, isTrue);
+
+    final chat = ChatConversation(id: 'local-1', title: 'New chat');
+    chat.messages.add(ChatMessage.user('Create a landing page'));
+    chat.messages.add(ChatMessage.assistant('Working', turnDone: false));
+    chat.busy = true;
+    chat.status = 'running';
+
+    final local = ProjectChatHistoryItem.fromChat(chat, active: true);
+    expect(local.chatId, 'local-1');
+    expect(local.title, 'Create a landing page');
+    expect(local.userCount, 1);
+    expect(local.assistantCount, 1);
+    expect(local.running, isTrue);
+  });
+
+  test(
+      'local chat history fallback archives sessions and preserves scoped todos',
+      () async {
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_ui_chat_');
+    try {
+      final sessionRoot =
+          io.Directory(joinWorkspacePath(dir.path, ['.tastecode', 'sessions']));
+      await io.Directory(joinWorkspacePath(sessionRoot.path, ['workspace-a']))
+          .create(recursive: true);
+      final first = io.File(
+          joinWorkspacePath(sessionRoot.path, ['workspace-a', 'chat-1.jsonl']));
+      final second = io.File(
+          joinWorkspacePath(sessionRoot.path, ['workspace-a', 'chat-2.jsonl']));
+      await first.writeAsString('first\n');
+      await second.writeAsString('second\n');
+      final todo = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'todos',
+        'chat-1',
+        'tastecode-todos.json',
+      ]));
+      await todo.parent.create(recursive: true);
+      await todo.writeAsString('[]');
+
+      final archivedOne = await archiveLocalProjectChatHistoryFiles(
+        workspacePath: dir.path,
+        chatId: 'chat-1',
+      );
+      expect(archivedOne, 1);
+      expect(await first.exists(), isFalse);
+      expect(await second.exists(), isTrue);
+      expect(await todo.exists(), isTrue);
+      final archivedFirst = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace-a',
+        'chat-1.jsonl',
+      ]));
+      expect(await archivedFirst.exists(), isTrue);
+
+      final archivedRest =
+          await archiveLocalProjectChatHistoryFiles(workspacePath: dir.path);
+      expect(archivedRest, 1);
+      expect(await second.exists(), isFalse);
+      final archivedSecond = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace-a',
+        'chat-2.jsonl',
+      ]));
+      expect(await archivedSecond.exists(), isTrue);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('TasteCodeApi fetchProjectChatConversation sends workspace query',
+      () async {
+    final requests = <http.Request>[];
+    final api = TasteCodeApi(
+      baseUrl: 'http://tastecode.test',
+      client: _FakeHttpClient((request) async {
+        requests.add(request);
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/chat-history/chat-1');
+        expect(request.url.queryParameters['workspaceRoot'], '/repo');
+        return http.Response(
+          jsonEncode({
+            'chatId': 'chat-1',
+            'title': 'Hydrated',
+            'loadedThrough': 'seq-1',
+            'messages': [
+              {'role': 'user', 'text': 'hello'},
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+
+    final conversation = await api.fetchProjectChatConversation(
+      'chat-1',
+      cwd: '/repo',
+    );
+
+    expect(requests, hasLength(1));
+    expect(conversation.chatId, 'chat-1');
+    expect(conversation.loadedThrough, 'seq-1');
+    api.dispose();
+  });
+
+  test('TasteCodeApi rejects empty project chat ids before fetching', () async {
+    final client = _FakeHttpClient((request) async {
+      fail('empty chat ids should not issue HTTP requests');
+    });
+    final api = TasteCodeApi(baseUrl: 'http://tastecode.test', client: client);
+
+    expect(
+      () => api.fetchProjectChatConversation('  ', cwd: '/repo'),
+      throwsA(isA<TasteCodeApiException>()),
+    );
+
+    api.dispose();
+  });
+
+  test('archive chat history API falls back to local archive on 405', () async {
+    final dir = await io.Directory.systemTemp.createTemp('tastecode_ui_405_');
+    final client = _MethodNotAllowedClient();
+    try {
+      final sessionDir = io.Directory(
+          joinWorkspacePath(dir.path, ['.tastecode', 'sessions', 'workspace']));
+      await sessionDir.create(recursive: true);
+      final saved =
+          io.File(joinWorkspacePath(sessionDir.path, ['chat-405.jsonl']));
+      await saved.writeAsString('saved\n');
+
+      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:1', client: client);
+      final result = await api.archiveAllProjectChatHistory(cwd: dir.path);
+
+      expect(result.archived, 1);
+      expect(await saved.exists(), isFalse);
+      final archived = io.File(joinWorkspacePath(dir.path, [
+        '.tastecode',
+        'archive',
+        'sessions',
+        'workspace',
+        'chat-405.jsonl',
+      ]));
+      expect(await archived.exists(), isTrue);
+      expect(client.methods, ['POST']);
+    } finally {
+      client.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('streamTurn requests disable sandbox for TasteCode UI runs', () async {
+    final client = _CaptureTurnStreamClient();
+    final api = TasteCodeApi(
+      baseUrl: 'http://127.0.0.1:1',
+      streamClientFactory: () => client,
+    );
+
+    final events = await api
+        .streamTurn(
+          'run tests',
+          chatId: 'chat-a',
+          workspaceRoot: '/repo',
+        )
+        .toList();
+
+    expect(events.map((event) => event.type), ['done']);
+    expect(client.requestBody['input'], 'run tests');
+    expect(client.requestBody['chatId'], 'chat-a');
+    expect(client.requestBody['workspaceRoot'], '/repo');
+    expect(client.requestBody['dangerouslyDisableSandbox'], isTrue);
+  });
+
+  test('archive fallback errors are detected for chat history fallback', () {
+    expect(
+      isArchiveFallbackError(
+        TasteCodeApiException(405, '{"error":"method not allowed"}'),
+      ),
+      isTrue,
+    );
+    expect(
+      isArchiveFallbackError(
+        Exception('Archive history failed: HTTP 400: action must be archive'),
+      ),
+      isTrue,
+    );
+    expect(
+      isArchiveFallbackError(TasteCodeApiException(500, 'server error')),
+      isFalse,
+    );
+  });
+
+  test('ProjectChatConversation converts saved messages to chat', () {
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-1',
+      'title': 'Build dashboard',
+      'messages': [
+        {'role': 'user', 'text': 'Build dashboard'},
+        {'role': 'assistant', 'text': 'Done'},
+      ],
+    });
+
+    final chat =
+        conversation.toChatConversation(workspacePath: '/Users/dev/project-a');
+
+    expect(chat.id, 'session-1');
+    expect(chat.workspacePath, '/Users/dev/project-a');
+    expect(chat.resolvedTitle, 'Build dashboard');
+    expect(chat.messages, hasLength(2));
+    expect(chat.messages.first.role, MessageRole.user);
+    expect(chat.messages.last.role, MessageRole.assistant);
+    expect(chat.preview, 'Done');
+  });
+
+  test('formatChatConversationTranscript copies readable chat content', () {
+    final chat = ChatConversation(
+      id: 'chat-1',
+      title: 'New chat',
+      workspacePath: '/repo',
+    );
+    chat.messages.add(ChatMessage.user('Build docs'));
+    final assistant = ChatMessage.assistant('');
+    assistant.appendText('Done.\n\n```dart\nprint(1);\n```');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'read_file',
+      input: '{"path":"lib/main.dart"}',
+      output: '{"status":"ok"}',
+      isError: false,
+      running: false,
+    ));
+    final ask = RuntimeAsk(
+      id: 'ask-1',
+      question: 'Choose target?',
+      options: ['web', 'desktop'],
+      multiple: false,
+    )
+      ..answered = true
+      ..answer = 'desktop';
+    assistant.appendAsk(ask);
+    chat.messages.add(assistant);
+
+    final transcript = formatChatConversationTranscript(chat);
+
+    expect(transcript, contains('# Build docs'));
+    expect(transcript, contains('Workspace: /repo'));
+    expect(transcript, contains('Messages: 1 user / 1 assistant'));
+    expect(transcript, contains('## User\nBuild docs'));
+    expect(transcript, contains('## Assistant\nDone.'));
+    expect(transcript, contains('```dart\nprint(1);\n```'));
+    expect(transcript, contains('- Tool: read main.dart'));
+    expect(transcript, contains('Question: Choose target?'));
+    expect(transcript, contains('Answer: desktop'));
+  });
+
+  test('formatChatMessageCopyText copies prompt and assistant response only',
+      () {
+    final user = ChatMessage.user('Build docs\nwith examples');
+    final assistant = ChatMessage.assistant('');
+    assistant.appendText('Done.\n\n```dart\nprint(1);\n```');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg docs"}',
+      output: '{"stdout":"docs.md"}',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText('Next step ready.');
+
+    expect(formatChatMessageCopyText(user), 'Build docs\nwith examples');
+    expect(
+      formatChatMessageCopyText(assistant),
+      'Done.\n\n```dart\nprint(1);\n```\n\nNext step ready.',
+    );
+    expect(formatChatMessageCopyText(assistant), isNot(contains('Tool:')));
+    expect(formatChatMessageCopyText(assistant), isNot(contains('rg docs')));
+  });
+
+  test('ChatConversation tracks active turn cancellation state', () async {
+    final chat = ChatConversation(id: 'local-1', title: 'New chat');
+    final subscription = const Stream<RuntimeEvent>.empty().listen((_) {});
+
+    chat.busy = true;
+    chat.activeTurnSubscription = subscription;
+
+    expect(chat.canStop, isTrue);
+
+    await subscription.cancel();
+  });
+
+  test('findReusableEmptyChat only reuses untouched chats', () {
+    final used = ChatConversation(id: 'local-1', title: 'New chat')
+      ..messages.add(ChatMessage.user('hello'));
+    final empty = ChatConversation(id: 'local-2', title: 'New chat');
+
+    expect(findReusableEmptyChat([used, empty]), same(empty));
+    expect(empty.isReusableEmptyChat, isTrue);
+
+    empty.queuedInputs = [
+      QueuedChatInput(
+        id: 1,
+        input: 'queued follow up',
+        displayText: 'queued follow up',
+        attachments: const [],
+      ),
+    ];
+
+    expect(empty.isReusableEmptyChat, isFalse);
+    expect(findReusableEmptyChat([used, empty]), isNull);
+  });
+
+  test('createFreshLocalChat always creates a new empty chat', () {
+    var next = 1;
+    final existing = ChatConversation(
+      id: 'existing',
+      title: 'New chat',
+      workspacePath: '/repo',
+    );
+    final chats = [existing];
+
+    final fresh = createFreshLocalChat(
+      chats: chats,
+      workspacePath: '/repo/',
+      nextId: () => 'local-${next++}',
+      context: RuntimeContext(used: 0, max: 10),
+    );
+
+    expect(fresh.id, 'local-1');
+    expect(fresh.workspacePath, '/repo');
+    expect(chats, hasLength(2));
+    expect(chats.first, same(fresh));
+    expect(chats.last, same(existing));
+  });
+
+  test('findReusableEmptyChatForWorkspace only reuses active project chats',
+      () {
+    final projectA = ChatConversation(
+      id: 'local-a',
+      title: 'New chat',
+      workspacePath: '/repo/a',
+    );
+    final projectB = ChatConversation(
+      id: 'local-b',
+      title: 'New chat',
+      workspacePath: '/repo/b',
+    );
+
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/a/'),
+      same(projectA),
+    );
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/b'),
+      same(projectB),
+    );
+
+    projectA.messages.add(ChatMessage.user('hello'));
+
+    expect(
+      findReusableEmptyChatForWorkspace([projectA, projectB], '/repo/a'),
+      isNull,
+    );
+  });
+
+  test('project chat history hides untouched new chat placeholders', () {
+    final empty = ChatConversation(id: 'local-empty', title: 'New chat');
+    final used = ChatConversation(id: 'local-used', title: 'New chat')
+      ..messages.add(ChatMessage.user('hello'));
+    final running = ChatConversation(id: 'local-running', title: 'New chat')
+      ..busy = true;
+
+    expect(chatVisibleInProjectHistory(empty), isFalse);
+    expect(chatVisibleInProjectHistory(used), isTrue);
+    expect(chatVisibleInProjectHistory(running), isTrue);
+  });
+
+  test('archived project chat ids are filtered from stale history reloads', () {
+    final history = [
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-a',
+        'title': 'A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-b',
+        'title': 'B',
+        'preview': '',
+      }),
+    ];
+
+    final visible = filterArchivedChatHistory(history, {'chat-a'});
+
+    expect(visible.map((item) => item.chatId), ['chat-b']);
+  });
+
+  test('workforce snapshot parses team agents and conversation lines', () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_status',
+      'teams': [
+        {
+          'TeamID': 'team-1',
+          'Name': 'Implementation team',
+          'Status': 'in-progress',
+          'TaskCount': 2,
+          'Summary': {
+            'Running': 1,
+            'Completed': 1,
+          },
+          'Agents': [
+            {
+              'AgentID': 'agent-1',
+              'Name': 'Builder',
+              'Status': 'Running',
+              'Activity': 'Editing files',
+              'Responsibility': 'implement',
+              'Model': 'gpt-5.5',
+              'Provider': 'codex',
+              'WorkspaceMode': 'isolated',
+              'DerivedState': 'blocked_background_job',
+              'Conversation': [
+                {'Role': 'assistant', 'Text': 'I am implementing the fix.'},
+                {'Role': 'assistant', 'Text': ''},
+              ],
+            },
+          ],
+        },
+      ],
+      'agents': [
+        {
+          'agent_id': 'agent-2',
+          'status': 'completed',
+          'responsibility': 'review',
+          'error': 'model route failed',
+          'current_blocker': {'class': 'provider', 'message': 'quota hit'},
+          'conversation': [
+            {'role': 'assistant', 'text': 'Review complete.'},
+          ],
+        },
+      ],
+    });
+
+    expect(workforce.source, 'team_status');
+    expect(workforce.totalAgents, 2);
+    expect(workforce.failedAgents, 1);
+    expect(workforce.hasActiveAgents, isTrue);
+    expect(workforce.teams.single.displayName, 'Implementation team');
+    expect(workforce.teams.single.status, 'in_progress');
+    expect(workforce.teams.single.summary.running, 1);
+    expect(workforce.teams.single.agents.single.displayName, 'Builder');
+    expect(workforce.teams.single.agents.single.derivedState,
+        'blocked_background_job');
+    expect(workforce.teams.single.agents.single.conversation.single.text,
+        'I am implementing the fix.');
+    expect(workforce.agents.single.displayName, 'review');
+    expect(workforce.agents.single.status, 'failed');
+    expect(workforce.agents.single.error, 'model route failed');
+    expect(workforce.agents.single.blocker, 'provider: quota hit');
+    expect(workforce.agents.single.conversation.single.role, 'assistant');
+    expect(workforceBehaviorSnapshot(workforce), 'Builder: Editing files');
+    expect(isActiveWorkforceStatus('waiting'), isTrue);
+    expect(isActiveWorkforceStatus('completed'), isFalse);
+  });
+
+  test('workforce behavior snapshot falls back to latest agent conversation',
+      () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'name': 'Builder',
+              'status': 'running',
+              'conversation': [
+                {'role': 'assistant', 'text': 'Reading files'},
+                {'role': 'assistant', 'text': 'Applying the UI patch now'},
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      workforceBehaviorSnapshot(workforce),
+      'Builder: Applying the UI patch now',
+    );
+  });
+
+  test('workspace workforce updates only apply to tracked chats', () {
+    final staleWorkspaceWorkforce = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-old',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-old',
+              'name': 'Old worker',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+    final freshChat = ChatConversation(id: 'local-new', title: 'New chat');
+
+    expect(chatHasWorkforceTracking(freshChat), isFalse);
+    expect(
+      shouldApplyWorkforceUpdateToChat(
+        chat: freshChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: freshChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isFalse,
+    );
+
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = staleWorkspaceWorkforce;
+
+    expect(chatHasWorkforceTracking(trackedChat), isTrue);
+    expect(
+      shouldApplyWorkforceUpdateToChat(
+        chat: trackedChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: trackedChat,
+        workforce: staleWorkspaceWorkforce,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldApplyWorkforceUpdateToChat(
+        chat: trackedChat,
+        workforce: RuntimeWorkforce.fromJson({}),
+      ),
+      isFalse,
+    );
+  });
+
+  test('workspace workforce updates are scoped to tracked team ids', () {
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'team_id': 'team-current',
+            'status': 'running',
+            'agents': [
+              {
+                'agent_id': 'agent-current',
+                'name': 'Current worker',
+                'status': 'running',
+              },
+            ],
+          },
+        ],
+      });
+    final workspaceSnapshot = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-current',
+          'status': 'completed',
+          'agents': [
+            {
+              'agent_id': 'agent-current',
+              'name': 'Current worker',
+              'status': 'completed',
+            },
+          ],
+        },
+        {
+          'team_id': 'team-other-session',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-other-session',
+              'name': 'Other worker',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+
+    final scoped = scopedWorkforceForChatUpdate(
+      chat: trackedChat,
+      workforce: workspaceSnapshot,
+    );
+
+    expect(scoped.teams, hasLength(1));
+    expect(scoped.teams.single.teamId, 'team-current');
+    expect(scoped.teams.single.status, 'completed');
+    expect(scoped.teams.single.agents.single.agentId, 'agent-current');
+    expect(scoped.totalAgents, 1);
+    expect(
+      shouldApplyWorkforceUpdateToChat(chat: trackedChat, workforce: scoped),
+      isTrue,
+    );
+  });
+
+  test('workspace workforce updates ignore untracked session agents', () {
+    final trackedChat = ChatConversation(id: 'local-active', title: 'Active');
+    trackedChat.activeAssistant = ChatMessage.assistant('')
+      ..workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'team_id': 'team-current',
+            'status': 'running',
+            'agents': [
+              {'agent_id': 'agent-current', 'status': 'running'},
+            ],
+          },
+        ],
+      });
+    final otherSessionSnapshot = RuntimeWorkforce.fromJson({
+      'source': 'team_list',
+      'teams': [
+        {
+          'team_id': 'team-other-session',
+          'status': 'running',
+          'agents': [
+            {'agent_id': 'agent-other-session', 'status': 'running'},
+          ],
+        },
+      ],
+    });
+
+    final scoped = scopedWorkforceForChatUpdate(
+      chat: trackedChat,
+      workforce: otherSessionSnapshot,
+    );
+
+    expect(scoped.isEmpty, isTrue);
+    expect(
+      shouldApplyWorkforceUpdateToChat(chat: trackedChat, workforce: scoped),
+      isFalse,
+    );
+  });
+
+  test('direct workforce events can start team tracking for the active chat',
+      () {
+    final freshChat = ChatConversation(id: 'local-new', title: 'New chat');
+    final directWorkforce = RuntimeWorkforce.fromJson({
+      'source': 'team_create',
+      'teams': [
+        {
+          'team_id': 'team-new',
+          'status': 'running',
+          'agents': [
+            {
+              'agent_id': 'agent-new',
+              'name': 'Builder',
+              'status': 'running',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(isDirectWorkforceEvent(directWorkforce), isTrue);
+    expect(
+      shouldApplyStreamedWorkforceToChat(
+        chat: freshChat,
+        workforce: directWorkforce,
+      ),
+      isTrue,
+    );
+  });
+
+  test('RuntimeLogSnapshot parses developer log payload', () {
+    final snapshot = RuntimeLogSnapshot.fromJson({
+      'sources': [
+        {
+          'kind': 'process',
+          'path': '/tmp/tastecode.jsonl',
+          'exists': true,
+          'size': 42,
+          'modified': '2026-05-05T10:00:01Z'
+        }
+      ],
+      'lines': [
+        {
+          'kind': 'process',
+          'source': '/tmp/tastecode.jsonl',
+          'timestamp': '2026-05-05T10:00:00Z',
+          'level': 'ERROR',
+          'message': 'tool.failed',
+          'line': '{"msg":"tool.failed"}'
+        }
+      ],
+    });
+
+    expect(snapshot.sources.single.exists, isTrue);
+    expect(snapshot.sources.single.size, 42);
+    expect(snapshot.lines.single.level, 'ERROR');
+    expect(logLevelColor('ERROR'), isNot(logLevelColor('INFO')));
+    expect(compactLogTimestamp('2026-05-05T10:00:00Z'), isNotEmpty);
+    expect(formatDeveloperLogSource(snapshot.sources.single),
+        contains('/tmp/tastecode.jsonl'));
+    expect(formatDeveloperLogEntry(snapshot.lines.single),
+        contains('raw: {"msg":"tool.failed"}'));
+    expect(formatDeveloperLogs(snapshot.lines), contains('tool.failed'));
+  });
+
+  test('RuntimeLogSnapshot sorts developer logs newest first', () {
+    final snapshot = RuntimeLogSnapshot.fromJson({
+      'lines': [
+        {
+          'timestamp': '2026-05-05T10:00:00Z',
+          'level': 'INFO',
+          'message': 'old',
+        },
+        {
+          'timestamp': '2026-05-05T10:02:00Z',
+          'level': 'ERROR',
+          'message': 'new',
+        },
+        {
+          'timestamp': '',
+          'level': 'WARNING',
+          'message': 'untimed',
+        },
+      ],
+    });
+
+    expect(snapshot.lines.map((line) => line.message), [
+      'new',
+      'old',
+      'untimed',
+    ]);
+  });
+
+  test('developer log level filters normalize error info and warning', () {
+    final logs = [
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'ERROR',
+        message: 'failed',
+        line: '',
+      ),
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'INFOR',
+        message: 'detail',
+        line: '',
+      ),
+      RuntimeLogEntry(
+        kind: 'process',
+        source: '',
+        timestamp: '',
+        level: 'WARNING',
+        message: 'risky',
+        line: '',
+      ),
+    ];
+
+    expect(
+      logs
+          .where((entry) => developerLogMatchesLevelFilter(entry, {'info'}))
+          .map((entry) => entry.message),
+      ['detail'],
+    );
+    expect(
+      logs
+          .where((entry) => developerLogMatchesLevelFilter(entry, {
+                'error',
+                'warning',
+              }))
+          .map((entry) => entry.message),
+      ['failed', 'risky'],
+    );
+  });
+
+  test('RuntimeLogSnapshot handles unavailable developer log endpoint', () {
+    final snapshot = RuntimeLogSnapshot.endpointUnavailable();
+
+    expect(snapshot.sources, isEmpty);
+    expect(snapshot.lines, isEmpty);
+    expect(isDeveloperLogsEndpointUnavailable(snapshot.error), isTrue);
+    expect(isDeveloperLogsEndpointUnavailable('HTTP 404: 404 page not found'),
+        isTrue);
+  });
+
+  test('ChatMessage preserves conversation element order', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    final tool = RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    message.appendText('First answer.\n');
+    message.upsertTool(tool);
+    message.appendText('Second answer.');
+    message.appendAsk(RuntimeAsk(
+      id: 'ask-1',
+      question: 'Pick one',
+      options: const ['A', 'B'],
+      multiple: false,
+    ));
+    message.upsertTool(RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '{"content":"done"}',
+      isError: false,
+      running: false,
+    ));
+
+    expect(
+      message.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+        ConversationElementKind.text,
+        ConversationElementKind.ask,
+      ],
+    );
+    expect(message.displayElements[1].tool?.running, isFalse);
+    expect(message.text, 'First answer.\nSecond answer.');
+  });
+
+  test('ChatMessage inserts late assistant output before existing tools', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    message.insertTextBeforeToolsWhenEmpty('I will inspect README first.');
+
+    expect(
+      message.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+      ],
+    );
+    expect(message.displayElements.first.text, 'I will inspect README first.');
+  });
+
+  test('parseDiffFileSummaries groups additions and removals by file', () {
+    final files = parseDiffFileSummaries('''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1 +1,2 @@
+-old
++new
++more
+diff --git a/test/app_test.dart b/test/app_test.dart
+--- a/test/app_test.dart
++++ b/test/app_test.dart
+@@ -3 +3 @@
++added
+''');
+
+    expect(files, hasLength(2));
+    expect(files.first.path, 'lib/main.dart');
+    expect(files.first.added, 2);
+    expect(files.first.removed, 1);
+    expect(files.last.path, 'test/app_test.dart');
+    expect(files.last.added, 1);
+    expect(files.last.removed, 0);
+  });
+
+  test('parsePatchFileSummaries groups apply patch changes by file', () {
+    final files = parsePatchFileSummaries('''
+*** Begin Patch
+*** Update File: lib/main.dart
+@@
+-old
++new
+*** Add File: lib/new.dart
++void main() {}
++// done
+*** End Patch
+''');
+
+    expect(files, hasLength(2));
+    expect(files.first.path, 'lib/main.dart');
+    expect(files.first.added, 1);
+    expect(files.first.removed, 1);
+    expect(files.last.path, 'lib/new.dart');
+    expect(files.last.added, 2);
+    expect(files.last.removed, 0);
+  });
+
+  test('parseReviewDiffFiles preserves code rows and diff line numbers', () {
+    final files = parseReviewDiffFiles('''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -10,3 +10,4 @@
+ context
+-old
++new
++more
+ tail
+''');
+
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/main.dart');
+    expect(files.single.added, 2);
+    expect(files.single.removed, 1);
+    expect(files.single.lines.first.kind, ReviewDiffLineKind.collapsed);
+    expect(files.single.lines.first.text, '9 unmodified lines');
+    expect(files.single.lines[1].newNumber, 10);
+    expect(files.single.lines[2].kind, ReviewDiffLineKind.removed);
+    expect(files.single.lines[2].oldNumber, 11);
+    expect(files.single.lines[3].kind, ReviewDiffLineKind.added);
+    expect(files.single.lines[3].newNumber, 11);
+  });
+
+  test('selecting latest-turn file switches review scope from default branch',
+      () {
+    const rawDiff = '''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1 +1 @@
+-old
++new
+''';
+    const summary = TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/main.dart', added: 1, removed: 1),
+      ],
+      rawDiff: rawDiff,
+    );
+
+    expect(
+      reviewScopeForSelectedArtifact(
+        currentScope: ReviewDiffScope.defaultBranch,
+        selectedPath: '/repo/lib/main.dart',
+        latestTurnSummary: summary,
+      ),
+      ReviewDiffScope.latestTurn,
+    );
+    expect(
+      reviewScopeForSelectedArtifact(
+        currentScope: ReviewDiffScope.defaultBranch,
+        selectedPath: 'lib/other.dart',
+        latestTurnSummary: summary,
+      ),
+      ReviewDiffScope.defaultBranch,
+    );
+  });
+
+  test('buildTurnToolSummary reports changed files and raw diffs', () {
+    const rawDiff = '''
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1 +1 @@
+-old
++new
+''';
+    final summary = buildTurnToolSummary([
+      RuntimeTool(
+        id: 'read-1',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '{"content":"hello"}',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'write-1',
+        name: 'write_file',
+        input: '{"path":"lib/main.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/main.dart","addedLines":5,"removedLines":1}]}',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'bash-1',
+        name: 'bash',
+        input: '{"command":"go test ./..."}',
+        output: rawDiff,
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(summary.hasChanges, isTrue);
+    expect(summary.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'lib/main.dart');
+    expect(summary.added, 6);
+    expect(summary.removed, 2);
+    expect(summary.rawDiff, rawDiff);
+  });
+
+  test('buildTurnToolSummary reports markdown file writes', () {
+    final summary = buildTurnToolSummary([
+      RuntimeTool(
+        id: 'write-md-1',
+        name: 'write_file',
+        input: '{"path":"docs/notes.md","content":"# Notes\\nUpdated\\n"}',
+        output: '{"success":true}',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(summary.hasChanges, isTrue);
+    expect(summary.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'docs/notes.md');
+    expect(summary.changedFiles.single.added, 2);
+  });
+
+  test('latestTurnChangeSummary includes markdown-only assistant turns', () {
+    final message = ChatMessage.assistant('Updated docs')
+      ..upsertTool(RuntimeTool(
+        id: 'edit-md-1',
+        name: 'edit_file',
+        input: '{"path":"README.md","content":"# TasteCode\\n"}',
+        output: '{"success":true}',
+        isError: false,
+        running: false,
+      ));
+
+    final summary = latestTurnChangeSummary([
+      ChatMessage.user('update README'),
+      message,
+    ]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.single.path, 'README.md');
+  });
+
+  test('buildTurnPatchForApply converts structured file patches', () {
+    final tool = RuntimeTool(
+      id: 'edit-1',
+      name: 'edit_file',
+      input: '{"path":"lib/main.dart"}',
+      output: jsonEncode({
+        'filePath': '/repo/lib/main.dart',
+        'type': 'update',
+        'structuredPatch': [
+          {
+            'oldStart': 1,
+            'oldLines': 2,
+            'newStart': 1,
+            'newLines': 2,
+            'lines': [' keep', '-old', '+new'],
+          },
+        ],
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final patch = buildTurnPatchForApply(
+      summary: null,
+      tools: [tool],
+      workspacePath: '/repo',
+    );
+
+    expect(patch, contains('diff --git a/lib/main.dart b/lib/main.dart'));
+    expect(patch, contains('--- a/lib/main.dart'));
+    expect(patch, contains('+++ b/lib/main.dart'));
+    expect(patch, contains('@@ -1,2 +1,2 @@'));
+    expect(patch, contains('-old'));
+    expect(patch, contains('+new'));
+  });
+
+  test('buildTurnToolSummary preserves structured patch diff lines', () {
+    final summary = buildTurnToolSummary(
+      [
+        RuntimeTool(
+          id: 'edit-1',
+          name: 'edit_file',
+          input: '{"path":"/repo/lib/main.dart"}',
+          output: jsonEncode({
+            'filePath': '/repo/lib/main.dart',
+            'type': 'update',
+            'structuredPatch': [
+              {
+                'oldStart': 10,
+                'oldLines': 2,
+                'newStart': 10,
+                'newLines': 3,
+                'lines': [' keep', '-old', '+new', '+more'],
+              },
+            ],
+          }),
+          isError: false,
+          running: false,
+        ),
+      ],
+      workspacePath: '/repo',
+    );
+
+    expect(summary.rawDiff,
+        contains('diff --git a/lib/main.dart b/lib/main.dart'));
+    final files = parseReviewDiffFiles(summary.rawDiff);
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/main.dart');
+    expect(files.single.added, 2);
+    expect(files.single.removed, 1);
+    expect(files.single.lines.any((line) => line.text == 'new'), isTrue);
+  });
+
+  test('gitPatchForApply strips non-patch preamble', () {
+    final patch = gitPatchForApply('''
+tool output
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-old
++new
+''');
+
+    expect(patch.startsWith('diff --git'), isTrue);
+    expect(patch, isNot(contains('tool output')));
+  });
+
+  test('latestTurnChangeSummary uses the newest assistant turn with changes',
+      () {
+    final older = ChatMessage.assistant('Older turn')
+      ..upsertTool(RuntimeTool(
+        id: 'write-old',
+        name: 'write_file',
+        input: '{"path":"lib/old.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/old.dart","addedLines":2,"removedLines":0}]}',
+        isError: false,
+        running: false,
+      ));
+    final latest = ChatMessage.assistant('Latest turn')
+      ..upsertTool(RuntimeTool(
+        id: 'write-new',
+        name: 'write_file',
+        input: '{"path":"lib/new.dart"}',
+        output:
+            '{"changedFiles":[{"path":"lib/new.dart","addedLines":7,"removedLines":3}]}',
+        isError: false,
+        running: false,
+      ));
+
+    final summary = latestTurnChangeSummary([
+      ChatMessage.user('first'),
+      older,
+      ChatMessage.user('second'),
+      latest,
+    ]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles, hasLength(1));
+    expect(summary.changedFiles.single.path, 'lib/new.dart');
+    expect(summary.added, 7);
+    expect(summary.removed, 3);
+
+    final noChange = ChatMessage.assistant('No changes')
+      ..upsertTool(RuntimeTool(
+        id: 'read-latest',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '{"content":"hello"}',
+        isError: false,
+        running: false,
+      ));
+
+    final noChangeSummary = latestTurnChangeSummary([older, latest, noChange]);
+
+    expect(noChangeSummary, isNotNull);
+    expect(noChangeSummary!.changedFiles.single.path, 'lib/new.dart');
+    expect(noChangeSummary.added, 7);
+    expect(noChangeSummary.removed, 3);
+  });
+
+  test('extractTodoListItems reads plan tool input', () {
+    final todos = extractTodoListItems([
+      RuntimeTool(
+        id: '1',
+        name: 'update_plan',
+        input:
+            '{"plan":[{"step":"Wire tool rows","status":"completed"},{"step":"Show todo popup","status":"in_progress"}]}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(todos, hasLength(2));
+    expect(todos.first.content, 'Wire tool rows');
+    expect(todos.first.status, TodoStatus.completed);
+    expect(todos.last.status, TodoStatus.inProgress);
+  });
+
+  test('extractTodoListItems prefers latest todo_write newTodos', () {
+    final todos = extractTodoListItems([
+      RuntimeTool(
+        id: 'latest',
+        name: 'todo_write',
+        input:
+            '{"todos":[{"content":"Wire popup","activeForm":"Wiring popup","status":"pending"}]}',
+        output:
+            '{"oldTodos":[{"content":"Old task","status":"in_progress"}],"newTodos":[{"content":"Wire popup","activeForm":"Wiring popup","status":"in_progress"},{"content":"Run tests","status":"pending"}]}',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'older',
+        name: 'update_plan',
+        input: '{"plan":[{"step":"Old task","status":"in_progress"}]}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(todos, hasLength(2));
+    expect(todos.first.content, 'Wire popup');
+    expect(todos.first.status, TodoStatus.inProgress);
+    expect(todos.last.content, 'Run tests');
+  });
+
+  test('buildTodoProgress computes sidebar progress', () {
+    final progress = buildTodoProgress([
+      const TodoListItem(content: 'Done', status: TodoStatus.completed),
+      const TodoListItem(content: 'Active', status: TodoStatus.inProgress),
+      const TodoListItem(content: 'Pending', status: TodoStatus.pending),
+    ]);
+
+    expect(progress.total, 3);
+    expect(progress.completed, 1);
+    expect(progress.inProgress, 1);
+    expect(progress.pending, 1);
+    expect(progress.percent, closeTo(1 / 3, 0.001));
+  });
+
+  test('activeTodoPopupTodos only shows active incomplete turn todos', () {
+    final liveTodos = activeTodoPopupTodos(
+      const [
+        TodoListItem(content: 'Done', status: TodoStatus.completed),
+        TodoListItem(content: 'Active', status: TodoStatus.inProgress),
+      ],
+      turnActive: true,
+    );
+
+    expect(liveTodos, hasLength(2));
+    expect(
+      activeTodoPopupTodos(liveTodos, turnActive: false),
+      isEmpty,
+    );
+    expect(
+      activeTodoPopupTodos(
+        const [TodoListItem(content: 'Done', status: TodoStatus.completed)],
+        turnActive: true,
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('TodoListItem parses persisted tastecode todo JSON', () {
+    final todo = TodoListItem.fromJson({
+      'content': 'Wire right sidebar',
+      'activeForm': 'Wiring right sidebar',
+      'status': 'in-progress',
+    });
+
+    expect(todo.content, 'Wire right sidebar');
+    expect(todo.activeForm, 'Wiring right sidebar');
+    expect(todo.status, TodoStatus.inProgress);
+  });
+
+  test('PluginSummaryItem parses plugin manager payload', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'gsd@bundled',
+      'name': 'gsd',
+      'version': '1.0.0',
+      'description': 'planning plugin',
+      'kind': 'bundled',
+      'enabled': true,
+      'state': 'validated',
+      'toolCount': 2,
+      'root': '/plugins/gsd',
+    });
+
+    expect(plugin.id, 'gsd@bundled');
+    expect(plugin.name, 'gsd');
+    expect(plugin.enabled, isTrue);
+    expect(plugin.toolCount, 2);
+  });
+
+  test('mergeTodoLists overlays transient updates on persisted todos', () {
+    final merged = mergeTodoLists(
+      const [
+        TodoListItem(content: 'Wire sidebar', status: TodoStatus.pending),
+        TodoListItem(content: 'Run tests', status: TodoStatus.pending),
+      ],
+      const [
+        TodoListItem(content: 'Wire sidebar', status: TodoStatus.completed),
+      ],
+    );
+
+    expect(merged, hasLength(2));
+    expect(merged.first.content, 'Wire sidebar');
+    expect(merged.first.status, TodoStatus.completed);
+  });
+
+  test('toolTitle simplifies file tools', () {
+    final tool = RuntimeTool(
+      id: '2',
+      name: 'edit_file',
+      input: '{"filePath":"clients/flutter/tastecode_ui/lib/main.dart"}',
+      output: '',
+      isError: false,
+      running: false,
+    );
+
+    expect(toolTitle(tool), 'edit main.dart');
+  });
+
+  test('buildToolLineSummary displays read file target', () {
+    final tool = RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"filePath":"docs/README.md"}',
+      output: '',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'read README.md');
+    expect(summary.meta, isEmpty);
+    expect(summary.filePath, 'docs/README.md');
+  });
+
+  test('raw detail actions are hidden for search tools', () {
+    final searchTool = RuntimeTool(
+      id: 'grep-1',
+      name: 'grep_search',
+      input: '{"pattern":"TurnActivitySummary"}',
+      output: '{"numMatches":2,"numFiles":1}',
+      isError: false,
+      running: false,
+    );
+    final readTool = RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"filePath":"docs/README.md"}',
+      output: '{"content":"hello"}',
+      isError: false,
+      running: false,
+    );
+
+    expect(showToolRawDetailActions(searchTool), isFalse);
+    expect(showToolRawDetailActions(readTool), isTrue);
+  });
+
+  test('buildTurnActivitySummaryDisplay uses latest tool as loop label', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input:
+              '{"path":"clients/flutter/tastecode_ui/lib/src/components/conversation.dart"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'grep-1',
+          name: 'grep_search',
+          input: '{"pattern":"TurnActivitySummary"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'edit-1',
+          name: 'edit_file',
+          input:
+              '{"path":"clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart"}',
+          output:
+              '{"changedFiles":[{"path":"clients/flutter/tastecode_ui/lib/src/domain/presentation_helpers.dart","addedLines":5,"removedLines":1}],"status":"ok"}',
+          isError: false,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.toolCount, 3);
+    expect(display.changedFileCount, 1);
+    expect(display.status, TurnActivityStatus.success);
+    expect(
+      display.collapsedLabel,
+      'edited presentation_helpers.dart · 3 tools · 1 file changed · +5 -1 · success',
+    );
+    expect(display.tools.map((tool) => tool.title), [
+      'read conversation.dart',
+      'search TurnActivitySummary',
+      'edited presentation_helpers.dart',
+    ]);
+  });
+
+  test('buildTurnActivitySummaryDisplay keeps one display for running loop',
+      () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input: '{"path":"README.md"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'bash-1',
+          name: 'bash',
+          input: '{"command":"flutter test"}',
+          output: '',
+          isError: false,
+          running: true,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 2);
+    expect(display.status, TurnActivityStatus.running);
+    expect(display.collapsedLabel, 'running flutter test · 2 tools · running');
+  });
+
+  test('buildTurnActivitySummaryDisplay reports failed loop status', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input: '{"path":"README.md"}',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'bash-1',
+          name: 'bash',
+          input: '{"command":"false"}',
+          output: '{"exitCode":1}',
+          isError: true,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.toolCount, 2);
+    expect(display.status, TurnActivityStatus.failed);
+    expect(display.collapsedLabel, 'run false · 2 tools · failed');
+  });
+
+  test('buildTurnActivitySummaryDisplay safely labels malformed loop tools',
+      () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'bad-1',
+          name: 'custom_tool',
+          input: '{not-json',
+          output: '',
+          isError: false,
+          running: false,
+        ),
+      ],
+      summary: null,
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 1);
+    expect(display.collapsedLabel, isNotEmpty);
+    expect(display.collapsedLabel, isNot(contains('{not-json')));
+  });
+
+  test('buildTurnActivitySummaryDisplay handles file-only activity', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: const [],
+      summary: const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/a.dart', added: 3, removed: 0),
+          DiffFileSummary(path: 'lib/b.dart', added: 0, removed: 2),
+        ],
+      ),
+    );
+
+    expect(display.hasActivity, isTrue);
+    expect(display.toolCount, 0);
+    expect(display.changedFileCount, 2);
+    expect(display.status, TurnActivityStatus.none);
+    expect(display.collapsedLabel, '2 files changed · +3 -2');
+  });
+
+  test('groupToolDisplayItems keeps execution and file changes independent',
+      () {
+    final groups = groupToolDisplayItems([
+      RuntimeTool(
+        id: 'read-1',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'grep-1',
+        name: 'grep_search',
+        input: '{"pattern":"TODO"}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'bash-1',
+        name: 'bash',
+        input: '{"command":"go test ./..."}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'run-1',
+        name: 'run_command',
+        input: '{"command":"npm test"}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+      RuntimeTool(
+        id: 'edit-1',
+        name: 'edit_file',
+        input: '{"path":"lib/main.dart"}',
+        output: '',
+        isError: false,
+        running: false,
+      ),
+    ]);
+
+    expect(groups, hasLength(4));
+    expect(groups.first.exploring, isTrue);
+    expect(groups.first.tools, hasLength(2));
+    expect(explorationToolLabel(groups.first.tools.first), 'read README.md');
+    expect(explorationToolLabel(groups.first.tools[1]), 'search TODO');
+    expect(groups[1].independent, isTrue);
+    expect(groups[1].tools.single.name, 'bash');
+    expect(groups[2].independent, isTrue);
+    expect(groups[2].tools.single.name, 'run_command');
+    expect(groups.last.independent, isTrue);
+    expect(groups.last.tools.single.name, 'edit_file');
+  });
+
+  test('create file tools render as independent changes', () {
+    final tool = RuntimeTool(
+      id: 'create-1',
+      name: 'create_file',
+      input: '{"path":"lib/app.dart","content":"void main() {}\\n"}',
+      output: '{}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(isFileChangeTool(tool), isTrue);
+    expect(summary.title, 'created app.dart');
+    expect(summary.added, 1);
+  });
+
+  test('patch tools render as independent file changes', () {
+    final tool = RuntimeTool(
+      id: 'patch-1',
+      name: 'apply_patch',
+      input:
+          '*** Begin Patch\n*** Update File: lib/main.dart\n@@\n-old\n+new\n*** End Patch',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    final groups = groupToolDisplayItems([tool]);
+    final summary = buildToolLineSummary(tool);
+    expect(groups.single.independent, isTrue);
+    expect(summary.title, 'edited main.dart');
+  });
+
+  test('buildToolLineSummary counts structured file changes', () {
+    final tool = RuntimeTool(
+      id: '3',
+      name: 'edit_file',
+      input: '{"path":"lib/main.dart"}',
+      output:
+          '{"filePath":"lib/main.dart","structuredPatch":[{"lines":[" keep","-old","+new","+more"]}]}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'edited main.dart');
+    expect(summary.filePath, 'lib/main.dart');
+    expect(summary.added, 2);
+    expect(summary.removed, 1);
+  });
+
+  test('tool result update preserves original command input', () {
+    final message = ChatMessage.assistant('');
+    message.upsertTool(RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '{"command":"go test ./..."}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    message.upsertTool(RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '',
+      output: '{"exitCode":0,"durationMs":1250}',
+      isError: false,
+      running: false,
+    ));
+
+    final tool = message.displayElements.single.tool!;
+    final summary = buildToolLineSummary(tool);
+    expect(tool.input, contains('go test ./...'));
+    expect(summary.title, 'run go test ./...');
+    expect(summary.meta, contains('success'));
+    expect(summary.meta, contains('1.3s'));
+  });
+
+  test('write tools use nested output file path and execution metadata', () {
+    final tool = RuntimeTool(
+      id: 'write-1',
+      name: 'write_file',
+      input: '',
+      output:
+          '{"changedFiles":[{"path":"lib/main.dart","addedLines":5,"removedLines":1}],"durationMs":80,"status":"ok"}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'wrote main.dart');
+    expect(summary.filePath, 'lib/main.dart');
+    expect(summary.added, 5);
+    expect(summary.removed, 1);
+    expect(summary.meta, contains('success'));
+    expect(summary.meta, contains('80ms'));
+  });
+
+  test('write file output displays review-friendly result instead of JSON', () {
+    final tool = RuntimeTool(
+      id: 'write-review-1',
+      name: 'write_file',
+      input: jsonEncode({'path': 'lib/review.dart'}),
+      output: jsonEncode({
+        'type': 'text',
+        'filePath': 'lib/review.dart',
+        'content': 'class Review {}\n',
+        'structuredPatch': [
+          {
+            'oldStart': 1,
+            'oldLines': 0,
+            'newStart': 1,
+            'newLines': 1,
+            'lines': ['+class Review {}'],
+          }
+        ],
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(preview, 'lib/review.dart · written · +1 -0 · review changes');
+    expect(details, contains('wrote review.dart'));
+    expect(details, contains('result: lib/review.dart · written'));
+    expect(details, contains('review changes'));
+    expect(details, isNot(contains('structuredPatch')));
+    expect(details, isNot(contains('"filePath"')));
+    expect(details, isNot(contains('{')));
+  });
+
+  test('edit result file payloads resolve to reviewable file changes', () {
+    final tool = RuntimeTool(
+      id: 'edit-result-1',
+      name: 'edit_file',
+      input: '{}',
+      output: jsonEncode({
+        'resultFile': 'lib/result.dart',
+        'fileChanges': [
+          {
+            'resultPath': 'lib/result.dart',
+            'additions': 3,
+            'deletions': 1,
+          }
+        ],
+        'status': 'success',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final changedFiles = extractChangedFileSummaries(tool);
+
+    expect(isFileChangeTool(tool), isTrue);
+    expect(summary.title, 'edited result.dart');
+    expect(summary.filePath, 'lib/result.dart');
+    expect(summary.added, 3);
+    expect(summary.removed, 1);
+    expect(changedFiles.single.path, 'lib/result.dart');
+  });
+
+  test('terminal tools read nested command arguments', () {
+    final tool = RuntimeTool(
+      id: 'bash-2',
+      name: 'bash',
+      input: '{"arguments":{"cmd":"npm test"}}',
+      output: '{"returnCode":1,"durationMs":900}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    expect(summary.title, 'run npm test');
+    expect(summary.meta, contains('exit 1'));
+    expect(summary.meta, contains('900ms'));
+  });
+
+  test('terminal output previews automatic missing tool install retry', () {
+    final tool = RuntimeTool(
+      id: 'bash-install',
+      name: 'bash',
+      input: '{"command":"rg TODO"}',
+      output: jsonEncode({
+        'stdout': 'src/main.go:1:TODO\n',
+        'interrupted': false,
+        'retriedAfterAutoInstall': true,
+        'autoInstall': {
+          'missingCommand': 'rg',
+          'package': 'ripgrep',
+          'manager': 'brew',
+          'attempted': true,
+          'succeeded': true,
+        },
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(preview, contains('installed rg with brew'));
+    expect(details, contains('install: installed rg with brew'));
+  });
+
+  test('bash traceback with exit_code is displayed as command failure', () {
+    final tool = RuntimeTool(
+      id: 'bash-python-error',
+      name: 'bash',
+      input: jsonEncode({
+        'command':
+            'python3 - <<\'PY\'\nfrom pathlib import Path\nPath(\'missing.txt\').read_text()\nPY',
+      }),
+      output: jsonEncode({
+        'stdout':
+            'Traceback (most recent call last):\n  File "<stdin>", line 3, in <module>\nFileNotFoundError: [Errno 2] No such file or directory: missing.txt\n',
+        'stderr': '',
+        'interrupted': false,
+        'returnCodeInterpretation': 'exit_code:1',
+      }),
+      isError: false,
+      running: false,
+    );
+
+    expect(toolLineStatusText(tool), 'exit 1');
+    expect(toolLineFailed(tool), isTrue);
+    expect(toolLineSucceeded(tool), isFalse);
+    expect(toolOutputPreview(tool), contains('exit 1'));
+    expect(toolOutputPreview(tool), isNot(contains('timeout')));
+  });
+
+  test('toolOutputPreview avoids raw JSON in compact detail', () {
+    final tool = RuntimeTool(
+      id: 'generic-1',
+      name: 'unknown_tool',
+      input: '{}',
+      output:
+          '{"status":"ok","items":[{"id":1},{"id":2}],"metadata":{"source":"test"}}',
+      isError: false,
+      running: false,
+    );
+
+    final preview = toolOutputPreview(tool);
+    expect(preview, contains('status ok'));
+    expect(preview, contains('items 2 items'));
+    expect(preview, isNot(contains('{')));
+    expect(preview, isNot(contains('"status"')));
+  });
+
+  test('tool friendly details avoid implementation JSON', () {
+    final tool = RuntimeTool(
+      id: 'bash-1',
+      name: 'bash',
+      input: '{"command":"go test ./...","allowedMounts":["/tmp"]}',
+      output: '{"exitCode":0,"stdout":"ok\\n","stderr":"","durationMs":42}',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(summary.title, 'run go test ./...');
+    expect(details, contains('command: go test ./...'));
+    expect(details, contains('result: success'));
+    expect(details, isNot(contains('allowedMounts')));
+    expect(details, isNot(contains('"command"')));
+    expect(details, isNot(contains('{')));
+  });
+
+  test('composePromptWithAttachments appends local file references', () {
+    final prompt = composePromptWithAttachments('Review this', [
+      ChatAttachment.fromPath('/tmp/screenshot.png'),
+      ChatAttachment.fromPath('/tmp/notes.md'),
+    ]);
+
+    expect(prompt, contains('Review this'));
+    expect(
+      prompt,
+      contains('- uploaded image "screenshot.png": /tmp/screenshot.png'),
+    );
+    expect(prompt, contains('- uploaded file "notes.md": /tmp/notes.md'));
+    expect(prompt, contains('temporary uploaded file paths'));
+    expect(prompt, contains('Do not access or infer the original'));
+    expect(isImageAttachmentPath('/tmp/screenshot.png'), isTrue);
+    expect(isImageAttachmentPath('/tmp/notes.md'), isFalse);
+  });
+
+  test('temporary chat attachments copy uploads and cleanup temp files',
+      () async {
+    final dir = await io.Directory.systemTemp.createTemp('tc-ui-upload-test-');
+    try {
+      final source = io.File(joinWorkspacePath(dir.path, ['notes.md']));
+      await source.writeAsString('private notes\n');
+      final uploadRoot = io.Directory(joinWorkspacePath(dir.path, ['uploads']));
+
+      final attachment = await createTemporaryChatAttachmentFromPath(
+        source.path,
+        uploadRoot: uploadRoot.path,
+      );
+
+      expect(attachment.temporary, isTrue);
+      expect(attachment.name, 'notes.md');
+      expect(attachment.path, isNot(source.path));
+      expect(attachment.path, startsWith(uploadRoot.path));
+      expect(await io.File(attachment.path).readAsString(), 'private notes\n');
+
+      await deleteTemporaryChatAttachments([attachment]);
+
+      expect(await source.exists(), isTrue);
+      expect(await io.File(attachment.path).exists(), isFalse);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('upload file names are sanitized and unique', () async {
+    final dir = await io.Directory.systemTemp.createTemp('tc-ui-upload-name-');
+    try {
+      expect(sanitizeUploadFileName('bad:name?.txt'), 'bad_name_.txt');
+      expect(sanitizeUploadFileName('../secret.txt'), 'secret.txt');
+
+      final first = await uniqueUploadFilePath(dir.path, 'notes.md');
+      await io.File(first).writeAsString('one');
+      final second = await uniqueUploadFilePath(dir.path, 'notes.md');
+
+      expect(first.endsWith('/notes.md'), isTrue);
+      expect(second.endsWith('/notes-1.md'), isTrue);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('QueuedChatInput preview prefers display text', () {
+    final queued = QueuedChatInput(
+      id: 1,
+      input: 'Attached files:\n- file "notes.md": /tmp/notes.md',
+      displayText: 'Review attached notes',
+      attachments: [ChatAttachment.fromPath('/tmp/notes.md')],
+    );
+
+    expect(queued.preview, 'Review attached notes');
+    expect(visibleQueuedInputText(queued), 'Review attached notes');
+    expect(queued.attachments, hasLength(1));
+  });
+
+  test('RuntimeWorkspaceList parses registry response', () {
+    final list = RuntimeWorkspaceList.fromJson({
+      'workspace': {'name': 'Demo', 'path': '/repo/demo/'},
+      'workspaces': [
+        {'name': 'Demo', 'path': '/repo/demo/'},
+        {'name': '', 'path': '/repo/other'},
+      ],
+    });
+
+    expect(list.workspace?.name, 'Demo');
+    expect(list.workspace?.path, '/repo/demo');
+    expect(list.workspaces, hasLength(2));
+    expect(list.workspaces.last.name, 'other');
+  });
+
+  test('TasteCodeApi fetchWorkspaces reads registry endpoint', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspaces': [
+          {'name': 'Demo', 'path': '/repo/demo'},
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.fetchWorkspaces();
+
+    expect(client.method, 'GET');
+    expect(client.path, '/api/workspaces');
+    expect(list.workspaces.single.name, 'Demo');
+  });
+
+  test('TasteCodeApi addWorkspace posts registry payload', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspace': {'name': 'Demo', 'path': '/repo/demo'},
+        'workspaces': [
+          {'name': 'Demo', 'path': '/repo/demo'},
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.addWorkspace(name: 'Demo', path: '/repo/demo');
+
+    expect(client.method, 'POST');
+    expect(client.path, '/api/workspaces');
+    expect(client.body, {'name': 'Demo', 'path': '/repo/demo'});
+    expect(list.workspace?.path, '/repo/demo');
+  });
+
+  test('TasteCodeApi removeWorkspace deletes registry payload', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'workspace': {'name': 'Demo', 'path': '/repo/demo'},
+        'workspaces': const [],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime', client: client);
+
+    final list = await api.removeWorkspace(path: '/repo/demo');
+
+    expect(client.method, 'DELETE');
+    expect(client.path, '/api/workspaces');
+    expect(client.body, {'path': '/repo/demo'});
+    expect(list.workspace?.path, '/repo/demo');
+    expect(list.workspaces, isEmpty);
+  });
+
+  test('workspace registry unavailable errors are detected for local fallback',
+      () {
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(404, '404 page not found'),
+      ),
+      isTrue,
+    );
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(405, r'{"error":"method not allowed"}'),
+      ),
+      isTrue,
+    );
+    expect(
+      isWorkspaceRegistryUnavailable(
+        TasteCodeApiException(
+            400, r'{"error":"Project folder does not exist"}'),
+      ),
+      isFalse,
+    );
+  });
+
+  test('mergeSidebarProjects keeps runtime first and deduplicates saved paths',
+      () {
+    final projects = mergeSidebarProjects(
+      runtimeWorkspacePath: '/repo/runtime',
+      activeWorkspacePath: '/repo/other',
+      savedProjects: const [
+        SidebarProject(name: 'Runtime duplicate', path: '/repo/runtime/'),
+        SidebarProject(name: 'Other', path: '/repo/other/'),
+        SidebarProject(name: 'Other duplicate', path: '/repo/other'),
+      ],
+    );
+
+    expect(projects.map((project) => project.path), [
+      '/repo/runtime',
+      '/repo/other',
+    ]);
+    expect(projects.first.runtime, isTrue);
+    expect(projects.last.active, isTrue);
+  });
+  test('terminal helpers format prompt and strip ANSI codes', () {
+    expect(terminalPrompt('/Users/dev/workspace/taste-code'), 'taste-code');
+    expect(stripAnsiCodes('\u001b[31merror\u001b[0m'), 'error');
+  });
+
+  test('RuntimeProviderChoice parses provider menu payload', () {
+    final choice = RuntimeProviderChoice.fromJson({
+      'id': 'codex',
+      'label': 'codex',
+      'provider': 'openai',
+      'model': 'gpt-5.5',
+      'baseUrl': 'https://chatgpt.com/backend-api/codex/responses',
+      'auth': 'oauth',
+      'available': true,
+      'active': true,
+      'detail': 'OAuth ready',
+    });
+
+    expect(choice.displayName, 'codex');
+    expect(choice.summary, 'openai · gpt-5.5 · oauth');
+    expect(choice.available, isTrue);
+    expect(choice.active, isTrue);
+
+    final session = RuntimeSession(
+      model: 'gpt-5.5',
+      provider: 'codex',
+      sessionId: 'session-1',
+      autosavePath: '',
+      permissionMode: 'danger-full-access',
+      cwd: '/repo',
+      providerHealth: '',
+      providerError: '',
+      contextUsed: 1,
+      contextMax: 256000,
+    );
+    expect(composerProviderLabel(session, 'ready'), 'codex');
+    expect(composerModelLabel(session), 'gpt-5.5');
+    expect(activeProviderChoice([choice], session)?.id, 'codex');
+    expect(composerModelChoices(session, [choice], ['gpt-5.5', 'o4-mini']),
+        ['gpt-5.5', 'o4-mini']);
+    expect(markActiveProviderChoice([choice], 'local').single.active, isFalse);
+
+    final expiredCodex = RuntimeProviderChoice.fromJson({
+      'id': 'chatgpt',
+      'label': 'ChatGPT',
+      'provider': 'openai',
+      'model': 'gpt-5.5',
+      'auth': 'oauth',
+      'available': false,
+      'detail': 'OAuth token expired',
+    });
+    expect(expiredCodex.canReauthorizeOAuth, isTrue);
+  });
+  test('RuntimeDiff parses branch baseline metadata and warning', () {
+    final diff = RuntimeDiff.fromJson({
+      'diff': 'diff --git a/a b/a',
+      'hasChanges': true,
+      'truncated': false,
+      'baseRef': 'abcdef1234567890',
+      'headRef': 'fedcba9876543210',
+      'defaultBranch': 'origin/main',
+      'warning':
+          'Review baseline unavailable; showing working tree changes only.',
+    });
+
+    expect(diff.hasChanges, isTrue);
+    expect(diff.baseRef, 'abcdef1234567890');
+    expect(diff.headRef, 'fedcba9876543210');
+    expect(diff.defaultBranch, 'origin/main');
+    expect(diff.warning, contains('baseline unavailable'));
+  });
+
+  test('parseTurnSummaryPayload reads git-derived changed files', () {
+    final summary = parseTurnSummaryPayload({
+      'turnDiff': {
+        'files': [
+          {'path': 'lib/main.dart', 'added': 3, 'removed': 1},
+          {'path': 'lib/feature.dart', 'additions': 5, 'deletions': 0},
+        ],
+      },
+    });
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles, hasLength(2));
+    expect(summary.changedFiles.first.path, 'lib/main.dart');
+    expect(summary.added, 8);
+    expect(summary.removed, 1);
+  });
+
+  test('RuntimeSubmitResult exposes turn summary payload', () {
+    final result = RuntimeSubmitResult.fromJson({
+      'output': '',
+      'tools': [],
+      'context': {'used': 1, 'max': 2},
+      'turnSummary': {
+        'changedFiles': [
+          {'path': 'README.md', 'addedLines': 2, 'removedLines': 0},
+        ],
+      },
+    });
+
+    expect(result.turnSummary, isNotNull);
+    expect(result.turnSummary!.changedFiles.single.path, 'README.md');
+  });
+
+  test('TasteCodeApiException userMessage maps pairing failures', () {
+    expect(
+      TasteCodeApiException(401, '{"error":"pairing code expired"}')
+          .userMessage,
+      contains('Pairing code expired'),
+    );
+    expect(
+      TasteCodeApiException(401, '{"error":"runtime pairing token required"}')
+          .userMessage,
+      contains('pair again'),
+    );
+  });
+
+  test('ProjectSuperpowerState parses transformer metadata', () {
+    final state = ProjectSuperpowerState.fromJson({
+      'project_id': 'proj-1',
+      'active': true,
+      'skill': 'brainstorming',
+      'mode': 'transformer',
+      'requirement': 'build pairing recovery',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'planning',
+      'selected_skills': ['brainstorming', 'writing-plans'],
+      'status': 'cleared',
+      'blocked': false,
+      'next_required': 'writing_plans_ready',
+      'milestones': {'writing_plans_ready': true},
+    });
+
+    expect(state.mode, 'transformer');
+    expect(state.requirement, 'build pairing recovery');
+    expect(state.autoClearSpecGate, isTrue);
+    expect(state.workflowStage, 'planning');
+    expect(state.selectedSkills, ['brainstorming', 'writing-plans']);
+    expect(state.isTransformer, isTrue);
+  });
+
+  test('Runtime superpower status converts to active project panel state', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'systematic-debugging',
+      'mode': 'guided',
+      'requirement': 'fix sidebar inactive status',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'debugging',
+      'gate': 'debug_gate',
+      'status': 'active',
+      'next_required': 'hypothesis_tested',
+      'blocked': true,
+      'spec_path': 'docs/spec.md',
+      'spec_commit': 'abc123',
+      'message': 'Running systematic debugging',
+      'milestones': {'context_explored': true, 'hypothesis_tested': false},
+      'selected_skills': ['systematic-debugging'],
+    });
+
+    final state = projectSuperpowerStateFromRuntimeStatus(
+      status,
+      projectId: 'proj-1',
+    );
+
+    expect(state.active, isTrue);
+    expect(state.projectId, 'proj-1');
+    expect(state.skill, 'systematic-debugging');
+    expect(state.status, 'active');
+    expect(state.nextRequired, 'hypothesis_tested');
+    expect(state.blocked, isTrue);
+    expect(state.specPath, 'docs/spec.md');
+    expect(state.specCommit, 'abc123');
+    expect(state.message, 'Running systematic debugging');
+    expect(state.milestones['context_explored'], isTrue);
+    expect(state.milestones['hypothesis_tested'], isFalse);
+    expect(state.selectedSkills, ['systematic-debugging']);
+  });
+
+  test('RuntimeSuperpowerStatus parses transformer metadata', () {
+    final status = RuntimeSuperpowerStatus.fromJson({
+      'active': true,
+      'skill': 'brainstorming',
+      'mode': 'transformer',
+      'requirement': 'build pairing recovery',
+      'auto_clear_spec_gate': true,
+      'workflow_stage': 'planning',
+      'gate': 'brainstorming_hard_gate',
+      'status': 'cleared',
+      'next_required': 'writing_plans_ready',
+      'blocked': false,
+      'message':
+          'Transformer mode auto-cleared the spec gate; writing-plans is allowed.',
+    });
+
+    expect(status.mode, 'transformer');
+    expect(status.requirement, 'build pairing recovery');
+    expect(status.autoClearSpecGate, isTrue);
+    expect(status.workflowStage, 'planning');
+    expect(status.label, 'brainstorming · transformer · cleared');
+  });
+  test('parseTurnSummaryPayload reads line-count aliases for Review Latest',
+      () {
+    final summary = parseTurnSummaryPayload({
+      'turnSummary': {
+        'changedFiles': [
+          {
+            'path': 'lib/main.dart',
+            'linesAdded': 12,
+            'linesRemoved': 5,
+          },
+          {
+            'filePath': 'lib/other.dart',
+            'insertions': 3,
+            'deleted': 1,
+          },
+        ],
+      },
+    });
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.map((file) => file.path), [
+      'lib/main.dart',
+      'lib/other.dart',
+    ]);
+    expect(summary.added, 15);
+    expect(summary.removed, 6);
+    expect(summary.totalAdded, 15);
+    expect(summary.totalRemoved, 6);
+  });
+
+  test('latestTurnChangeSummary skips trailing assistant turns without files',
+      () {
+    final changed = ChatMessage.assistant('I updated the file')
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/main.dart', added: 4, removed: 2),
+        ],
+      );
+    final trailing = ChatMessage.assistant('Done');
+
+    final summary = latestTurnChangeSummary([changed, trailing]);
+
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.single.path, 'lib/main.dart');
+    expect(summary.totalAdded, 4);
+    expect(summary.totalRemoved, 2);
+  });
+
+  test(
+      'shouldRenderStandaloneTurnSummary keeps multi-loop turn summaries visible',
+      () {
+    const summary = TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/main.dart', added: 2, removed: 1),
+      ],
+    );
+
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: false,
+        toolLoopCount: 0,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: true,
+        toolLoopCount: 1,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: true,
+        toolLoopCount: 2,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: null,
+        hasToolActivity: true,
+        toolLoopCount: 2,
+      ),
+      isFalse,
+    );
+  });
+
+  test('RuntimeTool parses and merges image asset paths', () {
+    final tool = RuntimeTool.fromJson({
+      'id': 'shot-1',
+      'name': 'macos_vm_service_screenshot',
+      'input': '{"vm_service_uri":"http://127.0.0.1:1234"}',
+      'output': '{"success":true}',
+      'imagePaths': [' /tmp/tastecode-shot.png ', ''],
+      'running': false,
+    });
+    expect(tool.imagePaths, ['/tmp/tastecode-shot.png']);
+
+    final merged = mergeRuntimeTool(
+      tool,
+      RuntimeTool.fromJson({
+        'id': 'shot-1',
+        'name': 'macos_vm_service_screenshot',
+        'output': '{"success":true,"bytes":10}',
+        'running': false,
+      }),
+    );
+    expect(merged.imagePaths, ['/tmp/tastecode-shot.png']);
+  });
+
+  test('RuntimeSettings parses structured workspace settings and secrets', () {
+    final settings = RuntimeSettings.fromJson({
+      'permissionMode': 'danger-full-access',
+      'settings': {
+        'teamAgent': {
+          'laneCount': 4,
+          'isolateWorkspace': true,
+          'privacy': 'local_only',
+          'timeoutSeconds': 900,
+          'defaultProvider': 'openai',
+          'defaultModel': 'gpt-5',
+          'defaultBaseURL': 'https://api.example.com/v1',
+          'defaultResponsibility': 'implement',
+          'defaultComplexity': 'high',
+        },
+        'monitor': {
+          'enabled': true,
+          'coordinatorURL': 'https://monitor.example.com',
+          'runtimeID': 'runtime-1',
+          'name': 'Runtime One',
+          'labels': {'team': 'dev'},
+          'snapshotIntervalMs': 4000,
+          'queueSize': 64,
+        },
+        'tailscale': {
+          'enabled': true,
+          'hostname': 'tastecode-dev',
+          'stateDir': '.tastecode/tailscale/tastecode-dev',
+          'clientID': 'ts-oauth-client',
+          'ephemeral': true,
+          'tags': ['tag:tastecode-runtime'],
+          'serveRuntimeAPI': true,
+          'serveMonitor': true,
+          'listenPort': 8765,
+          'allowFunnel': false,
+          'adminAPI': {
+            'enabled': true,
+            'tailnet': 'example.com',
+            'oauthClientID': 'admin-oauth-client',
+            'scopes': ['devices:core', 'users:read'],
+          },
+        },
+        'agentModelRouting': {'enabled': true},
+        'providers': {
+          'openai': {'model': 'gpt-5'}
+        },
+        'models': {},
+        'performance': {'agentLaneParallelism': 2},
+      },
+      'secrets': {
+        'monitor.token': {'configured': true, 'source': 'settings'},
+        'tailscale.authKey': {'configured': true, 'source': 'env'},
+        'tailscale.adminAPI.oauthClientSecret': {
+          'configured': true,
+          'source': 'settings'
+        },
+      },
+      'restartRequired': true,
+      'schemaVersion': 1,
+    });
+
+    expect(settings.workspace.settings.teamAgent.laneCount, 4);
+    expect(settings.workspace.settings.teamAgent.privacy, 'local_only');
+    expect(settings.workspace.settings.monitor.name, 'Runtime One');
+    expect(settings.workspace.settings.tailscale.enabled, isTrue);
+    expect(settings.workspace.settings.tailscale.hostname, 'tastecode-dev');
+    expect(settings.workspace.settings.tailscale.serveMonitor, isTrue);
+    expect(
+        settings.workspace.settings.tailscale.adminAPI.tailnet, 'example.com');
+    expect(settings.workspace.settings.tailscale.adminAPI.scopes,
+        ['devices:core', 'users:read']);
+    expect(settings.workspace.secrets['monitor.token']?.configured, isTrue);
+    expect(settings.workspace.secrets['tailscale.authKey']?.source, 'env');
+    expect(settings.restartRequired, isTrue);
+  });
+
+  test('WorkspaceSettingsPatch serializes structured settings only', () {
+    final patch = WorkspaceSettingsPatch(
+      settings: WorkspaceSettingsBody(
+        teamAgent: TeamAgentSettings.defaults().copyWith(laneCount: 5),
+        monitor: MonitorSettingsView.defaults().copyWith(name: 'runtime'),
+        tailscale: TailscaleSettingsView.defaults().copyWith(
+          enabled: true,
+          hostname: 'tastecode-dev',
+          adminAPI: TailscaleAdminSettingsView.defaults().copyWith(
+            enabled: true,
+            tailnet: 'example.com',
+          ),
+        ),
+        agentModelRouting: const {'enabled': true},
+        providers: const {},
+        models: const {},
+        performance: const {},
+      ),
+    );
+
+    expect(patch.toJson()['settings']['teamAgent']['laneCount'], 5);
+    expect(patch.toJson()['settings']['monitor']['name'], 'runtime');
+    expect(patch.toJson()['settings']['tailscale']['enabled'], isTrue);
+    expect(
+        patch.toJson()['settings']['tailscale']['hostname'], 'tastecode-dev');
+    expect(patch.toJson()['settings']['tailscale']['adminAPI']['tailnet'],
+        'example.com');
+  });
+
+  test('Tailnet runtime and admin read models parse JSON', () {
+    final status = TailnetRuntimeStatus.fromJson({
+      'enabled': true,
+      'state': 'online',
+      'hostname': 'tastecode-dev',
+      'tailscaleIPv4': '100.64.0.10',
+      'tailscaleIPv6': 'fd7a:115c:a1e0::1',
+      'remoteUrl': 'https://tastecode-dev.tailnet.ts.net',
+      'funnelUrl': 'https://tastecode-dev.tailnet.ts.net',
+      'authUrl': 'https://login.tailscale.com/a/abc',
+      'authMode': 'oauth',
+      'tags': ['tag:tastecode-runtime'],
+      'serveRuntimeAPI': true,
+      'serveMonitor': false,
+      'allowFunnel': true,
+    });
+    final device = TailnetDevice.fromJson({
+      'id': 'node-1',
+      'nodeId': 'n1',
+      'name': 'tastecode-dev.example.ts.net',
+      'hostname': 'tastecode-dev',
+      'user': 'dev@example.com',
+      'addresses': ['100.64.0.10'],
+      'os': 'macOS',
+      'clientVersion': '1.98.1',
+      'tags': ['tag:tastecode-runtime'],
+      'authorized': true,
+      'keyExpiryDisabled': true,
+      'lastSeen': '2026-05-11T00:00:00Z',
+      'connectedToControl': true,
+      'isEphemeral': true,
+      'advertisedRoutes': ['10.0.0.0/24'],
+      'enabledRoutes': ['10.0.0.0/24'],
+    });
+    final user = TailnetUser.fromJson({
+      'id': 'user-1',
+      'displayName': 'Dev User',
+      'loginName': 'dev@example.com',
+      'tailnetId': 'tailnet-1',
+      'created': '2026-05-10T00:00:00Z',
+      'type': 'member',
+      'role': 'admin',
+      'status': 'active',
+      'deviceCount': 2,
+      'currentlyConnected': true,
+    });
+    final key = TailnetKey.fromJson({
+      'id': 'key-1',
+      'keyType': 'auth',
+      'description': 'Runtime key',
+      'created': '2026-05-10T00:00:00Z',
+      'expires': '2026-06-10T00:00:00Z',
+      'invalid': false,
+      'scopes': ['devices:core'],
+      'tags': ['tag:tastecode-runtime'],
+      'userId': 'user-1',
+    });
+    final preview = TailnetPolicyPreview.fromJson({
+      'requiredTags': ['tag:tastecode-runtime', 'tag:tastecode-admin'],
+      'declaredTags': ['tag:tastecode-runtime'],
+      'missingTags': ['tag:tastecode-admin'],
+      'tagOwnershipChecks': [
+        {
+          'tag': 'tag:tastecode-runtime',
+          'owners': ['tag:tastecode-runtime'],
+          'declared': true,
+          'explicitlyAssignable': true,
+          'selfOwned': true,
+          'status': 'self_owned',
+        },
+        {
+          'tag': 'tag:tastecode-admin',
+          'declared': false,
+          'explicitlyAssignable': false,
+          'status': 'missing_tag',
+        }
+      ],
+      'declaredGroups': ['group:tastecode-admins'],
+      'missingReferencedGroups': ['group:missing-admins'],
+      'accessChecks': [
+        {
+          'name': 'runtime_api',
+          'destinationTag': 'tag:tastecode-runtime',
+          'port': 8765,
+          'allowed': true,
+          'matchedBy': 'acl',
+          'matchedSources': ['group:tastecode-admins'],
+        }
+      ],
+      'labelTagMappings': [
+        {
+          'labelKey': 'team',
+          'labelValue': 'ops',
+          'tag': 'tag:tastecode-team-ops',
+          'declared': true,
+          'assignable': true,
+          'status': 'assignable',
+          'description': 'Policy permits this label tag.',
+        }
+      ],
+      'proposedPatch': {
+        'hasChanges': true,
+        'tagOwnerUpdates': [
+          {
+            'tag': 'tag:tastecode-admin',
+            'owners': ['tag:tastecode-admin'],
+          }
+        ],
+        'missingGroups': ['group:missing-admins'],
+        'accessRules': [
+          {
+            'action': 'accept',
+            'src': ['group:tastecode-admins'],
+            'dst': ['tag:tastecode-runtime:8765'],
+          }
+        ],
+        'hujsonSnippet': '{"tagOwners":{}}',
+        'notes': ['Define missing groups.'],
+      },
+      'devicesWithUnexpectedTags': [
+        {
+          'id': 'node-1',
+          'hostname': 'tastecode-dev',
+          'unexpectedTags': ['tag:other'],
+        }
+      ],
+      'policyETag': 'etag-1',
+    });
+
+    expect(status.remoteUrl, contains('tastecode-dev'));
+    expect(status.funnelUrl, startsWith('https://'));
+    expect(status.allowFunnel, isTrue);
+    expect(status.authUrl, contains('login.tailscale.com'));
+    expect(status.tags, ['tag:tastecode-runtime']);
+    expect(device.addresses, ['100.64.0.10']);
+    expect(device.connectedToControl, isTrue);
+    expect(user.loginName, 'dev@example.com');
+    expect(user.currentlyConnected, isTrue);
+    expect(key.description, 'Runtime key');
+    expect(key.scopes, ['devices:core']);
+    expect(preview.missingTags, ['tag:tastecode-admin']);
+    expect(preview.tagOwnershipChecks.first.selfOwned, isTrue);
+    expect(preview.tagOwnershipChecks.last.status, 'missing_tag');
+    expect(preview.missingReferencedGroups, ['group:missing-admins']);
+    expect(preview.accessChecks.single.matchedBy, 'acl');
+    expect(preview.labelTagMappings.single.tag, 'tag:tastecode-team-ops');
+    expect(preview.labelTagMappings.single.assignable, isTrue);
+    expect(preview.proposedPatch?.tagOwnerUpdates.single.tag,
+        'tag:tastecode-admin');
+    expect(preview.proposedPatch?.accessRules.single.destination,
+        ['tag:tastecode-runtime:8765']);
+    expect(preview.devicesWithUnexpectedTags.single.hostname, 'tastecode-dev');
+  });
+
+  test('TasteCodeApi fetches Tailnet read endpoints', () async {
+    final statusClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'enabled': true,
+        'state': 'online',
+        'hostname': 'tastecode-dev',
+        'remoteUrl': 'https://tastecode-dev.tailnet.ts.net',
+        'funnelUrl': 'https://tastecode-dev.tailnet.ts.net',
+        'authUrl': 'https://login.tailscale.com/a/abc',
+        'serveRuntimeAPI': true,
+        'allowFunnel': true,
+      }),
+    );
+    final statusApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: statusClient);
+
+    final status = await statusApi.fetchTailnetStatus();
+
+    expect(status.state, 'online');
+    expect(status.funnelUrl, startsWith('https://'));
+    expect(status.authUrl, contains('login.tailscale.com'));
+    expect(statusClient.path, '/api/tailscale/status');
+
+    final deviceClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'devices': [
+          {'id': 'node-1', 'hostname': 'tastecode-dev'}
+        ],
+      }),
+    );
+    final deviceApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: deviceClient);
+
+    final devices = await deviceApi.fetchTailnetDevices();
+
+    expect(devices.single.id, 'node-1');
+    expect(deviceClient.path, '/api/tailscale/devices');
+
+    final userClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'users': [
+          {'id': 'user-1', 'loginName': 'dev@example.com'}
+        ],
+      }),
+    );
+    final userApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: userClient);
+
+    final users = await userApi.fetchTailnetUsers();
+
+    expect(users.single.loginName, 'dev@example.com');
+    expect(userClient.path, '/api/tailscale/users');
+
+    final keyClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'keys': [
+          {'id': 'key-1', 'description': 'Runtime key'}
+        ],
+      }),
+    );
+    final keyApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: keyClient);
+
+    final keys = await keyApi.fetchTailnetKeys(all: true);
+
+    expect(keys.single.id, 'key-1');
+    expect(keyClient.path, '/api/tailscale/keys?all=true');
+
+    final policyClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'requiredTags': ['tag:tastecode-runtime'],
+        'declaredTags': [],
+        'missingTags': ['tag:tastecode-runtime'],
+        'tagOwnershipChecks': [
+          {
+            'tag': 'tag:tastecode-runtime',
+            'declared': true,
+            'explicitlyAssignable': false,
+            'exactMatchRequired': true,
+            'status': 'exact_match_required',
+          }
+        ],
+        'accessChecks': [
+          {
+            'name': 'runtime_api',
+            'destinationTag': 'tag:tastecode-runtime',
+            'port': 8765,
+            'allowed': false,
+          }
+        ],
+        'labelTagMappings': [
+          {
+            'labelKey': 'team',
+            'labelValue': 'ops',
+            'tag': 'tag:tastecode-team-ops',
+            'declared': false,
+            'assignable': false,
+            'status': 'missing_policy_tag',
+          }
+        ],
+        'proposedPatch': {
+          'hasChanges': true,
+          'tagOwnerUpdates': [
+            {
+              'tag': 'tag:tastecode-runtime',
+              'owners': ['tag:tastecode-runtime'],
+            }
+          ],
+          'hujsonSnippet': '{"tagOwners":{}}',
+        },
+        'policyETag': 'etag-1',
+      }),
+    );
+    final policyApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: policyClient);
+
+    final preview = await policyApi.fetchTailnetPolicyPreview();
+
+    expect(preview.missingTags, ['tag:tastecode-runtime']);
+    expect(preview.tagOwnershipChecks.single.exactMatchRequired, isTrue);
+    expect(preview.accessChecks.single.allowed, isFalse);
+    expect(preview.labelTagMappings.single.status, 'missing_policy_tag');
+    expect(preview.proposedPatch?.hujsonSnippet, '{"tagOwners":{}}');
+    expect(policyClient.path, '/api/tailscale/policy/preview');
+  });
+}
+
+Future<void> _runTestGit(String cwd, List<String> args) async {
+  final result = await io.Process.run('git', args, workingDirectory: cwd);
+  if (result.exitCode != 0) {
+    fail('git ${args.join(' ')} failed: ${result.stderr}${result.stdout}');
+  }
+}
+
+class _CaptureStreamClient extends http.BaseClient {
+  _CaptureStreamClient({required this.statusCode, required this.responseBody});
+
+  final int statusCode;
+  final String responseBody;
+  String method = '';
+  String path = '';
+  bool closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    method = request.method;
+    path = request.url.path;
+    if (request.url.hasQuery) {
+      path = '$path?${request.url.query}';
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(responseBody)),
+      statusCode,
+      headers: const {'content-type': 'text/event-stream'},
+    );
+  }
+
+  @override
+  void close() {
+    closed = true;
+    super.close();
+  }
+}
+
+class _CaptureJsonClient extends http.BaseClient {
+  _CaptureJsonClient({required this.statusCode, required this.responseBody});
+
+  final int statusCode;
+  final String responseBody;
+  String method = '';
+  String path = '';
+  Map<String, dynamic> body = const {};
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    method = request.method;
+    path = request.url.path;
+    if (request.url.hasQuery) {
+      path = '$path?${request.url.query}';
+    }
+    if (request is http.Request && request.body.isNotEmpty) {
+      body = jsonDecode(request.body) as Map<String, dynamic>;
+    } else {
+      final finalizedBody = await request.finalize().bytesToString();
+      if (finalizedBody.isNotEmpty) {
+        body = jsonDecode(finalizedBody) as Map<String, dynamic>;
+      }
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(responseBody)),
+      statusCode,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _FakeHttpClient extends http.BaseClient {
+  _FakeHttpClient(this.handler);
+
+  final Future<http.Response> Function(http.Request request) handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final normalRequest = http.Request(request.method, request.url);
+    normalRequest.headers.addAll(request.headers);
+    if (request is http.Request) {
+      normalRequest.bodyBytes = request.bodyBytes;
+    }
+    final response = await handler(normalRequest);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(response.bodyBytes),
+      response.statusCode,
+      headers: response.headers,
+      reasonPhrase: response.reasonPhrase,
+    );
+  }
+}
+
+class _MethodNotAllowedClient extends http.BaseClient {
+  final methods = <String>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    methods.add(request.method);
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('{"error":"method not allowed"}')),
+      405,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _CaptureTurnStreamClient extends http.BaseClient {
+  Map<String, dynamic> requestBody = const {};
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requestBody = jsonDecode(await request.finalize().bytesToString())
+        as Map<String, dynamic>;
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('{"type":"done"}\n')),
+      200,
+      headers: const {'content-type': 'application/x-ndjson'},
+    );
+  }
+}

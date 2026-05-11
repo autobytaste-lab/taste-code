@@ -1,6 +1,6 @@
-# TasteCode Flutter UI
+# TasteCode macOS Flutter UI
 
-This is a cross-platform Flutter client for the TasteCode interactive runtime.
+This is the macOS Flutter desktop client for the TasteCode interactive runtime.
 It talks to the Go runtime server exposed by `tastecode web`, so the Flutter UI
 shares the same streaming turns, tool events, slash commands, context window
 updates, provider switches, and `ask_user_question` prompts as the TUI.
@@ -25,52 +25,24 @@ flutter pub get
 flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
-For Flutter web:
-
-```sh
-flutter run -d chrome --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
-```
-
-For Android emulator, use the host loopback bridge:
-
-```sh
-flutter run -d android --dart-define=TASTECODE_API_BASE=http://10.0.2.2:8765
-```
-
-
 Switch the header mode control to **Superpower** to show project-scoped workflow
 controls in the right-side panel. The panel can start the bundled brainstorming
 workflow, mark the next validated milestone complete, approve user-review gates,
 and refresh or receive live updates from the gateway event stream.
 
+## iOS client
 
-## iPhone TestFlight beta: public Mac runtime
-
-The first production iPhone beta connects to a TasteCode runtime running on your Mac.
-Start the runtime and Cloudflare Tunnel from the macOS Server Control panel with
-**Open Public Runtime**, or run:
-
-```sh
-./server.sh --tunnel
-```
-
-Pair the iPhone with the short-lived code shown in Server Control. When a public
-URL is available, the iPhone app prefers it over LAN URLs. The first beta supports
-chat, approvals, read-only file/diff review, read-only terminal/tool output, and
-Superpower/GSD status/actions. Direct file editing and interactive terminal input
-are intentionally out of scope.
-
-Push notifications use a TasteCode relay with privacy-minimal payloads. Full
-prompt text, file content, diffs, terminal output, command output, and secrets are
-not sent in push payloads.
+The standalone iOS Flutter client lives in `../tastecode_ios`. It owns the
+`ios/` native runner, APNs push bridge, mobile pairing flow, and iPhone/iPad
+build commands.
 
 ## Platform folders
 
-This repository stores the app source and web bootstrap. If a Flutter checkout
-does not already have desktop platform folders, generate them once:
+This package stores the macOS app source and native runner. If a Flutter
+checkout does not already have desktop platform folders, generate them once:
 
 ```sh
-flutter create --platforms=macos,windows,linux,web .
+flutter create --platforms=macos .
 ```
 
 Keep `lib/`, `test/`, `pubspec.yaml`, and this README when regenerating platform

@@ -774,6 +774,10 @@ bool isExplorationTool(String name) {
   return simple == 'read' || simple == 'search';
 }
 
+bool showToolRawDetailActions(RuntimeTool tool) {
+  return simplifyToolName(tool.name) != 'search';
+}
+
 bool isIndependentTool(RuntimeTool tool) {
   return isFileChangeTool(tool) || isExecutionTool(tool);
 }
@@ -1784,6 +1788,9 @@ String terminalToolDisplayOutput(RuntimeTool tool) {
     if (parts.isNotEmpty) {
       return parts.join('\n');
     }
+    if (outputMap['noOutputExpected'] == true) {
+      return '';
+    }
   }
 
   final stripped = _stripRepairableToolFailureWrapper(tool.output);
@@ -1821,7 +1828,8 @@ String _stripRepairableToolFailureWrapper(String raw) {
   if (!normalized.startsWith(_repairableToolFailurePrefix)) {
     return '';
   }
-  var body = normalized.substring(_repairableToolFailurePrefix.length).trimLeft();
+  var body =
+      normalized.substring(_repairableToolFailurePrefix.length).trimLeft();
   if (body.startsWith(_repairableToolFailureOutputMarker)) {
     body = body.substring(_repairableToolFailureOutputMarker.length).trimLeft();
   }
@@ -2884,14 +2892,6 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
         ),
       ),
       actions: [
-        TextButton.icon(
-          onPressed: () => copyToolFullData(context, tool),
-          icon: const Icon(Icons.copy, size: 15),
-          label: const Text(
-            'Copy details',
-            style: TextStyle(fontSize: _toolCallFontSize),
-          ),
-        ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text(
