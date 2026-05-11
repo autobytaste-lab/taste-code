@@ -47,6 +47,73 @@ class BrowserAddressResult {
   bool get isValid => error.isEmpty;
 }
 
+class BrowserNavigationState {
+  const BrowserNavigationState({
+    required this.currentUri,
+    required this.addressText,
+    required this.loading,
+    required this.errorText,
+  });
+
+  factory BrowserNavigationState.initial(Uri uri) {
+    return BrowserNavigationState(
+      currentUri: uri,
+      addressText: uri.toString(),
+      loading: false,
+      errorText: '',
+    );
+  }
+
+  final Uri currentUri;
+  final String addressText;
+  final bool loading;
+  final String errorText;
+
+  BrowserNavigationState copyWith({
+    Uri? currentUri,
+    String? addressText,
+    bool? loading,
+    String? errorText,
+  }) {
+    return BrowserNavigationState(
+      currentUri: currentUri ?? this.currentUri,
+      addressText: addressText ?? this.addressText,
+      loading: loading ?? this.loading,
+      errorText: errorText ?? this.errorText,
+    );
+  }
+
+  BrowserNavigationState startNavigation(Uri uri) {
+    return copyWith(
+      currentUri: uri,
+      addressText: uri.toString(),
+      loading: true,
+      errorText: '',
+    );
+  }
+
+  BrowserNavigationState finishNavigation(Uri uri) {
+    return copyWith(
+      currentUri: uri,
+      addressText: uri.toString(),
+      loading: false,
+      errorText: '',
+    );
+  }
+
+  BrowserNavigationState withAddressText(String value) {
+    return copyWith(addressText: value, errorText: '');
+  }
+
+  BrowserNavigationState withAddressError(String value) {
+    return copyWith(loading: false, errorText: value);
+  }
+
+  BrowserNavigationState withLoadError(String value) {
+    return copyWith(loading: false, errorText: value);
+  }
+}
+
 BrowserAddressResult normalizeBrowserAddressInput(String input) {
   final trimmed = input.trim();
   if (trimmed.isEmpty) {
