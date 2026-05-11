@@ -574,7 +574,7 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	return out
 }
 
-// SetWebUIInSettings persists browser/mac app server settings to settings.json while preserving unrelated keys.
+// SetWebUIInSettings persists runtime API server settings to settings.json while preserving unrelated keys.
 func SetWebUIInSettings(configDir string, web WebUIConfig) error {
 	settings, settingsPath, err := readSettingsMap(configDir)
 	if err != nil {
@@ -887,7 +887,7 @@ const (
 	DefaultMonitorQueueSize          = 128
 )
 
-// WebUIConfig holds browser/mac app runtime server and workspace panel settings.
+// WebUIConfig holds runtime API server and workspace panel settings.
 type WebUIConfig struct {
 	Host                 string `json:"host,omitempty"`
 	Port                 int    `json:"port,omitempty"`

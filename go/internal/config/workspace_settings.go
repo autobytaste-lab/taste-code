@@ -412,3 +412,19 @@ func writeJSONAtomic(path string, doc map[string]any) error {
 	}
 	return nil
 }
+
+// RedactWorkspaceSettingsJSON returns a display-safe settings JSON document with
+// known secret fields blanked. Invalid JSON is returned unchanged so callers can
+// still surface parse errors and raw editor recovery state.
+func RedactWorkspaceSettingsJSON(raw string) string {
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return raw
+	}
+	redactSecretFields(doc)
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return raw
+	}
+	return string(append(data, '\n'))
+}

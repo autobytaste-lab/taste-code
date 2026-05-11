@@ -1,6 +1,6 @@
 # TasteCode Go Codebase Architecture
 
-TasteCode is an AI-powered coding assistant implemented in Go. It supports an interactive TUI REPL, a browser UI, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
+TasteCode is an AI-powered coding assistant implemented in Go. It supports an interactive TUI REPL, a runtime API for Flutter clients, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
 
 This document describes the Go codebase architecture, package responsibilities, component connectivity, and the main runtime flows.
 
@@ -10,8 +10,8 @@ This document describes the Go codebase architecture, package responsibilities, 
 # Interactive REPL
 go run ./cmd/tastecode
 
-# Browser UI backed by the same interactive runtime
-go run ./cmd/tastecode web --open
+# Runtime API backed by the same interactive runtime
+go run ./cmd/tastecode web
 
 # Flutter desktop/web/mobile client
 cd ../clients/flutter/tastecode_ui
@@ -56,7 +56,7 @@ go/
 ├── internal/tools/         Concrete local tool implementations
 ├── internal/tracing/       Trace helpers
 ├── internal/tui/           Terminal UI components and renderers
-├── internal/webui/         Browser UI HTTP handler and streaming runtime bridge
+├── internal/webui/         Runtime API HTTP handler and streaming runtime bridge
 └── internal/types/         Shared conversation, event, usage, and hash types
 ```
 
@@ -65,7 +65,7 @@ go/
 TasteCode is organized around a small set of core layers:
 
 - `cmd/tastecode` owns process startup, CLI mode selection, REPL loop setup, and user-facing command flow.
-- `internal/tui` and `internal/webui` present the same interactive runtime through terminal and browser frontends.
+- `internal/tui` presents the terminal frontend, while `internal/webui` exposes the HTTP/SSE/WebSocket runtime API used by Flutter clients.
 - `internal/runtime` owns conversation turns, tool advertisement, tool execution, permission decisions, hooks, compaction, and usage accounting.
 - `internal/acpx` owns the `tastecode acpx` bridge to the openclaw/acpx headless ACP client.
 - `internal/api` owns provider-specific HTTP request construction and streaming event parsing.
@@ -79,7 +79,7 @@ flowchart TD
     CLI --> CLIArgs["internal/cli"]
     CLI --> Commands["internal/commands"]
     CLI --> TUI["internal/tui"]
-    CLI --> WebUI["internal/webui"]
+    CLI --> RuntimeAPI["internal/webui"]
     CLI --> Config["internal/config"]
     CLI --> Runtime["internal/runtime"]
     CLI --> ACPX["internal/acpx"]

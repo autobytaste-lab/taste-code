@@ -1724,6 +1724,37 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<void> _saveWorkspaceSettings(WorkspaceSettingsPatch patch) async {
+    setState(() {
+      _status = 'saving runtime settings';
+    });
+    try {
+      final settings = await _api.updateWorkspaceSettings(patch);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        _status = settings.restartRequired
+            ? 'runtime settings saved; restart required'
+            : 'runtime settings saved';
+      });
+      unawaited(_loadProviders());
+      unawaited(_loadWorkspacePanels());
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'runtime settings failed';
+        _messages
+            .add(ChatMessage.assistant('Runtime settings save failed: $error'));
+      });
+      rethrow;
+    }
+  }
+
   String get _activePermissionMode {
     final settingsMode = _settings?.permissionMode.trim() ?? '';
     if (settingsMode.isNotEmpty) {
@@ -5358,6 +5389,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       permissionMode: _activePermissionMode,
       onReloadSettings: _fetchAndApplySettings,
       onSaveRawSettings: _saveRawSettingsJSON,
+      onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
       superpowerState: _projectSuperpower,

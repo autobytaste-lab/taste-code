@@ -3984,6 +3984,49 @@ diff --git a/README.md b/README.md
     expect(summary.totalRemoved, 2);
   });
 
+  test(
+      'shouldRenderStandaloneTurnSummary keeps multi-loop turn summaries visible',
+      () {
+    const summary = TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/main.dart', added: 2, removed: 1),
+      ],
+    );
+
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: false,
+        toolLoopCount: 0,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: true,
+        toolLoopCount: 1,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: summary,
+        hasToolActivity: true,
+        toolLoopCount: 2,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldRenderStandaloneTurnSummary(
+        summary: null,
+        hasToolActivity: true,
+        toolLoopCount: 2,
+      ),
+      isFalse,
+    );
+  });
+
   test('RuntimeTool parses and merges image asset paths', () {
     final tool = RuntimeTool.fromJson({
       'id': 'shot-1',
@@ -4005,6 +4048,68 @@ diff --git a/README.md b/README.md
       }),
     );
     expect(merged.imagePaths, ['/tmp/tastecode-shot.png']);
+  });
+
+  test('RuntimeSettings parses structured workspace settings and secrets', () {
+    final settings = RuntimeSettings.fromJson({
+      'webUI': {},
+      'permissionMode': 'danger-full-access',
+      'settings': {
+        'teamAgent': {
+          'laneCount': 4,
+          'isolateWorkspace': true,
+          'privacy': 'local_only',
+          'timeoutSeconds': 900,
+          'defaultProvider': 'openai',
+          'defaultModel': 'gpt-5',
+          'defaultBaseURL': 'https://api.example.com/v1',
+          'defaultResponsibility': 'implement',
+          'defaultComplexity': 'high',
+        },
+        'monitor': {
+          'enabled': true,
+          'coordinatorURL': 'https://monitor.example.com',
+          'runtimeID': 'runtime-1',
+          'name': 'Runtime One',
+          'labels': {'team': 'dev'},
+          'snapshotIntervalMs': 4000,
+          'queueSize': 64,
+        },
+        'agentModelRouting': {'enabled': true},
+        'providers': {
+          'openai': {'model': 'gpt-5'}
+        },
+        'models': {},
+        'performance': {'agentLaneParallelism': 2},
+      },
+      'secrets': {
+        'monitor.token': {'configured': true, 'source': 'settings'},
+      },
+      'restartRequired': true,
+      'schemaVersion': 1,
+    });
+
+    expect(settings.workspace.settings.teamAgent.laneCount, 4);
+    expect(settings.workspace.settings.teamAgent.privacy, 'local_only');
+    expect(settings.workspace.settings.monitor.name, 'Runtime One');
+    expect(settings.workspace.secrets['monitor.token']?.configured, isTrue);
+    expect(settings.restartRequired, isTrue);
+  });
+
+  test('WorkspaceSettingsPatch serializes structured settings only', () {
+    final patch = WorkspaceSettingsPatch(
+      settings: WorkspaceSettingsBody(
+        teamAgent: TeamAgentSettings.defaults().copyWith(laneCount: 5),
+        monitor: MonitorSettingsView.defaults().copyWith(name: 'runtime'),
+        agentModelRouting: const {'enabled': true},
+        providers: const {},
+        models: const {},
+        performance: const {},
+      ),
+    );
+
+    expect(patch.toJson()['settings']['teamAgent']['laneCount'], 5);
+    expect(patch.toJson()['settings']['monitor']['name'], 'runtime');
   });
 }
 

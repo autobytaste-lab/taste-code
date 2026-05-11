@@ -592,6 +592,20 @@ class TurnActivitySummaryDisplay {
   bool get hasActivity => toolCount > 0 || changedFileCount > 0;
 }
 
+bool shouldRenderStandaloneTurnSummary({
+  required TurnToolSummary? summary,
+  required bool hasToolActivity,
+  required int toolLoopCount,
+}) {
+  if (summary == null || !summary.hasChanges) {
+    return false;
+  }
+  if (!hasToolActivity) {
+    return true;
+  }
+  return toolLoopCount != 1;
+}
+
 List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
   final groups = <ToolDisplayGroup>[];
   var pending = <RuntimeTool>[];

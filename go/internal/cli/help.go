@@ -16,7 +16,7 @@ func RenderHelp() string {
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
 	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]\n")
-	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
+	b.WriteString("      Start the runtime API used by Flutter desktop, mobile, and web clients\n")
 	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--pprof]\n")
 	b.WriteString("      Start central runtime monitor coordinator\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
@@ -42,7 +42,7 @@ func RenderHelp() string {
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
 	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
 	b.WriteString("  tastecode web [--host 0.0.0.0] [--port 8765] [--open] [--public-url URL] [--no-tunnel]\n")
-	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
+	b.WriteString("      Serve HTTP/SSE/WebSocket runtime APIs for the Flutter client\n")
 	b.WriteString("  tastecode monitor --token KEY\n")
 	b.WriteString("      Serve monitor UI and ingest APIs\n")
 	b.WriteString("\n")
@@ -162,12 +162,12 @@ func RenderHelpTopic(topic string) string {
   Security         requires Authorization: Bearer KEY for dashboard, APIs, and runtime ingest`
 
 	case "web":
-		return `Web UI / Gateway
+		return `Runtime API / Gateway
   Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel] [--public-url URL]
-  Purpose          run the same interactive runtime used by the TUI from a local browser or desktop app
+  Purpose          expose the same interactive runtime used by the TUI to Flutter desktop, mobile, and web clients
   Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
   Defaults         host 0.0.0.0 · port 8765 · auto tunnel when cloudflared is installed
-  Desktop          gateway and desktop are friendly aliases for non-technical macOS app/server-control flows
+  Desktop          gateway and desktop are friendly aliases for macOS app/server-control flows
   Mobile           default LAN binding supports same-Wi-Fi iPhones; --tunnel forces Cloudflare; --no-tunnel is LAN/local only
   Examples         tastecode web · tastecode gateway --open · tastecode desktop --tunnel · tastecode web --public-url https://tastecode.example.com`
 

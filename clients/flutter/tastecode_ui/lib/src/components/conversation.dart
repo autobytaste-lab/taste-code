@@ -764,6 +764,7 @@ class _MessageView extends StatelessWidget {
     final hasToolActivity = displayElements.any(
       (element) => element.kind == ConversationElementKind.tool,
     );
+    final toolLoopCount = _conversationToolLoopCount(displayElements);
     final turnSummary = message.turnDone
         ? (message.turnSummary ??
             (message.tools.isNotEmpty
@@ -853,7 +854,10 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    final fileOnlyActivity = !hasToolActivity && turnSummary != null
+    final fileOnlyActivity = shouldRenderStandaloneTurnSummary(
+            summary: turnSummary,
+            hasToolActivity: hasToolActivity,
+            toolLoopCount: toolLoopCount)
         ? buildTurnActivitySummaryDisplay(
             tools: const [],
             summary: turnSummary,

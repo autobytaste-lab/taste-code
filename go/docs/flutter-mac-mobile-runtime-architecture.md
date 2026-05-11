@@ -19,7 +19,7 @@ published through Cloudflare Tunnel.
 | Component | Location | Responsibility |
 | --- | --- | --- |
 | Go runtime | `go/cmd/tastecode`, `go/internal/runtime` | Conversation engine, tools, provider calls, permissions, MCP, sessions, file/diff operations. |
-| Web/runtime API | `go/internal/webui` | HTTP API, SSE turn streaming, terminal WebSocket, pairing endpoints, CORS, public URL metadata. |
+| Runtime API | `go/internal/webui` | HTTP API, SSE turn streaming, terminal WebSocket, pairing endpoints, CORS, public URL metadata. |
 | Flutter macOS app | `clients/flutter/tastecode_ui` | Desktop UI, server control panel, chat workspace, project sidebar, review panel, terminal panel. |
 | Flutter mobile app | same Flutter codebase, iOS target | Mobile chat/workspace UI, runtime pairing, token storage, remote runtime access. |
 | Launcher | `server.sh` | Starts Go runtime outside the macOS app sandbox, optionally starts Cloudflare Tunnel, launches Flutter macOS app. |
@@ -71,7 +71,7 @@ Core endpoints:
 | `POST /api/ask/{id}` | macOS, mobile | Resolve permission or `ask_user_question` prompt. |
 | `GET/POST /api/terminals` | macOS primarily | Create/list terminal sessions. |
 | `WS /api/terminals/{id}/ws` | macOS primarily | Interactive terminal I/O. |
-| `GET/POST /api/settings` | macOS | Runtime and Web UI settings. |
+| `GET/POST /api/settings` | macOS | Runtime API and workspace settings. |
 | `GET/POST /api/providers/*` | macOS | Provider/model discovery and switching. |
 
 Turn streaming is consumed as typed runtime events by the Flutter conversation

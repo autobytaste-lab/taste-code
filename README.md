@@ -19,7 +19,7 @@ panel, terminal panel, and Superpower workflow controls.
 
 This repository contains the active implementation for:
 
-- `go/` — the TasteCode Go CLI, TUI, web runtime API, gateway, tools, plugins,
+- `go/` — the TasteCode Go CLI, TUI, runtime API, gateway, tools, plugins,
   sessions, provider clients, and tests.
 - `clients/flutter/tastecode_ui/` — the Flutter client for macOS, web, and other
   Flutter-supported platforms.
@@ -33,8 +33,8 @@ This repository contains the active implementation for:
   responses, tool events, status, and session state.
 - **One-shot prompts** — run a single prompt from the CLI for scripting or quick
   questions.
-- **Browser and Flutter clients** — run `tastecode web` for the local runtime API
-  and connect the Flutter UI to it.
+- **Flutter clients** — run `tastecode web` for the local runtime API and
+  connect the Flutter desktop, mobile, or web UI to it.
 - **Session persistence** — save and resume conversations from `.tastecode/`
   session data.
 - **Provider routing** — use Anthropic, OpenAI-compatible endpoints, xAI, or
@@ -127,7 +127,7 @@ config and token notes.
 | `doctor [session-id]` | Run runtime diagnostics, list/inspect stored tool-error sessions, and generate `BUG_REPORT.md` |
 | `doctor --fix [session-id|all]` | Start guided doctor auto-fix for one diagnostics session or all sessions with approval |
 | `repl [model] [theme]` | Start the interactive REPL |
-| `web [--host HOST] [--port PORT] [--open]` | Start the local web/runtime API |
+| `web [--host HOST] [--port PORT] [--open]` | Start the local runtime API for Flutter clients |
 | `prompt "message"` | Run a single non-interactive prompt |
 | `resume <session-path>` | Resume a saved session |
 | `export <ref> [output]` | Export a conversation |
@@ -147,7 +147,7 @@ starts guided repair flows.
 ├── README.md                         # Project overview
 ├── Makefile                          # Root verification/build helpers
 ├── server.sh                         # Convenience launcher for the Flutter runtime setup
-├── go/                               # Go runtime, CLI, TUI, gateway, web API, tools, tests
+├── go/                               # Go runtime, CLI, TUI, gateway, API, tools, tests
 │   ├── cmd/tastecode/                # CLI entry point
 │   ├── internal/                     # Runtime packages
 │   ├── plugins/                      # Bundled project plugins
@@ -159,12 +159,12 @@ starts guided repair flows.
 
 The Go implementation is organized around these main packages:
 
-- `cmd/tastecode` — CLI entry point, command dispatch, REPL and web startup.
+- `cmd/tastecode` — CLI entry point, command dispatch, REPL and runtime API startup.
 - `internal/runtime` — conversation turns, tool execution, permissions, and
   runtime state.
 - `internal/api` — LLM provider clients and streaming response parsing.
 - `internal/tui` — terminal UI rendering and interaction.
-- `internal/webui` — local browser/runtime API bridge.
+- `internal/webui` — local runtime API bridge for Flutter clients.
 - `internal/gateway` — project-scoped local gateway APIs, authentication,
   repository storage, audit events, and Superpower workflow endpoints.
 - `internal/session` — session persistence and resume flows.

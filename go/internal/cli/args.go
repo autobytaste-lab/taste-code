@@ -225,7 +225,7 @@ type Monitor struct {
 
 func (*Monitor) isCliAction() {}
 
-// Web starts the browser UI backed by the interactive runtime.
+// Web starts the HTTP runtime API used by Flutter clients.
 type Web struct {
 	Model            string
 	AllowedTools     []string

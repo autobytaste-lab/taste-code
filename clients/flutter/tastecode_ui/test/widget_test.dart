@@ -115,6 +115,12 @@ void main() {
     expect(find.byKey(const ValueKey('review-tab-close-Settings')),
         findsOneWidget);
     expect(find.text('TasteCode settings'), findsOneWidget);
+    expect(find.text('Team Agents'), findsWidgets);
+    expect(find.text('Model Routing'), findsWidgets);
+    expect(find.text('Monitor / Runtime'), findsWidgets);
+    expect(find.text('Advanced JSON'), findsWidgets);
+    expect(
+        find.textContaining('Changes apply after restarting'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
   });
 

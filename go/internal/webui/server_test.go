@@ -65,6 +65,19 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 }
 
+func TestRootDoesNotServeEmbeddedGoWebUI(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "TasteCode Web UI") {
+		t.Fatalf("root response should not contain embedded Go web UI: %s", rec.Body.String())
+	}
+}
+
 func TestRuntimePprofRequiresBearerToken(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, RuntimePprofToken: "secret"})
 	req := httptest.NewRequest(http.MethodGet, "/admin/runtime/debug/pprof/goroutine?debug=1", nil)
@@ -3286,6 +3299,60 @@ func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) 
 	}
 }
 
+func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
+	states := map[string]runtimepkg.SuperpowerState{}
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		SuperpowerStatusForChat: func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
+			return states[chatID].PublicStatus()
+		},
+		SetSuperpowerForChat: func(chatID string, workspaceRoot string, state runtimepkg.SuperpowerState) {
+			states[chatID] = state
+		},
+	})
+
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/superpower/start", strings.NewReader(`{"skill":"brainstorming","args":"chat a requirement","chatId":"chat-a"}`))
+	startRec := httptest.NewRecorder()
+	handler.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d, want 201: %s", startRec.Code, startRec.Body.String())
+	}
+	if states["chat-a"].Skill != "brainstorming" || states["chat-a"].Requirement != "chat a requirement" {
+		t.Fatalf("unexpected chat-a state: %+v", states["chat-a"])
+	}
+	if _, ok := states["chat-b"]; ok {
+		t.Fatalf("chat-b should not be mutated: %+v", states["chat-b"])
+	}
+
+	chatAReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/superpower?chatId=chat-a", nil)
+	chatARec := httptest.NewRecorder()
+	handler.ServeHTTP(chatARec, chatAReq)
+	if chatARec.Code != http.StatusOK {
+		t.Fatalf("chat-a status = %d body=%s", chatARec.Code, chatARec.Body.String())
+	}
+	var chatABody map[string]any
+	if err := json.NewDecoder(chatARec.Body).Decode(&chatABody); err != nil {
+		t.Fatalf("decode chat-a response: %v", err)
+	}
+	if chatABody["skill"] != "brainstorming" || chatABody["requirement"] != "chat a requirement" {
+		t.Fatalf("unexpected chat-a response: %#v", chatABody)
+	}
+
+	chatBReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/superpower?chatId=chat-b", nil)
+	chatBRec := httptest.NewRecorder()
+	handler.ServeHTTP(chatBRec, chatBReq)
+	if chatBRec.Code != http.StatusOK {
+		t.Fatalf("chat-b status = %d body=%s", chatBRec.Code, chatBRec.Body.String())
+	}
+	var chatBBody map[string]any
+	if err := json.NewDecoder(chatBRec.Body).Decode(&chatBBody); err != nil {
+		t.Fatalf("decode chat-b response: %v", err)
+	}
+	if chatBBody["status"] != string(runtimepkg.SuperpowerStatusInactive) || chatBBody["skill"] == "brainstorming" {
+		t.Fatalf("new chat should have inactive default superpower state, got %#v", chatBBody)
+	}
+}
+
 func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 	var saved runtimepkg.SuperpowerState
 	handler := NewHandler(Config{
@@ -3427,5 +3494,91 @@ func TestSettingsResetEndpointRestoresDefaultSettings(t *testing.T) {
 	}
 	if !strings.Contains(body.RawJSON, `"webUI"`) || !strings.Contains(body.RawJSON, `"permissionMode"`) {
 		t.Fatalf("raw JSON was not default settings: %s", body.RawJSON)
+	}
+}
+
+func TestSettingsEndpointReturnsStructuredWorkspaceSettings(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	settingsDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"teamAgent":{"laneCount":5,"privacy":"local_only","timeoutSeconds":120},"monitor":{"token":"monitor-secret-value"}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	bodyRaw := rec.Body.String()
+	if strings.Contains(bodyRaw, "monitor-secret-value") {
+		t.Fatalf("settings response leaked secret: %s", bodyRaw)
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(strings.NewReader(bodyRaw)).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if body.Settings.TeamAgent.LaneCount != 5 || body.Settings.TeamAgent.Privacy != "local_only" || body.Settings.TeamAgent.TimeoutSeconds != 120 {
+		t.Fatalf("structured team settings not returned: %+v", body.Settings.TeamAgent)
+	}
+	if !body.Secrets["monitor.token"].Configured {
+		t.Fatalf("monitor token presence missing: %+v", body.Secrets)
+	}
+}
+
+func TestSettingsEndpointStructuredSavePersistsAndRequiresRestart(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	settingsDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"custom":true,"monitor":{"token":"secret"}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+
+	payload := `{"settings":{"teamAgent":{"laneCount":4,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"monitor":{"name":"runtime","labels":{"team":"dev"},"snapshotIntervalMs":5000,"queueSize":128}}}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d body=%s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if !body.RestartRequired {
+		t.Fatalf("structured save should require restart: %+v", body)
+	}
+	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"custom": true`) || !strings.Contains(string(data), `"token": "secret"`) || !strings.Contains(string(data), `"laneCount": 4`) {
+		t.Fatalf("structured save did not preserve/merge settings: %s", data)
+	}
+}
+
+func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
+	payload := `{"settings":{"teamAgent":{"laneCount":4,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"openai":{"apiKey":"secret"}}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d want 400 body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "structured settings cannot write") {
+		t.Fatalf("validation response missing secret message: %s", rec.Body.String())
 	}
 }
