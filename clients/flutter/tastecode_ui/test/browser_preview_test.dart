@@ -203,6 +203,61 @@ LAN: http://10.0.0.8:3000/
     });
   });
 
+  group('BrowserSourceTraceContext', () {
+    test('formats unavailable trace status explicitly', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#save',
+        'text': 'Save',
+        'tagName': 'button',
+      });
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Make this primary.',
+        context: context,
+        sourceTrace: BrowserSourceTraceContext.unavailable(
+          'No Flutter Inspector target matched this page.',
+        ),
+      );
+
+      expect(message, contains('Source trace context:'));
+      expect(message, contains('- Status: unavailable'));
+      expect(message, contains('- Confidence: unavailable'));
+      expect(message, contains('No Flutter Inspector target matched this page.'));
+    });
+
+    test('formats exact Flutter inspector source context', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': 'flt-glass-pane',
+        'text': 'Counter',
+        'tagName': 'flt-glass-pane',
+      });
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Move the counter down.',
+        context: context,
+        sourceTrace: const BrowserSourceTraceContext(
+          status: 'available',
+          method: BrowserSourceTraceMethod.flutterInspector,
+          confidence: BrowserSourceTraceConfidence.exact,
+          sourceFile: 'lib/main.dart',
+          sourceLine: 42,
+          sourceColumn: 13,
+          componentName: 'CounterPage',
+          packageName: 'demo_app',
+          widgetTreeSnippet: 'CounterPage ← Scaffold ← Text',
+          statusMessage: 'Matched selected render object.',
+        ),
+      );
+
+      expect(message, contains('- Method: flutter-inspector'));
+      expect(message, contains('- Source: lib/main.dart:42:13'));
+      expect(message, contains('- Component/widget: CounterPage'));
+      expect(message, contains('CounterPage ← Scaffold ← Text'));
+    });
+  });
+
   group('formatBrowserElementChatPrompt', () {
     test('formats user request and rich element context', () {
       final context = BrowserElementContext.fromJson({
