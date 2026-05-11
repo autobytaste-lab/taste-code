@@ -1668,7 +1668,6 @@ void main() {
       'projectRawJson': '{"project":true}',
       'userSettingsPath': '/Users/dev/.tastecode/settings.json',
       'userRawJson': '{"defaultProvider":"openai"}',
-      'webUI': {'host': '127.0.0.1', 'port': 8765},
     });
 
     expect(settings.permissionMode, 'workspace-write');
@@ -4052,7 +4051,6 @@ diff --git a/README.md b/README.md
 
   test('RuntimeSettings parses structured workspace settings and secrets', () {
     final settings = RuntimeSettings.fromJson({
-      'webUI': {},
       'permissionMode': 'danger-full-access',
       'settings': {
         'teamAgent': {
@@ -4075,6 +4073,24 @@ diff --git a/README.md b/README.md
           'snapshotIntervalMs': 4000,
           'queueSize': 64,
         },
+        'tailscale': {
+          'enabled': true,
+          'hostname': 'tastecode-dev',
+          'stateDir': '.tastecode/tailscale/tastecode-dev',
+          'clientID': 'ts-oauth-client',
+          'ephemeral': true,
+          'tags': ['tag:tastecode-runtime'],
+          'serveRuntimeAPI': true,
+          'serveMonitor': true,
+          'listenPort': 8765,
+          'allowFunnel': false,
+          'adminAPI': {
+            'enabled': true,
+            'tailnet': 'example.com',
+            'oauthClientID': 'admin-oauth-client',
+            'scopes': ['devices:core', 'users:read'],
+          },
+        },
         'agentModelRouting': {'enabled': true},
         'providers': {
           'openai': {'model': 'gpt-5'}
@@ -4084,6 +4100,11 @@ diff --git a/README.md b/README.md
       },
       'secrets': {
         'monitor.token': {'configured': true, 'source': 'settings'},
+        'tailscale.authKey': {'configured': true, 'source': 'env'},
+        'tailscale.adminAPI.oauthClientSecret': {
+          'configured': true,
+          'source': 'settings'
+        },
       },
       'restartRequired': true,
       'schemaVersion': 1,
@@ -4092,7 +4113,15 @@ diff --git a/README.md b/README.md
     expect(settings.workspace.settings.teamAgent.laneCount, 4);
     expect(settings.workspace.settings.teamAgent.privacy, 'local_only');
     expect(settings.workspace.settings.monitor.name, 'Runtime One');
+    expect(settings.workspace.settings.tailscale.enabled, isTrue);
+    expect(settings.workspace.settings.tailscale.hostname, 'tastecode-dev');
+    expect(settings.workspace.settings.tailscale.serveMonitor, isTrue);
+    expect(
+        settings.workspace.settings.tailscale.adminAPI.tailnet, 'example.com');
+    expect(settings.workspace.settings.tailscale.adminAPI.scopes,
+        ['devices:core', 'users:read']);
     expect(settings.workspace.secrets['monitor.token']?.configured, isTrue);
+    expect(settings.workspace.secrets['tailscale.authKey']?.source, 'env');
     expect(settings.restartRequired, isTrue);
   });
 
@@ -4101,6 +4130,14 @@ diff --git a/README.md b/README.md
       settings: WorkspaceSettingsBody(
         teamAgent: TeamAgentSettings.defaults().copyWith(laneCount: 5),
         monitor: MonitorSettingsView.defaults().copyWith(name: 'runtime'),
+        tailscale: TailscaleSettingsView.defaults().copyWith(
+          enabled: true,
+          hostname: 'tastecode-dev',
+          adminAPI: TailscaleAdminSettingsView.defaults().copyWith(
+            enabled: true,
+            tailnet: 'example.com',
+          ),
+        ),
         agentModelRouting: const {'enabled': true},
         providers: const {},
         models: const {},
@@ -4110,6 +4147,261 @@ diff --git a/README.md b/README.md
 
     expect(patch.toJson()['settings']['teamAgent']['laneCount'], 5);
     expect(patch.toJson()['settings']['monitor']['name'], 'runtime');
+    expect(patch.toJson()['settings']['tailscale']['enabled'], isTrue);
+    expect(
+        patch.toJson()['settings']['tailscale']['hostname'], 'tastecode-dev');
+    expect(patch.toJson()['settings']['tailscale']['adminAPI']['tailnet'],
+        'example.com');
+  });
+
+  test('Tailnet runtime and admin read models parse JSON', () {
+    final status = TailnetRuntimeStatus.fromJson({
+      'enabled': true,
+      'state': 'online',
+      'hostname': 'tastecode-dev',
+      'tailscaleIPv4': '100.64.0.10',
+      'tailscaleIPv6': 'fd7a:115c:a1e0::1',
+      'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+      'authMode': 'oauth',
+      'tags': ['tag:tastecode-runtime'],
+      'serveRuntimeAPI': true,
+      'serveMonitor': false,
+    });
+    final device = TailnetDevice.fromJson({
+      'id': 'node-1',
+      'nodeId': 'n1',
+      'name': 'tastecode-dev.example.ts.net',
+      'hostname': 'tastecode-dev',
+      'user': 'dev@example.com',
+      'addresses': ['100.64.0.10'],
+      'os': 'macOS',
+      'clientVersion': '1.98.1',
+      'tags': ['tag:tastecode-runtime'],
+      'authorized': true,
+      'keyExpiryDisabled': true,
+      'lastSeen': '2026-05-11T00:00:00Z',
+      'connectedToControl': true,
+      'isEphemeral': true,
+      'advertisedRoutes': ['10.0.0.0/24'],
+      'enabledRoutes': ['10.0.0.0/24'],
+    });
+    final user = TailnetUser.fromJson({
+      'id': 'user-1',
+      'displayName': 'Dev User',
+      'loginName': 'dev@example.com',
+      'tailnetId': 'tailnet-1',
+      'created': '2026-05-10T00:00:00Z',
+      'type': 'member',
+      'role': 'admin',
+      'status': 'active',
+      'deviceCount': 2,
+      'currentlyConnected': true,
+    });
+    final key = TailnetKey.fromJson({
+      'id': 'key-1',
+      'keyType': 'auth',
+      'description': 'Runtime key',
+      'created': '2026-05-10T00:00:00Z',
+      'expires': '2026-06-10T00:00:00Z',
+      'invalid': false,
+      'scopes': ['devices:core'],
+      'tags': ['tag:tastecode-runtime'],
+      'userId': 'user-1',
+    });
+    final preview = TailnetPolicyPreview.fromJson({
+      'requiredTags': ['tag:tastecode-runtime', 'tag:tastecode-admin'],
+      'declaredTags': ['tag:tastecode-runtime'],
+      'missingTags': ['tag:tastecode-admin'],
+      'tagOwnershipChecks': [
+        {
+          'tag': 'tag:tastecode-runtime',
+          'owners': ['tag:tastecode-runtime'],
+          'declared': true,
+          'explicitlyAssignable': true,
+          'selfOwned': true,
+          'status': 'self_owned',
+        },
+        {
+          'tag': 'tag:tastecode-admin',
+          'declared': false,
+          'explicitlyAssignable': false,
+          'status': 'missing_tag',
+        }
+      ],
+      'declaredGroups': ['group:tastecode-admins'],
+      'missingReferencedGroups': ['group:missing-admins'],
+      'accessChecks': [
+        {
+          'name': 'runtime_api',
+          'destinationTag': 'tag:tastecode-runtime',
+          'port': 8765,
+          'allowed': true,
+          'matchedBy': 'acl',
+          'matchedSources': ['group:tastecode-admins'],
+        }
+      ],
+      'proposedPatch': {
+        'hasChanges': true,
+        'tagOwnerUpdates': [
+          {
+            'tag': 'tag:tastecode-admin',
+            'owners': ['tag:tastecode-admin'],
+          }
+        ],
+        'missingGroups': ['group:missing-admins'],
+        'accessRules': [
+          {
+            'action': 'accept',
+            'src': ['group:tastecode-admins'],
+            'dst': ['tag:tastecode-runtime:8765'],
+          }
+        ],
+        'hujsonSnippet': '{"tagOwners":{}}',
+        'notes': ['Define missing groups.'],
+      },
+      'devicesWithUnexpectedTags': [
+        {
+          'id': 'node-1',
+          'hostname': 'tastecode-dev',
+          'unexpectedTags': ['tag:other'],
+        }
+      ],
+      'policyETag': 'etag-1',
+    });
+
+    expect(status.remoteUrl, contains('tastecode-dev'));
+    expect(status.tags, ['tag:tastecode-runtime']);
+    expect(device.addresses, ['100.64.0.10']);
+    expect(device.connectedToControl, isTrue);
+    expect(user.loginName, 'dev@example.com');
+    expect(user.currentlyConnected, isTrue);
+    expect(key.description, 'Runtime key');
+    expect(key.scopes, ['devices:core']);
+    expect(preview.missingTags, ['tag:tastecode-admin']);
+    expect(preview.tagOwnershipChecks.first.selfOwned, isTrue);
+    expect(preview.tagOwnershipChecks.last.status, 'missing_tag');
+    expect(preview.missingReferencedGroups, ['group:missing-admins']);
+    expect(preview.accessChecks.single.matchedBy, 'acl');
+    expect(preview.proposedPatch?.tagOwnerUpdates.single.tag,
+        'tag:tastecode-admin');
+    expect(preview.proposedPatch?.accessRules.single.destination,
+        ['tag:tastecode-runtime:8765']);
+    expect(preview.devicesWithUnexpectedTags.single.hostname, 'tastecode-dev');
+  });
+
+  test('TasteCodeApi fetches Tailnet read endpoints', () async {
+    final statusClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'enabled': true,
+        'state': 'online',
+        'hostname': 'tastecode-dev',
+        'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+        'serveRuntimeAPI': true,
+      }),
+    );
+    final statusApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: statusClient);
+
+    final status = await statusApi.fetchTailnetStatus();
+
+    expect(status.state, 'online');
+    expect(statusClient.path, '/api/tailscale/status');
+
+    final deviceClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'devices': [
+          {'id': 'node-1', 'hostname': 'tastecode-dev'}
+        ],
+      }),
+    );
+    final deviceApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: deviceClient);
+
+    final devices = await deviceApi.fetchTailnetDevices();
+
+    expect(devices.single.id, 'node-1');
+    expect(deviceClient.path, '/api/tailscale/devices');
+
+    final userClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'users': [
+          {'id': 'user-1', 'loginName': 'dev@example.com'}
+        ],
+      }),
+    );
+    final userApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: userClient);
+
+    final users = await userApi.fetchTailnetUsers();
+
+    expect(users.single.loginName, 'dev@example.com');
+    expect(userClient.path, '/api/tailscale/users');
+
+    final keyClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'keys': [
+          {'id': 'key-1', 'description': 'Runtime key'}
+        ],
+      }),
+    );
+    final keyApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: keyClient);
+
+    final keys = await keyApi.fetchTailnetKeys(all: true);
+
+    expect(keys.single.id, 'key-1');
+    expect(keyClient.path, '/api/tailscale/keys?all=true');
+
+    final policyClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'requiredTags': ['tag:tastecode-runtime'],
+        'declaredTags': [],
+        'missingTags': ['tag:tastecode-runtime'],
+        'tagOwnershipChecks': [
+          {
+            'tag': 'tag:tastecode-runtime',
+            'declared': true,
+            'explicitlyAssignable': false,
+            'exactMatchRequired': true,
+            'status': 'exact_match_required',
+          }
+        ],
+        'accessChecks': [
+          {
+            'name': 'runtime_api',
+            'destinationTag': 'tag:tastecode-runtime',
+            'port': 8765,
+            'allowed': false,
+          }
+        ],
+        'proposedPatch': {
+          'hasChanges': true,
+          'tagOwnerUpdates': [
+            {
+              'tag': 'tag:tastecode-runtime',
+              'owners': ['tag:tastecode-runtime'],
+            }
+          ],
+          'hujsonSnippet': '{"tagOwners":{}}',
+        },
+        'policyETag': 'etag-1',
+      }),
+    );
+    final policyApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: policyClient);
+
+    final preview = await policyApi.fetchTailnetPolicyPreview();
+
+    expect(preview.missingTags, ['tag:tastecode-runtime']);
+    expect(preview.tagOwnershipChecks.single.exactMatchRequired, isTrue);
+    expect(preview.accessChecks.single.allowed, isFalse);
+    expect(preview.proposedPatch?.hujsonSnippet, '{"tagOwners":{}}');
+    expect(policyClient.path, '/api/tailscale/policy/preview');
   });
 }
 

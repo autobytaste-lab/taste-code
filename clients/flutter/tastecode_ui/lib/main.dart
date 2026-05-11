@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -571,7 +572,7 @@ Future<void> main() async {
 }
 
 Future<void> _configureMacOSWindow() async {
-  if (!io.Platform.isMacOS) {
+  if (kIsWeb || !io.Platform.isMacOS) {
     return;
   }
   await windowManager.ensureInitialized();
@@ -1140,7 +1141,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     super.initState();
     _api = widget.api;
     _conversationStore = ConversationStore(
-      cachePolicy: io.Platform.isIOS
+      cachePolicy: !kIsWeb && io.Platform.isIOS
           ? ConversationDetailCachePolicy.forMobile()
           : ConversationDetailCachePolicy.forDesktop(),
     );
@@ -1591,6 +1592,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
+  Future<TailnetRuntimeStatus> _fetchTailnetStatus() {
+    return _api.fetchTailnetStatus();
+  }
+
+  Future<List<TailnetDevice>> _fetchTailnetDevices() {
+    return _api.fetchTailnetDevices();
+  }
+
+  Future<List<TailnetUser>> _fetchTailnetUsers() {
+    return _api.fetchTailnetUsers();
+  }
+
+  Future<TailnetPolicyPreview> _fetchTailnetPolicyPreview() {
+    return _api.fetchTailnetPolicyPreview();
+  }
+
   Future<void> _loadWorkspaces() async {
     try {
       final workspaceList = await _api.fetchWorkspaces();
@@ -1984,7 +2001,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Future<bool> _requestMacOSFullDiskAccess() async {
-    if (!io.Platform.isMacOS) {
+    if (kIsWeb || !io.Platform.isMacOS) {
       return true;
     }
     final proceed = await showDialog<bool>(
@@ -2806,6 +2823,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final rootPath = _projectRoot?.path.trim();
     if (rootPath != null && rootPath.isNotEmpty) {
       return normalizeWorkspacePath(rootPath);
+    }
+    if (kIsWeb) {
+      return '';
     }
     return normalizeWorkspacePath(io.Directory.current.path);
   }
@@ -4018,6 +4038,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       });
       return;
     }
+    if (kIsWeb) {
+      setState(() {
+        _status = 'reveal unavailable on web';
+        _messages.add(ChatMessage.assistant(
+          'Opening local project folders is unavailable in the web app.',
+        ));
+      });
+      return;
+    }
     setState(() {
       _status = io.Platform.isMacOS ? 'opening finder' : 'opening folder';
     });
@@ -4098,6 +4127,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   Future<io.Directory> _ensureUploadRoot() async {
+    if (kIsWeb) {
+      throw UnsupportedError(
+          'Uploading local file paths is unavailable on web');
+    }
     final existing = _uploadRoot;
     if (existing != null && await existing.exists()) {
       return existing;
@@ -4960,7 +4993,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final mobileLayout = _isMobileLayout(context);
     final mobilePadding = MediaQuery.paddingOf(context);
     final appleMobile = _isAppleMobileDevice(context);
-    final titleBarInset = !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0;
+    final titleBarInset =
+        !kIsWeb && !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0;
     return Scaffold(
       key: _scaffoldKey,
       drawerEnableOpenDragGesture: mobileLayout,
@@ -5388,6 +5422,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       settings: _settings,
       permissionMode: _activePermissionMode,
       onReloadSettings: _fetchAndApplySettings,
+      onFetchTailnetStatus: _fetchTailnetStatus,
+      onFetchTailnetDevices: _fetchTailnetDevices,
+      onFetchTailnetUsers: _fetchTailnetUsers,
+      onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
       onSaveRawSettings: _saveRawSettingsJSON,
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onInsertGsdPrompt: _insertPrompt,

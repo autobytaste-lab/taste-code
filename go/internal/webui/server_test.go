@@ -21,6 +21,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/gorilla/websocket"
 )
@@ -93,6 +94,196 @@ func TestRuntimePprofRequiresBearerToken(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorized status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTailnetStatusEndpointDefaultsDisabled(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit})
+	req := httptest.NewRequest(http.MethodGet, "/api/tailscale/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body tailnetpkg.Status
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if body.State != tailnetpkg.StateDisabled || body.Enabled {
+		t.Fatalf("tailnet status = %+v", body)
+	}
+}
+
+func TestTailnetStatusEndpointUsesConfigCallback(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		TailnetStatus: func() tailnetpkg.Status {
+			return tailnetpkg.Status{
+				Enabled:       true,
+				State:         tailnetpkg.StateOnline,
+				Hostname:      "tastecode-dev",
+				TailscaleIPv4: "100.64.0.10",
+				RemoteURL:     "http://100.64.0.10:8765",
+			}
+		},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/tailscale/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body tailnetpkg.Status
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if !body.Enabled || body.State != tailnetpkg.StateOnline || body.RemoteURL == "" {
+		t.Fatalf("tailnet status = %+v", body)
+	}
+}
+
+type fakeTailnetAdmin struct {
+	devices  []tailnetpkg.DeviceView
+	users    []tailnetpkg.UserView
+	keys     []tailnetpkg.KeyView
+	policy   *tailnetpkg.RawPolicyView
+	settings *tailnetpkg.TailnetSettingsView
+}
+
+func (f fakeTailnetAdmin) ListDeviceViews(context.Context) ([]tailnetpkg.DeviceView, error) {
+	return f.devices, nil
+}
+
+func (f fakeTailnetAdmin) GetDeviceView(_ context.Context, id string) (*tailnetpkg.DeviceView, error) {
+	for _, device := range f.devices {
+		if device.ID == id || device.NodeID == id {
+			return &device, nil
+		}
+	}
+	return nil, os.ErrNotExist
+}
+
+func (f fakeTailnetAdmin) ListUserViews(context.Context) ([]tailnetpkg.UserView, error) {
+	return f.users, nil
+}
+
+func (f fakeTailnetAdmin) GetUserView(_ context.Context, id string) (*tailnetpkg.UserView, error) {
+	for _, user := range f.users {
+		if user.ID == id {
+			return &user, nil
+		}
+	}
+	return nil, os.ErrNotExist
+}
+
+func (f fakeTailnetAdmin) ListKeyViews(context.Context, bool) ([]tailnetpkg.KeyView, error) {
+	return f.keys, nil
+}
+
+func (f fakeTailnetAdmin) GetRawPolicy(context.Context) (*tailnetpkg.RawPolicyView, error) {
+	return f.policy, nil
+}
+
+func (f fakeTailnetAdmin) GetTailnetSettings(context.Context) (*tailnetpkg.TailnetSettingsView, error) {
+	return f.settings, nil
+}
+
+func TestTailnetAdminEndpointsRequireConfiguredAdmin(t *testing.T) {
+	handler := NewHandler(Config{Submit: noopSubmit})
+	req := httptest.NewRequest(http.MethodGet, "/api/tailscale/devices", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTailnetAdminEndpointsReturnReadModels(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:            noopSubmit,
+		TailnetPolicyTags: []string{"tag:tastecode-runtime"},
+		TailnetAdmin: fakeTailnetAdmin{
+			devices: []tailnetpkg.DeviceView{{
+				ID:        "device-1",
+				NodeID:    "node-1",
+				Hostname:  "tastecode-dev",
+				Addresses: []string{"100.64.0.10"},
+				Tags:      []string{"tag:tastecode-runtime"},
+			}},
+			users: []tailnetpkg.UserView{{
+				ID:          "user-1",
+				DisplayName: "Dev User",
+				LoginName:   "dev@example.com",
+			}},
+			keys: []tailnetpkg.KeyView{{
+				ID:          "key-1",
+				KeyType:     "authkey",
+				Description: "runtime",
+			}},
+			policy:   &tailnetpkg.RawPolicyView{HuJSON: `{"groups":{}}`, ETag: "etag-1"},
+			settings: &tailnetpkg.TailnetSettingsView{DevicesApprovalOn: true},
+		},
+	})
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/api/tailscale/devices", "tastecode-dev"},
+		{"/api/tailscale/devices/node-1", "100.64.0.10"},
+		{"/api/tailscale/users", "dev@example.com"},
+		{"/api/tailscale/users/user-1", "Dev User"},
+		{"/api/tailscale/keys", "key-1"},
+		{"/api/tailscale/policy", "etag-1"},
+		{"/api/tailscale/policy/preview", "tag:tastecode-runtime"},
+		{"/api/tailscale/settings", "devicesApprovalOn"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d body=%s", tc.path, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("%s response missing %q: %s", tc.path, tc.want, rec.Body.String())
+		}
+	}
+}
+
+func TestServeStartsTailnetRuntimeListenerBestEffort(t *testing.T) {
+	local, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen local: %v", err)
+	}
+	addr := local.Addr().String()
+	_ = local.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	called := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Serve(ctx, Config{
+			Submit: noopSubmit,
+			Addr:   addr,
+			TailnetListen: func(context.Context) (net.Listener, error) {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				close(called)
+				return ln, err
+			},
+		})
+	}()
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tailnet listener was not started")
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("Serve returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not stop")
 	}
 }
 

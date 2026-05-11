@@ -190,7 +190,7 @@ class _SettingsFooter extends StatelessWidget {
               Text(
                 settings == null
                     ? 'Load'
-                    : '${settings!.webUI.host}:${settings!.webUI.port}',
+                    : permissionModeLabel(settings!.permissionMode),
                 style: const TextStyle(color: _muted, fontSize: 12),
               ),
             ],
@@ -239,6 +239,10 @@ class _SettingsDialog extends StatefulWidget {
     required this.settings,
     required this.permissionMode,
     required this.onReload,
+    required this.onFetchTailnetStatus,
+    required this.onFetchTailnetDevices,
+    required this.onFetchTailnetUsers,
+    required this.onFetchTailnetPolicyPreview,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     this.embedded = false,
@@ -247,6 +251,10 @@ class _SettingsDialog extends StatefulWidget {
   final RuntimeSettings? settings;
   final String permissionMode;
   final Future<RuntimeSettings?> Function() onReload;
+  final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
+  final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
+  final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
+  final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final bool embedded;
@@ -270,6 +278,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   final _monitorNameController = TextEditingController();
   final _monitorSnapshotIntervalController = TextEditingController();
   final _monitorQueueSizeController = TextEditingController();
+  final _tailscaleHostnameController = TextEditingController();
+  final _tailscaleStateDirController = TextEditingController();
+  final _tailscaleClientIdController = TextEditingController();
+  final _tailscaleTagsController = TextEditingController();
+  final _tailscaleListenPortController = TextEditingController();
+  final _tailscaleAdminTailnetController = TextEditingController();
+  final _tailscaleAdminOAuthClientIdController = TextEditingController();
+  final _tailscaleAdminScopesController = TextEditingController();
   final Map<String, Map<String, dynamic>> _settingsForms = {};
   final Map<String, String> _settingsPaths = {};
   String _settingsScope = _settingsScopeUser;
@@ -278,6 +294,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _teamIsolateWorkspace = true;
   String _teamPrivacy = 'allow_cloud';
   bool _monitorEnabled = false;
+  bool _tailscaleEnabled = false;
+  bool _tailscaleEphemeral = true;
+  bool _tailscaleServeRuntimeAPI = true;
+  bool _tailscaleServeMonitor = false;
+  bool _tailscaleAdminEnabled = false;
+  TailnetRuntimeStatus? _tailnetStatus;
+  List<TailnetDevice> _tailnetDevices = const [];
+  List<TailnetUser> _tailnetUsers = const [];
+  TailnetPolicyPreview? _tailnetPolicyPreview;
+  bool _tailnetStatusLoading = false;
+  bool _tailnetInventoryLoading = false;
+  bool _tailnetPolicyLoading = false;
+  String? _tailnetError;
   String? _error;
 
   Map<String, dynamic> get _settingsForm =>
@@ -310,6 +339,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _monitorNameController.dispose();
     _monitorSnapshotIntervalController.dispose();
     _monitorQueueSizeController.dispose();
+    _tailscaleHostnameController.dispose();
+    _tailscaleStateDirController.dispose();
+    _tailscaleClientIdController.dispose();
+    _tailscaleTagsController.dispose();
+    _tailscaleListenPortController.dispose();
+    _tailscaleAdminTailnetController.dispose();
+    _tailscaleAdminOAuthClientIdController.dispose();
+    _tailscaleAdminScopesController.dispose();
     _disposeFieldControllers();
     super.dispose();
   }
@@ -360,6 +397,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _monitorNameController.text = monitor.name;
     _monitorSnapshotIntervalController.text = '${monitor.snapshotIntervalMs}';
     _monitorQueueSizeController.text = '${monitor.queueSize}';
+    final tailscale = workspace.tailscale;
+    _tailscaleEnabled = tailscale.enabled;
+    _tailscaleHostnameController.text = tailscale.hostname;
+    _tailscaleStateDirController.text = tailscale.stateDir;
+    _tailscaleClientIdController.text = tailscale.clientID;
+    _tailscaleEphemeral = tailscale.ephemeral;
+    _tailscaleTagsController.text = tailscale.tags.join(', ');
+    _tailscaleServeRuntimeAPI = tailscale.serveRuntimeAPI;
+    _tailscaleServeMonitor = tailscale.serveMonitor;
+    _tailscaleListenPortController.text = '${tailscale.listenPort}';
+    _tailscaleAdminEnabled = tailscale.adminAPI.enabled;
+    _tailscaleAdminTailnetController.text = tailscale.adminAPI.tailnet;
+    _tailscaleAdminOAuthClientIdController.text =
+        tailscale.adminAPI.oauthClientID;
+    _tailscaleAdminScopesController.text = tailscale.adminAPI.scopes.join(', ');
     _structuredDirty = false;
   }
 
@@ -474,6 +526,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final snapshot =
         int.tryParse(_monitorSnapshotIntervalController.text.trim());
     final queue = int.tryParse(_monitorQueueSizeController.text.trim());
+    final tailnetPort =
+        int.tryParse(_tailscaleListenPortController.text.trim());
     if (laneCount == null || laneCount <= 0) {
       setState(
           () => _error = 'Team agent lane count must be a positive integer.');
@@ -491,6 +545,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (queue == null || queue < 0) {
       setState(() =>
           _error = 'Monitor queue size must be zero or a positive integer.');
+      return;
+    }
+    if (tailnetPort == null || tailnetPort <= 0 || tailnetPort > 65535) {
+      setState(() =>
+          _error = 'Tailscale listen port must be an integer from 1 to 65535.');
       return;
     }
     final current =
@@ -515,6 +574,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         labels: current.monitor.labels,
         snapshotIntervalMs: snapshot,
         queueSize: queue,
+      ),
+      tailscale: TailscaleSettingsView(
+        enabled: _tailscaleEnabled,
+        hostname: _tailscaleHostnameController.text.trim(),
+        stateDir: _tailscaleStateDirController.text.trim(),
+        clientID: _tailscaleClientIdController.text.trim(),
+        ephemeral: _tailscaleEphemeral,
+        tags: _splitSettingsList(_tailscaleTagsController.text),
+        serveRuntimeAPI: _tailscaleServeRuntimeAPI,
+        serveMonitor: _tailscaleServeMonitor,
+        listenPort: tailnetPort,
+        allowFunnel: current.tailscale.allowFunnel,
+        adminAPI: TailscaleAdminSettingsView(
+          enabled: _tailscaleAdminEnabled,
+          tailnet: _tailscaleAdminTailnetController.text.trim(),
+          oauthClientID: _tailscaleAdminOAuthClientIdController.text.trim(),
+          scopes: _splitSettingsList(_tailscaleAdminScopesController.text),
+        ),
       ),
       agentModelRouting: current.agentModelRouting,
       providers: current.providers,
@@ -588,6 +665,79 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         setState(() {
           _saving = false;
         });
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetStatus() async {
+    setState(() {
+      _tailnetStatusLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final status = await widget.onFetchTailnetStatus();
+      if (!mounted) return;
+      setState(() {
+        _tailnetStatus = status;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetStatusLoading = false);
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetInventory() async {
+    setState(() {
+      _tailnetInventoryLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final devicesFuture = widget.onFetchTailnetDevices();
+      final usersFuture = widget.onFetchTailnetUsers();
+      final devices = await devicesFuture;
+      final users = await usersFuture;
+      if (!mounted) return;
+      setState(() {
+        _tailnetDevices = devices;
+        _tailnetUsers = users;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetInventoryLoading = false);
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetPolicyPreview() async {
+    setState(() {
+      _tailnetPolicyLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final preview = await widget.onFetchTailnetPolicyPreview();
+      if (!mounted) return;
+      setState(() {
+        _tailnetPolicyPreview = preview;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetPolicyLoading = false);
       }
     }
   }
@@ -945,6 +1095,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _SettingsMetaPill(label: 'Team Agents'),
             _SettingsMetaPill(label: 'Model Routing'),
             _SettingsMetaPill(label: 'Monitor / Runtime'),
+            _SettingsMetaPill(label: 'Tailscale'),
             _SettingsMetaPill(label: 'Advanced JSON'),
           ],
         ),
@@ -1016,7 +1167,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final routingEnabled = routing['enabled'] == true;
     final parseError = settings?.parseError.trim() ?? '';
     final structuredDisabled = parseError.isNotEmpty;
-    final secrets = settings?.workspace.secrets.entries.toList() ?? const [];
+    final secretMap =
+        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
+    final monitorSecrets = secretMap.entries
+        .where((entry) => entry.key.startsWith('monitor.'))
+        .toList();
+    final tailscaleSecrets = secretMap.entries
+        .where((entry) => entry.key.startsWith('tailscale.'))
+        .toList();
     return [
       if (parseError.isNotEmpty)
         Container(
@@ -1125,16 +1283,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 keyboardType: TextInputType.number),
             _settingsTextField('Queue size', _monitorQueueSizeController,
                 keyboardType: TextInputType.number),
-            if (secrets.isNotEmpty) ...[
+            if (monitorSecrets.isNotEmpty) ...[
               const SizedBox(height: 8),
-              for (final entry in secrets)
-                Text(
-                  '${entry.key}: ${entry.value.configured ? 'Configured' : 'Not configured'}${entry.value.source.isEmpty ? '' : ' via ${entry.value.source}'}',
-                  style: const TextStyle(color: _muted, fontSize: 12),
-                ),
+              for (final entry in monitorSecrets) _settingsSecretRow(entry),
             ],
           ],
         ),
+      ),
+      _buildTailscaleSettingsSection(
+        secrets: tailscaleSecrets,
+        structuredDisabled: structuredDisabled,
       ),
       Align(
         alignment: Alignment.centerLeft,
@@ -1150,6 +1308,511 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
       ),
     ];
+  }
+
+  Widget _buildTailscaleSettingsSection({
+    required List<MapEntry<String, SettingsSecretState>> secrets,
+    required bool structuredDisabled,
+  }) {
+    return _SettingsSection(
+      title: 'Tailscale Remote Access',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            title: const Text('Enabled', style: TextStyle(color: _text)),
+            value: _tailscaleEnabled,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleEnabled = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          _settingsTextField('Hostname', _tailscaleHostnameController),
+          _settingsTextField('State directory', _tailscaleStateDirController),
+          _settingsTextField(
+              'Runtime OAuth client ID', _tailscaleClientIdController),
+          _settingsTextField('Tags', _tailscaleTagsController),
+          _settingsTextField('Listen port', _tailscaleListenPortController,
+              keyboardType: TextInputType.number),
+          SwitchListTile(
+            title: const Text('Ephemeral node', style: TextStyle(color: _text)),
+            value: _tailscaleEphemeral,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleEphemeral = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          SwitchListTile(
+            title:
+                const Text('Serve runtime API', style: TextStyle(color: _text)),
+            value: _tailscaleServeRuntimeAPI,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleServeRuntimeAPI = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          SwitchListTile(
+            title: const Text('Serve monitor', style: TextStyle(color: _text)),
+            value: _tailscaleServeMonitor,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleServeMonitor = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          const Divider(height: 20, color: _line),
+          SwitchListTile(
+            title: const Text('Admin API', style: TextStyle(color: _text)),
+            value: _tailscaleAdminEnabled,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleAdminEnabled = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          _settingsTextField('Tailnet', _tailscaleAdminTailnetController),
+          _settingsTextField(
+              'Admin OAuth client ID', _tailscaleAdminOAuthClientIdController),
+          _settingsTextField('Admin scopes', _tailscaleAdminScopesController),
+          if (secrets.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (final entry in secrets) _settingsSecretRow(entry),
+          ],
+          const SizedBox(height: 12),
+          _buildTailnetStatusPanel(structuredDisabled: structuredDisabled),
+          const SizedBox(height: 12),
+          _buildTailnetInventoryPanel(structuredDisabled: structuredDisabled),
+          const SizedBox(height: 12),
+          _buildTailnetPolicyPanel(structuredDisabled: structuredDisabled),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsSecretRow(MapEntry<String, SettingsSecretState> entry) {
+    final configured = entry.value.configured;
+    final source = entry.value.source.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(
+            configured
+                ? Icons.check_circle_outline
+                : Icons.radio_button_unchecked,
+            size: 14,
+            color: configured ? _green : _muted,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              '${entry.key}: ${configured ? 'Configured' : 'Not configured'}${source.isEmpty ? '' : ' via $source'}',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTailnetStatusPanel({required bool structuredDisabled}) {
+    final status = _tailnetStatus;
+    final state = status?.state ?? 'not loaded';
+    final color = _tailnetStatusColor(state);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.vpn_lock_outlined, color: color, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Remote Access',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh remote access status',
+              icon:
+                  _tailnetStatusLoading ? Icons.hourglass_empty : Icons.refresh,
+              onPressed: _tailnetStatusLoading || structuredDisabled
+                  ? null
+                  : _refreshTailnetStatus,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _tailnetInfoRow('State', state, valueColor: color),
+        if (status != null) ...[
+          _tailnetInfoRow('Hostname', status.hostname),
+          _tailnetInfoRow('IPv4', status.tailscaleIPv4),
+          _tailnetInfoRow('IPv6', status.tailscaleIPv6),
+          _tailnetInfoRow('Runtime URL', status.remoteUrl),
+          _tailnetInfoRow('Auth mode', status.authMode),
+          if (status.lastError.trim().isNotEmpty)
+            _tailnetInfoRow('Last error', status.lastError, valueColor: _red),
+        ],
+        if (_tailnetError != null) ...[
+          const SizedBox(height: 6),
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: _tailnetError!,
+            color: _red,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTailnetInventoryPanel({required bool structuredDisabled}) {
+    final disabled = structuredDisabled ||
+        _tailnetInventoryLoading ||
+        !_tailscaleAdminEnabled;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.devices_other_outlined, color: _muted, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Devices and Users',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh devices and users',
+              icon: _tailnetInventoryLoading
+                  ? Icons.hourglass_empty
+                  : Icons.refresh,
+              onPressed: disabled ? null : _refreshTailnetInventory,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (!_tailscaleAdminEnabled)
+          const Text(
+            'Admin API: disabled',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else if (_tailnetDevices.isEmpty && _tailnetUsers.isEmpty)
+          const Text(
+            'No inventory loaded',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else ...[
+          if (_tailnetDevices.isNotEmpty) ...[
+            const Text('Devices',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final device in _tailnetDevices.take(5))
+              _tailnetInfoRow(
+                device.hostname.isEmpty ? device.name : device.hostname,
+                [
+                  if (device.user.isNotEmpty) device.user,
+                  if (device.addresses.isNotEmpty) device.addresses.first,
+                  if (device.tags.isNotEmpty) device.tags.join(' '),
+                ].join('  '),
+              ),
+          ],
+          if (_tailnetUsers.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Users', style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final user in _tailnetUsers.take(5))
+              _tailnetInfoRow(
+                user.displayName.isEmpty ? user.loginName : user.displayName,
+                [
+                  if (user.loginName.isNotEmpty) user.loginName,
+                  if (user.role.isNotEmpty) user.role,
+                  '${user.deviceCount} devices',
+                ].join('  '),
+              ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTailnetPolicyPanel({required bool structuredDisabled}) {
+    final disabled =
+        structuredDisabled || _tailnetPolicyLoading || !_tailscaleAdminEnabled;
+    final preview = _tailnetPolicyPreview;
+    final parseError = preview?.policyParseError.trim() ?? '';
+    final missingTags = preview?.missingTags ?? const <String>[];
+    final tagOwnershipChecks =
+        preview?.tagOwnershipChecks ?? const <TailnetPolicyTagOwnershipCheck>[];
+    final missingGroups = preview?.missingReferencedGroups ?? const <String>[];
+    final accessChecks =
+        preview?.accessChecks ?? const <TailnetPolicyAccessCheck>[];
+    final proposedPatch = preview?.proposedPatch;
+    final unexpectedDevices =
+        preview?.devicesWithUnexpectedTags ?? const <TailnetDeviceTagPreview>[];
+    final hasIssues = parseError.isNotEmpty ||
+        missingTags.isNotEmpty ||
+        tagOwnershipChecks.any((check) => !check.explicitlyAssignable) ||
+        missingGroups.isNotEmpty ||
+        accessChecks.any((check) => !check.allowed) ||
+        unexpectedDevices.isNotEmpty;
+    final iconColor = preview == null
+        ? _muted
+        : parseError.isNotEmpty
+            ? _red
+            : hasIssues
+                ? _yellow
+                : _green;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.policy_outlined, color: iconColor, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Policy Preview',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh policy preview',
+              icon:
+                  _tailnetPolicyLoading ? Icons.hourglass_empty : Icons.refresh,
+              onPressed: disabled ? null : _refreshTailnetPolicyPreview,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (!_tailscaleAdminEnabled)
+          const Text(
+            'Admin API: disabled',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else if (preview == null)
+          const Text(
+            'No policy preview loaded',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else ...[
+          _tailnetInfoRow('Policy ETag', preview.policyETag),
+          _tailnetInfoRow('Required tags', preview.requiredTags.join(' ')),
+          _tailnetInfoRow('Declared tags', preview.declaredTags.join(' ')),
+          _tailnetInfoRow('Declared groups', preview.declaredGroups.join(' ')),
+          if (parseError.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            _SettingsInlineMessage(
+              icon: Icons.error_outline,
+              text: parseError,
+              color: _red,
+            ),
+          ] else if (!hasIssues) ...[
+            const SizedBox(height: 4),
+            const _SettingsInlineMessage(
+              icon: Icons.check_circle_outline,
+              text: 'Policy tags match runtime settings',
+              color: _green,
+            ),
+          ],
+          if (missingTags.isNotEmpty)
+            _tailnetInfoRow('Missing tags', missingTags.join(' '),
+                valueColor: _yellow),
+          if (tagOwnershipChecks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Tag ownership',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final check in tagOwnershipChecks.take(5))
+              _tailnetInfoRow(
+                check.tag,
+                _tailnetTagOwnershipValue(check),
+                valueColor: check.explicitlyAssignable ? _green : _yellow,
+              ),
+          ],
+          if (missingGroups.isNotEmpty)
+            _tailnetInfoRow('Missing groups', missingGroups.join(' '),
+                valueColor: _yellow),
+          if (accessChecks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Access checks',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final check in accessChecks.take(5))
+              _tailnetInfoRow(
+                check.name,
+                _tailnetAccessCheckValue(check),
+                valueColor: check.allowed ? _green : _yellow,
+              ),
+          ],
+          if (proposedPatch != null) ...[
+            const SizedBox(height: 8),
+            const Text('Patch proposal',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final update in proposedPatch.tagOwnerUpdates.take(4))
+              _tailnetInfoRow(
+                update.tag,
+                'owners ${update.owners.join(' ')}',
+                valueColor: _yellow,
+              ),
+            for (final rule in proposedPatch.accessRules.take(4))
+              _tailnetInfoRow(
+                'ACL',
+                [
+                  rule.action,
+                  'src ${rule.source.join(' ')}',
+                  'dst ${rule.destination.join(' ')}',
+                ].join('  '),
+                valueColor: _yellow,
+              ),
+            for (final group in proposedPatch.missingGroups.take(4))
+              _tailnetInfoRow('Group', group, valueColor: _yellow),
+            for (final note in proposedPatch.notes.take(2))
+              _SettingsInlineMessage(
+                icon: Icons.info_outline,
+                text: note,
+                color: _muted,
+              ),
+            if (proposedPatch.hujsonSnippet.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SelectableText(
+                proposedPatch.hujsonSnippet,
+                maxLines: 8,
+                style: const TextStyle(
+                  color: _muted,
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  height: 1.25,
+                ),
+              ),
+            ],
+          ],
+          if (unexpectedDevices.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Unexpected device tags',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final device in unexpectedDevices.take(5))
+              _tailnetInfoRow(
+                device.hostname.isEmpty ? device.name : device.hostname,
+                device.unexpectedTags.join(' '),
+                valueColor: _yellow,
+              ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  String _tailnetTagOwnershipValue(TailnetPolicyTagOwnershipCheck check) {
+    if (!check.declared) {
+      return 'Missing tag owner entry';
+    }
+    if (check.selfOwned) {
+      return 'Self-owned';
+    }
+    if (check.ownedByConfiguredTag) {
+      return 'Owned by configured tag';
+    }
+    final owners = check.owners.join(' ');
+    return [
+      'Exact tag-set match required',
+      if (owners.isNotEmpty) owners,
+    ].join(' ');
+  }
+
+  String _tailnetAccessCheckValue(TailnetPolicyAccessCheck check) {
+    final target = [
+      check.destinationTag,
+      if (check.port > 0) '${check.port}',
+    ].join(':');
+    if (!check.allowed) {
+      return 'Missing $target';
+    }
+    final matchedBy = check.matchedBy.trim();
+    final sources = check.matchedSources.join(' ');
+    return [
+      'Allowed',
+      if (matchedBy.isNotEmpty) 'by $matchedBy',
+      target,
+      if (sources.isNotEmpty) sources,
+    ].join(' ');
+  }
+
+  Widget _tailnetInfoRow(String label, String value, {Color? valueColor}) {
+    final display = value.trim().isEmpty ? '—' : value.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SelectableText(
+              display,
+              maxLines: 2,
+              style: TextStyle(
+                color: valueColor ?? _text,
+                fontSize: 12,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _tailnetStatusColor(String state) {
+    switch (state.trim().toLowerCase()) {
+      case 'online':
+        return _green;
+      case 'starting':
+      case 'connecting':
+      case 'waiting_for_auth':
+        return _yellow;
+      case 'failed':
+        return _red;
+      case 'disabled':
+        return _muted;
+      default:
+        return _muted;
+    }
   }
 
   Widget _settingsTextField(
@@ -1781,7 +2444,6 @@ Map<String, dynamic> _settingsMapFromSettings(
   }
   return <String, dynamic>{
     'permissionMode': normalizePermissionMode(permissionMode),
-    'webUI': (settings?.webUI ?? WebUISettings.defaults()).toJson(),
   };
 }
 
@@ -1796,6 +2458,14 @@ dynamic _normalizeSettingsValue(dynamic value) {
     return [for (final item in value) _normalizeSettingsValue(item)];
   }
   return value;
+}
+
+List<String> _splitSettingsList(String raw) {
+  return raw
+      .split(RegExp(r'[\s,]+'))
+      .map((value) => value.trim())
+      .where((value) => value.isNotEmpty)
+      .toList();
 }
 
 String _settingsControllerKey(List<Object> path) => jsonEncode(path);
@@ -2146,7 +2816,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                   _HoverReveal(
                     visible: _hovered,
                     child: Tooltip(
-                      message: io.Platform.isMacOS
+                      message: !kIsWeb && io.Platform.isMacOS
                           ? 'Open in Finder'
                           : 'Open folder',
                       child: IconButton(
@@ -2156,7 +2826,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                         padding: EdgeInsets.zero,
                         onPressed: widget.onRevealInFinder,
                         icon: Icon(
-                          io.Platform.isMacOS
+                          !kIsWeb && io.Platform.isMacOS
                               ? Icons.folder_open_outlined
                               : Icons.open_in_new,
                           size: 15,
@@ -2385,7 +3055,9 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       });
       return;
     }
-    if (widget.validateLocalPath && !await io.Directory(path).exists()) {
+    if (!kIsWeb &&
+        widget.validateLocalPath &&
+        !await io.Directory(path).exists()) {
       if (!mounted) {
         return;
       }
@@ -2419,7 +3091,9 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
         });
         return;
       }
-      if (widget.validateLocalPath && !await io.Directory(path).exists()) {
+      if (!kIsWeb &&
+          widget.validateLocalPath &&
+          !await io.Directory(path).exists()) {
         if (!mounted) {
           return;
         }
@@ -2479,14 +3153,14 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
                 child: OutlinedButton.icon(
                   onPressed: _choosingFolder ? null : _chooseFolder,
                   icon: Icon(
-                    io.Platform.isMacOS
+                    !kIsWeb && io.Platform.isMacOS
                         ? Icons.folder_open_outlined
                         : Icons.folder_outlined,
                     size: 16,
                   ),
                   label: Text(_choosingFolder
                       ? 'Opening...'
-                      : io.Platform.isMacOS
+                      : !kIsWeb && io.Platform.isMacOS
                           ? 'Choose in Finder'
                           : 'Choose folder'),
                 ),

@@ -3568,6 +3568,63 @@ func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
 	}
 }
 
+func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
+	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{
+		Enabled:         true,
+		Hostname:        "tastecode-dev",
+		StateDir:        ".tastecode/tailscale/tastecode-dev",
+		AuthKey:         "secret",
+		Ephemeral:       true,
+		Tags:            []string{"tag:tastecode-runtime"},
+		ServeRuntimeAPI: true,
+		ListenPort:      8765,
+	}, "/tmp/work")
+	if !ok {
+		t.Fatal("ok = false")
+	}
+	if !cfg.Enabled || cfg.Hostname != "tastecode-dev" || cfg.StateDir != ".tastecode/tailscale/tastecode-dev" || cfg.AuthKey != "secret" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+	if !cfg.Ephemeral || !cfg.ServeRuntimeAPI || cfg.ListenPort != 8765 || len(cfg.Tags) != 1 {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+func TestTailnetRuntimeConfigDefaultsHostnameAndStateDir(t *testing.T) {
+	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{Enabled: true, ListenPort: 8765}, "/tmp/work")
+	if !ok {
+		t.Fatal("ok = false")
+	}
+	if !strings.HasPrefix(cfg.Hostname, "tastecode-") {
+		t.Fatalf("hostname = %q", cfg.Hostname)
+	}
+	if cfg.StateDir != filepath.Join("/tmp/work", ".tastecode", "tailscale", cfg.Hostname) {
+		t.Fatalf("stateDir = %q", cfg.StateDir)
+	}
+}
+
+func TestTailnetAdminConfigFromFeature(t *testing.T) {
+	adminCfg, ok := tailnetAdminConfigFromFeature(config.TailscaleConfig{
+		AdminAPI: config.TailscaleAdminAPIConfig{
+			Enabled:           true,
+			Tailnet:           "example.com",
+			OAuthClientID:     "client",
+			OAuthClientSecret: "secret",
+			Scopes:            []string{"devices:core"},
+		},
+	})
+	if !ok {
+		t.Fatal("ok = false")
+	}
+	if !adminCfg.Enabled || adminCfg.Tailnet != "example.com" || adminCfg.OAuthClientID != "client" || adminCfg.OAuthClientSecret != "secret" || len(adminCfg.Scopes) != 1 {
+		t.Fatalf("adminCfg = %+v", adminCfg)
+	}
+	_, ok = tailnetAdminConfigFromFeature(config.TailscaleConfig{})
+	if ok {
+		t.Fatal("ok = true, want false when admin API disabled")
+	}
+}
+
 func TestRuntimePprofTokenFromFeature(t *testing.T) {
 	feature := config.RuntimeFeatureConfig{Monitor: config.MonitorConfig{Enabled: true, Token: " secret "}}
 	if got := runtimePprofTokenFromFeature(feature); got != "secret" {

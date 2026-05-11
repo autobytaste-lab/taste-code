@@ -28,6 +28,10 @@ class _ReviewPanel extends StatelessWidget {
     required this.settings,
     required this.permissionMode,
     required this.onReloadSettings,
+    required this.onFetchTailnetStatus,
+    required this.onFetchTailnetDevices,
+    required this.onFetchTailnetUsers,
+    required this.onFetchTailnetPolicyPreview,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     required this.onInsertGsdPrompt,
@@ -85,6 +89,10 @@ class _ReviewPanel extends StatelessWidget {
   final RuntimeSettings? settings;
   final String permissionMode;
   final Future<RuntimeSettings?> Function() onReloadSettings;
+  final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
+  final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
+  final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
+  final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final ValueChanged<String> onInsertGsdPrompt;
@@ -457,6 +465,12 @@ class _ReviewPanel extends StatelessWidget {
                                     settings: settings,
                                     permissionMode: permissionMode,
                                     onReload: onReloadSettings,
+                                    onFetchTailnetStatus: onFetchTailnetStatus,
+                                    onFetchTailnetDevices:
+                                        onFetchTailnetDevices,
+                                    onFetchTailnetUsers: onFetchTailnetUsers,
+                                    onFetchTailnetPolicyPreview:
+                                        onFetchTailnetPolicyPreview,
                                     onSaveRawSettings: onSaveRawSettings,
                                     onSaveWorkspaceSettings:
                                         onSaveWorkspaceSettings,

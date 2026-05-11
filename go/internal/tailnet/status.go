@@ -1,0 +1,28 @@
+package tailnet
+
+const (
+	StateDisabled   = "disabled"
+	StateStarting   = "starting"
+	StateOnline     = "online"
+	StateFailed     = "failed"
+	StateNotStarted = "not_started"
+)
+
+// Status is the display-safe state exposed to runtime clients.
+type Status struct {
+	Enabled         bool     `json:"enabled"`
+	State           string   `json:"state"`
+	Hostname        string   `json:"hostname,omitempty"`
+	TailscaleIPv4   string   `json:"tailscaleIPv4,omitempty"`
+	TailscaleIPv6   string   `json:"tailscaleIPv6,omitempty"`
+	RemoteURL       string   `json:"remoteUrl,omitempty"`
+	AuthMode        string   `json:"authMode,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+	ServeRuntimeAPI bool     `json:"serveRuntimeAPI"`
+	ServeMonitor    bool     `json:"serveMonitor"`
+	LastError       string   `json:"lastError,omitempty"`
+}
+
+func DisabledStatus() Status {
+	return Status{Enabled: false, State: StateDisabled}
+}

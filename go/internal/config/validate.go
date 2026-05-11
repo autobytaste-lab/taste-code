@@ -682,6 +682,55 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 			add("httpClient.timeoutMs", "must be greater than or equal to 0")
 		}
 	}
+	if raw, ok := settings["tailscale"]; ok {
+		tailscale, ok := raw.(map[string]interface{})
+		if !ok {
+			add("tailscale", "must be an object")
+		} else {
+			if hostname, ok := tailscale["hostname"]; ok {
+				s, ok := hostname.(string)
+				if !ok {
+					add("tailscale.hostname", "must be a string")
+				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r\n/") {
+					add("tailscale.hostname", "must be a hostname without whitespace or slashes")
+				}
+			}
+			if n, ok := optionalNumber(tailscale, "listenPort", "tailscale.listenPort", add); ok && (n < 1 || n > 65535) {
+				add("tailscale.listenPort", "must be between 1 and 65535")
+			}
+			if rawTags, ok := tailscale["tags"]; ok {
+				tags, ok := rawTags.([]interface{})
+				if !ok {
+					add("tailscale.tags", "must be an array of tag strings")
+				} else {
+					for i, tag := range tags {
+						s, ok := tag.(string)
+						if !ok || !validTailscaleTag(s) {
+							add(fmt.Sprintf("tailscale.tags.%d", i), "must be a Tailscale tag such as tag:tastecode-runtime")
+						}
+					}
+				}
+			}
+			if rawAdmin, ok := tailscale["adminAPI"]; ok {
+				admin, ok := rawAdmin.(map[string]interface{})
+				if !ok {
+					add("tailscale.adminAPI", "must be an object")
+				} else if rawScopes, ok := admin["scopes"]; ok {
+					scopes, ok := rawScopes.([]interface{})
+					if !ok {
+						add("tailscale.adminAPI.scopes", "must be an array of strings")
+					} else {
+						for i, scope := range scopes {
+							s, ok := scope.(string)
+							if !ok || strings.TrimSpace(s) == "" {
+								add(fmt.Sprintf("tailscale.adminAPI.scopes.%d", i), "must be a non-empty string")
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	if raw, ok := settings["performance"]; ok {
 		perf, ok := raw.(map[string]interface{})
 		if !ok {
@@ -719,6 +768,23 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 		}
 	}
 	return errors
+}
+
+func validTailscaleTag(tag string) bool {
+	tag = strings.TrimSpace(tag)
+	if !strings.HasPrefix(tag, "tag:") || len(tag) <= len("tag:") || len(tag) > 80 {
+		return false
+	}
+	for _, r := range strings.TrimPrefix(tag, "tag:") {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9':
+		case r == '-' || r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func optionalNumber(values map[string]interface{}, key, field string, add func(string, string)) (float64, bool) {
