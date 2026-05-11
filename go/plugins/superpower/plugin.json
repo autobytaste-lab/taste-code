@@ -7,6 +7,44 @@
   "upstreamCommit": "f2cbfbefebbfef77321e4c9abc9e949826bea9d7",
   "defaultEnabled": true,
   "permissions": ["read", "write"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "superpower",
+        "title": "Superpower",
+        "icon": "bolt",
+        "description": "Load Superpowers skills, start guided brainstorming, or run Transformer mode for a complete software-development flow.",
+        "renderer": "workflowPanel",
+        "tool": "superpower",
+        "inputLabel": "Requirement",
+        "inputHint": "Example: make sign-in easier for customers",
+        "defaultOpen": true,
+        "actions": [
+          {
+            "id": "transformer",
+            "label": "Transformer",
+            "action": "transformer",
+            "primary": true
+          },
+          {
+            "id": "bootstrap",
+            "label": "Bootstrap",
+            "action": "bootstrap"
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
   "tools": [
     {
       "name": "superpower",
@@ -17,8 +55,19 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "load", "run", "search", "guide", "bootstrap"],
-            "description": "Skill operation. Use run to compose a ready-to-send skill prompt."
+            "enum": [
+              "list",
+              "load",
+              "run",
+              "search",
+              "guide",
+              "bootstrap",
+              "transformer",
+              "transform",
+              "auto",
+              "status"
+            ],
+            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full Superpower Transformer workflow, and status to inspect bundled skill availability."
           },
           "name": {
             "type": "string",
@@ -30,7 +79,15 @@
           },
           "args": {
             "type": "string",
-            "description": "Optional task or arguments to include when composing a run prompt."
+            "description": "Optional task, requirement, or context to include when composing a prompt or Transformer workflow."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Alias for the Transformer workflow requirement."
+          },
+          "requirement": {
+            "type": "string",
+            "description": "Requirement for Transformer mode."
           },
           "max_results": {
             "type": "integer",

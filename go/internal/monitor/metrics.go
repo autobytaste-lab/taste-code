@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var eventDurationBucketsMS = []float64{10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000}
@@ -63,6 +64,21 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 		)
 	}
 
+	writeMetricHelp(w, "tastecode_runtime_status", "Runtime status as a per-runtime gauge. The current status label has value 1.")
+	writeMetricType(w, "tastecode_runtime_status", "gauge")
+	for _, runtime := range runtimes {
+		fmt.Fprintf(w, "tastecode_runtime_status{runtime_id=%s,status=%s} 1\n", quoteLabel(runtime.RuntimeID), quoteLabel(runtime.Status))
+	}
+
+	writeMetricHelp(w, "tastecode_runtime_last_seen_age_seconds", "Seconds since the monitor last received a hello, snapshot, event, or shutdown from each runtime.")
+	writeMetricType(w, "tastecode_runtime_last_seen_age_seconds", "gauge")
+	now := time.Now().UTC()
+	for _, runtime := range runtimes {
+		age := runtimeLastSeenAgeSeconds(now, runtime.LastSeenAt)
+		fmt.Fprintf(w, "tastecode_runtime_last_seen_age_seconds{runtime_id=%s} %s\n", quoteLabel(runtime.RuntimeID), strconv.FormatFloat(age, 'f', -1, 64))
+	}
+
+	writeRuntimeGauge(w, "tastecode_runtime_cpu_percent", "Current process CPU utilization percentage over the latest runtime snapshot interval.", runtimes, func(s RuntimeSnapshotPayload) float64 { return s.CPUPercent })
 	writeRuntimeGauge(w, "tastecode_runtime_memory_bytes", "Current runtime heap allocation bytes.", runtimes, func(s RuntimeSnapshotPayload) float64 { return float64(s.MemoryBytes) })
 	writeRuntimeGauge(w, "tastecode_runtime_heap_sys_bytes", "Runtime heap bytes obtained from the OS.", runtimes, func(s RuntimeSnapshotPayload) float64 { return float64(s.HeapSysBytes) })
 	writeRuntimeGauge(w, "tastecode_runtime_heap_objects", "Number of allocated heap objects.", runtimes, func(s RuntimeSnapshotPayload) float64 { return float64(s.HeapObjects) })
@@ -173,37 +189,113 @@ func writeEventDurationHistogram(w io.Writer, measurements []EventDurationMeasur
 }
 
 func writeLLMTokenUsage(w io.Writer, totals []TokenUsageTotal) {
-	writeMetricHelp(w, "tastecode_monitor_llm_tokens_total", "Retained LLM token usage reported by runtime telemetry, labeled by runtime, provider, model, and direction.")
+	writeMetricHelp(w, "tastecode_monitor_llm_tokens_total", "Retained LLM token usage reported by runtime telemetry, labeled by runtime, project, provider, model, and direction.")
 	writeMetricType(w, "tastecode_monitor_llm_tokens_total", "counter")
 	if len(totals) == 0 {
+		writeMetricHelp(w, "tastecode_monitor_llm_tokens_all_total", "Total retained LLM token usage reported by runtime telemetry across all runtimes and projects, labeled by direction.")
+		writeMetricType(w, "tastecode_monitor_llm_tokens_all_total", "counter")
+		writeMetricHelp(w, "tastecode_monitor_project_llm_tokens_total", "Total retained LLM token usage reported by runtime telemetry per project, labeled by project and direction.")
+		writeMetricType(w, "tastecode_monitor_project_llm_tokens_total", "counter")
 		return
 	}
 	sort.SliceStable(totals, func(i, j int) bool {
 		if totals[i].RuntimeID != totals[j].RuntimeID {
 			return totals[i].RuntimeID < totals[j].RuntimeID
 		}
+		if totals[i].Project != totals[j].Project {
+			return totals[i].Project < totals[j].Project
+		}
 		if totals[i].Provider != totals[j].Provider {
 			return totals[i].Provider < totals[j].Provider
 		}
 		return totals[i].Model < totals[j].Model
 	})
+	all := tokenUsageAggregate{}
+	projectTotals := map[string]*tokenUsageAggregate{}
 	for _, total := range totals {
 		writeLLMTokenMetric(w, total, "input", total.InputTokens)
 		writeLLMTokenMetric(w, total, "output", total.OutputTokens)
 		writeLLMTokenMetric(w, total, "cache_creation", total.CacheCreationTokens)
 		writeLLMTokenMetric(w, total, "cache_read", total.CacheReadTokens)
 		writeLLMTokenMetric(w, total, "total", total.TotalTokens)
+		addTokenUsage(&all, total)
+		project := strings.TrimSpace(total.Project)
+		if project == "" {
+			project = "unknown"
+		}
+		agg := projectTotals[project]
+		if agg == nil {
+			agg = &tokenUsageAggregate{}
+			projectTotals[project] = agg
+		}
+		addTokenUsage(agg, total)
+	}
+
+	writeMetricHelp(w, "tastecode_monitor_llm_tokens_all_total", "Total retained LLM token usage reported by runtime telemetry across all runtimes and projects, labeled by direction.")
+	writeMetricType(w, "tastecode_monitor_llm_tokens_all_total", "counter")
+	writeLLMAggregateTokenMetric(w, "tastecode_monitor_llm_tokens_all_total", "", "input", all.InputTokens)
+	writeLLMAggregateTokenMetric(w, "tastecode_monitor_llm_tokens_all_total", "", "output", all.OutputTokens)
+	writeLLMAggregateTokenMetric(w, "tastecode_monitor_llm_tokens_all_total", "", "cache_creation", all.CacheCreationTokens)
+	writeLLMAggregateTokenMetric(w, "tastecode_monitor_llm_tokens_all_total", "", "cache_read", all.CacheReadTokens)
+	writeLLMAggregateTokenMetric(w, "tastecode_monitor_llm_tokens_all_total", "", "total", all.TotalTokens)
+
+	writeMetricHelp(w, "tastecode_monitor_project_llm_tokens_total", "Total retained LLM token usage reported by runtime telemetry per project, labeled by project and direction.")
+	writeMetricType(w, "tastecode_monitor_project_llm_tokens_total", "counter")
+	projects := make([]string, 0, len(projectTotals))
+	for project := range projectTotals {
+		projects = append(projects, project)
+	}
+	sort.Strings(projects)
+	for _, project := range projects {
+		agg := projectTotals[project]
+		writeLLMAggregateTokenMetric(w, "tastecode_monitor_project_llm_tokens_total", project, "input", agg.InputTokens)
+		writeLLMAggregateTokenMetric(w, "tastecode_monitor_project_llm_tokens_total", project, "output", agg.OutputTokens)
+		writeLLMAggregateTokenMetric(w, "tastecode_monitor_project_llm_tokens_total", project, "cache_creation", agg.CacheCreationTokens)
+		writeLLMAggregateTokenMetric(w, "tastecode_monitor_project_llm_tokens_total", project, "cache_read", agg.CacheReadTokens)
+		writeLLMAggregateTokenMetric(w, "tastecode_monitor_project_llm_tokens_total", project, "total", agg.TotalTokens)
 	}
 }
 
+type tokenUsageAggregate struct {
+	InputTokens         float64
+	OutputTokens        float64
+	CacheCreationTokens float64
+	CacheReadTokens     float64
+	TotalTokens         float64
+}
+
+func addTokenUsage(agg *tokenUsageAggregate, total TokenUsageTotal) {
+	if agg == nil {
+		return
+	}
+	agg.InputTokens += total.InputTokens
+	agg.OutputTokens += total.OutputTokens
+	agg.CacheCreationTokens += total.CacheCreationTokens
+	agg.CacheReadTokens += total.CacheReadTokens
+	agg.TotalTokens += total.TotalTokens
+}
+
 func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, value float64) {
-	fmt.Fprintf(w, "tastecode_monitor_llm_tokens_total{runtime_id=%s,provider=%s,model=%s,direction=%s} %s\n",
+	project := strings.TrimSpace(total.Project)
+	if project == "" {
+		project = "unknown"
+	}
+	fmt.Fprintf(w, "tastecode_monitor_llm_tokens_total{runtime_id=%s,project=%s,provider=%s,model=%s,direction=%s} %s\n",
 		quoteLabel(total.RuntimeID),
+		quoteLabel(project),
 		quoteLabel(total.Provider),
 		quoteLabel(total.Model),
 		quoteLabel(direction),
 		strconv.FormatFloat(value, 'f', -1, 64),
 	)
+}
+
+func writeLLMAggregateTokenMetric(w io.Writer, metricName string, project string, direction string, value float64) {
+	if project == "" {
+		fmt.Fprintf(w, "%s{direction=%s} %s\n", metricName, quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
+		return
+	}
+	fmt.Fprintf(w, "%s{project=%s,direction=%s} %s\n", metricName, quoteLabel(project), quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
 }
 
 func eventDurationLabels(key durationHistogramKey) string {
@@ -230,6 +322,25 @@ func durationHistogramKeyLess(a, b durationHistogramKey) bool {
 		return a.ToolName < b.ToolName
 	}
 	return a.Status < b.Status
+}
+
+func runtimeLastSeenAgeSeconds(now time.Time, lastSeenAt string) float64 {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	lastSeenAt = strings.TrimSpace(lastSeenAt)
+	if lastSeenAt == "" {
+		return 0
+	}
+	seen, err := time.Parse(time.RFC3339Nano, lastSeenAt)
+	if err != nil {
+		return 0
+	}
+	age := now.Sub(seen.UTC()).Seconds()
+	if age < 0 {
+		return 0
+	}
+	return age
 }
 
 func quoteLabel(value string) string {

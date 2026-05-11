@@ -19,6 +19,33 @@ groups:
           summary: TasteCode runtime is offline
           description: At least one runtime known to the monitor has reported offline status.
 
+      - alert: TasteCodeRuntimeStale
+        expr: tastecode_runtime_last_seen_age_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime telemetry is stale
+          description: A monitored runtime has not sent hello, snapshot, event, or shutdown telemetry for more than two minutes.
+
+      - alert: TasteCodeRuntimeShutdown
+        expr: tastecode_runtime_status{status="offline"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime reported shutdown/offline
+          description: A runtime-specific status gauge is offline. Inspect latest logs and session events for the runtime_id label.
+
+      - alert: TasteCodeRuntimeCPUHigh
+        expr: tastecode_runtime_cpu_percent > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode runtime CPU usage is high
+          description: A TasteCode runtime has sustained more than 90% process CPU for 10 minutes.
+
       - alert: TasteCodeRuntimeGoroutinesHigh
         expr: tastecode_runtime_goroutines > 500
         for: 10m
@@ -65,10 +92,19 @@ groups:
           description: Provider request failures are recurring across monitored runtime telemetry.
 
       - alert: TasteCodeTokenUsageSpike
-        expr: sum(increase(tastecode_monitor_llm_tokens_total{direction="total"}[15m])) > 200000
+        expr: increase(tastecode_monitor_llm_tokens_all_total{direction="total"}[15m]) > 200000
         for: 1m
         labels:
           severity: warning
         annotations:
           summary: TasteCode LLM token usage spike
-          description: Monitored runtimes reported more than 200k LLM tokens in 15 minutes.
+          description: Monitored runtimes reported more than 200k LLM tokens in 15 minutes across all projects.
+
+      - alert: TasteCodeProjectTokenUsageSpike
+        expr: increase(tastecode_monitor_project_llm_tokens_total{direction="total"}[15m]) > 100000
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: TasteCode project LLM token usage spike
+          description: A monitored project reported more than 100k LLM tokens in 15 minutes. Inspect the project label.

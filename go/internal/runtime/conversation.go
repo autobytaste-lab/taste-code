@@ -597,8 +597,16 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 	// Save session after turn completion
 	if r.session.PersistencePath() != "" {
-		if err := r.session.SaveToPath(r.session.PersistencePath()); err != nil {
+		path := r.session.PersistencePath()
+		start := time.Now()
+		if err := r.session.SaveToPath(path); err != nil {
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), err.Error())
+			}
 			return &summary, fmt.Errorf("save session: %w", err)
+		}
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), "")
 		}
 	}
 
@@ -716,16 +724,17 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		if r.sessionTracer != nil {
 			r.sessionTracer.RecordHTTPRequestStarted(attemptNumber, "POST", "/provider/messages", r.providerRequestTelemetryAttrs())
 		}
+		requestStart := time.Now()
 		eventsChan, err := r.apiClient.SendMessage(ctx, messages, opts)
 		if err != nil {
 			lastErr = err
 			if r.sessionTracer != nil {
-				r.sessionTracer.RecordHTTPRequestFailed(attemptNumber, "POST", "/provider/messages", err.Error(), attempt < r.emptyStreamRetries, r.providerRequestTelemetryAttrs())
+				r.sessionTracer.RecordHTTPRequestFailedWithDuration(attemptNumber, "POST", "/provider/messages", err.Error(), attempt < r.emptyStreamRetries, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
 			}
 			continue
 		}
 		if r.sessionTracer != nil {
-			r.sessionTracer.RecordHTTPRequestSucceeded(attemptNumber, "POST", "/provider/messages", 200, nil, r.providerRequestTelemetryAttrs())
+			r.sessionTracer.RecordHTTPRequestSucceededWithDuration(attemptNumber, "POST", "/provider/messages", 200, nil, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
 		}
 
 		// Check if stream is empty (retry logic)
@@ -957,8 +966,70 @@ func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName stri
 			return output, toolExecutionMetadata{PluginTool: true}, err
 		}
 	}
+	started := time.Now()
 	output, err := r.toolExecutor.Execute(ctx, toolName, input)
+	if r.sessionTracer != nil && isMCPExecutorTool(toolName) {
+		serverName, method, mcpTool := mcpTelemetryFields(toolName, input)
+		errMsg := ""
+		if err != nil {
+			errMsg = err.Error()
+		}
+		r.sessionTracer.RecordMCPRequest(toolName, serverName, method, mcpTool, time.Since(started).Milliseconds(), errMsg)
+	}
 	return output, toolExecutionMetadata{PluginTool: false}, err
+}
+
+func isMCPExecutorTool(toolName string) bool {
+	switch NormalizeToolName(toolName) {
+	case "mcp", "list_mcp_resources", "read_mcp_resource", "mcp_auth":
+		return true
+	default:
+		return false
+	}
+}
+
+func mcpTelemetryFields(toolName string, input string) (serverName string, method string, mcpTool string) {
+	canonical := NormalizeToolName(toolName)
+	switch canonical {
+	case "mcp":
+		method = "tools/call"
+		var params struct {
+			Server string `json:"server"`
+			Tool   string `json:"tool"`
+		}
+		_ = json.Unmarshal([]byte(input), &params)
+		serverName = strings.TrimSpace(params.Server)
+		mcpTool = strings.TrimSpace(params.Tool)
+		if mcpTool == "__list_tools" || mcpTool == "list_tools" {
+			method = "tools/list"
+		}
+	case "list_mcp_resources":
+		method = "resources/list"
+		var params struct {
+			Server string `json:"server,omitempty"`
+		}
+		_ = json.Unmarshal([]byte(input), &params)
+		serverName = strings.TrimSpace(params.Server)
+	case "read_mcp_resource":
+		method = "resources/read"
+		var params struct {
+			Server string `json:"server,omitempty"`
+		}
+		_ = json.Unmarshal([]byte(input), &params)
+		serverName = strings.TrimSpace(params.Server)
+	case "mcp_auth":
+		method = "auth"
+		var params struct {
+			Server string `json:"server"`
+			Action string `json:"action,omitempty"`
+		}
+		_ = json.Unmarshal([]byte(input), &params)
+		serverName = strings.TrimSpace(params.Server)
+		if action := strings.TrimSpace(params.Action); action != "" {
+			method = "auth/" + action
+		}
+	}
+	return serverName, method, mcpTool
 }
 
 func (r *ConversationRuntime) applyParallelismToToolExecutor() {
@@ -1253,9 +1324,10 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	output, meta, err := r.executeToolCall(ctx, tu.ToolName, effectiveInput)
 	r.invalidatePromptContextIfMutating(tu.ToolName)
 	if err != nil {
-		// Record tool finished telemetry (error path)
+		failureOutput := repairableToolFailureOutput(output, err)
+		// Record tool finished telemetry (error path) with full local failure detail.
 		if r.sessionTracer != nil {
-			r.sessionTracer.RecordToolFinishedWithDuration(r.currentIteration, tu.ToolName, true, time.Since(started).Milliseconds())
+			r.sessionTracer.RecordToolFailedWithDetails(r.currentIteration, tu.ToolName, time.Since(started).Milliseconds(), effectiveInput, output, failureOutput, err.Error())
 		}
 		r.logError("tool.failed", err,
 			"session_id", r.session.SessionID,
@@ -1264,7 +1336,6 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 			"duration_ms", time.Since(started).Milliseconds(),
 		)
 
-		failureOutput := repairableToolFailureOutput(output, err)
 		pluginTool := meta.PluginTool
 		r.recordToolErrorDiagnostics(ToolErrorDiagnosticEvent{
 			ToolUseID:     tu.ToolUseID,

@@ -141,6 +141,15 @@ func monitorPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, worksp
 	if msg, ok := stringAttribute(attrs, "error"); ok {
 		payload.Message = truncateMonitorMessage(msg)
 	}
+	if rawInput, ok := stringAttribute(record.Attributes, "raw_input"); ok {
+		payload.RawInput = rawInput
+	}
+	if rawOutput, ok := stringAttribute(record.Attributes, "raw_output"); ok {
+		payload.RawOutput = rawOutput
+	}
+	if failureOutput, ok := stringAttribute(record.Attributes, "failure_output"); ok && strings.TrimSpace(payload.Message) == "" {
+		payload.Message = truncateMonitorMessage(failureOutput)
+	}
 	if isError, ok := boolAttribute(attrs, "is_error"); ok && isError {
 		payload.Severity = "error"
 	} else if strings.Contains(strings.ToLower(record.Name), "failed") {
@@ -155,10 +164,10 @@ func monitorPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, worksp
 
 func monitorMessageTypeForTrace(name string) string {
 	switch name {
-	case "tool_execution_started", "tool_execution_finished", "permission_decision", "hook_result":
+	case "tool_execution_started", "tool_execution_finished", "permission_decision", "hook_result", "mcp_request_finished":
 		return monitorpkg.MessageToolEvent
 	case "turn_started", "assistant_iteration_completed", "turn_completed", "turn_failed",
-		"http_request_started", "http_request_succeeded", "http_request_failed", "llm_usage":
+		"http_request_started", "http_request_succeeded", "http_request_failed", "llm_usage", "session_save":
 		return monitorpkg.MessageTurnEvent
 	case "context_compaction", "provider_context_projection", "analytics", "feature_event":
 		return monitorpkg.MessageSessionEvent
@@ -193,7 +202,7 @@ func safeMonitorTraceAttributes(attrs map[string]interface{}) map[string]any {
 
 func shouldDropMonitorTraceAttribute(key string) bool {
 	switch key {
-	case "user_input", "raw_input", "raw_output", "input", "output", "prompt", "content", "text":
+	case "user_input", "raw_input", "raw_output", "failure_output", "input", "output", "prompt", "content", "text":
 		return true
 	default:
 		return false

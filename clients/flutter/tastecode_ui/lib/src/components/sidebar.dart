@@ -642,27 +642,56 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
               child: Row(
                 children: [
-                  const Icon(Icons.settings_outlined, size: 18, color: _blue),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'TasteCode settings',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _text,
-                        fontSize: 14,
-                        fontWeight: _appFontWeight,
-                      ),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: _blue.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.tune_outlined,
+                      size: 16,
+                      color: _blue,
                     ),
                   ),
-                  IconButton(
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Settings',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _text,
+                            fontSize: 14,
+                            fontWeight: _appFontWeight,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Small, safe project preferences.',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: _muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _SettingsMiniButton(
                     tooltip: 'Reload settings',
+                    icon: Icons.refresh,
                     onPressed: _saving ? null : _reloadSettings,
-                    icon: const Icon(Icons.refresh, size: 18, color: _muted),
+                  ),
+                  const SizedBox(width: 4),
+                  _SettingsCompactSaveButton(
+                    saving: _saving,
+                    onPressed: _saving ? null : _saveSettingsForm,
                   ),
                 ],
               ),
@@ -670,30 +699,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             const Divider(height: 1, color: _line),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
                 child: _buildSettingsContent(),
-              ),
-            ),
-            const Divider(height: 1, color: _line),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _reloadSettings,
-                      icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Reload'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _saving ? null : _saveSettingsForm,
-                      child: Text(_saving ? 'Saving…' : 'Save settings'),
-                    ),
-                  ),
-                ],
               ),
             ),
           ],
@@ -723,41 +730,54 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _buildSettingsContent() {
+    final helperText = _settingsScope == _settingsScopeUser
+        ? 'Applies to all TasteCode workspaces on this device.'
+        : 'Applies only to this project and can override user settings.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _SettingsScopeChip(
-              label: 'User',
-              path: widget.settings?.userSettingsPath ?? '',
-              selected: _settingsScope == _settingsScopeUser,
-              onSelected: _saving
-                  ? null
-                  : () => _switchSettingsScope(_settingsScopeUser),
-            ),
-            _SettingsScopeChip(
-              label: 'Project',
-              path: widget.settings?.projectSettingsPath ??
-                  widget.settings?.settingsPath ??
-                  '',
-              selected: _settingsScope == _settingsScopeProject,
-              onSelected: _saving
-                  ? null
-                  : () => _switchSettingsScope(_settingsScopeProject),
-            ),
-          ],
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: _softGrey.withValues(alpha: 0.35),
+            border: Border.all(color: _line.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _SettingsScopeChip(
+                  label: 'User',
+                  path: widget.settings?.userSettingsPath ?? '',
+                  selected: _settingsScope == _settingsScopeUser,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeUser),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _SettingsScopeChip(
+                  label: 'Project',
+                  path: widget.settings?.projectSettingsPath ??
+                      widget.settings?.settingsPath ??
+                      '',
+                  selected: _settingsScope == _settingsScopeProject,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeProject),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
+        Text(helperText, style: const TextStyle(color: _muted, fontSize: 12)),
         if (_settingsPath.isNotEmpty) ...[
-          SelectableText(
-            _settingsPath,
-            style: const TextStyle(color: _muted, fontSize: 11),
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          _SettingsPathHint(path: _settingsPath),
         ],
+        const SizedBox(height: 12),
         Expanded(
           child: Scrollbar(
             controller: _settingsScrollController,
@@ -773,14 +793,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     depth: 0,
                     removable: false,
                   ),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
                     onPressed: _saving
                         ? null
                         : () => _showAddObjectFieldDialog(const []),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add top-level setting'),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Add setting'),
+                    style: TextButton.styleFrom(foregroundColor: _blue),
                   ),
                 ),
               ],
@@ -789,15 +811,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(_error!, style: const TextStyle(color: _red, fontSize: 12)),
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: _error!,
+            color: _red,
+          ),
+        ] else ...[
+          const SizedBox(height: 8),
+          const _SettingsInlineMessage(
+            icon: Icons.info_outline,
+            text: 'Tip: keep only the preferences you need here.',
+            color: _muted,
+          ),
         ],
-        const SizedBox(height: 8),
-        Text(
-          _settingsScope == _settingsScopeUser
-              ? 'Edits are saved to the user settings file. Provider/model defaults in ~/.tastecode/settings.json apply after restarting the runtime.'
-              : 'Edits are saved to the project settings file. Project settings can override user settings for this workspace.',
-          style: const TextStyle(color: _muted, fontSize: 12),
-        ),
       ],
     );
   }
@@ -839,18 +865,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     required bool removable,
   }) {
     return Container(
-      margin: EdgeInsets.only(bottom: depth == 0 ? 12 : 8),
+      margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
       decoration: BoxDecoration(
-        color: depth == 0 ? _softGrey.withValues(alpha: 0.62) : _surface,
-        border: Border.all(color: _line.withValues(alpha: 0.7)),
-        borderRadius: BorderRadius.circular(10),
+        color: depth == 0
+            ? _softGrey.withValues(alpha: 0.30)
+            : _softGrey.withValues(alpha: 0.16),
+        border: Border.all(color: _line.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: depth < 1,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           iconColor: _muted,
           collapsedIconColor: _muted,
           title: Row(
@@ -865,8 +893,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   ),
                 ),
               ),
-              const Text('object',
-                  style: TextStyle(color: _muted, fontSize: 11)),
+              _SettingsMetaPill(label: '${object.length} fields'),
               if (removable)
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
@@ -917,11 +944,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: depth == 0 ? 0.55 : 0.25),
-        border: Border.all(color: _line.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(9),
+        color: _softGrey.withValues(alpha: depth == 0 ? 0.28 : 0.16),
+        border: Border.all(color: _line.withValues(alpha: 0.42)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -938,7 +965,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   ),
                 ),
               ),
-              const Text('list', style: TextStyle(color: _muted, fontSize: 11)),
+              _SettingsMetaPill(label: '${list.length} items'),
               if (removable)
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
@@ -1023,11 +1050,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final normalized = normalizePermissionMode(value);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.45),
-        border: Border.all(color: _line.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(9),
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
@@ -1085,9 +1112,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.45),
-        border: Border.all(color: _line.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(9),
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: SwitchListTile(
         dense: true,
@@ -1139,11 +1166,11 @@ class _SettingsFormTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.45),
-        border: Border.all(color: _line.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(9),
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
@@ -1198,19 +1225,171 @@ class _SettingsScopeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: path.trim().isEmpty ? label : path,
-      child: ChoiceChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: onSelected == null ? null : (_) => onSelected!(),
-        selectedColor: _yellow.withValues(alpha: 0.18),
-        backgroundColor: _softGrey,
-        labelStyle: TextStyle(
-          color: selected ? _yellow : _text,
-          fontWeight: _appFontWeight,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onSelected,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color:
+                selected ? _yellow.withValues(alpha: 0.14) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? _yellow.withValues(alpha: 0.35)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? _yellow : _muted,
+                fontSize: 12,
+                fontWeight: _appFontWeight,
+              ),
+            ),
+          ),
         ),
-        side: BorderSide(
-          color: selected ? _yellow.withValues(alpha: 0.55) : _line,
+      ),
+    );
+  }
+}
+
+class _SettingsMiniButton extends StatelessWidget {
+  const _SettingsMiniButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child:
+                Icon(icon, size: 17, color: onPressed == null ? _line : _muted),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _SettingsCompactSaveButton extends StatelessWidget {
+  const _SettingsCompactSaveButton({
+    required this.saving,
+    required this.onPressed,
+  });
+
+  final bool saving;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      onPressed: onPressed,
+      icon: Icon(saving ? Icons.hourglass_empty : Icons.check, size: 14),
+      label: Text(saving ? 'Saving…' : 'Save'),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: _appFontWeight),
+      ),
+    );
+  }
+}
+
+class _SettingsPathHint extends StatelessWidget {
+  const _SettingsPathHint({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.55),
+        border: Border.all(color: _line.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.description_outlined, size: 14, color: _muted),
+          const SizedBox(width: 7),
+          Expanded(
+            child: SelectableText(
+              path,
+              maxLines: 1,
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsInlineMessage extends StatelessWidget {
+  const _SettingsInlineMessage({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(color: color, fontSize: 12, height: 1.35),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsMetaPill extends StatelessWidget {
+  const _SettingsMetaPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: _line.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(color: _muted, fontSize: 10),
       ),
     );
   }
