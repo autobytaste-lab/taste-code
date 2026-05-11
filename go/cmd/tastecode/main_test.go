@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
@@ -3568,6 +3570,56 @@ func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
 	}
 }
 
+func TestStartTailnetMonitorServerServesCoordinatorHandler(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addrCh := make(chan string, 1)
+	called := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/monitor" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	shutdown := startTailnetMonitorServer(ctx, handler, func() tailnetpkg.Status {
+		return tailnetpkg.Status{RemoteURL: "http://tastecode-dev.example.ts.net:8775"}
+	}, func(context.Context) (net.Listener, error) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		addrCh <- ln.Addr().String()
+		close(called)
+		return ln, nil
+	}, io.Discard)
+	if shutdown == nil {
+		t.Fatal("shutdown is nil")
+	}
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tailnet monitor listener was not started")
+	}
+	addr := <-addrCh
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/admin/monitor", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET monitor: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer shutdownCancel()
+	if err := shutdown(shutdownCtx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+}
+
 func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
 	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{
 		Enabled:         true,
@@ -3578,6 +3630,7 @@ func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
 		Tags:            []string{"tag:tastecode-runtime"},
 		ServeRuntimeAPI: true,
 		ListenPort:      8765,
+		AllowFunnel:     true,
 	}, "/tmp/work")
 	if !ok {
 		t.Fatal("ok = false")
@@ -3585,7 +3638,22 @@ func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
 	if !cfg.Enabled || cfg.Hostname != "tastecode-dev" || cfg.StateDir != ".tastecode/tailscale/tastecode-dev" || cfg.AuthKey != "secret" {
 		t.Fatalf("cfg = %+v", cfg)
 	}
-	if !cfg.Ephemeral || !cfg.ServeRuntimeAPI || cfg.ListenPort != 8765 || len(cfg.Tags) != 1 {
+	if !cfg.Ephemeral || !cfg.ServeRuntimeAPI || cfg.ListenPort != 443 || len(cfg.Tags) != 1 || !cfg.AllowFunnel {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+func TestTailnetRuntimeConfigPreservesExplicitFunnelPort(t *testing.T) {
+	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{
+		Enabled:         true,
+		AllowFunnel:     true,
+		ServeRuntimeAPI: true,
+		ListenPort:      8443,
+	}, "/tmp/work")
+	if !ok {
+		t.Fatal("ok = false")
+	}
+	if cfg.ListenPort != 8443 || !cfg.AllowFunnel {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }

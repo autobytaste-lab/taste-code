@@ -298,6 +298,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _tailscaleEphemeral = true;
   bool _tailscaleServeRuntimeAPI = true;
   bool _tailscaleServeMonitor = false;
+  bool _tailscaleAllowFunnel = false;
   bool _tailscaleAdminEnabled = false;
   TailnetRuntimeStatus? _tailnetStatus;
   List<TailnetDevice> _tailnetDevices = const [];
@@ -406,6 +407,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _tailscaleTagsController.text = tailscale.tags.join(', ');
     _tailscaleServeRuntimeAPI = tailscale.serveRuntimeAPI;
     _tailscaleServeMonitor = tailscale.serveMonitor;
+    _tailscaleAllowFunnel = tailscale.allowFunnel;
     _tailscaleListenPortController.text = '${tailscale.listenPort}';
     _tailscaleAdminEnabled = tailscale.adminAPI.enabled;
     _tailscaleAdminTailnetController.text = tailscale.adminAPI.tailnet;
@@ -585,7 +587,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         serveRuntimeAPI: _tailscaleServeRuntimeAPI,
         serveMonitor: _tailscaleServeMonitor,
         listenPort: tailnetPort,
-        allowFunnel: current.tailscale.allowFunnel,
+        allowFunnel: _tailscaleAllowFunnel,
         adminAPI: TailscaleAdminSettingsView(
           enabled: _tailscaleAdminEnabled,
           tailnet: _tailscaleAdminTailnetController.text.trim(),
@@ -1371,6 +1373,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       _structuredDirty = true;
                     }),
           ),
+          SwitchListTile(
+            title: const Text('Public Funnel', style: TextStyle(color: _text)),
+            value: _tailscaleAllowFunnel,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleAllowFunnel = value;
+                      _structuredDirty = true;
+                    }),
+          ),
           const Divider(height: 20, color: _line),
           SwitchListTile(
             title: const Text('Admin API', style: TextStyle(color: _text)),
@@ -1466,6 +1479,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           _tailnetInfoRow('IPv4', status.tailscaleIPv4),
           _tailnetInfoRow('IPv6', status.tailscaleIPv6),
           _tailnetInfoRow('Runtime URL', status.remoteUrl),
+          _tailnetInfoRow('Funnel URL', status.funnelUrl),
+          _tailnetInfoRow('Funnel', status.allowFunnel ? 'enabled' : ''),
+          _tailnetInfoRow('Auth URL', status.authUrl),
           _tailnetInfoRow('Auth mode', status.authMode),
           if (status.lastError.trim().isNotEmpty)
             _tailnetInfoRow('Last error', status.lastError, valueColor: _red),
@@ -1568,6 +1584,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final missingGroups = preview?.missingReferencedGroups ?? const <String>[];
     final accessChecks =
         preview?.accessChecks ?? const <TailnetPolicyAccessCheck>[];
+    final labelTagMappings =
+        preview?.labelTagMappings ?? const <TailnetPolicyLabelTagMapping>[];
     final proposedPatch = preview?.proposedPatch;
     final unexpectedDevices =
         preview?.devicesWithUnexpectedTags ?? const <TailnetDeviceTagPreview>[];
@@ -1576,6 +1594,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         tagOwnershipChecks.any((check) => !check.explicitlyAssignable) ||
         missingGroups.isNotEmpty ||
         accessChecks.any((check) => !check.allowed) ||
+        labelTagMappings.any((mapping) => !mapping.assignable) ||
         unexpectedDevices.isNotEmpty;
     final iconColor = preview == null
         ? _muted
@@ -1668,6 +1687,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 check.name,
                 _tailnetAccessCheckValue(check),
                 valueColor: check.allowed ? _green : _yellow,
+              ),
+          ],
+          if (labelTagMappings.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Label tag mapping',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final mapping in labelTagMappings.take(5))
+              _tailnetInfoRow(
+                '${mapping.labelKey}:${mapping.labelValue}',
+                _tailnetLabelTagMappingValue(mapping),
+                valueColor: mapping.assignable ? _green : _yellow,
               ),
           ],
           if (proposedPatch != null) ...[
@@ -1763,6 +1794,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       target,
       if (sources.isNotEmpty) sources,
     ].join(' ');
+  }
+
+  String _tailnetLabelTagMappingValue(TailnetPolicyLabelTagMapping mapping) {
+    if (mapping.assignable) {
+      return 'Assignable ${mapping.tag}';
+    }
+    if (!mapping.declared) {
+      return 'Missing ${mapping.tag}';
+    }
+    return 'Not assignable ${mapping.tag}';
   }
 
   Widget _tailnetInfoRow(String label, String value, {Color? valueColor}) {

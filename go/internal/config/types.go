@@ -78,7 +78,7 @@ const DefaultSettingsJSON = `{
       "oauthClientID": "",
       "oauthClientSecret": "",
       "apiKey": "",
-      "scopes": ["devices:core"]
+      "scopes": ["all:read"]
     }
   },
   "performance": {
@@ -985,7 +985,7 @@ func DefaultTailscaleConfig() TailscaleConfig {
 		ServeRuntimeAPI: true,
 		ListenPort:      DefaultTailscaleListenPort,
 		AdminAPI: TailscaleAdminAPIConfig{
-			Scopes: []string{"devices:core"},
+			Scopes: []string{"all:read"},
 		},
 	}
 }
@@ -2149,6 +2149,12 @@ func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
 	if enabled, ok := envBool("TASTECODE_TAILSCALE_ENABLED"); ok {
 		cfg.Enabled = enabled
 	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_HOSTNAME")); value != "" {
+		cfg.Hostname = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_STATE_DIR")); value != "" {
+		cfg.StateDir = value
+	}
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_AUTHKEY")); value != "" {
 		cfg.AuthKey = value
 	}
@@ -2169,6 +2175,9 @@ func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
 	}
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_API_KEY")); value != "" {
 		cfg.AdminAPI.APIKey = value
+	}
+	if enabled, ok := envBool("TASTECODE_TAILSCALE_ALLOW_FUNNEL"); ok {
+		cfg.AllowFunnel = enabled
 	}
 }
 

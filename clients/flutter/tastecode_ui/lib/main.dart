@@ -2925,15 +2925,23 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   void _openProjectHistory(ProjectChatHistoryItem item) {
     final chatId = item.chatId.trim();
     if (chatId.isNotEmpty) {
-      if (_chatById(chatId) != null) {
+      final existing = _chatById(chatId);
+      if (existing != null) {
         setState(() {
           _pluginsPageVisible = false;
           _activeChatId = chatId;
+          _conversationStore.activateHydrated(existing);
           _workspaceTodos = const [];
           _chatHydrationErrors.remove(chatId);
         });
         unawaited(_refreshTodos());
+        _scrollToBottom(immediate: true);
         _focusNode.requestFocus();
+        if (!item.running &&
+            !existing.hasLiveWork &&
+            !chatId.startsWith('local-')) {
+          unawaited(_hydrateProjectChat(item, showLoading: false));
+        }
         return;
       }
       unawaited(_hydrateProjectChat(item));
@@ -2945,7 +2953,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     );
   }
 
-  Future<void> _hydrateProjectChat(ProjectChatHistoryItem item) async {
+  Future<void> _hydrateProjectChat(
+    ProjectChatHistoryItem item, {
+    bool showLoading = true,
+  }) async {
     final chatId = item.chatId.trim();
     if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
       return;
@@ -2955,7 +2966,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _hydratingChatIds.add(chatId);
       _chatHydrationErrors.remove(chatId);
       _activeChatId = chatId;
-      _status = 'loading chat';
+      if (showLoading) {
+        _status = 'loading chat';
+      }
       _workspaceTodos = const [];
     });
     try {
@@ -2989,8 +3002,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       setState(() {
         _hydratingChatIds.remove(chatId);
-        _chatHydrationErrors[chatId] = error.toString();
-        _status = 'chat load failed';
+        if (showLoading) {
+          _chatHydrationErrors[chatId] = error.toString();
+          _status = 'chat load failed';
+        }
       });
     }
   }
@@ -5787,7 +5802,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         ),
       );
     }
-    if (_hydratingChatIds.contains(_activeChatId)) {
+    if (_hydratingChatIds.contains(_activeChatId) && _messages.isEmpty) {
       return Container(
         color: _conversationBackground,
         child: const Center(

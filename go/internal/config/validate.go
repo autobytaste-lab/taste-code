@@ -698,6 +698,11 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 			if n, ok := optionalNumber(tailscale, "listenPort", "tailscale.listenPort", add); ok && (n < 1 || n > 65535) {
 				add("tailscale.listenPort", "must be between 1 and 65535")
 			}
+			if allowFunnel, ok := tailscale["allowFunnel"]; ok {
+				if _, ok := allowFunnel.(bool); !ok {
+					add("tailscale.allowFunnel", "must be a boolean")
+				}
+			}
 			if rawTags, ok := tailscale["tags"]; ok {
 				tags, ok := rawTags.([]interface{})
 				if !ok {

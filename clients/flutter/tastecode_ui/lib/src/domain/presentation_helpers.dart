@@ -3185,6 +3185,20 @@ String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
   return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
 }
 
+String formatConversationMessageTimestamp(ChatMessage message) {
+  return formatConversationDateTime(message.startedAt);
+}
+
+String formatConversationDateTime(DateTime value) {
+  final local = value.toLocal();
+  final year = local.year.toString().padLeft(4, '0');
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$year-$month-$day $hour:$minute';
+}
+
 String formatTurnDuration(Duration duration) {
   if (duration.isNegative) {
     duration = Duration.zero;

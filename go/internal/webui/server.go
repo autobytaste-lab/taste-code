@@ -102,6 +102,7 @@ type Config struct {
 	CodexOAuthLogin         func(context.Context) (ProviderAuthResult, error)
 	PublicBaseURL           string
 	StartPublicTunnel       func(localURL string) (string, func(), error)
+	RequirePairingAuth      bool
 	RuntimePprofToken       string
 	TailnetStatus           func() tailnetpkg.Status
 	TailnetListen           func(context.Context) (net.Listener, error)
@@ -215,8 +216,10 @@ func startTailnetRuntimeAPIServer(ctx context.Context, cfg Config, settings conf
 			_ = ln.Close()
 			return
 		}
+		tailnetCfg := cfg
+		tailnetCfg.RequirePairingAuth = true
 		server := &http.Server{
-			Handler:           NewHandler(cfg),
+			Handler:           NewHandler(tailnetCfg),
 			ReadHeaderTimeout: time.Duration(settings.ReadHeaderTimeoutMS) * time.Millisecond,
 		}
 		mu.Lock()
@@ -1143,8 +1146,8 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-TasteCode-Confirm")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Vary", "Origin")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -1178,6 +1181,9 @@ func isPairingPath(path string) bool {
 }
 
 func (s *Server) requiresPairingAuth(r *http.Request) bool {
+	if s.cfg.RequirePairingAuth {
+		return true
+	}
 	if envBool("TASTECODE_REQUIRE_PAIRING_AUTH") {
 		return true
 	}
@@ -1744,6 +1750,19 @@ func (s *Server) tailnetAdminOrUnavailable(w http.ResponseWriter) (tailnetpkg.Ad
 	return s.cfg.TailnetAdmin, true
 }
 
+func (s *Server) tailnetAdminWriterOrUnavailable(w http.ResponseWriter) (tailnetpkg.AdminWriter, bool) {
+	if s.cfg.TailnetAdmin == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "tailscale admin API is not configured"})
+		return nil, false
+	}
+	writer, ok := s.cfg.TailnetAdmin.(tailnetpkg.AdminWriter)
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "tailscale admin API write mode is not configured"})
+		return nil, false
+	}
+	return writer, true
+}
+
 func safeTailnetError(err error) string {
 	if err == nil {
 		return ""
@@ -1760,6 +1779,108 @@ func tailnetErrorHTTPStatus(err error) int {
 		return status
 	}
 	return http.StatusBadGateway
+}
+
+const tailnetConfirmationHeader = "X-TasteCode-Confirm"
+
+type tailnetConfirmationRequest struct {
+	Confirm      string `json:"confirm,omitempty"`
+	Confirmation string `json:"confirmation,omitempty"`
+}
+
+func (r tailnetConfirmationRequest) confirmation() string {
+	if strings.TrimSpace(r.Confirm) != "" {
+		return r.Confirm
+	}
+	return r.Confirmation
+}
+
+type tailnetDeviceAuthorizedRequest struct {
+	tailnetConfirmationRequest
+	Authorized *bool `json:"authorized"`
+}
+
+type tailnetRenameDeviceRequest struct {
+	tailnetConfirmationRequest
+	Name string `json:"name"`
+}
+
+type tailnetSetDeviceTagsRequest struct {
+	tailnetConfirmationRequest
+	Tags *[]string `json:"tags"`
+}
+
+type tailnetSetDeviceKeyRequest struct {
+	tailnetConfirmationRequest
+	KeyExpiryDisabled *bool `json:"keyExpiryDisabled"`
+}
+
+type tailnetSetDeviceRoutesRequest struct {
+	tailnetConfirmationRequest
+	Routes *[]string `json:"routes"`
+}
+
+type tailnetCreateAuthKeyRequest struct {
+	tailnetConfirmationRequest
+	Description   string   `json:"description"`
+	ExpirySeconds int64    `json:"expirySeconds"`
+	Reusable      bool     `json:"reusable"`
+	Ephemeral     bool     `json:"ephemeral"`
+	Preauthorized bool     `json:"preauthorized"`
+	Tags          []string `json:"tags"`
+}
+
+type tailnetSetPolicyRequest struct {
+	tailnetConfirmationRequest
+	HuJSON string `json:"hujson"`
+	ETag   string `json:"etag"`
+}
+
+func decodeTailnetJSON(w http.ResponseWriter, r *http.Request, out any) bool {
+	if err := json.NewDecoder(r.Body).Decode(out); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return false
+	}
+	return true
+}
+
+func decodeOptionalTailnetJSON(w http.ResponseWriter, r *http.Request, out any) bool {
+	if r.Body == nil {
+		return true
+	}
+	err := json.NewDecoder(r.Body).Decode(out)
+	if err == nil || err == io.EOF {
+		return true
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+	return false
+}
+
+func requireTailnetConfirmation(w http.ResponseWriter, r *http.Request, bodyConfirmation string, expected string) bool {
+	confirmation := strings.TrimSpace(r.Header.Get(tailnetConfirmationHeader))
+	if confirmation == "" {
+		confirmation = strings.TrimSpace(bodyConfirmation)
+	}
+	if confirmation == expected {
+		return true
+	}
+	writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+		"error":        "explicit tailscale mutation confirmation is required",
+		"confirmation": expected,
+	})
+	return false
+}
+
+func splitTailnetPath(path string) []string {
+	raw := strings.Split(strings.Trim(path, "/"), "/")
+	parts := make([]string, 0, len(raw))
+	for _, part := range raw {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
 }
 
 func (s *Server) handleSettingsValidate(w http.ResponseWriter, r *http.Request) {

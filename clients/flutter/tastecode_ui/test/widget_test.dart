@@ -159,8 +159,8 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.text('online'), findsOneWidget);
-    expect(
-        find.text('http://tastecode-dev.tailnet.ts.net:8765'), findsOneWidget);
+    expect(find.text('https://tastecode-dev.tailnet.ts.net'), findsWidgets);
+    expect(find.text('https://login.tailscale.com/a/abc'), findsOneWidget);
 
     await tester
         .ensureVisible(find.byTooltip('Refresh devices and users').first);
@@ -184,6 +184,9 @@ void main() {
     expect(find.textContaining('"tagOwners"'), findsWidgets);
     expect(find.textContaining('Missing tag:tastecode-runtime:8765'),
         findsWidgets);
+    expect(find.text('Label tag mapping'), findsOneWidget);
+    expect(
+        find.textContaining('Assignable tag:tastecode-team-ops'), findsWidgets);
   });
 
   testWidgets('plugins opens in the main conversation surface', (tester) async {
@@ -489,6 +492,7 @@ class _TailnetSettingsClient extends http.BaseClient {
               'tags': ['tag:tastecode-runtime'],
               'serveRuntimeAPI': true,
               'listenPort': 8765,
+              'allowFunnel': true,
               'adminAPI': {
                 'enabled': true,
                 'tailnet': 'example.com',
@@ -516,10 +520,13 @@ class _TailnetSettingsClient extends http.BaseClient {
           'state': 'online',
           'hostname': 'tastecode-dev',
           'tailscaleIPv4': '100.64.0.10',
-          'remoteUrl': 'http://tastecode-dev.tailnet.ts.net:8765',
+          'remoteUrl': 'https://tastecode-dev.tailnet.ts.net',
+          'funnelUrl': 'https://tastecode-dev.tailnet.ts.net',
+          'authUrl': 'https://login.tailscale.com/a/abc',
           'authMode': 'auth_key',
           'tags': ['tag:tastecode-runtime'],
           'serveRuntimeAPI': true,
+          'allowFunnel': true,
         });
       case '/api/tailscale/devices':
         return _jsonResponse({
@@ -578,6 +585,24 @@ class _TailnetSettingsClient extends http.BaseClient {
               'port': 8765,
               'allowed': false,
             },
+          ],
+          'labelTagMappings': [
+            {
+              'labelKey': 'team',
+              'labelValue': 'ops',
+              'tag': 'tag:tastecode-team-ops',
+              'declared': true,
+              'assignable': true,
+              'status': 'assignable',
+            },
+            {
+              'labelKey': 'project',
+              'labelValue': 'api',
+              'tag': 'tag:tastecode-project-api',
+              'declared': false,
+              'assignable': false,
+              'status': 'missing_policy_tag',
+            }
           ],
           'proposedPatch': {
             'hasChanges': true,

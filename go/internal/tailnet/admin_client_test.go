@@ -167,6 +167,62 @@ func TestAdminClientReadViewsUseExpectedAPIRequests(t *testing.T) {
 	}
 }
 
+func TestAdminClientListOptionsUseUpstreamFilters(t *testing.T) {
+	seen := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Method + " " + r.URL.Path
+		seen[key]++
+		switch r.URL.Path {
+		case "/api/v2/tailnet/example.com/devices":
+			query := r.URL.Query()
+			if query.Get("fields") != "all" {
+				t.Errorf("devices fields query = %q", query.Get("fields"))
+			}
+			if got := query["tags"]; len(got) != 2 || got[0] != "tag:tastecode-agent" || got[1] != "tag:tastecode-runtime" {
+				t.Errorf("devices tags query = %#v", got)
+			}
+			if got := query.Get("isEphemeral"); got != "true" {
+				t.Errorf("devices isEphemeral query = %q", got)
+			}
+			writeTestJSON(t, w, map[string]any{"devices": []map[string]any{testDeviceJSON()}})
+		case "/api/v2/tailnet/example.com/users":
+			query := r.URL.Query()
+			if got := query.Get("type"); got != "member" {
+				t.Errorf("users type query = %q", got)
+			}
+			if got := query.Get("role"); got != "admin" {
+				t.Errorf("users role query = %q", got)
+			}
+			writeTestJSON(t, w, map[string]any{"users": []map[string]any{testUserJSON()}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewAdminClient(AdminConfig{
+		Enabled: true,
+		Tailnet: "example.com",
+		APIKey:  "tskey-test",
+		BaseURL: server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewAdminClient: %v", err)
+	}
+	if _, err := client.ListDevicesWithOptions(context.Background(), DeviceListOptions{Filters: map[string][]string{
+		"tags":        {"tag:tastecode-agent", "tag:tastecode-runtime", "tag:tastecode-agent"},
+		"isEphemeral": {"true"},
+	}}); err != nil {
+		t.Fatalf("ListDevicesWithOptions: %v", err)
+	}
+	if _, err := client.ListUsersWithOptions(context.Background(), UserListOptions{Type: "member", Role: "admin"}); err != nil {
+		t.Fatalf("ListUsersWithOptions: %v", err)
+	}
+	if seen["GET /api/v2/tailnet/example.com/devices"] != 1 || seen["GET /api/v2/tailnet/example.com/users"] != 1 {
+		t.Fatalf("seen = %#v", seen)
+	}
+}
+
 func TestAdminClientGuardedWritesUseExpectedAPIRequestsAndAudit(t *testing.T) {
 	seen := make(map[string]int)
 	var auditEvents []AdminAuditEvent
@@ -351,6 +407,37 @@ func TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag(t *testing.T) {
 	}
 	if strings.Contains(adminErr.Message, "tskey-secret") || strings.Contains(SafeAdminErrorMessage(err), "tskey-secret") {
 		t.Fatalf("stale error leaked secret: %#v safe=%q", adminErr, SafeAdminErrorMessage(err))
+	}
+}
+
+func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
+	raw := "{\n  // TasteCode tag owners\n  \"tagOwners\": {\n    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],\n  },\n}\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/tailnet/example.com/acl" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("If-Match"); got != `"etag-hujson"` {
+			t.Errorf("If-Match = %q", got)
+		}
+		if body := readRequestBody(t, r); body != raw {
+			t.Fatalf("policy body was not preserved:\ngot:\n%s\nwant:\n%s", body, raw)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client, err := NewAdminClient(AdminConfig{
+		Enabled: true,
+		Tailnet: "example.com",
+		APIKey:  "tskey-test",
+		BaseURL: server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewAdminClient: %v", err)
+	}
+	if err := client.SetRawPolicy(context.Background(), raw, "etag-hujson"); err != nil {
+		t.Fatalf("SetRawPolicy: %v", err)
 	}
 }
 

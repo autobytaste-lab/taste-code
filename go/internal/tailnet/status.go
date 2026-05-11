@@ -1,11 +1,13 @@
 package tailnet
 
 const (
-	StateDisabled   = "disabled"
-	StateStarting   = "starting"
-	StateOnline     = "online"
-	StateFailed     = "failed"
-	StateNotStarted = "not_started"
+	StateDisabled       = "disabled"
+	StateStarting       = "starting"
+	StateConnecting     = "connecting"
+	StateWaitingForAuth = "waiting_for_auth"
+	StateOnline         = "online"
+	StateFailed         = "failed"
+	StateNotStarted     = "not_started"
 )
 
 // Status is the display-safe state exposed to runtime clients.
@@ -16,10 +18,13 @@ type Status struct {
 	TailscaleIPv4   string   `json:"tailscaleIPv4,omitempty"`
 	TailscaleIPv6   string   `json:"tailscaleIPv6,omitempty"`
 	RemoteURL       string   `json:"remoteUrl,omitempty"`
+	FunnelURL       string   `json:"funnelUrl,omitempty"`
+	AuthURL         string   `json:"authUrl,omitempty"`
 	AuthMode        string   `json:"authMode,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
 	ServeRuntimeAPI bool     `json:"serveRuntimeAPI"`
 	ServeMonitor    bool     `json:"serveMonitor"`
+	AllowFunnel     bool     `json:"allowFunnel"`
 	LastError       string   `json:"lastError,omitempty"`
 }
 
