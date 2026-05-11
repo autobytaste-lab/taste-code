@@ -191,6 +191,7 @@ func (r *GlobalToolRegistry) NormalizeAllowedTools(values []string) (*map[string
 		"edit":            "edit_file",
 		"glob":            "glob_search",
 		"grep":            "grep_search",
+		"ripgrep":         "rg",
 		"explore":         "codebase_explore",
 		"codebaseexplore": "codebase_explore",
 	}
@@ -392,7 +393,7 @@ func (r *GlobalToolRegistry) searchableToolSpecs() []SearchableToolSpec {
 	// Deferred tools (non-base builtins)
 	for _, spec := range mvpToolSpecs() {
 		switch spec.Name {
-		case "bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search":
+		case "bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg":
 			continue
 		}
 		specs = append(specs, SearchableToolSpec{
@@ -474,6 +475,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleGlobSearchBuiltin(input)
 	case "grep_search":
 		return handleGrepSearchBuiltin(input)
+	case "rg":
+		return handleRgBuiltin(input)
 
 	// Web tools
 	case "web_fetch":
