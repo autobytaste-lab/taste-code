@@ -194,7 +194,7 @@ git commit -m "feat: normalize browser address input"
 - Modify: `clients/flutter/tastecode_ui/lib/src/domain/browser_preview.dart`
 - Test: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 
-- [ ] **Step 1: Write failing navigation state tests**
+- [x] **Step 1: Write failing navigation state tests**
 
 Add this group after the address normalization group:
 
@@ -240,7 +240,7 @@ group('BrowserNavigationState', () {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -249,7 +249,7 @@ flutter test test/browser_preview_test.dart --plain-name BrowserNavigationState
 
 Expected: FAIL with `Undefined name 'BrowserNavigationState'`.
 
-- [ ] **Step 3: Implement immutable navigation state**
+- [x] **Step 3: Implement immutable navigation state**
 
 Add this below `BrowserAddressResult` in `browser_preview.dart`:
 
@@ -322,7 +322,7 @@ class BrowserNavigationState {
 }
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -331,7 +331,7 @@ flutter test test/browser_preview_test.dart --plain-name BrowserNavigationState
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

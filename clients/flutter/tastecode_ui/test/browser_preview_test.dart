@@ -125,6 +125,50 @@ LAN: http://10.0.0.8:3000/
     });
   });
 
+  group('BrowserNavigationState', () {
+    test('starts from an initial uri', () {
+      final state = BrowserNavigationState.initial(
+        Uri.parse('http://localhost:5173/'),
+      );
+
+      expect(state.currentUri.toString(), 'http://localhost:5173/');
+      expect(state.addressText, 'http://localhost:5173/');
+      expect(state.loading, isFalse);
+      expect(state.errorText, isEmpty);
+    });
+
+    test('records navigation start and success', () {
+      final state = BrowserNavigationState.initial(
+        Uri.parse('http://localhost:5173/'),
+      );
+
+      final loading = state.startNavigation(Uri.parse('https://example.com/'));
+      final loaded = loading.finishNavigation(Uri.parse('https://example.com/docs'));
+
+      expect(loading.loading, isTrue);
+      expect(loading.addressText, 'https://example.com/');
+      expect(loaded.loading, isFalse);
+      expect(loaded.currentUri.toString(), 'https://example.com/docs');
+      expect(loaded.addressText, 'https://example.com/docs');
+    });
+
+    test('records validation and load errors', () {
+      final state = BrowserNavigationState.initial(
+        Uri.parse('http://localhost:5173/'),
+      );
+
+      expect(
+        state.withAddressError('Enter a valid URL.').errorText,
+        'Enter a valid URL.',
+      );
+      expect(state.withLoadError('Preview load failed').loading, isFalse);
+      expect(
+        state.withLoadError('Preview load failed').errorText,
+        'Preview load failed',
+      );
+    });
+  });
+
   group('BrowserElementContext', () {
     test('parses selected element JSON with optional source hints absent', () {
       final context = BrowserElementContext.fromJson({
