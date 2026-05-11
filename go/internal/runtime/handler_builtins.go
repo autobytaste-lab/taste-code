@@ -287,6 +287,12 @@ func handleGrepSearchBuiltin(input string) (string, error) {
 	return result, nil
 }
 
+// handleRgBuiltin handles rg tool calls using the same workspace-safe search
+// implementation as grep_search.
+func handleRgBuiltin(input string) (string, error) {
+	return handleGrepSearchBuiltin(input)
+}
+
 // handleWebFetchBuiltin handles web_fetch tool calls.
 func handleWebFetchBuiltin(input string) (string, error) {
 	var params struct {

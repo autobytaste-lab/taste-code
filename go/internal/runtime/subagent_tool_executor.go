@@ -66,39 +66,39 @@ func AllowedToolsForSubagent(subagentType string) []string {
 	switch subagentType {
 	case "Explore":
 		return []string{
-			"read_file", "glob_search", "grep_search",
+			"read_file", "glob_search", "grep_search", "rg",
 			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "structured_output",
 		}
 	case "Plan":
 		return []string{
-			"read_file", "glob_search", "grep_search",
+			"read_file", "glob_search", "grep_search", "rg",
 			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "todo_write", "structured_output",
 			"send_user_message",
 		}
 	case "Verification":
 		return []string{
-			"bash", "read_file", "glob_search", "grep_search",
+			"bash", "read_file", "glob_search", "grep_search", "rg",
 			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"todo_write", "structured_output",
 			"send_user_message", "powershell",
 		}
 	case "claw-guide":
 		return []string{
-			"read_file", "glob_search", "grep_search",
+			"read_file", "glob_search", "grep_search", "rg",
 			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "structured_output", "send_user_message",
 		}
 	case "statusline-setup":
 		return []string{
 			"bash", "read_file", "write_file", "edit_file",
-			"glob_search", "grep_search", "tool_search",
+			"glob_search", "grep_search", "rg", "tool_search",
 		}
 	default: // general-purpose
 		return []string{
 			"bash", "read_file", "write_file", "edit_file",
-			"glob_search", "grep_search",
+			"glob_search", "grep_search", "rg",
 			"web_fetch", "web_search",
 			"todo_write", "skill", "tool_search", "codebase_explore",
 			"notebook_edit", "sleep", "send_user_message",

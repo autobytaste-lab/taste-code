@@ -200,6 +200,29 @@ func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 	}
 }
 
+func TestToolExecutorRgSearchBuiltin(t *testing.T) {
+	baseDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(baseDir, "alpha.txt"), []byte("hello rg\nneedle one\n"), 0o644); err != nil {
+		t.Fatalf("write alpha: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "beta.go"), []byte("package main\n// needle two\n"), 0o644); err != nil {
+		t.Fatalf("write beta: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	out, err := exec.Execute(context.Background(), "rg", `{"pattern":"needle","glob":"*.txt","output_mode":"content","head_limit":10}`)
+	if err != nil {
+		t.Fatalf("rg execution failed: %v; output=%s", err, out)
+	}
+	var parsed GrepSearchOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("rg output is not GrepSearchOutput JSON: %v; output=%s", err, out)
+	}
+	if parsed.Content == nil || !strings.Contains(*parsed.Content, "alpha.txt") || strings.Contains(*parsed.Content, "beta.go") {
+		t.Fatalf("rg glob/content output unexpected: %#v", parsed)
+	}
+}
+
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -1015,6 +1038,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "grep_search":
 		return `{}`
+	case "rg":
+		return `{}`
 	case "web_search":
 		return `{}`
 	case "todo_write":
@@ -1157,6 +1182,7 @@ func rustToolNameAliases() map[string]string {
 		"edit_file":                    "edit_file",
 		"glob_search":                  "glob_search",
 		"grep_search":                  "grep_search",
+		"rg":                           "rg",
 		"WebFetch":                     "web_fetch",
 		"WebSearch":                    "web_search",
 		"TodoWrite":                    "todo_write",

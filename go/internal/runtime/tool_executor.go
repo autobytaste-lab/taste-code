@@ -112,7 +112,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleEditFile(input)
 	case "glob_search":
 		return t.handleGlobSearch(input)
-	case "grep_search":
+	case "grep_search", "rg":
 		return t.handleGrepSearch(ctx, input)
 	case "bash":
 		return t.handleBash(ctx, input)
@@ -255,6 +255,7 @@ func canonicalExecutorToolName(toolName string) string {
 		"editfile":                     "edit_file",
 		"globsearch":                   "glob_search",
 		"grepsearch":                   "grep_search",
+		"ripgrep":                      "rg",
 		"notebookedit":                 "notebook_edit",
 		"powershell":                   "powershell",
 		"railway":                      "railway",
@@ -459,8 +460,9 @@ func (t *toolExecutor) handleGlobSearch(input string) (string, error) {
 }
 
 func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (string, error) {
-	var params map[string]interface{}
-	if err := json.Unmarshal([]byte(input), &params); err != nil {
+	_ = ctx
+	var grepInput tools.GrepSearchInput
+	if err := json.Unmarshal([]byte(input), &grepInput); err != nil {
 		parts := strings.SplitN(input, "\n", 3)
 		if len(parts) < 2 {
 			return "", fmt.Errorf("grep_search requires pattern and glob")
@@ -472,38 +474,36 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 		if len(parts) >= 3 {
 			fmt.Sscanf(parts[2], "%d,%d", &beforeCtx, &afterCtx)
 		}
-		grepInput := &tools.GrepSearchInput{
+		grepInput = tools.GrepSearchInput{
 			Pattern: pattern,
 			Glob:    &globPattern,
 			Before:  &beforeCtx,
 			After:   &afterCtx,
 		}
-		output, err := t.fileOps.GrepSearch(grepInput)
-		if err != nil {
-			return "", err
+	} else {
+		// Accept legacy friendly aliases in addition to the ripgrep-style -A/-B
+		// JSON keys exposed in the schema.
+		var params map[string]interface{}
+		if err := json.Unmarshal([]byte(input), &params); err == nil {
+			if grepInput.Before == nil {
+				if b, ok := params["before"].(float64); ok && b >= 0 {
+					v := uint(b)
+					grepInput.Before = &v
+				}
+			}
+			if grepInput.After == nil {
+				if a, ok := params["after"].(float64); ok && a >= 0 {
+					v := uint(a)
+					grepInput.After = &v
+				}
+			}
 		}
-		result, _ := toJSON(output)
-		return result, nil
+	}
+	if strings.TrimSpace(grepInput.Pattern) == "" {
+		return "", fmt.Errorf("grep_search requires a pattern")
 	}
 
-	pattern, _ := params["pattern"].(string)
-	globPattern, _ := params["glob"].(string)
-	beforeCtx := uint(0)
-	if b, ok := params["before"].(float64); ok {
-		beforeCtx = uint(b)
-	}
-	afterCtx := uint(0)
-	if a, ok := params["after"].(float64); ok {
-		afterCtx = uint(a)
-	}
-
-	grepInput := &tools.GrepSearchInput{
-		Pattern: pattern,
-		Glob:    &globPattern,
-		Before:  &beforeCtx,
-		After:   &afterCtx,
-	}
-	output, err := t.fileOps.GrepSearch(grepInput)
+	output, err := t.fileOps.GrepSearch(&grepInput)
 	if err != nil {
 		return "", err
 	}
@@ -1426,7 +1426,7 @@ func (t *toolExecutor) handleToolSearch(input string) (string, error) {
 
 	// Return the list of available tools matching the query.
 	availableTools := filterHostCompatibleToolNames([]string{
-		"read_file", "write_file", "edit_file", "glob_search", "grep_search",
+		"read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg",
 		"bash", "web_fetch", "web_search", "lsp", "TodoWrite", "Skill",
 		"ToolSearch", "NotebookEdit", "Sleep", "Brief", "Config",
 		"EnterPlanMode", "ExitPlanMode", "StructuredOutput", "REPL",

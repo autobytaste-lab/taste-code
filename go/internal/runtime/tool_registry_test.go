@@ -18,7 +18,7 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	for _, d := range defs {
 		nameSet[d.Name] = struct{}{}
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "video", "codebase_explore"} {
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg", "video", "codebase_explore"} {
 		if _, ok := nameSet[expected]; !ok {
 			t.Errorf("missing expected tool: %s", expected)
 		}
@@ -115,14 +115,14 @@ func TestGlobalToolRegistryNormalizeAllowedToolsEmpty(t *testing.T) {
 
 func TestGlobalToolRegistryNormalizeAllowedToolsAliases(t *testing.T) {
 	reg := NewGlobalToolRegistry()
-	result, err := reg.NormalizeAllowedTools([]string{"read", "write", "grep"})
+	result, err := reg.NormalizeAllowedTools([]string{"read", "write", "grep", "ripgrep"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if result == nil {
 		t.Fatal("expected non-nil allowed set")
 	}
-	for _, expected := range []string{"read_file", "write_file", "grep_search"} {
+	for _, expected := range []string{"read_file", "write_file", "grep_search", "rg"} {
 		if !hasKey(*result, expected) {
 			t.Errorf("expected %s in allowed tools", expected)
 		}
