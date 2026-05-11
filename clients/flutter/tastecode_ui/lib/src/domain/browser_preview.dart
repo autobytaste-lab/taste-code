@@ -482,6 +482,48 @@ class BrowserSourceTraceContext {
   }
 }
 
+Future<BrowserSourceTraceContext> traceBrowserElementSource(
+  BrowserElementContext context, {
+  FlutterInspectorTarget? target,
+}) async {
+  if (target == null || target.vmServiceUri.trim().isEmpty) {
+    return BrowserSourceTraceContext.unavailable(
+      'No inspector target configured; using DOM-only browser context.',
+    );
+  }
+  return BrowserSourceTraceContext(
+    status: 'partial',
+    method: target.discovered
+        ? BrowserSourceTraceMethod.runtimeDiscoveredTarget
+        : BrowserSourceTraceMethod.manualTarget,
+    confidence: BrowserSourceTraceConfidence.low,
+    componentName: target.label,
+    statusMessage:
+        'Inspector target is configured, but exact DOM-to-widget mapping is not available yet.',
+  );
+}
+
+class FlutterInspectorTarget {
+  const FlutterInspectorTarget({
+    required this.id,
+    required this.label,
+    required this.vmServiceUri,
+    required this.pageUri,
+    this.discovered = false,
+  });
+
+  final String id;
+  final String label;
+  final String vmServiceUri;
+  final Uri pageUri;
+  final bool discovered;
+
+  bool matchesPage(Uri uri) {
+    return pageUri.host.toLowerCase() == uri.host.toLowerCase() &&
+        pageUri.port == uri.port;
+  }
+}
+
 String formatBrowserElementChatPrompt({
   required String userRequest,
   required BrowserElementContext context,

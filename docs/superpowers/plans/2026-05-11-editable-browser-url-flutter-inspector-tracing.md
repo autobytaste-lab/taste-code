@@ -587,7 +587,7 @@ git commit -m "feat: format browser source trace context"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
 - Test: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Write failing widget test for address field presence**
+- [x] **Step 1: Write failing widget test for address field presence**
 
 Add a test near existing right-panel Browser tests in `widget_test.dart`:
 
@@ -620,7 +620,7 @@ Future<void> pumpTasteCodeAppWithBrowserTab(
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -629,7 +629,7 @@ flutter test test/widget_test.dart --plain-name "Browser tab shows editable addr
 
 Expected: FAIL because the toolbar currently renders URL as `Text`, not `TextField`.
 
-- [ ] **Step 3: Update toolbar constructor and UI**
+- [x] **Step 3: Update toolbar constructor and UI**
 
 In `_BrowserPreviewToolbar`, replace `final _BrowserPanelTab tab;` with navigation/address fields:
 
@@ -681,7 +681,7 @@ IconButton(
 
 Keep status text, Inspect, Reload, and external buttons after the navigate button. Add `navigationState`, `addressController`, `addressFocusNode`, `onAddressChanged`, and `onNavigate` to the `_BrowserPreviewToolbar` constructor.
 
-- [ ] **Step 4: Update `_BrowserPanelViewState` to own the address controller**
+- [x] **Step 4: Update `_BrowserPanelViewState` to own the address controller**
 
 Add fields:
 
@@ -723,7 +723,7 @@ _BrowserPreviewToolbar(
 ),
 ```
 
-- [ ] **Step 5: Add temporary handlers that compile**
+- [x] **Step 5: Add temporary handlers that compile**
 
 Add methods in `_BrowserPanelViewState`:
 
@@ -759,7 +759,7 @@ Future<void> _reloadCurrentPage() async {
 }
 ```
 
-- [ ] **Step 6: Run widget test**
+- [x] **Step 6: Run widget test**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -768,7 +768,7 @@ flutter test test/widget_test.dart --plain-name "Browser tab shows editable addr
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -784,7 +784,7 @@ git commit -m "feat: add editable browser address bar"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
 - Test: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Write failing invalid URL widget test**
+- [x] **Step 1: Write failing invalid URL widget test**
 
 Add this test near the previous Browser toolbar test:
 
@@ -808,7 +808,7 @@ testWidgets('Browser address bar rejects unsupported schemes in place',
 });
 ```
 
-- [ ] **Step 2: Run test to verify behavior**
+- [x] **Step 2: Run test to verify behavior**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -817,7 +817,7 @@ flutter test test/widget_test.dart --plain-name "Browser address bar rejects uns
 
 Expected before Task 4 completion: FAIL. Expected after Task 4 partial implementation: PASS or FAIL only if the existing test harness cannot construct WebView on the current platform; if WebView platform errors occur, move toolbar rendering into a smaller widget test by extracting `_BrowserPreviewToolbar` test harness in the same file.
 
-- [ ] **Step 3: Update WebView navigation delegate for success/error URL sync**
+- [x] **Step 3: Update WebView navigation delegate for success/error URL sync**
 
 In `_BrowserPanelViewState.initState`, replace the `NavigationDelegate` callbacks with:
 
@@ -875,7 +875,7 @@ NavigationDelegate(
 )
 ```
 
-- [ ] **Step 4: Update reload and external-open behavior to current URI**
+- [x] **Step 4: Update reload and external-open behavior to current URI**
 
 Change `_BrowserPanelView` constructor callback from `VoidCallback onOpenExternal` to `ValueChanged<Uri> onOpenExternalUri`, or keep the public callback and add a local external button callback that calls a new parent callback. Minimal private widget change:
 
@@ -901,7 +901,7 @@ In toolbar pass:
 onOpenExternal: () => widget.onOpenExternalUri(_navigationState.currentUri),
 ```
 
-- [ ] **Step 5: Run focused widget/browser tests**
+- [x] **Step 5: Run focused widget/browser tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -910,7 +910,7 @@ flutter test test/browser_preview_test.dart test/widget_test.dart --plain-name B
 
 Expected: PASS for Browser-named tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -927,7 +927,7 @@ git commit -m "feat: navigate browser tab in place"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
 - Test: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 
-- [ ] **Step 1: Write failing trace service tests**
+- [x] **Step 1: Write failing trace service tests**
 
 Add to `browser_preview_test.dart`:
 
@@ -950,7 +950,7 @@ group('traceBrowserElementSource', () {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -959,7 +959,7 @@ flutter test test/browser_preview_test.dart --plain-name traceBrowserElementSour
 
 Expected: FAIL because `traceBrowserElementSource` is undefined.
 
-- [ ] **Step 3: Add v1 trace service fallback**
+- [x] **Step 3: Add v1 trace service fallback**
 
 Add this below `BrowserSourceTraceContext`:
 
@@ -1007,7 +1007,7 @@ class FlutterInspectorTarget {
 }
 ```
 
-- [ ] **Step 4: Wire trace service before showing prompt card**
+- [x] **Step 4: Wire trace service before showing prompt card**
 
 In `_BrowserPanelViewState`, add:
 
@@ -1047,7 +1047,7 @@ Future<void> _traceSelectedElement(BrowserElementContext context) async {
 
 Clear `_selectedSourceTrace` in `_cancelElementPrompt`, `_disableInspection`, and successful send.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1056,7 +1056,7 @@ flutter test test/browser_preview_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1073,7 +1073,7 @@ git commit -m "feat: attach browser trace fallback"
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
 - Test: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 
-- [ ] **Step 1: Update callback signatures**
+- [x] **Step 1: Update callback signatures**
 
 Change `ReviewPanel.onSubmitBrowserElementPrompt` in `review_panel.dart` from:
 
@@ -1094,7 +1094,7 @@ final Future<void> Function(
 
 Update `_BrowserPanelView.onSubmitElementPrompt` to the same signature.
 
-- [ ] **Step 2: Update `_sendElementPrompt` to pass trace**
+- [x] **Step 2: Update `_sendElementPrompt` to pass trace**
 
 In `_sendElementPrompt`, before calling the callback:
 
@@ -1104,7 +1104,7 @@ final trace = _selectedSourceTrace ??
 await widget.onSubmitElementPrompt(prompt, context, trace);
 ```
 
-- [ ] **Step 3: Update `main.dart` callback implementation**
+- [x] **Step 3: Update `main.dart` callback implementation**
 
 Change `_submitBrowserElementPrompt` in `clients/flutter/tastecode_ui/lib/main.dart` to:
 
@@ -1129,7 +1129,7 @@ Future<void> _submitBrowserElementPrompt(
 
 Update every `ReviewPanel(` constructor call in `main.dart` tests or app code to pass the new callback shape; the existing `_submitBrowserElementPrompt` method reference will satisfy it after the method signature changes.
 
-- [ ] **Step 4: Add regression test for formatter default compatibility**
+- [x] **Step 4: Add regression test for formatter default compatibility**
 
 In `browser_preview_test.dart`, update existing formatter tests so one calls without `sourceTrace` and asserts fallback text:
 
@@ -1151,7 +1151,7 @@ test('includes source trace fallback when no trace is provided', () {
 });
 ```
 
-- [ ] **Step 5: Run analyzer and tests**
+- [x] **Step 5: Run analyzer and tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1161,7 +1161,7 @@ flutter test test/browser_preview_test.dart test/widget_test.dart
 
 Expected: analyzer clean and tests PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1178,7 +1178,7 @@ git commit -m "feat: send browser trace context to chat"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
 - Test: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 
-- [ ] **Step 1: Write target matching tests**
+- [x] **Step 1: Write target matching tests**
 
 Add:
 
@@ -1199,7 +1199,7 @@ group('FlutterInspectorTarget', () {
 });
 ```
 
-- [ ] **Step 2: Run target tests**
+- [x] **Step 2: Run target tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1208,7 +1208,7 @@ flutter test test/browser_preview_test.dart --plain-name FlutterInspectorTarget
 
 Expected: PASS if Task 6 was completed exactly; FAIL if `matchesPage` has not been added.
 
-- [ ] **Step 3: Add lightweight target status chip to toolbar**
+- [x] **Step 3: Add lightweight target status chip to toolbar**
 
 Add constructor parameter to `_BrowserPreviewToolbar`:
 
@@ -1240,11 +1240,11 @@ if (selectedSourceTrace != null) ...[
 
 Pass `_selectedSourceTrace` from `_BrowserPanelViewState.build`.
 
-- [ ] **Step 4: Keep v1 manual target non-blocking**
+- [x] **Step 4: Keep v1 manual target non-blocking**
 
 Do not add a settings persistence path in this task. The v1 trace service must continue to return DOM-only unavailable context unless a `FlutterInspectorTarget` is passed. This preserves the shipped Browser UX and avoids storing sensitive VM Service URLs before a dedicated settings flow exists.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1254,7 +1254,7 @@ flutter test test/browser_preview_test.dart
 
 Expected: analyzer clean and tests PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1273,7 +1273,7 @@ git commit -m "feat: show browser inspector trace status"
 - Modify as needed: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 - Modify as needed: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Run full Flutter test suite for `tastecode_ui`**
+- [x] **Step 1: Run full Flutter test suite for `tastecode_ui`**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1282,7 +1282,7 @@ flutter test
 
 Expected: PASS.
 
-- [ ] **Step 2: Run analyzer**
+- [x] **Step 2: Run analyzer**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
@@ -1314,7 +1314,7 @@ Manual checks:
 10. Select an element and send a prompt.
 11. Confirm the chat message includes `Selected browser element context:` and `Source trace context:`.
 
-- [ ] **Step 4: Fix any analyzer/test failures with targeted edits**
+- [x] **Step 4: Fix any analyzer/test failures with targeted edits**
 
 Only make edits directly tied to failures from Steps 1–3. Examples of acceptable fixes:
 
@@ -1325,7 +1325,7 @@ await tester.pump();
 await tester.pump(const Duration(milliseconds: 100));
 ```
 
-- [ ] **Step 5: Final commit**
+- [x] **Step 5: Final commit**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

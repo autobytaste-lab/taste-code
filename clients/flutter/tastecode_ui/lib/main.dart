@@ -542,6 +542,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         continue;
       }
       for (final tab in plugin.ui.rightSidebarTabs) {
+        if (isDedicatedSuperpowerPluginTab(plugin, tab)) {
+          continue;
+        }
         final key = pluginRightSidebarTabKey(plugin, tab);
         validKeys.add(key);
         if (tab.defaultOpen && !_knownPluginTabIds.contains(key)) {
@@ -1939,6 +1942,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Future<void> _submitBrowserElementPrompt(
     String prompt,
     BrowserElementContext context,
+    BrowserSourceTraceContext sourceTrace,
   ) async {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty || !context.hasMinimumSendContext) {
@@ -1947,6 +1951,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final message = formatBrowserElementChatPrompt(
       userRequest: trimmed,
       context: context,
+      sourceTrace: sourceTrace,
     );
     await _submitPrompt(message);
   }
@@ -1964,26 +1969,41 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return null;
   }
 
+  ChatConversation? _cachedHistoryChat(String chatId) {
+    final id = chatId.trim();
+    if (id.isEmpty) {
+      return null;
+    }
+    final existing = _chatById(id);
+    if (existing != null && existing.messages.isNotEmpty) {
+      return existing;
+    }
+    final detail = _conversationStore.detailFor(id);
+    final chat = detail?.chat;
+    if (chat == null ||
+        !sameWorkspacePath(chat.workspacePath, _workspacePath)) {
+      return null;
+    }
+    return chat;
+  }
+
   void _openProjectHistory(ProjectChatHistoryItem item) {
     final chatId = item.chatId.trim();
     if (chatId.isNotEmpty) {
-      final existing = _chatById(chatId);
-      if (existing != null) {
+      final cached = _cachedHistoryChat(chatId);
+      if (cached != null) {
         setState(() {
           _pluginsPageVisible = false;
+          _chats.removeWhere((chat) => chat.id == chatId);
+          _chats.insert(0, cached);
           _activeChatId = chatId;
-          _conversationStore.activateHydrated(existing);
+          _conversationStore.activateHydrated(cached);
           _workspaceTodos = const [];
           _chatHydrationErrors.remove(chatId);
         });
         unawaited(_refreshTodos());
         _scrollToBottom(immediate: true);
         _focusNode.requestFocus();
-        if (!item.running &&
-            !existing.hasLiveWork &&
-            !chatId.startsWith('local-')) {
-          unawaited(_hydrateProjectChat(item, showLoading: false));
-        }
         return;
       }
       unawaited(_hydrateProjectChat(item));
@@ -1993,6 +2013,37 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _insertPrompt(
       'Continue from project chat "${item.title}" and use the current project context.',
     );
+  }
+
+  ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
+    final chatId = item.chatId.trim();
+    final existing = _chatById(chatId);
+    if (existing != null) {
+      return existing;
+    }
+    final title =
+        item.title.trim().isEmpty ? 'Chat history' : item.title.trim();
+    final chat = ChatConversation(
+      id: chatId,
+      title: title,
+      workspacePath: _workspacePath,
+      status: 'loading chat',
+      context: freshChatRuntimeContext(_session),
+    );
+    _chats.insert(0, chat);
+    _conversationStore.upsertSummary(
+      ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
+          .copyWith(
+        preview: item.preview,
+        messageCount: item.messageCount,
+        userCount: item.userCount,
+        assistantCount: item.assistantCount,
+        running: item.running,
+        status: item.status,
+        hydrated: false,
+      ),
+    );
+    return chat;
   }
 
   Future<void> _hydrateProjectChat(
@@ -2005,9 +2056,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     setState(() {
       _pluginsPageVisible = false;
+      _ensureHistoryPlaceholder(item);
       _hydratingChatIds.add(chatId);
       _chatHydrationErrors.remove(chatId);
       _activeChatId = chatId;
+      _conversationStore.activeChatId = chatId;
       if (showLoading) {
         _status = 'loading chat';
       }
@@ -2027,25 +2080,48 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         context: freshChatRuntimeContext(_session),
       );
       setState(() {
+        final wasActive = _activeChatId == chatId;
         _chats.removeWhere((chat) => chat.id == chatId);
         _chats.insert(0, detail.chat);
-        _conversationStore.hydrate(detail);
-        _activeChatId = chatId;
+        if (wasActive) {
+          _conversationStore.hydrate(detail);
+          _activeChatId = chatId;
+          _workspaceTodos = const [];
+          _status = 'ready';
+        } else {
+          _conversationStore.cacheHydratedDetail(detail);
+        }
         _hydratingChatIds.remove(chatId);
-        _workspaceTodos = const [];
-        _status = 'ready';
       });
-      unawaited(_refreshTodos());
-      _scrollToBottom();
-      _focusNode.requestFocus();
+      if (_activeChatId == chatId) {
+        unawaited(_refreshTodos());
+        _scrollToBottom();
+        _focusNode.requestFocus();
+      }
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
+        final wasActive = _activeChatId == chatId;
         _hydratingChatIds.remove(chatId);
-        if (showLoading) {
-          _chatHydrationErrors[chatId] = error.toString();
+        _chatHydrationErrors[chatId] = error.toString();
+        final failed = _chatById(chatId);
+        if (failed != null) {
+          failed.status = 'chat load failed';
+          failed.busy = false;
+          failed.activeAssistant = null;
+          if (failed.messages.isEmpty) {
+            failed.messages.add(
+              ChatMessage.assistant('chat load failed: $error'),
+            );
+          }
+          _conversationStore.upsertSummary(
+            ConversationSummary.fromChat(failed, active: wasActive)
+                .copyWith(hydrated: false, status: 'chat load failed'),
+          );
+        }
+        if (wasActive && showLoading) {
           _status = 'chat load failed';
         }
       });
@@ -2340,20 +2416,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         .where((summary) => summary.messageCount > 0 || summary.running)
         .map(ProjectChatHistoryItem.fromSummary)
         .toList();
-    final seen = <String>{};
-    final merged = <ProjectChatHistoryItem>[];
-    final archived = _archivedChatHistoryIdsForWorkspace(workspace);
-    for (final item in filterArchivedChatHistory(
-      [...local, ..._savedChatHistoryForWorkspace(workspace)],
-      archived,
-    )) {
-      final id = item.chatId.trim();
-      if (id.isEmpty || !seen.add(id)) {
-        continue;
-      }
-      merged.add(item);
-    }
-    return merged;
+    return mergeProjectChatHistory(
+      local: local,
+      saved: _savedChatHistoryForWorkspace(workspace),
+      archivedIds: _archivedChatHistoryIdsForWorkspace(workspace),
+    );
   }
 
   List<ProjectChatHistoryItem> get _projectChatHistory {
@@ -2503,15 +2570,44 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
   bool get _superpowerTabAvailable =>
-      _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
+      _uiMode == TasteCodeUIMode.superpower ||
+      _uiMode == TasteCodeUIMode.pluginMcp ||
+      _projectSuperpower.active;
+
+  void _setUIMode(TasteCodeUIMode mode) {
+    setState(() {
+      _uiMode = mode;
+      _status = switch (mode) {
+        TasteCodeUIMode.design => 'design mode',
+        TasteCodeUIMode.gsd => 'gsd mode',
+        TasteCodeUIMode.superpower => 'superpower mode',
+        TasteCodeUIMode.pluginMcp => 'plugin mcp skill mode',
+        TasteCodeUIMode.defaultMode => 'default mode',
+      };
+      if (mode == TasteCodeUIMode.gsd) {
+        _rightPanelVisible = true;
+        _gsdTabOpen = true;
+        _reviewMode = ReviewPanelMode.gsd;
+      } else if (mode == TasteCodeUIMode.superpower ||
+          mode == TasteCodeUIMode.pluginMcp) {
+        _rightPanelVisible = true;
+        _superpowerTabOpen = true;
+        _reviewMode = ReviewPanelMode.superpower;
+      }
+    });
+    if (mode == TasteCodeUIMode.superpower ||
+        mode == TasteCodeUIMode.pluginMcp) {
+      unawaited(_loadProjectSuperpower());
+    }
+  }
 
   void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
     _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
     if (shouldOpenSuperpowerTabForState(state)) {
+      // Keep the Superpower tab available/open while a workflow is active, but
+      // do not force it to become the selected tab on every status refresh.
+      // Explicit Superpower starts still select the tab at the call site.
       _superpowerTabOpen = true;
-      if (_uiMode == TasteCodeUIMode.superpower) {
-        _reviewMode = ReviewPanelMode.superpower;
-      }
     }
   }
 
@@ -2684,9 +2780,20 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             await _executePluginRightPanelCommand(commandId, command);
         return result;
       case RightPanelCommandType.closeTab:
-        return RightPanelCommandResult.failed(
+        final capabilityId = command.payloadString('capabilityId');
+        final tabId = command.payloadString('tabId');
+        final closed = _closeRightPanelCapability(capabilityId, tabId: tabId);
+        if (!closed) {
+          return RightPanelCommandResult.failed(
+            commandId: commandId,
+            message: 'Right-panel tab is not open: $capabilityId',
+            selectedCapabilityId: _rightPanelCapabilityIdForMode(_reviewMode),
+          );
+        }
+        return RightPanelCommandResult.ok(
           commandId: commandId,
-          message: 'close_tab is not implemented yet',
+          message: 'Closed right-panel tab: $capabilityId',
+          selectedCapabilityId: _rightPanelCapabilityIdForMode(_reviewMode),
         );
       case RightPanelCommandType.unknown:
         return RightPanelCommandResult.failed(
@@ -2695,6 +2802,120 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               validationError.isEmpty ? 'unsupported command' : validationError,
         );
     }
+  }
+
+  bool _closeRightPanelCapability(String capabilityId, {String tabId = ''}) {
+    final id = capabilityId.trim();
+    if (id.isEmpty) {
+      return false;
+    }
+    var closed = false;
+    setState(() {
+      switch (id) {
+        case 'todos':
+          closed = _todosTabOpen;
+          _todosTabOpen = false;
+          break;
+        case 'review':
+          closed = _reviewTabOpen;
+          _reviewTabOpen = false;
+          break;
+        case 'settings':
+          closed = _settingsTabOpen;
+          _settingsTabOpen = false;
+          break;
+        case 'gsd':
+          closed = _gsdTabOpen;
+          _gsdTabOpen = false;
+          break;
+        case 'superpower':
+          closed = _superpowerTabOpen;
+          _superpowerTabOpen = false;
+          break;
+        case 'browser':
+          final target =
+              tabId.trim().isEmpty ? _selectedBrowserTabId : tabId.trim();
+          if (target.isEmpty) {
+            return;
+          }
+          final before = _browserTabs.length;
+          _browserTabs.removeWhere((tab) => tab.id == target);
+          closed = _browserTabs.length != before;
+          if (_selectedBrowserTabId == target) {
+            _selectedBrowserTabId =
+                _browserTabs.isEmpty ? '' : _browserTabs.last.id;
+          }
+          break;
+        case 'markdown':
+          final target = tabId.trim().isEmpty
+              ? _selectedMarkdownArtifactPath
+              : tabId.trim();
+          if (target.isEmpty) {
+            return;
+          }
+          final before = _markdownArtifactTabs.length;
+          _markdownArtifactTabs.removeWhere((tab) => tab.reviewPath == target);
+          closed = _markdownArtifactTabs.length != before;
+          if (_selectedMarkdownArtifactPath == target) {
+            _selectedMarkdownArtifactPath = _markdownArtifactTabs.isEmpty
+                ? ''
+                : _markdownArtifactTabs.last.reviewPath;
+          }
+          break;
+        case 'plugin':
+          final target =
+              tabId.trim().isEmpty ? _selectedPluginTabId : tabId.trim();
+          if (target.isEmpty) {
+            return;
+          }
+          closed = _openPluginTabIds.remove(target);
+          if (_selectedPluginTabId == target) {
+            _selectedPluginTabId =
+                _openPluginTabIds.isEmpty ? '' : _openPluginTabIds.first;
+          }
+          break;
+        default:
+          return;
+      }
+      _selectFirstOpenRightPanelTab();
+    });
+    return closed;
+  }
+
+  void _closeRightPanelMode(ReviewPanelMode mode) {
+    _closeRightPanelCapability(_rightPanelCapabilityIdForMode(mode));
+  }
+
+  void _restoreRightPanelMode(ReviewPanelMode mode) {
+    setState(() {
+      switch (mode) {
+        case ReviewPanelMode.todos:
+          _todosTabOpen = true;
+          break;
+        case ReviewPanelMode.review:
+          _reviewTabOpen = true;
+          break;
+        case ReviewPanelMode.settings:
+          _settingsTabOpen = true;
+          break;
+        case ReviewPanelMode.gsd:
+          _gsdTabOpen = true;
+          break;
+        case ReviewPanelMode.superpower:
+          _superpowerTabOpen = true;
+          break;
+        case ReviewPanelMode.plugin:
+          if (_selectedPluginTabId.isNotEmpty) {
+            _openPluginTabIds.add(_selectedPluginTabId);
+          }
+          break;
+        case ReviewPanelMode.markdown:
+        case ReviewPanelMode.browser:
+          break;
+      }
+      _reviewMode = mode;
+      _rightPanelVisible = true;
+    });
   }
 
   bool _openRightPanelCapability(String capabilityId, {String tabId = ''}) {
@@ -3320,13 +3541,53 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
-    final rawInput = composePromptWithAttachments(typedInput, attachments);
-    if (isSuperpowerSlashPrompt(rawInput)) {
+    final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
+    final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
+    final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
+    final projectSuperpowerActive = _projectSuperpower.active;
+    final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
+      superpowerMode: superpowerMode,
+      chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
+      projectSuperpowerActive: projectSuperpowerActive,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final injectPluginMcpBuilder = shouldInjectPluginMcpBuilderPrompt(
+      pluginMcpMode: pluginMcpMode,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final modeInput = superpowerMode
+        ? superpowerModePromptForInput(
+            typedInput,
+            injectBrainstorming: injectBrainstorming,
+          )
+        : pluginMcpMode
+            ? pluginMcpModePromptForInput(
+                typedInput,
+                injectBuilder: injectPluginMcpBuilder,
+              )
+            : typedInput;
+    final rawInput = composePromptWithAttachments(modeInput, attachments);
+    if (injectBrainstorming ||
+        injectPluginMcpBuilder ||
+        explicitSuperpowerPrompt ||
+        ((superpowerMode || pluginMcpMode) && projectSuperpowerActive)) {
       chat.superpowerBootstrapped = true;
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: typedInput,
+      displayText: superpowerMode
+          ? superpowerModeDisplayText(
+              typedInput,
+              injectedBrainstorming: injectBrainstorming,
+            )
+          : pluginMcpMode
+              ? pluginMcpModeDisplayText(
+                  typedInput,
+                  injectedBuilder: injectPluginMcpBuilder,
+                )
+              : typedInput,
       attachments: attachments,
     );
   }
@@ -3563,8 +3824,53 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (_conversationStore.summaryFor(chat.id) == null) {
       _upsertSummaryForChat(chat);
     }
-    _conversationStore.applyBackgroundText(chat.id, text);
+    _conversationStore.applyBackgroundText(
+      chat.id,
+      text,
+      running: chat.hasLiveWork,
+      waiting: chat.status == 'waiting',
+      status: chat.status,
+      active: _chatIsActive(chat),
+      hydrated: _conversationStore.detailFor(chat.id) != null,
+    );
     _notifyConversationSummariesChanged();
+  }
+
+  void _applyActiveAssistantTextToSummary(ChatConversation chat, String text) {
+    if (text.isEmpty) {
+      return;
+    }
+    final current = _conversationStore.summaryFor(chat.id);
+    if (current == null) {
+      _upsertSummaryForChat(chat);
+      return;
+    }
+    final assistantText = chat.activeAssistant?.text ?? '';
+    var preview = current.preview;
+    if (assistantText.trim().isNotEmpty &&
+        (assistantText.length <= 560 || !preview.endsWith('...'))) {
+      preview = previewText(assistantText, max: 140);
+    }
+    _conversationStore.upsertSummary(
+      current.copyWith(
+        preview: preview,
+        running: chat.hasLiveWork,
+        waiting: chat.status == 'waiting',
+        status: chat.status,
+        active: _chatIsActive(chat),
+        hydrated: _conversationStore.detailFor(chat.id) != null,
+      ),
+    );
+  }
+
+  void _appendInactiveAssistantText(ChatConversation chat, String text) {
+    final hadSummary = _conversationStore.summaryFor(chat.id) != null;
+    _ensureAssistantForChat(chat).appendText(text);
+    if (!hadSummary) {
+      _upsertSummaryForChat(chat, notify: true);
+      return;
+    }
+    _applyBackgroundTextToSummary(chat, text);
   }
 
   void _upsertSummaryForChat(ChatConversation chat, {bool notify = false}) {
@@ -3633,10 +3939,19 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         summary = withStatus('running', running: true, waiting: false);
         break;
       case 'tool':
+        final tool = event.tool;
+        if (tool != null) {
+          _ensureAssistantForChat(chat).upsertTool(tool);
+          _upsertToolFeedForChat(chat, tool);
+        }
         final toolCount = math.max(summary.toolCount, chat.toolFeed.length);
+        final hasRunningTool = chat.toolFeed.any((item) => item.running) ||
+            (tool?.running ?? false);
+        final live = chat.hasLiveWork ||
+            (hasRunningTool && !isTerminalConversationStatus(chat.status));
         summary = withStatus(
-          'using tools',
-          running: true,
+          live ? 'using tools' : chat.status,
+          running: live,
           waiting: false,
           toolCount: math.max(toolCount, 1),
         );
@@ -3649,31 +3964,67 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         summary = withStatus('waiting', running: true, waiting: true);
         break;
       case 'token_speed':
-        summary = withStatus('running', running: true, waiting: false);
+        summary = withStatus(
+          chat.hasLiveWork ? 'running' : chat.status,
+          running: chat.hasLiveWork,
+          waiting: false,
+        );
         break;
       case 'compaction':
+        final compaction = event.compaction;
+        if (compaction != null) {
+          _ensureAssistantForChat(chat).appendText(
+            '\n[context compacted: ${compaction.afterTokens} tokens]\n',
+          );
+        }
         summary = withStatus(
           'compacting context',
-          running: true,
+          running: chat.hasLiveWork,
           waiting: false,
           preview: '[context compacted]',
         );
         break;
       case 'workforce':
-        summary = withStatus('workforce active', running: true, waiting: false);
+        final workforce = event.workforce;
+        if (workforce != null) {
+          final scopedWorkforce = scopedWorkforceForChatUpdate(
+            chat: chat,
+            workforce: workforce,
+          );
+          if (shouldApplyStreamedWorkforceToChat(
+            chat: chat,
+            workforce: scopedWorkforce,
+          )) {
+            _ensureAssistantForChat(chat).workforce = scopedWorkforce;
+            _updateChatWorkforceStatus(chat, scopedWorkforce);
+          }
+        }
+        summary = withStatus(
+          chat.status.trim().isEmpty ? 'workforce active' : chat.status,
+          running: chat.hasLiveWork,
+          waiting: false,
+        );
         break;
       case 'heartbeat':
         summary = summary.copyWith(
-          running: true,
-          status: summary.status.trim().isEmpty ? 'running' : summary.status,
+          running: chat.hasLiveWork,
+          status: summary.status.trim().isEmpty && chat.hasLiveWork
+              ? 'running'
+              : summary.status,
           updatedAt: DateTime.now(),
         );
         break;
       case 'ui_error_summary':
-        summary = withStatus('ui errors captured', running: true);
+        final errorSummary = event.uiErrors;
+        if (errorSummary != null) {
+          _ensureAssistantForChat(chat)
+              .appendText(formatRuntimeUIErrorSummary(errorSummary));
+          chat.status = 'ui errors captured';
+        }
+        summary = withStatus('ui errors captured', running: chat.hasLiveWork);
         break;
       case 'ui_command':
-        summary = withStatus('panel action ready', running: true);
+        summary = withStatus('panel action ready', running: chat.hasLiveWork);
         break;
       case 'error':
         _applyInactiveErrorEventToChat(chat, event);
@@ -3988,7 +4339,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     if (!_chatIsActive(chat)) {
-      _applyBackgroundTextToSummary(chat, text);
+      _appendInactiveAssistantText(chat, text);
       return;
     }
     final buffer = _pendingAssistantText.putIfAbsent(
@@ -4001,7 +4352,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _scheduleAssistantTextFlush() {
     _streamTextFlushTimer ??= Timer(
-      const Duration(milliseconds: 32),
+      const Duration(milliseconds: 64),
       _flushPendingAssistantText,
     );
   }
@@ -4036,18 +4387,29 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     var shouldScrollActive = false;
-    setState(() {
-      for (final entry in entries) {
-        final target = _chatById(entry.key);
-        if (target == null) {
-          continue;
-        }
-        _ensureAssistantForChat(target).appendText(entry.value);
-        if (target.id == _activeChatId) {
+    final activeEntries = <MapEntry<ChatConversation, String>>[];
+    for (final entry in entries) {
+      final target = _chatById(entry.key);
+      if (target == null) {
+        continue;
+      }
+      if (_chatIsActive(target)) {
+        activeEntries.add(MapEntry(target, entry.value));
+      } else {
+        _appendInactiveAssistantText(target, entry.value);
+      }
+    }
+    if (activeEntries.isNotEmpty) {
+      setState(() {
+        for (final entry in activeEntries) {
+          _ensureAssistantForChat(entry.key).appendText(entry.value);
           shouldScrollActive = true;
         }
+      });
+      for (final entry in activeEntries) {
+        _applyActiveAssistantTextToSummary(entry.key, entry.value);
       }
-    });
+    }
     if (shouldScrollActive) {
       _scrollToBottom(immediate: true);
     }
@@ -4272,30 +4634,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               terminalVisible: !mobileLayout && _terminalVisible,
               developerLogsVisible: _developerLogsVisible,
               titleBarInset: titleBarInset,
-              uiMode: _uiMode,
               mobileLayout: mobileLayout,
-              onToggleMode: () {
-                setState(() {
-                  _uiMode = toggledTasteCodeUIMode(_uiMode);
-                  _status = switch (_uiMode) {
-                    TasteCodeUIMode.gsd => 'gsd mode',
-                    TasteCodeUIMode.superpower => 'superpower mode',
-                    TasteCodeUIMode.defaultMode => 'default mode',
-                  };
-                  if (_uiMode == TasteCodeUIMode.gsd) {
-                    _rightPanelVisible = true;
-                    _gsdTabOpen = true;
-                    _reviewMode = ReviewPanelMode.gsd;
-                  } else if (_uiMode == TasteCodeUIMode.superpower) {
-                    _rightPanelVisible = true;
-                    _superpowerTabOpen = true;
-                    _reviewMode = ReviewPanelMode.superpower;
-                  }
-                });
-                if (_uiMode == TasteCodeUIMode.superpower) {
-                  unawaited(_loadProjectSuperpower());
-                }
-              },
               onToggleLeftSidebar: () {
                 if (mobileLayout) {
                   _scaffoldKey.currentState?.openDrawer();
@@ -4737,17 +5076,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       },
       onSelectPluginTab: _selectPluginSidebarTab,
       onCloseBrowserTab: (id) {
-        setState(() {
-          _browserTabs.removeWhere((tab) => tab.id == id);
-          if (_selectedBrowserTabId == id) {
-            _selectedBrowserTabId =
-                _browserTabs.isEmpty ? '' : _browserTabs.last.id;
-          }
-          if (_reviewMode == ReviewPanelMode.browser &&
-              _selectedBrowserTabId.isEmpty) {
-            _selectFirstOpenRightPanelTab();
-          }
-        });
+        _closeRightPanelCapability('browser', tabId: id);
       },
       onClosePluginTab: _closePluginSidebarTab,
       onRestorePluginTab: _restorePluginSidebarTab,
@@ -4755,46 +5084,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         unawaited(_openExternalBrowserTarget(tab.uri.toString()));
       },
       onSubmitBrowserElementPrompt: _submitBrowserElementPrompt,
-      onCloseMode: (mode) {
-        setState(() {
-          if (mode == ReviewPanelMode.todos) {
-            _todosTabOpen = false;
-          } else if (mode == ReviewPanelMode.review) {
-            _reviewTabOpen = false;
-          } else if (mode == ReviewPanelMode.settings) {
-            _settingsTabOpen = false;
-          } else if (mode == ReviewPanelMode.gsd) {
-            _gsdTabOpen = false;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = false;
-          } else if (mode == ReviewPanelMode.plugin) {
-            _openPluginTabIds.remove(_selectedPluginTabId);
-          }
-          if (_reviewMode == mode) {
-            _selectFirstOpenRightPanelTab();
-          }
-        });
-      },
-      onRestoreMode: (mode) {
-        setState(() {
-          if (mode == ReviewPanelMode.todos) {
-            _todosTabOpen = true;
-          } else if (mode == ReviewPanelMode.review) {
-            _reviewTabOpen = true;
-          } else if (mode == ReviewPanelMode.settings) {
-            _settingsTabOpen = true;
-          } else if (mode == ReviewPanelMode.gsd) {
-            _gsdTabOpen = true;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = true;
-          } else if (mode == ReviewPanelMode.plugin &&
-              _selectedPluginTabId.isNotEmpty) {
-            _openPluginTabIds.add(_selectedPluginTabId);
-          }
-          _reviewMode = mode;
-          _rightPanelVisible = true;
-        });
-      },
+      onCloseMode: _closeRightPanelMode,
+      onRestoreMode: _restoreRightPanelMode,
       onStartSuperpower: _startProjectSuperpower,
       onStartTransformerSuperpower: _startProjectTransformerSuperpower,
       onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
@@ -4802,20 +5093,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onRefreshSuperpower: _loadProjectSuperpower,
       onRunPluginAction: _runPluginSidebarAction,
       onCloseMarkdown: (path) {
-        setState(() {
-          _markdownArtifactTabs.removeWhere((tab) => tab.reviewPath == path);
-          if (_selectedMarkdownArtifactPath == path) {
-            _selectedMarkdownArtifactPath = _markdownArtifactTabs.isEmpty
-                ? ''
-                : _markdownArtifactTabs.last.reviewPath;
-          }
-          if (_reviewMode == ReviewPanelMode.markdown &&
-              _selectedMarkdownArtifactPath.isEmpty) {
-            _selectFirstOpenRightPanelTab();
-          }
-        });
+        _closeRightPanelCapability('markdown', tabId: path);
       },
       onRefresh: _refreshDiff,
+      onCollapseRightPanel: () {
+        setState(() {
+          _rightPanelVisible = false;
+        });
+      },
       onReadMarkdownArtifact: (tab) {
         return _api.fetchFileContent(
           tab.absolutePath,
@@ -4963,6 +5248,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       dropActive: !mobileLayout && _attachmentDropActive,
       mobileLayout: mobileLayout,
       padding: padding,
+      uiMode: _uiMode,
+      onSelectUIMode: _setUIMode,
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
       onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),

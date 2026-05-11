@@ -75,23 +75,27 @@ Future<void> _captureFrame(WidgetTester tester, String name) async {
 }
 
 void main() {
-  testWidgets('captures landing real app frames', (tester) async {
-    await _pumpApp(tester);
-    await _captureFrame(tester, 'tastecode-ui-real-01-default');
+  testWidgets(
+    'captures landing real app frames',
+    (tester) async {
+      await _pumpApp(tester);
+      await _captureFrame(tester, 'tastecode-ui-real-01-default');
 
-    await tester.tap(_modeToggleFinder());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 160));
-    await _captureFrame(tester, 'tastecode-ui-real-02-gsd');
+      await tester.tap(_modeToggleFinder());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      await _captureFrame(tester, 'tastecode-ui-real-02-gsd');
 
-    await tester.tap(_modeToggleFinder());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 160));
-    await _captureFrame(tester, 'tastecode-ui-real-03-superpower');
+      await tester.tap(_modeToggleFinder());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      await _captureFrame(tester, 'tastecode-ui-real-03-superpower');
 
-    await tester.tap(find.byTooltip('Server control').first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 160));
-    await _captureFrame(tester, 'tastecode-ui-real-04-server-control');
-  });
+      await tester.tap(find.byTooltip('Server control').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      await _captureFrame(tester, 'tastecode-ui-real-04-server-control');
+    },
+    skip: Platform.environment['TASTECODE_CAPTURE_LANDING'] != '1',
+  );
 }

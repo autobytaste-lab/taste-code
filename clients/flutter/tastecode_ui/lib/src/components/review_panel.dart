@@ -61,6 +61,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRunPluginAction,
     required this.onCloseMarkdown,
     required this.onRefresh,
+    required this.onCollapseRightPanel,
     required this.onReadMarkdownArtifact,
   });
 
@@ -111,8 +112,11 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<String> onClosePluginTab;
   final ValueChanged<String> onRestorePluginTab;
   final ValueChanged<_BrowserPanelTab> onOpenBrowserTabExternally;
-  final Future<void> Function(String prompt, BrowserElementContext context)
-      onSubmitBrowserElementPrompt;
+  final Future<void> Function(
+    String prompt,
+    BrowserElementContext context,
+    BrowserSourceTraceContext sourceTrace,
+  ) onSubmitBrowserElementPrompt;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
   final Future<void> Function(String requirement) onStartSuperpower;
@@ -128,6 +132,7 @@ class _ReviewPanel extends StatelessWidget {
   ) onRunPluginAction;
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
+  final VoidCallback onCollapseRightPanel;
   final Future<String> Function(_MarkdownArtifactTab tab)
       onReadMarkdownArtifact;
 
@@ -150,7 +155,7 @@ class _ReviewPanel extends StatelessWidget {
       browserTabs,
       selectedBrowserTabId,
     );
-    final pluginTabs = _pluginRightSidebarTabs(plugins);
+    final pluginTabs = pluginRightSidebarTabs(plugins);
     final visiblePluginTabs = pluginTabs
         .where((item) => openPluginTabIds.contains(item.key))
         .toList();
@@ -186,6 +191,12 @@ class _ReviewPanel extends StatelessWidget {
         open: todosTabOpen,
         selected: effectiveMode == ReviewPanelMode.todos,
         restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Task checklist',
+        useCase: 'Track what the agent is doing and what still needs review.',
+        guide:
+            'Use Todos to follow the active plan. Completed items stay visible so you can understand progress without reading the full chat.',
+        pinned: true,
         onTap: () => onModeChanged(ReviewPanelMode.todos),
         onClose: () => onCloseMode(ReviewPanelMode.todos),
       ),
@@ -197,6 +208,12 @@ class _ReviewPanel extends StatelessWidget {
         open: reviewTabOpen,
         selected: effectiveMode == ReviewPanelMode.review,
         restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Diff and tool review',
+        useCase: 'Review changed files, tool activity, and latest-turn impact.',
+        guide:
+            'Switch scope between latest-turn and workspace review. Use this tab before approving changes, committing, or asking the agent to fix a specific file.',
+        pinned: true,
         onTap: () => onModeChanged(ReviewPanelMode.review),
         onClose: () => onCloseMode(ReviewPanelMode.review),
       ),
@@ -208,6 +225,12 @@ class _ReviewPanel extends StatelessWidget {
         open: settingsTabOpen,
         selected: effectiveMode == ReviewPanelMode.settings,
         restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Runtime and workspace settings',
+        useCase:
+            'Tune runtime, permissions, workspace behavior, and network settings.',
+        guide:
+            'Settings is for real configuration. It is separate from guides so help text only appears when you press an info icon.',
         onTap: () => onModeChanged(ReviewPanelMode.settings),
         onClose: () => onCloseMode(ReviewPanelMode.settings),
       ),
@@ -220,6 +243,12 @@ class _ReviewPanel extends StatelessWidget {
         open: gsdTabOpen,
         selected: effectiveMode == ReviewPanelMode.gsd,
         restorable: true,
+        group: RightSidebarTabGroup.workflow,
+        subtitle: 'Product builder workflow',
+        useCase:
+            'Turn product ideas into scoped plans, prompts, and build steps.',
+        guide:
+            'Use GSD when you want a guided product-builder flow: describe the goal, insert a prompt, or run a structured builder prompt.',
         onTap: () => onModeChanged(ReviewPanelMode.gsd),
         onClose: () => onCloseMode(ReviewPanelMode.gsd),
       ),
@@ -232,6 +261,11 @@ class _ReviewPanel extends StatelessWidget {
         open: superpowerTabOpen,
         selected: effectiveMode == ReviewPanelMode.superpower,
         restorable: true,
+        group: RightSidebarTabGroup.workflow,
+        subtitle: 'Superpower workflow',
+        useCase: 'Run skill-driven workflows with milestones and approvals.',
+        guide:
+            'Start a Superpower when you want a disciplined workflow. Use milestones for checkpoints and approve when the planned step is ready.',
         onTap: () => onModeChanged(ReviewPanelMode.superpower),
         onClose: () => onCloseMode(ReviewPanelMode.superpower),
       ),
@@ -243,6 +277,10 @@ class _ReviewPanel extends StatelessWidget {
           icon: pluginSidebarIcon(item.tab.icon),
           available: item.plugin.enabled,
           open: openPluginTabIds.contains(item.key),
+          group: RightSidebarTabGroup.plugin,
+          subtitle: item.plugin.name,
+          useCase: pluginTabUseCase(item),
+          guide: pluginTabGuide(item),
           selected: effectiveMode == ReviewPanelMode.plugin &&
               item.key == selectedPluginTab?.key,
           restorable: true,
@@ -256,6 +294,12 @@ class _ReviewPanel extends StatelessWidget {
           mode: ReviewPanelMode.markdown,
           label: tab.title,
           icon: Icons.description_outlined,
+          group: RightSidebarTabGroup.artifact,
+          subtitle: tab.reviewPath,
+          useCase:
+              'Read generated markdown artifacts without leaving the chat.',
+          guide:
+              'Artifact tabs open when the agent creates or references markdown. Close previews you no longer need from the tab manager.',
           selected: effectiveMode == ReviewPanelMode.markdown &&
               tab.reviewPath == selectedMarkdownTab?.reviewPath,
           restorable: false,
@@ -268,6 +312,11 @@ class _ReviewPanel extends StatelessWidget {
           mode: ReviewPanelMode.browser,
           label: tab.title,
           icon: Icons.web_asset_outlined,
+          group: RightSidebarTabGroup.browser,
+          subtitle: tab.uri.toString(),
+          useCase: 'Preview local web apps or external pages inside TasteCode.',
+          guide:
+              'Use Browser tabs to inspect running previews. Open externally when you need full browser tools, or close stale previews from the tab manager.',
           selected: effectiveMode == ReviewPanelMode.browser &&
               tab.id == selectedBrowserTab?.id,
           restorable: false,
@@ -276,6 +325,7 @@ class _ReviewPanel extends StatelessWidget {
         ),
     ];
     final hasOpenTabs = hasOpenRightSidebarTabs(rightSidebarTabs);
+    final activeTab = _activeRightSidebarTab(rightSidebarTabs, effectiveMode);
     return Container(
       color: _sidebarBackground,
       child: Column(
@@ -288,8 +338,12 @@ class _ReviewPanel extends StatelessWidget {
                   tabs: rightSidebarTabs,
                   onRestore: onRestoreMode,
                   onRefresh: onRefresh,
+                  onCollapse: onCollapseRightPanel,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                if (activeTab != null)
+                  _RightSidebarUseCaseHeader<ReviewPanelMode>(tab: activeTab),
+                const SizedBox(height: 12),
                 if (effectiveMode == ReviewPanelMode.todos)
                   _TodoProgressHeader(progress: todoProgress)
                 else if (effectiveMode == ReviewPanelMode.review)
@@ -502,9 +556,15 @@ class _ReviewPanel extends StatelessWidget {
                                                 ? const _EmptyRightPanelTabsView()
                                                 : _BrowserPanelView(
                                                     tab: selectedBrowserTab,
-                                                    onOpenExternal: () =>
+                                                    onOpenExternalUri: (uri) =>
                                                         onOpenBrowserTabExternally(
-                                                      selectedBrowserTab,
+                                                      _BrowserPanelTab(
+                                                        id: uri.toString(),
+                                                        uri: uri,
+                                                        title: uri.host.isEmpty
+                                                            ? 'Browser'
+                                                            : uri.host,
+                                                      ),
                                                     ),
                                                     onSubmitElementPrompt:
                                                         onSubmitBrowserElementPrompt,
@@ -620,8 +680,8 @@ class _MarkdownArtifactTab {
   final String title;
 }
 
-class _PluginRightSidebarTabBinding {
-  const _PluginRightSidebarTabBinding({
+class PluginRightSidebarTabBinding {
+  const PluginRightSidebarTabBinding({
     required this.plugin,
     required this.tab,
     required this.key,
@@ -632,17 +692,29 @@ class _PluginRightSidebarTabBinding {
   final String key;
 }
 
-List<_PluginRightSidebarTabBinding> _pluginRightSidebarTabs(
+bool isDedicatedSuperpowerPluginTab(
+  PluginSummaryItem plugin,
+  PluginRightSidebarTabItem tab,
+) {
+  final pluginName = plugin.name.trim().toLowerCase();
+  final tabId = tab.id.trim().toLowerCase();
+  return pluginName == 'superpower' && tabId == 'superpower';
+}
+
+List<PluginRightSidebarTabBinding> pluginRightSidebarTabs(
   List<PluginSummaryItem> plugins,
 ) {
-  final items = <_PluginRightSidebarTabBinding>[];
+  final items = <PluginRightSidebarTabBinding>[];
   for (final plugin in plugins) {
     if (!plugin.enabled) {
       continue;
     }
     for (final tab in plugin.ui.rightSidebarTabs) {
+      if (isDedicatedSuperpowerPluginTab(plugin, tab)) {
+        continue;
+      }
       items.add(
-        _PluginRightSidebarTabBinding(
+        PluginRightSidebarTabBinding(
           plugin: plugin,
           tab: tab,
           key: pluginRightSidebarTabKey(plugin, tab),
@@ -653,8 +725,8 @@ List<_PluginRightSidebarTabBinding> _pluginRightSidebarTabs(
   return items;
 }
 
-_PluginRightSidebarTabBinding? _selectedPluginTab(
-  List<_PluginRightSidebarTabBinding> tabs,
+PluginRightSidebarTabBinding? _selectedPluginTab(
+  List<PluginRightSidebarTabBinding> tabs,
   String selectedId,
 ) {
   if (tabs.isEmpty) {
@@ -1073,10 +1145,57 @@ class _TodoSidebarTile extends StatelessWidget {
   }
 }
 
+RightSidebarTabDescriptor<T>? _activeRightSidebarTab<T>(
+  List<RightSidebarTabDescriptor<T>> tabs,
+  T mode,
+) {
+  for (final tab in tabs) {
+    if (tab.visible && tab.selected && tab.mode == mode) {
+      return tab;
+    }
+  }
+  for (final tab in tabs) {
+    if (tab.visible && tab.mode == mode) {
+      return tab;
+    }
+  }
+  return null;
+}
+
+String pluginTabUseCase(PluginRightSidebarTabBinding item) {
+  final description = item.tab.description.trim();
+  if (description.isNotEmpty) {
+    return description;
+  }
+  final actionCount = item.tab.actions.length;
+  if (actionCount > 1) {
+    return 'Run ${item.plugin.name} ${item.tab.title} features from focused sub-tabs.';
+  }
+  return 'Run ${item.plugin.name} ${item.tab.title} from the right panel.';
+}
+
+String pluginTabGuide(PluginRightSidebarTabBinding item) {
+  final actions = item.tab.actions;
+  if (actions.isEmpty) {
+    return 'Use the action button to check status for this plugin feature.';
+  }
+  final lines = <String>[
+    'Enter optional context in the request field, then choose a feature action.',
+    if (actions.length > 1)
+      'Multiple actions are separated into sub-tabs so each feature has a focused control.',
+  ];
+  for (final action in actions) {
+    final description = action.description.trim();
+    lines
+        .add('• ${action.label}${description.isEmpty ? '' : ': $description'}');
+  }
+  return lines.join('\n');
+}
+
 class _PluginSidebarHeader extends StatelessWidget {
   const _PluginSidebarHeader({required this.item});
 
-  final _PluginRightSidebarTabBinding item;
+  final PluginRightSidebarTabBinding item;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,7 +1236,7 @@ class _PluginWorkflowPanel extends StatefulWidget {
     required this.onRunAction,
   });
 
-  final _PluginRightSidebarTabBinding item;
+  final PluginRightSidebarTabBinding item;
   final Future<void> Function(
     PluginSummaryItem plugin,
     PluginRightSidebarTabItem tab,
@@ -1132,6 +1251,7 @@ class _PluginWorkflowPanel extends StatefulWidget {
 class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
   final _inputController = TextEditingController();
   var _busyActionId = '';
+  var _selectedActionId = '';
 
   @override
   void dispose() {
@@ -1144,6 +1264,7 @@ class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.key != widget.item.key) {
       _busyActionId = '';
+      _selectedActionId = '';
       _inputController.clear();
     }
   }
@@ -1180,6 +1301,10 @@ class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
             ),
           ]
         : tab.actions;
+    final selectedAction = actions.firstWhere(
+      (action) => action.id == _selectedActionId,
+      orElse: () => actions.first,
+    );
     return ListView(
       key: ValueKey('plugin-sidebar-body-${widget.item.key}'),
       padding: const EdgeInsets.all(16),
@@ -1188,6 +1313,14 @@ class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
           Text(
             tab.description,
             style: const TextStyle(color: _muted, fontSize: 13, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+        ],
+        if (actions.length > 1) ...[
+          _PluginActionSubTabs(
+            actions: actions,
+            selectedActionId: selectedAction.id,
+            onSelected: (id) => setState(() => _selectedActionId = id),
           ),
           const SizedBox(height: 14),
         ],
@@ -1209,42 +1342,103 @@ class _PluginWorkflowPanelState extends State<_PluginWorkflowPanel> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 14),
-        for (final action in actions) ...[
-          if (action.primary)
-            ElevatedButton.icon(
-              onPressed:
-                  _busyActionId.isEmpty ? () => unawaited(_run(action)) : null,
-              icon: _busyActionId == action.id
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.play_arrow),
-              label: Text(action.label),
-            )
-          else
-            OutlinedButton.icon(
-              onPressed:
-                  _busyActionId.isEmpty ? () => unawaited(_run(action)) : null,
-              icon: const Icon(Icons.playlist_play),
-              label: Text(action.label),
-            ),
-          if (action.description.trim().isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              action.description,
-              style: const TextStyle(color: _muted, fontSize: 11, height: 1.25),
-            ),
-          ],
+        _PluginActionButton(
+          action: selectedAction,
+          busy: _busyActionId == selectedAction.id,
+          disabled: _busyActionId.isNotEmpty,
+          onRun: () => unawaited(_run(selectedAction)),
+        ),
+        if (selectedAction.description.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
+          Text(
+            selectedAction.description,
+            style: const TextStyle(color: _muted, fontSize: 12, height: 1.3),
+          ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
         Text(
           'Runs through ${widget.item.plugin.name} plugin tool `${tab.tool.isEmpty ? widget.item.plugin.name : tab.tool}`.',
           style: const TextStyle(color: _muted, fontSize: 11, height: 1.3),
         ),
       ],
+    );
+  }
+}
+
+class _PluginActionSubTabs extends StatelessWidget {
+  const _PluginActionSubTabs({
+    required this.actions,
+    required this.selectedActionId,
+    required this.onSelected,
+  });
+
+  final List<PluginRightSidebarActionItem> actions;
+  final String selectedActionId;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < actions.length; i += 1) ...[
+            if (i > 0) const SizedBox(width: 8),
+            ChoiceChip(
+              key: ValueKey('plugin-action-subtab-${actions[i].id}'),
+              selected: actions[i].id == selectedActionId,
+              showCheckmark: false,
+              onSelected: (_) => onSelected(actions[i].id),
+              label: Text(actions[i].label),
+              labelStyle: TextStyle(
+                color: actions[i].id == selectedActionId ? _text : _muted,
+                fontWeight: _appFontWeight,
+              ),
+              selectedColor: const Color(0xff242426),
+              backgroundColor: Colors.transparent,
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginActionButton extends StatelessWidget {
+  const _PluginActionButton({
+    required this.action,
+    required this.busy,
+    required this.disabled,
+    required this.onRun,
+  });
+
+  final PluginRightSidebarActionItem action;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = busy
+        ? const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(action.primary ? Icons.play_arrow : Icons.playlist_play);
+    if (action.primary) {
+      return ElevatedButton.icon(
+        onPressed: disabled ? null : onRun,
+        icon: icon,
+        label: Text(action.label),
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: disabled ? null : onRun,
+      icon: icon,
+      label: Text(action.label),
     );
   }
 }
@@ -1289,24 +1483,37 @@ class _BrowserPanelHeader extends StatelessWidget {
 class _BrowserPreviewToolbar extends StatelessWidget {
   const _BrowserPreviewToolbar({
     required this.tab,
+    required this.addressController,
+    required this.addressErrorText,
+    required this.addressLoading,
     required this.inspecting,
     required this.busy,
     required this.statusText,
+    required this.selectedSourceTrace,
+    required this.onAddressChanged,
+    required this.onSubmitAddress,
     required this.onToggleInspect,
     required this.onReload,
     required this.onOpenExternal,
   });
 
   final _BrowserPanelTab tab;
+  final TextEditingController addressController;
+  final String addressErrorText;
+  final bool addressLoading;
   final bool inspecting;
   final bool busy;
   final String statusText;
+  final BrowserSourceTraceContext? selectedSourceTrace;
+  final ValueChanged<String> onAddressChanged;
+  final ValueChanged<String> onSubmitAddress;
   final VoidCallback? onToggleInspect;
   final VoidCallback onReload;
   final VoidCallback onOpenExternal;
 
   @override
   Widget build(BuildContext context) {
+    final addressHasError = addressErrorText.trim().isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: const BoxDecoration(
@@ -1318,11 +1525,51 @@ class _BrowserPreviewToolbar extends StatelessWidget {
           const Icon(Icons.web_asset_outlined, size: 15, color: _blue),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              tab.uri.toString(),
+            child: TextField(
+              key: const ValueKey('browser-address-field'),
+              controller: addressController,
+              enabled: true,
+              onChanged: onAddressChanged,
+              onSubmitted: onSubmitAddress,
+              textInputAction: TextInputAction.done,
+              keyboardType: TextInputType.url,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _muted, fontSize: 12),
+              style: const TextStyle(color: _text, fontSize: 12),
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: addressLoading
+                    ? const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : const Icon(Icons.link, size: 14, color: _muted),
+                prefixIconConstraints:
+                    const BoxConstraints(minWidth: 30, minHeight: 30),
+                hintText: 'Enter URL',
+                hintStyle: const TextStyle(color: _muted),
+                errorText: addressHasError ? addressErrorText : null,
+                errorMaxLines: 1,
+                filled: true,
+                fillColor: _sidebarBackground,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: _line),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: _line),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: _blue),
+                ),
+              ),
             ),
           ),
           if (statusText.trim().isNotEmpty) ...[
@@ -1337,6 +1584,26 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                       ? _red
                       : _muted,
                   fontSize: 12,
+                ),
+              ),
+            ),
+          ],
+          if (selectedSourceTrace != null) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: selectedSourceTrace!.statusMessage.isEmpty
+                  ? selectedSourceTrace!.method.label
+                  : selectedSourceTrace!.statusMessage,
+              child: Chip(
+                visualDensity: VisualDensity.compact,
+                backgroundColor: _sidebarBackground,
+                side: const BorderSide(color: _line),
+                label: Text(
+                  selectedSourceTrace!.confidence ==
+                          BrowserSourceTraceConfidence.unavailable
+                      ? 'DOM only'
+                      : selectedSourceTrace!.confidence.name,
+                  style: const TextStyle(color: _muted, fontSize: 11),
                 ),
               ),
             ),
@@ -1508,14 +1775,17 @@ WebViewController _createBrowserPreviewController() {
 class _BrowserPanelView extends StatefulWidget {
   const _BrowserPanelView({
     required this.tab,
-    required this.onOpenExternal,
+    required this.onOpenExternalUri,
     required this.onSubmitElementPrompt,
   });
 
   final _BrowserPanelTab tab;
-  final VoidCallback onOpenExternal;
-  final Future<void> Function(String prompt, BrowserElementContext context)
-      onSubmitElementPrompt;
+  final ValueChanged<Uri> onOpenExternalUri;
+  final Future<void> Function(
+    String prompt,
+    BrowserElementContext context,
+    BrowserSourceTraceContext sourceTrace,
+  ) onSubmitElementPrompt;
 
   @override
   State<_BrowserPanelView> createState() => _BrowserPanelViewState();
@@ -1523,17 +1793,22 @@ class _BrowserPanelView extends StatefulWidget {
 
 class _BrowserPanelViewState extends State<_BrowserPanelView> {
   late final WebViewController _controller;
+  late final TextEditingController _addressController;
+  late BrowserNavigationState _navigation;
   bool _inspectEnabled = false;
   bool _bridgeBusy = false;
   String _statusText = '';
   BrowserElementContext? _selectedElement;
   final _elementPromptController = TextEditingController();
+  BrowserSourceTraceContext? _selectedSourceTrace;
   bool _sendingElementPrompt = false;
   String _elementPromptError = '';
 
   @override
   void initState() {
     super.initState();
+    _navigation = BrowserNavigationState.initial(widget.tab.uri);
+    _addressController = TextEditingController(text: _navigation.addressText);
     _controller = _createBrowserPreviewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
@@ -1548,29 +1823,52 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
           }
           setState(() {
             _selectedElement = context;
-            _statusText = 'Element selected';
+            _selectedSourceTrace = BrowserSourceTraceContext.unavailable(
+              'Source tracing is pending.',
+            );
+            _statusText = 'Tracing selected element…';
           });
+          unawaited(_traceSelectedElement(context));
         },
       )
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageFinished: (_) {
+          onPageStarted: (url) {
+            final uri = Uri.tryParse(url);
+            if (uri == null || !mounted) {
+              return;
+            }
+            setState(() {
+              _navigation = _navigation.startNavigation(uri);
+              _syncAddressController(_navigation.addressText);
+            });
+          },
+          onPageFinished: (url) {
+            final uri = Uri.tryParse(url);
+            if (mounted && uri != null) {
+              setState(() {
+                _navigation = _navigation.finishNavigation(uri);
+                _syncAddressController(_navigation.addressText);
+              });
+            }
             if (_inspectEnabled) {
               unawaited(_enableInspection());
             }
           },
           onWebResourceError: (error) {
             setState(() {
+              _navigation = _navigation.withLoadError('Preview load failed');
               _statusText = 'Preview load failed';
             });
           },
         ),
       );
-    unawaited(_loadBrowserPreviewUri(_controller, widget.tab.uri));
+    unawaited(_navigateBrowserPreview(widget.tab.uri));
   }
 
   @override
   void dispose() {
+    _addressController.dispose();
     _elementPromptController.dispose();
     super.dispose();
   }
@@ -1579,8 +1877,62 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   void didUpdateWidget(covariant _BrowserPanelView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tab.uri != widget.tab.uri) {
-      unawaited(_loadBrowserPreviewUri(_controller, widget.tab.uri));
+      _navigation = BrowserNavigationState.initial(widget.tab.uri);
+      _syncAddressController(_navigation.addressText);
+      unawaited(_navigateBrowserPreview(widget.tab.uri));
     }
+  }
+
+  void _syncAddressController(String value) {
+    if (_addressController.text == value) {
+      return;
+    }
+    _addressController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _handleAddressChanged(String value) {
+    setState(() {
+      _navigation = _navigation.withAddressText(value);
+    });
+  }
+
+  Future<void> _submitAddress(String value) async {
+    final result = normalizeBrowserAddressInput(value);
+    if (!result.isValid) {
+      setState(() {
+        _navigation = _navigation.withAddressError(result.error);
+      });
+      return;
+    }
+    await _navigateBrowserPreview(result.uri);
+  }
+
+  Future<void> _navigateBrowserPreview(Uri uri) async {
+    setState(() {
+      _navigation = _navigation.startNavigation(uri);
+      _statusText = '';
+      _selectedElement = null;
+      _selectedSourceTrace = null;
+      _syncAddressController(_navigation.addressText);
+    });
+    try {
+      await _loadBrowserPreviewUri(_controller, uri);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _navigation = _navigation.withLoadError('Preview load failed');
+        _statusText = 'Preview load failed';
+      });
+    }
+  }
+
+  Future<void> _reloadBrowserPreview() async {
+    await _navigateBrowserPreview(_navigation.currentUri);
   }
 
   Future<void> _toggleInspection() async {
@@ -1625,6 +1977,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
     setState(() {
       _bridgeBusy = true;
       _selectedElement = null;
+      _selectedSourceTrace = null;
     });
     try {
       await _controller.runJavaScript(
@@ -1644,8 +1997,22 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   void _cancelElementPrompt() {
     setState(() {
       _selectedElement = null;
+      _selectedSourceTrace = null;
       _elementPromptController.clear();
       _elementPromptError = '';
+    });
+  }
+
+  Future<void> _traceSelectedElement(BrowserElementContext context) async {
+    final trace = await traceBrowserElementSource(context);
+    if (!mounted || _selectedElement != context) {
+      return;
+    }
+    setState(() {
+      _selectedSourceTrace = trace;
+      _statusText = trace.status == 'unavailable'
+          ? 'DOM context selected'
+          : 'Source context selected';
     });
   }
 
@@ -1663,13 +2030,18 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
       _elementPromptError = '';
     });
     try {
-      await widget.onSubmitElementPrompt(prompt, context);
+      final trace = _selectedSourceTrace ??
+          BrowserSourceTraceContext.unavailable(
+            'Source tracing was unavailable.',
+          );
+      await widget.onSubmitElementPrompt(prompt, context, trace);
       if (!mounted) {
         return;
       }
       setState(() {
         _sendingElementPrompt = false;
         _selectedElement = null;
+        _selectedSourceTrace = null;
         _elementPromptController.clear();
         _statusText = 'Sent to chat';
       });
@@ -1690,14 +2062,18 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
       children: [
         _BrowserPreviewToolbar(
           tab: widget.tab,
+          addressController: _addressController,
+          addressErrorText: _navigation.errorText,
+          addressLoading: _navigation.loading,
           inspecting: _inspectEnabled,
           busy: _bridgeBusy,
           statusText: _statusText,
+          selectedSourceTrace: _selectedSourceTrace,
+          onAddressChanged: _handleAddressChanged,
+          onSubmitAddress: (value) => unawaited(_submitAddress(value)),
           onToggleInspect: _toggleInspection,
-          onReload: () => unawaited(
-            _loadBrowserPreviewUri(_controller, widget.tab.uri),
-          ),
-          onOpenExternal: widget.onOpenExternal,
+          onReload: () => unawaited(_reloadBrowserPreview()),
+          onOpenExternal: () => widget.onOpenExternalUri(_navigation.currentUri),
         ),
         Expanded(
           child: Stack(
